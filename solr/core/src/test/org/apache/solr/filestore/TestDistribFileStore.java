@@ -175,6 +175,23 @@ public class TestDistribFileStore extends SolrCloudTestCase {
         String url = baseUrl + "/node/files/package/mypkg/v1.0?wt=javabin";
         assertResponseValues(10, new Fetcher(url, jettySolrRunner), expected);
       }
+
+      // Ensure that invalid 'getFrom' parameter causes failures
+      for (JettySolrRunner jettySolrRunner : cluster.getJettySolrRunners()) {
+        final var fetchReq =
+            new V2Request.Builder("/node/files/package/mypkg/v1.0/runtimelibs.jar2")
+                .withMethod(SolrRequest.METHOD.GET)
+                .withParams(params("getFrom", "someFakeSolrNode:8983_solr"))
+                .build();
+        try (final var solrClient = jettySolrRunner.newClient()) {
+          final var e =
+              expectThrows(RemoteExecutionException.class, () -> fetchReq.process(solrClient));
+          assertEquals(400, e.code());
+          assertThat(e.getMessage(), containsString("File store cannot fetch from source node"));
+          assertThat(e.getMessage(), containsString("does not appear in live-nodes"));
+        }
+      }
+
       // Delete Jars
       DistribFileStore.deleteZKFileEntry(
           cluster.getZkClient(), "/package/mypkg/v1.0/runtimelibs.jar");
