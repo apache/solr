@@ -71,7 +71,7 @@ public class PackageAPI {
   final CoreContainer coreContainer;
   private final ObjectMapper mapper = SolrJacksonAnnotationInspector.createObjectMapper();
   private final SolrPackageLoader packageLoader;
-  Packages pkgs;
+  volatile Packages pkgs;
 
   public final Edit editAPI = new Edit();
   public final Read readAPI = new Read();
@@ -325,8 +325,8 @@ public class PackageAPI {
       }
       if (finalState[0] != null) {
         //        succeeded in updating
-        pkgs = finalState[0];
-        notifyAllNodesToSync(pkgs.znodeVersion);
+        publishIfNewer(finalState[0]);
+        notifyAllNodesToSync(finalState[0].znodeVersion);
         packageLoader.refreshPackageConf();
       }
     }
@@ -335,6 +335,7 @@ public class PackageAPI {
     public void del(PayloadObj<PackagePayload.DelVersion> payload) {
       if (!checkEnabled(payload)) return;
       PackagePayload.DelVersion delVersion = payload.get();
+      Packages[] finalState = new Packages[1];
       try {
         coreContainer
             .getZkController()
@@ -368,11 +369,28 @@ public class PackageAPI {
                   }
                   versions.remove(idxToremove);
                   packages.znodeVersion = stat.getVersion() + 1;
+                  finalState[0] = packages;
                   return Utils.toJSON(packages);
                 });
       } catch (KeeperException | InterruptedException e) {
+        finalState[0] = null;
         handleZkErr(e);
       }
+      if (finalState[0] != null) {
+        publishIfNewer(finalState[0]);
+        packageLoader.refreshPackageConf();
+        notifyAllNodesToSync(finalState[0].znodeVersion);
+      }
+    }
+  }
+
+  /**
+   * Installs a state this node just wrote to ZooKeeper, unless a concurrent mutation already
+   * installed a newer one.
+   */
+  private synchronized void publishIfNewer(Packages newState) {
+    if (newState.znodeVersion >= pkgs.znodeVersion) {
+      pkgs = newState;
     }
   }
 
