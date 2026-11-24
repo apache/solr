@@ -57,6 +57,7 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
   private static final String STATUS_GREEN = "green";
   private static final String STATUS_YELLOW = "yellow";
   private static final String STATUS_NA = "N/A";
+  private static final String STATE_NOT_SERVING = "not serving";
   private CoreContainer cores;
 
   public ZookeeperStatusHandler(CoreContainer cc) {
@@ -164,6 +165,7 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
     int followers = 0;
     int reportedFollowers = 0;
     int leaders = 0;
+    int notServing = 0;
     zkStatus.put("ensembleSize", zookeepers.size());
     zkStatus.put("zkHost", zkHost);
     for (ZkDynamicConfig.Server zk : zookeepers.getServers()) {
@@ -174,9 +176,12 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
           errors.addAll((List<String>) stat.get("errors"));
           stat.remove("errors");
         }
+        addDynamicConfigFields(stat, zk);
         details.add(stat);
         String state = String.valueOf(stat.get("zk_server_state"));
-        if ("follower".equals(state) || "observer".equals(state)) {
+        if (STATE_NOT_SERVING.equals(state)) {
+          notServing++;
+        } else if ("follower".equals(state) || "observer".equals(state)) {
           followers++;
         } else if ("leader".equals(state)) {
           leaders++;
@@ -187,15 +192,13 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
         } else if ("standalone".equals(state)) {
           standalone++;
         }
-        if (zk.role != null) {
-          stat.put("role", zk.role);
-        }
       } catch (SolrException se) {
         log.warn("Failed talking to zookeeper {}", zkClientHostPort, se);
         errors.add(se.getMessage());
         Map<String, Object> stat = new HashMap<>();
         stat.put("host", zkClientHostPort);
         stat.put("ok", false);
+        addDynamicConfigFields(stat, zk);
         status = STATUS_YELLOW;
         details.add(stat);
       }
@@ -244,8 +247,28 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
       }
       errors.add("We have an even number of zookeepers which is not recommended");
     }
-    if (followers + leaders > 0 && standalone == 0) {
+    if (standalone == 0 && (followers + leaders > 0 || zookeepers.size() > 1)) {
       zkStatus.put("mode", "ensemble");
+    }
+    if (notServing > 0) {
+      if (followers + leaders == 0) {
+        status = STATUS_RED;
+        long voters =
+            zookeepers.getServers().stream()
+                .filter(zk -> zk.role == null || "participant".equals(zk.role))
+                .count();
+        errors.add(
+            0,
+            "Quorum lost: no Zookeeper is serving requests. "
+                + notServing
+                + " of "
+                + voters
+                + " voting members are running, a quorum needs "
+                + (voters / 2 + 1)
+                + ".");
+      } else if (!STATUS_RED.equals(status)) {
+        status = STATUS_YELLOW;
+      }
     }
     if (numOk == 0) {
       status = STATUS_RED;
@@ -281,6 +304,12 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
     boolean ok = "imok".equals(lines.get(0));
     obj.put("ok", ok);
     lines = getZkRawResponse(zkHostPort, "mntr");
+    if (isNotServing(lines)) {
+      obj.put("zk_server_state", STATE_NOT_SERVING);
+      errors.add("Zookeeper " + zkHostPort + " is not currently serving requests.");
+      obj.put("errors", errors);
+      return obj;
+    }
     validateZkRawResponse(lines, zkHostPort, "mntr");
     for (String line : lines) {
       String[] parts = line.split("\t");
@@ -316,6 +345,32 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
     }
     obj.put("errors", errors);
     return obj;
+  }
+
+  /**
+   * Fills in fields known from the ensemble config, so a server that cannot report them itself is
+   * still identified.
+   */
+  private static void addDynamicConfigFields(Map<String, Object> stat, ZkDynamicConfig.Server zk) {
+    putIfNotNull(stat, "serverId", zk.serverId);
+    putIfNotNull(stat, "clientPort", zk.clientPort);
+    putIfNotNull(stat, "quorumPort", zk.leaderPort);
+    putIfNotNull(stat, "electionPort", zk.leaderElectionPort);
+    if (zk.role != null) {
+      stat.put("role", zk.role);
+    }
+  }
+
+  private static void putIfNotNull(Map<String, Object> stat, String key, Integer value) {
+    if (value != null) {
+      stat.putIfAbsent(key, String.valueOf(value));
+    }
+  }
+
+  private static boolean isNotServing(List<String> response) {
+    return response != null
+        && response.size() == 1
+        && response.get(0).contains("not currently serving requests");
   }
 
   /**
@@ -380,7 +435,7 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
               + "configuration file on each zookeeper node: '4lw.commands.whitelist=mntr,conf,ruok'. See also chapter "
               + "'Setting Up an External ZooKeeper Ensemble' in the Solr Reference Guide.");
     }
-    if (response.size() == 1 && response.get(0).contains("not currently serving requests")) {
+    if (isNotServing(response)) {
       throw new SolrException(
           SolrException.ErrorCode.SERVER_ERROR,
           "Zookeeper " + zkHostPort + " is not currently serving requests.");
