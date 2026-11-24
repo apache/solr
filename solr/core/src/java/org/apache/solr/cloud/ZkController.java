@@ -1223,8 +1223,13 @@ public class ZkController implements Closeable {
     }
 
     // A single overall deadline, shared by all of the znodes
-    final long deadlineNanos =
-        System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(zkClient.getZkSessionTimeout() * 2L);
+    final long waitMs = zkClient.getZkSessionTimeout() * 2L;
+    final long waitSeconds = TimeUnit.MILLISECONDS.toSeconds(waitMs);
+    log.info(
+        "Waiting up to {}s for the ZooKeeper session of a previous run of this node to expire: {}",
+        waitSeconds,
+        watchedPaths);
+    final long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMs);
     for (int i = 0; i < latches.size(); i++) {
       long remainingNanos = deadlineNanos - System.nanoTime();
       if (!latches.get(i).await(Math.max(remainingNanos, 0), TimeUnit.NANOSECONDS)) {

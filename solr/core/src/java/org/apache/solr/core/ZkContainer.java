@@ -20,11 +20,16 @@ import static org.apache.solr.common.cloud.ZkStateReader.HTTPS;
 import static org.apache.solr.common.cloud.ZkStateReader.HTTPS_PORT_PROP;
 
 import io.opentelemetry.api.common.Attributes;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.Reader;
 import java.io.StringReader;
 import java.lang.invoke.MethodHandles;
+import java.net.InetAddress;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -522,10 +527,29 @@ public class ZkContainer {
   private void startZooKeeperServerEmbedded(int port, Path zkHomeDir, Properties p)
       throws Exception {
     ensureZkMaxCnxnsConfigured();
+    deleteStaleZkConfigFiles(zkHomeDir);
     zkServerEmbedded =
         ZooKeeperServerEmbedded.builder().baseDir(zkHomeDir).configuration(p).build();
     zkServerEmbedded.start();
     log.info("Started embedded ZooKeeper server on port {}", port);
+  }
+
+  /**
+   * ZooKeeper's embedded server writes a new randomly named {@code
+   * zookeeper.configuration*.properties} file (plus {@code .bak} and {@code .dynamic.*} siblings)
+   * into its base dir on every start and never removes them. Nothing reads them after that run,
+   * since each start builds its configuration afresh, so remove those left by earlier runs.
+   */
+  private static void deleteStaleZkConfigFiles(Path zkHomeDir) throws IOException {
+    if (!Files.isDirectory(zkHomeDir)) {
+      return;
+    }
+    try (DirectoryStream<Path> stale =
+        Files.newDirectoryStream(zkHomeDir, "zookeeper.configuration*.properties*")) {
+      for (Path file : stale) {
+        Files.deleteIfExists(file);
+      }
+    }
   }
 
   /**
@@ -541,6 +565,10 @@ public class ZkContainer {
     long startNanos = System.nanoTime();
     executor.scheduleAtFixedRate(
         () -> {
+          if (isLocalZkServing()) {
+            executor.shutdown();
+            return;
+          }
           long waitedSeconds = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startNanos);
           log.info(
               "Zookeeper client={} (quorum mode) still waiting for a quorum after {}s.",
@@ -551,6 +579,29 @@ public class ZkContainer {
         QUORUM_WAIT_LOG_INTERVAL_MS,
         TimeUnit.MILLISECONDS);
     return executor;
+  }
+
+  /**
+   * Whether the embedded ZooKeeper server in this JVM is serving requests, which it only does once
+   * it is part of a quorum.
+   */
+  private boolean isLocalZkServing() {
+    if (zkServerEmbedded == null) {
+      return false;
+    }
+    try (Socket socket =
+            new Socket(InetAddress.getLoopbackAddress(), zkServerEmbedded.getClientPort());
+        BufferedReader in =
+            new BufferedReader(
+                new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))) {
+      socket.setSoTimeout(5000);
+      socket.getOutputStream().write("mntr".getBytes(StandardCharsets.UTF_8));
+      socket.getOutputStream().flush();
+      String firstLine = in.readLine();
+      return firstLine != null && !firstLine.contains("not currently serving requests");
+    } catch (IOException e) {
+      return false;
+    }
   }
 
   /** Strips a trailing chroot (e.g. "host:2181/solr" -&gt; "host:2181") from a zkHost string. */
