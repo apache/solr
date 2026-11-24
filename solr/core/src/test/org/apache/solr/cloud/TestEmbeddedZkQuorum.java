@@ -30,6 +30,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -136,6 +137,45 @@ public class TestEmbeddedZkQuorum extends SolrCloudTestCase {
         assertEquals("ensemble", afterJoin.get("mode"));
         assertEquals((long) size, afterJoin.get("ensembleSize"));
       }
+    } finally {
+      privateCluster.shutdown();
+    }
+  }
+
+  /**
+   * The bootstrap node's connection string names only itself, so on restart it must rejoin the
+   * ensemble it grew into rather than form a new one-member ensemble from that connection string.
+   */
+  @Test
+  public void testBootstrapNodeRejoinsGrownEnsembleOnRestart() throws Exception {
+    Path configPath = TEST_PATH().resolve("collection1").resolve("conf");
+    MiniSolrCloudCluster privateCluster =
+        configureCluster(1).addConfig("conf1", configPath).withEmbeddedZkQuorum().build();
+    try {
+      privateCluster.waitForAllNodes(60);
+      privateCluster.addEmbeddedZkQuorumNode();
+      privateCluster.addEmbeddedZkQuorumNode();
+      privateCluster.waitForLiveNodes(3, 60);
+
+      JettySolrRunner bootstrapNode = privateCluster.stopJettySolrRunner(0);
+      privateCluster.waitForJettyToStop(bootstrapNode);
+      privateCluster.startJettySolrRunner(bootstrapNode, true);
+      privateCluster.waitForLiveNodes(3, 60);
+
+      // Before rejoining was supported, this node came back as a separate one-member ensemble.
+      // The status color isn't asserted: ZK keeps leader metrics in a JVM-wide registry, so with
+      // every member in this one JVM a restart drops the leader's synced-follower count.
+      int zkPort = bootstrapNode.getLocalPort() + ZkContainer.DEFAULT_ZK_CLIENT_PORT_OFFSET;
+      new TimeOut(60, TimeUnit.SECONDS, TimeSource.NANO_TIME)
+          .waitFor(
+              "the restarted node's ZooKeeper to rejoin as leader or follower",
+              () -> Set.of("leader", "follower").contains(zkServerState(zkPort)));
+      Map<String, Object> status = fetchZkStatus(bootstrapNode);
+      assertEquals(3L, status.get("ensembleSize"));
+      @SuppressWarnings("unchecked")
+      List<String> errors = (List<String>) status.getOrDefault("errors", List.of());
+      assertTrue(
+          errors.toString(), errors.stream().noneMatch(e -> e.contains("ZK connection string")));
     } finally {
       privateCluster.shutdown();
     }

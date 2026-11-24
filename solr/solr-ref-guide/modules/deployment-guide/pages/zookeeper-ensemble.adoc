@@ -657,10 +657,13 @@ bin/solr start -p 40000 -z "$LH:21000,$LH:31000,$LH:41000" -Dsolr.node.roles="$R
 ----
 
 A joining node's connection string must include its own address (that is how Solr determines the node's ZooKeeper `myid`) as well as at least one current member.
-Restarting a node that is already a member reconnects it to its existing seat rather than adding it again.
+
+Once a node has been a member, its connection string only matters for that first join.
+On restart the node rejoins the ensemble as it was when the node stopped, read from the files its embedded ZooKeeper keeps in the node's Solr home, so there is no need to update `-z` as the ensemble grows.
+A restarted node waits for a majority of that ensemble to be up before it starts serving; it never forms a new ensemble on its own.
+To start a node over as a fresh ensemble, stop it and delete its ZooKeeper data directory and the `zookeeper.configuration*` files in its Solr home.
 
 NOTE: A two-member ensemble has no fault tolerance -- both members are needed for a majority -- so treat it as a stepping stone to three (or another odd number) rather than a place to stop.
-A running node's ZooKeeper client follows ensemble changes on its own, so it can fail over to members that joined after it started. Its connection string still matters at startup, though: a node can only start if at least one host it lists is up, so update `-z` on each node as the ensemble grows. Until you do, its ZK Status page flags the mismatch.
 
 [[embedded-zk-ports]]
 === Configuring Embedded ZK Ports

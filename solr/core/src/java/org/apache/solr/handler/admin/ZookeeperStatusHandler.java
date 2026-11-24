@@ -36,6 +36,7 @@ import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.cloud.ZkDynamicConfig;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.core.CoreContainer;
+import org.apache.solr.core.NodeRoles;
 import org.apache.solr.handler.RequestHandlerBase;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
@@ -138,7 +139,7 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
                               : hostsFromConnectionString.getServers().get(0).clientPort))
               .sorted()
               .collect(Collectors.toList());
-      if (!connStringHosts.containsAll(dynamicHosts)) {
+      if (!connStringHosts.containsAll(dynamicHosts) && !isEmbeddedQuorumNode()) {
         errors.add(
             "Your ZK connection string ("
                 + connStringHosts.size()
@@ -345,6 +346,16 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
     }
     obj.put("errors", errors);
     return obj;
+  }
+
+  /**
+   * Whether this node runs an embedded ZooKeeper quorum member. Such a node connects through its
+   * own server, which rejoins the ensemble it last belonged to on restart, so a zkHost that lags
+   * the ensemble does not stop it from starting.
+   */
+  protected boolean isEmbeddedQuorumNode() {
+    return cores != null
+        && NodeRoles.MODE_ON.equals(cores.nodeRoles.getRoleMode(NodeRoles.Role.ZOOKEEPER_QUORUM));
   }
 
   /**

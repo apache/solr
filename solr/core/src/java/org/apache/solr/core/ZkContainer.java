@@ -47,6 +47,7 @@ import org.apache.solr.cloud.ZkController;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.ClusterProperties;
 import org.apache.solr.common.cloud.Replica;
+import org.apache.solr.common.cloud.ZkDynamicConfig;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.cloud.ZooKeeperException;
 import org.apache.solr.common.util.EnvUtils;
@@ -284,9 +285,22 @@ public class ZkContainer {
       try {
         Files.createDirectories(zkDataDir);
 
-        ZkJoinPlan joinPlan = planJoinExistingEnsemble(otherPeers, self);
+        // A node restarting after it has been part of an ensemble rejoins the membership it last
+        // committed to, rather than the one zkHost describes, which goes stale as nodes join.
+        final PersistedMembership persisted = readPersistedMembership(zkConfDir, zkDataDir, zkPort);
+        final ZkJoinPlan joinPlan =
+            persisted == null ? planJoinExistingEnsemble(otherPeers, self) : null;
 
-        if (joinPlan != null) {
+        if (persisted != null) {
+          if (log.isInfoEnabled()) {
+            log.info(
+                "Rejoining the ZooKeeper ensemble this node last belonged to, as server.{}, from {}",
+                persisted.myId(),
+                persisted.source());
+          }
+          zooCfgContents = zooCfgContents + persisted.serverLines();
+          myId = persisted.myId();
+        } else if (joinPlan != null) {
           zooCfgContents = zooCfgContents + joinPlan.serverLines();
           myId = joinPlan.myId();
         } else {
@@ -532,6 +546,75 @@ public class ZkContainer {
         ZooKeeperServerEmbedded.builder().baseDir(zkHomeDir).configuration(p).build();
     zkServerEmbedded.start();
     log.info("Started embedded ZooKeeper server on port {}", port);
+  }
+
+  /** The ensemble membership this node last committed to, as recorded by a previous run. */
+  record PersistedMembership(int myId, String serverLines, Path source) {}
+
+  /**
+   * Reads the latest ensemble membership ZooKeeper recorded for this node in a previous run: the
+   * highest-versioned {@code zookeeper.configuration*.properties.dynamic.<version>} file, paired
+   * with the {@code myid} in the data dir.
+   *
+   * @return null on a first start, or when this node is no longer a member of that ensemble
+   */
+  static PersistedMembership readPersistedMembership(Path zkConfDir, Path zkDataDir, int zkPort)
+      throws IOException {
+    final Path myIdFile = zkDataDir.resolve("myid");
+    if (!Files.isRegularFile(myIdFile) || !Files.isDirectory(zkConfDir)) {
+      return null;
+    }
+    final int myId;
+    try {
+      myId = Integer.parseInt(Files.readString(myIdFile, StandardCharsets.UTF_8).trim());
+    } catch (NumberFormatException e) {
+      return null;
+    }
+
+    Path latest = null;
+    long latestVersion = -1;
+    try (DirectoryStream<Path> files =
+        Files.newDirectoryStream(zkConfDir, "zookeeper.configuration*.properties.dynamic.*")) {
+      for (Path file : files) {
+        final String name = file.getFileName().toString();
+        final long version;
+        try {
+          version = Long.parseLong(name.substring(name.lastIndexOf('.') + 1), 16);
+        } catch (NumberFormatException e) {
+          continue; // e.g. the uncommitted ".dynamic.next"
+        }
+        if (version > latestVersion) {
+          latestVersion = version;
+          latest = file;
+        }
+      }
+    }
+    if (latest == null) {
+      return null;
+    }
+
+    final String contents = Files.readString(latest, StandardCharsets.UTF_8);
+    final boolean stillMember =
+        ZkDynamicConfig.parseLines(contents).getServers().stream()
+            .anyMatch(
+                server ->
+                    server.serverId != null
+                        && server.serverId == myId
+                        && server.clientPort != null
+                        && server.clientPort == zkPort);
+    if (!stillMember) {
+      log.info(
+          "This node (myid {}) is not in the ensemble recorded in {}; joining using zkHost",
+          myId,
+          latest);
+      return null;
+    }
+    final StringBuilder serverLines = new StringBuilder();
+    contents
+        .lines()
+        .filter(line -> line.startsWith("server."))
+        .forEach(line -> serverLines.append(line).append('\n'));
+    return new PersistedMembership(myId, serverLines.toString(), latest);
   }
 
   /**
