@@ -157,25 +157,29 @@ public class TestEmbeddedZkQuorum extends SolrCloudTestCase {
       privateCluster.addEmbeddedZkQuorumNode();
       privateCluster.waitForLiveNodes(3, 60);
 
-      JettySolrRunner bootstrapNode = privateCluster.stopJettySolrRunner(0);
-      privateCluster.waitForJettyToStop(bootstrapNode);
-      privateCluster.startJettySolrRunner(bootstrapNode, true);
-      privateCluster.waitForLiveNodes(3, 60);
-
-      // Before rejoining was supported, this node came back as a separate one-member ensemble.
-      // The status color isn't asserted: ZK keeps leader metrics in a JVM-wide registry, so with
-      // every member in this one JVM a restart drops the leader's synced-follower count.
+      JettySolrRunner bootstrapNode = privateCluster.getJettySolrRunner(0);
       int zkPort = bootstrapNode.getLocalPort() + ZkContainer.DEFAULT_ZK_CLIENT_PORT_OFFSET;
-      new TimeOut(60, TimeUnit.SECONDS, TimeSource.NANO_TIME)
-          .waitFor(
-              "the restarted node's ZooKeeper to rejoin as leader or follower",
-              () -> Set.of("leader", "follower").contains(zkServerState(zkPort)));
-      Map<String, Object> status = fetchZkStatus(bootstrapNode);
-      assertEquals(3L, status.get("ensembleSize"));
-      @SuppressWarnings("unchecked")
-      List<String> errors = (List<String>) status.getOrDefault("errors", List.of());
-      assertTrue(
-          errors.toString(), errors.stream().noneMatch(e -> e.contains("ZK connection string")));
+      // Restart twice: the second restart must still find the membership the first one used.
+      for (int restart = 1; restart <= 2; restart++) {
+        privateCluster.stopJettySolrRunner(bootstrapNode);
+        privateCluster.waitForJettyToStop(bootstrapNode);
+        privateCluster.startJettySolrRunner(bootstrapNode, true);
+        privateCluster.waitForLiveNodes(3, 60);
+
+        // Before rejoining was supported, this node came back as a separate one-member ensemble.
+        // The status color isn't asserted: ZK keeps leader metrics in a JVM-wide registry, so with
+        // every member in this one JVM a restart drops the leader's synced-follower count.
+        new TimeOut(60, TimeUnit.SECONDS, TimeSource.NANO_TIME)
+            .waitFor(
+                "the restarted node's ZooKeeper to rejoin as leader or follower",
+                () -> Set.of("leader", "follower").contains(zkServerState(zkPort)));
+        Map<String, Object> status = fetchZkStatus(bootstrapNode);
+        assertEquals("restart " + restart, 3L, status.get("ensembleSize"));
+        @SuppressWarnings("unchecked")
+        List<String> errors = (List<String>) status.getOrDefault("errors", List.of());
+        assertTrue(
+            errors.toString(), errors.stream().noneMatch(e -> e.contains("ZK connection string")));
+      }
     } finally {
       privateCluster.shutdown();
     }

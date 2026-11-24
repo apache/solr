@@ -552,9 +552,11 @@ public class ZkContainer {
   record PersistedMembership(int myId, String serverLines, Path source) {}
 
   /**
-   * Reads the latest ensemble membership ZooKeeper recorded for this node in a previous run: the
-   * highest-versioned {@code zookeeper.configuration*.properties.dynamic.<version>} file, paired
-   * with the {@code myid} in the data dir.
+   * Reads the latest ensemble membership ZooKeeper recorded for this node in a previous run, paired
+   * with the {@code myid} in the data dir. That is the highest-versioned {@code
+   * zookeeper.configuration*.properties.dynamic.<version>} file if a reconfig happened during that
+   * run, else the {@code server.*} entries of that run's {@code
+   * zookeeper.configuration*.properties}.
    *
    * @return null on a first start, or when this node is no longer a member of that ensemble
    */
@@ -589,11 +591,19 @@ public class ZkContainer {
         }
       }
     }
-    if (latest == null) {
-      return null;
+    final String contents;
+    if (latest != null) {
+      contents = Files.readString(latest, StandardCharsets.UTF_8);
+    } else {
+      latest = latestStaticConfig(zkConfDir);
+      if (latest == null) {
+        return null;
+      }
+      contents = staticServerLines(latest);
+      if (contents.isEmpty()) {
+        return null;
+      }
     }
-
-    final String contents = Files.readString(latest, StandardCharsets.UTF_8);
     final boolean stillMember =
         ZkDynamicConfig.parseLines(contents).getServers().stream()
             .anyMatch(
@@ -617,11 +627,39 @@ public class ZkContainer {
     return new PersistedMembership(myId, serverLines.toString(), latest);
   }
 
+  private static Path latestStaticConfig(Path zkConfDir) throws IOException {
+    Path latest = null;
+    try (DirectoryStream<Path> files =
+        Files.newDirectoryStream(zkConfDir, "zookeeper.configuration*.properties")) {
+      for (Path file : files) {
+        if (latest == null
+            || Files.getLastModifiedTime(file).compareTo(Files.getLastModifiedTime(latest)) > 0) {
+          latest = file;
+        }
+      }
+    }
+    return latest;
+  }
+
+  private static String staticServerLines(Path staticConfig) throws IOException {
+    final Properties props = new Properties();
+    try (Reader reader = Files.newBufferedReader(staticConfig, StandardCharsets.UTF_8)) {
+      props.load(reader);
+    }
+    final StringBuilder lines = new StringBuilder();
+    props.stringPropertyNames().stream()
+        .filter(key -> key.startsWith("server."))
+        .sorted()
+        .forEach(key -> lines.append(key).append('=').append(props.getProperty(key)).append('\n'));
+    return lines.toString();
+  }
+
   /**
    * ZooKeeper's embedded server writes a new randomly named {@code
    * zookeeper.configuration*.properties} file (plus {@code .bak} and {@code .dynamic.*} siblings)
-   * into its base dir on every start and never removes them. Nothing reads them after that run,
-   * since each start builds its configuration afresh, so remove those left by earlier runs.
+   * into its base dir on every start and never removes them. Each start builds its configuration
+   * afresh, after {@link #readPersistedMembership} has read the previous run's membership, so
+   * remove those left by earlier runs.
    */
   private static void deleteStaleZkConfigFiles(Path zkHomeDir) throws IOException {
     if (!Files.isDirectory(zkHomeDir)) {

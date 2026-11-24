@@ -60,6 +60,30 @@ public class ZkContainerPersistedMembershipTest extends SolrTestCase {
   }
 
   @Test
+  public void testFallsBackToServersOfPreviousStaticConfig() throws Exception {
+    Path confDir = createTempDir();
+    Path dataDir = Files.createDirectories(confDir.resolve("zoo_data"));
+    Files.writeString(dataDir.resolve("myid"), "1");
+    Path staticConfig = confDir.resolve("zookeeper.configuration123.properties");
+    Files.writeString(
+        staticConfig,
+        """
+        clientPort=29983
+        server.1=localhost\\:29993\\:30003\\:participant;0.0.0.0\\:29983
+        server.2=localhost\\:30093\\:30103\\:participant;0.0.0.0\\:30083
+        server.3=localhost\\:30193\\:30203\\:participant;0.0.0.0\\:30183
+        """);
+
+    ZkContainer.PersistedMembership membership =
+        ZkContainer.readPersistedMembership(confDir, dataDir, 29983);
+
+    assertNotNull(membership);
+    assertEquals(1, membership.myId());
+    assertEquals(THREE_SERVERS, membership.serverLines());
+    assertEquals(staticConfig, membership.source());
+  }
+
+  @Test
   public void testIgnoresMembershipThisNodeWasRemovedFrom() throws Exception {
     Path confDir = createTempDir();
     Path dataDir = Files.createDirectories(confDir.resolve("zoo_data"));
