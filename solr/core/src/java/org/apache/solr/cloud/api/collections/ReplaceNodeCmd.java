@@ -56,7 +56,13 @@ public class ReplaceNodeCmd implements CollApiCmds.CollectionApiCommand {
     boolean parallel = message.getBool("parallel", false);
     ClusterState clusterState = zkStateReader.getClusterState();
 
-    if (target != null && !clusterState.liveNodesContain(target)) {
+    if (target != null && Assign.filterNonDataNodes(
+        ccc.getSolrCloudManager().getDistribStateManager(),
+        List.of(target)).isEmpty()
+    ) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST, "Target node: " + target + " has node role data:off");
+    } else if (target != null && !clusterState.liveNodesContain(target)) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST, "Target node: " + target + " is not live");
     } else if (clusterState.getLiveNodes().size() <= 1) {
@@ -74,6 +80,21 @@ public class ReplaceNodeCmd implements CollApiCmds.CollectionApiCommand {
     Map<Replica, String> replicaMovements = CollectionUtil.newHashMap(sourceReplicas.size());
 
     if (target == null || target.isEmpty()) {
+      // Get a list of nodes we can move too, ensuring that they are all data nodes and not the source node.
+      List<String> candidateNodes = new ArrayList<>(
+          Assign.filterNonDataNodes(
+          ccc.getSolrCloudManager().getDistribStateManager(),
+            ccc.getSolrCloudManager().getClusterStateProvider().getLiveNodes().stream()
+                .filter(node -> !node.equals(source))
+                .collect(Collectors.toList()))
+      );
+      if (candidateNodes.isEmpty()) {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST,
+            "No nodes other than the source node: "
+                + source
+                + " are live and have node role data:on, therefore replicas cannot be moved");
+      }
       List<Assign.AssignRequest> assignRequests = new ArrayList<>(sourceReplicas.size());
       for (Replica sourceReplica : sourceReplicas) {
         Assign.AssignRequest assignRequest =
@@ -81,10 +102,7 @@ public class ReplaceNodeCmd implements CollApiCmds.CollectionApiCommand {
                 .forCollection(sourceReplica.getCollection())
                 .forShard(List.of(sourceReplica.getShard()))
                 .assignReplicas(ReplicaCount.of(sourceReplica.getType(), 1))
-                .onNodes(
-                    ccc.getSolrCloudManager().getClusterStateProvider().getLiveNodes().stream()
-                        .filter(node -> !node.equals(source))
-                        .collect(Collectors.toList()))
+                .onNodes(candidateNodes)
                 .build();
         assignRequests.add(assignRequest);
       }
