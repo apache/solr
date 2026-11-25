@@ -417,6 +417,23 @@ solrAdminApp.config([
     return response || $q.when(response);
   };
 
+  // Not every failure carries Solr's {error: {msg}} body: a proxied node may be down, Jetty may
+  // answer with HTML, or the request may time out with no response at all.
+  var errorMessage = function(rejection) {
+    var data = rejection.data;
+    var error = data && data.error;
+    if (error && error.msg) {
+      return error.msg;
+    }
+    if (typeof error === 'string' && error) {
+      return error;
+    }
+    var status = rejection.status > 0
+        ? 'HTTP ' + rejection.status + (rejection.statusText ? ' ' + rejection.statusText : '')
+        : 'no response';
+    return 'Request to ' + rejection.config.url + ' failed: ' + status;
+  };
+
   var failed = function(rejection) {
     activeRequests--;
     if (activeRequests == 0) {
@@ -469,7 +486,7 @@ solrAdminApp.config([
     } else if (!isDisabledFeature) {
       // schema designer prefers to handle errors itself
       if (!isHandledBySchemaDesigner) {
-        $rootScope.exceptions[rejection.config.url] = rejection.data.error;
+        $rootScope.exceptions[rejection.config.url] = {msg: errorMessage(rejection)};
       }
     }
     return $q.reject(rejection);
