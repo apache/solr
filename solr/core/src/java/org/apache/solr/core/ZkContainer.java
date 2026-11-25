@@ -285,24 +285,27 @@ public class ZkContainer {
       try {
         Files.createDirectories(zkDataDir);
 
-        // A node restarting after it has been part of an ensemble rejoins the membership it last
-        // committed to, rather than the one zkHost describes, which goes stale as nodes join.
-        final PersistedMembership persisted = readPersistedMembership(zkConfDir, zkDataDir, zkPort);
-        final ZkJoinPlan joinPlan =
-            persisted == null ? planJoinExistingEnsemble(otherPeers, self) : null;
+        // A live ensemble reachable through zkHost is the authority on membership. Only when none
+        // answers does a restarting node fall back to the membership it last committed to, since
+        // zkHost goes stale as nodes join. Files on disk may describe an ensemble that no longer
+        // exists, and rejoining that one while a live ensemble runs would leave this node rejected.
+        final ZkJoinPlan joinPlan = planJoinExistingEnsemble(otherPeers, self);
+        final PersistedMembership persisted =
+            joinPlan == null ? readPersistedMembership(zkConfDir, zkDataDir, zkPort) : null;
 
-        if (persisted != null) {
+        if (joinPlan != null) {
+          zooCfgContents = zooCfgContents + joinPlan.serverLines();
+          myId = joinPlan.myId();
+        } else if (persisted != null) {
           if (log.isInfoEnabled()) {
             log.info(
-                "Rejoining the ZooKeeper ensemble this node last belonged to, as server.{}, from {}",
+                "No live ZooKeeper ensemble answered at {}; rejoining the one this node last belonged to, as server.{}, from {}",
+                connectString(otherPeers),
                 persisted.myId(),
                 persisted.source());
           }
           zooCfgContents = zooCfgContents + persisted.serverLines();
           myId = persisted.myId();
-        } else if (joinPlan != null) {
-          zooCfgContents = zooCfgContents + joinPlan.serverLines();
-          myId = joinPlan.myId();
         } else {
           for (int i = 0; i < peers.size(); i++) {
             final ZkQuorumPeer peer = peers.get(i);
