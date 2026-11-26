@@ -51,6 +51,12 @@ public class ReplaceNodeCmd implements CollApiCmds.CollectionApiCommand {
     if (source == null) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST, "sourceNode is a required param");
+    } else if (Assign.filterNonDataNodes(
+        ccc.getSolrCloudManager().getDistribStateManager(),
+        List.of(source)).isEmpty()
+    ) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST, "Source node: " + source + " has node role data:off");
     }
     int timeout = message.getInt("timeout", 10 * 60); // 10 minutes
     boolean parallel = message.getBool("parallel", false);
