@@ -100,6 +100,12 @@ The v2 snapshot APIs return HTTP 404 for missing collections, and v2 snapshot de
 The v1 response formats and error codes are unchanged.
 See xref:deployment-guide:collection-management.adoc#createsnapshot[collection snapshots] for examples.
 
+=== Permissions have a stable `id`
+
+Editing permissions of the Rule-Based Authorization Plugin now stores an `id` on each permission in `security.json`.
+Finish a rolling upgrade before editing permissions.
+Nodes running an older version reject commands that name an `id` and any `update-permission` on a permission that has one, and drop the `id` of any permission they replace.
+
 == Solr 10.1
 
 === Misc
