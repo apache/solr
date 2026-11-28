@@ -32,6 +32,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
@@ -325,6 +326,18 @@ public class ZkContainer {
           }
         }
 
+        if (joinPlan != null && joinPlan.joiningServer() != null) {
+          // A new member gets a full copy of the ensemble's data from the leader, so any data
+          // here is from an earlier cluster. Left in place it can be ahead of the leader's
+          // history, and the leader then refuses to sync this node.
+          final Path movedAside = moveAsideZkData(zkDataDir);
+          if (movedAside != null) {
+            log.warn(
+                "Joining as a new ZooKeeper member; moved data from an earlier cluster to {}",
+                movedAside);
+          }
+        }
+
         Files.writeString(zkDataDir.resolve("myid"), String.valueOf(myId));
         Properties zkProps = new Properties();
         zkProps.load(new StringReader(zooCfgContents));
@@ -341,6 +354,9 @@ public class ZkContainer {
           completeJoinExistingEnsemble(otherPeers, joinPlan.joiningServer());
         }
       } catch (Exception e) {
+        // Otherwise the embedded server outlives the failed startup and keeps retrying the
+        // ensemble without backoff, which can exhaust the host's ephemeral ports.
+        closeEmbeddedZkServer(e);
         throw new ZooKeeperException(
             SolrException.ErrorCode.SERVER_ERROR,
             "IOException bootstrapping zk quorum instance",
@@ -549,6 +565,39 @@ public class ZkContainer {
         ZooKeeperServerEmbedded.builder().baseDir(zkHomeDir).configuration(p).build();
     zkServerEmbedded.start();
     log.info("Started embedded ZooKeeper server on port {}", port);
+  }
+
+  private void closeEmbeddedZkServer(Exception cause) {
+    final ZooKeeperServerEmbedded server = zkServerEmbedded;
+    zkServerEmbedded = null;
+    if (server != null) {
+      try {
+        server.close();
+      } catch (Exception closeFailure) {
+        cause.addSuppressed(closeFailure);
+      }
+    }
+  }
+
+  /**
+   * Moves this node's ZooKeeper transaction logs and snapshots ({@code version-2}) aside, keeping
+   * them as a backup rather than deleting them.
+   *
+   * @return where the data was moved, or null if there was none
+   */
+  static Path moveAsideZkData(Path zkDataDir) throws IOException {
+    final Path data = zkDataDir.resolve("version-2");
+    if (!Files.isDirectory(data)) {
+      return null;
+    }
+    try (DirectoryStream<Path> contents = Files.newDirectoryStream(data)) {
+      if (!contents.iterator().hasNext()) {
+        return null;
+      }
+    }
+    final Path target = zkDataDir.resolve("version-2.replaced-" + Instant.now().toEpochMilli());
+    Files.move(data, target);
+    return target;
   }
 
   /** The ensemble membership this node last committed to, as recorded by a previous run. */

@@ -21,7 +21,7 @@ import java.nio.file.Path;
 import org.apache.solr.SolrTestCase;
 import org.junit.Test;
 
-/** Tests how an embedded ZK quorum node recovers the ensemble it last belonged to. */
+/** Tests how an embedded ZK quorum node handles the ZooKeeper state left by a previous run. */
 public class ZkContainerPersistedMembershipTest extends SolrTestCase {
 
   private static final String PREFIX = "zookeeper.configuration123.properties.dynamic.";
@@ -91,5 +91,28 @@ public class ZkContainerPersistedMembershipTest extends SolrTestCase {
     Files.writeString(confDir.resolve(PREFIX + "d0000001b"), THREE_SERVERS);
 
     assertNull(ZkContainer.readPersistedMembership(confDir, dataDir, 30283));
+  }
+
+  @Test
+  public void testMovesAsideDataFromAnEarlierCluster() throws Exception {
+    Path dataDir = createTempDir();
+    Path data = Files.createDirectories(dataDir.resolve("version-2"));
+    Files.writeString(data.resolve("log.b00000002"), "old");
+    Files.writeString(dataDir.resolve("myid"), "4");
+
+    Path movedTo = ZkContainer.moveAsideZkData(dataDir);
+
+    assertNotNull(movedTo);
+    assertFalse(Files.exists(data));
+    assertTrue(Files.exists(movedTo.resolve("log.b00000002")));
+    assertTrue(Files.exists(dataDir.resolve("myid")));
+  }
+
+  @Test
+  public void testNothingToMoveAsideOnFirstStart() throws Exception {
+    Path dataDir = createTempDir();
+    assertNull(ZkContainer.moveAsideZkData(dataDir));
+    Files.createDirectories(dataDir.resolve("version-2"));
+    assertNull(ZkContainer.moveAsideZkData(dataDir));
   }
 }
