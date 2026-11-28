@@ -41,6 +41,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import org.apache.solr.client.api.util.SolrVersion;
 import org.apache.solr.client.solrj.ResponseParser;
@@ -97,6 +98,7 @@ import org.eclipse.jetty.util.BlockingArrayQueue;
 import org.eclipse.jetty.util.HttpCookieStore;
 import org.eclipse.jetty.util.ssl.KeyStoreScanner;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
+import org.eclipse.jetty.util.thread.Scheduler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -532,6 +534,7 @@ public class Http2SolrClient extends HttpSolrClientBase {
       future.completeExceptionally(e);
       return future;
     }
+    AtomicBoolean responded = new AtomicBoolean();
     mrrv.request.send(
         new InputStreamResponseListener() {
           // MDC snapshot from requestAsync's thread
@@ -539,6 +542,7 @@ public class Http2SolrClient extends HttpSolrClientBase {
 
           @Override
           public void onHeaders(Response response) {
+            responded.set(true);
             super.onHeaders(response);
             InputStreamResponseListener listener = this;
             executor.execute(
@@ -569,6 +573,7 @@ public class Http2SolrClient extends HttpSolrClientBase {
 
           @Override
           public void onFailure(Response response, Throwable failure) {
+            responded.set(true);
             super.onFailure(response, failure);
             // Dispatch off the IO thread to avoid blocking semaphore.acquire() on retry.
             // Fall back to IO thread if executor rejects (shutdown/overloaded).
@@ -599,6 +604,25 @@ public class Http2SolrClient extends HttpSolrClientBase {
       } catch (IOException ioe) {
         future.completeExceptionally(ioe);
       }
+    }
+
+    // Like the sync path, bound the wait for response headers by the idle timeout. Jetty's
+    // per-request idle timeout doesn't cover this on HTTP/2 until the stream is established.
+    if (!responded.get()) {
+      Scheduler.Task headersTimeout =
+          httpClient
+              .getScheduler()
+              .schedule(
+                  () -> {
+                    if (!responded.get()) {
+                      mrrv.request.abort(
+                          new TimeoutException(
+                              "Timeout occurred while waiting response from server at: " + url));
+                    }
+                  },
+                  idleTimeoutMillis,
+                  TimeUnit.MILLISECONDS);
+      future.whenComplete((r, e) -> headersTimeout.cancel());
     }
     return future;
   }

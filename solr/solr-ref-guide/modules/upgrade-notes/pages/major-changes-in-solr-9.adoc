@@ -75,6 +75,15 @@ It is always strongly recommended that you fully reindex your documents after a 
 In Solr 8, it was possible to add docValues to a schema without re-indexing via `UninvertDocValuesMergePolicy`, an advanced/expert utility.
 Due to changes in Lucene 9, that isn't possible any more.
 
+== Solr 9.12
+
+=== SolrJ Request Timeout
+
+`Http2SolrClient` no longer has a default request timeout (total time); previously it equaled the idle timeout (10 minutes by default), which cut off long responses such as streaming expressions.
+This also affects Solr's inter-node requests.
+The idle timeout still applies.
+To keep a total time limit in SolrJ, set `withRequestTimeout` on the client builder.
+
 == Solr 9.11
 
 === Max distributed requests now configurable

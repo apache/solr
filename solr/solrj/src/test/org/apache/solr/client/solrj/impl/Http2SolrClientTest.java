@@ -695,14 +695,52 @@ public class Http2SolrClientTest extends HttpSolrClientTestBase {
     }
   }
 
+  /**
+   * A streaming response may be silent for a long time before its first byte (e.g. a streaming
+   * expression that must compute before emitting anything). The builder's idle timeout must govern
+   * that; nothing at the Jetty HttpClient level may cap it. See SOLR-17871.
+   */
+  @Test
+  @LuceneTestCase.Nightly
+  public void testIdleTimeoutBeyondOneMinute() throws Exception {
+    long silenceMs = 65_000;
+    try (var client =
+        new Http2SolrClient.Builder(getBaseUrl() + SLOW_STREAM_SERVLET_PATH)
+            .withIdleTimeout(silenceMs + 30_000, TimeUnit.MILLISECONDS)
+            .build()) {
+      var params = new ModifiableSolrParams().set("count", "1").set("packetMs", "" + silenceMs);
+      QueryRequest req = new QueryRequest(params);
+      req.setResponseParser(new InputStreamResponseParser(FILE_STREAM));
+      try (InputStream is = (InputStream) client.request(req).get("stream")) {
+        assertEquals("0", new String(is.readAllBytes(), StandardCharsets.UTF_8));
+      }
+    }
+  }
+
+  /** A streaming response may take longer in total than the idle timeout. See SOLR-17433. */
+  @Test
+  public void testStreamLongerThanIdleTimeout() throws Exception {
+    int packets = 10;
+    long idleTimeoutMs = BasicHttpSolrClientTest.SlowStreamServlet.PACKET_MS * 2;
+    try (var client =
+        new Http2SolrClient.Builder(getBaseUrl() + SLOW_STREAM_SERVLET_PATH)
+            .withIdleTimeout(idleTimeoutMs, TimeUnit.MILLISECONDS)
+            .build()) {
+      QueryRequest req = new QueryRequest(SolrParams.of("count", "" + packets));
+      req.setResponseParser(new InputStreamResponseParser(FILE_STREAM));
+      String expect =
+          IntStream.range(0, packets).mapToObj(String::valueOf).collect(Collectors.joining());
+      try (InputStream is = (InputStream) client.request(req).get("stream")) {
+        assertEquals(expect, new String(is.readAllBytes(), StandardCharsets.UTF_8));
+      }
+    }
+  }
+
   @Test
   public void testIdleTimeoutWithHttpClient() throws Exception {
     String url = getBaseUrl() + SLOW_STREAM_SERVLET_PATH;
     try (Http2SolrClient oldClient =
-        new Http2SolrClient.Builder(url)
-            .withRequestTimeout(Long.MAX_VALUE, TimeUnit.MILLISECONDS)
-            .withIdleTimeout(100, TimeUnit.MILLISECONDS)
-            .build()) {
+        new Http2SolrClient.Builder(url).withIdleTimeout(100, TimeUnit.MILLISECONDS).build()) {
 
       try (Http2SolrClient onlyBaseUrlChangedClient =
           new Http2SolrClient.Builder(url).withHttpClient(oldClient).build()) {
