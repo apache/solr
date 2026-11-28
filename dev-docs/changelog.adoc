@@ -39,8 +39,8 @@ Below is an example of a changelog yaml fragment. The full yaml format is https:
 
 [source, yaml]
 ----
-title: Fix nasty bug in CoreContainer shutdown
-# added, changed, fixed, deprecated, removed, dependency_update, security, other
+title: >
+  Fix nasty bug in CoreContainer shutdown
 type: fixed
 authors:
   - name: John Contributor
