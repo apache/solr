@@ -364,8 +364,8 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
       if (StrUtils.isNotBlank(adminCmdContext.getCallingLockId())) {
         additionalProps.put(CALLING_LOCK_ID_HEADER, adminCmdContext.getCallingLockId());
       }
-      // MODIFYCOLLECTION waits for every message key to appear in the collection
-      // state, CREATEALIAS stores every message key as an alias property
+      // MODIFYCOLLECTION waits for message keys to appear in the collection state, and a routed
+      // CREATEALIAS stores them as alias properties
       if (adminCmdContext.getAction() != MODIFYCOLLECTION
           && adminCmdContext.getAction() != CREATEALIAS) {
         CollApiCmds.TraceAwareCommand.injectTraceContext(additionalProps);
