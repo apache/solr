@@ -37,6 +37,7 @@ import org.apache.solr.client.solrj.response.CollectionAdminResponse;
 import org.apache.solr.client.solrj.response.InputStreamResponseParser;
 import org.apache.solr.client.solrj.response.V2Response;
 import org.apache.solr.cloud.SolrCloudTestCase;
+import org.apache.solr.cloud.api.collections.CollApiCmds;
 import org.apache.solr.common.SolrDocumentList;
 import org.apache.solr.common.cloud.ZkNodeProps;
 import org.apache.solr.common.util.NamedList;
@@ -193,7 +194,7 @@ public class TestDistributedTracing extends SolrCloudTestCase {
   @Test
   public void testMessageWithoutTraceContext() {
     var message = new ZkNodeProps(Map.of("operation", "reload", "name", "collection1"));
-    var context = TraceUtils.extractTraceContext(message);
+    var context = CollApiCmds.TraceAwareCommand.extractTraceContext(message);
     assertFalse(Span.fromContext(context).getSpanContext().isValid());
   }
 
