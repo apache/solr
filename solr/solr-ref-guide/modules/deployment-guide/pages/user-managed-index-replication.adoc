@@ -673,7 +673,8 @@ http://{leaderHost}:{port}/api/cores/{coreName}/replication/restore
 ======
 +
 This command is used to restore a backup.
-It is asynchronous; use `restorestatus` to track the progress.
+The restore runs in the background and does not take an `async` request ID.
+Use `restorestatus` to track the status of the most recent restore.
 There are several supported request parameters:
 
 `name`::: (optional) Backup name.

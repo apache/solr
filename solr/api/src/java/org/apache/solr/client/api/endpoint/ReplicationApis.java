@@ -64,7 +64,7 @@ public interface ReplicationApis {
   @Path("/restore")
   @Operation(
       summary = "Restore the index of the specified core from a backup.",
-      description = "Restore runs asynchronously; use the restore status API to track progress",
+      description = "Restore runs in the background; use the restore status API to track progress",
       tags = {"replication"})
   SolrJerseyResponse restoreIndex(
       @RequestBody(description = "Identifies the backup to restore")
