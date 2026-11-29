@@ -142,7 +142,7 @@ public interface CollectionParams {
     // this command implements its own locking
     REINDEXCOLLECTION(true, LockLevel.NONE),
     RENAME(true, LockLevel.COLLECTION),
-    UPGRADECOLLECTIONINDEX(true, LockLevel.COLLECTION);
+    UPGRADEINDEX(true, LockLevel.COLLECTION);
     public final boolean isWrite;
 
     public final String lowerName;

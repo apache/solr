@@ -160,7 +160,7 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
     String coreName = core.getName();
     try {
       // In cloud mode, the collection-level readOnly property is set in ZooKeeper by the
-      // UPGRADECOLLECTIONINDEX coordinator. DistributedZkUpdateProcessor checks this ZK property
+      // UPGRADEINDEX coordinator. DistributedZkUpdateProcessor checks this ZK property
       // on every request and blocks external writes regardless of core.readOnly. Our stripped-down
       // chain bypasses DistributedZkUpdateProcessor entirely, so external writes remain blocked.
       //

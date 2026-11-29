@@ -94,8 +94,7 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
     String collectionName = message.getStr(NAME);
     if (collectionName == null) {
       throw new SolrException(
-          SolrException.ErrorCode.BAD_REQUEST,
-          "Collection name is required for UPGRADECOLLECTIONINDEX");
+          SolrException.ErrorCode.BAD_REQUEST, "Collection name is required for UPGRADEINDEX");
     }
 
     ClusterState clusterState = adminCmdContext.getClusterState();
@@ -105,7 +104,7 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
           SolrException.ErrorCode.BAD_REQUEST, "Collection '" + collectionName + "' not found");
     }
 
-    log.info("Starting UPGRADECOLLECTIONINDEX for collection [{}]", collectionName);
+    log.info("Starting UPGRADEINDEX for collection [{}]", collectionName);
 
     final int convergenceTimeoutSecs =
         message.getInt(
@@ -129,7 +128,7 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
       results.add("shardResults", shardResults);
       upgradeCompleted = true;
 
-      log.info("UPGRADECOLLECTIONINDEX completed successfully for collection [{}]", collectionName);
+      log.info("UPGRADEINDEX completed successfully for collection [{}]", collectionName);
     } finally {
       // 3. Clear readOnly only after all shards are verified upgraded. On failure we keep the
       // collection read-only to avoid resuming writes on a partially upgraded collection.
@@ -138,7 +137,7 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
           setCollectionReadOnly(collectionName, false);
         } catch (Exception e) {
           log.error(
-              "Failed to clear readOnly on collection [{}] after UPGRADECOLLECTIONINDEX. "
+              "Failed to clear readOnly on collection [{}] after UPGRADEINDEX. "
                   + "Collection remains read-only and must be manually restored via "
                   + "MODIFYCOLLECTION action.",
               collectionName,
@@ -149,7 +148,7 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
         }
       } else if (readOnlyWasSet) {
         log.warn(
-            "UPGRADECOLLECTIONINDEX did not complete successfully for collection [{}]; keeping"
+            "UPGRADEINDEX did not complete successfully for collection [{}]; keeping"
                 + " collection readOnly for operator intervention.",
             collectionName);
         results.add(
@@ -306,7 +305,7 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
             checkResults,
             checkHandler,
             false,
-            "Replica validation failed for shard " + shardName + " during UPGRADECOLLECTIONINDEX");
+            "Replica validation failed for shard " + shardName + " during UPGRADEINDEX");
 
         updateConfirmedConverged(checkResults, confirmedConverged);
       }

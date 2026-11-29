@@ -33,7 +33,7 @@ public class UpgradeCoreIndexRequestBody {
 
   @Schema(
       description =
-          "Internal flag set by the collection-level UPGRADECOLLECTIONINDEX command to indicate"
+          "Internal flag set by the collection-level UPGRADEINDEX Collections API command to indicate"
               + " this upgrade is being coordinated by SolrCloud. When true, the SolrCloud guard is"
               + " bypassed, a local-only update chain is used (no distributed forwarding), and the"
               + " core's readOnly flag is temporarily cleared for the duration of the upgrade.")

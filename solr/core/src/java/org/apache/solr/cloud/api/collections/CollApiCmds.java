@@ -64,7 +64,7 @@ import static org.apache.solr.common.params.CollectionParams.CollectionAction.RE
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.REPRIORITIZE_OVERSEER;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.RESTORE;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.SPLITSHARD;
-import static org.apache.solr.common.params.CollectionParams.CollectionAction.UPGRADECOLLECTIONINDEX;
+import static org.apache.solr.common.params.CollectionParams.CollectionAction.UPGRADEINDEX;
 import static org.apache.solr.common.params.CommonParams.NAME;
 
 import io.opentelemetry.api.trace.Span;
@@ -190,7 +190,7 @@ public class CollApiCmds {
               Map.entry(MOVEREPLICA, new MoveReplicaCmd(ccc)),
               Map.entry(REINDEXCOLLECTION, new ReindexCollectionCmd(ccc)),
               Map.entry(RENAME, new RenameCmd(ccc)),
-              Map.entry(UPGRADECOLLECTIONINDEX, new UpgradeCollectionIndexCmd(ccc)));
+              Map.entry(UPGRADEINDEX, new UpgradeCollectionIndexCmd(ccc)));
     }
 
     CollApiCmds.CollectionApiCommand getActionCommand(CollectionParams.CollectionAction action) {

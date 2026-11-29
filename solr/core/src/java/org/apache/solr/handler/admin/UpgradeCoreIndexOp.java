@@ -60,8 +60,8 @@ class UpgradeCoreIndexOp implements CoreAdminHandler.CoreAdminOp {
     if (it.handler.coreContainer.isZooKeeperAware() && !cloudMode && !checkOnly) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST,
-          "action=UPGRADEINDEX is not supported in SolrCloud mode. Use the"
-              + " UPGRADECOLLECTIONINDEX Collections API action instead, or configure"
+          "The CoreAdmin action=UPGRADEINDEX is not supported in SolrCloud mode. Use the"
+              + " Collections API action=UPGRADEINDEX instead, or configure"
               + " LatestVersionMergePolicyFactory in solrconfig.xml and reindex the data in your"
               + " collection.");
     }
