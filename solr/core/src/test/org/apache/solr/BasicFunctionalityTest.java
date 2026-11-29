@@ -110,10 +110,14 @@ public class BasicFunctionalityTest extends SolrTestCaseJ4 {
     assertU("adding doc with ignored StrField", adoc("id", "43", "ignored_foo", "blah blah"));
     assertU("adding doc with ignored BoolField", adoc("id", "44", "ignored_bool_foo", "true"));
     assertU("adding doc with ignored BinaryField", adoc("id", "45", "ignored_bin_foo", "blah"));
-    assertU("adding doc with ignored SortableBinaryField", adoc("id", "46", "ignored_sbin_foo", "blah"));
-    assertU("adding doc with ignored SortableTextField", adoc("id", "47", "ignored_stxt_foo", "blah"));
+    assertU(
+        "adding doc with ignored SortableBinaryField",
+        adoc("id", "46", "ignored_sbin_foo", "blah"));
+    assertU(
+        "adding doc with ignored SortableTextField", adoc("id", "47", "ignored_stxt_foo", "blah"));
     assertU("adding doc with ignored CollationField", adoc("id", "48", "ignored_coll_foo", "blah"));
-    assertU("adding doc with ignored ICUCollationField", adoc("id", "49", "ignored_icu_foo", "blah"));
+    assertU(
+        "adding doc with ignored ICUCollationField", adoc("id", "49", "ignored_icu_foo", "blah"));
     assertU("adding doc with ignored TrieField", adoc("id", "50", "ignored_trie_foo", "1"));
     assertU("commit", commit());
 
