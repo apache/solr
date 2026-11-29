@@ -1083,20 +1083,16 @@ public class JavaBinCodec implements PushWriter {
     } else {
       // double pass logic for large strings, see SOLR-7971
       CharBuffer cb = CharBuffer.wrap(s);
-      // Replace malformed input (unpaired surrogates) as String.getBytes() does. Otherwise, the
-      // encoder reports an error without consuming the input.
-      CharsetEncoder encoder =
-          StandardCharsets.UTF_8
-              .newEncoder()
-              .onMalformedInput(CodingErrorAction.REPLACE)
-              .onUnmappableCharacter(CodingErrorAction.REPLACE);
+      CharsetEncoder encoder = utf8Encoder.reset();
       if (bytes == null || bytes.length < 8192) bytes = new byte[8192];
       ByteBuffer scratch = ByteBuffer.wrap(bytes);
 
-      // first pass: count UTF-8 bytes without retaining output
-      int sz = 0;
-      cb.rewind();
-      encoder.reset();
+      // first pass: count UTF-8 bytes
+      int sz = utf8Length(s);
+      writeTag(STR, sz);
+
+      // second pass: stream-encode into daos
+      int written = 0;
       CoderResult result;
       do {
         // The whole input is in the char buffer, so we always pass endOfInput=true and keep
@@ -1104,32 +1100,59 @@ public class JavaBinCodec implements PushWriter {
         // Without it, a string that ends in a lone high surrogate hangs
         scratch.clear();
         result = encoder.encode(cb, scratch, true);
-        sz += scratch.position();
-      } while (result.isOverflow());
-      scratch.clear();
-      encoder.flush(scratch);
-      sz += scratch.position();
-
-      // second pass: stream-encode into daos
-      writeTag(STR, sz);
-      cb.rewind();
-      encoder.reset();
-      do {
-        scratch.clear();
-        result = encoder.encode(cb, scratch, true);
         if (scratch.position() > 0) {
           daos.write(bytes, 0, scratch.position());
+          written += scratch.position();
         }
       } while (result.isOverflow());
       scratch.clear();
       encoder.flush(scratch);
       if (scratch.position() > 0) {
         daos.write(bytes, 0, scratch.position());
+        written += scratch.position();
+      }
+      if (written != sz) { // would corrupt the stream
+        throw new IllegalStateException(
+            "UTF-8 length mismatch: computed " + sz + " but wrote " + written);
       }
     }
   }
 
+  /**
+   * Number of bytes to encode {@code s} as UTF-8, consistent with {@link String#getBytes} and a
+   * replacing {@link CharsetEncoder}: an unpaired surrogate becomes a 1-byte '?'.
+   */
+  static int utf8Length(CharSequence s) {
+    final int end = s.length();
+    int res = 0;
+    for (int i = 0; i < end; i++) {
+      final char c = s.charAt(i);
+      if (c < 0x80) {
+        res++;
+      } else if (c < 0x800) {
+        res += 2;
+      } else if (!Character.isSurrogate(c)) {
+        res += 3;
+      } else if (Character.isHighSurrogate(c)
+          && i + 1 < end
+          && Character.isLowSurrogate(s.charAt(i + 1))) {
+        res += 4;
+        i++;
+      } else {
+        res++; // replaced with '?'
+      }
+    }
+    return res;
+  }
+
   byte[] bytes;
+  // For large strings. Replace malformed input (unpaired surrogates) as String.getBytes() does.
+  // Otherwise, the encoder reports an error without consuming the input.
+  private final CharsetEncoder utf8Encoder =
+      StandardCharsets.UTF_8
+          .newEncoder()
+          .onMalformedInput(CodingErrorAction.REPLACE)
+          .onUnmappableCharacter(CodingErrorAction.REPLACE);
   private StringBytes bytesRef = new StringBytes(bytes, 0, 0);
 
   public CharSequence readStr(DataInputInputStream dis) throws IOException {

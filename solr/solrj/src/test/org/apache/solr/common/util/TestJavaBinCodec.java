@@ -141,6 +141,20 @@ public class TestJavaBinCodec extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void testUtf8Length() {
+    String[] cases = {
+      "", "a", "é", "€", "😀", "\uD800", "\uDC00", "a\uD800", "\uDC00\uD800", "\uD800𐀀", "\uD800x"
+    };
+    for (String s : cases) {
+      assertEquals(s, s.getBytes(StandardCharsets.UTF_8).length, JavaBinCodec.utf8Length(s));
+    }
+    for (int i = 0; i < 1000; i++) {
+      String s = TestUtil.randomUnicodeString(random());
+      assertEquals(s, s.getBytes(StandardCharsets.UTF_8).length, JavaBinCodec.utf8Length(s));
+    }
+  }
+
+  @Test
   public void testReadAsCharSeq() throws Exception {
     List<Object> types = new ArrayList<>();
     SolrInputDocument idoc = new SolrInputDocument();
