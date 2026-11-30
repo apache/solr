@@ -58,6 +58,11 @@ public class SolrReturnFields extends ReturnFields {
   // fields matched by "*" or by a glob; explicitly named fields are always returned.
   private final Set<String> excludedFields = new HashSet<>();
   private final List<String> excludedGlobs = new ArrayList<>(1);
+  private boolean exclusionsRequested = false;
+
+  // True once a real field was named, directly or through an alias. Pseudo-fields (score,
+  // transformers, functions) don't count.
+  private boolean namesRealFields = false;
 
   // The lucene field names to request from the SolrIndexSearcher
   // This *may* include fields that will not be in the final response
@@ -185,12 +190,20 @@ public class SolrReturnFields extends ReturnFields {
     for (String fieldList : fl) {
       add(fieldList, deferredRenameAugmenters, augmenters, req);
     }
-    if (!excludedFields.isEmpty() || !excludedGlobs.isEmpty()) {
+    if (exclusionsRequested) {
       // Exclusions subtract from "all fields" (fl=-a is the same as fl=*,-a). Handle that as a
       // glob so that everything downstream already knows to load all fields and filter.
-      if (_returnAllFields || (globs.isEmpty() && explicitReturnFields == null)) {
+      if (_returnAllFields || (globs.isEmpty() && !namesRealFields)) {
         _returnAllFields = false;
         globs.add("*");
+      }
+      // Transformers created so far skipped their source fields because all fields were to be
+      // loaded. Those fields may now be excluded, so they must be loaded explicitly.
+      for (int i = 0; i < augmenters.size(); i++) {
+        String[] extra = augmenters.getTransformer(i).getExtraRequestFields();
+        if (extra != null) {
+          Collections.addAll(loadFields, extra);
+        }
       }
     }
     Map<String, String> renamedNotCopied = new HashMap<>();
@@ -241,6 +254,27 @@ public class SolrReturnFields extends ReturnFields {
     return null;
   }
 
+  /**
+   * Reads the field name or glob that follows the '-' of an exclusion. Unlike {@link
+   * #getFieldName}, it also accepts the glob characters '*' and '?'. Returns null if there is no
+   * name at the current position.
+   */
+  private static String getExcludedName(StrParser sp) {
+    int begin = sp.pos;
+    char ch = sp.ch();
+    if (ch == '$' || !(Character.isJavaIdentifierStart(ch) || ch == '*' || ch == '?')) {
+      return null;
+    }
+    while (sp.pos < sp.end) {
+      ch = sp.val.charAt(sp.pos);
+      if (!(Character.isJavaIdentifierPart(ch) || ".-*?".indexOf(ch) >= 0)) {
+        break;
+      }
+      sp.pos++;
+    }
+    return sp.val.substring(begin, sp.pos);
+  }
+
   private void add(
       String fl,
       Deque<DeferredRenameEntry> deferred,
@@ -262,18 +296,17 @@ public class SolrReturnFields extends ReturnFields {
         // exclusion: -field or -glob*
         if (sp.ch() == '-') {
           sp.pos++;
-          String excluded = getFieldName(sp);
+          String excluded = getExcludedName(sp);
           char next = sp.ch();
-          if (excluded == null || !(Character.isWhitespace(next) || next == ',' || next == 0)) {
-            sp.pos = start + 1;
-            excluded = sp.getGlobbedId(null);
-            next = sp.ch();
-          }
           if (excluded != null && (Character.isWhitespace(next) || next == ',' || next == 0)) {
-            if (excluded.indexOf('*') >= 0 || excluded.indexOf('?') >= 0) {
-              excludedGlobs.add(excluded);
-            } else {
-              excludedFields.add(excluded);
+            exclusionsRequested = true;
+            // excluding everything ("-*") is meaningless, so it is ignored
+            if (!"*".equals(excluded)) {
+              if (excluded.indexOf('*') >= 0 || excluded.indexOf('?') >= 0) {
+                excludedGlobs.add(excluded);
+              } else {
+                excludedFields.add(excluded);
+              }
             }
             continue;
           }
@@ -317,6 +350,9 @@ public class SolrReturnFields extends ReturnFields {
             // NOTE: treat as pseudoField below because `fields` will be modified on deferred
             // invocation
             addField(field, key, augmenters, true);
+            if (!SCORE.equals(field)) {
+              namesRealFields = true;
+            }
             continue;
           }
           // an invalid field name... reset the position pointer to retry
@@ -515,6 +551,9 @@ public class SolrReturnFields extends ReturnFields {
       // loadFields is returned by getLuceneFieldNames(), to be used to select which real fields
       // to load, so pseudo-fields should not be added
       loadFields.add(field);
+      if (!SCORE.equals(field)) {
+        namesRealFields = true;
+      }
     }
 
     returnFields.add(field);

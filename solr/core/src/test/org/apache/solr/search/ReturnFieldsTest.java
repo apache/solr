@@ -236,6 +236,12 @@ public class ReturnFieldsTest extends SolrTestCaseJ4 {
     assertTrue(rf.returnsField("id"));
     assertTrue(rf.returnsField("aaa2"));
 
+    // hyphens are fine inside names and globs, and the name must follow the minus directly
+    rf = new SolrReturnFields(req("fl", "-my-field,-my-attr_*"));
+    assertFalse(rf.returnsField("my-field"));
+    assertFalse(rf.returnsField("my-attr_x"));
+    assertTrue(rf.returnsField("other"));
+
     // exclusions only subtract from globs; explicit fields are still returned
     rf = new SolrReturnFields(req("fl", "id,aaa*,-aaab,-aaac*"));
     assertTrue(rf.returnsField("id"));
@@ -250,6 +256,53 @@ public class ReturnFieldsTest extends SolrTestCaseJ4 {
     assertTrue(rf.returnsField("score"));
     assertFalse(rf.returnsField("aaa"));
     assertTrue(rf.returnsField("bbb"));
+
+    // pseudo-fields are added to the result and don't cancel the exclusions, in either order
+    for (String fl :
+        new String[] {"-aaa,[docid]", "[docid],-aaa", "-aaa,score", "-aaa,f:sum(1,2)"}) {
+      rf = new SolrReturnFields(req("fl", fl));
+      assertFalse(fl, rf.returnsAllFields());
+      assertFalse(fl, rf.returnsField("aaa"));
+      assertTrue(fl, rf.returnsField("bbb"));
+      assertTrue(fl, rf.loadsField("bbb"));
+      assertNotNull(fl, rf.getTransformer());
+    }
+    rf = new SolrReturnFields(req("fl", "-aaa,[docid]"));
+    assertTrue(rf.returnsField("[docid]"));
+    rf = new SolrReturnFields(req("fl", "-aaa,s:score"));
+    assertTrue(rf.returnsScore());
+    assertTrue(rf.returnsField("s"));
+    assertTrue(rf.returnsField("bbb"));
+
+    // a real field resets the list, in either order
+    for (String fl : new String[] {"-aaa,bbb", "bbb,-aaa"}) {
+      rf = new SolrReturnFields(req("fl", fl));
+      assertTrue(fl, rf.returnsField("bbb"));
+      assertFalse(fl, rf.returnsField("ccc"));
+      assertFalse(fl, rf.hasPatternMatching());
+    }
+
+    // excluding everything is ignored
+    rf = new SolrReturnFields(req("fl", "-*"));
+    assertTrue(rf.returnsField("aaa"));
+    assertTrue(rf.loadsField("aaa"));
+    rf = new SolrReturnFields(req("fl", "-*,-aaa"));
+    assertFalse(rf.returnsField("aaa"));
+    assertTrue(rf.returnsField("bbb"));
+
+    // an alias asks for a real field, so it resets the list like a plain field name
+    rf = new SolrReturnFields(req("fl", "-title,n:name"));
+    assertTrue(rf.returnsField("n"));
+    assertFalse(rf.returnsField("title"));
+    assertFalse(rf.returnsField("other"));
+    assertFalse(rf.returnsAllFields());
+    assertFalse(rf.hasPatternMatching());
+
+    // an alias of an excluded field is still returned under the alias
+    rf = new SolrReturnFields(req("fl", "*,-name,n:name"));
+    assertTrue(rf.returnsField("n"));
+    assertTrue(rf.returnsField("other"));
+    assertTrue(rf.loadsField("name"));
 
     // a leading minus that isn't an exclusion is still a function
     rf = new SolrReturnFields(req("fl", "id,-1"));

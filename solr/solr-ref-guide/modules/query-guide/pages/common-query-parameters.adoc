@@ -212,7 +212,8 @@ Combine the wildcard character with field name to make a glob pattern for matchi
 Prefix a field name or glob pattern with `-` to exclude it.
 A field list made up only of exclusions returns every field except those excluded, so `fl=-title` is the same as `+fl=*,-title+`.
 Exclusions subtract only from the fields selected by `+*+` or a glob pattern.
-A field named explicitly is always returned, and exclusions have no effect when the field list names fields but contains no `*` or glob pattern.
+A field named explicitly, with or without an alias, is always returned, and exclusions have no effect when the field list names fields but contains no `+*+` or glob pattern.
+The score, functions and transformers are added to the result and do not count as named fields, so `fl=-title,[explain]` returns every field except `title`, plus the explain output.
 
 You can also add pseudo-fields, functions and transformers to the field list request.
 
@@ -230,6 +231,7 @@ This table shows some basic examples of how to use `fl`:
 |* |Return all the `stored` fields in each document, as well as any `docValues` fields that have `useDocValuesAsStored="true"`. This is the default value of the fl parameter.
 |* score |Return all the fields in each document, along with each field's score.
 |-title |Return every field except `title`.
+|-title,[explain] |Return every field except `title`, and the explain output.
 |`+*,-attr_* score+` |Return all fields except those starting with `attr_`, along with the score.
 |id,na*,-name_exact |Return the id field and the fields matching `na*`, except `name_exact`.
 |*,dv_field_name |Return all the `stored` fields in each document, and any `docValues` fields that have `useDocValuesAsStored="true"` and the docValues from dv_field_name even if it has `useDocValuesAsStored="false"`
