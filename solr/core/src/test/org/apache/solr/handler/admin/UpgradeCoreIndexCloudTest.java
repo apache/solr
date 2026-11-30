@@ -48,7 +48,10 @@ import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.embedded.JettySolrRunner;
 import org.apache.solr.handler.admin.api.UpgradeCoreIndex;
+import org.apache.solr.request.SolrQueryRequestBase;
 import org.apache.solr.search.SolrIndexSearcher;
+import org.apache.solr.update.AddUpdateCommand;
+import org.apache.solr.update.CommitUpdateCommand;
 import org.apache.solr.util.RefCounted;
 import org.apache.solr.util.TimeOut;
 import org.junit.After;
@@ -67,6 +70,8 @@ public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
   private static final int NUM_DOCS = 10;
   private static final int INPLACE_INCREMENT = 100;
   private static final int REPLICATION_TIMEOUT_SECS = 30;
+  private static final int OVERWRITTEN_VALUE = 999;
+  private static final long MISPLACED_DOC_VERSION = 1234L;
 
   private static VarHandle segmentInfoMinVersionHandle;
 
@@ -92,16 +97,121 @@ public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
     assertEquals("UPGRADE_SUCCESSFUL", rsp.get("upgradeStatus"));
     assertEquals(1, rsp.get("numPasses"));
 
-    // The leader forwarded every re-add, which deleted the older copies on the follower too.
+    // The leader forwarded every re-add, which replaced the older copies on the follower too. The
+    // follower's own run sees that once it commits, so it has nothing left to reindex.
+    NamedList<Object> followerRsp = upgradeIndex(follower(collection));
+    assertEquals("UPGRADE_SUCCESSFUL", followerRsp.get("upgradeStatus"));
+    assertEquals(0, followerRsp.get("numPasses"));
+
     cluster.getSolrClient().commit(collection);
     assertAllReplicasUpgraded(collection);
+    assertVersionsMatchAcrossReplicas(collection);
+  }
+
+  @Test
+  public void testFollowerUpgradeGoesThroughLeader() throws Exception {
+    final String collection = "follower_upgrade";
+    createCollectionWithDocs(collection, 2, 0);
+    // Only the follower holds older segments, as after independent merges on each replica.
+    markSegmentsAsPreviousMajor(List.of(follower(collection)));
+
+    NamedList<Object> rsp = upgradeIndex(follower(collection));
+    assertEquals("UPGRADE_SUCCESSFUL", rsp.get("upgradeStatus"));
+    assertEquals(1, rsp.get("numPasses"));
+
+    cluster.getSolrClient().commit(collection);
+    assertAllReplicasUpgraded(collection);
+    assertVersionsMatchAcrossReplicas(collection);
+  }
+
+  @Test
+  public void testInPlaceUpdateDuringFollowerPassIsRetried() throws Exception {
+    final String collection = "follower_inplace_retry";
+    createCollectionWithDocs(collection, 2, 0);
+    markSegmentsAsPreviousMajor(List.of(follower(collection)));
+    beforePass(pass -> pass == 1, () -> incrementInPlace(collection));
+
+    NamedList<Object> rsp = upgradeIndex(follower(collection));
+    assertEquals("UPGRADE_SUCCESSFUL", rsp.get("upgradeStatus"));
+    assertEquals(2, rsp.get("numPasses"));
+
+    cluster.getSolrClient().commit(collection);
+    assertAllReplicasUpgraded(collection);
+    assertInPlaceUpdatePreserved(collection);
+  }
+
+  @Test
+  public void testConcurrentDeletesAndOverwriteWin() throws Exception {
+    final String collection = "concurrent_writes";
+    createCollectionWithOldSegments(collection, 2, 0);
+    beforePass(
+        pass -> pass == 1,
+        () -> {
+          cluster.getSolrClient().deleteByQuery(collection, "id:1");
+          cluster.getSolrClient().deleteById(collection, "2");
+          SolrInputDocument overwrite = new SolrInputDocument();
+          overwrite.setField("id", "3");
+          overwrite.setField(INPLACE_FIELD, OVERWRITTEN_VALUE);
+          cluster.getSolrClient().add(collection, overwrite);
+        });
+
+    NamedList<Object> rsp = upgradeIndex(leader(collection));
+    assertEquals("UPGRADE_SUCCESSFUL", rsp.get("upgradeStatus"));
+
+    cluster.getSolrClient().commit(collection);
+    for (Replica replica : replicas(collection)) {
+      assertEquals(replica.getCoreName(), NUM_DOCS - 2, numDocs(replica));
+      assertEquals(0, query(replica, "id:1").getResults().getNumFound());
+      assertEquals(0, query(replica, "id:2").getResults().getNumFound());
+      assertEquals(OVERWRITTEN_VALUE, inPlaceFieldValue(replica, "3"));
+      assertEquals(Boolean.TRUE, upgradeIndex(replica, "checkOnly", "true").get("indexUpgraded"));
+    }
+  }
+
+  @Test
+  public void testDocumentInWrongShardIsRejected() throws Exception {
+    final String collection = "wrong_shard";
+    CollectionAdminRequest.createCollection(collection, CONFIG, 2, 1)
+        .process(cluster.getSolrClient());
+    cluster.waitForActiveCollection(collection, 2, 2);
+    DocCollection state = getCollectionState(collection);
+
+    // Write a document straight into the core of the shard its id does not route to.
+    final String id = "misplaced";
+    String routedShard =
+        state
+            .getRouter()
+            .getTargetSlice(id, null, null, new ModifiableSolrParams(), state)
+            .getName();
+    String otherShard = "shard1".equals(routedShard) ? "shard2" : "shard1";
+    Replica wrongLeader = cluster.getZkStateReader().getLeaderRetry(collection, otherShard);
+    try (SolrCore core =
+        cluster
+            .getReplicaJetty(wrongLeader)
+            .getCoreContainer()
+            .getCore(wrongLeader.getCoreName())) {
+      SolrInputDocument doc = new SolrInputDocument();
+      doc.setField("id", id);
+      doc.setField("_version_", MISPLACED_DOC_VERSION);
+      try (SolrQueryRequestBase req = new SolrQueryRequestBase(core, new ModifiableSolrParams())) {
+        AddUpdateCommand cmd = new AddUpdateCommand(req);
+        cmd.solrDoc = doc;
+        cmd.setVersion(MISPLACED_DOC_VERSION);
+        core.getUpdateHandler().addDoc(cmd);
+        core.getUpdateHandler().commit(new CommitUpdateCommand(req, false));
+      }
+    }
+    markSegmentsAsPreviousMajor(List.of(wrongLeader));
+
+    SolrException e = expectThrows(SolrException.class, () -> upgradeIndex(wrongLeader));
+    assertThat(e.getMessage(), containsString("does not match the collection's document routing"));
   }
 
   @Test
   public void testInPlaceUpdateDuringPassIsRetriedInNextPass() throws Exception {
     final String collection = "inplace_retry";
     createCollectionWithOldSegments(collection, 2, 0);
-    updateInPlaceBeforePass(collection, pass -> pass == 1);
+    beforePass(pass -> pass == 1, () -> incrementInPlace(collection));
 
     NamedList<Object> rsp = upgradeIndex(leader(collection));
     assertEquals("UPGRADE_SUCCESSFUL", rsp.get("upgradeStatus"));
@@ -109,19 +219,14 @@ public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
 
     cluster.getSolrClient().commit(collection);
     assertAllReplicasUpgraded(collection);
-    // The concurrent in-place update was not overwritten by the stale re-add from pass 1.
-    for (Replica replica : getCollectionState(collection).getSlice(SHARD).getReplicas()) {
-      assertEquals(
-          Integer.parseInt(UPDATED_DOC_ID) + INPLACE_INCREMENT,
-          inPlaceFieldValue(replica, UPDATED_DOC_ID));
-    }
+    assertInPlaceUpdatePreserved(collection);
   }
 
   @Test
   public void testPassWithoutProgressFails() throws Exception {
     final String collection = "no_progress";
     createCollectionWithOldSegments(collection, 1, 0);
-    updateInPlaceBeforePass(collection, pass -> true);
+    beforePass(pass -> true, () -> incrementInPlace(collection));
 
     SolrException e = expectThrows(SolrException.class, () -> upgradeIndex(leader(collection)));
     assertThat(e.getMessage(), containsString("made no progress in pass 2"));
@@ -131,7 +236,7 @@ public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
   public void testMaxPassesExceededFails() throws Exception {
     final String collection = "max_passes";
     createCollectionWithOldSegments(collection, 1, 0);
-    updateInPlaceBeforePass(collection, pass -> pass == 1);
+    beforePass(pass -> pass == 1, () -> incrementInPlace(collection));
 
     SolrException e =
         expectThrows(SolrException.class, () -> upgradeIndex(leader(collection), "maxPasses", "1"));
@@ -207,8 +312,12 @@ public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
 
   /** Simulates an index written by the previous Lucene major version on every replica. */
   private void markSegmentsAsPreviousMajor(String collection) {
+    markSegmentsAsPreviousMajor(replicas(collection));
+  }
+
+  private void markSegmentsAsPreviousMajor(List<Replica> replicas) {
     Version previousMajor = Version.fromBits(Version.LATEST.major - 1, 0, 0);
-    for (Replica replica : getCollectionState(collection).getSlice(SHARD).getReplicas()) {
+    for (Replica replica : replicas) {
       try (SolrCore core =
           cluster.getReplicaJetty(replica).getCoreContainer().getCore(replica.getCoreName())) {
         RefCounted<SolrIndexSearcher> searcherRef = core.getSearcher();
@@ -224,8 +333,8 @@ public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
     }
   }
 
-  /** Makes the leader's upgrade update {@link #UPDATED_DOC_ID} in place before matching passes. */
-  private void updateInPlaceBeforePass(String collection, IntPredicate onPass) {
+  /** Runs {@code action} at the start of each upgrade pass that {@code onPass} matches. */
+  private void beforePass(IntPredicate onPass, ThrowingRunnable action) {
     UpgradeCoreIndexOp.UPGRADE_CORE_INDEX_FACTORY =
         (coreContainer, asyncTracker, req, rsp) ->
             new UpgradeCoreIndex(coreContainer, asyncTracker, req, rsp) {
@@ -234,16 +343,58 @@ public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
                 if (!onPass.test(pass)) {
                   return;
                 }
-                SolrInputDocument doc = new SolrInputDocument();
-                doc.setField("id", UPDATED_DOC_ID);
-                doc.setField(INPLACE_FIELD, Map.of("inc", INPLACE_INCREMENT));
                 try {
-                  cluster.getSolrClient().add(collection, doc);
-                } catch (Exception e) {
-                  throw new RuntimeException(e);
+                  action.run();
+                } catch (Throwable t) {
+                  throw new RuntimeException(t);
                 }
               }
             };
+  }
+
+  private void incrementInPlace(String collection) throws Exception {
+    SolrInputDocument doc = new SolrInputDocument();
+    doc.setField("id", UPDATED_DOC_ID);
+    doc.setField(INPLACE_FIELD, Map.of("inc", INPLACE_INCREMENT));
+    cluster.getSolrClient().add(collection, doc);
+  }
+
+  /** The concurrent in-place update was not overwritten by the stale re-add of the first pass. */
+  private void assertInPlaceUpdatePreserved(String collection) {
+    for (Replica replica : replicas(collection)) {
+      assertEquals(
+          Integer.parseInt(UPDATED_DOC_ID) + INPLACE_INCREMENT,
+          inPlaceFieldValue(replica, UPDATED_DOC_ID));
+    }
+  }
+
+  /** Every re-add got its version from the leader, so all replicas agree on each document. */
+  private void assertVersionsMatchAcrossReplicas(String collection) {
+    List<Replica> replicas = replicas(collection);
+    for (int i = 0; i < NUM_DOCS; i++) {
+      String id = Integer.toString(i);
+      Object expected = query(replicas.get(0), "id:" + id).getResults().get(0).get("_version_");
+      for (Replica replica : replicas) {
+        assertEquals(
+            replica.getCoreName() + " id=" + id,
+            expected,
+            query(replica, "id:" + id).getResults().get(0).get("_version_"));
+      }
+    }
+  }
+
+  private List<Replica> replicas(String collection) {
+    return new ArrayList<>(getCollectionState(collection).getSlice(SHARD).getReplicas());
+  }
+
+  private Replica follower(String collection) throws Exception {
+    Replica leader = leader(collection);
+    for (Replica replica : getCollectionState(collection).getSlice(SHARD).getReplicas()) {
+      if (replica.getType() == Replica.Type.NRT && !replica.getName().equals(leader.getName())) {
+        return replica;
+      }
+    }
+    throw new AssertionError("No NRT follower in " + collection);
   }
 
   private Replica leader(String collection) throws Exception {
@@ -292,7 +443,7 @@ public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
       return client.query(
           new ModifiableSolrParams()
               .add("q", q)
-              .add("fl", "id," + INPLACE_FIELD)
+              .add("fl", "id,_version_," + INPLACE_FIELD)
               .add("distrib", "false"));
     } catch (Exception e) {
       throw new RuntimeException(e);

@@ -18,6 +18,7 @@ package org.apache.solr.handler.admin;
 
 import org.apache.solr.client.api.model.UpgradeCoreIndexRequestBody;
 import org.apache.solr.client.api.model.UpgradeCoreIndexResponse;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.common.params.CommonAdminParams;
 import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.params.SolrParams;
@@ -41,6 +42,13 @@ class UpgradeCoreIndexOp implements CoreAdminHandler.CoreAdminOp {
 
   static UpgradeCoreIndexFactory UPGRADE_CORE_INDEX_FACTORY = UpgradeCoreIndex::new;
 
+  /**
+   * Internal parameter used by the Collections API UPGRADEINDEX command, with value {@code enable}
+   * or {@code disable}: only toggles an in-memory LatestVersionMergePolicy on the core, without
+   * reindexing. Not part of the public API, though like any CoreAdmin parameter it is reachable.
+   */
+  static final String LATEST_VERSION_MERGE_POLICY_PARAM = "latestVersionMergePolicy";
+
   @Override
   public boolean isExpensive() {
     return true;
@@ -53,15 +61,36 @@ class UpgradeCoreIndexOp implements CoreAdminHandler.CoreAdminOp {
     SolrParams params = it.req.getParams();
     String cname = params.required().get(CoreAdminParams.CORE);
     final boolean isAsync = params.get(CommonAdminParams.ASYNC) != null;
+    UpgradeCoreIndex upgradeCoreIndexApi =
+        UPGRADE_CORE_INDEX_FACTORY.create(
+            it.handler.coreContainer, it.handler.coreAdminAsyncTracker, it.req, it.rsp);
+
+    final String mergePolicyMode = params.get(LATEST_VERSION_MERGE_POLICY_PARAM);
+    if (mergePolicyMode != null) {
+      final boolean enable;
+      if ("enable".equals(mergePolicyMode)) {
+        enable = true;
+      } else if ("disable".equals(mergePolicyMode)) {
+        enable = false;
+      } else {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST,
+            LATEST_VERSION_MERGE_POLICY_PARAM
+                + " must be 'enable' or 'disable', but was '"
+                + mergePolicyMode
+                + "'");
+      }
+      it.rsp.add("core", cname);
+      it.rsp.add(
+          "latestVersionMergePolicyEnabled",
+          upgradeCoreIndexApi.setLatestVersionMergePolicy(cname, enable));
+      return;
+    }
+
     final var requestBody = new UpgradeCoreIndexRequestBody();
     requestBody.updateChain = params.get(UpdateParams.UPDATE_CHAIN);
     requestBody.checkOnly = params.getBool("checkOnly", false);
     requestBody.maxPasses = params.getInt("maxPasses");
-    requestBody.latestVersionMergePolicy = params.get("latestVersionMergePolicy");
-
-    UpgradeCoreIndex upgradeCoreIndexApi =
-        UPGRADE_CORE_INDEX_FACTORY.create(
-            it.handler.coreContainer, it.handler.coreAdminAsyncTracker, it.req, it.rsp);
     final UpgradeCoreIndexResponse response =
         upgradeCoreIndexApi.upgradeCoreIndex(cname, requestBody);
     V2ApiUtils.squashIntoSolrResponseWithoutHeader(it.rsp, response);

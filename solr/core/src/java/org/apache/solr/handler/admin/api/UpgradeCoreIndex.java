@@ -46,8 +46,10 @@ import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.SolrInputField;
 import org.apache.solr.common.cloud.DocCollection;
 import org.apache.solr.common.cloud.Replica;
+import org.apache.solr.common.cloud.Slice;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.params.UpdateParams;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
@@ -93,16 +95,15 @@ import org.slf4j.LoggerFactory;
  *   <li>A re-add is dropped when the document changed after it was read, so concurrent updates and
  *       deletes win. Documents that a concurrent in-place update left in an older segment are
  *       retried in further passes, up to {@code maxPasses}; a pass that makes no progress fails.
- *   <li>Commits, expunges deletes, validates that no older-format segments remain, and removes the
- *       merge policy it installed.
+ *   <li>Commits, validates that no older-format segments remain, and removes the merge policy it
+ *       installed.
  * </ul>
  *
  * <p>In SolrCloud, the re-adds go through the normal distributed update path: the shard leader
  * checks versions and forwards accepted documents to the other replicas. Only NRT replicas and the
  * shard leader can be upgraded this way; PULL and non-leader TLOG replicas receive the upgraded
- * index by replication. The request can instead toggle the in-memory merge policy alone ({@code
- * latestVersionMergePolicy=enable|disable}), which the Collections API uses to protect every
- * replica of a shard for the duration of a collection upgrade.
+ * index by replication. {@link #setLatestVersionMergePolicy} lets the Collections API protect every
+ * replica of a shard with the in-memory merge policy for the duration of a collection upgrade.
  *
  * @see LatestVersionMergePolicy
  * @see UpgradeCoreIndexRequestBody
@@ -167,22 +168,16 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
 
     ensureReplicaCanReindex(core);
 
-    if (requestBody.latestVersionMergePolicy != null) {
-      return toggleLatestVersionMergePolicy(core, requestBody.latestVersionMergePolicy, response);
-    }
-
     final int maxPasses =
         requestBody.maxPasses == null ? DEFAULT_MAX_PASSES : requestBody.maxPasses;
     if (maxPasses < 1) {
       throw new SolrException(BAD_REQUEST, "maxPasses must be at least 1, but was " + maxPasses);
     }
 
-    RefCounted<IndexWriter> iwRef = null;
     boolean installedMergePolicy = false;
     String coreName = core.getName();
     try {
       final int numSegmentsEligibleForUpgrade;
-      long remainingDocs;
       RefCounted<SolrIndexSearcher> searcherRef = core.getSearcher();
       try {
         // Check for child documents before processing - we don't support them
@@ -194,7 +189,6 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
                   + "from the original source.");
         }
         numSegmentsEligibleForUpgrade = countSegmentsNeedingUpgrade(searcherRef.get());
-        remainingDocs = countLiveDocsInSegmentsNeedingUpgrade(searcherRef.get());
       } finally {
         searcherRef.decref();
       }
@@ -210,8 +204,13 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
 
       // Keep older-format segments out of merges until the upgrade finishes: merging an older
       // segment produces a segment that still reports the older minVersion, undoing the work.
-      iwRef = core.getSolrCoreState().getIndexWriter(core);
-      installedMergePolicy = installLatestVersionMergePolicy(iwRef.get());
+      installedMergePolicy = installLatestVersionMergePolicy(core);
+
+      // Make updates this core has already applied but not committed visible before reading. On
+      // an NRT follower these include the re-adds forwarded during the leader's upgrade, which
+      // already replaced most of its older documents.
+      doCommit(core);
+      long remainingDocs = core.withSearcher(this::countLiveDocsInSegmentsNeedingUpgrade);
 
       UpdateRequestProcessorChain updateProcessorChain =
           getUpdateProcessorChain(core, requestBody.updateChain);
@@ -244,6 +243,8 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
                   + " maxPasses value.");
         }
         numPasses++;
+        // A core reload or recovery replaces the IndexWriter and with it the merge policy.
+        installLatestVersionMergePolicy(core);
         reindexSegmentsNeedingUpgrade(core, updateProcessorChain, numPasses);
         doCommit(core);
 
@@ -277,19 +278,6 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
         remainingDocs = docsAfterPass;
       }
 
-      // After commit, run expungeDeletes to remove tombstone segments (old-format segments
-      // whose live documents have all been re-indexed into new-format segments).
-      try {
-        doExpungeDeletes(core);
-      } catch (IOException e) {
-        log.warn(
-            "expungeDeletes failed on core [{}] during index upgrade; tombstone segments may"
-                + " remain until the next merge cycle",
-            coreName,
-            e);
-        // Non-fatal: the upgrade itself succeeded; tombstone cleanup can happen later
-      }
-
       boolean indexUpgraded = isIndexUpgraded(core);
 
       if (!indexUpgraded) {
@@ -320,11 +308,12 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
       throw new CoreAdminAPIBaseException(ex);
 
     } finally {
-      if (iwRef != null) {
-        if (installedMergePolicy) {
-          removeInstalledLatestVersionMergePolicy(iwRef.get());
+      if (installedMergePolicy) {
+        try {
+          removeInstalledLatestVersionMergePolicy(core);
+        } catch (IOException e) {
+          log.warn("Failed to remove LatestVersionMergePolicy from core [{}]", coreName, e);
         }
-        iwRef.decref();
       }
     }
 
@@ -405,53 +394,54 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
     }
   }
 
-  private UpgradeCoreIndexResponse toggleLatestVersionMergePolicy(
-      SolrCore core, String mode, UpgradeCoreIndexResponse response) {
-    final boolean enable;
-    switch (mode) {
-      case "enable" -> enable = true;
-      case "disable" -> enable = false;
-      default ->
-          throw new SolrException(
-              BAD_REQUEST,
-              "latestVersionMergePolicy must be 'enable' or 'disable', but was '" + mode + "'");
-    }
-    RefCounted<IndexWriter> iwRef = null;
-    try {
-      iwRef = core.getSolrCoreState().getIndexWriter(core);
-      IndexWriter iw = iwRef.get();
-      if (enable) {
-        installLatestVersionMergePolicy(iw);
-      } else {
-        removeInstalledLatestVersionMergePolicy(iw);
+  /**
+   * Internal entry point used by the Collections API UPGRADEINDEX command to enable or disable an
+   * in-memory {@link LatestVersionMergePolicy} on a replica, without reindexing, so that the
+   * replica's own merges keep older-format segments apart for the duration of a shard upgrade.
+   *
+   * @return whether a {@link LatestVersionMergePolicy} is active after the call
+   */
+  public boolean setLatestVersionMergePolicy(String coreName, boolean enable) throws IOException {
+    try (SolrCore core = coreContainer.getCore(coreName)) {
+      if (core == null) {
+        throw new SolrException(BAD_REQUEST, "Core '" + coreName + "' not found");
       }
-      response.core = core.getName();
-      response.latestVersionMergePolicyEnabled =
-          iw.getConfig().getMergePolicy() instanceof LatestVersionMergePolicy;
-      return response;
-    } catch (IOException e) {
-      throw new CoreAdminAPIBaseException(e);
-    } finally {
-      if (iwRef != null) {
+      ensureReplicaCanReindex(core);
+      if (enable) {
+        installLatestVersionMergePolicy(core);
+      } else {
+        removeInstalledLatestVersionMergePolicy(core);
+      }
+      RefCounted<IndexWriter> iwRef = core.getSolrCoreState().getIndexWriter(core);
+      try {
+        return iwRef.get().getConfig().getMergePolicy() instanceof LatestVersionMergePolicy;
+      } finally {
         iwRef.decref();
       }
     }
   }
 
   /**
-   * Wraps the writer's merge policy in a {@link LatestVersionMergePolicy}, unless one is already in
-   * place (installed earlier, or configured in solrconfig.xml).
+   * Wraps the core's merge policy in a {@link LatestVersionMergePolicy}, unless one is already in
+   * place (installed earlier, or configured in solrconfig.xml). Only holds the IndexWriter for the
+   * duration of the call, since a held reference blocks core reloads and recovery.
    *
    * @return true if this call installed it
    */
-  private static boolean installLatestVersionMergePolicy(IndexWriter iw) {
-    synchronized (iw) {
-      MergePolicy current = iw.getConfig().getMergePolicy();
-      if (current instanceof LatestVersionMergePolicy) {
-        return false;
+  private static boolean installLatestVersionMergePolicy(SolrCore core) throws IOException {
+    RefCounted<IndexWriter> iwRef = core.getSolrCoreState().getIndexWriter(core);
+    try {
+      IndexWriter iw = iwRef.get();
+      synchronized (iw) {
+        MergePolicy current = iw.getConfig().getMergePolicy();
+        if (current instanceof LatestVersionMergePolicy) {
+          return false;
+        }
+        iw.getConfig().setMergePolicy(new InstalledLatestVersionMergePolicy(current));
+        return true;
       }
-      iw.getConfig().setMergePolicy(new InstalledLatestVersionMergePolicy(current));
-      return true;
+    } finally {
+      iwRef.decref();
     }
   }
 
@@ -459,11 +449,18 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
    * Removes a {@link LatestVersionMergePolicy} installed by {@link
    * #installLatestVersionMergePolicy}. One configured in solrconfig.xml is left alone.
    */
-  private static void removeInstalledLatestVersionMergePolicy(IndexWriter iw) {
-    synchronized (iw) {
-      if (iw.getConfig().getMergePolicy() instanceof InstalledLatestVersionMergePolicy installed) {
-        iw.getConfig().setMergePolicy(installed.unwrap());
+  private static void removeInstalledLatestVersionMergePolicy(SolrCore core) throws IOException {
+    RefCounted<IndexWriter> iwRef = core.getSolrCoreState().getIndexWriter(core);
+    try {
+      IndexWriter iw = iwRef.get();
+      synchronized (iw) {
+        MergePolicy current = iw.getConfig().getMergePolicy();
+        if (current instanceof InstalledLatestVersionMergePolicy) {
+          iw.getConfig().setMergePolicy(((InstalledLatestVersionMergePolicy) current).unwrap());
+        }
       }
+    } finally {
+      iwRef.decref();
     }
   }
 
@@ -677,19 +674,28 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
   }
 
   /**
-   * Runs expungeDeletes to clean up tombstone segments — old-format segments whose live documents
-   * have all been re-indexed into new-format segments. Without this, {@link #isIndexUpgraded} would
-   * fail because the tombstone segments still report an old {@code minVersion}.
+   * Fails when a document routes to a different shard than the one it is stored in, which means the
+   * index does not match the collection's routing (for example, index files copied between shards).
+   * Its re-add would be sent to the other shard and dropped there, so it could never be upgraded.
    */
-  private void doExpungeDeletes(SolrCore core) throws IOException {
-    try (SolrQueryRequestBase req = new SolrQueryRequestBase(core, new ModifiableSolrParams())) {
-      CommitUpdateCommand cmd = new CommitUpdateCommand(req, false);
-      cmd.expungeDeletes = true;
-      core.getUpdateHandler().commit(cmd);
-    } catch (IOException ioEx) {
-      log.warn(
-          "Error during expungeDeletes on core [{}] during index upgrade", core.getName(), ioEx);
-      throw ioEx;
+  private static void ensureRoutesToShard(
+      AddUpdateCommand cmd, DocCollection collection, String shardId, SolrParams params) {
+    Slice target =
+        collection
+            .getRouter()
+            .getTargetSlice(
+                cmd.getIndexedIdStr(), cmd.getSolrInputDocument(), null, params, collection);
+    if (target != null && !target.getName().equals(shardId)) {
+      throw new SolrException(
+          BAD_REQUEST,
+          "Document "
+              + cmd.getPrintableId()
+              + " is stored in shard '"
+              + shardId
+              + "' but its id routes it to shard '"
+              + target.getName()
+              + "', so this shard's index does not match the collection's document routing and"
+              + " UPGRADEINDEX cannot re-add it.");
     }
   }
 
@@ -710,6 +716,15 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
 
     // Exclude copy field targets to avoid duplicating values on reindex
     Set<String> nonStoredDVFields = docFetcher.getNonStoredDVsWithoutCopyTargets();
+
+    CloudDescriptor cloudDescriptor = core.getCoreDescriptor().getCloudDescriptor();
+    DocCollection collection =
+        cloudDescriptor == null
+            ? null
+            : core.getCoreContainer()
+                .getZkController()
+                .getClusterState()
+                .getCollection(cloudDescriptor.getCollectionName());
 
     UpdateLog ulog = core.getUpdateHandler().getUpdateLog();
     VersionInfo vinfo = ulog == null ? null : ulog.getVersionInfo();
@@ -756,6 +771,10 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
                     + "' has no "
                     + CommonParams.VERSION_FIELD
                     + " value, so it cannot be re-added safely alongside concurrent updates.");
+          }
+          if (collection != null) {
+            ensureRoutesToShard(
+                currDocCmd, collection, cloudDescriptor.getShardId(), solrRequest.getParams());
           }
           processor.processAdd(currDocCmd);
         }

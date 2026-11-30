@@ -953,17 +953,6 @@ Raise it if the upgrade stops at this limit because documents are being updated 
 If `true`, only reports whether the index still contains older-format segments, without changing anything.
 Allowed on any replica type.
 
-`latestVersionMergePolicy`::
-+
-[%autowidth,frame=none]
-|===
-|Optional |Default: none
-|===
-+
-If set to `enable`, wraps the core's merge policy in an in-memory `LatestVersionMergePolicy`, which keeps older-format segments from being merged with current-format ones; `disable` removes a policy installed this way.
-No reindexing is done when this parameter is set.
-The setting is lost when the core is reloaded, and a `LatestVersionMergePolicyFactory` configured in `solrconfig.xml` is not affected.
-
 === UPGRADEINDEX Response
 
 On success, the response includes:
@@ -986,9 +975,6 @@ On failure, an exception is thrown with error details.
 
 `indexUpgraded`::
 With `checkOnly=true`, whether the index contains no older-format segments.
-
-`latestVersionMergePolicyEnabled`::
-With `latestVersionMergePolicy`, whether an in-memory `LatestVersionMergePolicy` is active on the core after the request.
 
 === UPGRADEINDEX Examples
 

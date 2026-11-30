@@ -42,16 +42,6 @@ public class UpgradeCoreIndexRequestBody {
 
   @Schema(
       description =
-          "When set to 'enable' or 'disable', only toggles an in-memory LatestVersionMergePolicy"
-              + " on the core's IndexWriter, without reindexing. 'enable' stops older-format"
-              + " segments from being merged with current-format ones; 'disable' removes a policy"
-              + " installed this way. Used by the Collections API UPGRADEINDEX command to protect"
-              + " every replica of a shard for the duration of an upgrade.")
-  @JsonProperty
-  public String latestVersionMergePolicy;
-
-  @Schema(
-      description =
           "When true, only checks whether the index contains old-format segments without performing"
               + " any upgrade. Returns the number of segments needing upgrade and whether the index"
               + " is already at the current Lucene format. No writes are performed.")
