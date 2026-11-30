@@ -24,12 +24,6 @@ examples:
       - any-glob-to-any-file:
           - solr/example/**
 
-# Add 'bats-tests' label
-bats-tests:
-  - changed-files:
-      - any-glob-to-any-file:
-          - solr/packaging/tests/**
-
 # Add 'docker' label for changes to docker
 docker:
   - changed-files:
@@ -95,6 +89,7 @@ admin-ui:
       - any-glob-to-any-file:
           - solr/webapp/**
           - solr/ui/**
+          - ui/**
 
 # Add labels for changes to solr modules
 module:analysis-extras:
@@ -106,6 +101,16 @@ module:clustering:
   - changed-files:
       - any-glob-to-any-file:
           - solr/modules/clustering/**
+
+module:cross-dc:
+  - changed-files:
+      - any-glob-to-any-file:
+          - solr/modules/cross-dc/**
+
+module:cuvs:
+  - changed-files:
+      - any-glob-to-any-file:
+          - solr/modules/cuvs/**
 
 module:extraction:
   - changed-files:
@@ -126,6 +131,11 @@ module:langid:
   - changed-files:
       - any-glob-to-any-file:
           - solr/modules/langid/**
+
+module:language-models:
+  - changed-files:
+      - any-glob-to-any-file:
+          - solr/modules/language-models/**
 
 module:ltr:
   - changed-files:
@@ -158,6 +168,9 @@ tests:
       - any-glob-to-any-file:
           - '**/src/test/**'
           - '**/src/test-files/**'
+          # The CATS harness library is test infrastructure, but ships in src/java.
+          - solr/test-framework/src/java/org/apache/solr/cats/**
+          - solr/test-framework/src/java/org/apache/solr/shell/**
 
 # Add category labels loosely based on java packages
 # Add 'api' label

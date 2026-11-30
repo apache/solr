@@ -32,7 +32,6 @@ import java.util.UUID;
 import org.apache.lucene.tests.util.TestUtil;
 import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.impl.CloudSolrClient;
-import org.apache.solr.client.solrj.jetty.CloudJettySolrClient;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest.ClusterProp;
 import org.apache.solr.client.solrj.request.QueryRequest;
@@ -191,7 +190,6 @@ public abstract class AbstractCloudBackupRestoreTestCase extends SolrCloudTestCa
       CollectionAdminRequest.Backup backup =
           CollectionAdminRequest.backupCollection(getCollectionName(), backupName)
               .setLocation(backupLocation)
-              .setIncremental(false)
               .setRepositoryName(getBackupRepoName());
       assertEquals(0, backup.process(solrClient).getStatus());
     }
@@ -240,7 +238,6 @@ public abstract class AbstractCloudBackupRestoreTestCase extends SolrCloudTestCa
     // Do not specify the backup location.
     CollectionAdminRequest.Backup backup =
         CollectionAdminRequest.backupCollection(collectionName, backupName)
-            .setIncremental(false)
             .setRepositoryName(getBackupRepoName());
     try {
       backup.process(solrClient);
@@ -314,7 +311,6 @@ public abstract class AbstractCloudBackupRestoreTestCase extends SolrCloudTestCa
     {
       CollectionAdminRequest.Backup backup =
           CollectionAdminRequest.backupCollection(collectionName, backupName)
-              .setIncremental(false)
               .setLocation(backupLocation)
               .setRepositoryName(getBackupRepoName());
       if (random().nextBoolean()) {
@@ -396,12 +392,16 @@ public abstract class AbstractCloudBackupRestoreTestCase extends SolrCloudTestCa
 
     Map<String, Integer> numReplicasByNodeName = new HashMap<>();
     restoreCollection
-        .getReplicas()
+        .getSlices()
         .forEach(
-            x -> {
-              numReplicasByNodeName.put(
-                  x.getNodeName(), numReplicasByNodeName.getOrDefault(x.getNodeName(), 0) + 1);
-            });
+            slice ->
+                slice
+                    .getReplicas()
+                    .forEach(
+                        x ->
+                            numReplicasByNodeName.put(
+                                x.getNodeName(),
+                                numReplicasByNodeName.getOrDefault(x.getNodeName(), 0) + 1)));
     numReplicasByNodeName.forEach(
         (k, v) -> {
           assertTrue(
@@ -467,12 +467,13 @@ public abstract class AbstractCloudBackupRestoreTestCase extends SolrCloudTestCa
   public static Map<String, Integer> getShardToDocCountMap(
       CloudSolrClient client, DocCollection docCollection) throws SolrServerException, IOException {
     Map<String, Integer> shardToDocCount = new TreeMap<>();
-    var jettySolrClient = ((CloudJettySolrClient) client).getHttpClient();
     for (Slice slice : docCollection.getActiveSlices()) {
       long docsInShard =
           new QueryRequest("/select", params("q", "*:*", "distrib", "false"))
               .processWithBaseUrl(
-                  jettySolrClient, slice.getLeader().getBaseUrl(), slice.getLeader().getCoreName())
+                  client.getHttpClient(),
+                  slice.getLeader().getBaseUrl(),
+                  slice.getLeader().getCoreName())
               .getResults()
               .getNumFound();
       shardToDocCount.put(slice.getName(), (int) docsInShard);

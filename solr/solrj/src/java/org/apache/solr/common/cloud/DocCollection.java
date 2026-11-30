@@ -21,7 +21,6 @@ import static org.apache.solr.common.util.Utils.toJSONString;
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Iterator;
@@ -33,11 +32,15 @@ import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import net.jcip.annotations.Immutable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** A Solr Collection; it's state/metadata. */
+/**
+ * A Solr Collection; it's state/metadata. Immutable, except that with per-replica-state (PRS), the
+ * replica states are refreshed in place.
+ */
 @Immutable
 public class DocCollection extends ZkNodeProps implements Iterable<Slice> {
 
@@ -413,13 +416,9 @@ public class DocCollection extends ZkNodeProps implements Iterable<Slice> {
     return getSlices().iterator();
   }
 
-  @Deprecated // low usage and builds an ArrayList (surprising)
-  public List<Replica> getReplicas() {
-    List<Replica> replicas = new ArrayList<>();
-    for (Slice slice : this) {
-      replicas.addAll(slice.getReplicas());
-    }
-    return replicas;
+  /** Stream of all replicas across all slices. */
+  public Stream<Replica> replicaStream() {
+    return getSlices().stream().flatMap(slice -> slice.getReplicas().stream());
   }
 
   @Override

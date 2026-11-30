@@ -53,6 +53,7 @@ import org.apache.solr.search.DocIterator;
 import org.apache.solr.search.DocList;
 import org.apache.solr.security.AuthorizationContext;
 import org.apache.solr.util.BaseTestHarness;
+import org.apache.solr.util.ErrorLogMuter;
 import org.apache.solr.util.SolrMetricTestUtils;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -106,6 +107,18 @@ public class BasicFunctionalityTest extends SolrTestCaseJ4 {
   @Test
   public void testIgnoredFields() {
     assertU("adding doc with ignored field", adoc("id", "42", "foo_ignored", "blah blah"));
+    assertU("adding doc with ignored StrField", adoc("id", "43", "ignored_foo", "blah blah"));
+    assertU("adding doc with ignored BoolField", adoc("id", "44", "ignored_bool_foo", "true"));
+    assertU("adding doc with ignored BinaryField", adoc("id", "45", "ignored_bin_foo", "blah"));
+    assertU(
+        "adding doc with ignored SortableBinaryField",
+        adoc("id", "46", "ignored_sbin_foo", "blah"));
+    assertU(
+        "adding doc with ignored SortableTextField", adoc("id", "47", "ignored_stxt_foo", "blah"));
+    assertU("adding doc with ignored CollationField", adoc("id", "48", "ignored_coll_foo", "blah"));
+    assertU(
+        "adding doc with ignored ICUCollationField", adoc("id", "49", "ignored_icu_foo", "blah"));
+    assertU("adding doc with ignored TrieField", adoc("id", "50", "ignored_trie_foo", "1"));
     assertU("commit", commit());
 
     // :TODO: the behavior of querying on an unindexed field should be better specified in the
@@ -115,6 +128,14 @@ public class BasicFunctionalityTest extends SolrTestCaseJ4 {
         req("bar_ignored:yo id:42"),
         "//*[@numFound='1']",
         "//str[@name='id'][.='42']");
+    assertQ("query doc with ignored StrField", req("id:43"), "//*[@numFound='1']");
+    assertQ("query doc with ignored BoolField", req("id:44"), "//*[@numFound='1']");
+    assertQ("query doc with ignored BinaryField", req("id:45"), "//*[@numFound='1']");
+    assertQ("query doc with ignored SortableBinaryField", req("id:46"), "//*[@numFound='1']");
+    assertQ("query doc with ignored SortableTextField", req("id:47"), "//*[@numFound='1']");
+    assertQ("query doc with ignored CollationField", req("id:48"), "//*[@numFound='1']");
+    assertQ("query doc with ignored ICUCollationField", req("id:49"), "//*[@numFound='1']");
+    assertQ("query doc with ignored TrieField", req("id:50"), "//*[@numFound='1']");
   }
 
   @Test
@@ -288,120 +309,127 @@ public class BasicFunctionalityTest extends SolrTestCaseJ4 {
   }
 
   @Test
+  @SuppressWarnings("try")
   public void testClientErrorOnMalformedDate() {
     final String BAD_VALUE = "NOT_A_DATE";
-    ignoreException(BAD_VALUE);
+    try (ErrorLogMuter ignored = ErrorLogMuter.regex(BAD_VALUE)) {
 
-    final List<String> FIELDS = new ArrayList<>();
-    for (String type :
-        new String[] {"tdt", "tdt1", "tdtdv", "tdtdv1", "dt_dv", "dt_dvo", "dt", "dt1", "dt_os"}) {
-      FIELDS.add("malformed_" + type);
-    }
-
-    // test that malformed numerics cause client error not server error
-    for (String field : FIELDS) {
-      SolrException e1 =
-          expectThrows(
-              SolrException.class,
-              "Didn't encounter an error trying to add a bad date: " + field,
-              () -> h.update(add(doc("id", "100", field, BAD_VALUE))));
-      String msg1 = e1.getMessage();
-      assertTrue(
-          "not an (update) client error on field: " + field + " : " + msg1,
-          400 <= e1.code() && e1.code() < 500);
-      assertTrue(
-          "(update) client error does not mention bad value: " + msg1, msg1.contains(BAD_VALUE));
-      assertTrue("client error does not mention document id: " + msg1, msg1.contains("[doc=100]"));
-      SchemaField sf = h.getCore().getLatestSchema().getField(field);
-      if (!sf.hasDocValues() && !sf.indexed()) {
-        continue;
+      final List<String> FIELDS = new ArrayList<>();
+      for (String type :
+          new String[] {
+            "tdt", "tdt1", "tdtdv", "tdtdv1", "dt_dv", "dt_dvo", "dt", "dt1", "dt_os"
+          }) {
+        FIELDS.add("malformed_" + type);
       }
-      SolrException e2 =
-          expectThrows(
-              SolrException.class,
-              "Didn't encounter an error trying to add a bad date: " + field,
-              () -> h.query(req("q", field + ":" + BAD_VALUE)));
-      String msg2 = e2.toString();
-      assertTrue(
-          "not a (search) client error on field: " + field + " : " + msg2,
-          400 <= e2.code() && e2.code() < 500);
-      assertTrue(
-          "(search) client error does not mention bad value: " + msg2, msg2.contains(BAD_VALUE));
 
-      SolrException e3 =
-          expectThrows(
-              SolrException.class,
-              "Didn't encounter an error trying to add a bad date: " + field,
-              () -> h.query(req("q", field + ":[NOW TO " + BAD_VALUE + "]")));
-      String msg3 = e3.toString();
-      assertTrue(
-          "not a (search) client error on field: " + field + " : " + msg3,
-          400 <= e3.code() && e3.code() < 500);
-      assertTrue(
-          "(search) client error does not mention bad value: " + msg3, msg3.contains(BAD_VALUE));
+      // test that malformed numerics cause client error not server error
+      for (String field : FIELDS) {
+        SolrException e1 =
+            expectThrows(
+                SolrException.class,
+                "Didn't encounter an error trying to add a bad date: " + field,
+                () -> h.update(add(doc("id", "100", field, BAD_VALUE))));
+        String msg1 = e1.getMessage();
+        assertTrue(
+            "not an (update) client error on field: " + field + " : " + msg1,
+            400 <= e1.code() && e1.code() < 500);
+        assertTrue(
+            "(update) client error does not mention bad value: " + msg1, msg1.contains(BAD_VALUE));
+        assertTrue(
+            "client error does not mention document id: " + msg1, msg1.contains("[doc=100]"));
+        SchemaField sf = h.getCore().getLatestSchema().getField(field);
+        if (!sf.hasDocValues() && !sf.indexed()) {
+          continue;
+        }
+        SolrException e2 =
+            expectThrows(
+                SolrException.class,
+                "Didn't encounter an error trying to add a bad date: " + field,
+                () -> h.query(req("q", field + ":" + BAD_VALUE)));
+        String msg2 = e2.toString();
+        assertTrue(
+            "not a (search) client error on field: " + field + " : " + msg2,
+            400 <= e2.code() && e2.code() < 500);
+        assertTrue(
+            "(search) client error does not mention bad value: " + msg2, msg2.contains(BAD_VALUE));
+
+        SolrException e3 =
+            expectThrows(
+                SolrException.class,
+                "Didn't encounter an error trying to add a bad date: " + field,
+                () -> h.query(req("q", field + ":[NOW TO " + BAD_VALUE + "]")));
+        String msg3 = e3.toString();
+        assertTrue(
+            "not a (search) client error on field: " + field + " : " + msg3,
+            400 <= e3.code() && e3.code() < 500);
+        assertTrue(
+            "(search) client error does not mention bad value: " + msg3, msg3.contains(BAD_VALUE));
+      }
     }
   }
 
   @Test
+  @SuppressWarnings("try")
   public void testClientErrorOnMalformedNumbers() {
 
     final String BAD_VALUE = "NOT_A_NUMBER";
-    ignoreException(BAD_VALUE);
+    try (ErrorLogMuter ignored = ErrorLogMuter.regex(BAD_VALUE)) {
 
-    final List<String> FIELDS = new ArrayList<>();
-    for (String type :
-        new String[] {
-          "ti", "tf", "td", "tl",
-          "i", "f", "d", "l",
-          "i_dv", "f_dv", "d_dv", "l_dv",
-          "i_dvo", "f_dvo", "d_dvo", "l_dvo",
-          "i_os", "f_os", "d_os", "l_os"
-        }) {
-      FIELDS.add("malformed_" + type);
-    }
-
-    // test that malformed numerics cause client error not server error
-    for (String field : FIELDS) {
-      SolrException e1 =
-          expectThrows(
-              SolrException.class,
-              "Didn't encounter an error trying to add a non-number: " + field,
-              () -> h.update(add(doc("id", "100", field, BAD_VALUE))));
-      String msg1 = e1.toString();
-      assertTrue(
-          "not an (update) client error on field: " + field + " : " + msg1,
-          400 <= e1.code() && e1.code() < 500);
-      assertTrue(
-          "(update) client error does not mention bad value: " + msg1, msg1.contains(BAD_VALUE));
-      assertTrue("client error does not mention document id", msg1.contains("[doc=100]"));
-      SchemaField sf = h.getCore().getLatestSchema().getField(field);
-      if (!sf.hasDocValues() && !sf.indexed()) {
-        continue;
+      final List<String> FIELDS = new ArrayList<>();
+      for (String type :
+          new String[] {
+            "ti", "tf", "td", "tl",
+            "i", "f", "d", "l",
+            "i_dv", "f_dv", "d_dv", "l_dv",
+            "i_dvo", "f_dvo", "d_dvo", "l_dvo",
+            "i_os", "f_os", "d_os", "l_os"
+          }) {
+        FIELDS.add("malformed_" + type);
       }
 
-      SolrException e2 =
-          expectThrows(
-              SolrException.class,
-              "Didn't encounter an error trying to add a non-number: " + field,
-              () -> h.query(req("q", field + ":" + BAD_VALUE)));
-      String msg2 = e2.toString();
-      assertTrue(
-          "not a (search) client error on field: " + field + " : " + msg2,
-          400 <= e2.code() && e2.code() < 500);
-      assertTrue(
-          "(search) client error does not mention bad value: " + msg2, msg2.contains(BAD_VALUE));
+      // test that malformed numerics cause client error not server error
+      for (String field : FIELDS) {
+        SolrException e1 =
+            expectThrows(
+                SolrException.class,
+                "Didn't encounter an error trying to add a non-number: " + field,
+                () -> h.update(add(doc("id", "100", field, BAD_VALUE))));
+        String msg1 = e1.toString();
+        assertTrue(
+            "not an (update) client error on field: " + field + " : " + msg1,
+            400 <= e1.code() && e1.code() < 500);
+        assertTrue(
+            "(update) client error does not mention bad value: " + msg1, msg1.contains(BAD_VALUE));
+        assertTrue("client error does not mention document id", msg1.contains("[doc=100]"));
+        SchemaField sf = h.getCore().getLatestSchema().getField(field);
+        if (!sf.hasDocValues() && !sf.indexed()) {
+          continue;
+        }
 
-      SolrException e3 =
-          expectThrows(
-              SolrException.class,
-              "Didn't encounter an error trying to add a non-number: " + field,
-              () -> h.query(req("q", field + ":[10 TO " + BAD_VALUE + "]")));
-      String msg3 = e3.toString();
-      assertTrue(
-          "not a (search) client error on field: " + field + " : " + msg3,
-          400 <= e3.code() && e3.code() < 500);
-      assertTrue(
-          "(search) client error does not mention bad value: " + msg3, msg3.contains(BAD_VALUE));
+        SolrException e2 =
+            expectThrows(
+                SolrException.class,
+                "Didn't encounter an error trying to add a non-number: " + field,
+                () -> h.query(req("q", field + ":" + BAD_VALUE)));
+        String msg2 = e2.toString();
+        assertTrue(
+            "not a (search) client error on field: " + field + " : " + msg2,
+            400 <= e2.code() && e2.code() < 500);
+        assertTrue(
+            "(search) client error does not mention bad value: " + msg2, msg2.contains(BAD_VALUE));
+
+        SolrException e3 =
+            expectThrows(
+                SolrException.class,
+                "Didn't encounter an error trying to add a non-number: " + field,
+                () -> h.query(req("q", field + ":[10 TO " + BAD_VALUE + "]")));
+        String msg3 = e3.toString();
+        assertTrue(
+            "not a (search) client error on field: " + field + " : " + msg3,
+            400 <= e3.code() && e3.code() < 500);
+        assertTrue(
+            "(search) client error does not mention bad value: " + msg3, msg3.contains(BAD_VALUE));
+      }
     }
   }
 
@@ -728,12 +756,12 @@ public class BasicFunctionalityTest extends SolrTestCaseJ4 {
 
     assertQ(
         "defaults handler returns fewer matches",
-        req("q", "id:[42 TO 47]", "qt", "/defaults"),
+        reqWithPath("/defaults", "q", "id:[42 TO 47]"),
         "*[count(//doc)=4]");
 
     assertQ(
         "defaults handler includes highlighting",
-        req("q", "name:Zapp OR title:General", "qt", "/defaults"),
+        reqWithPath("/defaults", "q", "name:Zapp OR title:General"),
         "//lst[@name='highlighting']");
   }
 
@@ -759,7 +787,7 @@ public class BasicFunctionalityTest extends SolrTestCaseJ4 {
 
     SolrQueryRequest req = req("q", "id:7777", "fl", "id,title,test_hlt");
     SolrQueryResponse rsp = new SolrQueryResponse();
-    core.execute(core.getRequestHandler(req.getParams().get(CommonParams.QT)), req, rsp);
+    core.execute(core.getRequestHandler(null), req, rsp);
 
     DocList dl = ((ResultContext) rsp.getResponse()).getDocList();
     Document d = req.getSearcher().getDocFetcher().doc(dl.iterator().nextDoc());
@@ -786,7 +814,7 @@ public class BasicFunctionalityTest extends SolrTestCaseJ4 {
     // initial request
     SolrQueryRequest req = req("q", "id:7777", "fl", "id,title");
     SolrQueryResponse rsp = new SolrQueryResponse();
-    core.execute(core.getRequestHandler(req.getParams().get(CommonParams.QT)), req, rsp);
+    core.execute(core.getRequestHandler(null), req, rsp);
 
     DocList dl = ((ResultContext) rsp.getResponse()).getDocList();
     DocIterator di = dl.iterator();
@@ -808,7 +836,7 @@ public class BasicFunctionalityTest extends SolrTestCaseJ4 {
     // followup request, different fl
     req = req("q", "id:7777", "fl", "id,test_hlt");
     rsp = new SolrQueryResponse();
-    core.execute(core.getRequestHandler(req.getParams().get(CommonParams.QT)), req, rsp);
+    core.execute(core.getRequestHandler(null), req, rsp);
 
     dl = ((ResultContext) rsp.getResponse()).getDocList();
     di = dl.iterator();
@@ -973,6 +1001,7 @@ public class BasicFunctionalityTest extends SolrTestCaseJ4 {
   }
 
   @Test
+  @SuppressWarnings("try")
   public void testAbuseOfSort() {
 
     assertU(
@@ -988,25 +1017,25 @@ public class BasicFunctionalityTest extends SolrTestCaseJ4 {
 
     assertU(commit());
 
-    for (String f : Arrays.asList("sortabuse_not_uninvertible", "sortabuse_t")) {
-      RuntimeException outerEx =
-          expectThrows(
-              RuntimeException.class,
-              () -> {
-                ignoreException("sortabuse");
-                assertQ(
-                    "sort on something that shouldn't work",
-                    req("q", "*:*", "sort", f + " asc"),
-                    "*[count(//doc)=2]");
-              });
-      Throwable root = getRootCause(outerEx);
-      assertEquals("sort exception root cause", SolrException.class, root.getClass());
-      SolrException e = (SolrException) root;
-      assertEquals(
-          "incorrect error type",
-          SolrException.ErrorCode.BAD_REQUEST,
-          SolrException.ErrorCode.getErrorCode(e.code()));
-      assertTrue("exception doesn't contain field name", e.getMessage().contains(f));
+    try (ErrorLogMuter ignored = ErrorLogMuter.regex("sortabuse")) {
+      for (String f : Arrays.asList("sortabuse_not_uninvertible", "sortabuse_t")) {
+        RuntimeException outerEx =
+            expectThrows(
+                RuntimeException.class,
+                () ->
+                    assertQ(
+                        "sort on something that shouldn't work",
+                        req("q", "*:*", "sort", f + " asc"),
+                        "*[count(//doc)=2]"));
+        Throwable root = getRootCause(outerEx);
+        assertEquals("sort exception root cause", SolrException.class, root.getClass());
+        SolrException e = (SolrException) root;
+        assertEquals(
+            "incorrect error type",
+            SolrException.ErrorCode.BAD_REQUEST,
+            SolrException.ErrorCode.getErrorCode(e.code()));
+        assertTrue("exception doesn't contain field name", e.getMessage().contains(f));
+      }
     }
   }
 
