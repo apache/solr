@@ -1,23 +1,20 @@
 https://issues.apache.org/jira/browse/SOLR-XXXXX
 
 <!--
-_(If you are a project committer then you may remove some/all of the following template.)_
+**Please read [How to Contribute](https://github.com/apache/solr/blob/main/dev-docs/how-to-contribute.adoc) before opening a PR.**
+
+**AI use:** AI tools are welcome, but disclose AI-written text -- see "Use of AI / Generative Tooling" in How to Contribute.
+* Mark AI-written prose in this description and in comments (a 🤖 is enough).
+* If AI substantially generated this PR, put a trailer like `Generated-by: <tool>` (or similar) in the commit message(s).
 
 Before creating a pull request, please file an issue in the ASF Jira system for Solr:
-
-* https://issues.apache.org/jira/projects/SOLR
-
+https://issues.apache.org/jira/projects/SOLR
 For something minor (i.e. that wouldn't be worth putting in release notes), you can skip JIRA.
-To create a Jira issue, you will need to create an account there first.
 
-The title of the PR should reference the Jira issue number in the form:
+Title the PR "SOLR-####: <short description>" (SOLR fully capitalized) so Jira is updated with review comments and commits.
 
-* SOLR-####: <short description of problem or changes>
-
-SOLR must be fully capitalized. A short description helps people scanning pull requests for items they can work on.
-
-Properly referencing the issue in the title ensures that Jira is correctly updated with code review comments and commits. -->
-
+Committers may remove some/all of this template.
+-->
 
 # Description
 
@@ -26,14 +23,10 @@ Please provide a short description of the changes you're making with this pull r
 # Solution
 
 Please provide a short description of the approach taken to implement your solution.
-We appreciate transparent disclosure of significant [AI Coding assistants](https://github.com/apache/solr/blob/main/dev-docs/how-to-contribute.adoc#setup-for-contributing) usage.
 
 # Tests
 
 Please describe the tests you've developed or run to confirm this patch implements the feature or solves the problem.
 
-# Checklist
-
-Please review the following and check all that apply:
-
-- [ ] I have reviewed the guidelines for [How to Contribute](https://github.com/apache/solr/blob/main/CONTRIBUTING.md) and my code conforms to the standards described there to the best of my ability.
+- [ ] I have reviewed and understand all changes in this PR.
+      (Not yet? Open the PR as a draft, and check this when you mark it ready.)
