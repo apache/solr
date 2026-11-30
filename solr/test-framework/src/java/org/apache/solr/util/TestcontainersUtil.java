@@ -20,7 +20,6 @@ package org.apache.solr.util;
 import com.github.dockerjava.api.command.PullImageResultCallback;
 import java.lang.invoke.MethodHandles;
 import java.util.concurrent.TimeUnit;
-import org.apache.solr.common.util.EnvUtils;
 import org.junit.Assume;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,7 +50,7 @@ public final class TestcontainersUtil {
    * @param dockerImage the Docker image to check
    */
   public static void assumeContainerAvailable(String dockerImage) {
-    String dockerProp = EnvUtils.getProperty(SYSPROP_DOCKER);
+    String dockerProp = System.getProperty(SYSPROP_DOCKER);
     Assume.assumeFalse(SYSPROP_DOCKER + "=false; skipping test", "false".equals(dockerProp));
     boolean available = DockerClientFactory.instance().isDockerAvailable();
     if ("true".equals(dockerProp) && !available) {
