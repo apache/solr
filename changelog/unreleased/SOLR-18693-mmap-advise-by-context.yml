@@ -1,0 +1,11 @@
+title: >
+  MMapDirectoryFactory can opt in to Lucene MMapDirectory ADVISE_BY_CONTEXT read advice via
+  adviseByContext=true, restoring context-based madvise for merge/flush and DataAccessHints
+  after Lucene 10.3 stopped applying it by default.
+type: added
+authors:
+  - name: Prithvi S
+    nick: iprithv
+links:
+  - name: SOLR-18693
+    url: https://issues.apache.org/jira/browse/SOLR-18693

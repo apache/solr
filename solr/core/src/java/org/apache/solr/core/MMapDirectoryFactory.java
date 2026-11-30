@@ -36,11 +36,14 @@ import org.slf4j.LoggerFactory;
  * <ul>
  *   <li>maxChunkSize -- The Max chunk size. See {@link MMapDirectory#MMapDirectory(Path,
  *       LockFactory, long)}
+ *   <li>preload -- When true, preload mapped index files into the page cache (default false)
+ *   <li>adviseByContext -- When true, use {@link MMapDirectory#ADVISE_BY_CONTEXT} (default false)
  * </ul>
  */
 public class MMapDirectoryFactory extends StandardDirectoryFactory {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
   boolean preload;
+  boolean adviseByContext;
   private long maxChunk;
 
   @Override
@@ -58,12 +61,20 @@ public class MMapDirectoryFactory extends StandardDirectoryFactory {
           "To disable unmapping, pass -Dorg.apache.lucene.store.MMapDirectory.enableUnmapHack=false on Solr's command line.");
     }
     preload = params.getBool("preload", false); // default turn-off
+    adviseByContext = params.getBool("adviseByContext", false);
   }
 
   @Override
   protected Directory create(String path, LockFactory lockFactory) throws IOException {
     MMapDirectory mapDirectory = new MMapDirectory(Path.of(path), lockFactory, maxChunk);
-    mapDirectory.setPreload((s, ioContext) -> preload);
+    configure(mapDirectory);
     return mapDirectory;
+  }
+
+  void configure(MMapDirectory mapDirectory) {
+    mapDirectory.setPreload((s, ioContext) -> preload);
+    if (adviseByContext) {
+      mapDirectory.setReadAdvice(MMapDirectory.ADVISE_BY_CONTEXT);
+    }
   }
 }
