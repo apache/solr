@@ -51,9 +51,11 @@ public final class TestcontainersUtil {
    */
   public static void assumeContainerAvailable(String dockerImage) {
     String dockerProp = System.getProperty(SYSPROP_DOCKER);
-    Assume.assumeFalse(SYSPROP_DOCKER + "=false; skipping test", "false".equals(dockerProp));
+    boolean unset = dockerProp == null;
+    boolean require = !unset && Boolean.parseBoolean(dockerProp);
+    Assume.assumeFalse(SYSPROP_DOCKER + "=false; skipping test", !unset && !require);
     boolean available = DockerClientFactory.instance().isDockerAvailable();
-    if ("true".equals(dockerProp) && !available) {
+    if (require && !available) {
       throw new IllegalStateException(SYSPROP_DOCKER + "=true but Docker is not available");
     }
     Assume.assumeTrue("Docker/Testcontainers not available; skipping test", available);
