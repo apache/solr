@@ -189,7 +189,7 @@ public class QueryUtils {
     return switch (q) {
       case WrappedQuery wq -> makeQueryable(wq.getWrappedQuery()); // recursion
       case BooleanQuery bq -> fixNegativeQuery(bq);
-      default -> q;
+      case null, default -> q;
     };
   }
 

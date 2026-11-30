@@ -105,6 +105,9 @@ public class TestQueryUtils extends SolrTestCaseJ4 {
     TermQuery tq = new TermQuery(new Term("hi", "there"));
     BooleanQuery neg = new BooleanQuery.Builder().add(tq, BooleanClause.Occur.MUST_NOT).build();
 
+    // null passes through (e.g. all clauses removed by the analyzer)
+    assertNull(QueryUtils.makeQueryable(null));
+
     // non-boolean, non-wrapped unchanged
     assertSame(tq, QueryUtils.makeQueryable(tq));
 
