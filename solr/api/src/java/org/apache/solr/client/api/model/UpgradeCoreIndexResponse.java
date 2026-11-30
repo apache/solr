@@ -41,4 +41,15 @@ public class UpgradeCoreIndexResponse extends SolrJerseyResponse {
           "Whether the index is fully at the current Lucene format. Set when checkOnly=true.")
   @JsonProperty
   public Boolean indexUpgraded;
+
+  @Schema(description = "The number of reindexing passes performed.")
+  @JsonProperty
+  public Integer numPasses;
+
+  @Schema(
+      description =
+          "Whether an in-memory LatestVersionMergePolicy is active on the core's IndexWriter after"
+              + " the request. Set when latestVersionMergePolicy is specified.")
+  @JsonProperty
+  public Boolean latestVersionMergePolicyEnabled;
 }

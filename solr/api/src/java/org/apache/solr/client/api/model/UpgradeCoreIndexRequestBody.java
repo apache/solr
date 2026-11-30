@@ -33,12 +33,22 @@ public class UpgradeCoreIndexRequestBody {
 
   @Schema(
       description =
-          "Internal flag set by the collection-level UPGRADEINDEX Collections API command to indicate"
-              + " this upgrade is being coordinated by SolrCloud. When true, the SolrCloud guard is"
-              + " bypassed, a local-only update chain is used (no distributed forwarding), and the"
-              + " core's readOnly flag is temporarily cleared for the duration of the upgrade.")
+          "Maximum number of reindexing passes over the remaining older-format segments. A pass"
+              + " leaves a document in place when a concurrent update changed it after the pass"
+              + " read it (for example an in-place docValues update), and the next pass retries"
+              + " it. Defaults to 5.")
   @JsonProperty
-  public Boolean cloudMode;
+  public Integer maxPasses;
+
+  @Schema(
+      description =
+          "When set to 'enable' or 'disable', only toggles an in-memory LatestVersionMergePolicy"
+              + " on the core's IndexWriter, without reindexing. 'enable' stops older-format"
+              + " segments from being merged with current-format ones; 'disable' removes a policy"
+              + " installed this way. Used by the Collections API UPGRADEINDEX command to protect"
+              + " every replica of a shard for the duration of an upgrade.")
+  @JsonProperty
+  public String latestVersionMergePolicy;
 
   @Schema(
       description =

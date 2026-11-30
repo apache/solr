@@ -18,7 +18,6 @@ package org.apache.solr.handler.admin;
 
 import org.apache.solr.client.api.model.UpgradeCoreIndexRequestBody;
 import org.apache.solr.client.api.model.UpgradeCoreIndexResponse;
-import org.apache.solr.common.SolrException;
 import org.apache.solr.common.params.CommonAdminParams;
 import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.params.SolrParams;
@@ -52,26 +51,13 @@ class UpgradeCoreIndexOp implements CoreAdminHandler.CoreAdminOp {
 
     assert it.handler.coreContainer != null;
     SolrParams params = it.req.getParams();
-    final boolean cloudMode = params.getBool("cloudMode", false);
-    final boolean checkOnly = params.getBool("checkOnly", false);
-
-    // checkOnly is a read-only operation and is allowed in SolrCloud mode.
-    // Full upgrade requires either cloudMode (coordinator-initiated) or standalone mode.
-    if (it.handler.coreContainer.isZooKeeperAware() && !cloudMode && !checkOnly) {
-      throw new SolrException(
-          SolrException.ErrorCode.BAD_REQUEST,
-          "The CoreAdmin action=UPGRADEINDEX is not supported in SolrCloud mode. Use the"
-              + " Collections API action=UPGRADEINDEX instead, or configure"
-              + " LatestVersionMergePolicyFactory in solrconfig.xml and reindex the data in your"
-              + " collection.");
-    }
-
     String cname = params.required().get(CoreAdminParams.CORE);
     final boolean isAsync = params.get(CommonAdminParams.ASYNC) != null;
     final var requestBody = new UpgradeCoreIndexRequestBody();
     requestBody.updateChain = params.get(UpdateParams.UPDATE_CHAIN);
-    requestBody.cloudMode = cloudMode;
-    requestBody.checkOnly = checkOnly;
+    requestBody.checkOnly = params.getBool("checkOnly", false);
+    requestBody.maxPasses = params.getInt("maxPasses");
+    requestBody.latestVersionMergePolicy = params.get("latestVersionMergePolicy");
 
     UpgradeCoreIndex upgradeCoreIndexApi =
         UPGRADE_CORE_INDEX_FACTORY.create(

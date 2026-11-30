@@ -18,6 +18,7 @@ package org.apache.solr.handler.admin.api;
 
 import static org.apache.solr.common.SolrException.ErrorCode.BAD_REQUEST;
 
+import com.google.common.annotations.VisibleForTesting;
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
 import java.util.List;
@@ -39,13 +40,17 @@ import org.apache.lucene.util.Bits;
 import org.apache.lucene.util.Version;
 import org.apache.solr.client.api.model.UpgradeCoreIndexRequestBody;
 import org.apache.solr.client.api.model.UpgradeCoreIndexResponse;
+import org.apache.solr.cloud.CloudDescriptor;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.SolrInputField;
+import org.apache.solr.common.cloud.DocCollection;
+import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.UpdateParams;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.DirectoryFactory;
 import org.apache.solr.core.SolrCore;
@@ -63,8 +68,8 @@ import org.apache.solr.search.SolrIndexSearcher;
 import org.apache.solr.update.AddUpdateCommand;
 import org.apache.solr.update.CommitUpdateCommand;
 import org.apache.solr.update.DocumentBuilder;
-import org.apache.solr.update.processor.LogUpdateProcessorFactory;
-import org.apache.solr.update.processor.RunUpdateProcessorFactory;
+import org.apache.solr.update.UpdateLog;
+import org.apache.solr.update.VersionInfo;
 import org.apache.solr.update.processor.UpdateRequestProcessor;
 import org.apache.solr.update.processor.UpdateRequestProcessorChain;
 import org.apache.solr.util.RefCounted;
@@ -79,15 +84,25 @@ import org.slf4j.LoggerFactory;
  * <p>The upgrade process:
  *
  * <ul>
- *   <li>Temporarily installs {@link LatestVersionMergePolicy} to prevent older-version segments
- *       from participating in merges during reindexing.
+ *   <li>Installs {@link LatestVersionMergePolicy} in memory (unless one is already in place) to
+ *       keep older-version segments out of merges until the upgrade finishes.
  *   <li>Iterates each segment whose {@code minVersion} is older than the current Lucene major
  *       version. For each live document, rebuilds a {@link SolrInputDocument} from stored fields,
  *       decorates it with non-stored DocValues fields (excluding copyField targets), and re-adds it
- *       through Solr's update pipeline.
- *   <li>Commits the changes and validates that no older-format segments remain.
- *   <li>Restores the original merge policy.
+ *       through Solr's update chain carrying the {@code _version_} it was read with.
+ *   <li>A re-add is dropped when the document changed after it was read, so concurrent updates and
+ *       deletes win. Documents that a concurrent in-place update left in an older segment are
+ *       retried in further passes, up to {@code maxPasses}; a pass that makes no progress fails.
+ *   <li>Commits, expunges deletes, validates that no older-format segments remain, and removes the
+ *       merge policy it installed.
  * </ul>
+ *
+ * <p>In SolrCloud, the re-adds go through the normal distributed update path: the shard leader
+ * checks versions and forwards accepted documents to the other replicas. Only NRT replicas and the
+ * shard leader can be upgraded this way; PULL and non-leader TLOG replicas receive the upgraded
+ * index by replication. The request can instead toggle the in-memory merge policy alone ({@code
+ * latestVersionMergePolicy=enable|disable}), which the Collections API uses to protect every
+ * replica of a shard for the duration of a collection upgrade.
  *
  * @see LatestVersionMergePolicy
  * @see UpgradeCoreIndexRequestBody
@@ -104,7 +119,8 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
     UPGRADE_NEEDED
   }
 
-  private static final int RETRY_COUNT_FOR_SEGMENT_DELETION = 5;
+  /** Default for {@link UpgradeCoreIndexRequestBody#maxPasses}. */
+  public static final int DEFAULT_MAX_PASSES = 5;
 
   public UpgradeCoreIndex(
       CoreContainer coreContainer,
@@ -145,41 +161,28 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
   private UpgradeCoreIndexResponse performUpgradeImpl(
       SolrCore core, UpgradeCoreIndexRequestBody requestBody, UpgradeCoreIndexResponse response) {
 
-    final boolean cloudMode = Boolean.TRUE.equals(requestBody.cloudMode);
-    final boolean checkOnly = Boolean.TRUE.equals(requestBody.checkOnly);
-    boolean readOnlyWasCleared = false;
-
-    // checkOnly: count old-format segments and return without performing any writes
-    if (checkOnly) {
+    if (Boolean.TRUE.equals(requestBody.checkOnly)) {
       return performCheckOnly(core, response);
     }
 
+    ensureReplicaCanReindex(core);
+
+    if (requestBody.latestVersionMergePolicy != null) {
+      return toggleLatestVersionMergePolicy(core, requestBody.latestVersionMergePolicy, response);
+    }
+
+    final int maxPasses =
+        requestBody.maxPasses == null ? DEFAULT_MAX_PASSES : requestBody.maxPasses;
+    if (maxPasses < 1) {
+      throw new SolrException(BAD_REQUEST, "maxPasses must be at least 1, but was " + maxPasses);
+    }
+
     RefCounted<IndexWriter> iwRef = null;
-    MergePolicy originalMergePolicy = null;
-    int numSegmentsEligibleForUpgrade = 0, numSegmentsUpgraded = 0;
+    boolean installedMergePolicy = false;
     String coreName = core.getName();
     try {
-      // In cloud mode, the collection-level readOnly property is set in ZooKeeper by the
-      // UPGRADEINDEX coordinator. DistributedZkUpdateProcessor checks this ZK property
-      // on every request and blocks external writes regardless of core.readOnly. Our stripped-down
-      // chain bypasses DistributedZkUpdateProcessor entirely, so external writes remain blocked.
-      //
-      // The core.readOnly volatile flag is normally NOT set by MODIFYCOLLECTION on running cores
-      // (it is only synced on core reload). However, it may have been set by other operations
-      // (e.g., RestoreCmd). If it is set, we need to temporarily clear it so that
-      // DefaultSolrCoreState.getIndexWriter() does not reject our IndexWriter request.
-      if (cloudMode && core.readOnly) {
-        log.info(
-            "Cloud mode upgrade: temporarily clearing core.readOnly on core [{}] for upgrade."
-                + " External writes remain blocked by the collection-level readOnly in ZooKeeper.",
-            coreName);
-        core.readOnly = false;
-        readOnlyWasCleared = true;
-      }
-
-      iwRef = core.getSolrCoreState().getIndexWriter(core);
-      IndexWriter iw = iwRef.get();
-
+      final int numSegmentsEligibleForUpgrade;
+      long remainingDocs;
       RefCounted<SolrIndexSearcher> searcherRef = core.getSearcher();
       try {
         // Check for child documents before processing - we don't support them
@@ -190,62 +193,88 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
                   + " Consider reindexing your data "
                   + "from the original source.");
         }
-
-        /* Set LatestVersionMergePolicy to prevent older segments from
-        participating in merges while we reindex. This is to prevent any older version
-        segments from
-        merging with any newly formed segments created due to reindexing and undoing the work
-        we are doing. */
-        originalMergePolicy = iw.getConfig().getMergePolicy();
-        iw.getConfig()
-            .setMergePolicy(
-                new LatestVersionMergePolicy(
-                    iw.getConfig().getMergePolicy())); // prevent older segments from merging
-
-        List<LeafReaderContext> leafContexts = searcherRef.get().getIndexReader().leaves();
-        DocValuesIteratorCache dvICache = new DocValuesIteratorCache(searcherRef.get());
-
-        UpdateRequestProcessorChain updateProcessorChain =
-            cloudMode
-                ? buildLocalOnlyChain(core)
-                : getUpdateProcessorChain(core, requestBody.updateChain);
-
-        for (LeafReaderContext lrc : leafContexts) {
-          if (!shouldUpgradeSegment(lrc)) {
-            continue;
-          }
-          numSegmentsEligibleForUpgrade++;
-          processSegment(lrc, updateProcessorChain, core, searcherRef.get(), dvICache);
-          numSegmentsUpgraded++;
-        }
-
-        if (numSegmentsEligibleForUpgrade == 0) {
-          response.core = coreName;
-          response.upgradeStatus = CoreIndexUpgradeStatus.NO_UPGRADE_NEEDED.toString();
-          response.numSegmentsEligibleForUpgrade = 0;
-          return response;
-        }
-      } catch (Exception e) {
-        log.error("Error while processing core: [{}}]", coreName, e);
-        throw new CoreAdminAPIBaseException(e);
+        numSegmentsEligibleForUpgrade = countSegmentsNeedingUpgrade(searcherRef.get());
+        remainingDocs = countLiveDocsInSegmentsNeedingUpgrade(searcherRef.get());
       } finally {
-        // important to decrement searcher ref count after use since we obtained it via
-        // SolrCore.getSearcher()
         searcherRef.decref();
       }
 
-      // Restore original merge policy BEFORE commit so that the commit can trigger
-      // normal merging which will clean up tombstone segments (old segments whose live docs
-      // have all been migrated to new segments).
-      if (originalMergePolicy != null) {
-        iw.getConfig().setMergePolicy(originalMergePolicy);
-        originalMergePolicy = null; // prevent double-restore in finally block
+      if (numSegmentsEligibleForUpgrade == 0) {
+        response.core = coreName;
+        response.upgradeStatus = CoreIndexUpgradeStatus.NO_UPGRADE_NEEDED.toString();
+        response.numSegmentsEligibleForUpgrade = 0;
+        return response;
       }
 
-      try {
+      ensureNotReadOnly(core);
+
+      // Keep older-format segments out of merges until the upgrade finishes: merging an older
+      // segment produces a segment that still reports the older minVersion, undoing the work.
+      iwRef = core.getSolrCoreState().getIndexWriter(core);
+      installedMergePolicy = installLatestVersionMergePolicy(iwRef.get());
+
+      UpdateRequestProcessorChain updateProcessorChain =
+          getUpdateProcessorChain(core, requestBody.updateChain);
+
+      // Each pass re-adds the live documents of the older-format segments as seen by a fresh
+      // searcher. A re-add is dropped when the document changed after the pass read it; if the
+      // change left the document in its older segment (an in-place docValues update), the next
+      // pass picks up the new version. The number of live documents left in older segments can
+      // only go down, since new writes always land in current-format segments.
+      int numPasses = 0;
+      while (remainingDocs > 0) {
+        if (numPasses == maxPasses) {
+          log.error(
+              "UPGRADEINDEX on core [{}] stopped after maxPasses={} passes with {} live documents"
+                  + " still in older-format segments, because concurrent updates kept changing"
+                  + " them while they were being reindexed. Re-run UPGRADEINDEX with a higher"
+                  + " maxPasses value.",
+              coreName,
+              maxPasses,
+              remainingDocs);
+          throw new SolrException(
+              SolrException.ErrorCode.SERVER_ERROR,
+              "UPGRADEINDEX on core '"
+                  + coreName
+                  + "' stopped after maxPasses="
+                  + maxPasses
+                  + " passes with "
+                  + remainingDocs
+                  + " live documents still in older-format segments. Re-run it with a higher"
+                  + " maxPasses value.");
+        }
+        numPasses++;
+        reindexSegmentsNeedingUpgrade(core, updateProcessorChain, numPasses);
         doCommit(core);
-      } catch (IOException e) {
-        throw new CoreAdminAPIBaseException(e);
+
+        final long docsAfterPass = core.withSearcher(this::countLiveDocsInSegmentsNeedingUpgrade);
+        log.info(
+            "UPGRADEINDEX on core [{}]: pass {} left {} of {} live documents in older-format"
+                + " segments",
+            coreName,
+            numPasses,
+            docsAfterPass,
+            remainingDocs);
+        if (docsAfterPass >= remainingDocs) {
+          log.error(
+              "UPGRADEINDEX on core [{}]: pass {} made no progress; {} live documents remain in"
+                  + " older-format segments. Every remaining re-add was rejected, either because"
+                  + " the documents were updated in-place again during the pass, or because the"
+                  + " shard leader does not hold them at the version this core has.",
+              coreName,
+              numPasses,
+              docsAfterPass);
+          throw new SolrException(
+              SolrException.ErrorCode.SERVER_ERROR,
+              "UPGRADEINDEX on core '"
+                  + coreName
+                  + "' made no progress in pass "
+                  + numPasses
+                  + "; "
+                  + docsAfterPass
+                  + " live documents remain in older-format segments.");
+        }
+        remainingDocs = docsAfterPass;
       }
 
       // After commit, run expungeDeletes to remove tombstone segments (old-format segments
@@ -281,31 +310,171 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
       response.core = coreName;
       response.upgradeStatus = CoreIndexUpgradeStatus.UPGRADE_SUCCESSFUL.toString();
       response.numSegmentsEligibleForUpgrade = numSegmentsEligibleForUpgrade;
-      response.numSegmentsUpgraded = numSegmentsUpgraded;
-    } catch (Exception ioEx) {
+      response.numSegmentsUpgraded = numSegmentsEligibleForUpgrade;
+      response.numPasses = numPasses;
+    } catch (Exception ex) {
       // Avoid double-wrapping if already a CoreAdminAPIBaseException
-      if (ioEx instanceof CoreAdminAPIBaseException) {
-        throw (CoreAdminAPIBaseException) ioEx;
+      if (ex instanceof CoreAdminAPIBaseException) {
+        throw (CoreAdminAPIBaseException) ex;
       }
-      throw new CoreAdminAPIBaseException(ioEx);
+      throw new CoreAdminAPIBaseException(ex);
 
     } finally {
-      // Restore original merge policy if not already restored
       if (iwRef != null) {
-        IndexWriter iw = iwRef.get();
-        if (originalMergePolicy != null) {
-          iw.getConfig().setMergePolicy(originalMergePolicy);
+        if (installedMergePolicy) {
+          removeInstalledLatestVersionMergePolicy(iwRef.get());
         }
         iwRef.decref();
-      }
-      // Restore core readOnly flag if we cleared it
-      if (readOnlyWasCleared) {
-        core.readOnly = true;
-        log.info("Cloud mode upgrade: restored readOnly on core [{}]", coreName);
       }
     }
 
     return response;
+  }
+
+  /**
+   * Test hook invoked once per pass, after the pass has acquired the searcher it reads documents
+   * from and before it re-adds any of them.
+   */
+  @VisibleForTesting
+  protected void beforeReindexPass(SolrCore core, int pass) {}
+
+  private void reindexSegmentsNeedingUpgrade(
+      SolrCore core, UpdateRequestProcessorChain updateProcessorChain, int pass) throws Exception {
+    RefCounted<SolrIndexSearcher> searcherRef = core.getSearcher();
+    try {
+      SolrIndexSearcher searcher = searcherRef.get();
+      beforeReindexPass(core, pass);
+      DocValuesIteratorCache dvICache = new DocValuesIteratorCache(searcher);
+      for (LeafReaderContext lrc : searcher.getIndexReader().leaves()) {
+        if (shouldUpgradeSegment(lrc)) {
+          processSegment(lrc, updateProcessorChain, core, searcher, dvICache);
+        }
+      }
+    } finally {
+      searcherRef.decref();
+    }
+  }
+
+  /**
+   * In SolrCloud, rejects replicas that do not index documents themselves: PULL replicas, and TLOG
+   * replicas other than the shard leader. Their index is replicated from the leader, so they are
+   * upgraded by upgrading the leader.
+   */
+  private void ensureReplicaCanReindex(SolrCore core) {
+    CloudDescriptor cloudDescriptor = core.getCoreDescriptor().getCloudDescriptor();
+    if (cloudDescriptor == null) {
+      return;
+    }
+    Replica.Type type = cloudDescriptor.getReplicaType();
+    if (type == Replica.Type.PULL || (type == Replica.Type.TLOG && !cloudDescriptor.isLeader())) {
+      throw new SolrException(
+          BAD_REQUEST,
+          "UPGRADEINDEX can only reindex on an NRT replica or on the shard leader, but core '"
+              + core.getName()
+              + "' is a "
+              + type
+              + " replica"
+              + (type == Replica.Type.TLOG ? " that is not the leader" : "")
+              + ". It replicates its index from the shard leader and is upgraded when the leader"
+              + " is. To upgrade a whole collection, use the Collections API action=UPGRADEINDEX.");
+    }
+  }
+
+  /**
+   * Rejects a read-only core or collection upfront: the upgrade re-adds documents through the
+   * update chain, which refuses writes to read-only collections.
+   */
+  private void ensureNotReadOnly(SolrCore core) {
+    boolean readOnly = core.readOnly;
+    CloudDescriptor cloudDescriptor = core.getCoreDescriptor().getCloudDescriptor();
+    if (!readOnly && cloudDescriptor != null) {
+      DocCollection collection =
+          core.getCoreContainer()
+              .getZkController()
+              .getClusterState()
+              .getCollectionOrNull(cloudDescriptor.getCollectionName());
+      readOnly = collection != null && collection.isReadOnly();
+    }
+    if (readOnly) {
+      throw new SolrException(
+          BAD_REQUEST,
+          "UPGRADEINDEX cannot run on core '"
+              + core.getName()
+              + "' because it or its collection is read-only. The upgrade re-adds documents"
+              + " through the update chain, so writes must be allowed.");
+    }
+  }
+
+  private UpgradeCoreIndexResponse toggleLatestVersionMergePolicy(
+      SolrCore core, String mode, UpgradeCoreIndexResponse response) {
+    final boolean enable;
+    switch (mode) {
+      case "enable" -> enable = true;
+      case "disable" -> enable = false;
+      default ->
+          throw new SolrException(
+              BAD_REQUEST,
+              "latestVersionMergePolicy must be 'enable' or 'disable', but was '" + mode + "'");
+    }
+    RefCounted<IndexWriter> iwRef = null;
+    try {
+      iwRef = core.getSolrCoreState().getIndexWriter(core);
+      IndexWriter iw = iwRef.get();
+      if (enable) {
+        installLatestVersionMergePolicy(iw);
+      } else {
+        removeInstalledLatestVersionMergePolicy(iw);
+      }
+      response.core = core.getName();
+      response.latestVersionMergePolicyEnabled =
+          iw.getConfig().getMergePolicy() instanceof LatestVersionMergePolicy;
+      return response;
+    } catch (IOException e) {
+      throw new CoreAdminAPIBaseException(e);
+    } finally {
+      if (iwRef != null) {
+        iwRef.decref();
+      }
+    }
+  }
+
+  /**
+   * Wraps the writer's merge policy in a {@link LatestVersionMergePolicy}, unless one is already in
+   * place (installed earlier, or configured in solrconfig.xml).
+   *
+   * @return true if this call installed it
+   */
+  private static boolean installLatestVersionMergePolicy(IndexWriter iw) {
+    synchronized (iw) {
+      MergePolicy current = iw.getConfig().getMergePolicy();
+      if (current instanceof LatestVersionMergePolicy) {
+        return false;
+      }
+      iw.getConfig().setMergePolicy(new InstalledLatestVersionMergePolicy(current));
+      return true;
+    }
+  }
+
+  /**
+   * Removes a {@link LatestVersionMergePolicy} installed by {@link
+   * #installLatestVersionMergePolicy}. One configured in solrconfig.xml is left alone.
+   */
+  private static void removeInstalledLatestVersionMergePolicy(IndexWriter iw) {
+    synchronized (iw) {
+      if (iw.getConfig().getMergePolicy() instanceof InstalledLatestVersionMergePolicy installed) {
+        iw.getConfig().setMergePolicy(installed.unwrap());
+      }
+    }
+  }
+
+  /**
+   * A {@link LatestVersionMergePolicy} installed in memory by UPGRADEINDEX. The distinct type tells
+   * it apart from one configured through {@code LatestVersionMergePolicyFactory}.
+   */
+  private static final class InstalledLatestVersionMergePolicy extends LatestVersionMergePolicy {
+    InstalledLatestVersionMergePolicy(MergePolicy in) {
+      super(in);
+    }
   }
 
   /**
@@ -314,16 +483,10 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
    */
   private UpgradeCoreIndexResponse performCheckOnly(
       SolrCore core, UpgradeCoreIndexResponse response) {
-    String coreName = core.getName();
     RefCounted<SolrIndexSearcher> searcherRef = core.getSearcher();
     try {
-      int segmentsNeedingUpgrade = 0;
-      for (LeafReaderContext lrc : searcherRef.get().getIndexReader().leaves()) {
-        if (shouldUpgradeSegment(lrc)) {
-          segmentsNeedingUpgrade++;
-        }
-      }
-      response.core = coreName;
+      int segmentsNeedingUpgrade = countSegmentsNeedingUpgrade(searcherRef.get());
+      response.core = core.getName();
       response.numSegmentsEligibleForUpgrade = segmentsNeedingUpgrade;
       response.indexUpgraded = (segmentsNeedingUpgrade == 0);
       response.upgradeStatus =
@@ -334,6 +497,26 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
     } finally {
       searcherRef.decref();
     }
+  }
+
+  private int countSegmentsNeedingUpgrade(SolrIndexSearcher searcher) {
+    int count = 0;
+    for (LeafReaderContext lrc : searcher.getIndexReader().leaves()) {
+      if (shouldUpgradeSegment(lrc)) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private long countLiveDocsInSegmentsNeedingUpgrade(SolrIndexSearcher searcher) {
+    long count = 0;
+    for (LeafReaderContext lrc : searcher.getIndexReader().leaves()) {
+      if (shouldUpgradeSegment(lrc)) {
+        count += lrc.reader().numDocs();
+      }
+    }
+    return count;
   }
 
   private boolean shouldUpgradeSegment(LeafReaderContext lrc) {
@@ -483,24 +666,6 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
     }
   }
 
-  /**
-   * Builds a local-only update processor chain for SolrCloud mode upgrades. This chain consists of
-   * only {@link LogUpdateProcessorFactory} and {@link RunUpdateProcessorFactory}, deliberately
-   * excluding {@link org.apache.solr.update.processor.DistributedUpdateProcessorFactory}. This
-   * ensures:
-   *
-   * <ul>
-   *   <li>No distributed forwarding of upgrade adds to other replicas
-   *   <li>No version reassignment (documents retain their existing {@code _version_} values)
-   *   <li>No readOnly check from {@link
-   *       org.apache.solr.update.processor.DistributedZkUpdateProcessor}
-   * </ul>
-   */
-  private UpdateRequestProcessorChain buildLocalOnlyChain(SolrCore core) {
-    return new UpdateRequestProcessorChain(
-        List.of(new LogUpdateProcessorFactory(), new RunUpdateProcessorFactory()), core);
-  }
-
   private void doCommit(SolrCore core) throws IOException {
     try (SolrQueryRequestBase req = new SolrQueryRequestBase(core, new ModifiableSolrParams())) {
       CommitUpdateCommand cmd = new CommitUpdateCommand(req, false); // optimize=false
@@ -546,9 +711,21 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
     // Exclude copy field targets to avoid duplicating values on reindex
     Set<String> nonStoredDVFields = docFetcher.getNonStoredDVsWithoutCopyTargets();
 
-    try (SolrQueryRequestBase solrRequest =
-        new SolrQueryRequestBase(core, new ModifiableSolrParams())) {
+    UpdateLog ulog = core.getUpdateHandler().getUpdateLog();
+    VersionInfo vinfo = ulog == null ? null : ulog.getVersionInfo();
+    final boolean versionsStored = vinfo != null && vinfo.getVersionField() != null;
+
+    // A re-add whose _version_ no longer matches the document's current version means the
+    // document changed after this pass read it. Drop it instead of failing the whole pass; the
+    // parameter is forwarded to the shard leader, which is the one that checks versions.
+    ModifiableSolrParams params = new ModifiableSolrParams();
+    params.set(CommonParams.FAIL_ON_VERSION_CONFLICTS, false);
+
+    try (SolrQueryRequestBase solrRequest = new SolrQueryRequestBase(core, params)) {
       SolrQueryResponse rsp = new SolrQueryResponse();
+      // In SolrCloud the distributed update processor reports the achieved replication factor
+      // in the response header.
+      rsp.addResponseHeader(new SimpleOrderedMap<>());
       UpdateRequestProcessor processor = processorChain.createProcessor(solrRequest, rsp);
       try {
         StoredFields storedFields = leafReader.storedFields();
@@ -564,11 +741,21 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
 
           AddUpdateCommand currDocCmd = new AddUpdateCommand(solrRequest);
           currDocCmd.solrDoc = solrDoc;
-          // Preserve the original _version_ on the command so that the tlog entry
-          // is consistent with the indexed document's _version_ field.
+          // Carry the version this pass read, so the re-add only applies if the document is
+          // still at that version. Without it the add would overwrite unconditionally.
           SolrInputField versionField = solrDoc.getField(CommonParams.VERSION_FIELD);
           if (versionField != null) {
             currDocCmd.setVersion(((Number) versionField.getValue()).longValue());
+          } else if (versionsStored) {
+            throw new SolrException(
+                SolrException.ErrorCode.SERVER_ERROR,
+                "Document "
+                    + currDocCmd.getPrintableId()
+                    + " in core '"
+                    + coreName
+                    + "' has no "
+                    + CommonParams.VERSION_FIELD
+                    + " value, so it cannot be re-added safely alongside concurrent updates.");
           }
           processor.processAdd(currDocCmd);
         }

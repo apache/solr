@@ -887,8 +887,18 @@ Note:
 
 * Only stored fields and fields with docValues enabled can be preserved during upgrade.
 Fields that are neither stored nor docValues-backed will lose their data, unless they are `copyField` targets. 
-* Not supported in SolrCloud mode; see <<Upgrading an Index in SolrCloud Mode>> below for the equivalent procedure.
+* In SolrCloud mode, the action can only run on an NRT replica or on the shard leader.
+Documents are re-added through the normal distributed update path, so the shard leader assigns new `\_version_` values and forwards them to the other replicas.
+PULL replicas and TLOG replicas other than the leader are rejected; they receive the upgraded index by replication from the leader.
+See <<Upgrading an Index in SolrCloud Mode>> below for upgrading a whole collection.
 * Indexes containing child/nested documents are not supported.
+* The core (and in SolrCloud, its collection) must not be read-only.
+
+The core stays writable during the upgrade.
+Each re-added document carries the `\_version_` it was read with, and is dropped if the document was updated or deleted in the meantime, so concurrent updates always win.
+A document that was updated in-place (docValues only) while being reindexed stays in its older segment and is retried in another pass, up to `maxPasses`.
+The upgrade fails if a pass leaves as many documents in older-format segments as before it, or if `maxPasses` is reached; it can be re-run safely.
+Re-added documents get new `\_version_` values, which clients using optimistic concurrency should expect.
 
 It is recommended to test on a copy and have a backup before running on production data.
 
@@ -923,6 +933,37 @@ Use <<coreadmin-requeststatus,REQUESTSTATUS>> with the provided `requestid` to p
 The update processor chain to use for reindexing.
 If omitted, Solr uses the chain configured for the `/update` handler, or the default update chain for the core (in that order).
 
+`maxPasses`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `5`
+|===
++
+The maximum number of reindexing passes over the remaining older-format segments.
+Raise it if the upgrade stops at this limit because documents are being updated in-place at a high rate.
+
+`checkOnly`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `false`
+|===
++
+If `true`, only reports whether the index still contains older-format segments, without changing anything.
+Allowed on any replica type.
+
+`latestVersionMergePolicy`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: none
+|===
++
+If set to `enable`, wraps the core's merge policy in an in-memory `LatestVersionMergePolicy`, which keeps older-format segments from being merged with current-format ones; `disable` removes a policy installed this way.
+No reindexing is done when this parameter is set.
+The setting is lost when the core is reloaded, and a `LatestVersionMergePolicyFactory` configured in `solrconfig.xml` is not affected.
+
 === UPGRADEINDEX Response
 
 On success, the response includes:
@@ -936,9 +977,18 @@ The number of segments with an older Lucene format that were targeted.
 `numSegmentsUpgraded`::
 The number of segments successfully processed.
 
+`numPasses`::
+The number of reindexing passes performed.
+
 `upgradeStatus`::
-One of `UPGRADE_SUCCESSFUL` or `NO_UPGRADE_NEEDED`.
+One of `UPGRADE_SUCCESSFUL` or `NO_UPGRADE_NEEDED`, or `UPGRADE_NEEDED` with `checkOnly=true`.
 On failure, an exception is thrown with error details.
+
+`indexUpgraded`::
+With `checkOnly=true`, whether the index contains no older-format segments.
+
+`latestVersionMergePolicyEnabled`::
+With `latestVersionMergePolicy`, whether an in-memory `LatestVersionMergePolicy` is active on the core after the request.
 
 === UPGRADEINDEX Examples
 

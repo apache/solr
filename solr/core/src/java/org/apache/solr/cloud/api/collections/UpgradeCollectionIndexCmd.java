@@ -180,11 +180,13 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
 
     // Step 1: Upgrade the leader (can be NRT or TLOG — both are leader-eligible and have
     // an active IndexWriter when serving as leader)
-    log.info(
-        "Upgrading leader [{}] (type={}) for shard [{}]",
-        leader.getCoreName(),
-        leader.getType(),
-        shardName);
+    if (log.isInfoEnabled()) {
+      log.info(
+          "Upgrading leader [{}] (type={}) for shard [{}]",
+          leader.getCoreName(),
+          leader.getType(),
+          shardName);
+    }
     ModifiableSolrParams leaderParams = buildUpgradeParams(leader.getCoreName());
     tracker.sendShardRequest(leader, leaderParams, shardHandler);
     tracker.processResponses(
@@ -202,8 +204,12 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
     }
 
     if (!nrtNonLeaders.isEmpty()) {
-      log.info(
-          "Upgrading {} NRT non-leader replica(s) for shard [{}]", nrtNonLeaders.size(), shardName);
+      if (log.isInfoEnabled()) {
+        log.info(
+            "Upgrading {} NRT non-leader replica(s) for shard [{}]",
+            nrtNonLeaders.size(),
+            shardName);
+      }
 
       ShardHandler nrtHandler = ccc.newShardHandler();
       ShardRequestTracker nrtTracker =
@@ -246,7 +252,6 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
     ModifiableSolrParams params = new ModifiableSolrParams();
     params.set(CoreAdminParams.ACTION, CoreAdminParams.CoreAdminAction.UPGRADEINDEX.toString());
     params.set(CoreAdminParams.CORE, coreName);
-    params.set("cloudMode", "true");
     return params;
   }
 
@@ -335,12 +340,14 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
                 + pendingReplicas);
       }
 
-      log.info(
-          "Shard [{}] waiting for replica convergence ({} pending, {}s remaining): {}",
-          shardName,
-          pendingReplicas.size(),
-          timeout.timeLeft(TimeUnit.SECONDS),
-          pendingReplicas);
+      if (log.isInfoEnabled()) {
+        log.info(
+            "Shard [{}] waiting for replica convergence ({} pending, {}s remaining): {}",
+            shardName,
+            pendingReplicas.size(),
+            timeout.timeLeft(TimeUnit.SECONDS),
+            pendingReplicas);
+      }
       timeout.sleep(REPLICA_CONVERGENCE_POLL_MS);
     }
   }
