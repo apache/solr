@@ -203,6 +203,12 @@ public final class SchemaMetadata {
               + DOMUtil.NL_TAGS
               + ", lst or arr");
     }
+    List<ConfigNode> nested = node.getAll(null, null);
+    if (!nested.isEmpty()) {
+      throw error(
+          context,
+          "<" + tag + "> at '" + path + "' contains element <" + nested.get(0).name() + ">");
+    }
     String text = node.txt();
     try {
       return DOMUtil.parseVal(tag, path, text == null ? "" : text);

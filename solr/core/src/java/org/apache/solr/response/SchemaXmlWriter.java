@@ -222,7 +222,14 @@ public class SchemaXmlWriter extends TextResponseWriter {
               multiTermAnalyzerProperties = (SimpleOrderedMap<Object>) fieldTypePropValue;
           case FieldType.SIMILARITY ->
               perFieldSimilarityProperties = (SimpleOrderedMap<Object>) fieldTypePropValue;
-          case SchemaMetadata.META -> metaProperties = (Map<String, Object>) fieldTypePropValue;
+          case SchemaMetadata.META -> {
+            // A plugin may declare its own string "meta" argument; keep it as an attribute.
+            if (fieldTypePropValue instanceof Map) {
+              metaProperties = (Map<String, Object>) fieldTypePropValue;
+            } else {
+              writeAttr(fieldTypePropName, fieldTypePropValue.toString());
+            }
+          }
           default -> writeAttr(fieldTypePropName, fieldTypePropValue.toString());
         }
       }

@@ -31,7 +31,7 @@ import org.apache.solr.common.SolrException;
  */
 // TODO SOLR-18679: replace with the shared vocabulary-aware validator (possibly moved to solrj so
 // clients can reuse it).
-public final class SchemaMetadataValidator {
+final class SchemaMetadataValidator {
 
   // TODO SOLR-18679: vocabulary rules (recognized prefixes, reject unknown non-"ext:" keys).
   static final Pattern KEY_PATTERN = Pattern.compile("[A-Za-z][A-Za-z0-9_.:-]*");
@@ -76,7 +76,7 @@ public final class SchemaMetadataValidator {
    * @param context names the owning element in error messages, e.g. {@code field 'id'}
    * @throws SolrException with code 400 if a rule is broken
    */
-  public static void validate(Map<String, ?> entries, String context) {
+  static void validate(Map<String, ?> entries, String context) {
     int[] count = new int[1];
     validateMap(entries, context, SchemaMetadata.META, 0, count);
   }

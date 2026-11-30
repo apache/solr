@@ -261,6 +261,12 @@ public class TestSchemaMetadata extends SolrTestCase {
         withFieldMeta(
             "<lst name=\"a\"><lst name=\"b\"><lst name=\"c\"><lst name=\"d\"/></lst></lst></lst>"),
         "nested deeper than");
+    assertLoadFails(
+        withFieldMeta("<str name=\"k\">a<typo>b</typo></str>"),
+        "<str> at 'meta/k' contains element <typo>");
+    assertLoadFails(
+        withFieldMeta("<arr name=\"a\"><int><str>1</str></int></arr>"),
+        "<int> at 'meta/a[0]' contains element <str>");
   }
 
   private ManagedIndexSchema loadManaged(String xml) throws IOException {
@@ -565,5 +571,39 @@ public class TestSchemaMetadata extends SolrTestCase {
       assertEquals("unique document identifier", meta.get("dc:description"));
       assertTrue(jsonNl, meta.get("ext:owner") instanceof Map);
     }
+  }
+
+  /** A field type that consumes its own {@code meta} argument, as a third-party plugin might. */
+  public static class MetaArgField extends StrField {
+    String metaArg;
+
+    @Override
+    protected void init(IndexSchema schema, Map<String, String> args) {
+      metaArg = args.remove(SchemaMetadata.META);
+      super.init(schema, args);
+    }
+  }
+
+  @Test
+  public void testPluginMetaArgumentSurvivesPersist() throws IOException {
+    String xml =
+        """
+        <schema name="plugin" version="1.7">
+          <fieldType name="string" class="solr.StrField"/>
+          <fieldType name="tagged" class="org.apache.solr.schema.TestSchemaMetadata$MetaArgField"
+                     meta="legacy">
+            <meta>
+              <str name="dc:description">tagged strings</str>
+            </meta>
+          </fieldType>
+          <field name="id" type="string"/>
+          <field name="tag" type="tagged"/>
+          <uniqueKey>id</uniqueKey>
+        </schema>
+        """;
+    IndexSchema reloaded = load(persist(load(xml)));
+    FieldType type = reloaded.getFieldTypeByName("tagged");
+    assertEquals("legacy", ((MetaArgField) type).metaArg);
+    assertEquals("tagged strings", type.getMetadata().get("dc:description"));
   }
 }
