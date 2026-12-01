@@ -358,10 +358,7 @@ public class RealTimeGetComponent extends SearchComponent {
         if (searcherChanged) {
           fieldSelectionSearcher = searcher;
           docFetcher = searcher.getDocFetcher();
-          storedFields =
-              useLegacyStoredFields
-                  ? returnFields.getLuceneFieldNames()
-                  : docFetcher.getStoredFieldsToLoad(returnFields);
+          storedFields = docFetcher.getStoredFieldsToLoad(returnFields);
         }
         Document luceneDocument = docFetcher.doc(docid, storedFields);
         SolrDocument doc =
