@@ -41,7 +41,7 @@ See xref:deployment-guide:collection-management.adoc#createsnapshot[collection s
 === Collections API: one `success` and one `failure` entry per response
 
 Commands that act on several replicas reported the outcome of each replica under its own `success` or `failure` key, so the response could contain the same key several times.
-With the default `json.nl=flat` these showed up as repeated entries in the flat array; with `json.nl=map`, and in `REQUESTSTATUS`, only the last one survived, and SolrJ's `CollectionAdminResponse.getErrorMessages()` returned only the first.
+The top-level response is a JSON object, so these appeared as duplicate properties, which JSON parsers reduce to one entry; `REQUESTSTATUS`, which copies the stored entries into a map, kept the last one, and SolrJ's `CollectionAdminResponse.getErrorMessages()` returned the first.
 These commands now merge all outcomes into a single `success` object and a single `failure` object keyed by `node/core`, the same shape that `CREATE`, `ADDREPLICA` and `CREATESHARD` always used.
 Affected: `DELETESHARD`, `DELETEREPLICA` with `count`, `REPLACENODE`, `DELETENODE`, `MIGRATE_REPLICAS`, `BALANCE_REPLICAS`.
 The internal `MAINTAINROUTEDALIAS` command likewise reports the collections it created under one `create` object keyed by collection name.
