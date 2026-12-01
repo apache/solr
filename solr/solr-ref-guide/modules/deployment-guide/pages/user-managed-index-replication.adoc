@@ -675,6 +675,7 @@ http://{leaderHost}:{port}/api/cores/{coreName}/replication/restore
 This command is used to restore a backup.
 The restore runs in the background and does not take an `async` request ID.
 Use `restorestatus` to track the status of the most recent restore.
+The V2 API's response also includes a `snapshotName` identifying the backup being restored, and returns a 404 error if a `name` is given and no such backup exists.
 There are several supported request parameters:
 
 `name`::: (optional) Backup name.

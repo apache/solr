@@ -52,8 +52,6 @@ import org.apache.solr.client.api.model.IndexVersionResponse;
 import org.apache.solr.client.api.model.ReplicationDetailsResponse;
 import org.apache.solr.client.api.model.ReplicationEnabledRequestBody;
 import org.apache.solr.client.api.model.ReplicationPollingRequestBody;
-import org.apache.solr.client.api.model.ReplicationRestoreRequestBody;
-import org.apache.solr.client.api.model.RestoreStatusResponse;
 import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.util.FastOutputStream;
@@ -124,22 +122,6 @@ public abstract class ReplicationAPIBase extends JerseyResource {
       throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "No follower configured");
     }
     return instantiateJerseyResponse(SolrJerseyResponse.class);
-  }
-
-  protected SolrJerseyResponse doRestoreIndex(ReplicationRestoreRequestBody requestBody)
-      throws IOException {
-    final ReplicationRestoreRequestBody body =
-        requestBody == null ? new ReplicationRestoreRequestBody() : requestBody;
-    ReplicationHandler replicationHandler =
-        (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
-    replicationHandler.restore(body.name, body.location, body.repository);
-    return instantiateJerseyResponse(SolrJerseyResponse.class);
-  }
-
-  protected RestoreStatusResponse doFetchRestoreStatus() {
-    ReplicationHandler replicationHandler =
-        (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
-    return replicationHandler.getRestoreStatusResponse();
   }
 
   protected CommitsResponse doFetchCommits() {

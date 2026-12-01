@@ -18,6 +18,7 @@ package org.apache.solr.handler.admin.api;
 
 import static org.apache.solr.handler.ReplicationHandler.ERR_STATUS;
 import static org.apache.solr.security.PermissionNameProvider.Name.CORE_EDIT_PERM;
+import static org.apache.solr.security.PermissionNameProvider.Name.CORE_READ_PERM;
 
 import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import jakarta.inject.Inject;
@@ -28,6 +29,9 @@ import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.api.endpoint.ReplicationBackupApis;
 import org.apache.solr.client.api.model.ReplicationBackupRequestBody;
 import org.apache.solr.client.api.model.ReplicationBackupResponse;
+import org.apache.solr.client.api.model.ReplicationRestoreRequestBody;
+import org.apache.solr.client.api.model.ReplicationRestoreResponse;
+import org.apache.solr.client.api.model.RestoreStatusResponse;
 import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.util.NamedList;
@@ -39,7 +43,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * v2 API implementation for replication-handler based backup creation.
+ * v2 API implementation for replication-handler based backup creation, restore, and deletion.
  *
  * <p>This is the main backup functionality available to 'standalone' users.
  */
@@ -75,6 +79,43 @@ public class SnapshotBackupAPI extends JerseyResource implements ReplicationBack
         (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
     replicationHandler.deleteBackup(name, location, repository);
     return instantiateJerseyResponse(SolrJerseyResponse.class);
+  }
+
+  /**
+   * This API (POST /api/cores/coreName/replication/restore {...}) is analogous to the v1
+   * /solr/coreName/replication?command=restore
+   */
+  @Override
+  @PermissionName(CORE_EDIT_PERM)
+  public ReplicationRestoreResponse restoreIndex(ReplicationRestoreRequestBody requestBody)
+      throws IOException {
+    return doRestoreIndex(requestBody, true);
+  }
+
+  /**
+   * Starts a restore. {@code requireExistingBackup} lets the v1 API keep its behavior of reporting
+   * a missing backup only through the restore status.
+   */
+  public ReplicationRestoreResponse doRestoreIndex(
+      ReplicationRestoreRequestBody requestBody, boolean requireExistingBackup) throws IOException {
+    final ReplicationRestoreRequestBody body =
+        requestBody == null ? new ReplicationRestoreRequestBody() : requestBody;
+    final var replicationHandler =
+        (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
+    final ReplicationRestoreResponse response =
+        instantiateJerseyResponse(ReplicationRestoreResponse.class);
+    response.snapshotName =
+        replicationHandler.restore(
+            body.name, body.location, body.repository, requireExistingBackup);
+    return response;
+  }
+
+  @Override
+  @PermissionName(CORE_READ_PERM)
+  public RestoreStatusResponse fetchRestoreStatus() {
+    final var replicationHandler =
+        (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
+    return replicationHandler.getRestoreStatusResponse();
   }
 
   private ReplicationBackupResponse doBackup(

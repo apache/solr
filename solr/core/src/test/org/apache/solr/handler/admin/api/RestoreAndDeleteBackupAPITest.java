@@ -28,7 +28,6 @@ import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
-import org.apache.solr.client.solrj.request.ReplicationApi;
 import org.apache.solr.client.solrj.request.ReplicationBackupsApi;
 import org.apache.solr.client.solrj.request.SolrQuery;
 import org.apache.solr.common.SolrException;
@@ -46,6 +45,8 @@ import org.junit.Test;
 
 public class RestoreAndDeleteBackupAPITest extends SolrTestCase {
   private static final String CORE_NAME = "restoreAndDeleteBackupApiTestCore";
+  // A failed restore can leave its core without a usable index, so that test gets its own core
+  private static final String FAILED_RESTORE_CORE_NAME = "failedRestoreTestCore";
   private static final int WAIT_SECONDS = 30;
   private static final int INITIAL_DOCS = 5;
   private static final int EXTRA_DOCS = 3;
@@ -57,6 +58,10 @@ public class RestoreAndDeleteBackupAPITest extends SolrTestCase {
     System.setProperty(ALLOW_PATHS_SYSPROP, ExternalPaths.SERVER_HOME.toAbsolutePath().toString());
     solrTestRule.startSolr(createTempDir());
     solrTestRule.newCollection(CORE_NAME).withConfigSet(ExternalPaths.DEFAULT_CONFIGSET).create();
+    solrTestRule
+        .newCollection(FAILED_RESTORE_CORE_NAME)
+        .withConfigSet(ExternalPaths.DEFAULT_CONFIGSET)
+        .create();
   }
 
   @Test
@@ -67,9 +72,11 @@ public class RestoreAndDeleteBackupAPITest extends SolrTestCase {
     addDocs(INITIAL_DOCS, EXTRA_DOCS);
     assertEquals(INITIAL_DOCS + EXTRA_DOCS, countDocs());
 
-    var request = new ReplicationApi.RestoreIndex(CORE_NAME);
+    var request = new ReplicationBackupsApi.RestoreIndex(CORE_NAME);
     request.setName(backupName);
-    assertNull(request.process(client()).error);
+    var response = request.process(client());
+    assertNull(response.error);
+    assertEquals("snapshot." + backupName, response.snapshotName);
 
     waitForRestoreSuccess();
     assertEquals(INITIAL_DOCS, countDocs());
@@ -83,7 +90,7 @@ public class RestoreAndDeleteBackupAPITest extends SolrTestCase {
     createBackup(backupName, location);
     addDocs(INITIAL_DOCS, EXTRA_DOCS);
 
-    var request = new ReplicationApi.RestoreIndex(CORE_NAME);
+    var request = new ReplicationBackupsApi.RestoreIndex(CORE_NAME);
     request.setName(backupName);
     request.setLocation(location.toString());
     assertNull(request.process(client()).error);
@@ -94,13 +101,24 @@ public class RestoreAndDeleteBackupAPITest extends SolrTestCase {
 
   @Test
   public void testRestoreOfUnknownLocationIsRejected() {
-    var request = new ReplicationApi.RestoreIndex(CORE_NAME);
+    var request = new ReplicationBackupsApi.RestoreIndex(CORE_NAME);
     request.setName("doesNotExist");
     request.setLocation(createTempDir().toString());
     final RemoteSolrException ex =
         expectThrows(RemoteSolrException.class, () -> request.process(client()));
     // Not under the allowed paths
     assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, ex.code());
+    assertThat(ex.getMessage(), containsString("solr.security.allow.paths"));
+  }
+
+  @Test
+  public void testRestoreOfUnknownBackupReturnsNotFound() {
+    var request = new ReplicationBackupsApi.RestoreIndex(CORE_NAME);
+    request.setName("doesNotExist");
+    final RemoteSolrException ex =
+        expectThrows(RemoteSolrException.class, () -> request.process(client()));
+    assertEquals(SolrException.ErrorCode.NOT_FOUND.code, ex.code());
+    assertThat(ex.getMessage(), containsString("snapshot.doesNotExist"));
   }
 
   @Test
@@ -152,6 +170,30 @@ public class RestoreAndDeleteBackupAPITest extends SolrTestCase {
     assertThat(ex.getMessage(), containsString("doesNotExist cannot be found"));
   }
 
+  @Test
+  public void testV1RestoreOfUnknownBackupIsStillAccepted() throws Exception {
+    final ModifiableSolrParams params =
+        new ModifiableSolrParams().set("command", "restore").set("name", "doesNotExist");
+    final SolrClient failedRestoreClient = solrTestRule.getSolrClient(FAILED_RESTORE_CORE_NAME);
+    final NamedList<Object> response = v1Replication(failedRestoreClient, params);
+    assertEquals("OK", response.get("status"));
+    assertNull(response.get("snapshotName"));
+
+    final TimeOut timeOut = new TimeOut(WAIT_SECONDS, TimeUnit.SECONDS, TimeSource.NANO_TIME);
+    timeOut.waitFor(
+        "restore did not fail",
+        () -> {
+          try {
+            var status =
+                new ReplicationBackupsApi.FetchRestoreStatus(FAILED_RESTORE_CORE_NAME)
+                    .process(failedRestoreClient);
+            return status.restoreStatus.status == RestoreStatusResponse.RestoreState.FAILED;
+          } catch (Exception e) {
+            throw new RuntimeException(e);
+          }
+        });
+  }
+
   private static NamedList<Object> v1Replication(SolrClient client, ModifiableSolrParams params)
       throws Exception {
     return new GenericSolrRequest(
@@ -194,7 +236,7 @@ public class RestoreAndDeleteBackupAPITest extends SolrTestCase {
         "restore did not succeed",
         () -> {
           try {
-            var status = new ReplicationApi.FetchRestoreStatus(CORE_NAME).process(client());
+            var status = new ReplicationBackupsApi.FetchRestoreStatus(CORE_NAME).process(client());
             return status.restoreStatus.status == RestoreStatusResponse.RestoreState.SUCCESS;
           } catch (Exception e) {
             throw new RuntimeException(e);

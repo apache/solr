@@ -17,13 +17,26 @@
 package org.apache.solr.client.api.model;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /** Request body for restoring a core's index from a backup taken via the replication handler */
 public class ReplicationRestoreRequestBody {
 
-  @JsonProperty public String name;
+  @Schema(
+      description =
+          "The name of the backup to restore, i.e. the backup in a directory called snapshot.<name>."
+              + " If omitted, the most recent unnamed (timestamped) backup in the location is used.")
+  @JsonProperty
+  public String name;
 
-  @JsonProperty public String location;
+  @Schema(
+      description =
+          "The location of the backup.  Defaults to the core's data directory when using the"
+              + " local filesystem repository.")
+  @JsonProperty
+  public String location;
 
-  @JsonProperty public String repository;
+  @Schema(description = "The name of the backup repository holding the backup.")
+  @JsonProperty
+  public String repository;
 }

@@ -87,6 +87,7 @@ import org.apache.solr.client.api.model.ReplicationDetailsResponse.FollowerDetai
 import org.apache.solr.client.api.model.ReplicationDetailsResponse.LeaderDetails;
 import org.apache.solr.client.api.model.ReplicationDetailsResponse.ReplicationDetails;
 import org.apache.solr.client.api.model.ReplicationPollingRequestBody;
+import org.apache.solr.client.api.model.ReplicationRestoreRequestBody;
 import org.apache.solr.client.api.model.RestoreStatusResponse;
 import org.apache.solr.client.api.model.RestoreStatusResponse.RestoreState;
 import org.apache.solr.client.api.model.RestoreStatusResponse.RestoreStatus;
@@ -316,12 +317,17 @@ public class ReplicationHandler extends RequestHandlerBase
     } else if (command.equalsIgnoreCase(CMD_BACKUP)) {
       doSnapShoot(new ModifiableSolrParams(solrParams), rsp, req);
     } else if (command.equalsIgnoreCase(CMD_RESTORE)) {
-      restore(
-          solrParams.get(NAME), solrParams.get(BACKUP_LOCATION), solrParams.get(BACKUP_REPOSITORY));
+      final var requestBody = new ReplicationRestoreRequestBody();
+      requestBody.name = solrParams.get(NAME);
+      requestBody.location = solrParams.get(BACKUP_LOCATION);
+      requestBody.repository = solrParams.get(BACKUP_REPOSITORY);
+      // v1 doesn't validate the backup up front (a missing backup surfaces via restorestatus), and
+      // its response carries only the status
+      new SnapshotBackupAPI(core, replicationHandlerConfig).doRestoreIndex(requestBody, false);
       rsp.add(STATUS, OK_STATUS);
     } else if (command.equalsIgnoreCase(CMD_RESTORE_STATUS)) {
-      final CoreReplication coreReplicationAPI = new CoreReplication(core, req, rsp);
-      final RestoreStatusResponse restoreStatus = coreReplicationAPI.fetchRestoreStatus();
+      final RestoreStatusResponse restoreStatus =
+          new SnapshotBackupAPI(core, replicationHandlerConfig).fetchRestoreStatus();
       V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, restoreStatus);
       if (restoreStatus.restoreStatus.exception != null) {
         // V1 reports a failed restore as an error response
@@ -600,7 +606,18 @@ public class ReplicationHandler extends RequestHandlerBase
     return indexFetchLock.isLocked();
   }
 
-  public void restore(String name, String location, String repoName) throws IOException {
+  /**
+   * Starts restoring the core's index from a backup in the background.
+   *
+   * @param requireExistingBackup if true, fail fast when the named backup does not exist rather
+   *     than reporting the failure through the restore status
+   * @return the directory name of the backup being restored
+   * @throws SolrException with {@link ErrorCode#NOT_FOUND} if {@code requireExistingBackup} is set
+   *     and the named backup does not exist
+   */
+  public String restore(
+      String name, String location, String repoName, boolean requireExistingBackup)
+      throws IOException {
     if (restoreFuture != null && !restoreFuture.isDone()) {
       throw new SolrException(
           ErrorCode.BAD_REQUEST,
@@ -651,6 +668,11 @@ public class ReplicationHandler extends RequestHandlerBase
     } else {
       // "snapshot." is prefixed by snapshooter
       name = "snapshot." + name;
+      if (requireExistingBackup && !repo.exists(repo.resolveDirectory(locationUri, name))) {
+        throw new SolrException(
+            ErrorCode.NOT_FOUND,
+            "Backup " + name + " cannot be found in directory: " + locationUri);
+      }
     }
 
     RestoreCore restoreCore = RestoreCore.create(repo, core, locationUri, name);
@@ -665,6 +687,7 @@ public class ReplicationHandler extends RequestHandlerBase
       MDC.remove("RestoreCore.backupLocation");
       MDC.remove("RestoreCore.backupName");
     }
+    return name;
   }
 
   public RestoreStatusResponse getRestoreStatusResponse() {
