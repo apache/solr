@@ -201,6 +201,10 @@ public interface SchemaDesignerApi {
       @QueryParam("enableNestedDocs") Boolean enableNestedDocs)
       throws Exception;
 
+  // TODO: give this an explicit, unique operationId (e.g. "querySchemaDesigner") so that
+  // SelectApi.query can keep the "query" operationId. Today SelectApi.query is the one suffixed
+  // ("_1"), making its generated SolrJ class QueryingApi.Query1. Renaming changes the public
+  // SchemaDesignerApi.Query and QueryingApi.Query1 classes.
   @GET
   @Path("/{configSet}/query")
   @Operation(

@@ -83,6 +83,9 @@ public interface ReplicationApis {
           @QueryParam("generation")
           long gen);
 
+  // TODO: give this an explicit, unique operationId (e.g. "fetchReplicationFile"). It collides
+  // with ClusterFileStoreApis.fetchFile, so codegen suffixes it ("_1") and the generated SolrJ
+  // class is named ReplicationApi.FetchFile1. Renaming it changes that public class.
   @GET
   @CoreApiParameters
   @Operation(
