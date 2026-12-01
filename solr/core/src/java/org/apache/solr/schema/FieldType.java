@@ -31,6 +31,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.apache.lucene.analysis.Analyzer;
 import org.apache.lucene.analysis.CharFilterFactory;
@@ -111,6 +112,7 @@ public abstract class FieldType extends FieldProperties {
   protected int properties;
   private boolean isExplicitQueryAnalyzer;
   private boolean isExplicitAnalyzer;
+  private SchemaMetadata metadata = SchemaMetadata.EMPTY;
 
   /** Returns true if fields of this type should be tokenized */
   public boolean isTokenized() {
@@ -236,7 +238,8 @@ public abstract class FieldType extends FieldProperties {
               + this.getClass().getName()
               + ")"
               + " invalid arguments:"
-              + initArgs);
+              + initArgs
+              + SchemaMetadata.attributeHint(initArgs.keySet()));
     }
   }
 
@@ -257,6 +260,15 @@ public abstract class FieldType extends FieldProperties {
   /** The Name of this FieldType as specified in the schema file */
   public String getTypeName() {
     return typeName;
+  }
+
+  /** Descriptive metadata of this field type, never null. */
+  public SchemaMetadata getMetadata() {
+    return metadata;
+  }
+
+  void setMetadata(SchemaMetadata metadata) {
+    this.metadata = Objects.requireNonNull(metadata);
   }
 
   void setTypeName(String typeName) {
@@ -350,6 +362,36 @@ public abstract class FieldType extends FieldProperties {
           "This field type does not support doc values: " + this);
     }
     return f == null ? List.of() : List.of(f);
+  }
+
+  /**
+   * Whether this type needs all values of a multiValued field together (rather than one value at a
+   * time) in order to build its indexable fields - for example to pack several ranges into a single
+   * {@code BinaryDocValues} blob. When {@code true}, {@link org.apache.solr.update.DocumentBuilder}
+   * calls {@link #createFieldsFromAllValues(SchemaField, Collection)} once per (multiValued) field
+   * instead of {@link #createFields(SchemaField, Object)} per value.
+   */
+  public boolean shouldCreateFieldsFromAllValues() {
+    return false;
+  }
+
+  /**
+   * Builds the indexable fields for <em>all</em> values of {@code field} in a single document at
+   * once. Only invoked when {@link #shouldCreateFieldsFromAllValues()} returns {@code true}; the
+   * default simply concatenates {@link #createFields(SchemaField, Object)} over each value,
+   * preserving per-value behavior.
+   *
+   * @param field the schema field
+   * @param values all (non-null) values for this field in the current document
+   * @return the indexable fields to add to the document
+   */
+  public List<IndexableField> createFieldsFromAllValues(
+      SchemaField field, Collection<Object> values) {
+    List<IndexableField> fields = new ArrayList<>();
+    for (Object value : values) {
+      fields.addAll(createFields(field, value));
+    }
+    return fields;
   }
 
   /**
@@ -1041,14 +1083,30 @@ public abstract class FieldType extends FieldProperties {
    */
   public Query getExistenceQuery(QParser parser, SchemaField field) {
     if (field.hasDocValues()) {
-      return new FieldExistsQuery(field.getName());
+      return validateFieldExistsQuery(parser, new FieldExistsQuery(field.getName()));
     } else if (!field.omitNorms()
         && !isPointField()) { // TODO: Remove !isPointField() for SOLR-14199
-      return new FieldExistsQuery(field.getName());
+      return validateFieldExistsQuery(parser, new FieldExistsQuery(field.getName()));
     } else {
       // Default to an unbounded range query
       return getSpecializedExistenceQuery(parser, field);
     }
+  }
+
+  private static Query validateFieldExistsQuery(QParser parser, FieldExistsQuery query) {
+    if (parser == null || parser.getReq() == null || parser.getReq().getSearcher() == null) {
+      return query;
+    }
+
+    try {
+      parser.getReq().getSearcher().rewrite(query);
+    } catch (IllegalStateException e) {
+      // FieldExistsQuery.rewrite throws this if the field lacks doc values, norms, and vectors.
+      throw new SolrException(ErrorCode.BAD_REQUEST, e);
+    } catch (IOException e) {
+      throw new SolrException(ErrorCode.SERVER_ERROR, e);
+    }
+    return query;
   }
 
   /**
@@ -1297,6 +1355,9 @@ public abstract class FieldType extends FieldProperties {
         namedPropertyValues.add(
             MULTI_TERM_ANALYZER, getAnalyzerProperties(((TextField) this).getMultiTermAnalyzer()));
       }
+    }
+    if (!metadata.isEmpty()) {
+      namedPropertyValues.add(SchemaMetadata.META, metadata.toMap());
     }
 
     return namedPropertyValues;

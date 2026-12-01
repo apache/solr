@@ -19,7 +19,7 @@ package org.apache.solr.handler.designer;
 
 import static org.apache.solr.common.util.Utils.toJavabin;
 import static org.apache.solr.handler.admin.ConfigSetsHandler.DEFAULT_CONFIGSET_NAME;
-import static org.apache.solr.handler.designer.SchemaDesignerAPI.getMutableId;
+import static org.apache.solr.handler.designer.SchemaDesigner.getMutableId;
 import static org.apache.solr.schema.IndexSchema.NEST_PATH_FIELD_NAME;
 import static org.apache.solr.schema.IndexSchema.ROOT_FIELD_NAME;
 
@@ -37,9 +37,11 @@ import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrConfig;
 import org.apache.solr.filestore.FileStore;
+import org.apache.solr.handler.configsets.DownloadConfigSet;
 import org.apache.solr.schema.FieldType;
 import org.apache.solr.schema.ManagedIndexSchema;
 import org.apache.solr.schema.SchemaField;
+import org.apache.solr.schema.SchemaMetadata;
 import org.apache.solr.util.ExternalPaths;
 import org.junit.AfterClass;
 import org.junit.Before;
@@ -74,7 +76,46 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
     assertNotNull(cluster);
     cc = cluster.getJettySolrRunner(0).getCoreContainer();
     assertNotNull(cc);
-    helper = new SchemaDesignerConfigSetHelper(cc, SchemaDesignerAPI.newSchemaSuggester());
+    helper = new SchemaDesignerConfigSetHelper(cc, SchemaDesigner.newSchemaSuggester());
+  }
+
+  @Test
+  public void testLanguageRestoreKeepsDynamicFieldMetadata() throws Exception {
+    String source = "metadataLanguageSource";
+    var service = cc.getConfigSetService();
+    service.copyConfig(DEFAULT_CONFIGSET_NAME, source);
+    ManagedIndexSchema custom = helper.loadLatestSchema(source);
+    custom =
+        custom.replaceDynamicField(
+            "*_txt_es",
+            custom.getFieldTypeByName("text_es"),
+            Map.of(
+                "indexed",
+                "true",
+                "stored",
+                "true",
+                SchemaMetadata.META,
+                Map.of("dc:description", "Spanish text")));
+    custom.persistManagedSchema(false);
+
+    String target = getMutableId("languageRestoreKeepsMetadata");
+    service.copyConfig(DEFAULT_CONFIGSET_NAME, target);
+    ManagedIndexSchema targetSchema = helper.loadLatestSchema(target);
+    targetSchema = targetSchema.deleteDynamicFields(List.of("*_txt_es"));
+    targetSchema.persistManagedSchema(false);
+
+    ManagedIndexSchema schema =
+        helper.syncLanguageSpecificObjectsAndFiles(
+            target, helper.loadLatestSchema(target), List.of("es"), true, source);
+    assertEquals(
+        "Spanish text", schema.getFieldOrNull("*_txt_es").getMetadata().get("dc:description"));
+    assertEquals(
+        "Spanish text",
+        helper
+            .loadLatestSchema(target)
+            .getFieldOrNull("*_txt_es")
+            .getMetadata()
+            .get("dc:description"));
   }
 
   @Test
@@ -112,13 +153,14 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
             configSet, schema, List.of(), true, DEFAULT_CONFIGSET_NAME);
     assertEquals(2, schema.getSchemaZkVersion());
 
-    byte[] zipped = helper.downloadAndZipConfigSet(mutableId);
+    byte[] zipped = DownloadConfigSet.zipConfigSet(cc.getConfigSetService(), mutableId);
     assertTrue(zipped != null && zipped.length > 0);
   }
 
   @Test
   public void testDownloadAndZip() throws IOException {
-    byte[] zipped = helper.downloadAndZipConfigSet(DEFAULT_CONFIGSET_NAME);
+    byte[] zipped =
+        DownloadConfigSet.zipConfigSet(cc.getConfigSetService(), DEFAULT_CONFIGSET_NAME);
     ZipInputStream stream = new ZipInputStream(new ByteArrayInputStream(zipped));
 
     boolean foundSolrConfig = false;
@@ -176,7 +218,7 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
     assertTrue(
         cluster
             .getZkClient()
-            .exists(SchemaDesignerAPI.getConfigSetZkPath(mutableId, "lang/stopwords_en.txt")));
+            .exists(SchemaDesigner.getConfigSetZkPath(mutableId, "lang/stopwords_en.txt")));
     assertNotNull(schema.getFieldTypeByName("text_fr"));
     assertNotNull(schema.getFieldOrNull("*_txt_fr"));
     assertNull(schema.getFieldOrNull("*_txt_ga"));
@@ -198,7 +240,7 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
     assertTrue(
         cluster
             .getZkClient()
-            .exists(SchemaDesignerAPI.getConfigSetZkPath(mutableId, "lang/stopwords_en.txt")));
+            .exists(SchemaDesigner.getConfigSetZkPath(mutableId, "lang/stopwords_en.txt")));
     assertNotNull(schema.getFieldTypeByName("text_fr"));
     assertNotNull(schema.getFieldOrNull("*_txt_fr"));
     assertNull(schema.getFieldOrNull("*_txt_ga"));
@@ -248,6 +290,8 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
 
     helper.storeSampleDocs(
         configSet, SchemaDesignerConfigSetHelper.readAllBytes(() -> toJavabin(List.of(doc))));
+    String path = helper.getSampleDocsPathFromConfigSet(configSet);
+    assertTrue(cluster.getZkClient().exists("/packagestore" + path));
 
     List<SolrInputDocument> docs = helper.retrieveSampleDocs(configSet);
     assertTrue(docs != null && docs.size() == 1);
@@ -255,7 +299,7 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
 
     helper.deleteStoredSampleDocs(configSet);
 
-    String path = helper.getSampleDocsPathFromConfigSet(configSet);
+    assertFalse(cluster.getZkClient().exists("/packagestore" + path));
     FileStore.FileType type = cc.getFileStore().getType(path, true);
     assertEquals(FileStore.FileType.NOFILE, type);
   }
