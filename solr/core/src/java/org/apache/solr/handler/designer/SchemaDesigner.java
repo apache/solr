@@ -79,6 +79,7 @@ import org.apache.solr.common.cloud.Slice;
 import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.cloud.ZkMaintenanceUtils;
 import org.apache.solr.common.cloud.ZkStateReader;
+import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.core.CoreContainer;
@@ -767,6 +768,10 @@ public class SchemaDesigner extends JerseyResource
       dynamicUpdated = true;
     }
 
+    // language sync also adds and removes files, so those need to be part of the snapshot
+    SchemaDesignerConfigSetHelper.ConfigSnapshot snapshot =
+        configSetHelper.snapshotConfig(mutableId, schema.getResourceName(), langsUpdated);
+
     if (langsUpdated) {
       schema =
           configSetHelper.syncLanguageSpecificObjectsAndFiles(
@@ -779,6 +784,14 @@ public class SchemaDesigner extends JerseyResource
       } else {
         schema = configSetHelper.restoreDynamicFields(schema, langs, copyFrom);
       }
+    }
+
+    if (enableNestedDocs != null && enableNestedDocs != settings.nestedDocsEnabled()) {
+      settings.setNestedDocsEnabled(enableNestedDocs);
+      schema =
+          enableNestedDocs
+              ? configSetHelper.enableNestedDocsFields(schema, false)
+              : configSetHelper.deleteNestedDocsFieldsIfNeeded(schema, false);
     }
 
     List<SolrInputDocument> docs = sampleDocuments.parsed;
@@ -796,19 +809,24 @@ public class SchemaDesigner extends JerseyResource
       settings.setFieldGuessingEnabled(enableFieldGuessing);
     }
 
-    // make sure the temp collection for this analysis exists
-    if (!zkStateReader().getClusterState().hasCollection(mutableId)) {
-      configSetHelper.createCollection(mutableId, mutableId);
-      removeIndexedVersion(mutableId);
-    } else {
-      // already created in the prep step ... reload it to pull in the updated schema
-      CollectionAdminRequest.reloadCollection(mutableId).process(cloudClient());
-    }
-
-    // nested docs
-    if (enableNestedDocs != null && enableNestedDocs != settings.nestedDocsEnabled()) {
-      settings.setNestedDocsEnabled(enableNestedDocs);
-      configSetHelper.toggleNestedDocsFields(schema, enableNestedDocs);
+    // make sure the temp collection for this analysis exists and can load the updated schema
+    try {
+      if (!zkStateReader().getClusterState().hasCollection(mutableId)) {
+        configSetHelper.createCollection(mutableId, mutableId);
+        removeIndexedVersion(mutableId);
+      } else {
+        reloadCollection(mutableId);
+      }
+    } catch (Exception exc) {
+      String cause = describeLoadFailure(mutableId, exc);
+      rollback(snapshot);
+      throw new SolrException(
+          SolrException.ErrorCode.SERVER_ERROR,
+          "Changes were not applied because the "
+              + mutableId
+              + " collection could not load the updated schema: "
+              + cause,
+          exc);
     }
 
     // index the sample docs using the suggested schema
@@ -838,6 +856,42 @@ public class SchemaDesigner extends JerseyResource
     }
     addErrorToResponse(mutableId, null, errorsDuringIndexing, response, null);
     return response;
+  }
+
+  /** Reloads the collection, failing if any replica could not reload. */
+  private void reloadCollection(String collection) throws SolrServerException, IOException {
+    NamedList<String> failures =
+        CollectionAdminRequest.reloadCollection(collection)
+            .process(cloudClient())
+            .getErrorMessages();
+    if (failures != null && failures.size() > 0) {
+      throw new SolrException(SolrException.ErrorCode.SERVER_ERROR, failures.getVal(0));
+    }
+  }
+
+  /**
+   * A reload failure only says the core couldn't reload, so try loading the schema here to find out
+   * why.
+   */
+  private String describeLoadFailure(String mutableId, Exception loadFailure) {
+    try {
+      loadLatestSchema(mutableId);
+    } catch (Exception exc) {
+      return SolrException.getRootCause(exc).getMessage();
+    }
+    return SolrException.getRootCause(loadFailure).getMessage();
+  }
+
+  private void rollback(SchemaDesignerConfigSetHelper.ConfigSnapshot snapshot) {
+    String mutableId = snapshot.configSet();
+    try {
+      configSetHelper.restoreConfig(snapshot);
+      if (zkStateReader().getClusterState().hasCollection(mutableId)) {
+        CollectionAdminRequest.reloadCollection(mutableId).process(cloudClient());
+      }
+    } catch (Exception exc) {
+      log.error("Failed to roll back changes to {}", mutableId, exc);
+    }
   }
 
   @Override

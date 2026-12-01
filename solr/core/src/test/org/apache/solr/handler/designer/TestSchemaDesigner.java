@@ -47,6 +47,7 @@ import org.apache.solr.client.api.model.SchemaDesignerSchemaDiffResponse;
 import org.apache.solr.client.api.model.SchemaDesignerUpdateRequestBody;
 import org.apache.solr.client.api.model.SchemaDesignerUpdateResponse;
 import org.apache.solr.client.solrj.SolrServerException;
+import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.SolrQuery;
 import org.apache.solr.client.solrj.response.QueryResponse;
 import org.apache.solr.cloud.SolrCloudTestCase;
@@ -333,6 +334,51 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     assertNotNull(schema.getFieldOrNull("*_l_ns"));
     assertNotNull(schema.getFieldOrNull("*_s_ns"));
     assertNull(schema.getFieldOrNull("*_i"));
+  }
+
+  @Test
+  public void testAnalyzeRollsBackChangesTheCollectionCannotLoad() throws Exception {
+    String configSet = "rollbackOnLoadFailure";
+    cc.getConfigSetService().copyConfig(DEFAULT_CONFIGSET_NAME, configSet);
+    when(mockReq.getContentStreams()).thenReturn(null);
+    SchemaDesignerResponse response =
+        schemaDesigner.analyze(configSet, null, null, null, null, true, true, true);
+
+    // text_general isn't a language type, so it survives language sync, but the Spanish stopwords
+    // it now uses do not
+    String mutableId = getMutableId(configSet);
+    var helper = new SchemaDesignerConfigSetHelper(cc, SchemaDesigner.newSchemaSuggester());
+    ManagedIndexSchema schema = helper.loadLatestSchema(mutableId);
+    Map<String, Object> analyzer =
+        Map.of(
+            "tokenizer",
+            Map.of("class", "solr.StandardTokenizerFactory"),
+            "filters",
+            List.of(Map.of("class", "solr.StopFilterFactory", "words", "lang/stopwords_es.txt")));
+    schema
+        .replaceFieldType(
+            "text_general",
+            "solr.TextField",
+            Map.of("name", "text_general", "class", "solr.TextField", "analyzer", analyzer))
+        .persistManagedSchema(false);
+    int version = helper.getCurrentSchemaVersion(mutableId);
+    // analyze re-creates the temp collection, and that fails to load the schema
+    CollectionAdminRequest.deleteCollection(mutableId).process(cluster.getSolrClient());
+
+    SolrException exc =
+        expectThrows(
+            SolrException.class,
+            () ->
+                schemaDesigner.analyze(
+                    configSet, version, null, null, List.of("en"), true, true, true));
+    assertTrue(exc.getMessage(), exc.getMessage().contains("Changes were not applied"));
+
+    schema = helper.loadLatestSchema(mutableId);
+    assertNotNull(schema.getFieldTypeByName("text_es"));
+    assertNotNull(
+        cc.getConfigSetService().downloadFileFromConfig(mutableId, "lang/stopwords_es.txt"));
+    assertTrue(schemaDesigner.getInfo(configSet).languages.isEmpty());
+    assertNotNull(response.configSet);
   }
 
   @Test

@@ -68,6 +68,7 @@ import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.Utils;
+import org.apache.solr.core.ConfigSetService;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrConfig;
 import org.apache.solr.core.SolrResourceLoader;
@@ -520,6 +521,45 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
 
   protected String getManagedSchemaZkPath(final String configSet) {
     return getConfigSetZkPath(configSet, DEFAULT_MANAGED_SCHEMA_RESOURCE_NAME);
+  }
+
+  /** The contents of some or all of a configSet's files, used to roll back a failed update. */
+  record ConfigSnapshot(String configSet, Map<String, byte[]> files, boolean allFiles) {}
+
+  ConfigSnapshot snapshotConfig(String configSet, String schemaResourceName, boolean allFiles)
+      throws IOException {
+    ConfigSetService configSetService = cc.getConfigSetService();
+    List<String> paths =
+        allFiles
+            ? configSetService.getAllConfigFiles(configSet).stream()
+                .filter(path -> !path.endsWith("/"))
+                .toList()
+            : List.of(schemaResourceName);
+    Map<String, byte[]> files = new HashMap<>();
+    for (String path : paths) {
+      byte[] data = configSetService.downloadFileFromConfig(configSet, path);
+      if (data != null) {
+        files.put(path, data);
+      }
+    }
+    return new ConfigSnapshot(configSet, files, allFiles);
+  }
+
+  void restoreConfig(ConfigSnapshot snapshot) throws IOException {
+    ConfigSetService configSetService = cc.getConfigSetService();
+    if (snapshot.allFiles()) {
+      List<String> added =
+          configSetService.getAllConfigFiles(snapshot.configSet()).stream()
+              .filter(path -> !path.endsWith("/") && !snapshot.files().containsKey(path))
+              .toList();
+      if (!added.isEmpty()) {
+        configSetService.deleteFilesFromConfig(snapshot.configSet(), added);
+      }
+    }
+    for (Map.Entry<String, byte[]> file : snapshot.files().entrySet()) {
+      configSetService.uploadFileToConfig(
+          snapshot.configSet(), file.getKey(), file.getValue(), true);
+    }
   }
 
   ManagedIndexSchema toggleNestedDocsFields(ManagedIndexSchema schema, boolean enabled) {
