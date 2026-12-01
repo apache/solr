@@ -35,6 +35,50 @@ public class SimpleOrderedMapTest extends SolrTestCase {
   private final SimpleOrderedMap<Integer> map = new SimpleOrderedMap<>();
 
   @Test
+  public void testAssertUniqueKeys() {
+    boolean before = SimpleOrderedMap.assertUniqueKeys;
+    SimpleOrderedMap.assertUniqueKeys = true;
+    try {
+      SimpleOrderedMap<Integer> map = new SimpleOrderedMap<>();
+      map.add("a", 1);
+      map.put("a", 2); // replacing is fine
+      assertEquals(Integer.valueOf(2), map.get("a"));
+
+      IllegalArgumentException e =
+          expectThrows(IllegalArgumentException.class, () -> map.add("a", 3));
+      assertTrue(e.getMessage(), e.getMessage().contains("'a'"));
+
+      NamedList<Integer> withA = new NamedList<>();
+      withA.add("b", 4);
+      withA.add("a", 5);
+      expectThrows(IllegalArgumentException.class, () -> map.addAll(withA));
+      assertEquals(List.of("a", "b"), List.copyOf(map.keySet()));
+    } finally {
+      SimpleOrderedMap.assertUniqueKeys = before;
+    }
+  }
+
+  @Test
+  public void testRepeatedKeysAllowedWhenNotAsserting() {
+    boolean before = SimpleOrderedMap.assertUniqueKeys;
+    SimpleOrderedMap.assertUniqueKeys = false;
+    try {
+      SimpleOrderedMap<Integer> map = new SimpleOrderedMap<>();
+      map.add("a", 1);
+      map.add("a", 2);
+      assertEquals(2, map.size());
+    } finally {
+      SimpleOrderedMap.assertUniqueKeys = before;
+    }
+  }
+
+  @Test
+  public void testAssertionFollowsNightlyByDefault() {
+    // the build sets the property from tests.nightly; tests above restore the initial value
+    assertEquals(TEST_NIGHTLY, SimpleOrderedMap.assertUniqueKeys);
+  }
+
+  @Test
   public void testPut() {
     map.put("one", 1);
     map.put("two", 2);

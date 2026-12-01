@@ -47,6 +47,16 @@ public final class SimpleOrderedMap<T> extends NamedList<T> implements Map<Strin
 
   private static final long serialVersionUID = -8705511030983987520L;
 
+  /**
+   * System property (or env var {@code SOLR_SIMPLEORDEREDMAP_ASSERTUNIQUEKEYS}) that makes {@link
+   * #add} and {@link #addAll(NamedList)} fail on a key that is already present. Off by default; the
+   * Solr build turns it on for nightly test runs so that code relying on repeated keys shows up.
+   */
+  public static final String ASSERT_UNIQUE_KEYS_PROP = "solr.simpleOrderedMap.assertUniqueKeys";
+
+  // not final so that tests can toggle it
+  static boolean assertUniqueKeys = EnvUtils.getPropertyAsBool(ASSERT_UNIQUE_KEYS_PROP, false);
+
   private static final SimpleOrderedMap<Object> EMPTY = new SimpleOrderedMap<>(List.of());
 
   /** Creates an empty instance */
@@ -87,6 +97,34 @@ public final class SimpleOrderedMap<T> extends NamedList<T> implements Map<Strin
     } catch (IOException e) {
       throw new RuntimeException(e); // impossible?
     }
+  }
+
+  /**
+   * {@inheritDoc}
+   *
+   * <p>Keys are expected to be unique; see {@link #ASSERT_UNIQUE_KEYS_PROP}. To replace a value use
+   * {@link #put}; if repeated keys are intended, use a {@link NamedList}.
+   */
+  @Override
+  public void add(String name, T val) {
+    if (assertUniqueKeys && name != null && indexOf(name, 0) >= 0) {
+      throw new IllegalArgumentException(
+          "SimpleOrderedMap already contains key '"
+              + name
+              + "'; keys must not repeat (use put to replace, or a NamedList for repeated keys)");
+    }
+    super.add(name, val);
+  }
+
+  @Override
+  public boolean addAll(NamedList<? extends T> nl) {
+    if (!assertUniqueKeys) {
+      return super.addAll(nl);
+    }
+    for (int i = 0; i < nl.size(); i++) {
+      add(nl.getName(i), nl.getVal(i));
+    }
+    return nl.size() > 0;
   }
 
   @Override
