@@ -196,27 +196,38 @@ public class DefaultSchemaSuggester implements SchemaSuggester {
   @Override
   public Map<String, List<Object>> transposeDocs(List<SolrInputDocument> docs) {
     Map<String, List<Object>> mapByField = new HashMap<>();
-    docs.forEach(
-        doc ->
-            doc.getFieldNames()
-                .forEach(
-                    f -> {
-                      // skip the version field on incoming docs
-                      if (!VERSION_FIELD.equals(f)) {
-                        List<Object> values = mapByField.computeIfAbsent(f, k -> new ArrayList<>());
-                        Collection<Object> fieldValues = doc.getFieldValues(f);
-                        if (fieldValues != null && !fieldValues.isEmpty()) {
-                          if (fieldValues.size() == 1) {
-                            // flatten so every field doesn't end up multivalued
-                            values.add(fieldValues.iterator().next());
-                          } else {
-                            // truly multi-valued
-                            values.add(fieldValues);
-                          }
-                        }
-                      }
-                    }));
+    docs.forEach(doc -> transposeDoc(doc, mapByField));
     return mapByField;
+  }
+
+  private void transposeDoc(SolrInputDocument doc, Map<String, List<Object>> mapByField) {
+    for (String f : doc.getFieldNames()) {
+      // skip the version field on incoming docs
+      if (VERSION_FIELD.equals(f)) {
+        continue;
+      }
+      Collection<Object> fieldValues = doc.getFieldValues(f);
+      if (fieldValues != null
+          && !fieldValues.isEmpty()
+          && fieldValues.stream().allMatch(v -> v instanceof SolrInputDocument)) {
+        // labeled child documents: their fields belong in the schema, not the label
+        fieldValues.forEach(child -> transposeDoc((SolrInputDocument) child, mapByField));
+        continue;
+      }
+      List<Object> values = mapByField.computeIfAbsent(f, k -> new ArrayList<>());
+      if (fieldValues != null && !fieldValues.isEmpty()) {
+        if (fieldValues.size() == 1) {
+          // flatten so every field doesn't end up multivalued
+          values.add(fieldValues.iterator().next());
+        } else {
+          // truly multi-valued
+          values.add(fieldValues);
+        }
+      }
+    }
+    if (doc.hasChildDocuments()) {
+      doc.getChildDocuments().forEach(child -> transposeDoc(child, mapByField));
+    }
   }
 
   protected String guessFieldType(final List<Object> sampleValues, boolean isMV, Locale locale) {
@@ -297,6 +308,10 @@ public class DefaultSchemaSuggester implements SchemaSuggester {
     format.setRoundingMode(RoundingMode.CEILING);
     // boolean isFloat = true;
     for (Object next : values) {
+      if (next instanceof Number) {
+        // whole numbers mixed in with decimals, e.g. [4.5, 3]
+        continue;
+      }
       Object parsed = ParseDoubleFieldUpdateProcessorFactory.parsePossibleDouble(next, format);
       if (parsed == null) {
         // not a double ...

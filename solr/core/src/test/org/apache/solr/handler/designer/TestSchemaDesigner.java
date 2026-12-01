@@ -300,6 +300,26 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
   }
 
   @Test
+  public void testSuggestFieldsFromChildDocsAndMixedNumbers() throws Exception {
+    String configSet = "childDocsAndMixedNumbers";
+    String json =
+        "[{\"id\":\"1\",\"rating\":4.5,\"cast\":[{\"id\":\"1-1\",\"actor\":\"Jane\"}]},"
+            + "{\"id\":\"2\",\"rating\":3}]";
+    when(mockReq.getContentStreams())
+        .thenReturn(List.of(new ContentStreamBase.StringStream(json, JSON_MIME)));
+
+    SchemaDesignerResponse response =
+        schemaDesigner.analyze(configSet, null, null, null, List.of("en"), true, false, true);
+    assertEquals(Integer.valueOf(2), response.numDocs);
+
+    var helper = new SchemaDesignerConfigSetHelper(cc, SchemaDesigner.newSchemaSuggester());
+    ManagedIndexSchema schema = helper.loadLatestSchema(getMutableId(configSet));
+    assertEquals("pdouble", schema.getField("rating").getType().getTypeName());
+    assertNotNull(schema.getFieldOrNull("actor"));
+    assertNull(schema.getFieldOrNull("cast"));
+  }
+
+  @Test
   @SuppressWarnings("unchecked")
   public void testSuggestFilmsXml() throws Exception {
     String configSet = "films";
