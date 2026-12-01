@@ -485,6 +485,15 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
       $scope.sampleDocIds = [];
     }
 
+    // field types in use may have changed, so rebuild the type filter options
+    if ($scope.treeFilter === "type") {
+      var currentFilterOption = $scope.treeFilterOption;
+      $scope.initTreeFilters();
+      if ($scope.treeFilterOptions.includes(currentFilterOption)) {
+        $scope.treeFilterOption = currentFilterOption;
+      }
+    }
+
     // re-apply the filters on the updated schema
     $scope.onTreeFilterOptionChanged();
 
