@@ -300,6 +300,42 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
   }
 
   @Test
+  public void testOpeningPublishedSchemaWithOnlyRootFieldKeepsIt() throws Exception {
+    String configSet = "publishedWithRootOnly";
+    cc.getConfigSetService().copyConfig(DEFAULT_CONFIGSET_NAME, configSet);
+    var helper = new SchemaDesignerConfigSetHelper(cc, SchemaDesigner.newSchemaSuggester());
+    ManagedIndexSchema published = helper.loadLatestSchema(configSet);
+    published.deleteFields(List.of("_nest_path_")).persistManagedSchema(false);
+
+    SchemaDesignerInfoResponse info = schemaDesigner.getInfo(configSet);
+    assertTrue(info.enableNestedDocs);
+
+    when(mockReq.getContentStreams()).thenReturn(null);
+    schemaDesigner.analyze(configSet, null, null, null, null, true, true, info.enableNestedDocs);
+
+    ManagedIndexSchema schema = helper.loadLatestSchema(getMutableId(configSet));
+    assertTrue(schema.hasExplicitField("_root_"));
+    assertFalse(schema.hasExplicitField("_nest_path_"));
+  }
+
+  @Test
+  public void testDisablingDynamicFieldsKeepsThoseTheSchemaNeeds() throws Exception {
+    String configSet = "techproductsNoDynamic";
+    cc.getConfigSetService().uploadConfig(configSet, ExternalPaths.TECHPRODUCTS_CONFIGSET);
+
+    when(mockReq.getContentStreams()).thenReturn(null);
+    schemaDesigner.analyze(configSet, null, null, null, null, false, null, null);
+
+    var helper = new SchemaDesignerConfigSetHelper(cc, SchemaDesigner.newSchemaSuggester());
+    ManagedIndexSchema schema = helper.loadLatestSchema(getMutableId(configSet));
+    // copyField author -> author_s, and the currency type's amountLongSuffix / codeStrSuffix
+    assertNotNull(schema.getFieldOrNull("*_s"));
+    assertNotNull(schema.getFieldOrNull("*_l_ns"));
+    assertNotNull(schema.getFieldOrNull("*_s_ns"));
+    assertNull(schema.getFieldOrNull("*_i"));
+  }
+
+  @Test
   public void testSuggestFieldsFromChildDocsAndMixedNumbers() throws Exception {
     String configSet = "childDocsAndMixedNumbers";
     String json =

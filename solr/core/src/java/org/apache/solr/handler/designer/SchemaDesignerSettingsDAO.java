@@ -19,6 +19,7 @@ package org.apache.solr.handler.designer;
 
 import static org.apache.solr.handler.designer.SchemaDesigner.getConfigSetZkPath;
 import static org.apache.solr.schema.IndexSchema.NEST_PATH_FIELD_NAME;
+import static org.apache.solr.schema.IndexSchema.ROOT_FIELD_NAME;
 
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
@@ -33,6 +34,7 @@ import org.apache.solr.core.ConfigOverlay;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.PluginInfo;
 import org.apache.solr.core.SolrConfig;
+import org.apache.solr.schema.ManagedIndexSchema;
 import org.apache.solr.update.processor.UpdateRequestProcessorChain;
 import org.apache.zookeeper.KeeperException;
 import org.apache.zookeeper.data.Stat;
@@ -68,8 +70,10 @@ class SchemaDesignerSettingsDAO implements SchemaDesignerConstants {
     ConfigOverlay overlay = solrConfig.getOverlay();
     Map<String, Object> userProps = overlay != null ? overlay.getUserProps() : null;
     if (userProps == null || !userProps.containsKey(DESIGNER_KEY + ENABLE_NESTED_DOCS_PARAM)) {
+      ManagedIndexSchema schema = configSetHelper.loadLatestSchema(solrConfig);
       settings.setNestedDocsEnabled(
-          configSetHelper.loadLatestSchema(solrConfig).hasExplicitField(NEST_PATH_FIELD_NAME));
+          schema.hasExplicitField(ROOT_FIELD_NAME)
+              || schema.hasExplicitField(NEST_PATH_FIELD_NAME));
     }
     return settings;
   }

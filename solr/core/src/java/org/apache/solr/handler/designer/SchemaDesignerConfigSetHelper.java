@@ -974,9 +974,30 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
     return underscoreAt == -1 ? suffix : suffix.substring(0, underscoreAt);
   }
 
+  /**
+   * Removes the dynamic fields, except those that copyFields or field types (e.g. the {@code
+   * amountLongSuffix} of a currency field type) rely on, since the schema can't load without them.
+   */
   protected ManagedIndexSchema removeDynamicFields(ManagedIndexSchema schema) {
+    Set<String> requiredNames = new HashSet<>();
+    for (SimpleOrderedMap<Object> copyField : schema.getCopyFieldProperties(false, null, null)) {
+      for (String key : List.of(IndexSchema.SOURCE, IndexSchema.DESTINATION)) {
+        String name = (String) copyField.get(key);
+        if (!schema.hasExplicitField(name)) {
+          requiredNames.add(name);
+        }
+      }
+    }
+    for (FieldType fieldType : schema.getFieldTypes().values()) {
+      for (Map.Entry<String, Object> arg : fieldType.getNamedPropertyValues(false)) {
+        if (arg.getKey().endsWith("Suffix") && arg.getValue() instanceof String suffix) {
+          requiredNames.add("subfield" + suffix);
+        }
+      }
+    }
     List<String> dynamicFieldNames =
         Arrays.stream(schema.getDynamicFields())
+            .filter(df -> requiredNames.stream().noneMatch(df::matches))
             .map(f -> f.getPrototype().getName())
             .collect(Collectors.toList());
     if (!dynamicFieldNames.isEmpty()) {

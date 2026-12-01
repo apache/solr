@@ -174,6 +174,18 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
   }
 
   @Test
+  public void testRemoveDynamicFieldsKeepsThoseUsedByCopyFields() throws Exception {
+    String mutableId = getMutableId("testRemoveDynamicFieldsKeepsCopyFields");
+    cc.getConfigSetService().copyConfig(DEFAULT_CONFIGSET_NAME, mutableId);
+    ManagedIndexSchema schema = helper.loadLatestSchema(helper.loadSolrConfig(mutableId));
+    schema = schema.addCopyFields(Map.of("id", List.of("id_s")), false);
+
+    schema = helper.removeDynamicFields(schema);
+    assertNotNull(schema.getFieldOrNull("*_s"));
+    assertNull(schema.getFieldOrNull("*_i"));
+  }
+
+  @Test
   public void testEnableDisableOptions() throws Exception {
     String configSet = "testEnableDisableOptions";
     String mutableId = getMutableId(configSet);
