@@ -1,0 +1,10 @@
+title: >
+  Schema Designer no longer removes the _root_ and _nest_path_ fields when opening an existing
+  schema, and no longer removes text_general_rev or English splitting field types when selecting
+  languages.
+type: fixed
+authors:
+  - name: Eric Pugh
+links:
+  - name: PR#5412
+    url: https://github.com/apache/solr/pull/5412
