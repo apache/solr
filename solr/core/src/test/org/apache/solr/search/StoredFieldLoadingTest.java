@@ -21,39 +21,125 @@ import org.apache.lucene.document.Document;
 import org.apache.lucene.index.IndexableField;
 import org.apache.lucene.index.Term;
 import org.apache.lucene.misc.document.LazyDocument;
+import org.apache.solr.SolrTestCase;
 import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.client.solrj.SolrClient;
+import org.apache.solr.client.solrj.embedded.EmbeddedSolrServer;
+import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.core.SolrCore;
 import org.apache.solr.request.SolrQueryRequest;
+import org.apache.solr.request.SolrQueryRequestBase;
 import org.apache.solr.response.ResultContext;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.util.BaseTestHarness;
+import org.apache.solr.util.EmbeddedSolrServerTestRule;
 import org.apache.solr.util.RefCounted;
+import org.junit.AfterClass;
 import org.junit.BeforeClass;
+import org.junit.ClassRule;
 import org.junit.Test;
 
 /**
  * Tests for which stored fields get loaded for glob and explicit field selection, covering the
  * standard search prefetch path and real-time get.
  */
-public class StoredFieldLoadingTest extends SolrTestCaseJ4 {
+public class StoredFieldLoadingTest extends SolrTestCase {
+
+  @ClassRule
+  public static final EmbeddedSolrServerTestRule solrTestRule = new EmbeddedSolrServerTestRule();
+
+  private static SolrCore core;
 
   @BeforeClass
   public static void beforeClass() throws Exception {
-    initCore("solrconfig.xml", "schema.xml");
+    solrTestRule.startSolr(SolrTestCaseJ4.TEST_HOME());
+    SolrTestCaseJ4.newRandomConfig();
+    solrTestRule.newCollection().withConfigSet(SolrTestCaseJ4.TEST_COLL1_CONF()).create();
+    core =
+        ((EmbeddedSolrServer) solrTestRule.getSolrClient())
+            .getCoreContainer()
+            .getCore(SolrTestCaseJ4.DEFAULT_TEST_COLLECTION_NAME);
+  }
+
+  @AfterClass
+  public static void afterClass() {
+    if (core != null) {
+      core.close();
+      core = null;
+    }
+  }
+
+  private static SolrClient client() {
+    return solrTestRule.getSolrClient();
+  }
+
+  private static SolrCore core() {
+    return core;
+  }
+
+  private static ModifiableSolrParams params(String... pairs) {
+    ModifiableSolrParams params = new ModifiableSolrParams();
+    for (int i = 0; i < pairs.length; i += 2) {
+      params.set(pairs[i], pairs[i + 1]);
+    }
+    if (params.get("wt") == null) {
+      params.set("wt", "xml");
+    }
+    return params;
+  }
+
+  private static SolrQueryRequest req(String... pairs) {
+    return new SolrQueryRequestBase(core(), params(pairs));
+  }
+
+  private static SolrQueryRequest req(ModifiableSolrParams params) {
+    return new SolrQueryRequestBase(core(), params);
+  }
+
+  private static void addDoc(String... fields) throws Exception {
+    SolrInputDocument doc = new SolrInputDocument();
+    for (int i = 0; i < fields.length; i += 2) {
+      doc.addField(fields[i], fields[i + 1]);
+    }
+    client().add(doc);
+  }
+
+  private static void commit() throws Exception {
+    client().commit();
+  }
+
+  /** Runs the /get handler and checks the XML response against the given XPath tests. */
+  private static void assertGet(String[] xpaths, String... pairs) throws Exception {
+    try (SolrQueryRequest req = req(pairs)) {
+      SolrQueryResponse rsp = new SolrQueryResponse();
+      SolrCore core = core();
+      core.execute(core.getRequestHandler("/get"), req, rsp);
+      assertNull(rsp.getException());
+      assertNull(
+          BaseTestHarness.validateXPath(req.getResponseWriter().writeToString(req, rsp), xpaths));
+    }
+  }
+
+  /** Runs the /select handler and checks the XML response against the given XPath tests. */
+  private static void assertSelect(ModifiableSolrParams params, String... xpaths) throws Exception {
+    try (SolrQueryRequest req = req(params)) {
+      SolrQueryResponse rsp = new SolrQueryResponse();
+      SolrCore core = core();
+      core.execute(core.getRequestHandler("/select"), req, rsp);
+      assertNull(rsp.getException());
+      assertNull(
+          BaseTestHarness.validateXPath(req.getResponseWriter().writeToString(req, rsp), xpaths));
+    }
   }
 
   @Test
   public void testGlobRTGStoredFieldLoading() throws Exception {
-    assertU(
-        adoc(
-            "id", "7781",
-            "title", "keyword",
-            "source_s", "source",
-            "unrelated_s", "unrelated"));
-    assertU(commit());
+    addDoc("id", "7781", "title", "keyword", "source_s", "source", "unrelated_s", "unrelated");
+    commit();
 
-    RefCounted<SolrIndexSearcher> holder = h.getCore().getRealtimeSearcher();
+    RefCounted<SolrIndexSearcher> holder = core().getRealtimeSearcher();
     try {
       SolrIndexSearcher searcher = holder.get();
       SolrDocumentFetcher fetcher = searcher.getDocFetcher();
@@ -66,19 +152,19 @@ public class StoredFieldLoadingTest extends SolrTestCaseJ4 {
           if (cached) {
             fetcher.doc(docId, Set.of("source_s"));
           }
-          assertQ(
-              reqWithPath(
-                  "/get",
-                  "id",
-                  "7781",
-                  "wt",
-                  "xml",
-                  "fl",
-                  selection + ",x:[json f=source_s],unrelated_s:[value v=synthetic]"),
-              "//doc/*[@name='title'][normalize-space(.)='keyword']",
-              "//doc/*[@name='x'][normalize-space(.)='source']",
-              "//doc/*[@name='unrelated_s'][normalize-space(.)='synthetic']",
-              "//doc[count(*)=3]");
+          assertGet(
+              new String[] {
+                "//doc/*[@name='title'][normalize-space(.)='keyword']",
+                "//doc/*[@name='x'][normalize-space(.)='source']",
+                "//doc/*[@name='unrelated_s'][normalize-space(.)='synthetic']",
+                "//doc[count(*)=3]"
+              },
+              "id",
+              "7781",
+              "wt",
+              "xml",
+              "fl",
+              selection + ",x:[json f=source_s],unrelated_s:[value v=synthetic]");
 
           Document doc = fetcher.getDocumentCache().get(docId);
           assertNotNull(doc);
@@ -89,17 +175,30 @@ public class StoredFieldLoadingTest extends SolrTestCaseJ4 {
       }
 
       fetcher.getDocumentCache().clear();
-      assertQ(
-          reqWithPath("/get", "id", "7781", "wt", "xml", "fl", "*"),
-          "//doc/*[@name='title'][normalize-space(.)='keyword']",
-          "//doc/*[@name='source_s'][normalize-space(.)='source']",
-          "//doc/*[@name='unrelated_s'][normalize-space(.)='unrelated']");
+      assertGet(
+          new String[] {
+            "//doc/*[@name='title'][normalize-space(.)='keyword']",
+            "//doc/*[@name='source_s'][normalize-space(.)='source']",
+            "//doc/*[@name='unrelated_s'][normalize-space(.)='unrelated']"
+          },
+          "id",
+          "7781",
+          "wt",
+          "xml",
+          "fl",
+          "*");
 
       fetcher.getDocumentCache().clear();
-      assertQ(
-          reqWithPath("/get", "id", "7781", "wt", "xml", "fl", "unrelated_s:[value v=synthetic]"),
-          "//doc/*[@name='unrelated_s'][normalize-space(.)='synthetic']",
-          "//doc[count(*)=1]");
+      assertGet(
+          new String[] {
+            "//doc/*[@name='unrelated_s'][normalize-space(.)='synthetic']", "//doc[count(*)=1]"
+          },
+          "id",
+          "7781",
+          "wt",
+          "xml",
+          "fl",
+          "unrelated_s:[value v=synthetic]");
       Document doc = fetcher.getDocumentCache().get(docId);
       assertNotNull(doc);
       assertUnloadedLazyField(doc, "title");
@@ -107,20 +206,15 @@ public class StoredFieldLoadingTest extends SolrTestCaseJ4 {
       assertUnloadedLazyField(doc, "unrelated_s");
     } finally {
       holder.decref();
-      assertU(delI("7781"));
-      assertU(commit());
+      client().deleteById("7781");
+      commit();
     }
   }
 
   @Test
   public void testGlobHighlightPrefetch() throws Exception {
-    assertU(
-        adoc(
-            "id", "7783",
-            "title", "keyword",
-            "source_s", "source",
-            "unrelated_s", "unrelated"));
-    assertU(commit());
+    addDoc("id", "7783", "title", "keyword", "source_s", "source", "unrelated_s", "unrelated");
+    commit();
 
     try {
       for (String method : new String[] {"original", "unified"}) {
@@ -137,7 +231,8 @@ public class StoredFieldLoadingTest extends SolrTestCaseJ4 {
             assertTrue(fetcher.isLazyFieldLoadingEnabled());
             fetcher.getDocumentCache().clear();
             SolrQueryResponse rsp = new SolrQueryResponse();
-            h.getCore().execute(h.getCore().getRequestHandler("/select"), req, rsp);
+            SolrCore core = core();
+            core.execute(core.getRequestHandler("/select"), req, rsp);
             assertNull(rsp.getException());
 
             DocList docs = ((ResultContext) rsp.getResponse()).getDocList();
@@ -164,20 +259,15 @@ public class StoredFieldLoadingTest extends SolrTestCaseJ4 {
         }
       }
     } finally {
-      assertU(delI("7783"));
-      assertU(commit());
+      client().deleteById("7783");
+      commit();
     }
   }
 
   @Test
-  public void testGlobHighlightSnippets() {
-    assertU(
-        adoc(
-            "id", "7784",
-            "title", "keyword",
-            "source_s", "source",
-            "unrelated_s", "unrelated"));
-    assertU(commit());
+  public void testGlobHighlightSnippets() throws Exception {
+    addDoc("id", "7784", "title", "keyword", "source_s", "source", "unrelated_s", "unrelated");
+    commit();
 
     try {
       for (String method : new String[] {"original", "unified"}) {
@@ -203,8 +293,8 @@ public class StoredFieldLoadingTest extends SolrTestCaseJ4 {
               if (explicitQuery) {
                 params.set("hl.q", "title:keyword");
               }
-              assertQ(
-                  req(params),
+              assertSelect(
+                  params,
                   "//result[@numFound='1']",
                   "//result/doc/*[@name='source_s'][normalize-space(.)='source']",
                   "//lst[@name='highlighting']/lst[@name='7784']/arr[@name='title']"
@@ -214,22 +304,17 @@ public class StoredFieldLoadingTest extends SolrTestCaseJ4 {
         }
       }
     } finally {
-      assertU(delI("7784"));
-      assertU(commit());
+      client().deleteById("7784");
+      commit();
     }
   }
 
   @Test
   public void testGlobRTGEmptyAndAliasFieldLoading() throws Exception {
-    assertU(
-        adoc(
-            "id", "7785",
-            "title", "keyword",
-            "source_s", "source",
-            "unrelated_s", "unrelated"));
-    assertU(commit());
+    addDoc("id", "7785", "title", "keyword", "source_s", "source", "unrelated_s", "unrelated");
+    commit();
 
-    RefCounted<SolrIndexSearcher> holder = h.getCore().getRealtimeSearcher();
+    RefCounted<SolrIndexSearcher> holder = core().getRealtimeSearcher();
     try {
       SolrIndexSearcher searcher = holder.get();
       SolrDocumentFetcher fetcher = searcher.getDocFetcher();
@@ -238,34 +323,52 @@ public class StoredFieldLoadingTest extends SolrTestCaseJ4 {
       assertTrue(docId >= 0);
       fetcher.getDocumentCache().clear();
 
-      assertQ(
-          reqWithPath("/get", "id", "7785", "wt", "xml", "fl", "missing_*"),
-          "count(//doc)=1",
-          "//doc[count(*)=0]");
+      assertGet(
+          new String[] {"count(//doc)=1", "//doc[count(*)=0]"},
+          "id",
+          "7785",
+          "wt",
+          "xml",
+          "fl",
+          "missing_*");
       Document cached = fetcher.getDocumentCache().get(docId);
       assertNotNull(cached);
       assertUnloadedLazyField(cached, "title");
       assertUnloadedLazyField(cached, "source_s");
       assertUnloadedLazyField(cached, "unrelated_s");
 
-      assertQ(
-          reqWithPath("/get", "id", "7785", "wt", "xml", "fl", "tit*,unrelated_s:source_s"),
-          "//doc/*[@name='title'][normalize-space(.)='keyword']",
-          "//doc/*[@name='unrelated_s'][normalize-space(.)='source']",
-          "//doc[count(*)=2]");
+      assertGet(
+          new String[] {
+            "//doc/*[@name='title'][normalize-space(.)='keyword']",
+            "//doc/*[@name='unrelated_s'][normalize-space(.)='source']",
+            "//doc[count(*)=2]"
+          },
+          "id",
+          "7785",
+          "wt",
+          "xml",
+          "fl",
+          "tit*,unrelated_s:source_s");
       assertSame(cached, fetcher.getDocumentCache().get(docId));
       assertUnloadedLazyField(cached, "unrelated_s");
 
-      assertQ(
-          reqWithPath("/get", "id", "7785", "wt", "xml", "fl", "*"),
-          "//doc/*[@name='title'][normalize-space(.)='keyword']",
-          "//doc/*[@name='source_s'][normalize-space(.)='source']",
-          "//doc/*[@name='unrelated_s'][normalize-space(.)='unrelated']");
+      assertGet(
+          new String[] {
+            "//doc/*[@name='title'][normalize-space(.)='keyword']",
+            "//doc/*[@name='source_s'][normalize-space(.)='source']",
+            "//doc/*[@name='unrelated_s'][normalize-space(.)='unrelated']"
+          },
+          "id",
+          "7785",
+          "wt",
+          "xml",
+          "fl",
+          "*");
       assertSame(cached, fetcher.getDocumentCache().get(docId));
     } finally {
       holder.decref();
-      assertU(delI("7785"));
-      assertU(commit());
+      client().deleteById("7785");
+      commit();
     }
   }
 
@@ -273,14 +376,13 @@ public class StoredFieldLoadingTest extends SolrTestCaseJ4 {
   public void testGlobPrefetchBoundaries() throws Exception {
     try {
       for (int i = 0; i < 51; i++) {
-        assertU(
-            adoc(
-                "id", Integer.toString(7800 + i),
-                "batch_s", "pr5188_prefetch_boundary",
-                "source_s", "source",
-                "unrelated_s", "unrelated"));
+        addDoc(
+            "id", Integer.toString(7800 + i),
+            "batch_s", "pr5188_prefetch_boundary",
+            "source_s", "source",
+            "unrelated_s", "unrelated");
       }
-      assertU(commit());
+      commit();
 
       for (String selection : new String[] {"source_s", "source_*"}) {
         for (int rows : new int[] {50, 51}) {
@@ -301,7 +403,8 @@ public class StoredFieldLoadingTest extends SolrTestCaseJ4 {
               assertTrue(fetcher.isLazyFieldLoadingEnabled());
               fetcher.getDocumentCache().clear();
               SolrQueryResponse rsp = new SolrQueryResponse();
-              h.getCore().execute(h.getCore().getRequestHandler("/select"), req, rsp);
+              SolrCore core = core();
+              core.execute(core.getRequestHandler("/select"), req, rsp);
               assertNull(rsp.getException());
               DocList docs = ((ResultContext) rsp.getResponse()).getDocList();
               assertEquals(rows, docs.size());
@@ -323,15 +426,15 @@ public class StoredFieldLoadingTest extends SolrTestCaseJ4 {
         }
       }
     } finally {
-      assertU(delQ("batch_s:pr5188_prefetch_boundary"));
-      assertU(commit());
+      client().deleteByQuery("batch_s:pr5188_prefetch_boundary");
+      commit();
     }
   }
 
   @Test
   public void testAllFieldsAndTransformerOnlySkipPrefetch() throws Exception {
-    assertU(adoc("id", "7787", "title", "prefetch fixture", "unrelated_s", "unrelated"));
-    assertU(commit());
+    addDoc("id", "7787", "title", "prefetch fixture", "unrelated_s", "unrelated");
+    commit();
     try {
       for (String selection : new String[] {"*", "[docid]"}) {
         try (SolrQueryRequest req = req("q", "id:7787", "fl", selection)) {
@@ -339,7 +442,8 @@ public class StoredFieldLoadingTest extends SolrTestCaseJ4 {
           assertTrue(fetcher.isLazyFieldLoadingEnabled());
           fetcher.getDocumentCache().clear();
           SolrQueryResponse rsp = new SolrQueryResponse();
-          h.getCore().execute(h.getCore().getRequestHandler("/select"), req, rsp);
+          SolrCore core = core();
+          core.execute(core.getRequestHandler("/select"), req, rsp);
           assertNull(rsp.getException());
           DocList docs = ((ResultContext) rsp.getResponse()).getDocList();
           assertEquals(1, docs.size());
@@ -349,8 +453,8 @@ public class StoredFieldLoadingTest extends SolrTestCaseJ4 {
         }
       }
     } finally {
-      assertU(delI("7787"));
-      assertU(commit());
+      client().deleteById("7787");
+      commit();
     }
   }
 
@@ -381,9 +485,8 @@ public class StoredFieldLoadingTest extends SolrTestCaseJ4 {
 
   @Test
   public void testExplicitMixedPrefetchStillWarms() throws Exception {
-    assertU(
-        adoc("id", "7788", "title", "keyword", "prefetch_idv", "7", "unrelated_s", "unrelated"));
-    assertU(commit());
+    addDoc("id", "7788", "title", "keyword", "prefetch_idv", "7", "unrelated_s", "unrelated");
+    commit();
     try {
       try (SolrQueryRequest req =
           req("q", "title:keyword", "fq", "id:7788", "fl", "prefetch_idv,title", "wt", "xml")) {
@@ -391,7 +494,8 @@ public class StoredFieldLoadingTest extends SolrTestCaseJ4 {
         assertTrue(fetcher.isLazyFieldLoadingEnabled());
         fetcher.getDocumentCache().clear();
         SolrQueryResponse rsp = new SolrQueryResponse();
-        h.getCore().execute(h.getCore().getRequestHandler("/select"), req, rsp);
+        SolrCore core = core();
+        core.execute(core.getRequestHandler("/select"), req, rsp);
         assertNull(rsp.getException());
         DocList docs = ((ResultContext) rsp.getResponse()).getDocList();
         assertEquals(1, docs.size());
@@ -408,21 +512,20 @@ public class StoredFieldLoadingTest extends SolrTestCaseJ4 {
                 response, "//result/doc/*[@name='title'][normalize-space(.)='keyword']"));
       }
     } finally {
-      assertU(delI("7788"));
-      assertU(commit());
+      client().deleteById("7788");
+      commit();
     }
   }
 
   private void assertDocValuesOnlyPrefetch(String selection, String field, String value)
       throws Exception {
-    assertU(
-        adoc(
-            "id", "7786",
-            "title", "keyword",
-            "prefetch_s_dvo", "source",
-            "prefetch_idv", "7",
-            "unrelated_s", "unrelated"));
-    assertU(commit());
+    addDoc(
+        "id", "7786",
+        "title", "keyword",
+        "prefetch_s_dvo", "source",
+        "prefetch_idv", "7",
+        "unrelated_s", "unrelated");
+    commit();
 
     try {
       for (String method : new String[] {null, "original", "unified"}) {
@@ -438,7 +541,8 @@ public class StoredFieldLoadingTest extends SolrTestCaseJ4 {
           assertTrue(fetcher.isLazyFieldLoadingEnabled());
           fetcher.getDocumentCache().clear();
           SolrQueryResponse rsp = new SolrQueryResponse();
-          h.getCore().execute(h.getCore().getRequestHandler("/select"), req, rsp);
+          SolrCore core = core();
+          core.execute(core.getRequestHandler("/select"), req, rsp);
           assertNull(rsp.getException());
 
           DocList docs = ((ResultContext) rsp.getResponse()).getDocList();
@@ -483,8 +587,8 @@ public class StoredFieldLoadingTest extends SolrTestCaseJ4 {
         }
       }
     } finally {
-      assertU(delI("7786"));
-      assertU(commit());
+      client().deleteById("7786");
+      commit();
     }
   }
 
