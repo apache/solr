@@ -68,4 +68,24 @@ public class TestOmitPositions extends SolrTestCaseJ4 {
         req("fl", "id", "defType", "edismax", "qf", "nopositionstext", "q", "\"test test\""),
         SolrException.ErrorCode.BAD_REQUEST);
   }
+
+  /** A misconfigured pf/pf2/pf3 field is surfaced to the search developer as a 400. */
+  public void testPhraseBoostFieldIsBadRequest() {
+    for (String pf : new String[] {"pf", "pf2", "pf3"}) {
+      assertQEx(
+          pf + " on omitPositions field",
+          req(
+              "fl",
+              "id",
+              "defType",
+              "edismax",
+              "qf",
+              "text",
+              pf,
+              "nopositionstext",
+              "q",
+              "this is a test"),
+          SolrException.ErrorCode.BAD_REQUEST);
+    }
+  }
 }
