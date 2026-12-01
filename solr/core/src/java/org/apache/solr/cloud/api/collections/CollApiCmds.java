@@ -67,6 +67,7 @@ import static org.apache.solr.common.params.CollectionParams.CollectionAction.SP
 import static org.apache.solr.common.params.CommonParams.NAME;
 
 import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanKind;
 import io.opentelemetry.context.Context;
 import io.opentelemetry.context.propagation.TextMapGetter;
 import java.lang.invoke.MethodHandles;
@@ -257,8 +258,12 @@ public class CollApiCmds {
         boolean isAsync = adminCmdContext.getAsyncId() != null;
         Context parent = extractTraceContext(message);
         localSpan =
-            TraceUtils.startCollectionApiCommandSpan(
-                command.getClass().getSimpleName(), collection, isAsync, parent);
+            TraceUtils.getGlobalTracer()
+                .spanBuilder(command.getClass().getSimpleName())
+                .setParent(parent)
+                .setSpanKind(isAsync ? SpanKind.PRODUCER : SpanKind.CLIENT)
+                .setAttribute(TraceUtils.TAG_DB, collection)
+                .startSpan();
         localContext = parent.with(localSpan);
       }
 

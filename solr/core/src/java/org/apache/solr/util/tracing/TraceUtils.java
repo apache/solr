@@ -170,17 +170,4 @@ public class TraceUtils {
       req.getSpan().setAttribute(TAG_CLASS, clazz);
     }
   }
-
-  public static Span startCollectionApiCommandSpan(
-      String name, String collection, boolean isAsync, Context parent) {
-    Tracer tracer = getGlobalTracer();
-    SpanKind kind = isAsync ? SpanKind.PRODUCER : SpanKind.CLIENT;
-    SpanBuilder spanBuilder =
-        tracer
-            .spanBuilder(name)
-            .setParent(parent)
-            .setSpanKind(kind)
-            .setAttribute(TAG_DB, collection);
-    return spanBuilder.startSpan();
-  }
 }
