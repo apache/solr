@@ -5,7 +5,7 @@
 <!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
 **Table of Contents**  *generated with [DocToc](https://github.com/thlorenz/doctoc)*
 
-- [TODO: `<Project Name>` — release trains, release managers, security team roster](#todo-project-name--release-trains-release-managers-security-team-roster)
+- [`Apache Solr` — release trains, release managers, security team roster](#apache-solr--release-trains-release-managers-security-team-roster)
   - [Release branches currently in flight](#release-branches-currently-in-flight)
   - [Current release managers](#current-release-managers)
   - [Known release-manager rotations](#known-release-manager-rotations)
@@ -18,40 +18,49 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      https://www.apache.org/licenses/LICENSE-2.0 -->
 
-# TODO: `<Project Name>` — release trains, release managers, security team roster
+# `Apache Solr` — release trains, release managers, security team roster
 
 Fast-moving project state. Update every time a release ships, a new
 release branch opens, or a security-team member joins / rotates off.
 
 ## Release branches currently in flight
 
-TODO: list the project's active release branches. For each branch:
+Verified on 2026-12-01 by reading `baseVersion` in
+`build.gradle` on each branch.
 
-- the branch name (e.g. `v1-2-test`);
-- which next release is expected to cut from it (e.g. `1.2.3`);
-- whether new security fixes should default to this branch or a
-  different one.
+- **`main`** — `11.0.0-SNAPSHOT`. The next major. Every fix lands here first.
+- **`branch_10x`** — `10.2.0-SNAPSHOT`. The current minor line and the **default
+  backport target** for a security fix.
+- **`branch_10_1`** — `10.1.1-SNAPSHOT`. Patch line for 10.1.x; used when a fix
+  must ship without waiting for 10.2.0.
+- **`branch_9x`** — `9.12.0-SNAPSHOT`. The previous major, still maintained.
+  Security fixes are normally backported here too.
+- **`branch_9_11`** — `9.11.1-SNAPSHOT`. Patch line for 9.11.x, active.
 
-Example shape:
+Most recent releases per line: `10.1.0`, `10.0.0`, `9.11.0`, `9.10.1`.
 
-> - **`main`** — becomes the next minor release (X.Y+1.0 eventually).
-> - **`v1-2-test`** — patch branch for the `1.2.x` series. Next patch is `1.2.3`.
-> - **`v1-1-test`** — no further `1.1.x` releases planned.
+The other per-release branches (`branch_9_0` … `branch_9_10`, `branch_10_0`) exist
+and are protected, but no further releases are planned from them; treat them as
+retired. Check a patch branch's recent commits before calling it retired: the
+patch lines change more often than this file.
 
 ## Current release managers
 
-TODO: describe how to authoritatively identify the release manager
-for a given cut. Two sources usually work:
+Solr has no fixed release-manager rotation; a committer volunteers per cut.
+Two authoritative sources, in order:
 
-1. TODO: the project's release-plan wiki / schedule page.
-2. TODO: the `[RESULT][VOTE]` thread on the project's `<dev-list>`.
-   The sender of the `[RESULT][VOTE] …` message **is** the release
-   manager for that specific cut.
+1. The `[VOTE]` / `[RESULT][VOTE]` thread for that release on
+   `dev@solr.apache.org`. **The sender of the `[RESULT][VOTE] …` message is the
+   release manager for that cut.** Archive:
+   <https://lists.apache.org/list.html?dev@solr.apache.org>
+2. The release announcement on `announce@apache.org` / `users@solr.apache.org`.
+
+There is no wiki schedule page that is reliably current; prefer the vote
+thread.
 
 ## Known release-manager rotations
 
-TODO: list any active rotation rosters (providers / components / core
-/ chart / …).
+None. Solr runs no release-manager rotation roster — see above.
 
 ## Release managers for releases currently relevant to the security tracker
 

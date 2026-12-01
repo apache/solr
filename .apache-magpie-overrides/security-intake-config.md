@@ -5,7 +5,7 @@
 <!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
 **Table of Contents**  *generated with [DocToc](https://github.com/thlorenz/doctoc)*
 
-- [TODO: `<Project Name>` — security-intake capability-flag vocabulary](#todo-project-name--security-intake-capability-flag-vocabulary)
+- [`Apache Solr` — security-intake capability-flag vocabulary](#apache-solr--security-intake-capability-flag-vocabulary)
   - [Intake channel quick-reference](#intake-channel-quick-reference)
     - [ASF forwarder relay](#asf-forwarder-relay)
   - [CVE allocation model quick-reference](#cve-allocation-model-quick-reference)
@@ -18,7 +18,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      https://www.apache.org/licenses/LICENSE-2.0 -->
 
-# TODO: `<Project Name>` — security-intake capability-flag vocabulary
+# `Apache Solr` — security-intake capability-flag vocabulary
 
 **This file enumerates the capability-flag vocabulary for the
 security-intake and CVE-allocation skill families.** It is the
@@ -178,7 +178,7 @@ disclosure_governance:
   #         (e.g. long-lived LTS branches, many distributions to notify).
   # Consumed by: security-issue-sync (stale-window checks),
   #   security-issue-import (acknowledgement draft deadline).
-  window_days: 90  # TODO: adjust for your project's CVD policy
+  window_days: 90  # ASF default, kept
 
   # Grace period in calendar days added to the window when a patch is
   # ready but not yet shipped in a public release.  The extra days give
@@ -193,7 +193,7 @@ disclosure_governance:
   #   0  — the project has no downstream distributors to notify and prefers
   #         to publish immediately once the fix ships.
   # Consumed by: security-issue-sync (release-gated disclosure check).
-  grace_period_days: 14  # TODO: adjust for your distribution footprint
+  grace_period_days: 14  # ASF default, kept
 
   # How the project acknowledges receipt to the reporter after a tracker
   # issue is opened.

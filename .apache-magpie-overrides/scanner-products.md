@@ -5,7 +5,7 @@
 <!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
 **Table of Contents**  *generated with [DocToc](https://github.com/thlorenz/doctoc)*
 
-- [TODO: `<Project Name>` — private scanner products + finder anonymisation](#todo-project-name--private-scanner-products--finder-anonymisation)
+- [`Apache Solr` — private scanner products + finder anonymisation](#apache-solr--private-scanner-products--finder-anonymisation)
   - [Private scanner products to anonymise](#private-scanner-products-to-anonymise)
   - [Finder anonymisation policy](#finder-anonymisation-policy)
     - [Exempt cases (keep the named credit)](#exempt-cases-keep-the-named-credit)
@@ -18,7 +18,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      https://www.apache.org/licenses/LICENSE-2.0 -->
 
-# TODO: `<Project Name>` — private scanner products + finder anonymisation
+# `Apache Solr` — private scanner products + finder anonymisation
 
 This file lists the **private scanner products** whose name must
 not appear in any public CVE surface for this project, and
@@ -51,7 +51,13 @@ team works with privately.
 
 | Product name (token) | Public credit name | Discovery channel | Notes |
 |---|---|---|---|
-| TODO: `<scanner-product>` | TODO: `<public-safe name of the tooling that ran the scan, or leave blank>` | TODO: `<channel — internal SAST, partner-shared, unpublished bug-bounty pipeline, vendor private disclosure>` | TODO: `<one-line context — why the name is sensitive, contract clause if any>` |
+
+Empty for Solr, so the anonymise gate is a no-op. Reports arrive from named reporters,
+directly or relayed by the ASF Security Team, and AI-assisted finders have so far been
+credited openly.
+
+**Open question for the PMC:** does any report reach Solr through a private scanner or
+partner channel whose product name must stay out of public CVE text? If so, add a row.
 
 **Token format.** The scanner-product token is the literal
 string the scrubber matches against the *Short public summary*

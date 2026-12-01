@@ -5,7 +5,7 @@
 <!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
 **Table of Contents**  *generated with [DocToc](https://github.com/thlorenz/doctoc)*
 
-- [TODO: `<Project Name>` — remediation PR workflow specifics](#todo-project-name--remediation-pr-workflow-specifics)
+- [`Apache Solr` — remediation PR workflow specifics](#apache-solr--remediation-pr-workflow-specifics)
   - [Upstream repository](#upstream-repository)
   - [Toolchain](#toolchain)
   - [Backport labels](#backport-labels)
@@ -20,7 +20,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      https://www.apache.org/licenses/LICENSE-2.0 -->
 
-# TODO: `<Project Name>` — remediation PR workflow specifics
+# `Apache Solr` — remediation PR workflow specifics
 
 Project-specific mechanics of how the `security-issue-fix` skill
 opens a public fix PR on the project's `<upstream>` repository. Only
@@ -34,12 +34,12 @@ skill itself.
 
 | Key | Value |
 |---|---|
-| Upstream repo | TODO |
-| Upstream URL | TODO |
-| Upstream `AGENTS.md` | TODO |
-| Contributing docs root | TODO |
-| Gen-AI disclosure reference | TODO: URL + anchor in the project's contributing docs |
-| Public security policy | TODO |
+| Upstream repo | `apache/solr` |
+| Upstream URL | https://github.com/apache/solr |
+| Upstream `AGENTS.md` | https://github.com/apache/solr/blob/main/AGENTS.md |
+| Contributing docs root | https://github.com/apache/solr/blob/main/CONTRIBUTING.md |
+| Gen-AI disclosure reference | https://github.com/apache/solr/blob/main/dev-docs/how-to-contribute.adoc#use-of-ai-coding-assistants |
+| Public security policy | https://github.com/apache/solr/blob/main/SECURITY.md |
 
 The authoritative configuration for the upstream repository is in
 [`project.md`](project.md); this file reiterates the same values for
@@ -47,11 +47,12 @@ convenience.
 
 ## Toolchain
 
-TODO: list the project's developer toolchain. Example shape:
-
-- TODO: language + version, e.g. `Python 3.11+`.
-- TODO: package manager, e.g. `uv`, `cargo`, `mvn`.
-- TODO: any project-specific dev shell or test harness.
+- Java 21 (SolrJ and the `api` module target Java 17), built with the Gradle wrapper `./gradlew`.
+- Before pushing: `./gradlew tidy` (formatting), then `./gradlew check -x test`.
+- Tests: `./gradlew :solr:<module>:test --tests "<FQCN>"`; see `dev-docs/gradle-help/tests.txt` and
+  `dev-docs/writing-tests.adoc`.
+- Changelog: a YAML entry in `changelog/unreleased/`, scaffolded with `./gradlew writeChangelog`
+  (see `dev-docs/changelog.adoc`). It is a public surface, so it is scrubbed like the PR body.
 
 The `security-issue-fix` skill assumes a clean clone of `<upstream>`
 reachable from the agent's working directory (path from
@@ -62,8 +63,23 @@ are configured for this project, and hands the user the commands otherwise.
 
 ## Backport labels
 
-TODO: list the project's `backport-to-<branch>` labels and the
-default policy. Most projects need only one or two.
+Solr uses GitHub **milestones** on the PR instead of labels. A PR merged to `main` with a
+milestone set is backported by a committer to the matching branch, AI-assisted, with
+`git cherry-pick -x`:
+
+A milestone means "ship in this line and every later one", so set the oldest line that
+should get the fix:
+
+| PR milestone | Backported to |
+|---|---|
+| `11.x` | nothing; `main` only |
+| `10.x` | `branch_10x` |
+| `9.x` | `branch_10x` and `branch_9x` |
+
+There are no milestones for the patch branches (`branch_10_1`, `branch_9_11`): when
+a fix must ship in a patch release, cherry-pick it there by hand. The same goes for a fix
+landed through the private-patch path below, which has no PR to carry a milestone. See
+[`release-trains.md`](release-trains.md) for the lines in flight.
 
 ## Commit trailer
 
@@ -74,9 +90,7 @@ Which trailer an AI-assisted commit carries is set in
 [`docs/setup/commit-attribution.md`](../../../docs/setup/commit-attribution.md).
 `setup adopt` asks for it.
 
-TODO (optional): anything the project adds to the trailer beyond the
-convention's default wording, e.g. a URL to its Gen-AI disclosure anchor.
-Put the full wording in the `template` key of `commit-attribution.toml`.
+Solr adds nothing beyond the convention's default wording.
 
 ## PR title / body scrubbing
 
@@ -84,7 +98,7 @@ Every public surface (commit message, branch name, PR title, PR
 body, newsfragment) must be grep-checked for leakage of:
 
 - `CVE-` (the CVE ID),
-- TODO: the tracker repo slug of this project,
+- the private tracker key: the `SOLR-NNNNN` of the private-security-level Jira issue,
 - `vulnerability`, `security fix`.
 
 A leaked CVE or tracker-repo reference in a public PR breaks the
@@ -120,25 +134,13 @@ the default branch, each with a "Depends on #N" line. Never let
 The exceptional private-PR path (target branch `main` of the
 tracker repo; CI does not run; static checks and tests run manually
 by the PR author) is described in Step 9 of
-[`../../README.md`](../../../README.md). TODO: note any
-project-specific deviation from the generic process.
+[`../../README.md`](../../../README.md). Solr has no private tracker repository, so the private
+path is a patch attached to the private `SOLR` Jira issue and reviewed there; a committer later
+pushes it with a neutral commit message.
+
+Solr chooses between that and a public PR with neutral wording **case by case**, per issue. The
+skill asks which one before it writes anything public.
 
 ## Subversion projects
 
-Only for a project whose code lives in Subversion
-(*Tools enabled → Source control* is `asf-svn` or `svn` in
-[`project.md`](project.md)). There is no fork and no PR: the skill
-shares the fix as a private patch (tracker attachment and a draft on
-the security list), and commits it only once the team clears it,
-because on Subversion the commit is the publication. The generic flow is in
-[`subversion-flow.md`](../../../skills/security-issue-fix/subversion-flow.md).
-
-| Key | Value |
-|---|---|
-| Release lines | TODO: e.g. `trunk` plus `branches/<x.y>.x` |
-| When a fix may be committed | TODO: e.g. "once the team has reviewed the patch", or "shortly before the release that carries it" |
-| Backport convention | TODO: e.g. `svn merge -c <rev>` after a vote in the line's `STATUS` file |
-| `commit_url_template` | TODO: e.g. `https://svn.apache.org/r{rev}` |
-
-The PR-specific sections above (backport labels, PR creation) do not
-apply to a Subversion project.
+Not applicable: Solr uses Git (`vcs_backend: git` in [`project.md`](project.md)).

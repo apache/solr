@@ -5,7 +5,7 @@
 <!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
 **Table of Contents**  *generated with [DocToc](https://github.com/thlorenz/doctoc)*
 
-- [TODO: `<Project Name>` — Security Model reference](#todo-project-name--security-model-reference)
+- [`Apache Solr` — Security Model reference](#apache-solr--security-model-reference)
   - [Authoritative URL](#authoritative-url)
   - [Known-useful anchors](#known-useful-anchors)
   - [Drafting rule](#drafting-rule)
@@ -24,7 +24,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      https://www.apache.org/licenses/LICENSE-2.0 -->
 
-# TODO: `<Project Name>` — Security Model reference
+# `Apache Solr` — Security Model reference
 
 This file is the project-specific reference to the project's
 **Security Model**, which the canned responses and validity
@@ -37,26 +37,42 @@ the responses link to is what lives here.
 
 ## Authoritative URL
 
-TODO: the URL to the project's public Security Model. Canned
-responses must link directly to the relevant chapter instead of
+<https://github.com/apache/solr/blob/main/THREAT_MODEL.md>
+
+Canned responses must link directly to the relevant chapter instead of
 paraphrasing it; paraphrases drift over time and create a second
 source of truth that has to be maintained.
 
-Example shape:
+> The [Apache Solr Threat Model](https://github.com/apache/solr/blob/main/THREAT_MODEL.md)
+> is the authoritative source for what is and is not considered a
+> security vulnerability in Apache Solr.
 
-> The [`<Project>` Security Model](TODO: URL) is the authoritative
-> source for what is and is not considered a security vulnerability
-> in `<Project>`.
+**Numbering note — read before citing a section.** Solr's model uses flat
+`§1`–`§15` headings, not the Alpha-Omega `§1.x` sub-numbering the
+`security-model-*` skills cite. The concepts line up; the coordinates do not.
+Translate before quoting a section number at anyone:
+
+| Alpha-Omega (what the skills cite) | Solr's model |
+|---|---|
+| `§1.3` scope | `§2` Scope and intended use, `§3` Out of scope |
+| `§1.7` input assumptions | `§6` Assumptions about inputs |
+| `§1.11` properties provided | `§8` Security properties the project provides |
+| `§1.12` properties disclaimed | `§9` Security properties the project does *not* provide |
+| `§1.15` known non-findings | `§11a` Known non-findings (recurring false positives) |
+| `§1.17` dispositions | `§13` Triage dispositions |
+| `§1.18` open questions | `§14` Open questions for the maintainers |
 
 ## Known-useful anchors
 
-TODO: list anchor fragments that canned responses commonly link to.
-One anchor per bullet, slug-form.
-
-Example shape:
-
-- `#capabilities-of-X`
-- `#Y-executing-arbitrary-code`
+- `#11a-known-non-findings-recurring-false-positives`
+- `#13-triage-dispositions`
+- `#9-security-properties-the-project-does-not-provide`
+- `#8-security-properties-the-project-provides-auth--authz-enabled`
+- `#5a-configuration-variants--the-central-knobs`
+- `#6-assumptions-about-inputs`
+- `#3-out-of-scope-explicit-non-goals`
+- `#10-downstream-responsibilities-operator`
+- `#14-open-questions-for-the-maintainers`
 
 ## Drafting rule
 
@@ -68,12 +84,14 @@ project's source repository) rather than duplicated in
 
 ## Public security policy
 
-TODO: the project's public-facing `SECURITY.md` or equivalent URL
-(what reporters are expected to follow).
+<https://github.com/apache/solr/blob/main/SECURITY.md>, which directs
+reporters to `security@solr.apache.org`. The reporting procedure, submission
+rules and response timeframes: <https://solr.apache.org/security-reporting.html>.
+Published advisories: <https://solr.apache.org/security.html>.
 
 ## Severity-rating reference
 
-TODO: for ASF projects, the
+Solr is an ASF project, so the
 [ASF Severity Rating blog post](https://security.apache.org/blog/severityrating)
 is the rubric. For other projects, point at whatever rubric the
 team uses when scoring severity. Reporter-supplied CVSS scores are
@@ -92,7 +110,7 @@ than guessing.
 
 ### Repositories in scope
 
-TODO: every repository whose security posture this model covers, with
+Every repository whose security posture this model covers, with
 its shape. `in-repo` means the model file lives in that repository;
 `pointer` means the repository wires its discoverability chain to an
 umbrella model held elsewhere (the normal shape for build tooling,
@@ -100,16 +118,21 @@ language ports, and other satellites).
 
 | Repository | Shape | Model location | Note for `AGENTS.md` |
 |---|---|---|---|
-| TODO: `<owner>/<name>` | `in-repo` | `THREAT_MODEL.md` | |
-| TODO: `<owner>/<name>-tools` | `pointer` | TODO: umbrella model URL | TODO: e.g. "Build-time tooling for `<PROJECT>`." |
+| `apache/solr` | `in-repo` | `THREAT_MODEL.md` | Reached via `AGENTS.md` → `SECURITY.md` → `THREAT_MODEL.md`. |
+
+**Open question for the PMC:** whether the PMC's other repositories
+(`apache/solr-operator`, `apache/solr-sandbox`, `apache/solr-site`, …) are
+covered by this model as `pointer` rows. Naming a repository here asserts the
+model covers it, so none is listed until the PMC decides.
 
 Each repository is verified independently — an `AGENTS.md` in one says
 nothing about a sibling.
 
 ### Model revision date
 
-TODO: the date the model was last revised (`YYYY-MM`). The update skill
-defaults its window to everything closed since this date.
+`2026-07` — the model landed in PR #4522 and has not been revised since.
+The update skill therefore defaults its window to everything closed since
+2026-07.
 
 ### Scanner threat-model summaries
 
@@ -121,7 +144,9 @@ amendments in one month must still be told apart. Leave the table empty when the
 
 | Scanner | Copy location | Derived from model commit |
 |---|---|---|
-| TODO: e.g. Anthropic OSS Scanner | TODO: e.g. `anthropics/oss-scanner` → `projects/<name>/threat_model.md` | TODO: `<sha>` |
+<!-- Empty on purpose: Solr is enrolled in no automated scanner that holds a
+     derived copy of this model. `security-submit-to-oss-scan` adds a row when
+     that changes. -->
 
 ### Rubric
 
@@ -133,10 +158,9 @@ project measures its model against a different published rubric.
 
 ### Where substantive conversation goes
 
-TODO: the private list that model gaps, missing sections, and broken
-links are raised on — normally the project's private governance list.
-Substantive findings never go to a public issue tracker; the reasoning
-is in the deep doc.
+`private@solr.apache.org` — the PMC's private list. Model gaps, missing
+sections and broken links go there, never to a public issue tracker.
+Reports themselves go to `security@solr.apache.org`.
 
 ### PR conventions
 
@@ -145,7 +169,7 @@ model PR.
 
 | Setting | Value |
 |---|---|
-| Branch prefix | TODO: default `security-model` |
-| Base branch | TODO: default is the repository's default branch |
-| License header for created files | TODO: `spdx` (default), `apache-full` (needed where the licence checker matches only the canonical boilerplate), or `none` |
-| Reporting address for a created `SECURITY.md` | TODO: normally `<security-list>` |
+| Branch prefix | `security-model` |
+| Base branch | `main` |
+| License header for created files | `apache-full` — Solr's licence check matches the canonical ASF boilerplate; `THREAT_MODEL.md` and `SECURITY.md` both carry the full header, not an SPDX line |
+| Reporting address for a created `SECURITY.md` | `security@solr.apache.org` |

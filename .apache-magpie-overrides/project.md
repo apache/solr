@@ -5,7 +5,7 @@
 <!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
 **Table of Contents**  *generated with [DocToc](https://github.com/thlorenz/doctoc)*
 
-- [TODO: `<Project Name>` — project manifest](#todo-project-name--project-manifest)
+- [Apache Solr — project manifest](#apache-solr--project-manifest)
   - [Identity](#identity)
   - [Repositories](#repositories)
   - [Mailing lists](#mailing-lists)
@@ -85,16 +85,16 @@ produces.
 
 | Key | Value | Purpose |
 |---|---|---|
-| `tracker_repo` | TODO: e.g. `foo-s/foo-s` | Private security tracker (this repo) |
-| `tracker_repo_url` | TODO | |
-| `tracker_default_branch` | TODO: e.g. `main` | Default PR target for the tracker repo |
-| `tracker_project_board_url` | TODO: URL of the GitHub Project V2 board, if any | Security board |
+| `tracker_repo` | _n/a: `tracker.platform: jira`_ | Private security tracker (this repo) |
+| `tracker_repo_url` | _n/a: Jira backend_ | |
+| `tracker_default_branch` | _n/a: Jira backend_ | Default PR target for the tracker repo |
+| `tracker_project_board_url` | _n/a: no GitHub Projects board; triage lives in Jira_ | Security board |
 | `upstream_repo` | `apache/solr` | Public codebase where fixes land |
 | `upstream_repo_url` | https://github.com/apache/solr | |
 | `upstream_default_branch` | `main` | Upstream's default branch — what `<default-branch>` resolves to. Distinct from `tracker_default_branch` |
 | `upstream_agents_md_url` | https://github.com/apache/solr/blob/main/AGENTS.md | Conventions this repo mirrors |
 | `upstream_contributing_docs_url` | https://github.com/apache/solr/blob/main/CONTRIBUTING.md | |
-| `upstream_genai_disclosure_anchor` | TODO: URL + anchor for the project's Gen-AI disclosure guideline | |
+| `upstream_genai_disclosure_anchor` | https://github.com/apache/solr/blob/main/dev-docs/how-to-contribute.adoc#use-of-ai-coding-assistants | |
 | `upstream_security_policy_url` | https://github.com/apache/solr/blob/main/SECURITY.md | |
 | `security_pages_url` | https://solr.apache.org/security.html | Public security pages on the project website — updated by the release manager after each advisory (ASF security-committers policy step); read by `security-issue-sync` for the security-pages checklist reminder. Leave unset if the project has no security pages — sync then sends no reminder and the release-manager hand-off asks for no website edit; `/magpie-setup:setup config` offers to create the page. To have sync propose the edit itself, also configure [Advisory records](#advisory-records) |
 
@@ -106,7 +106,7 @@ produces.
 
 | Key | Value | Notes |
 |---|---|---|
-| `security_list` | `security@solr.apache.org` | Inbound reports; **not** publicly archived (asked on adopt; with no dedicated list, request one from ASF Infra, and use `private@<project>.apache.org` only as a flagged fallback) |
+| `security_list` | `security@solr.apache.org` | Inbound reports; **not** publicly archived. The PMC's own list and the primary intake. Reports also arrive relayed from `security@apache.org` by the ASF Security Team; the org-level `asf-security` forwarder handles those (see [Forwarders](#forwarders)) |
 | `private_list` | `private@solr.apache.org` | PMC escalation; **not** publicly archived (auto-sourced default) |
 | `users_list` | `users@solr.apache.org` | Public advisories end up here; publicly archived (auto-sourced from `.asf.yaml` or default) |
 | `dev_list` | `dev@solr.apache.org` | Release `[RESULT][VOTE]` threads; publicly archived (auto-sourced from `.asf.yaml` or default) |
@@ -132,8 +132,8 @@ for ASF projects) is org-level — inherited from your organization's
 | CVE allocation + record mgmt | *org-level* — inherited from `organizations/<org>/organization.md → cve_authority.tool`; for ASF: `vulnogram` ([`tools/cve-tool-vulnogram/`](../../../tools/cve-tool-vulnogram/)), for independent: `mitre-form` | — | override in [CVE authority](#cve-authority) only if this project differs from its org |
 | Security cross-ref | `osv` | [`../../tools/osv/`](../../../tools/osv/) | `security_cross_ref.tool`, `security_cross_ref.ecosystem` |
 | Project metadata (rosters / people / releases) | *org-level* — inherited from `organizations/<org>/organization.md → project_metadata.kind`; for ASF: `apache-projects` ([`tools/apache-projects/`](../../../tools/apache-projects/)), for independent: `none` | — | override in [Project metadata](#project-metadata) only if this project differs from its org |
-| Project chat | TODO: `slack`, `discord`, or `none` | [`../../tools/chat/`](../../../tools/chat/) (abstract) + adapter dirs (`tools/chat-slack/`, `tools/chat-discord/`) | `chat.kind`, `chat.channels`, `chat.guild_id` — see [Project chat](#project-chat) below; read-only, public channels only |
-| Release comms | TODO: the backend that carries release announcements — for ASF: `dev_list` / `announce_list` / `users_list`; for GitHub Releases leave blank | — | whichever release-comms keys the org default or per-project override declares |
+| Project chat | `none` | [`../../tools/chat/`](../../../tools/chat/) (abstract) + adapter dirs (`tools/chat-slack/`, `tools/chat-discord/`) | `chat.kind`, `chat.channels`, `chat.guild_id` — see [Project chat](#project-chat) below; read-only, public channels only |
+| Release comms | `dev_list` / `announce_list` / `users_list` | — | whichever release-comms keys the org default or per-project override declares |
 
 To replace a tool (e.g. swap GitHub issues for JIRA), declare an
 alternate tool in the table above, add a `tools/<name>/` adapter
@@ -147,21 +147,8 @@ A skill that runs [`magpie-vcs`](../../../tools/vcs/README.md) passes `vcs_backe
 `/magpie-setup config` and `adopt` detect a Subversion-hosted project with `magpie-vcs probe` and propose these values; a Git project gets `git`.
 
 ```yaml
-vcs_backend: TODO         # git | svn | hg | fossil; unset means git
-
-# Subversion only (vcs_backend: svn).
-svn_url: TODO             # project base URL, above trunk/branches/tags, e.g. https://svn.apache.org/repos/asf/foo
-svn_repository_root: TODO # repository root, e.g. https://svn.apache.org/repos/asf
+vcs_backend: git          # git | svn | hg | fossil; unset means git
 ```
-
-With `vcs_backend: svn`:
-
-- `upstream_default_branch` is `trunk`, the line of work `magpie-vcs branch` reports.
-- The `svn` backend supports only the `trunk` / `branches/<name>` / `tags/<name>` layout below `svn_url`.
-  For a repository organised any other way, leave `upstream_default_branch` `TODO`: `branch` then reports the repository-relative path, and `new-branch` and name-based `switch` refuse.
-- `upstream_repo` names a GitHub repository only when the project really has one, such as a mirror it takes pull requests on.
-  Otherwise leave it `TODO`: the skills that act on GitHub pull requests and issues do not apply
-  (see [`tools/vcs/` → Subversion-hosted projects](../../../tools/vcs/README.md#subversion-hosted-projects)).
 
 ## CVE tooling
 
@@ -198,23 +185,23 @@ treat missing board config as *"no board reconciliation"*.
 
 | Key | Value |
 |---|---|
-| `project_board_url` | TODO |
-| `project_board_number` | TODO |
-| `project_board_node_id` | TODO |
-| `status_field_node_id` | TODO |
+| `project_board_url` | _n/a: Jira backend_ |
+| `project_board_number` | _n/a: Jira backend_ |
+| `project_board_node_id` | _n/a: Jira backend_ |
+| `status_field_node_id` | _n/a: Jira backend_ |
 
 **`Status` column → option-ID mapping** (re-fetch if any write
 returns `not found`):
 
 | Column | Option ID |
 |---|---|
-| `Needs triage` | TODO |
-| `Assessed` | TODO |
-| `CVE allocated` | TODO |
-| `PR created` | TODO |
-| `PR merged` | TODO |
-| `Fix released` | TODO |
-| `Announced` | TODO |
+| `Needs triage` | _n/a_ |
+| `Assessed` | _n/a_ |
+| `CVE allocated` | _n/a_ |
+| `PR created` | _n/a_ |
+| `PR merged` | _n/a_ |
+| `Fix released` | _n/a_ |
+| `Announced` | _n/a_ |
 
 ## Project chat
 
@@ -251,9 +238,8 @@ remaining backends (and skips ops that no available backend supports).
 
 | Backend | Role | Mandatory | Notes |
 |---|---|---|---|
-| TODO: `gmail` | TODO: e.g. `primary` | TODO: `yes` / `no` | TODO: e.g. "Triager Gmail account subscribed to `<security-list>` and `<private-list>`" |
-| TODO: `ponymail` | TODO: e.g. `fallback` or `preferred for thread_url` | TODO: `yes` / `no` | TODO: e.g. "Read-only archive backstop; install per [`tools/ponymail/tool.md`](../../../tools/ponymail/tool.md)" |
-| TODO: *(add more rows as needed — `imap`, `mbox`, `mailman3`, project-specific adapter)* | | | |
+| `ponymail` | `primary` | `no` | Reads: the complete `security@` / `private@` archive, the same for every PMC member via ASF LDAP. Read-only. Install per [`tools/ponymail/tool.md`](../../../tools/ponymail/tool.md) |
+| `gmail` | `fallback` | `no` | Writes and freshness: drafts, existing drafts and sent replies (which PonyMail cannot do), and messages not yet indexed in the archive. Also serves reads for a member without PonyMail. The account must be subscribed to `security@solr.apache.org` |
 
 > **Mail backend selection is org-level.** The `mail_provider` block in
 > your organization manifest sets the primary and fallback backends
@@ -283,7 +269,7 @@ mail_create:
   backend: gmail                          # gmail (default) or maildir
   maildir:                                # only read when backend: maildir
     drafts_path: ~/Mail/<project>/Drafts
-    from_address: TODO
+    # from_address:                       # per person, in user.md
 ```
 
 `gmail` drafts in Gmail
@@ -301,18 +287,18 @@ remove the row.
 
 | Key | Backend | Value |
 |---|---|---|
-| `security_list_domain` | `gmail` | TODO: e.g. `security.foo.apache.org` — Gmail `list:` operator uses the domain form |
-| `ponymail_private_search_url_template` | `ponymail` | TODO |
-| `ponymail_public_search_url_template` | `ponymail` | TODO |
-| `ponymail_api_url_template` | `ponymail` | TODO |
+| `security_list_domain` | `gmail` | `security.solr.apache.org` |
+| `ponymail_private_search_url_template` | `ponymail` | not used (no skill reads it; private-list searches go through the PonyMail MCP) |
+| `ponymail_public_search_url_template` | `ponymail` | `https://lists.apache.org/list.html?users@solr.apache.org:{year}:{cve_id}` (finds the advisory for a CVE; used in sync's release-manager hand-off) |
+| `ponymail_api_url_template` | `ponymail` | not used (no skill reads it) |
 | `ponymail_thread_url_template` | `ponymail` | `https://lists.apache.org/thread/{thread_id}?{list}@{list_domain}` |
 | `advisory_thread_url_template` | `archive_system` (org) | `https://lists.apache.org/thread/{thread_id}?{list}@{list_domain}` |
-| `imap_host` | `imap` | TODO: e.g. `imap.example.org` |
-| `imap_account` | `imap` | TODO: e.g. `security-triage@example.org` |
-| `imap_security_list_folder` | `imap` | TODO: e.g. `INBOX.security-list` |
-| `imap_drafts_folder` | `imap` | TODO: e.g. `Drafts` (or leave blank to declare `create_draft` unsupported on this adapter) |
-| `mbox_archive_path` | `mbox` | TODO: e.g. `/srv/audit/security-list-2024.mbox` |
-| `mailman3_archive_url` | `mailman3` | TODO: e.g. `https://mail.example.org/archives` (the Hyperkitty root, without `/api`) |
+| `imap_host` | `imap` | _n/a: backend not declared_ |
+| `imap_account` | `imap` | _n/a: backend not declared_ |
+| `imap_security_list_folder` | `imap` | _n/a: backend not declared_ |
+| `imap_drafts_folder` | `imap` | _n/a: backend not declared_ |
+| `mbox_archive_path` | `mbox` | _n/a: backend not declared_ |
+| `mailman3_archive_url` | `mailman3` | _n/a: backend not declared_ |
 
 ## Issue-template fields
 
@@ -324,18 +310,20 @@ contract lives in
 the concrete names below are what skills read and write for this
 project.
 
+Not used: Solr's tracker is Jira, whose description headings are set in `tracker.body_fields` below.
+
 | Role (generic) | Field name | Template type | Required? |
 |---|---|---|---|
-| `issue-description` | TODO | `textarea` | TODO |
-| `public-summary` | TODO | `textarea` | TODO |
-| `affected-versions` | TODO | `input` | TODO |
-| `security-thread` | TODO | `input` | TODO |
-| `public-advisory-url` | TODO | `input` | TODO |
-| `reporter-credit` | TODO | `input` | TODO |
-| `pr-with-fix` | TODO | `input` | TODO |
-| `cwe` | TODO | `input` | TODO |
-| `severity` | TODO | `dropdown` | TODO |
-| `cve-tool-link` | TODO | `input` | TODO |
+| `issue-description` | _n/a_ | `textarea` | _n/a_ |
+| `public-summary` | _n/a_ | `textarea` | _n/a_ |
+| `affected-versions` | _n/a_ | `input` | _n/a_ |
+| `security-thread` | _n/a_ | `input` | _n/a_ |
+| `public-advisory-url` | _n/a_ | `input` | _n/a_ |
+| `reporter-credit` | _n/a_ | `input` | _n/a_ |
+| `pr-with-fix` | _n/a_ | `input` | _n/a_ |
+| `cwe` | _n/a_ | `input` | _n/a_ |
+| `severity` | _n/a_ | `dropdown` | _n/a_ |
+| `cve-tool-link` | _n/a_ | `input` | _n/a_ |
 
 ## Security workflow configuration
 
@@ -413,7 +401,7 @@ proposal).
 
 ```yaml
 security_inbox:
-  reporter_response_timeout_days: 21   # only if your project differs from its organization
+  # reporter_response_timeout_days: 21   # example only; Solr inherits the ASF default (14)
 ```
 
 **Optional override — `bcc_private_list`.** When the project has no
@@ -428,7 +416,7 @@ is added then. Consumed by the shared
 
 ```yaml
 security_inbox:
-  bcc_private_list: false   # only if your project differs from its organization
+  # bcc_private_list: false   # example only; Solr has a dedicated security list, so no Bcc is added
 ```
 
 ### Forwarders
@@ -494,14 +482,14 @@ tracker:
   platform: jira
 
   # local-files only.
-  local:
-    root: TODO  # tracker folder, relative to the repository root, e.g. `security/reports`
+  # local:        # n/a: platform is jira
+  #   root:
 
   # jira only.
   jira:
     url: https://issues.apache.org/jira
     project: SOLR
-    security_level: "Private (Security Issue)"
+    security_level: "Private (Security Issue)"  # verbatim from an existing private SOLR issue
     issue_type: Bug
     deployment: server    # server | cloud
 
@@ -529,6 +517,7 @@ tracker:
   # Tracker labels — role -> the concrete label name in this project.
   # Consumed by: security-issue-triage, security-issue-sync, pr-management-triage.
   labels:
+    # Jira labels cannot contain whitespace.
     security_marker: "security"
     needs_triage: "needs-triage"
     pr_open: "pr-created"
@@ -541,6 +530,10 @@ tracker:
 ```
 
 #### Rejected-without-tracker ledger
+
+**Not used by Solr.** Rejections are recorded on the ASF security dashboard
+(see [`canned-responses.md`](canned-responses.md#dashboard-decision-vs-email-reply)),
+so there is no ledger issue in Jira. The template text below is kept for reference.
 
 The `security-issue-import` skill sometimes rejects a report with a
 canned reply **without creating a tracker** (the disposition lives only
@@ -584,55 +577,10 @@ The deterministic part is `advisory-records` in
 [`tools/cve-tool-vulnogram/generate-cve-json/`](../../../tools/cve-tool-vulnogram/generate-cve-json/README.md#record-a-published-cve-in-the-projects-security-records--advisory-records);
 the step is described in [`docs/security/advisory-records.md`](../../../docs/security/advisory-records.md).
 
-```yaml
-advisory_records:
-  # git | svn. Default: the project's source-control backend (Tools enabled → Source control).
-  vcs: git
-  # Repository URL, used only to propose the first checkout.
-  repository: https://github.com/<org>/<project>-site.git
-  # Local working copy. A per-user path: `user.md → environment.advisory_records_clone` wins over this.
-  working_copy: ~/code/<project>-site
-  # Git only: the branch and remote the commit is pushed to.
-  # With publish: pull-request, `branch` is the base the pull request targets and `remote` is unused.
-  branch: main
-  remote: origin
-  # One line; placeholder {cve_id}.
-  commit_message: "Add {cve_id} to the security pages"
-  # direct       — commit on `branch` and push it (Git), or commit (Subversion). The default.
-  # pull-request — Git only: the operator commits on a new branch, pushes it to their own fork
-  #                and opens a pull request against `branch`; nothing is pushed to the site repository.
-  publish: direct
-  pull_request:
-    repo: <org>/<project>-site                  # owner/name; default: derived from a GitHub `repository` URL
-    branch: "advisory-records/{cve_id}"
-    title: "Add {cve_id} to the security pages" # default: commit_message
-    # Per user: user.md → environment.advisory_records_fork / advisory_records_fork_remote win over these.
-    # fork: <you>/<project>-site
-    fork_remote: fork
-
-  # cve-json-file — one CVE 5.x JSON file per CVE, the record generate-cve-json emits
-  #                 (e.g. Apache HTTP Server keeps these under content/security/json/).
-  # release-page  — an entry in a per-release-line page, one section per fixed release, newest first
-  #                 (e.g. Apache Tomcat's xdocs/security-<line>.xml).
-  layout: cve-json-file
-
-  cve_json_file:
-    path: content/security/json/{cve_id}.json   # placeholders {cve_id}, {year}
-    indent: 4
-    keep_cna_private: false                     # drop the CNA tool's internal workflow block
-
-  release_page:
-    format: xml                                 # xml | markdown
-    path: xdocs/security-{line}.xml             # placeholder {line}
-    release_line_parts: 1                       # version components that name a line: 1 → "9" for 9.0.99
-    section_name: "Fixed in {product} {version}"
-    # Template files, relative to <project-config>; omit to use the shipped examples
-    # (tools/cve-tool-vulnogram/generate-cve-json/src/generate_cve_json/advisory_templates/).
-    # section_template: advisory-records/section.xml
-    # entry_template: advisory-records/entry.xml
-    # fix_commit_template: '<hashlink hash="{hash}"/>'
-    # section_parent: body                      # xml: where the first release section goes
-```
+Not configured for Solr. The security pages live in `apache/solr-site`, one Markdown page per CVE
+under `content/solr/security/`, which matches neither the `cve-json-file` nor the `release-page` layout.
+With the block left out, `security-issue-sync` skips the step with a one-line note and the
+`security_pages_url` reminder still applies.
 
 ### Scope detection
 
@@ -643,7 +591,7 @@ the label → sub-product map:
 scope_detection:
   # When false, every issue maps to the single product in the `product` block.
   # Consumed by: security-issue-triage, generate-cve-json, security-issue-sync.
-  enabled: true
+  enabled: false   # single product (Apache Solr); revisit together with scope-labels.md
 
   # Scope label -> sub-product: tracker label -> CVE product / packageName
   # / upstream path-prefix the skill uses to confirm a PR touches that scope.

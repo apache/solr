@@ -2,7 +2,7 @@
 <!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
 **Table of Contents**  *generated with [DocToc](https://github.com/thlorenz/doctoc)*
 
-- [TODO: `<Project Name>` — CVE title normalisation](#todo-project-name--cve-title-normalisation)
+- [`Apache Solr` — CVE title normalisation](#apache-solr--cve-title-normalisation)
   - [Strip cascade](#strip-cascade)
   - [Implementation recipe](#implementation-recipe)
   - [Sanity check](#sanity-check)
@@ -12,7 +12,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      https://www.apache.org/licenses/LICENSE-2.0 -->
 
-# TODO: `<Project Name>` — CVE title normalisation
+# `Apache Solr` — CVE title normalisation
 
 The CVE record's `title` field is scoped to the product by the CNA
 container (e.g. `Apache <Project>`, `Apache <Project> <Component>
@@ -32,7 +32,7 @@ stripping step. Otherwise, list the regex cascade below.
 
 ## Strip cascade
 
-TODO: one rule per bullet, applied in order. Typical patterns:
+One rule per bullet, applied in order:
 
 1. Leading bracketed `security` / `important` tag —
    `^[ \t]*(?:\[[^\]]*\b(?:Security|Important)\b[^\]]*\]|\([^)]*\b(?:Security|Important)\b[^)]*\))[ \t:|\-–—]*`
@@ -42,12 +42,12 @@ TODO: one rule per bullet, applied in order. Typical patterns:
    Vulnerability ]`, `[IMPORTANT]`, `(Important — please read)`.
    Followed by an optional separator. Apply with `re.IGNORECASE`.
 2. Leading plain tags — `^[ \t]*Security (Report|Issue|Vulnerability|Bug)[ \t:|\-–—]+`
-3. Leading `<Project Name>` (optional version, optional separator) — TODO
-4. Leading bare product name (optional version) — TODO
+3. Leading `Apache Solr` (optional version, optional separator) — e.g. `Apache Solr 9.8: …`
+4. Leading bare product name (optional version) — `Solr:` / `Solr 10.1 -`, only before a separator
 5. Re-apply 1 and 2 — after stripping a version prefix the title
    often reveals a nested `Security Issue |` tag.
-6. Trailing `in <Project Name>` — TODO
-7. Trailing bare version parens — TODO
+6. Trailing `in Apache Solr` / `in Solr`
+7. Trailing bare version parens — e.g. `(Solr 9.10.1)`, `(10.0.0)`
 8. GHSA ID paren, **anywhere in the title** —
    `[ \t]*\(GHSA-[\w-]+\)\.?`
 9. Known external-tracker IDs (square or round brackets),
@@ -84,7 +84,7 @@ TODO: one rule per bullet, applied in order. Typical patterns:
 
 ## Implementation recipe
 
-TODO: the cascade runs in code
+The cascade runs in code
 (`security-management cve-allocate title`, `security-cve-allocate`
 Step 2). It takes three values
 from this file, so record them here once you settle on them:
@@ -96,6 +96,12 @@ from this file, so record them here once you settle on them:
   (e.g. `Foo:`), so a title that starts with the component name keeps it.
 - `tracker_prefixes` — the external tracker IDs a parenthetical may carry
   (default `ZDRES`, `HUNTR`, `GHSL`).
+
+Solr's values:
+
+- `project_names`: `Apache Solr`
+- `short_names`: `Solr`
+- `tracker_prefixes`: the default (`ZDRES`, `HUNTR`, `GHSL`)
 
 The result is the bare vulnerability description that goes into the
 CVE record's `title` field.
