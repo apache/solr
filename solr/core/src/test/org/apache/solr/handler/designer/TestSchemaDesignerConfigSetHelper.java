@@ -271,13 +271,13 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
     assertNull(schema.getFieldOrNull("*_txt_ga"));
 
     boolean rootDocValues = schema.getField(ROOT_FIELD_NAME).hasDocValues();
-    schema = helper.toggleNestedDocsFields(schema, true);
+    schema = helper.enableNestedDocsFields(schema, true);
     assertTrue(schema.hasExplicitField(ROOT_FIELD_NAME));
     assertTrue(schema.hasExplicitField(NEST_PATH_FIELD_NAME));
-    schema = helper.toggleNestedDocsFields(schema, false);
+    schema = helper.deleteNestedDocsFieldsIfNeeded(schema, true);
     assertFalse(schema.hasExplicitField(ROOT_FIELD_NAME));
     assertFalse(schema.hasExplicitField(NEST_PATH_FIELD_NAME));
-    schema = helper.toggleNestedDocsFields(schema, true);
+    schema = helper.enableNestedDocsFields(schema, true);
     assertTrue(schema.hasExplicitField(ROOT_FIELD_NAME));
     assertTrue(schema.hasExplicitField(NEST_PATH_FIELD_NAME));
     assertEquals(rootDocValues, schema.getField(ROOT_FIELD_NAME).hasDocValues());

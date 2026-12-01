@@ -207,23 +207,21 @@ public class DefaultSchemaSuggester implements SchemaSuggester {
         continue;
       }
       Collection<Object> fieldValues = doc.getFieldValues(f);
-      if (fieldValues != null
-          && !fieldValues.isEmpty()
-          && fieldValues.stream().allMatch(v -> v instanceof SolrInputDocument)) {
+      if (doc.getField(f).getFirstValue() instanceof SolrInputDocument) {
         // labeled child documents: their fields belong in the schema, not the label
-        fieldValues.forEach(child -> transposeDoc((SolrInputDocument) child, mapByField));
+        for (Object child : fieldValues) {
+          if (child instanceof SolrInputDocument childDoc) {
+            transposeDoc(childDoc, mapByField);
+          }
+        }
         continue;
       }
       List<Object> values = mapByField.computeIfAbsent(f, k -> new ArrayList<>());
-      if (fieldValues != null && !fieldValues.isEmpty()) {
-        if (fieldValues.size() == 1) {
-          // flatten so every field doesn't end up multivalued
-          values.add(fieldValues.iterator().next());
-        } else {
-          // truly multi-valued
-          values.add(fieldValues);
-        }
+      if (fieldValues == null || fieldValues.isEmpty()) {
+        continue;
       }
+      // flatten single values so every field doesn't end up multivalued
+      values.add(fieldValues.size() == 1 ? fieldValues.iterator().next() : fieldValues);
     }
     if (doc.hasChildDocuments()) {
       doc.getChildDocuments().forEach(child -> transposeDoc(child, mapByField));

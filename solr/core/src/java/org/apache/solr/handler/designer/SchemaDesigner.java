@@ -79,7 +79,6 @@ import org.apache.solr.common.cloud.Slice;
 import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.cloud.ZkMaintenanceUtils;
 import org.apache.solr.common.cloud.ZkStateReader;
-import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.core.CoreContainer;
@@ -226,7 +225,8 @@ public class SchemaDesigner extends JerseyResource
     SolrConfig solrConfig = mutableExists ? configSetHelper.loadSolrConfig(mutableId) : srcConfig;
     SchemaDesignerSettings settings =
         !mutableExists && srcConfig != null
-            ? settingsDAO.getPublishedSettings(srcConfig)
+            ? settingsDAO.getPublishedSettings(
+                srcConfig, () -> configSetHelper.loadLatestSchema(srcConfig))
             : settingsDAO.getSettings(solrConfig);
     addSettingsToResponse(settings, response);
 
@@ -815,7 +815,7 @@ public class SchemaDesigner extends JerseyResource
         configSetHelper.createCollection(mutableId, mutableId);
         removeIndexedVersion(mutableId);
       } else {
-        reloadCollection(mutableId);
+        configSetHelper.reloadTempCollection(mutableId, false);
       }
     } catch (Exception exc) {
       String cause = describeLoadFailure(mutableId, exc);
@@ -840,7 +840,7 @@ public class SchemaDesigner extends JerseyResource
     }
 
     if (settingsDAO.persistIfChanged(mutableId, settings)) {
-      CollectionAdminRequest.reloadCollection(mutableId).process(cloudClient());
+      configSetHelper.reloadTempCollection(mutableId, false);
     }
 
     SchemaDesignerAnalyzeResponse response =
@@ -856,17 +856,6 @@ public class SchemaDesigner extends JerseyResource
     }
     addErrorToResponse(mutableId, null, errorsDuringIndexing, response, null);
     return response;
-  }
-
-  /** Reloads the collection, failing if any replica could not reload. */
-  private void reloadCollection(String collection) throws SolrServerException, IOException {
-    NamedList<String> failures =
-        CollectionAdminRequest.reloadCollection(collection)
-            .process(cloudClient())
-            .getErrorMessages();
-    if (failures != null && failures.size() > 0) {
-      throw new SolrException(SolrException.ErrorCode.SERVER_ERROR, failures.getVal(0));
-    }
   }
 
   /**
@@ -887,7 +876,7 @@ public class SchemaDesigner extends JerseyResource
     try {
       configSetHelper.restoreConfig(snapshot);
       if (zkStateReader().getClusterState().hasCollection(mutableId)) {
-        CollectionAdminRequest.reloadCollection(mutableId).process(cloudClient());
+        configSetHelper.reloadTempCollection(mutableId, false);
       }
     } catch (Exception exc) {
       log.error("Failed to roll back changes to {}", mutableId, exc);
@@ -1104,9 +1093,10 @@ public class SchemaDesigner extends JerseyResource
       configSetHelper.checkSchemaVersion(mutableId, schemaVersion, schema.getSchemaZkVersion());
     }
 
+    final ManagedIndexSchema loadedSchema = schema;
     SchemaDesignerSettings settings =
         isNew && publishedVersion != -1
-            ? settingsDAO.getPublishedSettings(solrConfig)
+            ? settingsDAO.getPublishedSettings(solrConfig, () -> loadedSchema)
             : settingsDAO.getSettings(solrConfig);
     if (isNew) {
       if (!configSet.equals(copyFrom)) {

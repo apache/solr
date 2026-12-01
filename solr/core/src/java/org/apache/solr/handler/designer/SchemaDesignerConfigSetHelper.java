@@ -66,6 +66,7 @@ import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.cloud.ZkMaintenanceUtils;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.ConfigSetService;
@@ -214,7 +215,14 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
       createCollection(mutableId, mutableId);
       log.debug("Deleted and re-created existing collection: {}", mutableId);
     } else {
-      CollectionAdminRequest.reloadCollection(mutableId).process(cloudClient());
+      // the Collections API reports replicas that failed to reload in the response, not by throwing
+      NamedList<String> failures =
+          CollectionAdminRequest.reloadCollection(mutableId)
+              .process(cloudClient())
+              .getErrorMessages();
+      if (failures != null && failures.size() > 0) {
+        throw new SolrException(SolrException.ErrorCode.SERVER_ERROR, failures.getVal(0));
+      }
       log.debug("Reloaded existing collection: {}", mutableId);
     }
   }
@@ -560,12 +568,6 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
       configSetService.uploadFileToConfig(
           snapshot.configSet(), file.getKey(), file.getValue(), true);
     }
-  }
-
-  ManagedIndexSchema toggleNestedDocsFields(ManagedIndexSchema schema, boolean enabled) {
-    return enabled
-        ? enableNestedDocsFields(schema, true)
-        : deleteNestedDocsFieldsIfNeeded(schema, true);
   }
 
   ManagedIndexSchema enableNestedDocsFields(ManagedIndexSchema schema, boolean persist) {

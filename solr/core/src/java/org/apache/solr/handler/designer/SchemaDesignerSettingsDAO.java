@@ -27,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import org.apache.solr.cloud.ZkController;
 import org.apache.solr.cloud.ZkSolrResourceLoader;
 import org.apache.solr.common.cloud.SolrZkClient;
@@ -65,12 +66,13 @@ class SchemaDesignerSettingsDAO implements SchemaDesignerConstants {
    * setting for it, the setting reflects whether its schema has the nested docs fields, so opening
    * it does not remove them.
    */
-  SchemaDesignerSettings getPublishedSettings(SolrConfig solrConfig) {
+  SchemaDesignerSettings getPublishedSettings(
+      SolrConfig solrConfig, Supplier<ManagedIndexSchema> schemaSupplier) {
     SchemaDesignerSettings settings = getSettings(solrConfig);
     ConfigOverlay overlay = solrConfig.getOverlay();
     Map<String, Object> userProps = overlay != null ? overlay.getUserProps() : null;
     if (userProps == null || !userProps.containsKey(DESIGNER_KEY + ENABLE_NESTED_DOCS_PARAM)) {
-      ManagedIndexSchema schema = configSetHelper.loadLatestSchema(solrConfig);
+      ManagedIndexSchema schema = schemaSupplier.get();
       settings.setNestedDocsEnabled(
           schema.hasExplicitField(ROOT_FIELD_NAME)
               || schema.hasExplicitField(NEST_PATH_FIELD_NAME));

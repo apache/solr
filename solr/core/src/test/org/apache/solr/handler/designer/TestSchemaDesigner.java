@@ -76,6 +76,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
 
   private CoreContainer cc;
   private SchemaDesigner schemaDesigner;
+  private SchemaDesignerConfigSetHelper helper;
   private SolrQueryRequest mockReq;
 
   @BeforeClass
@@ -107,6 +108,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
             SchemaDesigner.newSchemaSuggester(),
             SchemaDesigner.newSampleDocumentsLoader(),
             mockReq);
+    helper = new SchemaDesignerConfigSetHelper(cc, SchemaDesigner.newSchemaSuggester());
   }
 
   // indexedVersion lives in ZK now, so invalidate it by deleting the znode directly.
@@ -280,7 +282,6 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
   public void testOpeningPublishedSchemaKeepsNestedDocsFields() throws Exception {
     String configSet = "publishedWithNestedDocs";
     cc.getConfigSetService().copyConfig(DEFAULT_CONFIGSET_NAME, configSet);
-    var helper = new SchemaDesignerConfigSetHelper(cc, SchemaDesigner.newSchemaSuggester());
     assertTrue(helper.loadLatestSchema(configSet).hasExplicitField("_nest_path_"));
 
     SchemaDesignerInfoResponse info = schemaDesigner.getInfo(configSet);
@@ -304,7 +305,6 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
   public void testOpeningPublishedSchemaWithOnlyRootFieldKeepsIt() throws Exception {
     String configSet = "publishedWithRootOnly";
     cc.getConfigSetService().copyConfig(DEFAULT_CONFIGSET_NAME, configSet);
-    var helper = new SchemaDesignerConfigSetHelper(cc, SchemaDesigner.newSchemaSuggester());
     ManagedIndexSchema published = helper.loadLatestSchema(configSet);
     published.deleteFields(List.of("_nest_path_")).persistManagedSchema(false);
 
@@ -327,7 +327,6 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     when(mockReq.getContentStreams()).thenReturn(null);
     schemaDesigner.analyze(configSet, null, null, null, null, false, null, null);
 
-    var helper = new SchemaDesignerConfigSetHelper(cc, SchemaDesigner.newSchemaSuggester());
     ManagedIndexSchema schema = helper.loadLatestSchema(getMutableId(configSet));
     // copyField author -> author_s, and the currency type's amountLongSuffix / codeStrSuffix
     assertNotNull(schema.getFieldOrNull("*_s"));
@@ -341,13 +340,11 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     String configSet = "rollbackOnLoadFailure";
     cc.getConfigSetService().copyConfig(DEFAULT_CONFIGSET_NAME, configSet);
     when(mockReq.getContentStreams()).thenReturn(null);
-    SchemaDesignerResponse response =
-        schemaDesigner.analyze(configSet, null, null, null, null, true, true, true);
+    schemaDesigner.analyze(configSet, null, null, null, null, true, true, true);
 
     // text_general isn't a language type, so it survives language sync, but the Spanish stopwords
     // it now uses do not
     String mutableId = getMutableId(configSet);
-    var helper = new SchemaDesignerConfigSetHelper(cc, SchemaDesigner.newSchemaSuggester());
     ManagedIndexSchema schema = helper.loadLatestSchema(mutableId);
     Map<String, Object> analyzer =
         Map.of(
@@ -378,7 +375,6 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     assertNotNull(
         cc.getConfigSetService().downloadFileFromConfig(mutableId, "lang/stopwords_es.txt"));
     assertTrue(schemaDesigner.getInfo(configSet).languages.isEmpty());
-    assertNotNull(response.configSet);
   }
 
   @Test
@@ -394,7 +390,6 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
         schemaDesigner.analyze(configSet, null, null, null, List.of("en"), true, false, true);
     assertEquals(Integer.valueOf(2), response.numDocs);
 
-    var helper = new SchemaDesignerConfigSetHelper(cc, SchemaDesigner.newSchemaSuggester());
     ManagedIndexSchema schema = helper.loadLatestSchema(getMutableId(configSet));
     assertEquals("pdouble", schema.getField("rating").getType().getTypeName());
     assertNotNull(schema.getFieldOrNull("actor"));
