@@ -395,7 +395,9 @@ public class SchemaDesigner extends JerseyResource
     } else {
       final String idFilter = docId;
       Optional<SolrInputDocument> doc =
-          docs.stream().filter(d -> idFilter.equals(d.getFieldValue(idField))).findFirst();
+          docs.stream()
+              .filter(d -> idFilter.equals(String.valueOf(d.getFieldValue(idField))))
+              .findFirst();
       if (doc.isPresent()) {
         SolrInputField field = doc.get().getField(fieldName);
         textValue =
@@ -786,6 +788,11 @@ public class SchemaDesigner extends JerseyResource
       }
     }
 
+    List<SolrInputDocument> docs = sampleDocuments.parsed;
+    // documents with children can't be indexed without the nested docs fields
+    if (docs.stream().anyMatch(SchemaDesigner::hasChildDocuments)) {
+      enableNestedDocs = true;
+    }
     if (enableNestedDocs != null && enableNestedDocs != settings.nestedDocsEnabled()) {
       settings.setNestedDocsEnabled(enableNestedDocs);
       schema =
@@ -794,7 +801,6 @@ public class SchemaDesigner extends JerseyResource
               : configSetHelper.deleteNestedDocsFieldsIfNeeded(schema, false);
     }
 
-    List<SolrInputDocument> docs = sampleDocuments.parsed;
     if (!docs.isEmpty()) {
       if (sampleDocLoader.ensureUniqueKey(schema.getUniqueKeyField(), docs)) {
         configSetHelper.storeSampleDocs(configSet, docs);
@@ -856,6 +862,11 @@ public class SchemaDesigner extends JerseyResource
     }
     addErrorToResponse(mutableId, null, errorsDuringIndexing, response, null);
     return response;
+  }
+
+  private static boolean hasChildDocuments(SolrInputDocument doc) {
+    return doc.hasChildDocuments()
+        || doc.values().stream().anyMatch(f -> f.getFirstValue() instanceof SolrInputDocument);
   }
 
   /**
@@ -1358,8 +1369,9 @@ public class SchemaDesigner extends JerseyResource
       final String uniqueKeyField = schema.getUniqueKeyField().getName();
       response.docIds =
           docs.stream()
-              .map(d -> (String) d.getFieldValue(uniqueKeyField))
+              .map(d -> d.getFieldValue(uniqueKeyField))
               .filter(Objects::nonNull)
+              .map(String::valueOf)
               .limit(100)
               .collect(Collectors.toList());
     }

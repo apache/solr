@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -43,6 +44,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrInputDocument;
+import org.apache.solr.common.SolrInputField;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.schema.FieldType;
@@ -196,35 +198,44 @@ public class DefaultSchemaSuggester implements SchemaSuggester {
   @Override
   public Map<String, List<Object>> transposeDocs(List<SolrInputDocument> docs) {
     Map<String, List<Object>> mapByField = new HashMap<>();
-    docs.forEach(doc -> transposeDoc(doc, mapByField));
+    Set<String> childLabels = new HashSet<>();
+    docs.forEach(doc -> transposeDoc(doc, mapByField, childLabels));
+    // a child label can be null or empty in some samples, and a field with no values in any sample
+    // has nothing to guess its type from, so neither belongs in the schema
+    mapByField.keySet().removeAll(childLabels);
+    mapByField.values().removeIf(List::isEmpty);
     return mapByField;
   }
 
-  private void transposeDoc(SolrInputDocument doc, Map<String, List<Object>> mapByField) {
-    for (String f : doc.getFieldNames()) {
+  private void transposeDoc(
+      SolrInputDocument doc, Map<String, List<Object>> mapByField, Set<String> childLabels) {
+    for (SolrInputField field : doc) {
       // skip the version field on incoming docs
-      if (VERSION_FIELD.equals(f)) {
+      if (VERSION_FIELD.equals(field.getName())) {
         continue;
       }
-      Collection<Object> fieldValues = doc.getFieldValues(f);
-      if (doc.getField(f).getFirstValue() instanceof SolrInputDocument) {
+      if (field.getFirstValue() instanceof SolrInputDocument) {
         // labeled child documents: their fields belong in the schema, not the label
-        for (Object child : fieldValues) {
+        childLabels.add(field.getName());
+        for (Object child : field.getValues()) {
           if (child instanceof SolrInputDocument childDoc) {
-            transposeDoc(childDoc, mapByField);
+            transposeDoc(childDoc, mapByField, childLabels);
           }
         }
         continue;
       }
-      List<Object> values = mapByField.computeIfAbsent(f, k -> new ArrayList<>());
-      if (fieldValues == null || fieldValues.isEmpty()) {
-        continue;
+      List<Object> values = mapByField.computeIfAbsent(field.getName(), k -> new ArrayList<>());
+      List<Object> nonNull =
+          field.getValues() == null
+              ? List.of()
+              : field.getValues().stream().filter(Objects::nonNull).toList();
+      if (!nonNull.isEmpty()) {
+        // flatten single values so every field doesn't end up multivalued
+        values.add(nonNull.size() == 1 ? nonNull.getFirst() : nonNull);
       }
-      // flatten single values so every field doesn't end up multivalued
-      values.add(fieldValues.size() == 1 ? fieldValues.iterator().next() : fieldValues);
     }
     if (doc.hasChildDocuments()) {
-      doc.getChildDocuments().forEach(child -> transposeDoc(child, mapByField));
+      doc.getChildDocuments().forEach(child -> transposeDoc(child, mapByField, childLabels));
     }
   }
 

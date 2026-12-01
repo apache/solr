@@ -378,6 +378,35 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
   }
 
   @Test
+  public void testAnalyzeMastodonLikeStatuses() throws Exception {
+    // SOLR-16673: numeric ids, child objects that are null or empty in some statuses, and fields
+    // that are always null, analyzed with nested docs disabled
+    String configSet = "mastodonStatuses";
+    String json =
+        "[{\"id\":101,\"spoiler_text\":\"\",\"card\":null,"
+            + "\"application\":{\"id\":\"a1\",\"name\":\"Web\"},\"tags\":[],"
+            + "\"account\":{\"id\":\"u1\",\"username\":\"alice\"}},"
+            + "{\"id\":102,\"spoiler_text\":\"cw\",\"card\":null,\"application\":null,"
+            + "\"tags\":[{\"id\":\"t1\",\"tag_name\":\"solr\"}],"
+            + "\"account\":{\"id\":\"u2\",\"username\":\"bob\"}}]";
+    when(mockReq.getContentStreams())
+        .thenReturn(List.of(new ContentStreamBase.StringStream(json, JSON_MIME)));
+
+    SchemaDesignerResponse response =
+        schemaDesigner.analyze(configSet, null, null, null, null, true, true, false);
+    assertNull(response.updateError);
+    assertEquals(List.of("101", "102"), response.docIds);
+    assertTrue(response.enableNestedDocs);
+
+    ManagedIndexSchema schema = helper.loadLatestSchema(getMutableId(configSet));
+    assertNotNull(schema.getFieldOrNull("username"));
+    assertNotNull(schema.getFieldOrNull("tag_name"));
+    for (String notAField : List.of("application", "tags", "account", "card")) {
+      assertFalse(notAField, schema.hasExplicitField(notAField));
+    }
+  }
+
+  @Test
   public void testSuggestFieldsFromChildDocsAndMixedNumbers() throws Exception {
     String configSet = "childDocsAndMixedNumbers";
     String json =
