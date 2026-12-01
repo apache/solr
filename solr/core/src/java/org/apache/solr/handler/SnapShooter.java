@@ -144,7 +144,7 @@ public class SnapShooter {
     }
   }
 
-  protected void deleteSnapAsync(final ReplicationHandler replicationHandler) {
+  public void deleteSnapAsync(final ReplicationHandler replicationHandler) {
     new Thread(() -> deleteNamedSnapshot(replicationHandler), "DeleteNamedSnapshot").start();
   }
 

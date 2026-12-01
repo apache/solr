@@ -87,9 +87,6 @@ import org.apache.solr.client.api.model.ReplicationDetailsResponse.FollowerDetai
 import org.apache.solr.client.api.model.ReplicationDetailsResponse.LeaderDetails;
 import org.apache.solr.client.api.model.ReplicationDetailsResponse.ReplicationDetails;
 import org.apache.solr.client.api.model.ReplicationPollingRequestBody;
-import org.apache.solr.client.api.model.RestoreStatusResponse;
-import org.apache.solr.client.api.model.RestoreStatusResponse.RestoreState;
-import org.apache.solr.client.api.model.RestoreStatusResponse.RestoreStatus;
 import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrException.ErrorCode;
@@ -316,36 +313,12 @@ public class ReplicationHandler extends RequestHandlerBase
     } else if (command.equalsIgnoreCase(CMD_BACKUP)) {
       doSnapShoot(new ModifiableSolrParams(solrParams), rsp, req);
     } else if (command.equalsIgnoreCase(CMD_RESTORE)) {
-      // v1 reports a missing backup only through restorestatus
-      restore(
-          solrParams.get(NAME),
-          solrParams.get(BACKUP_LOCATION),
-          solrParams.get(BACKUP_REPOSITORY),
-          false);
-      rsp.add(STATUS, OK_STATUS);
+      SnapshotBackupAPI.invokeRestoreWithV1Params(core, replicationHandlerConfig, solrParams, rsp);
     } else if (command.equalsIgnoreCase(CMD_RESTORE_STATUS)) {
-      final RestoreStatusResponse restoreStatus = getRestoreStatusResponse();
-      V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, restoreStatus);
-      if (restoreStatus.restoreStatus.exception != null) {
-        // V1 reports a failed restore as an error response
-        rsp.getValues().remove(STATUS);
-        reportErrorOnResponse(
-            rsp,
-            "Unable to read restorestatus",
-            new Exception(restoreStatus.restoreStatus.exception));
-      }
+      SnapshotBackupAPI.invokeFetchRestoreStatusWithV1Params(core, replicationHandlerConfig, rsp);
     } else if (command.equalsIgnoreCase(CMD_DELETE_BACKUP)) {
-      final String name = solrParams.required().get(NAME);
-      try {
-        deleteBackup(name, solrParams.get(BACKUP_LOCATION), solrParams.get(BACKUP_REPOSITORY));
-      } catch (SolrException e) {
-        // v1 has always reported a missing backup as a 400
-        if (e.code() == ErrorCode.NOT_FOUND.code) {
-          throw new SolrException(ErrorCode.BAD_REQUEST, e.getMessage(), e);
-        }
-        throw e;
-      }
-      rsp.add(STATUS, OK_STATUS);
+      SnapshotBackupAPI.invokeDeleteBackupWithV1Params(
+          core, replicationHandlerConfig, solrParams, rsp);
     } else if (command.equalsIgnoreCase(CMD_FETCH_INDEX)) {
       fetchIndex(solrParams, rsp);
     } else if (command.equalsIgnoreCase(CMD_DISABLE_POLL)) {
@@ -439,40 +412,6 @@ public class ReplicationHandler extends RequestHandlerBase
     } else {
       return false;
     }
-  }
-
-  /**
-   * Asynchronously deletes the named backup.
-   *
-   * @throws SolrException with {@link ErrorCode#NOT_FOUND} if the backup does not exist
-   */
-  @SuppressWarnings("deprecation")
-  public void deleteBackup(String name, String location, String repoName) {
-    CoreContainer cc = core.getCoreContainer();
-    BackupRepository repo = null;
-    if (repoName != null) {
-      repo = cc.newBackupRepository(repoName);
-      location = repo.getBackupLocation(location);
-      if (location == null) {
-        throw new IllegalArgumentException("location is required");
-      }
-    } else {
-      repo = new LocalFileSystemRepository();
-      if (location == null) {
-        location = core.getDataDir();
-      } else {
-        location =
-            core.getCoreDescriptor().getInstanceDir().resolve(location).normalize().toString();
-      }
-    }
-    if ("file".equals(repo.createURI("x").getScheme())) {
-      core.getCoreContainer().assertPathAllowed(Path.of(location));
-    }
-
-    URI locationUri = repo.createDirectoryURI(location);
-    SnapShooter snapShooter = new SnapShooter(repo, core, locationUri, name, null);
-    snapShooter.validateDeleteSnapshot();
-    snapShooter.deleteSnapAsync(this);
   }
 
   private void fetchIndex(SolrParams solrParams, SolrQueryResponse rsp)
@@ -602,112 +541,38 @@ public class ReplicationHandler extends RequestHandlerBase
     return indexFetchLock.isLocked();
   }
 
+  /** Whether the most recently started restore is still running. */
+  public boolean isRestoreInProgress() {
+    final Future<Boolean> future = restoreFuture;
+    return future != null && !future.isDone();
+  }
+
   /**
-   * Starts restoring the core's index from a backup in the background.
-   *
-   * @param requireExistingBackup if true, fail fast when the named backup does not exist rather
-   *     than reporting the failure through the restore status
-   * @return the directory name of the backup being restored
-   * @throws SolrException with {@link ErrorCode#NOT_FOUND} if {@code requireExistingBackup} is set
-   *     and the named backup does not exist
+   * Runs {@code restoreCore} in the background as this core's current restore, whose progress is
+   * reported by {@link #getRestoreFuture()} and {@link #getCurrentRestoreName()}.
    */
-  public String restore(
-      String name, String location, String repoName, boolean requireExistingBackup)
-      throws IOException {
-    if (restoreFuture != null && !restoreFuture.isDone()) {
-      throw new SolrException(
-          ErrorCode.BAD_REQUEST,
-          "Restore in progress. Cannot run multiple restore operations" + "for the same core");
-    }
-
-    CoreContainer cc = core.getCoreContainer();
-    BackupRepository repo = null;
-    if (repoName != null) {
-      repo = cc.newBackupRepository(repoName);
-      location = repo.getBackupLocation(location);
-      if (location == null) {
-        throw new IllegalArgumentException("location is required");
-      }
-    } else {
-      repo = new LocalFileSystemRepository();
-      // If location is not provided then assume that the restore index is present inside the data
-      // directory.
-      if (location == null) {
-        location = core.getDataDir();
-      }
-    }
-    if ("file".equals(repo.createURI("x").getScheme())) {
-      core.getCoreContainer().assertPathAllowed(Path.of(location));
-    }
-
-    URI locationUri = repo.createDirectoryURI(location);
-
-    // If name is not provided then look for the last unnamed( the ones with the snapshot.timestamp
-    // format) snapshot folder since we allow snapshots to be taken without providing a name. Pick
-    // the latest timestamp.
-    if (name == null) {
-      String[] filePaths = repo.listAll(locationUri);
-      List<OldBackupDirectory> dirs = new ArrayList<>();
-      for (String f : filePaths) {
-        OldBackupDirectory obd = new OldBackupDirectory(locationUri, f);
-        if (obd.getTimestamp().isPresent()) {
-          dirs.add(obd);
-        }
-      }
-      Collections.sort(dirs);
-      if (dirs.size() == 0) {
-        throw new SolrException(
-            ErrorCode.BAD_REQUEST,
-            "No backup name specified and none found in " + core.getDataDir());
-      }
-      name = dirs.get(0).getDirName();
-    } else {
-      // "snapshot." is prefixed by snapshooter
-      name = "snapshot." + name;
-      if (requireExistingBackup && !repo.exists(repo.resolveDirectory(locationUri, name))) {
-        throw new SolrException(
-            ErrorCode.NOT_FOUND,
-            "Backup " + name + " cannot be found in directory: " + locationUri);
-      }
-    }
-
-    RestoreCore restoreCore = RestoreCore.create(repo, core, locationUri, name);
+  public void submitRestore(RestoreCore restoreCore, String backupName, String location) {
     try {
       MDC.put("RestoreCore.core", core.getName());
       MDC.put("RestoreCore.backupLocation", location);
-      MDC.put("RestoreCore.backupName", name);
+      MDC.put("RestoreCore.backupName", backupName);
       restoreFuture = restoreExecutor.submit(restoreCore);
-      currentRestoreName = name;
+      currentRestoreName = backupName;
     } finally {
       MDC.remove("RestoreCore.core");
       MDC.remove("RestoreCore.backupLocation");
       MDC.remove("RestoreCore.backupName");
     }
-    return name;
   }
 
-  public RestoreStatusResponse getRestoreStatusResponse() {
-    RestoreStatusResponse response = new RestoreStatusResponse();
-    response.restoreStatus = new RestoreStatus();
-    response.status = OK_STATUS;
-    Future<Boolean> future = restoreFuture;
-    if (future == null) {
-      response.restoreStatus.status = RestoreState.NOT_STARTED;
-      return response;
-    }
+  /** The most recently started restore, or null if none has been started. */
+  public Future<Boolean> getRestoreFuture() {
+    return restoreFuture;
+  }
 
-    response.restoreStatus.snapshotName = currentRestoreName;
-    if (future.isDone()) {
-      try {
-        response.restoreStatus.status = future.get() ? RestoreState.SUCCESS : RestoreState.FAILED;
-      } catch (Exception e) {
-        response.restoreStatus.status = RestoreState.FAILED;
-        response.restoreStatus.exception = e.getMessage() != null ? e.getMessage() : e.toString();
-      }
-    } else {
-      response.restoreStatus.status = RestoreState.IN_PROGRESS;
-    }
-    return response;
+  /** The directory name of the backup the most recently started restore reads from. */
+  public String getCurrentRestoreName() {
+    return currentRestoreName;
   }
 
   public CommitsResponse getCommitsResponse() {
