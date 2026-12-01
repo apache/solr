@@ -75,9 +75,7 @@ public class SnapshotBackupAPI extends JerseyResource implements ReplicationBack
   @PermissionName(CORE_EDIT_PERM)
   public SolrJerseyResponse deleteBackup(String name, String location, String repository) {
     ensureRequiredParameterProvided("name", name);
-    final var replicationHandler =
-        (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
-    replicationHandler.deleteBackup(name, location, repository);
+    replicationHandler().deleteBackup(name, location, repository);
     return instantiateJerseyResponse(SolrJerseyResponse.class);
   }
 
@@ -89,33 +87,23 @@ public class SnapshotBackupAPI extends JerseyResource implements ReplicationBack
   @PermissionName(CORE_EDIT_PERM)
   public ReplicationRestoreResponse restoreIndex(ReplicationRestoreRequestBody requestBody)
       throws IOException {
-    return doRestoreIndex(requestBody, true);
-  }
-
-  /**
-   * Starts a restore. {@code requireExistingBackup} lets the v1 API keep its behavior of reporting
-   * a missing backup only through the restore status.
-   */
-  public ReplicationRestoreResponse doRestoreIndex(
-      ReplicationRestoreRequestBody requestBody, boolean requireExistingBackup) throws IOException {
     final ReplicationRestoreRequestBody body =
         requestBody == null ? new ReplicationRestoreRequestBody() : requestBody;
-    final var replicationHandler =
-        (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
     final ReplicationRestoreResponse response =
         instantiateJerseyResponse(ReplicationRestoreResponse.class);
     response.snapshotName =
-        replicationHandler.restore(
-            body.name, body.location, body.repository, requireExistingBackup);
+        replicationHandler().restore(body.name, body.location, body.repository, true);
     return response;
   }
 
   @Override
   @PermissionName(CORE_READ_PERM)
   public RestoreStatusResponse fetchRestoreStatus() {
-    final var replicationHandler =
-        (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
-    return replicationHandler.getRestoreStatusResponse();
+    return replicationHandler().getRestoreStatusResponse();
+  }
+
+  private ReplicationHandler replicationHandler() {
+    return (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
   }
 
   private ReplicationBackupResponse doBackup(
@@ -127,8 +115,7 @@ public class SnapshotBackupAPI extends JerseyResource implements ReplicationBack
     String repoName = backupReplicationPayload.repository;
     String commitName = backupReplicationPayload.commitName;
     String name = backupReplicationPayload.name;
-    final var replicationHandler =
-        (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
+    final ReplicationHandler replicationHandler = replicationHandler();
     Consumer<NamedList<?>> resultConsumer =
         result -> {
           // Only the status reported while handling this request belongs in its response; later

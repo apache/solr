@@ -78,7 +78,7 @@ public class RestoreAndDeleteBackupAPITest extends SolrTestCase {
     assertNull(response.error);
     assertEquals("snapshot." + backupName, response.snapshotName);
 
-    waitForRestoreSuccess();
+    waitForRestoreState(CORE_NAME, RestoreStatusResponse.RestoreState.SUCCESS);
     assertEquals(INITIAL_DOCS, countDocs());
   }
 
@@ -95,7 +95,7 @@ public class RestoreAndDeleteBackupAPITest extends SolrTestCase {
     request.setLocation(location.toString());
     assertNull(request.process(client()).error);
 
-    waitForRestoreSuccess();
+    waitForRestoreState(CORE_NAME, RestoreStatusResponse.RestoreState.SUCCESS);
     assertEquals(INITIAL_DOCS, countDocs());
   }
 
@@ -139,16 +139,15 @@ public class RestoreAndDeleteBackupAPITest extends SolrTestCase {
     final Path location = allowedTempDir();
     resetIndex(INITIAL_DOCS);
     createBackup(backupName, location);
-    assertTrue(Files.isDirectory(location.resolve("snapshot." + backupName)));
+    final Path backupDir = location.resolve("snapshot." + backupName);
+    assertTrue(Files.isDirectory(backupDir));
 
     var request = new ReplicationBackupsApi.DeleteBackup(CORE_NAME, backupName);
     request.setLocation(location.toString());
     assertNull(request.process(client()).error);
 
     final TimeOut timeOut = new TimeOut(WAIT_SECONDS, TimeUnit.SECONDS, TimeSource.NANO_TIME);
-    timeOut.waitFor(
-        "backup directory was not deleted",
-        () -> !Files.exists(location.resolve("snapshot." + backupName)));
+    timeOut.waitFor("backup directory was not deleted", () -> !Files.exists(backupDir));
   }
 
   @Test
@@ -179,19 +178,7 @@ public class RestoreAndDeleteBackupAPITest extends SolrTestCase {
     assertEquals("OK", response.get("status"));
     assertNull(response.get("snapshotName"));
 
-    final TimeOut timeOut = new TimeOut(WAIT_SECONDS, TimeUnit.SECONDS, TimeSource.NANO_TIME);
-    timeOut.waitFor(
-        "restore did not fail",
-        () -> {
-          try {
-            var status =
-                new ReplicationBackupsApi.FetchRestoreStatus(FAILED_RESTORE_CORE_NAME)
-                    .process(failedRestoreClient);
-            return status.restoreStatus.status == RestoreStatusResponse.RestoreState.FAILED;
-          } catch (Exception e) {
-            throw new RuntimeException(e);
-          }
-        });
+    waitForRestoreState(FAILED_RESTORE_CORE_NAME, RestoreStatusResponse.RestoreState.FAILED);
   }
 
   private static NamedList<Object> v1Replication(SolrClient client, ModifiableSolrParams params)
@@ -223,14 +210,16 @@ public class RestoreAndDeleteBackupAPITest extends SolrTestCase {
     new BackupStatusChecker(client()).waitForBackupSuccess(name, WAIT_SECONDS);
   }
 
-  private static void waitForRestoreSuccess() throws Exception {
+  private static void waitForRestoreState(String coreName, RestoreStatusResponse.RestoreState state)
+      throws Exception {
+    final SolrClient coreClient = solrTestRule.getSolrClient(coreName);
     final TimeOut timeOut = new TimeOut(WAIT_SECONDS, TimeUnit.SECONDS, TimeSource.NANO_TIME);
     timeOut.waitFor(
-        "restore did not succeed",
+        "restore did not reach " + state,
         () -> {
           try {
-            var status = new ReplicationBackupsApi.FetchRestoreStatus(CORE_NAME).process(client());
-            return status.restoreStatus.status == RestoreStatusResponse.RestoreState.SUCCESS;
+            var status = new ReplicationBackupsApi.FetchRestoreStatus(coreName).process(coreClient);
+            return status.restoreStatus.status == state;
           } catch (Exception e) {
             throw new RuntimeException(e);
           }

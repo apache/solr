@@ -26,6 +26,6 @@ public class ReplicationRestoreResponse extends SolrJerseyResponse {
       description =
           "The directory name of the backup being restored, as also reported by the restore status"
               + " API.")
-  @JsonProperty("snapshotName")
+  @JsonProperty
   public String snapshotName;
 }

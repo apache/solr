@@ -87,7 +87,6 @@ import org.apache.solr.client.api.model.ReplicationDetailsResponse.FollowerDetai
 import org.apache.solr.client.api.model.ReplicationDetailsResponse.LeaderDetails;
 import org.apache.solr.client.api.model.ReplicationDetailsResponse.ReplicationDetails;
 import org.apache.solr.client.api.model.ReplicationPollingRequestBody;
-import org.apache.solr.client.api.model.ReplicationRestoreRequestBody;
 import org.apache.solr.client.api.model.RestoreStatusResponse;
 import org.apache.solr.client.api.model.RestoreStatusResponse.RestoreState;
 import org.apache.solr.client.api.model.RestoreStatusResponse.RestoreStatus;
@@ -317,17 +316,15 @@ public class ReplicationHandler extends RequestHandlerBase
     } else if (command.equalsIgnoreCase(CMD_BACKUP)) {
       doSnapShoot(new ModifiableSolrParams(solrParams), rsp, req);
     } else if (command.equalsIgnoreCase(CMD_RESTORE)) {
-      final var requestBody = new ReplicationRestoreRequestBody();
-      requestBody.name = solrParams.get(NAME);
-      requestBody.location = solrParams.get(BACKUP_LOCATION);
-      requestBody.repository = solrParams.get(BACKUP_REPOSITORY);
-      // v1 doesn't validate the backup up front (a missing backup surfaces via restorestatus), and
-      // its response carries only the status
-      new SnapshotBackupAPI(core, replicationHandlerConfig).doRestoreIndex(requestBody, false);
+      // v1 reports a missing backup only through restorestatus
+      restore(
+          solrParams.get(NAME),
+          solrParams.get(BACKUP_LOCATION),
+          solrParams.get(BACKUP_REPOSITORY),
+          false);
       rsp.add(STATUS, OK_STATUS);
     } else if (command.equalsIgnoreCase(CMD_RESTORE_STATUS)) {
-      final RestoreStatusResponse restoreStatus =
-          new SnapshotBackupAPI(core, replicationHandlerConfig).fetchRestoreStatus();
+      final RestoreStatusResponse restoreStatus = getRestoreStatusResponse();
       V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, restoreStatus);
       if (restoreStatus.restoreStatus.exception != null) {
         // V1 reports a failed restore as an error response
@@ -340,8 +337,7 @@ public class ReplicationHandler extends RequestHandlerBase
     } else if (command.equalsIgnoreCase(CMD_DELETE_BACKUP)) {
       final String name = solrParams.required().get(NAME);
       try {
-        new SnapshotBackupAPI(core, replicationHandlerConfig)
-            .deleteBackup(name, solrParams.get(BACKUP_LOCATION), solrParams.get(BACKUP_REPOSITORY));
+        deleteBackup(name, solrParams.get(BACKUP_LOCATION), solrParams.get(BACKUP_REPOSITORY));
       } catch (SolrException e) {
         // v1 has always reported a missing backup as a 400
         if (e.code() == ErrorCode.NOT_FOUND.code) {
@@ -445,12 +441,12 @@ public class ReplicationHandler extends RequestHandlerBase
     }
   }
 
-  @SuppressWarnings("deprecation")
   /**
    * Asynchronously deletes the named backup.
    *
    * @throws SolrException with {@link ErrorCode#NOT_FOUND} if the backup does not exist
    */
+  @SuppressWarnings("deprecation")
   public void deleteBackup(String name, String location, String repoName) {
     CoreContainer cc = core.getCoreContainer();
     BackupRepository repo = null;
