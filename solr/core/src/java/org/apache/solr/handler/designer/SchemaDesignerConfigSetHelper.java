@@ -532,7 +532,7 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
     boolean madeChanges = false;
 
     if (!schema.hasExplicitField(ROOT_FIELD_NAME)) {
-      Map<String, Object> fieldAttrs = Map.of("docValues", false, "indexed", true, "stored", false);
+      Map<String, Object> fieldAttrs = Map.of("indexed", true, "stored", false);
       schema =
           (ManagedIndexSchema)
               schema.addField(schema.newField(ROOT_FIELD_NAME, "string", fieldAttrs), false);
