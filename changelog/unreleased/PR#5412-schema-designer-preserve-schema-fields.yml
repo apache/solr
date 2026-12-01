@@ -4,7 +4,9 @@ title: >
   languages, and re-adds _root_ unchanged when nested docs are toggled. Opening a schema that has
   _root_ but not _nest_path_ (such as techproducts) no longer removes _root_, and disabling dynamic
   fields keeps the ones that copyFields or field types such as currency need, instead of failing
-  or leaving a schema that can't load. Field guessing in the
+  or leaving a schema that can't load. If the updated schema can't be loaded, the Schema Designer
+  now rolls the change back, reports why, and resets its settings to the saved values. Show
+  Changes now includes field type properties that were added or removed. Field guessing in the
   Schema Designer and schemaless mode now adds the fields of labeled child documents instead of a
   field named after the label, and guesses pdouble for numbers mixing whole and decimal values.
 type: fixed
