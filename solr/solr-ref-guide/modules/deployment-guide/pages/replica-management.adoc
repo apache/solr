@@ -275,14 +275,14 @@ http://localhost:8983/solr/admin/collections?action=addreplica&collection=gettin
         "QTime": 784
     },
     "success": {
-        "127.0.1.1:7574_solr": {
+        "127.0.1.1:7574_solr/gettingstarted_shard1_replica_p11/CREATE": {
             "responseHeader": {
                 "status": 0,
                 "QTime": 257
             },
             "core": "gettingstarted_shard1_replica_p11"
         },
-        "127.0.1.1:8983_solr": {
+        "127.0.1.1:8983_solr/gettingstarted_shard1_replica_t10/CREATE": {
             "responseHeader": {
                 "status": 0,
                 "QTime": 295

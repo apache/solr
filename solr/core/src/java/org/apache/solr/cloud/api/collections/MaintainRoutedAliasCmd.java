@@ -199,12 +199,12 @@ public class MaintainRoutedAliasCmd extends AliasCmd {
             adminCmdContext, aliasName, aliasMetadata, action.targetCollection, ccc);
     if (createResults != null) {
       @SuppressWarnings("unchecked")
-      SimpleOrderedMap<Object> created = (SimpleOrderedMap<Object>) results.get("create");
+      Map<String, Object> created = (Map<String, Object>) results.get("create");
       if (created == null) {
         created = new SimpleOrderedMap<>();
         results.add("create", created);
       }
-      created.add(action.targetCollection, createResults);
+      created.put(action.targetCollection, createResults);
     }
     addCollectionToAlias(aliasName, aliasesManager, action.targetCollection);
   }

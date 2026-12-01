@@ -16,6 +16,7 @@
  */
 package org.apache.solr.cloud.api.collections;
 
+import java.util.Map;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest.Create;
 import org.apache.solr.client.solrj.response.CollectionAdminResponse;
@@ -65,14 +66,14 @@ public class AsyncCallRequestStatusResponseTest extends SolrCloudTestCase {
     assertNotNull("Expected 'responseHeader' response" + r, r.get("responseHeader"));
     assertNotNull("Expected 'status' response" + r, r.get("status"));
     {
-      final NamedList<?> success = (NamedList<?>) r.get("success");
+      final Map<?, ?> success = (Map<?, ?>) r.get("success");
       assertNotNull("Expected 'success' response" + r, success);
 
       final int actualSuccessElems = numShards * numReplicas;
       // every replica responds either once on submit (failure) or once on complete (if submit
       // succeeds)
       assertEquals(
-          "Expected " + actualSuccessElems + " elements in the success element" + success.jsonStr(),
+          "Expected " + actualSuccessElems + " elements in the success element" + success,
           actualSuccessElems,
           success.size());
     }

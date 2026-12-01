@@ -38,13 +38,18 @@ The v2 snapshot APIs return HTTP 404 for missing collections, and v2 snapshot de
 The v1 response formats and error codes are unchanged.
 See xref:deployment-guide:collection-management.adoc#createsnapshot[collection snapshots] for examples.
 
+[[collections-api-success-failure]]
 === Collections API: one `success` and one `failure` entry per response
 
 Commands that act on several replicas reported the outcome of each replica under its own `success` or `failure` key, so the response could contain the same key several times.
 With the default `json.nl=flat` these showed up as repeated entries in the flat array; with `json.nl=map`, and in `REQUESTSTATUS`, only the last one survived, and SolrJ's `CollectionAdminResponse.getErrorMessages()` returned only the first.
-These commands now merge all outcomes into a single `success` object and a single `failure` object keyed by `node/core`, the same shape that `CREATE`, `ADDREPLICA` and `CREATESHARD` always used.
+These commands now merge all outcomes into a single `success` object and a single `failure` object, the shape that `CREATE`, `ADDREPLICA` and `CREATESHARD` always used.
 Affected: `DELETESHARD`, `DELETEREPLICA` with `count`, `REPLACENODE`, `DELETENODE`, `MIGRATE_REPLICAS`, `BALANCE_REPLICAS`.
 The internal `MAINTAINROUTEDALIAS` command likewise reports the collections it created under one `create` object keyed by collection name.
+
+Inside `success` and `failure`, every sub-request now has its own key of the form `node/core/action`, for example `127.0.1.1:8983_solr/films_shard1_replica_n2/CREATE`.
+Previously the key was the node name, or `node/replica`, which repeated when a command sent several requests to the same node or core (for example `SPLITSHARD`), so the object held duplicate keys and parsers kept only one of them.
+Clients that parsed these keys to find the node should take the part before the first `/`.
 
 == Removed Features
 
@@ -64,6 +69,12 @@ A node started this way asks the Overseer to re-run its node prioritization, so 
 Note that node roles are fixed for the lifetime of a node: unlike `ADDROLE`, they cannot be changed on a running node.
 
 == SolrJ
+
+=== CollectionAdminResponse sub-request accessors return Map
+
+`CollectionAdminResponse.getCollectionStatus()` returns `Map<String, NamedList<Object>>` and `getErrorMessages()` returns `Map<String, Object>` instead of `NamedList`, matching the `success` and `failure` objects described under <<collections-api-success-failure,API Changes>>.
+Both are keyed by `node/core/action`.
+`getCollectionCoresStatus()` is unchanged; `getCollectionNodesStatus()` keeps its signature and uses the same `node/core/action` keys.
 
 === NamedList is a sealed class
 

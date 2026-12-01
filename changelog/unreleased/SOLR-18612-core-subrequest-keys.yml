@@ -1,0 +1,15 @@
+# See https://github.com/apache/solr/blob/main/dev-docs/changelog.adoc
+
+title: >
+  Collections API responses key each sub-request inside success and failure by node/core/action,
+  so the two sections are JSON objects without duplicate keys; previously the node name alone (or
+  node/replica) repeated when a command sent several requests to the same node or core. SolrJ's
+  CollectionAdminResponse.getCollectionStatus() and getErrorMessages() return Map instead of
+  NamedList.
+type: changed
+authors:
+  - name: Ivan Šarić
+    nick: isaric
+links:
+  - name: SOLR-18612
+    url: https://issues.apache.org/jira/browse/SOLR-18612

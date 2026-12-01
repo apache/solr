@@ -95,7 +95,7 @@ public class DeleteShardTest extends SolrCloudTestCase {
 
     assertNull("unexpected failure in " + response, response.get("failure"));
     assertEquals("one success entry in " + response, 1, countEntries(response, "success"));
-    NamedList<?> success = (NamedList<?>) response.get("success");
+    Map<?, ?> success = (Map<?, ?>) response.get("success");
     assertEquals("one entry per deleted replica in " + success, 2, success.size());
   }
 

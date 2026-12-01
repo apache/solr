@@ -108,12 +108,12 @@ http://localhost:7574/solr/admin/collections?action=CREATE&name=films&numShards=
     "status":0,
     "QTime":3830},
   "success":{
-    "192.168.0.110:8983_solr":{
+    "192.168.0.110:8983_solr/films_shard2_replica_n1/CREATE":{
       "responseHeader":{
         "status":0,
         "QTime":2076},
       "core":"films_shard2_replica_n1"},
-    "192.168.0.110:7574_solr":{
+    "192.168.0.110:7574_solr/films_shard1_replica_n2/CREATE":{
       "responseHeader":{
         "status":0,
         "QTime":2494},

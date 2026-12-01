@@ -144,17 +144,17 @@ public class DeleteShardCmd implements CollApiCmds.CollectionApiCommand {
                   () -> {
                     cleanupLatch.countDown();
                     @SuppressWarnings("unchecked")
-                    NamedList<Object> failure = (NamedList<Object>) deleteResult.get("failure");
+                    Map<String, Object> failure = (Map<String, Object>) deleteResult.get("failure");
                     if (failure != null) {
                       synchronized (results) {
-                        CollectionHandlingUtils.failureMap(results).addAll(failure);
+                        CollectionHandlingUtils.failureMap(results).putAll(failure);
                       }
                     }
                     @SuppressWarnings("unchecked")
-                    NamedList<Object> success = (NamedList<Object>) deleteResult.get("success");
+                    Map<String, Object> success = (Map<String, Object>) deleteResult.get("success");
                     if (success != null) {
                       synchronized (results) {
-                        CollectionHandlingUtils.successMap(results).addAll(success);
+                        CollectionHandlingUtils.successMap(results).putAll(success);
                       }
                     }
                   });

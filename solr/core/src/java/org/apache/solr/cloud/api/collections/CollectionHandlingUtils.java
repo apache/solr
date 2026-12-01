@@ -30,6 +30,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -246,7 +247,8 @@ public class CollectionHandlingUtils {
           results,
           null,
           parentShardLeader.getNodeName(),
-          parentShardLeader.getName(),
+          parentShardLeader.getCoreName(),
+          "commit",
           updateResponse,
           slice,
           Set.of(),
@@ -257,6 +259,7 @@ public class CollectionHandlingUtils {
           e,
           parentShardLeader.getNodeName(),
           parentShardLeader.getCoreName(),
+          "commit",
           updateResponse,
           slice,
           Set.of(),
@@ -446,21 +449,28 @@ public class CollectionHandlingUtils {
   static void processResponse(
       NamedList<Object> results, ShardResponse srsp, Set<String> okayExceptions, String asyncId) {
     Throwable e = srsp.getException();
-    String nodeName = srsp.getNodeName();
-    // Use core or coreNodeName if given as a param, otherwise use nodeName
-    String coreNodeName = srsp.getShardRequest().coreNodeName;
+    ShardRequest sreq = srsp.getShardRequest();
     SolrResponse solrResponse = srsp.getSolrResponse();
     String shard = srsp.getShard();
 
     processResponse(
-        results, e, nodeName, coreNodeName, solrResponse, shard, okayExceptions, asyncId);
+        results,
+        e,
+        srsp.getNodeName(),
+        sreq.coreName,
+        sreq.params.get(CoreAdminParams.ACTION),
+        solrResponse,
+        shard,
+        okayExceptions,
+        asyncId);
   }
 
   static void processResponse(
       NamedList<Object> results,
       Throwable e,
       String nodeName,
-      String coreNodeName,
+      String coreName,
+      String action,
       SolrResponse solrResponse,
       String shard,
       Set<String> okayExceptions,
@@ -472,10 +482,10 @@ public class CollectionHandlingUtils {
 
     if (e != null && (rootThrowable == null || !okayExceptions.contains(rootThrowable))) {
       log.error("Error from shard: {}", shard, e);
-      addFailure(results, nodeName, coreNodeName, e);
+      addFailure(results, nodeName, coreName, action, e);
     } else if (asyncId == null) {
       // Do not add a success for async requests, that will be done when the async result is found
-      addSuccess(results, nodeName, coreNodeName, solrResponse.getResponse());
+      addSuccess(results, nodeName, coreName, action, solrResponse.getResponse());
     }
   }
 
@@ -499,43 +509,44 @@ public class CollectionHandlingUtils {
     results.add("exception", nl);
   }
 
-  public static String requestKey(Replica replica) {
-    return requestKey(replica.getNodeName(), replica.getName());
+  /**
+   * Key of one sub-request in the {@code success} and {@code failure} maps of a command's results:
+   * the node it went to, the core it targets and the action it carries, so that several requests to
+   * the same node or core do not collide.
+   */
+  public static String requestKey(String nodeName, String coreName, String action) {
+    return nodeName + "/" + coreName + "/" + action;
   }
 
-  public static String requestKey(String nodeName, String coreNodeName) {
-    if (coreNodeName == null) {
-      return nodeName;
-    } else {
-      return nodeName + "/" + coreNodeName;
-    }
+  public static String requestKey(Replica replica, String action) {
+    return requestKey(replica.getNodeName(), replica.getCoreName(), action);
   }
 
   static void addFailure(
-      NamedList<Object> results, String nodeName, String coreNodeName, Object value) {
-    failureMap(results).add(requestKey(nodeName, coreNodeName), value);
+      NamedList<Object> results, String nodeName, String coreName, String action, Object value) {
+    failureMap(results).put(requestKey(nodeName, coreName, action), value);
   }
 
   static void addSuccess(
-      NamedList<Object> results, String nodeName, String coreNodeName, Object value) {
-    successMap(results).add(requestKey(nodeName, coreNodeName), value);
+      NamedList<Object> results, String nodeName, String coreName, String action, Object value) {
+    successMap(results).put(requestKey(nodeName, coreName, action), value);
   }
 
   /** The single {@code failure} entry of the results, keyed by node/core; created on first use. */
-  static SimpleOrderedMap<Object> failureMap(NamedList<Object> results) {
+  static Map<String, Object> failureMap(NamedList<Object> results) {
     return resultMap(results, "failure");
   }
 
   /** The single {@code success} entry of the results, keyed by node/core; created on first use. */
-  static SimpleOrderedMap<Object> successMap(NamedList<Object> results) {
+  static Map<String, Object> successMap(NamedList<Object> results) {
     return resultMap(results, "success");
   }
 
   @SuppressWarnings("unchecked")
-  private static SimpleOrderedMap<Object> resultMap(NamedList<Object> results, String key) {
-    SimpleOrderedMap<Object> map = (SimpleOrderedMap<Object>) results.get(key);
+  private static Map<String, Object> resultMap(NamedList<Object> results, String key) {
+    Map<String, Object> map = (Map<String, Object>) results.get(key);
     if (map == null) {
-      map = new SimpleOrderedMap<>();
+      map = new LinkedHashMap<>();
       results.add(key, map);
     }
     return map;
@@ -546,7 +557,7 @@ public class CollectionHandlingUtils {
       String adminPath,
       ZkStateReader zkStateReader,
       String nodeName,
-      String coreNodeName,
+      String coreName,
       String requestId) {
     ShardHandler shardHandler = shardHandlerFactory.getShardHandler();
     ModifiableSolrParams params = new ModifiableSolrParams();
@@ -563,7 +574,7 @@ public class CollectionHandlingUtils {
       sreq.actualShards = sreq.shards;
       sreq.params = params;
       sreq.nodeName = nodeName;
-      sreq.coreNodeName = coreNodeName;
+      sreq.coreName = coreName;
 
       shardHandler.submit(sreq, replica, sreq.params);
 
@@ -715,7 +726,8 @@ public class CollectionHandlingUtils {
             cloneParams.add(params);
             cloneParams.set(CoreAdminParams.CORE, replica.getCoreName());
 
-            sendShardRequest(replica.getNodeName(), replica.getName(), cloneParams, shardHandler);
+            sendShardRequest(
+                replica.getNodeName(), replica.getCoreName(), cloneParams, shardHandler);
           } else {
             notLiveReplicas.add(replica);
           }
@@ -727,20 +739,26 @@ public class CollectionHandlingUtils {
     public void sendShardRequest(
         Replica replica, ModifiableSolrParams params, ShardHandler shardHandler) {
       sendShardRequest(
-          replica.getNodeName(), replica.getName(), params, shardHandler, adminPath, zkStateReader);
+          replica.getNodeName(),
+          replica.getCoreName(),
+          params,
+          shardHandler,
+          adminPath,
+          zkStateReader);
+    }
+
+    /**
+     * @param coreName the core the request targets; with the node and the request's action it keys
+     *     the entry in the {@code success} / {@code failure} results
+     */
+    public void sendShardRequest(
+        String nodeName, String coreName, ModifiableSolrParams params, ShardHandler shardHandler) {
+      sendShardRequest(nodeName, coreName, params, shardHandler, adminPath, zkStateReader);
     }
 
     public void sendShardRequest(
         String nodeName,
-        String coreNodeName,
-        ModifiableSolrParams params,
-        ShardHandler shardHandler) {
-      sendShardRequest(nodeName, coreNodeName, params, shardHandler, adminPath, zkStateReader);
-    }
-
-    public void sendShardRequest(
-        String nodeName,
-        String coreNodeName,
+        String coreName,
         ModifiableSolrParams params,
         ShardHandler shardHandler,
         String adminPath,
@@ -749,7 +767,9 @@ public class CollectionHandlingUtils {
         String coreAdminAsyncId = asyncId + Math.abs(System.nanoTime());
         params.set(ASYNC, coreAdminAsyncId);
         // Track async requests
-        shardAsyncCmds.add(AsyncCmdInfo.from(nodeName, coreNodeName, coreAdminAsyncId));
+        shardAsyncCmds.add(
+            new AsyncCmdInfo(
+                nodeName, coreName, params.get(CoreAdminParams.ACTION), coreAdminAsyncId));
       }
 
       ShardRequest sreq = new ShardRequest();
@@ -759,7 +779,7 @@ public class CollectionHandlingUtils {
       sreq.shards = new String[] {replica};
       sreq.actualShards = sreq.shards;
       sreq.nodeName = nodeName;
-      sreq.coreNodeName = coreNodeName;
+      sreq.coreName = coreName;
       sreq.params = params;
       if (StrUtils.isNotBlank(lockId)) {
         sreq.headers = Map.of(CALLING_LOCK_ID_HEADER, lockId);
@@ -812,47 +832,33 @@ public class CollectionHandlingUtils {
 
     private void waitForAsyncCallsToComplete(NamedList<Object> results) {
       for (AsyncCmdInfo asyncCmdInfo : shardAsyncCmds) {
-        Object failure =
-            results._get("failure/" + requestKey(asyncCmdInfo.nodeName, asyncCmdInfo.coreNodeName));
+        final String node = asyncCmdInfo.nodeName;
+        final String coreName = asyncCmdInfo.coreName;
+        final String action = asyncCmdInfo.action;
+        final String shardAsyncId = asyncCmdInfo.asyncId;
+        Map<?, ?> failures = (Map<?, ?>) results.get("failure");
         // Do not wait for Async calls that have already failed
-        if (failure != null) {
+        if (failures != null && failures.get(requestKey(node, coreName, action)) != null) {
           return;
         }
-        final String node = asyncCmdInfo.nodeName;
-        final String coreNodeName = asyncCmdInfo.coreNodeName;
-        final String shardAsyncId = asyncCmdInfo.asyncId;
-        log.info("I am Waiting for: {}/{}/{}", node, coreNodeName, shardAsyncId);
+        log.info("I am Waiting for: {}/{}/{}", node, coreName, shardAsyncId);
         NamedList<Object> reqResult =
             waitForCoreAdminAsyncCallToComplete(
-                shardHandlerFactory, adminPath, zkStateReader, node, coreNodeName, shardAsyncId);
+                shardHandlerFactory, adminPath, zkStateReader, node, coreName, shardAsyncId);
         String status = (String) reqResult.get("STATUS");
         if (status == null) {
           // For Collections API Calls
           status = (String) reqResult._get("status/state");
         }
         if ("failed".equalsIgnoreCase(status)) {
-          log.error("Error from shard {}/{}: {}", node, coreNodeName, reqResult);
-          addFailure(results, node, coreNodeName, reqResult);
+          log.error("Error from shard {}/{}: {}", node, coreName, reqResult);
+          addFailure(results, node, coreName, action, reqResult);
         } else {
-          addSuccess(results, node, coreNodeName, reqResult);
+          addSuccess(results, node, coreName, action, reqResult);
         }
       }
     }
   }
 
-  private static class AsyncCmdInfo {
-    protected final String nodeName;
-    protected final String coreNodeName;
-    protected final String asyncId;
-
-    public AsyncCmdInfo(String nodeName, String coreNodeName, String asyncId) {
-      this.nodeName = nodeName;
-      this.coreNodeName = coreNodeName;
-      this.asyncId = asyncId;
-    }
-
-    public static AsyncCmdInfo from(String nodeName, String coreNodeName, String asyncId) {
-      return new AsyncCmdInfo(nodeName, coreNodeName, asyncId);
-    }
-  }
+  private record AsyncCmdInfo(String nodeName, String coreName, String action, String asyncId) {}
 }
