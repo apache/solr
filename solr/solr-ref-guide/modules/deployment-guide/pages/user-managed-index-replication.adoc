@@ -627,8 +627,27 @@ There are several optional parameters:
 `backup`::
 Create a backup on leader if there are committed index data in the server; otherwise, does nothing.
 +
+[tabs#backup-request]
+======
+V1 API::
++
+====
 [source,bash]
+----
 http://{leaderHost}:{port}/solr/{coreName}/replication?command=backup
+----
+====
+
+V2 API::
++
+====
+[source,bash]
+----
+curl -X POST -H 'Content-Type: application/json' -d '{"name": "backup_name"}' \
+http://{leaderHost}:{port}/api/cores/{coreName}/replication/backups
+----
+====
+======
 +
 This command is useful for making periodic backups.
 There are several supported request parameters:
@@ -717,7 +736,7 @@ http://{leaderHost}:{port}/api/cores/{coreName}/replication/restore/status
 This command is used to check the status of a restore operation.
 This command takes no parameters.
 +
-The status value can be "In Progress", "success", or "failed".
+The status value can be "In Progress", "success", or "failed", or "No restore actions in progress" if no restore has been run.
 If it failed then an "exception" will also be sent in the response.
 
 `deletebackup`::
