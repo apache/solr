@@ -73,7 +73,18 @@ public final class FieldTypePluginLoader extends AbstractPluginLoader<FieldType>
 
     FieldType ft = loader.newInstance(className, FieldType.class);
     ft.setTypeName(name);
-    ft.setMetadata(SchemaMetadata.fromConfigNode(node, "fieldType '" + name + "'"));
+    String context = "fieldType '" + name + "'";
+    SchemaMetadata metadata = SchemaMetadata.fromConfigNode(node, context);
+    if (!metadata.isEmpty() && node.attributes().containsKey(SchemaMetadata.META)) {
+      throw SchemaMetadata.error(
+          context,
+          "a '"
+              + SchemaMetadata.META
+              + "' attribute cannot be combined with a <"
+              + SchemaMetadata.META
+              + "> element");
+    }
+    ft.setMetadata(metadata);
 
     ConfigNode anode = node.child("analyzer", it -> "query".equals(it.attributes().get("type")));
     Analyzer queryAnalyzer = readAnalyzer(anode);

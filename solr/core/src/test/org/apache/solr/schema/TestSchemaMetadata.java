@@ -584,26 +584,35 @@ public class TestSchemaMetadata extends SolrTestCase {
     }
   }
 
+  private static String pluginSchema(String fieldTypeBody) {
+    return "<schema name=\"plugin\" version=\"1.7\">"
+        + "<fieldType name=\"string\" class=\"solr.StrField\"/>"
+        + "<fieldType name=\"tagged\" class=\""
+        + MetaArgField.class.getName()
+        + "\" meta=\"legacy\">"
+        + fieldTypeBody
+        + "</fieldType>"
+        + "<field name=\"id\" type=\"string\"/>"
+        + "<field name=\"tag\" type=\"tagged\"/>"
+        + "<uniqueKey>id</uniqueKey></schema>";
+  }
+
   @Test
   public void testPluginMetaArgumentSurvivesPersist() throws IOException {
-    String xml =
-        """
-        <schema name="plugin" version="1.7">
-          <fieldType name="string" class="solr.StrField"/>
-          <fieldType name="tagged" class="org.apache.solr.schema.TestSchemaMetadata$MetaArgField"
-                     meta="legacy">
-            <meta>
-              <str name="dc:description">tagged strings</str>
-            </meta>
-          </fieldType>
-          <field name="id" type="string"/>
-          <field name="tag" type="tagged"/>
-          <uniqueKey>id</uniqueKey>
-        </schema>
-        """;
-    IndexSchema reloaded = load(persist(load(xml)));
+    IndexSchema reloaded = load(persist(load(pluginSchema(""))));
     FieldType type = reloaded.getFieldTypeByName("tagged");
     assertEquals("legacy", ((MetaArgField) type).metaArg);
-    assertEquals("tagged strings", type.getMetadata().get("dc:description"));
+    assertTrue(type.getMetadata().isEmpty());
+  }
+
+  @Test
+  public void testPluginMetaArgumentWithMetaElementRejected() {
+    assertLoadFails(
+        pluginSchema("<meta><str name=\"dc:description\">tagged strings</str></meta>"),
+        "a 'meta' attribute cannot be combined with a <meta> element");
+    // an empty <meta> element carries no metadata, so the argument alone is kept
+    assertEquals(
+        "legacy",
+        ((MetaArgField) load(pluginSchema("<meta/>")).getFieldTypeByName("tagged")).metaArg);
   }
 }
