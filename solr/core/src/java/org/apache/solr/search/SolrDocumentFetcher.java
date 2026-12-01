@@ -67,7 +67,7 @@ import org.apache.solr.common.SolrException;
 import org.apache.solr.core.SolrConfig;
 import org.apache.solr.response.DocsStreamer;
 import org.apache.solr.response.ResultContext;
-import org.apache.solr.response.transform.DocTransformer;
+import org.apache.solr.response.transform.FullDocumentTransformer;
 import org.apache.solr.schema.BoolField;
 import org.apache.solr.schema.EnumFieldType;
 import org.apache.solr.schema.LatLonPointSpatialField;
@@ -905,8 +905,7 @@ public class SolrDocumentFetcher {
   public Set<String> getStoredFieldsToLoad(ReturnFields returnFields) {
     final Set<String> storedFields = new HashSet<>();
     Set<String> fnames = returnFields.getLuceneFieldNames();
-    DocTransformer transformer = returnFields.getTransformer();
-    if (transformer != null && transformer.requiresFullDocumentForRTG()) {
+    if (FullDocumentTransformer.requiresFullDocument(returnFields.getTransformer())) {
       // The transformer reads fields that cannot be determined in advance, so load the full
       // requested field set rather than the filtered one.
       return fnames == null ? null : new HashSet<>(fnames);

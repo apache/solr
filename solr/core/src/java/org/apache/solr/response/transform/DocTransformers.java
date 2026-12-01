@@ -27,7 +27,7 @@ import org.apache.solr.response.ResultContext;
 import org.apache.solr.search.DocIterationInfo;
 
 /** Transform a document before it gets sent out */
-public class DocTransformers extends DocTransformer {
+public class DocTransformers extends DocTransformer implements FullDocumentTransformer {
   final List<DocTransformer> children = new ArrayList<>();
 
   @Override
@@ -86,7 +86,7 @@ public class DocTransformers extends DocTransformer {
   }
 
   @Override
-  public boolean requiresFullDocumentForRTG() {
-    return children.stream().anyMatch(DocTransformer::requiresFullDocumentForRTG);
+  public boolean requiresFullDocument() {
+    return children.stream().anyMatch(FullDocumentTransformer::requiresFullDocument);
   }
 }
