@@ -6,12 +6,15 @@ title: >
   fields keeps the ones that copyFields or field types such as currency need, instead of failing
   or leaving a schema that can't load. If the updated schema can't be loaded, the Schema Designer
   now rolls the change back, reports why, and resets its settings to the saved values. Show
-  Changes now includes field type properties that were added or removed. Field guessing in the
+  Changes now includes field type properties that were added or removed. Sample documents with a
+  numeric uniqueKey, child documents, or null values (SOLR-16673) can now be analyzed. Field guessing in the
   Schema Designer and schemaless mode now adds the fields of labeled child documents instead of a
   field named after the label, and guesses pdouble for numbers mixing whole and decimal values.
 type: fixed
 authors:
   - name: Eric Pugh
 links:
+  - name: SOLR-16673
+    url: https://issues.apache.org/jira/browse/SOLR-16673
   - name: PR#5412
     url: https://github.com/apache/solr/pull/5412
