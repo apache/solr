@@ -101,6 +101,12 @@ For example, a `ParseDateFieldUpdateProcessorFactory` that selects `created_at` 
 
 If your update chains receive child documents, check that each processor should apply to child fields before upgrading.
 
+=== Permissions have a stable `id`
+
+Editing permissions of the Rule-Based Authorization Plugin now stores an `id` on each permission in `security.json`.
+Finish a rolling upgrade before editing permissions.
+Nodes running an older version reject commands that name an `id` and any `update-permission` on a permission that has one, and drop the `id` of any permission they replace.
+
 == Solr 10.1
 
 === Misc
