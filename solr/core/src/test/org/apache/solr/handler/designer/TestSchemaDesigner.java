@@ -276,6 +276,30 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
   }
 
   @Test
+  public void testOpeningPublishedSchemaKeepsNestedDocsFields() throws Exception {
+    String configSet = "publishedWithNestedDocs";
+    cc.getConfigSetService().copyConfig(DEFAULT_CONFIGSET_NAME, configSet);
+    var helper = new SchemaDesignerConfigSetHelper(cc, SchemaDesigner.newSchemaSuggester());
+    assertTrue(helper.loadLatestSchema(configSet).hasExplicitField("_nest_path_"));
+
+    SchemaDesignerInfoResponse info = schemaDesigner.getInfo(configSet);
+    assertTrue(info.enableNestedDocs);
+
+    // the UI sends back the setting from getInfo when it opens the schema
+    when(mockReq.getContentStreams()).thenReturn(null);
+    SchemaDesignerResponse response =
+        schemaDesigner.analyze(
+            configSet, null, null, null, List.of("es"), true, true, info.enableNestedDocs);
+    assertTrue(response.enableNestedDocs);
+
+    ManagedIndexSchema schema = helper.loadLatestSchema(getMutableId(configSet));
+    assertTrue(schema.hasExplicitField("_nest_path_"));
+    assertTrue(schema.hasExplicitField("_root_"));
+    assertNotNull(schema.getFieldTypeByName("text_es"));
+    assertNotNull(schema.getFieldTypeByName("text_general_rev"));
+  }
+
+  @Test
   @SuppressWarnings("unchecked")
   public void testSuggestFilmsXml() throws Exception {
     String configSet = "films";

@@ -141,6 +141,39 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
   }
 
   @Test
+  public void testLanguageSyncKeepsVariantsOfKeptLanguages() throws Exception {
+    String mutableId = getMutableId("testLanguageSyncKeepsVariants");
+    cc.getConfigSetService().copyConfig(DEFAULT_CONFIGSET_NAME, mutableId);
+    ManagedIndexSchema schema = helper.loadLatestSchema(helper.loadSolrConfig(mutableId));
+
+    schema =
+        helper.syncLanguageSpecificObjectsAndFiles(
+            mutableId, schema, List.of("es"), true, DEFAULT_CONFIGSET_NAME);
+    assertNotNull(schema.getFieldTypeByName("text_es"));
+    assertNotNull(schema.getFieldOrNull("*_txt_es"));
+    assertNull(schema.getFieldTypeByName("text_fr"));
+    assertNull(schema.getFieldTypeByName("text_en_splitting"));
+    // text_general_rev is a variant of the generic text type, not a language
+    assertNotNull(schema.getFieldTypeByName("text_general_rev"));
+    assertNotNull(schema.getFieldOrNull("*_txt_rev"));
+
+    schema =
+        helper.syncLanguageSpecificObjectsAndFiles(
+            mutableId, schema, List.of("en"), true, DEFAULT_CONFIGSET_NAME);
+    assertNotNull(schema.getFieldTypeByName("text_en_splitting"));
+    assertNotNull(schema.getFieldTypeByName("text_en_splitting_tight"));
+    assertNotNull(schema.getFieldOrNull("*_txt_en_split"));
+    assertNotNull(schema.getFieldTypeByName("text_general_rev"));
+  }
+
+  @Test
+  public void testLanguageOf() {
+    assertEquals("en", SchemaDesignerConfigSetHelper.languageOf("en"));
+    assertEquals("en", SchemaDesignerConfigSetHelper.languageOf("en_splitting_tight"));
+    assertEquals("general", SchemaDesignerConfigSetHelper.languageOf("general_rev"));
+  }
+
+  @Test
   public void testEnableDisableOptions() throws Exception {
     String configSet = "testEnableDisableOptions";
     String mutableId = getMutableId(configSet);

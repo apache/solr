@@ -18,6 +18,7 @@
 package org.apache.solr.handler.designer;
 
 import static org.apache.solr.handler.designer.SchemaDesigner.getConfigSetZkPath;
+import static org.apache.solr.schema.IndexSchema.NEST_PATH_FIELD_NAME;
 
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
@@ -55,6 +56,22 @@ class SchemaDesignerSettingsDAO implements SchemaDesignerConstants {
   SchemaDesignerSettings getSettings(String configSet) {
     SolrConfig solrConfig = configSetHelper.loadSolrConfig(configSet);
     return getSettings(solrConfig);
+  }
+
+  /**
+   * Settings for opening an already published configSet. If the designer never stored a nested docs
+   * setting for it, the setting reflects whether its schema has the nested docs fields, so opening
+   * it does not remove them.
+   */
+  SchemaDesignerSettings getPublishedSettings(SolrConfig solrConfig) {
+    SchemaDesignerSettings settings = getSettings(solrConfig);
+    ConfigOverlay overlay = solrConfig.getOverlay();
+    Map<String, Object> userProps = overlay != null ? overlay.getUserProps() : null;
+    if (userProps == null || !userProps.containsKey(DESIGNER_KEY + ENABLE_NESTED_DOCS_PARAM)) {
+      settings.setNestedDocsEnabled(
+          configSetHelper.loadLatestSchema(solrConfig).hasExplicitField(NEST_PATH_FIELD_NAME));
+    }
+    return settings;
   }
 
   SchemaDesignerSettings getSettings(SolrConfig solrConfig) {

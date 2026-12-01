@@ -766,7 +766,7 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
     final Set<String> usedLangs =
         schema.getFields().values().stream()
             .filter(f -> isTextType(f.getType()))
-            .map(f -> f.getType().getTypeName().substring(TEXT_PREFIX_LEN))
+            .map(f -> languageOf(f.getType().getTypeName().substring(TEXT_PREFIX_LEN)))
             .collect(Collectors.toSet());
 
     // don't remove types / files for langs that are explicitly being used by a field
@@ -777,7 +777,8 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
         types.values().stream()
             .filter(this::isTextType)
             .map(FieldType::getTypeName)
-            .filter(typeName -> !languages.contains(typeName.substring(TEXT_PREFIX_LEN)))
+            .filter(
+                typeName -> !languages.contains(languageOf(typeName.substring(TEXT_PREFIX_LEN))))
             .filter(t -> !usedTypes.contains(t)) // not explicitly used by a field
             .collect(Collectors.toSet());
 
@@ -960,7 +961,17 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
 
   private boolean isLangTextType(final FieldType t, final Set<String> langSet) {
     return isTextType(t)
-        && (langSet == null || langSet.contains(t.getTypeName().substring("text_".length())));
+        && (langSet == null
+            || langSet.contains(languageOf(t.getTypeName().substring(TEXT_PREFIX_LEN))));
+  }
+
+  /**
+   * The language id of a text type or dynamic field suffix, i.e. the part before any variant
+   * suffix, so {@code general_rev} is {@code general} and {@code en_splitting} is {@code en}.
+   */
+  static String languageOf(String suffix) {
+    int underscoreAt = suffix.indexOf('_');
+    return underscoreAt == -1 ? suffix : suffix.substring(0, underscoreAt);
   }
 
   protected ManagedIndexSchema removeDynamicFields(ManagedIndexSchema schema) {
@@ -1007,7 +1018,8 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
               .filter(
                   df ->
                       !df.getName().startsWith("*_txt_")
-                          || langSet.contains(df.getName().substring("*_txt_".length())))
+                          || langSet.contains(
+                              languageOf(df.getName().substring("*_txt_".length()))))
               .collect(Collectors.toList());
     }
 
