@@ -1,7 +1,10 @@
 title: >
   Schema Designer no longer removes the _root_ and _nest_path_ fields when opening an existing
   schema, no longer removes text_general_rev or English splitting field types when selecting
-  languages, and re-adds _root_ unchanged when nested docs are toggled. Field guessing in the
+  languages, and re-adds _root_ unchanged when nested docs are toggled. Opening a schema that has
+  _root_ but not _nest_path_ (such as techproducts) no longer removes _root_, and disabling dynamic
+  fields keeps the ones that copyFields or field types such as currency need, instead of failing
+  or leaving a schema that can't load. Field guessing in the
   Schema Designer and schemaless mode now adds the fields of labeled child documents instead of a
   field named after the label, and guesses pdouble for numbers mixing whole and decimal values.
 type: fixed
