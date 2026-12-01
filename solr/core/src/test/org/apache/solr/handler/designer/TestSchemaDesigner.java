@@ -155,12 +155,16 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
 
   @Test
   public void testDesignerWithoutMultilingualConfigSet() throws Exception {
+    // simulate the slim distribution: no _multilingual in ZooKeeper nor bundled on disk
     var service = cc.getConfigSetService();
-    String saved = "savedMultilingualForSlimDistribution";
-    service.copyConfig("_multilingual", saved);
-    service.deleteConfig("_multilingual");
+    if (service.checkConfigExists("_multilingual")) {
+      service.deleteConfig("_multilingual");
+    }
+    String installDir = System.getProperty("solr.install.dir");
+    System.setProperty("solr.install.dir", createTempDir().toString());
     try {
       assertTrue(availableLanguages().isEmpty());
+      assertFalse(service.checkConfigExists("_multilingual"));
       String configSet = "slimDistributionDesign";
       SchemaDesignerResponse response = schemaDesigner.prepNewSchema(configSet, null);
       assertNotNull(response.schemaVersion);
@@ -179,8 +183,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
       assertNotNull(schema.getFieldOrNull("*_txt"));
       assertNull(schema.getFieldTypeByName("text_fr"));
     } finally {
-      service.copyConfig(saved, "_multilingual");
-      service.deleteConfig(saved);
+      System.setProperty("solr.install.dir", installDir);
     }
   }
 

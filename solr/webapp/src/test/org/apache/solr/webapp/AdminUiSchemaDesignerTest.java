@@ -88,6 +88,8 @@ public class AdminUiSchemaDesignerTest extends AdminUiTestBase {
   public void testLanguageChoicesFollowMultilingualSchema() throws Exception {
     ensureCloudCluster();
     var service = cluster.getJettySolrRunner(0).getCoreContainer().getConfigSetService();
+    // listing the designer configs uploads _multilingual on first use
+    new SchemaDesignerApi.ListDesignerConfigs().process(cluster.getSolrClient());
     byte[] original = service.downloadFileFromConfig("_multilingual", "managed-schema.xml");
     String schema =
         new String(original, StandardCharsets.UTF_8)
@@ -121,24 +123,26 @@ public class AdminUiSchemaDesignerTest extends AdminUiTestBase {
   @Test
   public void testLanguageSelectionDisabledWithoutMultilingual() throws Exception {
     ensureCloudCluster();
+    // simulate the slim distribution: no _multilingual in ZooKeeper nor bundled on disk
     var service = cluster.getJettySolrRunner(0).getCoreContainer().getConfigSetService();
-    String saved = "savedMultilingualForUi";
-    service.copyConfig("_multilingual", saved);
-    service.deleteConfig("_multilingual");
+    if (service.checkConfigExists("_multilingual")) {
+      service.deleteConfig("_multilingual");
+    }
+    String installDir = System.getProperty("solr.install.dir");
+    System.setProperty("solr.install.dir", createTempDir().toString());
     try {
       openPage("~schema-designer", By.id("designer"));
       waitUntil(
           "the configset list has loaded",
           () ->
               driver.findElements(By.cssSelector("#copy_schema option")).stream()
-                  .anyMatch(option -> saved.equals(option.getDomProperty("textContent"))));
+                  .anyMatch(option -> "_default".equals(option.getDomProperty("textContent"))));
       waitUntil(
           "language selection is disabled",
           () -> !driver.findElements(By.cssSelector("#languages[disabled]")).isEmpty());
       assertNoSevereConsoleErrors();
     } finally {
-      service.copyConfig(saved, "_multilingual");
-      service.deleteConfig(saved);
+      System.setProperty("solr.install.dir", installDir);
     }
   }
 }

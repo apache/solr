@@ -89,7 +89,7 @@ The full distribution includes `_multilingual`; the slim distribution ships only
 When creating a collection that needs types such as `text_en` or dynamic fields such as `*_txt_en` and `*_txt_fr`, select `_multilingual` explicitly, for example with `bin/solr create -c mycollection -d _multilingual`.
 The xref:indexing-guide:schema-designer.adoc[Schema Designer] can also add selected languages from `_multilingual` to a schema copied from `_default`.
 
-SolrCloud uploads both built-in configsets during initialization when they are available locally and absent from ZooKeeper.
+SolrCloud still uploads only `_default` during initialization; the Schema Designer uploads `_multilingual` the first time it needs it.
 Existing configsets and indexed collections are not modified by this change.
 See xref:configuration-guide:config-sets.adoc[] for details.
 

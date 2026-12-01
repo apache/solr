@@ -33,6 +33,8 @@ import java.io.InputStream;
 import java.lang.invoke.MethodHandles;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -70,9 +72,11 @@ import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.cloud.ZkMaintenanceUtils;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.util.EnvUtils;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.Utils;
+import org.apache.solr.core.ConfigSetService;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrConfig;
 import org.apache.solr.core.SolrResourceLoader;
@@ -88,6 +92,7 @@ import org.apache.solr.schema.ManagedIndexSchema;
 import org.apache.solr.schema.ManagedIndexSchemaFactory;
 import org.apache.solr.schema.SchemaField;
 import org.apache.solr.schema.TextField;
+import org.apache.solr.servlet.CoreContainerProvider;
 import org.apache.solr.util.RTimer;
 import org.apache.zookeeper.KeeperException;
 import org.apache.zookeeper.data.Stat;
@@ -589,8 +594,33 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
     return loadLatestSchema(loadSolrConfig(configSet));
   }
 
+  /**
+   * Makes the bundled {@code _multilingual} configset available, uploading it from {@code
+   * server/solr/configsets} under the install dir the first time the designer needs it.
+   *
+   * @return false if it is neither in the config store nor bundled, e.g. in the slim distribution
+   */
+  boolean ensureMultilingualConfigSet() throws IOException {
+    ConfigSetService configSetService = cc.getConfigSetService();
+    if (configSetService.checkConfigExists(MULTILINGUAL_CONFIGSET_NAME)) {
+      return true;
+    }
+    String installDir = EnvUtils.getProperty(CoreContainerProvider.SOLR_INSTALL_DIR);
+    if (installDir == null) {
+      return false;
+    }
+    Path confDir =
+        Path.of(installDir, "server", "solr", "configsets", MULTILINGUAL_CONFIGSET_NAME, "conf");
+    if (!Files.isDirectory(confDir)) {
+      return false;
+    }
+    log.info("Uploading the {} configset from {}", MULTILINGUAL_CONFIGSET_NAME, confDir);
+    configSetService.uploadConfig(MULTILINGUAL_CONFIGSET_NAME, confDir);
+    return true;
+  }
+
   List<Language> listAvailableLanguages() throws IOException {
-    if (!cc.getConfigSetService().checkConfigExists(MULTILINGUAL_CONFIGSET_NAME)) {
+    if (!ensureMultilingualConfigSet()) {
       return List.of();
     }
     return loadLatestSchema(MULTILINGUAL_CONFIGSET_NAME).getFieldTypes().values().stream()
@@ -802,7 +832,7 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
           restoreLanguageSpecificObjectsAndFiles(
               configSet, schema, langs, dynamicEnabled, copyFrom);
     }
-    if (cc.getConfigSetService().checkConfigExists(MULTILINGUAL_CONFIGSET_NAME)) {
+    if (ensureMultilingualConfigSet()) {
       schema =
           restoreLanguageSpecificObjectsAndFiles(
               configSet, schema, langs, dynamicEnabled, MULTILINGUAL_CONFIGSET_NAME);

@@ -29,15 +29,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import org.apache.solr.cloud.SolrCloudTestCase;
-import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.Utils;
-import org.apache.solr.core.ConfigSetService;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrConfig;
 import org.apache.solr.filestore.FileStore;
@@ -96,56 +93,32 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
   }
 
   @Test
-  public void testMultilingualConfigSetIsBootstrapped() throws Exception {
-    assertTrue(cc.getConfigSetService().checkConfigExists("_multilingual"));
+  public void testMultilingualConfigSetUploadedOnDemand() throws Exception {
+    var service = cc.getConfigSetService();
+    if (service.checkConfigExists("_multilingual")) {
+      service.deleteConfig("_multilingual");
+    }
+    assertTrue(helper.ensureMultilingualConfigSet());
+    assertTrue(service.checkConfigExists("_multilingual"));
     ManagedIndexSchema schema = helper.loadLatestSchema("_multilingual");
     assertNotNull(schema.getFieldTypeByName("text_general"));
     assertNotNull(schema.getFieldTypeByName("text_en"));
     assertNotNull(schema.getFieldTypeByName("text_fr"));
     assertNotNull(schema.getFieldOrNull("*_txt_en"));
     assertNotNull(schema.getFieldOrNull("*_txt_fr"));
-    assertTrue(
-        cc.getConfigSetService()
-            .getAllConfigFiles("_multilingual")
-            .contains("lang/protwords_en.txt"));
+    assertTrue(service.getAllConfigFiles("_multilingual").contains("lang/protwords_en.txt"));
   }
 
   @Test
-  public void testBootstrapMultilingualOutsideAllowedPaths() throws Exception {
+  public void testEnsureMultilingualPreservesExistingConfigSet() throws Exception {
     var service = cc.getConfigSetService();
-    var allowedPaths = cc.getAllowPaths();
-    var originalAllowedPaths = Set.copyOf(allowedPaths);
-    String saved = "savedMultilingualForBootstrap";
-    service.copyConfig("_multilingual", saved);
-    try {
-      // TODO: Harden startup configset uploads with a shared allowPaths policy for both
-      // _default and _multilingual.
-      allowedPaths.clear();
-      expectThrows(
-          SolrException.class, () -> cc.assertPathAllowed(ExternalPaths.MULTILINGUAL_CONFIGSET));
-      service.deleteConfig("_multilingual");
-
-      ConfigSetService.createConfigSetService(cc);
-
-      assertNotNull(helper.loadLatestSchema("_multilingual").getFieldTypeByName("text_fr"));
-      assertTrue(allowedPaths.isEmpty());
-    } finally {
-      allowedPaths.addAll(originalAllowedPaths);
-      service.deleteConfig("_multilingual");
-      service.copyConfig(saved, "_multilingual");
-      service.deleteConfig(saved);
-    }
-  }
-
-  @Test
-  public void testBootstrapPreservesExistingMultilingualConfigSet() throws Exception {
-    var service = cc.getConfigSetService();
+    assertTrue(helper.ensureMultilingualConfigSet());
     String file = "lang/stopwords_fr.txt";
     byte[] original = service.downloadFileFromConfig("_multilingual", file);
     byte[] customized = "custom-stopword\n".getBytes(StandardCharsets.UTF_8);
     try {
       service.uploadFileToConfig("_multilingual", file, customized, true);
-      ConfigSetService.createConfigSetService(cc);
+      assertTrue(helper.ensureMultilingualConfigSet());
       assertArrayEquals(customized, service.downloadFileFromConfig("_multilingual", file));
     } finally {
       service.uploadFileToConfig("_multilingual", file, original, true);
@@ -156,6 +129,7 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
   public void testLanguageRestorePreservesCustomSource() throws Exception {
     String source = "customLanguageSource";
     var service = cc.getConfigSetService();
+    assertTrue(helper.ensureMultilingualConfigSet());
     service.copyConfig("_multilingual", source);
     ManagedIndexSchema custom = helper.loadLatestSchema(source);
     custom =
@@ -282,6 +256,7 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
 
   @Test
   public void testDownloadAndZip() throws IOException {
+    assertTrue(helper.ensureMultilingualConfigSet());
     byte[] zipped = DownloadConfigSet.zipConfigSet(cc.getConfigSetService(), "_multilingual");
     ZipInputStream stream = new ZipInputStream(new ByteArrayInputStream(zipped));
 

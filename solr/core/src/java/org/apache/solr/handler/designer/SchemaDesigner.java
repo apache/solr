@@ -1050,7 +1050,8 @@ public class SchemaDesigner extends JerseyResource
 
     SchemaDesignerSettings settings = settingsDAO.getSettings(solrConfig);
     if (isNew) {
-      if (DEFAULT_CONFIGSET_NAME.equals(copyFrom) && configExists(MULTILINGUAL_CONFIGSET_NAME)) {
+      if (DEFAULT_CONFIGSET_NAME.equals(copyFrom)
+          && configSetHelper.ensureMultilingualConfigSet()) {
         schema =
             configSetHelper.restoreLanguageSpecificObjectsAndFiles(
                 mutableId,

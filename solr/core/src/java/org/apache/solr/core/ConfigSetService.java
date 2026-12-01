@@ -114,11 +114,10 @@ public abstract class ConfigSetService {
   }
 
   private void bootstrapConfigSet(CoreContainer coreContainer) {
-    // bootstrap the bundled configsets and solr.configset.bootstrap.confdir if provided
+    // bootstrap _default conf and solr.configset.bootstrap.confdir if provided via system property
     try {
-      for (String name : coreContainer.getConfig().getBootstrapConfigSetNames()) {
-        bootstrapBundledConf(name);
-      }
+      // _default conf
+      bootstrapDefaultConf();
 
       // bootstrap_confdir
       String confDir = EnvUtils.getProperty("solr.configset.bootstrap.confdir");
@@ -131,11 +130,8 @@ public abstract class ConfigSetService {
     }
   }
 
-  private void bootstrapBundledConf(String name) throws IOException {
-    if (checkConfigExists(name)) {
-      return;
-    }
-    if (ConfigSetsHandler.DEFAULT_CONFIGSET_NAME.equals(name)) {
+  private void bootstrapDefaultConf() throws IOException {
+    if (this.checkConfigExists("_default") == false) {
       Path configDirPath = getDefaultConfigDirPath();
       if (configDirPath == null) {
         log.warn(
@@ -143,19 +139,8 @@ public abstract class ConfigSetService {
             "intended to be the default. Current 'solr.configset.default.confdir' value:",
             EnvUtils.getProperty(SOLR_CONFIGSET_DEFAULT_CONFDIR));
       } else {
-        uploadConfig(name, configDirPath);
+        this.uploadConfig(ConfigSetsHandler.DEFAULT_CONFIGSET_NAME, configDirPath);
       }
-      return;
-    }
-    String installDir = EnvUtils.getProperty(CoreContainerProvider.SOLR_INSTALL_DIR);
-    Path configDir =
-        installDir == null
-            ? null
-            : Path.of(installDir, "server", "solr", "configsets", name, "conf");
-    if (configDir != null && Files.isDirectory(configDir)) {
-      uploadConfig(name, configDir);
-    } else {
-      log.info("Not uploading configset {}: no bundled directory at {}", name, configDir);
     }
   }
 
