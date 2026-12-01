@@ -96,9 +96,45 @@ The same `<meta>` element can also be added to a xref:dynamic-fields.adoc[dynami
 
 Each child of `<meta>` is a typed entry: `str`, `int`, `long`, `float`, `double`, `bool` or `null`, or a nested `lst` (named entries) or `arr` (a list).
 Every entry needs a `name`, and names must be unique within the same element.
-Names start with a letter and contain only letters, digits, `_`, `.`, `:` and `-`.
-Nesting is limited to three levels.
-Solr refuses to load a schema with an unknown tag, a missing or duplicate name, or an invalid name in a `<meta>` element.
+Solr refuses to load a schema with an unknown tag, a missing or duplicate name, or an invalid name in a `<meta>` element, or with metadata over one of the <<Metadata Limits,limits>>.
+
+=== Metadata Keys
+
+A key is either a name, such as `description`, or a prefix and a name, such as `ext:unit`.
+The prefix starts with a letter and contains only letters and digits.
+The name starts with a letter and contains only letters, digits, `_`, `.` and `-`.
+
+The keys of `<meta>` itself follow a vocabulary:
+
+* `dc:` keys are https://www.dublincore.org/specifications/dublin-core/dcmi-terms/[DCMI Terms], such as `dc:title`, `dc:description`, `dc:creator`, `dc:subject` or `dc:source`.
+A `dc:` key that is not a DCMI Term is rejected.
+* A key without a prefix must be a DCMI Term, and means the same as the `dc:` key: `description` is `dc:description`.
+Solr keeps the key as written, and rejects an element that has both spellings.
+* Any other prefix marks an extension and is accepted, for example `ext:unit` or `myorg:owner`.
+Use `ext:` when you have no prefix of your own.
+* The `solr:` prefix is reserved for keys that Solr may define, and is rejected.
+
+Keys inside a nested `lst` are not checked against the vocabulary, and need no prefix.
+Names of DCMI Terms are case-sensitive, for example `accessRights`.
+
+=== Metadata Limits
+
+Metadata is limited so that the schema stays small.
+The whole managed schema is stored in a single ZooKeeper node, which holds at most 1 MB by default (ZooKeeper's `jute.maxbuffer`).
+Each limit can be changed with a system property or environment variable:
+
+[%autowidth.stretch,options="header"]
+|===
+|Limit |Default |System property |Environment variable
+|Length of a key, in characters |64 |`solr.schema.meta.key.length.max` |`SOLR_SCHEMA_META_KEY_LENGTH_MAX`
+|Length of a string value, in characters |1024 |`solr.schema.meta.string.length.max` |`SOLR_SCHEMA_META_STRING_LENGTH_MAX`
+|Entries in one element's metadata, counting nested entries and list items |64 |`solr.schema.meta.entries.max` |`SOLR_SCHEMA_META_ENTRIES_MAX`
+|Nesting of `lst` and `arr` |3 |`solr.schema.meta.depth.max` |`SOLR_SCHEMA_META_DEPTH_MAX`
+|All metadata in the schema together, in bytes of compact JSON |262144 (256 KB) |`solr.schema.meta.total.size.max` |`SOLR_SCHEMA_META_TOTAL_SIZE_MAX`
+|===
+
+A schema over a limit fails to load, and a Schema API change that would go over a limit fails without changing the schema.
+The error message names the property to raise.
 
 Metadata is returned as a `meta` object in the field's properties, for example from the xref:schema-api.adoc[Schema API].
 

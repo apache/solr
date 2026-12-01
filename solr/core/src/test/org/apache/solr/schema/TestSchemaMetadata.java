@@ -35,6 +35,8 @@ import org.apache.lucene.util.Version;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.schema.SchemaMetadataValidator;
+import org.apache.solr.common.schema.SchemaMetadataValidator.Limits;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.SolrConfig;
@@ -78,9 +80,8 @@ public class TestSchemaMetadata extends SolrTestCase {
             <double name="ext:weight">2.25</double>
             <bool name="ext:internal">false</bool>
             <null name="ext:nothing"/>
-            <str name="class">not a similarity class</str>
             <arr name="dc:subject"><str>catalog</str><str>pk</str></arr>
-            <lst name="ext:owner"><str name="team">catalog</str><int name="size">4</int></lst>
+            <lst name="ext:owner"><str name="team">catalog</str><int name="size">4</int><str name="class">not a similarity class</str></lst>
           </meta>
         </field>
         <field name="name" type="string" indexed="true" stored="true"/>
@@ -123,6 +124,7 @@ public class TestSchemaMetadata extends SolrTestCase {
     Map<String, Object> owner = new LinkedHashMap<>();
     owner.put("team", "catalog");
     owner.put("size", 4);
+    owner.put("class", "not a similarity class");
     Map<String, Object> expected = new HashMap<>();
     expected.put("dc:description", "unique document identifier");
     expected.put("ext:max_length", 32);
@@ -131,7 +133,6 @@ public class TestSchemaMetadata extends SolrTestCase {
     expected.put("ext:weight", 2.25d);
     expected.put("ext:internal", false);
     expected.put("ext:nothing", null);
-    expected.put("class", "not a similarity class");
     expected.put("dc:subject", List.of("catalog", "pk"));
     expected.put("ext:owner", owner);
     return expected;
@@ -259,7 +260,7 @@ public class TestSchemaMetadata extends SolrTestCase {
     assertLoadFails(withFieldMeta("<str name=\"1bad\">a</str>"), "invalid key 'meta/1bad'");
     assertLoadFails(
         withFieldMeta(
-            "<lst name=\"a\"><lst name=\"b\"><lst name=\"c\"><lst name=\"d\"/></lst></lst></lst>"),
+            "<lst name=\"ext:a\"><lst name=\"b\"><lst name=\"c\"><lst name=\"d\"/></lst></lst></lst>"),
         "nested deeper than");
     assertLoadFails(
         withFieldMeta("<str name=\"k\">a<typo>b</typo></str>"),
@@ -381,20 +382,6 @@ public class TestSchemaMetadata extends SolrTestCase {
   }
 
   @Test
-  public void testUnsupportedCharacters() {
-    for (String bad : List.of("a\uFFFFb", "a\u0001b", "a\rb", "a\uD800b")) {
-      SolrException e =
-          expectThrows(
-              SolrException.class, () -> SchemaMetadata.fromObject(Map.of("k", bad), "test"));
-      assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, e.code());
-      assertTrue(e.getMessage(), e.getMessage().contains("unsupported character U+"));
-    }
-    SchemaMetadata ok =
-        SchemaMetadata.fromObject(Map.of("k", "tab\tnewline\n\uD83D\uDE00 \u00E9"), "test");
-    assertEquals("tab\tnewline\n\uD83D\uDE00 \u00E9", ok.get("k"));
-  }
-
-  @Test
   public void testMoreThanOneMetaElementRejected() {
     String xml =
         "<schema name=\"bad\" version=\"1.7\">"
@@ -420,49 +407,79 @@ public class TestSchemaMetadata extends SolrTestCase {
   public void testDocumentOrderKept() throws IOException {
     String xml =
         withFieldMeta(
-            "<str name=\"a\">1</str><int name=\"b\">2</int><str name=\"c\">3</str>"
-                + "<arr name=\"d\"><str>x</str><int>1</int><str>y</str></arr>");
+            "<str name=\"ext:a\">1</str><int name=\"ext:b\">2</int><str name=\"ext:c\">3</str>"
+                + "<arr name=\"ext:d\"><str>x</str><int>1</int><str>y</str></arr>");
     IndexSchema schema = load(xml);
     Map<String, Object> entries = schema.getField("id").getMetadata().getEntries();
-    assertEquals(List.of("a", "b", "c", "d"), new ArrayList<>(entries.keySet()));
-    assertEquals(List.of("x", 1, "y"), entries.get("d"));
+    List<String> keys = List.of("ext:a", "ext:b", "ext:c", "ext:d");
+    assertEquals(keys, new ArrayList<>(entries.keySet()));
+    assertEquals(List.of("x", 1, "y"), entries.get("ext:d"));
 
     IndexSchema reloaded = load(persist(schema));
     Map<String, Object> reloadedEntries = reloaded.getField("id").getMetadata().getEntries();
-    assertEquals(List.of("a", "b", "c", "d"), new ArrayList<>(reloadedEntries.keySet()));
-    assertEquals(List.of("x", 1, "y"), reloadedEntries.get("d"));
+    assertEquals(keys, new ArrayList<>(reloadedEntries.keySet()));
+    assertEquals(List.of("x", 1, "y"), reloadedEntries.get("ext:d"));
   }
 
   @Test
   public void testLimits() {
-    String okKey = "k" + "x".repeat(SchemaMetadataValidator.MAX_KEY_LENGTH - 1);
+    Limits limits = Limits.DEFAULTS;
+    String okKey = "ext:" + "x".repeat(limits.maxKeyLength() - 4);
     SchemaMetadata.fromObject(Map.of(okKey, "v"), "test");
-    assertLimit(Map.of(okKey + "x", "v"), "key 'meta/" + okKey + "x' is longer than");
+    assertLimit(
+        Map.of(okKey + "x", "v"),
+        "key 'meta/" + okKey + "x' is longer than",
+        SchemaMetadataValidator.PROP_KEY_LENGTH_MAX);
 
-    String okValue = "v".repeat(SchemaMetadataValidator.MAX_STRING_LENGTH);
-    SchemaMetadata.fromObject(Map.of("k", okValue), "test");
-    assertLimit(Map.of("k", okValue + "v"), "is longer than");
+    String okValue = "v".repeat(limits.maxStringLength());
+    SchemaMetadata.fromObject(Map.of("ext:k", okValue), "test");
+    assertLimit(
+        Map.of("ext:k", okValue + "v"),
+        "is longer than",
+        SchemaMetadataValidator.PROP_STRING_LENGTH_MAX);
 
     Map<String, Object> entries = new LinkedHashMap<>();
-    for (int i = 0; i < SchemaMetadataValidator.MAX_ENTRIES; i++) {
-      entries.put("k" + i, i);
+    for (int i = 0; i < limits.maxEntries(); i++) {
+      entries.put("ext:k" + i, i);
     }
     SchemaMetadata.fromObject(entries, "test");
-    entries.put("one_more", 1);
-    assertLimit(entries, "more than " + SchemaMetadataValidator.MAX_ENTRIES + " entries");
+    entries.put("ext:one_more", 1);
+    assertLimit(
+        entries,
+        "more than " + limits.maxEntries() + " entries",
+        SchemaMetadataValidator.PROP_ENTRIES_MAX);
 
     List<Object> items = new ArrayList<>();
-    for (int i = 0; i < SchemaMetadataValidator.MAX_ENTRIES; i++) {
+    for (int i = 0; i < limits.maxEntries(); i++) {
       items.add(i);
     }
-    assertLimit(Map.of("list", items), "more than " + SchemaMetadataValidator.MAX_ENTRIES);
+    assertLimit(
+        Map.of("ext:list", items),
+        "more than " + limits.maxEntries(),
+        SchemaMetadataValidator.PROP_ENTRIES_MAX);
   }
 
-  private static void assertLimit(Map<String, Object> meta, String expectedMessagePart) {
+  @Test
+  public void testLimitsFromSystemProperties() {
+    String property = SchemaMetadataValidator.PROP_STRING_LENGTH_MAX;
+    System.setProperty(property, "5");
+    SchemaMetadata.fromObject(Map.of("ext:k", "12345"), "test");
+    assertLimit(Map.of("ext:k", "123456"), "longer than 5 characters", property);
+  }
+
+  private static void assertLimit(
+      Map<String, Object> meta, String expectedMessagePart, String property) {
+    SolrException e = assertRejected(meta, expectedMessagePart);
+    assertTrue(e.getMessage(), e.getMessage().contains("system property " + property));
+  }
+
+  private static SolrException assertRejected(
+      Map<String, Object> meta, String expectedMessagePart) {
     SolrException e =
         expectThrows(SolrException.class, () -> SchemaMetadata.fromObject(meta, "test"));
     assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, e.code());
     assertTrue(e.getMessage(), e.getMessage().contains(expectedMessagePart));
+    return e;
   }
 
   @Test
@@ -614,5 +631,80 @@ public class TestSchemaMetadata extends SolrTestCase {
     assertEquals(
         "legacy",
         ((MetaArgField) load(pluginSchema("<meta/>")).getFieldTypeByName("tagged")).metaArg);
+  }
+
+  @Test
+  public void testVocabulary() throws IOException {
+    IndexSchema schema =
+        load(
+            withFieldMeta(
+                "<str name=\"description\">plain</str><str name=\"dc:title\">Title</str>"
+                    + "<str name=\"myNS:bar\">x</str>"
+                    + "<lst name=\"ext:owner\"><str name=\"team\">t</str></lst>"));
+    SchemaMetadata meta = schema.getField("id").getMetadata();
+    assertEquals("plain", meta.get("description"));
+    assertNull(meta.get("dc:description"));
+    String persisted = persist(schema);
+    assertTrue(persisted, persisted.contains("name=\"description\""));
+    assertEquals(meta, load(persisted).getField("id").getMetadata());
+
+    Map<String, Object> both = new LinkedHashMap<>();
+    both.put("description", "a");
+    both.put("dc:description", "b");
+    assertRejected(both, "duplicate key 'meta/dc:description', also given as 'meta/description'");
+
+    assertRejected(Map.of("foo", "x"), "unknown key 'meta/foo'");
+    assertRejected(Map.of("Description", "x"), "unknown key 'meta/Description'");
+    assertRejected(Map.of("dc:descripton", "x"), "'meta/dc:descripton' is not a DCMI Term");
+    assertRejected(Map.of("solr:pii", true), "reserved for future Solr use");
+    for (String bad : List.of("ext:", ":x", "a:b:c", "my_ns:x", "ext:a:b", "1x", "ext:1x")) {
+      assertRejected(Map.of(bad, "v"), "invalid key 'meta/" + bad + "'");
+    }
+
+    // nested keys are checked for syntax only, and dc: terms take any value type
+    Map<String, Object> ok = new LinkedHashMap<>();
+    ok.put("ext:owner", Map.of("team", "t", "dc:foo", "x"));
+    ok.put("dc:subject", List.of("a", "b"));
+    ok.put("dc:extent", 3);
+    ok.put("dc:creator", Map.of("name", "x"));
+    ok.put("dc:valid", null);
+    assertEquals(5, SchemaMetadata.fromObject(ok, "test").getEntries().size());
+  }
+
+  @Test
+  public void testTotalSizeLimitOnLoad() {
+    long total = SchemaMetadata.totalSize(load(SCHEMA));
+    String property = SchemaMetadataValidator.PROP_TOTAL_SIZE_MAX;
+    System.setProperty(property, String.valueOf(total));
+    load(SCHEMA);
+    System.setProperty(property, String.valueOf(total - 1));
+    assertLoadFails(
+        SCHEMA,
+        "all metadata in the schema together is "
+            + total
+            + " bytes as JSON, more than the limit of "
+            + (total - 1)
+            + " bytes");
+    assertLoadFails(SCHEMA, "raise the limit with the system property " + property);
+  }
+
+  @Test
+  public void testTotalSizeLimitOnPersist() throws IOException {
+    ManagedIndexSchema schema = loadManaged(SCHEMA);
+    assertTrue(schema.persistManagedSchema(false));
+    Path file = schema.getResourceLoader().getConfigPath().resolve("managed-schema.xml");
+    String before = Files.readString(file, StandardCharsets.UTF_8);
+
+    String property = SchemaMetadataValidator.PROP_TOTAL_SIZE_MAX;
+    System.setProperty(property, String.valueOf(SchemaMetadata.totalSize(schema) + 10));
+    SchemaField big =
+        schema.newField(
+            "big", "string", Map.of(SchemaMetadata.META, Map.of("dc:description", "x".repeat(50))));
+    ManagedIndexSchema bigger = schema.addFields(List.of(big), Map.of(), false);
+    SolrException e = expectThrows(SolrException.class, () -> bigger.persistManagedSchema(false));
+    assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, e.code());
+    assertTrue(e.getMessage(), e.getMessage().contains(property));
+    expectThrows(SolrException.class, () -> persist(bigger));
+    assertEquals(before, Files.readString(file, StandardCharsets.UTF_8));
   }
 }

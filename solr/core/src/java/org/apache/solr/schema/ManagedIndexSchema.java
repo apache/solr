@@ -18,7 +18,6 @@ package org.apache.solr.schema;
 
 import java.io.IOException;
 import java.io.StringWriter;
-import java.io.Writer;
 import java.lang.invoke.MethodHandles;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -128,13 +127,17 @@ public final class ManagedIndexSchema extends IndexSchema {
     if (loader instanceof ZkSolrResourceLoader) {
       return persistManagedSchemaToZooKeeper(createOnly);
     }
-    // Persist locally
+    // Persist locally. Serialize first, so that a failure leaves the existing file untouched.
     Path managedSchemaFile = loader.getConfigPath().resolve(managedSchemaResourceName);
+    StringWriter schemaXml = new StringWriter();
+    try {
+      persist(schemaXml);
+    } catch (IOException e) {
+      throw new SolrException(ErrorCode.SERVER_ERROR, "Error serializing managed schema", e);
+    }
     try {
       Files.createDirectories(managedSchemaFile.getParent());
-      try (Writer out = Files.newBufferedWriter(managedSchemaFile, StandardCharsets.UTF_8)) {
-        persist(out);
-      }
+      Files.writeString(managedSchemaFile, schemaXml.toString(), StandardCharsets.UTF_8);
       log.info("Upgraded to managed schema at {}", managedSchemaFile);
     } catch (IOException e) {
       final String msg = "Error persisting managed schema " + managedSchemaFile;
