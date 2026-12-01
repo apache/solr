@@ -73,28 +73,22 @@ public abstract class FieldMutatingUpdateProcessor extends UpdateRequestProcesso
   protected abstract SolrInputField mutate(final SolrInputField src);
 
   /**
-   * Calls <code>mutate</code> on any fields identified by the selector before forwarding the
-   * command down the chain. Any SolrExceptions thrown by <code>mutate</code> will be logged with
-   * the Field name, wrapped and re-thrown.
+   * Calls <code>mutate</code> on any fields identified by the selector, in the document and in its
+   * child documents at any depth, before forwarding the command down the chain. Any SolrExceptions
+   * thrown by <code>mutate</code> will be logged with the Field name, wrapped and re-thrown.
    */
   @Override
   public void processAdd(AddUpdateCommand cmd) throws IOException {
-    mutateDocument(cmd.getSolrInputDocument());
+    mutateDocument(cmd.getSolrInputDocument(), null);
     super.processAdd(cmd);
   }
 
-  private void mutateDocument(SolrInputDocument doc) {
-    mutateDocument(doc, Collections.newSetFromMap(new IdentityHashMap<>()));
-  }
-
-  private void mutateDocument(SolrInputDocument doc, Set<SolrInputDocument> seen) {
-    // The same document instance can be reachable by more than one path: an anonymous
-    // child that is also a field value, or one shared by several fields. Mutate it only
-    // once, since not every mutation is idempotent.
-    if (!seen.add(doc)) {
-      return;
-    }
-
+  /**
+   * @param seen the documents already mutated, or null until the first child document is found
+   * @return the documents already mutated, or null if no child document has been found yet
+   */
+  private Set<SolrInputDocument> mutateDocument(
+      SolrInputDocument doc, Set<SolrInputDocument> seen) {
     // Make copies so field and child-doc mutations do not interfere with iteration.
     final Collection<String> fieldNames = new ArrayList<>(doc.getFieldNames());
 
@@ -133,7 +127,7 @@ public abstract class FieldMutatingUpdateProcessor extends UpdateRequestProcesso
         if (values != null) {
           for (final Object value : values) {
             if (value instanceof SolrInputDocument childDoc) {
-              mutateDocument(childDoc, seen);
+              seen = mutateChild(doc, childDoc, seen);
             }
           }
         }
@@ -143,9 +137,24 @@ public abstract class FieldMutatingUpdateProcessor extends UpdateRequestProcesso
     final List<SolrInputDocument> childDocs = doc.getChildDocuments();
     if (childDocs != null) {
       for (SolrInputDocument childDoc : new ArrayList<>(childDocs)) {
-        mutateDocument(childDoc, seen);
+        seen = mutateChild(doc, childDoc, seen);
       }
     }
+    return seen;
+  }
+
+  private Set<SolrInputDocument> mutateChild(
+      SolrInputDocument parent, SolrInputDocument child, Set<SolrInputDocument> seen) {
+    if (seen == null) {
+      // Only the top-level document is processed before any child is found, so most documents,
+      // which have no children, never allocate this.
+      seen = Collections.newSetFromMap(new IdentityHashMap<>());
+      seen.add(parent);
+    }
+    // The same document instance can be reachable by more than one path: an anonymous
+    // child that is also a field value, or one shared by several fields. Mutate it only
+    // once, since not every mutation is idempotent.
+    return seen.add(child) ? mutateDocument(child, seen) : seen;
   }
 
   /** Interface for identifying which fields should be mutated */
