@@ -1,4 +1,4 @@
-title: Honor glob field selection in real-time get and lazy document prefetch
+title: Optimize stored document fetch in RTG and in standard search's pre-fetch when globs are present
 type: changed
 authors:
   - name: Nick Shanin
