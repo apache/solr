@@ -16,12 +16,15 @@
  */
 package org.apache.solr.update.processor;
 
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.TreeSet;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.SolrInputField;
+import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.update.AddUpdateCommand;
 import org.apache.solr.util.ErrorLogMuter;
@@ -699,188 +702,60 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
   }
 
   public void testSubsetValueProcessorsRecurseIntoNestedDocuments() throws Exception {
-    SolrInputDocument grandChild = new SolrInputDocument();
-    grandChild.addField("foo_s", "grand first");
-    grandChild.addField("foo_s", "grand second");
-    grandChild.addField("foo_i", 9);
-    grandChild.addField("foo_i", 3);
-    grandChild.addField("foo_i", 7);
-    grandChild.addField("bar_s", "grand bar first");
-    grandChild.addField("bar_s", "grand bar second");
-    grandChild.addField("other_s", "grand untouched");
+    List<String> ordered = List.of("first", "second");
+    List<String> orderedBar = List.of("bar first", "bar second");
+    assertSubsetValueAtEveryLevel("first-value", ordered, orderedBar, "first", "bar first", null);
+    assertSubsetValueAtEveryLevel("last-value", ordered, orderedBar, "second", "bar second", null);
 
-    SolrInputDocument child = new SolrInputDocument();
-    child.addField("foo_s", "child first");
-    child.addField("foo_s", "child second");
-    child.addField("foo_i", 6);
-    child.addField("foo_i", 2);
-    child.addField("foo_i", 8);
-    child.addField("bar_s", "child bar first");
-    child.addField("bar_s", "child bar second");
-    child.addField("other_s", "child untouched");
-    child.addChildDocument(grandChild);
+    List<String> unordered = List.of("zzz", "aaa", "mmm");
+    assertSubsetValueAtEveryLevel(
+        "min-value", unordered, unordered, "aaa", "aaa", List.of(1, 2, 3));
+    assertSubsetValueAtEveryLevel(
+        "max-value", unordered, unordered, "zzz", "zzz", List.of(5, 8, 9));
+  }
 
-    SolrInputDocument root = new SolrInputDocument();
-    root.addField("id", "subset-root");
-    root.addField("foo_s", "root first");
-    root.addField("foo_s", "root second");
-    root.addField("foo_i", 4);
-    root.addField("foo_i", 1);
-    root.addField("foo_i", 5);
-    root.addField("bar_s", "root bar first");
-    root.addField("bar_s", "root bar second");
-    root.addField("other_s", "root untouched");
-    root.addChildDocument(child);
+  private static final List<String> SUBSET_LEVELS = List.of("root", "child", "grand");
 
-    SolrInputDocument d = processAdd("first-value", root);
-    assertNotNull(d);
-    assertEquals(List.of("root first"), List.copyOf(root.getFieldValues("foo_s")));
-    assertEquals(List.of("child first"), List.copyOf(child.getFieldValues("foo_s")));
-    assertEquals(List.of("grand first"), List.copyOf(grandChild.getFieldValues("foo_s")));
-    assertEquals(List.of("root bar first"), List.copyOf(root.getFieldValues("bar_s")));
-    assertEquals(List.of("child bar first"), List.copyOf(child.getFieldValues("bar_s")));
-    assertEquals(List.of("grand bar first"), List.copyOf(grandChild.getFieldValues("bar_s")));
-    assertEquals(List.of("root untouched"), List.copyOf(root.getFieldValues("other_s")));
-    assertEquals(List.of("child untouched"), List.copyOf(child.getFieldValues("other_s")));
-    assertEquals(List.of("grand untouched"), List.copyOf(grandChild.getFieldValues("other_s")));
+  /** A root document with a child and a grandchild, each with level-prefixed values. */
+  private static List<SolrInputDocument> subsetTree(
+      List<String> fooValues, List<String> barValues) {
+    List<List<Integer>> ints = List.of(List.of(4, 1, 5), List.of(6, 2, 8), List.of(9, 3, 7));
+    List<SolrInputDocument> docs = new ArrayList<>();
+    for (int i = 0; i < SUBSET_LEVELS.size(); i++) {
+      String level = SUBSET_LEVELS.get(i);
+      SolrInputDocument doc = new SolrInputDocument();
+      fooValues.forEach(v -> doc.addField("foo_s", level + " " + v));
+      ints.get(i).forEach(n -> doc.addField("foo_i", n));
+      barValues.forEach(v -> doc.addField("bar_s", level + " " + v));
+      doc.addField("other_s", level + " untouched");
+      docs.add(doc);
+    }
+    docs.get(0).addField("id", "subset-root");
+    docs.get(0).addChildDocument(docs.get(1));
+    docs.get(1).addChildDocument(docs.get(2));
+    return docs;
+  }
 
-    grandChild = new SolrInputDocument();
-    grandChild.addField("foo_s", "grand first");
-    grandChild.addField("foo_s", "grand second");
-    grandChild.addField("foo_i", 9);
-    grandChild.addField("foo_i", 3);
-    grandChild.addField("foo_i", 7);
-    grandChild.addField("bar_s", "grand bar first");
-    grandChild.addField("bar_s", "grand bar second");
-    grandChild.addField("other_s", "grand untouched");
-
-    child = new SolrInputDocument();
-    child.addField("foo_s", "child first");
-    child.addField("foo_s", "child second");
-    child.addField("foo_i", 6);
-    child.addField("foo_i", 2);
-    child.addField("foo_i", 8);
-    child.addField("bar_s", "child bar first");
-    child.addField("bar_s", "child bar second");
-    child.addField("other_s", "child untouched");
-    child.addChildDocument(grandChild);
-
-    root = new SolrInputDocument();
-    root.addField("id", "subset-root");
-    root.addField("foo_s", "root first");
-    root.addField("foo_s", "root second");
-    root.addField("foo_i", 4);
-    root.addField("foo_i", 1);
-    root.addField("foo_i", 5);
-    root.addField("bar_s", "root bar first");
-    root.addField("bar_s", "root bar second");
-    root.addField("other_s", "root untouched");
-    root.addChildDocument(child);
-
-    d = processAdd("last-value", root);
-    assertNotNull(d);
-    assertEquals(List.of("root second"), List.copyOf(root.getFieldValues("foo_s")));
-    assertEquals(List.of("child second"), List.copyOf(child.getFieldValues("foo_s")));
-    assertEquals(List.of("grand second"), List.copyOf(grandChild.getFieldValues("foo_s")));
-    assertEquals(List.of("root bar second"), List.copyOf(root.getFieldValues("bar_s")));
-    assertEquals(List.of("child bar second"), List.copyOf(child.getFieldValues("bar_s")));
-    assertEquals(List.of("grand bar second"), List.copyOf(grandChild.getFieldValues("bar_s")));
-
-    grandChild = new SolrInputDocument();
-    grandChild.addField("foo_s", "grand zzz");
-    grandChild.addField("foo_s", "grand aaa");
-    grandChild.addField("foo_s", "grand mmm");
-    grandChild.addField("foo_i", 9);
-    grandChild.addField("foo_i", 3);
-    grandChild.addField("foo_i", 7);
-    grandChild.addField("bar_s", "grand zzz");
-    grandChild.addField("bar_s", "grand aaa");
-    grandChild.addField("bar_s", "grand mmm");
-
-    child = new SolrInputDocument();
-    child.addField("foo_s", "child zzz");
-    child.addField("foo_s", "child aaa");
-    child.addField("foo_s", "child mmm");
-    child.addField("foo_i", 6);
-    child.addField("foo_i", 2);
-    child.addField("foo_i", 8);
-    child.addField("bar_s", "child zzz");
-    child.addField("bar_s", "child aaa");
-    child.addField("bar_s", "child mmm");
-    child.addChildDocument(grandChild);
-
-    root = new SolrInputDocument();
-    root.addField("id", "subset-root");
-    root.addField("foo_s", "root zzz");
-    root.addField("foo_s", "root aaa");
-    root.addField("foo_s", "root mmm");
-    root.addField("foo_i", 4);
-    root.addField("foo_i", 1);
-    root.addField("foo_i", 5);
-    root.addField("bar_s", "root zzz");
-    root.addField("bar_s", "root aaa");
-    root.addField("bar_s", "root mmm");
-    root.addChildDocument(child);
-
-    d = processAdd("min-value", root);
-    assertNotNull(d);
-    assertEquals(List.of("root aaa"), List.copyOf(root.getFieldValues("foo_s")));
-    assertEquals(List.of("child aaa"), List.copyOf(child.getFieldValues("foo_s")));
-    assertEquals(List.of("grand aaa"), List.copyOf(grandChild.getFieldValues("foo_s")));
-    assertEquals(List.of(1), List.copyOf(root.getFieldValues("foo_i")));
-    assertEquals(List.of(2), List.copyOf(child.getFieldValues("foo_i")));
-    assertEquals(List.of(3), List.copyOf(grandChild.getFieldValues("foo_i")));
-    assertEquals(List.of("root aaa"), List.copyOf(root.getFieldValues("bar_s")));
-    assertEquals(List.of("child aaa"), List.copyOf(child.getFieldValues("bar_s")));
-    assertEquals(List.of("grand aaa"), List.copyOf(grandChild.getFieldValues("bar_s")));
-
-    grandChild = new SolrInputDocument();
-    grandChild.addField("foo_s", "grand zzz");
-    grandChild.addField("foo_s", "grand aaa");
-    grandChild.addField("foo_s", "grand mmm");
-    grandChild.addField("foo_i", 9);
-    grandChild.addField("foo_i", 3);
-    grandChild.addField("foo_i", 7);
-    grandChild.addField("bar_s", "grand zzz");
-    grandChild.addField("bar_s", "grand aaa");
-    grandChild.addField("bar_s", "grand mmm");
-
-    child = new SolrInputDocument();
-    child.addField("foo_s", "child zzz");
-    child.addField("foo_s", "child aaa");
-    child.addField("foo_s", "child mmm");
-    child.addField("foo_i", 6);
-    child.addField("foo_i", 2);
-    child.addField("foo_i", 8);
-    child.addField("bar_s", "child zzz");
-    child.addField("bar_s", "child aaa");
-    child.addField("bar_s", "child mmm");
-    child.addChildDocument(grandChild);
-
-    root = new SolrInputDocument();
-    root.addField("id", "subset-root");
-    root.addField("foo_s", "root zzz");
-    root.addField("foo_s", "root aaa");
-    root.addField("foo_s", "root mmm");
-    root.addField("foo_i", 4);
-    root.addField("foo_i", 1);
-    root.addField("foo_i", 5);
-    root.addField("bar_s", "root zzz");
-    root.addField("bar_s", "root aaa");
-    root.addField("bar_s", "root mmm");
-    root.addChildDocument(child);
-
-    d = processAdd("max-value", root);
-    assertNotNull(d);
-    assertEquals(List.of("root zzz"), List.copyOf(root.getFieldValues("foo_s")));
-    assertEquals(List.of("child zzz"), List.copyOf(child.getFieldValues("foo_s")));
-    assertEquals(List.of("grand zzz"), List.copyOf(grandChild.getFieldValues("foo_s")));
-    assertEquals(List.of(5), List.copyOf(root.getFieldValues("foo_i")));
-    assertEquals(List.of(8), List.copyOf(child.getFieldValues("foo_i")));
-    assertEquals(List.of(9), List.copyOf(grandChild.getFieldValues("foo_i")));
-    assertEquals(List.of("root zzz"), List.copyOf(root.getFieldValues("bar_s")));
-    assertEquals(List.of("child zzz"), List.copyOf(child.getFieldValues("bar_s")));
-    assertEquals(List.of("grand zzz"), List.copyOf(grandChild.getFieldValues("bar_s")));
+  private void assertSubsetValueAtEveryLevel(
+      String chain,
+      List<String> fooValues,
+      List<String> barValues,
+      String expectedFoo,
+      String expectedBar,
+      List<Integer> expectedInts)
+      throws Exception {
+    List<SolrInputDocument> docs = subsetTree(fooValues, barValues);
+    assertNotNull(processAdd(chain, docs.get(0)));
+    for (int i = 0; i < docs.size(); i++) {
+      String level = SUBSET_LEVELS.get(i);
+      SolrInputDocument doc = docs.get(i);
+      assertEquals(List.of(level + " " + expectedFoo), List.copyOf(doc.getFieldValues("foo_s")));
+      assertEquals(List.of(level + " " + expectedBar), List.copyOf(doc.getFieldValues("bar_s")));
+      assertEquals(List.of(level + " untouched"), List.copyOf(doc.getFieldValues("other_s")));
+      if (expectedInts != null) {
+        assertEquals(List.of(expectedInts.get(i)), List.copyOf(doc.getFieldValues("foo_i")));
+      }
+    }
   }
 
   public void testHtmlStrip() throws Exception {
@@ -1306,9 +1181,8 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
     root.addField("other_children", child);
     root.addChildDocument(child);
 
-    final UpdateRequestProcessor noOpNext = new UpdateRequestProcessor(null) {};
     final FieldMutatingUpdateProcessor processor =
-        new FieldMutatingUpdateProcessor(fname -> fname.endsWith("_s"), noOpNext) {
+        new FieldMutatingUpdateProcessor(fname -> fname.endsWith("_s"), null) {
           @Override
           protected SolrInputField mutate(SolrInputField src) {
             final SolrInputField dest = new SolrInputField(src.getName());
@@ -1319,10 +1193,7 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
           }
         };
 
-    final AddUpdateCommand cmd = new AddUpdateCommand(req());
-    cmd.solrDoc = root;
-
-    processor.processAdd(cmd);
+    addWith(processor, root);
 
     assertEquals("mutated-root", root.getFieldValue("root_s"));
     assertEquals("mutated-child", child.getFieldValue("child_s"));
@@ -1345,13 +1216,19 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
             return dest;
           }
         };
-    final AddUpdateCommand cmd = new AddUpdateCommand(req());
-    cmd.solrDoc = root;
-
-    processor.processAdd(cmd);
+    addWith(processor, root);
 
     assertFalse(root.containsKey("children"));
     assertEquals("unchanged", child.getFieldValue("child_s"));
+  }
+
+  private static void addWith(UpdateRequestProcessor processor, SolrInputDocument doc)
+      throws IOException {
+    try (SolrQueryRequest req = req()) {
+      final AddUpdateCommand cmd = new AddUpdateCommand(req);
+      cmd.solrDoc = doc;
+      processor.processAdd(cmd);
+    }
   }
 
   private void doSimpleDelimTest(final String chain, final String delim) throws Exception {
