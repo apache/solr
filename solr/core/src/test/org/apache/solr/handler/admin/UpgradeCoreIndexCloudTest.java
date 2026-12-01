@@ -88,17 +88,27 @@ public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
     UpgradeCoreIndexOp.UPGRADE_CORE_INDEX_FACTORY = UpgradeCoreIndex::new;
   }
 
+  /**
+   * Both replicas hold the same documents in one older segment, with no merges, so their segment
+   * layouts are identical. The leader's run re-adds every document and forwards each one, which
+   * replaces the follower's older copy by id. The follower's run must commit before it reads, to
+   * see those forwarded re-adds; it then finds nothing left and reports 0 passes. Without that
+   * commit it would read its stale view, re-send all the documents (which the leader drops as
+   * stale), and report 1 pass.
+   *
+   * <p>0 passes holds only because the layouts match. In general a follower still needs passes for
+   * documents that its own merges put into older-stamped segments; see {@link
+   * #testFollowerReindexesSegmentsOldOnlyOnFollower}.
+   */
   @Test
-  public void testLeaderUpgradeAlsoUpgradesNrtFollower() throws Exception {
-    final String collection = "leader_upgrade";
+  public void testFollowerRunAfterLeaderSeesForwardedReAdds() throws Exception {
+    final String collection = "leader_then_follower";
     createCollectionWithOldSegments(collection, 2, 0);
 
     NamedList<Object> rsp = upgradeIndex(leader(collection));
     assertEquals("UPGRADE_SUCCESSFUL", rsp.get("upgradeStatus"));
     assertEquals(1, rsp.get("numPasses"));
 
-    // The leader forwarded every re-add, which replaced the older copies on the follower too. The
-    // follower's own run sees that once it commits, so it has nothing left to reindex.
     NamedList<Object> followerRsp = upgradeIndex(follower(collection));
     assertEquals("UPGRADE_SUCCESSFUL", followerRsp.get("upgradeStatus"));
     assertEquals(0, followerRsp.get("numPasses"));
@@ -108,11 +118,19 @@ public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
     assertVersionsMatchAcrossReplicas(collection);
   }
 
+  /**
+   * Only the follower holds older-stamped segments, while the leader's copies of the same documents
+   * are current. This is the layout left when a follower's own merge combined an older segment with
+   * documents written after the binary upgrade: the merged segment takes the oldest {@code
+   * minVersion} of its inputs, but the leader still holds those documents in current-format
+   * segments, so the leader's run skips them. The follower's run must re-add them itself; each
+   * re-add goes to the leader, which checks the version, assigns a new one and forwards it back, so
+   * all replicas end up with the same version for every document.
+   */
   @Test
-  public void testFollowerUpgradeGoesThroughLeader() throws Exception {
-    final String collection = "follower_upgrade";
+  public void testFollowerReindexesSegmentsOldOnlyOnFollower() throws Exception {
+    final String collection = "old_only_on_follower";
     createCollectionWithDocs(collection, 2, 0);
-    // Only the follower holds older segments, as after independent merges on each replica.
     markSegmentsAsPreviousMajor(List.of(follower(collection)));
 
     NamedList<Object> rsp = upgradeIndex(follower(collection));
