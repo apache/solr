@@ -47,9 +47,11 @@ public interface ReplicationBackupApis {
   @Path("/backups")
   @Operation(
       summary = "Create a backup of a single core using Solr's 'Replication Handler'",
+      operationId = "createReplicationBackup",
       tags = {"replication-backups"})
   ReplicationBackupResponse createBackup(
-      @RequestBody ReplicationBackupRequestBody backupReplicationPayload);
+      @RequestBody(description = "Describes the backup to create")
+          ReplicationBackupRequestBody backupReplicationPayload);
 
   @DELETE
   @CoreApiParameters

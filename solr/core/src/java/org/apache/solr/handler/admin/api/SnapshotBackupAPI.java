@@ -127,7 +127,17 @@ public class SnapshotBackupAPI extends JerseyResource implements ReplicationBack
     String repoName = backupReplicationPayload.repository;
     String commitName = backupReplicationPayload.commitName;
     String name = backupReplicationPayload.name;
-    Consumer<NamedList<?>> resultConsumer = result -> response.result = result;
+    final var replicationHandler =
+        (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
+    Consumer<NamedList<?>> resultConsumer =
+        result -> {
+          // Only the status reported while handling this request belongs in its response; later
+          // updates come from the background snapshot thread after the response has been sent.
+          if (response.result == null) {
+            response.result = result;
+          }
+          replicationHandler.setSnapShootDetails(result);
+        };
     try {
       doSnapShoot(
           numberToKeep,

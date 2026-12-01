@@ -747,6 +747,14 @@ public class ReplicationHandler extends RequestHandlerBase
     }
   }
 
+  /**
+   * Records the status of the most recent backup, which the replication details API reports under
+   * "backup".
+   */
+  public void setSnapShootDetails(NamedList<?> details) {
+    snapShootDetails = details;
+  }
+
   public static void doSnapShoot(
       int numberToKeep,
       int numberBackupsToKeep,

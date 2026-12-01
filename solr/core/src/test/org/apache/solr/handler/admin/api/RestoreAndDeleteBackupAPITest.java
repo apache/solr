@@ -213,20 +213,13 @@ public class RestoreAndDeleteBackupAPITest extends SolrTestCase {
     return dir;
   }
 
-  /**
-   * Uses the v1 backup command, since only it records the backup status that {@link
-   * BackupStatusChecker} polls.
-   */
   private static void createBackup(String name, Path location) throws Exception {
-    final ModifiableSolrParams params =
-        new ModifiableSolrParams().set("command", "backup").set("name", name);
+    final var request = new ReplicationBackupsApi.CreateReplicationBackup(CORE_NAME);
+    request.setName(name);
     if (location != null) {
-      params.set("location", location.toString());
+      request.setLocation(location.toString());
     }
-    new GenericSolrRequest(
-            SolrRequest.METHOD.GET, "/replication", SolrRequest.SolrRequestType.ADMIN, params)
-        .setRequiresCollection(true)
-        .process(client());
+    assertNull(request.process(client()).error);
     new BackupStatusChecker(client()).waitForBackupSuccess(name, WAIT_SECONDS);
   }
 
