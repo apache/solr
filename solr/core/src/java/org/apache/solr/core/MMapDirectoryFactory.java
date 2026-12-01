@@ -38,8 +38,7 @@ import org.slf4j.LoggerFactory;
  *       LockFactory, long)}
  * </ul>
  *
- * <p>The {@code preload} and {@code preloadExtensions} parameters of {@link
- * StandardDirectoryFactory} are also honored.
+ * <p>The {@code preload} parameter of {@link StandardDirectoryFactory} is also honored.
  */
 public class MMapDirectoryFactory extends StandardDirectoryFactory {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());

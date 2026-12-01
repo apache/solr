@@ -28,8 +28,8 @@ import org.apache.solr.common.util.NamedList;
 /**
  * Factory to instantiate {@link org.apache.lucene.store.NRTCachingDirectory}
  *
- * <p>The {@code preload} and {@code preloadExtensions} parameters of {@link
- * StandardDirectoryFactory} are also honored, and apply to the wrapped {@link FSDirectory}.
+ * <p>The {@code preload} parameter of {@link StandardDirectoryFactory} is also honored, and applies
+ * to the wrapped {@link FSDirectory}.
  */
 public class NRTCachingDirectoryFactory extends StandardDirectoryFactory {
   public static final int DEFAULT_MAX_MERGE_SIZE_MB = 4;

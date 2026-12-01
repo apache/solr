@@ -40,32 +40,15 @@ public class StandardDirectoryFactoryTest extends SolrTestCase {
     assertSame(MMapDirectory.ALL_FILES, preloadPredicate(args));
   }
 
-  public void testPreloadExtensionsTakesPrecedenceOverPreloadTrue() {
-    NamedList<Object> args = new NamedList<>();
-    args.add("preload", true);
-    args.add("preloadExtensions", ".vex");
-    BiPredicate<String, IOContext> predicate = preloadPredicate(args);
-
-    assertMatches(predicate, "_0.vex");
-    assertDoesNotMatch(predicate, "_0.fdt");
-  }
-
   public void testEmptyPreloadExtensionsSelectsNoFiles() {
     NamedList<Object> args = new NamedList<>();
-    args.add("preloadExtensions", " , ");
+    args.add("preload", " , ");
     assertSame(MMapDirectory.NO_FILES, preloadPredicate(args));
-  }
-
-  public void testEmptyPreloadExtensionsFallsBackToPreloadTrue() {
-    NamedList<Object> args = new NamedList<>();
-    args.add("preload", true);
-    args.add("preloadExtensions", " , ");
-    assertSame(MMapDirectory.ALL_FILES, preloadPredicate(args));
   }
 
   public void testPreloadExtensionsMatchesOnlyListedExtensions() {
     NamedList<Object> args = new NamedList<>();
-    args.add("preloadExtensions", ".vex,.veb");
+    args.add("preload", ".vex,.veb");
     BiPredicate<String, IOContext> predicate = preloadPredicate(args);
 
     assertMatches(predicate, "_0_Lucene99HnswVectorsFormat_0.vex");
@@ -76,7 +59,7 @@ public class StandardDirectoryFactoryTest extends SolrTestCase {
 
   public void testPreloadExtensionsIgnoresWhitespaceCaseAndLeadingDot() {
     NamedList<Object> args = new NamedList<>();
-    args.add("preloadExtensions", " VEX , .veb ");
+    args.add("preload", " VEX , .veb ");
     BiPredicate<String, IOContext> predicate = preloadPredicate(args);
 
     assertMatches(predicate, "_0.vex");
@@ -85,7 +68,7 @@ public class StandardDirectoryFactoryTest extends SolrTestCase {
 
   public void testPreloadExtensionsDoesNotMatchExtensionlessFiles() {
     NamedList<Object> args = new NamedList<>();
-    args.add("preloadExtensions", ".vex");
+    args.add("preload", ".vex");
     BiPredicate<String, IOContext> predicate = preloadPredicate(args);
 
     assertDoesNotMatch(predicate, "segments_1");
@@ -94,7 +77,7 @@ public class StandardDirectoryFactoryTest extends SolrTestCase {
 
   public void testPreloadExtensionsMatchesSuffixNotSubstring() {
     NamedList<Object> args = new NamedList<>();
-    args.add("preloadExtensions", ".vec");
+    args.add("preload", ".vec");
     BiPredicate<String, IOContext> predicate = preloadPredicate(args);
 
     assertMatches(predicate, "_0.vec");
@@ -104,8 +87,7 @@ public class StandardDirectoryFactoryTest extends SolrTestCase {
 
   public void testPreloadIsSkippedForNonMMapDirectory() throws IOException {
     NamedList<Object> args = new NamedList<>();
-    args.add("preload", true);
-    args.add("preloadExtensions", ".vex");
+    args.add("preload", ".vex");
     StandardDirectoryFactory factory = new StandardDirectoryFactory();
     factory.init(args);
 

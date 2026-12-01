@@ -29,6 +29,7 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 import java.util.function.BiPredicate;
+import java.util.regex.Pattern;
 import org.apache.commons.io.file.PathUtils;
 import org.apache.lucene.store.Directory;
 import org.apache.lucene.store.FSDirectory;
@@ -54,59 +55,78 @@ import org.slf4j.LoggerFactory;
  * <p>The following parameters are supported:
  *
  * <ul>
- *   <li>preload -- Whether to load each index file into the OS page cache when that file is opened.
- *   <li>preloadExtensions -- Comma separated file extensions, such as {@code vex,vec}. Only files
- *       whose name ends with a listed extension are loaded into the OS page cache when those files
- *       are opened. Takes precedence over {@code preload}.
+ *   <li>preload -- Which index files to load into the OS page cache when they are opened:
+ *       <ul>
+ *         <li>{@code ALL_FILES} or {@code true} -- all files.
+ *         <li>{@code false}, or not set -- no files.
+ *         <li>Comma separated alphanumeric file extensions, such as {@code vex,vec} -- only files
+ *             whose name ends with a listed extension. The leading {@code .} is optional.
+ *       </ul>
+ *       Values are matched case-insensitively. Any other value logs a warning and preloads no
+ *       files.
  * </ul>
  *
- * <p>Both parameters only apply when the underlying directory is an {@link MMapDirectory}, which is
- * what {@link FSDirectory#open} selects on most platforms.
+ * <p>This parameter only applies when the underlying directory is an {@link MMapDirectory}, which
+ * is what {@link FSDirectory#open} selects on most platforms.
  */
 public class StandardDirectoryFactory extends CachingDirectoryFactory {
 
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
-  private boolean preload;
-  private Set<String> preloadExtensions = Set.of();
+  static final String PRELOAD_ALL_FILES = "ALL_FILES";
+  private static final Pattern PRELOAD_EXTENSION = Pattern.compile("\\.?[a-z0-9]+");
+
+  private BiPredicate<String, IOContext> preloadPredicate = MMapDirectory.NO_FILES;
 
   @Override
   public void init(NamedList<?> args) {
     super.init(args);
     SolrParams params = args.toSolrParams();
-    preload = params.getBool("preload", false); // default turn-off
-    preloadExtensions = parsePreloadExtensions(params.get("preloadExtensions"));
-    if (preload && !preloadExtensions.isEmpty()) {
-      log.info(
-          "Ignoring preload=true because preloadExtensions was provided, so only loading files with extensions: {}",
-          preloadExtensions);
-    }
+    preloadPredicate = parsePreload(params.get("preload"));
   }
 
-  private static Set<String> parsePreloadExtensions(String value) {
+  private static BiPredicate<String, IOContext> parsePreload(String value) {
     if (value == null) {
-      return Set.of();
+      return MMapDirectory.NO_FILES;
+    }
+    String trimmed = value.trim();
+    if (trimmed.equalsIgnoreCase(PRELOAD_ALL_FILES) || trimmed.equalsIgnoreCase("true")) {
+      return MMapDirectory.ALL_FILES;
+    }
+    if (trimmed.equalsIgnoreCase("false")) {
+      return MMapDirectory.NO_FILES;
     }
     Set<String> extensions = new HashSet<>();
-    for (String extension : value.split(",")) {
-      extension = extension.trim().toLowerCase(Locale.ROOT);
-      if (!extension.isEmpty()) {
-        extensions.add(extension.startsWith(".") ? extension : "." + extension);
+    for (String extension : trimmed.toLowerCase(Locale.ROOT).split(",")) {
+      extension = extension.trim();
+      if (extension.isEmpty()) {
+        continue;
       }
+      if (!PRELOAD_EXTENSION.matcher(extension).matches()) {
+        log.warn(
+            "Invalid preload value '{}': expected {}, true, false, or comma separated alphanumeric file extensions. No files will be preloaded",
+            value,
+            PRELOAD_ALL_FILES);
+        return MMapDirectory.NO_FILES;
+      }
+      extensions.add(extension.startsWith(".") ? extension : "." + extension);
     }
-    return Collections.unmodifiableSet(extensions);
+    if (extensions.isEmpty()) {
+      log.warn(
+          "No file extensions found in preload value '{}', so no files will be preloaded", value);
+      return MMapDirectory.NO_FILES;
+    }
+    log.info("Preloading index files with extensions: {}", extensions);
+    Set<String> preloadExtensions = Collections.unmodifiableSet(extensions);
+    return (name, ioContext) -> {
+      int dot = name.lastIndexOf('.');
+      return dot >= 0 && preloadExtensions.contains(name.substring(dot).toLowerCase(Locale.ROOT));
+    };
   }
 
   @VisibleForTesting
   BiPredicate<String, IOContext> preloadPredicate() {
-    if (preloadExtensions.isEmpty()) {
-      return preload ? MMapDirectory.ALL_FILES : MMapDirectory.NO_FILES;
-    }
-    Set<String> extensions = preloadExtensions;
-    return (name, ioContext) -> {
-      int dot = name.lastIndexOf('.');
-      return dot >= 0 && extensions.contains(name.substring(dot).toLowerCase(Locale.ROOT));
-    };
+    return preloadPredicate;
   }
 
   /** Applies the configured preload settings, if the given directory supports them. */

@@ -1,5 +1,6 @@
-title: StandardDirectoryFactory and implementing classes honor `preload=true` and the new
-  `preloadExtensions`
+title: StandardDirectoryFactory and implementing classes honor `preload`, which now accepts
+  `ALL_FILES` or a comma separated list of file extensions to preload. The legacy `preload=true`
+  and `preload=false` values are still accepted, equivalent to `ALL_FILES` and no preloading
 type: added
 authors:
 - name: Kevin Liang
