@@ -172,6 +172,8 @@ public final class ManagedIndexSchema extends IndexSchema {
         zkLoader.getConfigSetZkPath() + "/" + managedSchemaResourceName;
     boolean success = true;
     boolean schemaChangedInZk = false;
+    // outside the try below, so that the client gets this 400 and not a generic 500
+    SchemaMetadata.validateTotalSize(this);
     try {
       // Persist the managed schema
       StringWriter writer = new StringWriter();

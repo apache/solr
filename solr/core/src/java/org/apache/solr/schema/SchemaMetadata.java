@@ -30,6 +30,7 @@ import org.apache.solr.common.SolrException;
 import org.apache.solr.common.schema.SchemaMetadataValidator;
 import org.apache.solr.common.util.DOMUtil;
 import org.apache.solr.common.util.SimpleOrderedMap;
+import org.apache.solr.response.SchemaXmlWriter;
 
 /**
  * Descriptive metadata attached to a schema, a field type, a field or a dynamic field. It is
@@ -53,14 +54,13 @@ public final class SchemaMetadata {
 
   /**
    * Hard limit on nesting while parsing, applied before validation so that deeply nested input
-   * cannot exhaust the stack. {@link SchemaMetadataValidator} may apply a tighter supported limit.
+   * cannot exhaust the stack. The configurable depth limit cannot be set higher.
    */
-  static final int MAX_PARSE_DEPTH = 10;
+  static final int MAX_PARSE_DEPTH = SchemaMetadataValidator.MAX_DEPTH_CEILING;
 
   public static final SchemaMetadata EMPTY = new SchemaMetadata(Map.of());
 
   private final Map<String, Object> entries;
-  private final long size;
 
   /**
    * Creates schema metadata from the supplied entry map. Private constructor, use one of the static
@@ -70,17 +70,11 @@ public final class SchemaMetadata {
    */
   private SchemaMetadata(Map<String, Object> entries) {
     this.entries = entries;
-    this.size = SchemaMetadataValidator.size(entries);
   }
 
   /** Returns true if there are no entries. */
   public boolean isEmpty() {
     return entries.isEmpty();
-  }
-
-  /** Returns the size of the entries in bytes of compact JSON, as counted for the schema limit. */
-  long size() {
-    return size;
   }
 
   /** Returns the value of a top-level entry, or null if absent. */
@@ -323,23 +317,32 @@ public final class SchemaMetadata {
   static void validateTotalSize(IndexSchema schema) {
     SchemaMetadataValidator.validateTotalSize(
         totalSize(schema),
-        "schema '" + schema.getSchemaName() + "'",
+        "schema '"
+            + (schema.getSchemaName() != null ? schema.getSchemaName() : schema.getResourceName())
+            + "'",
         SchemaMetadataValidator.Limits.fromSystemProperties());
   }
 
-  /** Returns the summed size of all metadata in the schema, as checked by the total limit. */
+  /**
+   * Returns the size of all {@code <meta>} elements in the schema file, in UTF-8 bytes, as checked
+   * by the total limit.
+   */
   static long totalSize(IndexSchema schema) {
-    long total = schema.getMetadata().size();
+    long total = xmlSize(schema.getMetadata(), 1);
     for (FieldType fieldType : schema.getFieldTypes().values()) {
-      total += fieldType.getMetadata().size();
+      total += xmlSize(fieldType.getMetadata(), 2);
     }
     for (SchemaField field : schema.getFields().values()) {
-      total += field.getMetadata().size();
+      total += xmlSize(field.getMetadata(), 2);
     }
     for (IndexSchema.DynamicField dynamicField : schema.getDynamicFields()) {
-      total += dynamicField.getPrototype().getMetadata().size();
+      total += xmlSize(dynamicField.getPrototype().getMetadata(), 2);
     }
     return total;
+  }
+
+  private static long xmlSize(SchemaMetadata metadata, int level) {
+    return metadata.isEmpty() ? 0 : SchemaXmlWriter.metaSize(metadata.toMap(), level);
   }
 
   static SolrException error(String context, String message) {

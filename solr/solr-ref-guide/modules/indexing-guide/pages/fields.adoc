@@ -115,7 +115,8 @@ Use `ext:` when you have no prefix of your own.
 * The `solr:` prefix is reserved for keys that Solr may define, and is rejected.
 
 Keys inside a nested `lst` are not checked against the vocabulary, and need no prefix.
-Names of DCMI Terms are case-sensitive, for example `accessRights`.
+Prefixes are case-insensitive, so `DC:title` is the same key as `dc:title`, and `Solr:` is reserved too.
+Names are case-sensitive, including the names of DCMI Terms, for example `accessRights`.
 
 === Metadata Limits
 
@@ -129,9 +130,11 @@ Each limit can be changed with a system property or environment variable:
 |Length of a key, in characters |64 |`solr.schema.meta.key.length.max` |`SOLR_SCHEMA_META_KEY_LENGTH_MAX`
 |Length of a string value, in characters |1024 |`solr.schema.meta.string.length.max` |`SOLR_SCHEMA_META_STRING_LENGTH_MAX`
 |Entries in one element's metadata, counting nested entries and list items |64 |`solr.schema.meta.entries.max` |`SOLR_SCHEMA_META_ENTRIES_MAX`
-|Nesting of `lst` and `arr` |3 |`solr.schema.meta.depth.max` |`SOLR_SCHEMA_META_DEPTH_MAX`
-|All metadata in the schema together, in bytes of compact JSON |262144 (256 KB) |`solr.schema.meta.total.size.max` |`SOLR_SCHEMA_META_TOTAL_SIZE_MAX`
+|Nesting of `lst` and `arr`, at most 10 |3 |`solr.schema.meta.depth.max` |`SOLR_SCHEMA_META_DEPTH_MAX`
+|All `<meta>` elements in the schema file together, in bytes |262144 (256 KB) |`solr.schema.meta.total.size.max` |`SOLR_SCHEMA_META_TOTAL_SIZE_MAX`
 |===
+
+Each value must be a positive whole number; Solr refuses to load schemas when one is not.
 
 A schema over a limit fails to load, and a Schema API change that would go over a limit fails without changing the schema.
 The error message names the property to raise.

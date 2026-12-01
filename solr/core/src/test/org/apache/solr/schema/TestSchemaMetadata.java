@@ -30,6 +30,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.apache.lucene.util.Version;
 import org.apache.solr.SolrTestCase;
@@ -657,6 +659,16 @@ public class TestSchemaMetadata extends SolrTestCase {
     assertRejected(Map.of("Description", "x"), "unknown key 'meta/Description'");
     assertRejected(Map.of("dc:descripton", "x"), "'meta/dc:descripton' is not a DCMI Term");
     assertRejected(Map.of("solr:pii", true), "reserved for future Solr use");
+
+    // prefixes are case-insensitive, names are case-sensitive
+    assertRejected(Map.of("Solr:pii", true), "reserved for future Solr use");
+    assertRejected(Map.of("DC:descripton", "x"), "'meta/DC:descripton' is not a DCMI Term");
+    assertRejected(Map.of("dc:Title", "x"), "'meta/dc:Title' is not a DCMI Term");
+    Map<String, Object> sameKey = new LinkedHashMap<>();
+    sameKey.put("ext:a", 1);
+    sameKey.put("EXT:a", 2);
+    assertRejected(sameKey, "duplicate key 'meta/EXT:a', also given as 'meta/ext:a'");
+    assertEquals("x", SchemaMetadata.fromObject(Map.of("DC:title", "x"), "test").get("DC:title"));
     for (String bad : List.of("ext:", ":x", "a:b:c", "my_ns:x", "ext:a:b", "1x", "ext:1x")) {
       assertRejected(Map.of(bad, "v"), "invalid key 'meta/" + bad + "'");
     }
@@ -680,12 +692,43 @@ public class TestSchemaMetadata extends SolrTestCase {
     System.setProperty(property, String.valueOf(total - 1));
     assertLoadFails(
         SCHEMA,
-        "all metadata in the schema together is "
+        "the <meta> elements in the schema file take "
             + total
-            + " bytes as JSON, more than the limit of "
+            + " bytes, more than the limit of "
             + (total - 1)
             + " bytes");
     assertLoadFails(SCHEMA, "raise the limit with the system property " + property);
+
+    System.setProperty(property, "256KB");
+    assertLoadFails(SCHEMA, "Invalid value '256KB' for the system property " + property);
+  }
+
+  @Test
+  public void testTotalSizeIsMetaXmlInSchemaFile() throws IOException {
+    IndexSchema schema = load(SCHEMA);
+    Matcher meta =
+        Pattern.compile("\\n[ \\t]*<meta>.*?</meta>", Pattern.DOTALL).matcher(persist(schema));
+    long expected = 0;
+    while (meta.find()) {
+      expected += meta.group().getBytes(StandardCharsets.UTF_8).length;
+    }
+    assertTrue(expected > 0);
+    assertEquals(expected, SchemaMetadata.totalSize(schema));
+  }
+
+  @Test
+  public void testDepthLimitCannotExceedParseDepth() {
+    String property = SchemaMetadataValidator.PROP_DEPTH_MAX;
+    System.setProperty(property, String.valueOf(SchemaMetadata.MAX_PARSE_DEPTH + 1));
+    SolrException e =
+        expectThrows(
+            SolrException.class, () -> SchemaMetadata.fromObject(Map.of("ext:k", 1), "test"));
+    assertTrue(
+        e.getMessage(),
+        e.getMessage().contains("for the system property " + property)
+            && e.getMessage().contains("from 1 to " + SchemaMetadata.MAX_PARSE_DEPTH));
+    System.setProperty(property, String.valueOf(SchemaMetadata.MAX_PARSE_DEPTH));
+    SchemaMetadata.fromObject(Map.of("ext:k", 1), "test");
   }
 
   @Test

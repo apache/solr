@@ -16,6 +16,7 @@
  */
 package org.apache.solr.common.schema;
 
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -23,7 +24,8 @@ import java.util.Set;
  * href="https://www.dublincore.org/specifications/dublin-core/dcmi-terms/">DCMI Term</a>, written
  * as {@code dc:title} or just {@code title}, or carries another prefix that marks it as an
  * extension, such as {@code ext:unit}. The {@code dc:} prefix accepts only DCMI Terms, and the
- * {@code solr:} prefix is reserved for keys Solr may define later.
+ * {@code solr:} prefix is reserved for keys Solr may define later. Prefixes are case-insensitive;
+ * names, including DCMI Terms, are case-sensitive.
  */
 public final class SchemaMetadataVocabulary {
 
@@ -106,11 +108,15 @@ public final class SchemaMetadataVocabulary {
   }
 
   /**
-   * Returns the qualified form of a key: {@code dc:<term>} for an unqualified DCMI Term, and the
-   * key unchanged otherwise. Use it to compare keys, or to look up a term under either spelling;
-   * Solr keeps keys as they were written.
+   * Returns the qualified form of a key: {@code dc:<term>} for an unqualified DCMI Term, the key
+   * with its prefix in lower case if it has one, and the key unchanged otherwise. Use it to compare
+   * keys, or to look up a term under any spelling; Solr keeps keys as they were written.
    */
   public static String qualifiedKey(String key) {
-    return prefix(key) == null && isDcmiTerm(key) ? DC_PREFIX + ":" + key : key;
+    String prefix = prefix(key);
+    if (prefix == null) {
+      return isDcmiTerm(key) ? DC_PREFIX + ":" + key : key;
+    }
+    return prefix.toLowerCase(Locale.ROOT) + key.substring(prefix.length());
   }
 }

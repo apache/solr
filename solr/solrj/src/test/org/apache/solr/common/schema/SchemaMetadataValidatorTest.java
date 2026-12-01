@@ -34,6 +34,8 @@ public class SchemaMetadataValidatorTest extends SolrTestCase {
     assertEquals("dc:description", SchemaMetadataVocabulary.qualifiedKey("dc:description"));
     assertEquals("ext:description", SchemaMetadataVocabulary.qualifiedKey("ext:description"));
     assertEquals("foo", SchemaMetadataVocabulary.qualifiedKey("foo"));
+    assertEquals("dc:title", SchemaMetadataVocabulary.qualifiedKey("DC:title"));
+    assertEquals("ext:Unit", SchemaMetadataVocabulary.qualifiedKey("Ext:Unit"));
     assertEquals("ext", SchemaMetadataVocabulary.prefix("ext:unit"));
     assertNull(SchemaMetadataVocabulary.prefix("title"));
   }
@@ -52,12 +54,29 @@ public class SchemaMetadataValidatorTest extends SolrTestCase {
   public void testDefaults() {
     assertEquals(new Limits(64, 1024, 64, 3, 256 * 1024), Limits.DEFAULTS);
     assertEquals(Limits.DEFAULTS, Limits.fromSystemProperties());
+    expectThrows(IllegalArgumentException.class, () -> new Limits(0, 1, 1, 1, 1));
+    expectThrows(IllegalArgumentException.class, () -> new Limits(1, 1, 1, 1, -1));
+    expectThrows(
+        IllegalArgumentException.class,
+        () -> new Limits(1, 1, 1, SchemaMetadataValidator.MAX_DEPTH_CEILING + 1, 1));
+  }
+
+  @Test
+  public void testInvalidPropertyValues() {
+    for (String value : List.of("abc", "0", "-5", "1.5", "")) {
+      System.setProperty(SchemaMetadataValidator.PROP_ENTRIES_MAX, value);
+      SolrException e = expectThrows(SolrException.class, Limits::fromSystemProperties);
+      assertTrue(
+          e.getMessage(),
+          e.getMessage()
+              .contains(
+                  "for the system property solr.schema.meta.entries.max"
+                      + " (environment variable SOLR_SCHEMA_META_ENTRIES_MAX)"));
+    }
   }
 
   @Test
   public void testTotalSize() {
-    assertEquals(0, SchemaMetadataValidator.size(Map.of()));
-    assertEquals("{\"title\":\"x\"}".length(), SchemaMetadataValidator.size(Map.of("title", "x")));
     Limits limits = new Limits(64, 1024, 64, 3, 10);
     SchemaMetadataValidator.validateTotalSize(10, "schema 's'", limits);
     SolrException e =
