@@ -332,12 +332,17 @@ public class ReplicationHandler extends RequestHandlerBase
             new Exception(restoreStatus.restoreStatus.exception));
       }
     } else if (command.equalsIgnoreCase(CMD_DELETE_BACKUP)) {
-      solrParams.required().get(NAME);
-      deleteBackup(
-          solrParams.get(NAME),
-          solrParams.get(BACKUP_LOCATION),
-          solrParams.get(BACKUP_REPOSITORY),
-          solrParams.get(COMMIT_NAME));
+      final String name = solrParams.required().get(NAME);
+      try {
+        new SnapshotBackupAPI(core, replicationHandlerConfig)
+            .deleteBackup(name, solrParams.get(BACKUP_LOCATION), solrParams.get(BACKUP_REPOSITORY));
+      } catch (SolrException e) {
+        // v1 has always reported a missing backup as a 400
+        if (e.code() == ErrorCode.NOT_FOUND.code) {
+          throw new SolrException(ErrorCode.BAD_REQUEST, e.getMessage(), e);
+        }
+        throw e;
+      }
       rsp.add(STATUS, OK_STATUS);
     } else if (command.equalsIgnoreCase(CMD_FETCH_INDEX)) {
       fetchIndex(solrParams, rsp);
@@ -435,7 +440,12 @@ public class ReplicationHandler extends RequestHandlerBase
   }
 
   @SuppressWarnings("deprecation")
-  public void deleteBackup(String name, String location, String repoName, String commitName) {
+  /**
+   * Asynchronously deletes the named backup.
+   *
+   * @throws SolrException with {@link ErrorCode#NOT_FOUND} if the backup does not exist
+   */
+  public void deleteBackup(String name, String location, String repoName) {
     CoreContainer cc = core.getCoreContainer();
     BackupRepository repo = null;
     if (repoName != null) {
@@ -458,7 +468,7 @@ public class ReplicationHandler extends RequestHandlerBase
     }
 
     URI locationUri = repo.createDirectoryURI(location);
-    SnapShooter snapShooter = new SnapShooter(repo, core, locationUri, name, commitName);
+    SnapShooter snapShooter = new SnapShooter(repo, core, locationUri, name, null);
     snapShooter.validateDeleteSnapshot();
     snapShooter.deleteSnapAsync(this);
   }

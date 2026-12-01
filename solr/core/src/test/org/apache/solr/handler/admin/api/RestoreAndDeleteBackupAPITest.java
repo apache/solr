@@ -17,6 +17,7 @@
 package org.apache.solr.handler.admin.api;
 
 import static org.apache.solr.core.CoreContainer.ALLOW_PATHS_SYSPROP;
+import static org.hamcrest.Matchers.containsString;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -33,6 +34,7 @@ import org.apache.solr.client.solrj.request.SolrQuery;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.handler.BackupStatusChecker;
 import org.apache.solr.util.ExternalPaths;
@@ -132,11 +134,31 @@ public class RestoreAndDeleteBackupAPITest extends SolrTestCase {
   }
 
   @Test
-  public void testDeleteUnknownBackupReturnsBadRequest() {
+  public void testDeleteUnknownBackupReturnsNotFound() {
     var request = new ReplicationBackupsApi.DeleteBackup(CORE_NAME, "doesNotExist");
     final RemoteSolrException ex =
         expectThrows(RemoteSolrException.class, () -> request.process(client()));
+    assertEquals(SolrException.ErrorCode.NOT_FOUND.code, ex.code());
+    assertThat(ex.getMessage(), containsString("doesNotExist cannot be found"));
+  }
+
+  @Test
+  public void testV1DeleteOfUnknownBackupStillReturnsBadRequest() {
+    final ModifiableSolrParams params =
+        new ModifiableSolrParams().set("command", "deletebackup").set("name", "doesNotExist");
+    final RemoteSolrException ex =
+        expectThrows(RemoteSolrException.class, () -> v1Replication(client(), params));
     assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, ex.code());
+    assertThat(ex.getMessage(), containsString("doesNotExist cannot be found"));
+  }
+
+  private static NamedList<Object> v1Replication(SolrClient client, ModifiableSolrParams params)
+      throws Exception {
+    return new GenericSolrRequest(
+            SolrRequest.METHOD.GET, "/replication", SolrRequest.SolrRequestType.ADMIN, params)
+        .setRequiresCollection(true)
+        .process(client)
+        .getResponse();
   }
 
   private static SolrClient client() {

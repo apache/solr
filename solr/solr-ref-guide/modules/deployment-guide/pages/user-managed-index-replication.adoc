@@ -747,7 +747,7 @@ The deletion happens asynchronously.
 There are three supported parameters:
 
 `name`::: The name of the snapshot.
-A snapshot with the name `snapshot._name_` must exist or an error will be returned.
+A snapshot with the name `snapshot._name_` must exist or an error will be returned (400 from the V1 API, 404 from the V2 API).
 
 `repository`::: The name of the backup repository to use.
  When not specified, it defaults to local file system.

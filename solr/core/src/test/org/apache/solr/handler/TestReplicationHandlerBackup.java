@@ -39,7 +39,7 @@ import org.apache.lucene.tests.util.LuceneTestCase;
 import org.apache.lucene.tests.util.TestUtil;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.client.solrj.SolrClient;
-import org.apache.solr.client.solrj.request.V2Request;
+import org.apache.solr.client.solrj.request.ReplicationBackupsApi;
 import org.apache.solr.embedded.JettyConfig;
 import org.apache.solr.embedded.JettySolrRunner;
 import org.junit.After;
@@ -228,11 +228,8 @@ public class TestReplicationHandlerBackup extends SolrTestCaseJ4 {
         runBackupCommand(
             leaderJetty, ReplicationHandler.CMD_DELETE_BACKUP, "&name=" + backupNames[i]);
       } else {
-        leaderClient.request(
-            new V2Request.Builder(
-                    "/cores/" + DEFAULT_TEST_CORENAME + "/replication/backups/" + backupNames[i])
-                .DELETE()
-                .build());
+        new ReplicationBackupsApi.DeleteBackup(DEFAULT_TEST_CORENAME, backupNames[i])
+            .process(leaderClient);
       }
 
       backupStatus.waitForBackupDeletionSuccess(backupNames[i], 30);

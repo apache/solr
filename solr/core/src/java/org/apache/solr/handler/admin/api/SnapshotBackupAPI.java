@@ -73,7 +73,7 @@ public class SnapshotBackupAPI extends JerseyResource implements ReplicationBack
     ensureRequiredParameterProvided("name", name);
     final var replicationHandler =
         (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
-    replicationHandler.deleteBackup(name, location, repository, null);
+    replicationHandler.deleteBackup(name, location, repository);
     return instantiateJerseyResponse(SolrJerseyResponse.class);
   }
 
