@@ -221,11 +221,11 @@ public class SchemaDesigner extends JerseyResource
     // tricky: if there's a mutable config, prefer the settings from that first but fallback to the
     // original if not found
     SolrConfig srcConfig = exists ? configSetHelper.loadSolrConfig(configSet) : null;
-    SolrConfig solrConfig =
-        configExists(mutableId) ? configSetHelper.loadSolrConfig(mutableId) : srcConfig;
+    boolean mutableExists = configExists(mutableId);
+    SolrConfig solrConfig = mutableExists ? configSetHelper.loadSolrConfig(mutableId) : srcConfig;
     SchemaDesignerSettings settings =
-        solrConfig != null && solrConfig == srcConfig
-            ? settingsDAO.getPublishedSettings(solrConfig)
+        !mutableExists && srcConfig != null
+            ? settingsDAO.getPublishedSettings(srcConfig)
             : settingsDAO.getSettings(solrConfig);
     addSettingsToResponse(settings, response);
 
