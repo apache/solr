@@ -624,6 +624,26 @@ public class SchemaDesigner extends JerseyResource
       }
     }
 
+    boolean exists =
+        switch (objectType) {
+          case FIELD -> schema.hasExplicitField(name);
+          case DYNAMIC_FIELD ->
+              Arrays.stream(schema.getDynamicFieldPrototypes())
+                  .anyMatch(f -> f.getName().equals(name));
+          case FIELD_TYPE -> schema.getFieldTypes().containsKey(name);
+        };
+    if (!exists) {
+      throw new SolrException(
+          SolrException.ErrorCode.NOT_FOUND,
+          "No "
+              + objectType.name().toLowerCase(Locale.ROOT).replace('_', ' ')
+              + " named '"
+              + name
+              + "' in the "
+              + configSet
+              + " schema.");
+    }
+
     configSetHelper.deleteSchemaObject(configSet, objectType, name, schema);
 
     // re-index the sample docs, which may add the field back if field guessing is enabled

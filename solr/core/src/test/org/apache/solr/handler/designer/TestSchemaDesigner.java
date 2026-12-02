@@ -941,6 +941,12 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
       assertEquals(field, SolrException.ErrorCode.BAD_REQUEST.code, exc.code());
     }
     assertTrue(schemaDesigner.loadLatestSchema(mutableId).hasExplicitField("id"));
+
+    SolrException missing =
+        expectThrows(
+            SolrException.class,
+            () -> schemaDesigner.deleteDynamicField(configSet, "*_nope", finalVersion));
+    assertEquals(SolrException.ErrorCode.NOT_FOUND.code, missing.code());
   }
 
   @Test
