@@ -157,14 +157,14 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
   public void testDesignerWithoutMultilingualConfigSet() throws Exception {
     // simulate the slim distribution: no _multilingual in ZooKeeper nor bundled on disk
     var service = cc.getConfigSetService();
-    if (service.checkConfigExists("_multilingual")) {
-      service.deleteConfig("_multilingual");
+    if (service.checkConfigExists(MULTILINGUAL_CONFIGSET_NAME)) {
+      service.deleteConfig(MULTILINGUAL_CONFIGSET_NAME);
     }
     String installDir = System.getProperty("solr.install.dir");
     System.setProperty("solr.install.dir", createTempDir().toString());
     try {
       assertTrue(availableLanguages().isEmpty());
-      assertFalse(service.checkConfigExists("_multilingual"));
+      assertFalse(service.checkConfigExists(MULTILINGUAL_CONFIGSET_NAME));
       String configSet = "slimDistributionDesign";
       SchemaDesignerResponse response = schemaDesigner.prepNewSchema(configSet, null);
       assertNotNull(response.schemaVersion);
@@ -203,10 +203,11 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     assertEquals(names.stream().sorted().toList(), names);
 
     var service = cc.getConfigSetService();
-    byte[] original = service.downloadFileFromConfig("_multilingual", "managed-schema.xml");
+    byte[] original =
+        service.downloadFileFromConfig(MULTILINGUAL_CONFIGSET_NAME, "managed-schema.xml");
     try {
       var helper = new SchemaDesignerConfigSetHelper(cc, SchemaDesigner.newSchemaSuggester());
-      var schema = helper.loadLatestSchema("_multilingual");
+      var schema = helper.loadLatestSchema(MULTILINGUAL_CONFIGSET_NAME);
       schema = schema.deleteDynamicFields(List.of("*_txt_fr"));
       schema = schema.deleteFieldTypes(List.of("text_fr"));
       var ukrainian =
@@ -225,7 +226,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
       assertFalse(languages.containsKey("fr"));
       assertEquals("English", languages.get("en"));
     } finally {
-      service.uploadFileToConfig("_multilingual", "managed-schema.xml", original, true);
+      service.uploadFileToConfig(MULTILINGUAL_CONFIGSET_NAME, "managed-schema.xml", original, true);
     }
   }
 
@@ -248,8 +249,8 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
   public void testBuiltInConfigSetsAreNotEditable() throws Exception {
     Map<String, Integer> configs = schemaDesigner.listEnabledConfigs();
     assertFalse(configs.containsKey("_default"));
-    assertFalse(configs.containsKey("_multilingual"));
-    for (String config : List.of("_default", "_multilingual")) {
+    assertFalse(configs.containsKey(MULTILINGUAL_CONFIGSET_NAME));
+    for (String config : List.of("_default", MULTILINGUAL_CONFIGSET_NAME)) {
       SolrException error =
           expectThrows(
               SolrException.class,
