@@ -388,7 +388,7 @@ public class CollectionHandlingUtils {
       BackupRepository repository, URI backupUri, BackupId backupId, CollectionCommandContext ccc)
       throws Exception {
     new DeleteBackupCmd(ccc)
-        .deleteBackupIds(backupUri, repository, Set.of(backupId), new NamedList<>());
+        .deleteBackupIds(backupUri, repository, Set.of(backupId), new SimpleOrderedMap<>());
   }
 
   static void deleteBackup(
@@ -511,15 +511,9 @@ public class CollectionHandlingUtils {
     }
   }
 
-  private static void addFailure(
+  static void addFailure(
       NamedList<Object> results, String nodeName, String coreNodeName, Object value) {
-    @SuppressWarnings("unchecked")
-    SimpleOrderedMap<Object> failure = (SimpleOrderedMap<Object>) results.get("failure");
-    if (failure == null) {
-      failure = new SimpleOrderedMap<>();
-      results.add("failure", failure);
-    }
-    failure.add(requestKey(nodeName, coreNodeName), value);
+    failureMap(results).add(requestKey(nodeName, coreNodeName), value);
   }
 
   static Object getRequestFailure(NamedList<Object> results, String nodeName, String coreNodeName) {
@@ -531,15 +525,29 @@ public class CollectionHandlingUtils {
     return failure.get(requestKey(nodeName, coreNodeName));
   }
 
-  private static void addSuccess(
+  static void addSuccess(
       NamedList<Object> results, String nodeName, String coreNodeName, Object value) {
-    @SuppressWarnings("unchecked")
-    SimpleOrderedMap<Object> success = (SimpleOrderedMap<Object>) results.get("success");
-    if (success == null) {
-      success = new SimpleOrderedMap<>();
-      results.add("success", success);
+    successMap(results).add(requestKey(nodeName, coreNodeName), value);
+  }
+
+  /** The single {@code failure} entry of the results, keyed by node/core; created on first use. */
+  static SimpleOrderedMap<Object> failureMap(NamedList<Object> results) {
+    return resultMap(results, "failure");
+  }
+
+  /** The single {@code success} entry of the results, keyed by node/core; created on first use. */
+  static SimpleOrderedMap<Object> successMap(NamedList<Object> results) {
+    return resultMap(results, "success");
+  }
+
+  @SuppressWarnings("unchecked")
+  private static SimpleOrderedMap<Object> resultMap(NamedList<Object> results, String key) {
+    SimpleOrderedMap<Object> map = (SimpleOrderedMap<Object>) results.get(key);
+    if (map == null) {
+      map = new SimpleOrderedMap<>();
+      results.add(key, map);
     }
-    success.add(requestKey(nodeName, coreNodeName), value);
+    return map;
   }
 
   private static NamedList<Object> waitForCoreAdminAsyncCallToComplete(
