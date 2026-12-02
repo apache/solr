@@ -49,13 +49,14 @@ public final class SimpleOrderedMap<T> extends NamedList<T> implements Map<Strin
 
   /**
    * System property (or env var {@code SOLR_SIMPLEORDEREDMAP_ASSERTUNIQUEKEYS}) that makes {@link
-   * #add} and {@link #addAll(NamedList)} fail on a key that is already present. Off by default; the
-   * Solr build turns it on for nightly test runs so that code relying on repeated keys shows up.
+   * #add} and {@link #addAll(NamedList)} assert that the key is not already present, so that code
+   * relying on repeated keys shows up in tests. Defaults to the {@code tests.nightly} system
+   * property; the check is an {@code assert}, so it costs nothing when assertions are disabled.
    */
   public static final String ASSERT_UNIQUE_KEYS_PROP = "solr.simpleOrderedMap.assertUniqueKeys";
 
-  // not final so that tests can toggle it
-  static boolean assertUniqueKeys = EnvUtils.getPropertyAsBool(ASSERT_UNIQUE_KEYS_PROP, false);
+  private static final boolean ASSERT_UNIQUE_KEYS =
+      EnvUtils.getPropertyAsBool(ASSERT_UNIQUE_KEYS_PROP, Boolean.getBoolean("tests.nightly"));
 
   private static final SimpleOrderedMap<Object> EMPTY = new SimpleOrderedMap<>(List.of());
 
@@ -107,24 +108,22 @@ public final class SimpleOrderedMap<T> extends NamedList<T> implements Map<Strin
    */
   @Override
   public void add(String name, T val) {
-    if (assertUniqueKeys && name != null && indexOf(name, 0) >= 0) {
-      throw new IllegalArgumentException(
-          "SimpleOrderedMap already contains key '"
-              + name
-              + "'; keys must not repeat (use put to replace, or a NamedList for repeated keys)");
-    }
+    assert !ASSERT_UNIQUE_KEYS || name == null || indexOf(name, 0) < 0
+        : "SimpleOrderedMap already contains key '"
+            + name
+            + "'; keys must not repeat (use put to replace, or a NamedList for repeated keys)";
     super.add(name, val);
   }
 
   @Override
   public boolean addAll(NamedList<? extends T> nl) {
-    if (!assertUniqueKeys) {
-      return super.addAll(nl);
+    if (ASSERT_UNIQUE_KEYS) {
+      for (int i = 0; i < nl.size(); i++) {
+        add(nl.getName(i), nl.getVal(i));
+      }
+      return nl.size() > 0;
     }
-    for (int i = 0; i < nl.size(); i++) {
-      add(nl.getName(i), nl.getVal(i));
-    }
-    return nl.size() > 0;
+    return super.addAll(nl);
   }
 
   @Override

@@ -132,10 +132,6 @@ configure(allprojects.findAll {project -> project.path.startsWith(":solr")}) {
           [propName: 'solr.tests.use.numeric.points', value: null, description: "Point implementation to use (true=numerics, false=trie)."],
           [propName: 'tests.ssl', value: null, description: "Control SSL: true=force on, false=force off, unset=randomize (all respect @SuppressSSL)."],
           [propName: 'tests.selenium', value: false, description: "Enables or disables @SeleniumTest tests (browser-based, need a local Chrome)."],
-          [propName: 'solr.simpleOrderedMap.assertUniqueKeys',
-              value: {-> Objects.toString(propertyOrDefault('tests.nightly', false))},
-              description: "Fail when a key is added twice to a SimpleOrderedMap; defaults to tests.nightly.",
-              includeInReproLine: false],
       ]
     }
   }
