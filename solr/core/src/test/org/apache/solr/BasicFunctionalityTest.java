@@ -373,7 +373,7 @@ public class BasicFunctionalityTest extends SolrTestCaseJ4 {
   public void testClientErrorOnMalformedNumbers() {
 
     final String BAD_VALUE = "NOT_A_NUMBER";
-    try (ErrorLogMuter ignored = ErrorLogMuter.regex(BAD_VALUE)) {
+    try (ErrorLogMuter ignored = ErrorLogMuter.regex(BAD_VALUE + "|NumberFormatException")) {
 
       final List<String> FIELDS = new ArrayList<>();
       for (String type :
@@ -398,8 +398,8 @@ public class BasicFunctionalityTest extends SolrTestCaseJ4 {
         assertTrue(
             "not an (update) client error on field: " + field + " : " + msg1,
             400 <= e1.code() && e1.code() < 500);
-        assertTrue(
-            "(update) client error does not mention bad value: " + msg1, msg1.contains(BAD_VALUE));
+        assertFalse("(update) client error leaks bad value: " + msg1, msg1.contains(BAD_VALUE));
+        assertTrue("client error does not mention field: " + msg1, msg1.contains(field));
         assertTrue("client error does not mention document id", msg1.contains("[doc=100]"));
         SchemaField sf = h.getCore().getLatestSchema().getField(field);
         if (!sf.hasDocValues() && !sf.indexed()) {

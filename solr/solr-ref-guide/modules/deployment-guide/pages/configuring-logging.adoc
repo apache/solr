@@ -201,6 +201,24 @@ For example:
 </Logger>
 ----
 
+== Logging Rejected Field Values
+
+When a document fails to index, the error message returned to the client and written to the log names the document id and the field, but not the field value, since values may contain sensitive data.
+
+To see the rejected values while troubleshooting, set these loggers to `DEBUG`, either temporarily as described in <<Temporary Logging Settings>> or in `log4j2.xml`:
+
+* `org.apache.solr.update.DocumentBuilder`
+* `org.apache.solr.schema` (field type conversion errors)
+* `org.apache.solr.handler.loader.JavabinLoader`
+
+[source,xml]
+----
+<Logger name="org.apache.solr.update.DocumentBuilder" level="debug"/>
+----
+
+`DocumentBuilder` truncates values to 256 characters; the others log the full value, and `JavabinLoader` logs the whole document.
+Note that a root log level of `DEBUG` will also log these values.
+
 == Request Logging
 
 Every incoming HTTP(s) request is by default logged in the standard https://en.wikipedia.org/wiki/Common_Log_Format[`NCSA format`]

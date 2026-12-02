@@ -1,8 +1,8 @@
 title: >
   Document field values are no longer included in indexing error messages, since they may leak
-  sensitive data into logs and API responses. To aid debugging, enable TRACE level logging for
-  org.apache.solr.update.DocumentBuilder or org.apache.solr.handler.loader.JavabinLoader
-  to log the offending field values.
+  sensitive data into logs and API responses. To aid debugging, set the log level of
+  org.apache.solr.update.DocumentBuilder to DEBUG to log the offending field values.
+  See "Logging Rejected Field Values" in the reference guide.
 type: fixed
 authors:
   - name: Jan Høydahl

@@ -168,8 +168,8 @@ public class DocumentBuilder {
           && field.getValueCount() > 1
           && !(sfield.getType() instanceof DenseVectorField)) {
 
-        if (log.isTraceEnabled()) {
-          log.trace(
+        if (log.isDebugEnabled()) {
+          log.debug(
               "{}multiple values encountered for non multiValued field {}: {}",
               getID(doc, schema),
               sfield.getName(),
@@ -276,7 +276,7 @@ public class DocumentBuilder {
           }
         }
       } catch (SolrException ex) {
-        traceFieldError(doc, schema, field, ex);
+        debugFieldError(doc, schema, field, ex);
         throw new SolrException(
             SolrException.ErrorCode.getErrorCode(ex.code()),
             "ERROR: "
@@ -287,7 +287,7 @@ public class DocumentBuilder {
                 + ex.getMessage(),
             ex);
       } catch (Exception ex) {
-        traceFieldError(doc, schema, field, ex);
+        debugFieldError(doc, schema, field, ex);
         throw new SolrException(
             SolrException.ErrorCode.BAD_REQUEST,
             "ERROR: "
@@ -295,7 +295,7 @@ public class DocumentBuilder {
                 + "Error adding field '"
                 + field.getName()
                 + "' msg="
-                + ex.getMessage(),
+                + ex.getClass().getSimpleName(),
             ex);
       }
 
@@ -375,8 +375,8 @@ public class DocumentBuilder {
 
       // check if the copy field is a multivalued or not
       if (!destinationField.multiValued() && destHasValues) {
-        if (log.isTraceEnabled()) {
-          log.trace(
+        if (log.isDebugEnabled()) {
+          log.debug(
               "Multiple values encountered for non multiValued copy field {}: {}",
               destinationField.getName(),
               truncatedValue(originalFieldValue));
@@ -405,10 +405,10 @@ public class DocumentBuilder {
     return used;
   }
 
-  private static void traceFieldError(
+  private static void debugFieldError(
       SolrInputDocument doc, IndexSchema schema, SolrInputField field, Exception ex) {
-    if (log.isTraceEnabled()) {
-      log.trace(
+    if (log.isDebugEnabled()) {
+      log.debug(
           "{}Error adding field '{}'='{}'",
           getID(doc, schema),
           field.getName(),

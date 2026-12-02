@@ -114,8 +114,8 @@ public class RankField extends FieldType {
     try {
       featureValue = Float.parseFloat(val);
     } catch (NumberFormatException nfe) {
-      if (log.isTraceEnabled()) {
-        log.trace("Error while creating field '{}' from value '{}'", name, val, nfe);
+      if (log.isDebugEnabled()) {
+        log.debug("Error while creating field '{}' from value '{}'", name, val, nfe);
       }
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST,

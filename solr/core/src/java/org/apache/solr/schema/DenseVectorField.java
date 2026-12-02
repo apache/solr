@@ -368,8 +368,8 @@ public class DenseVectorField extends FloatPointField {
       }
       return fields;
     } catch (RuntimeException e) {
-      if (log.isTraceEnabled()) {
-        log.trace("Error while creating field '{}' from value '{}'", field, value, e);
+      if (log.isDebugEnabled()) {
+        log.debug("Error while creating field '{}' from value '{}'", field, value, e);
       }
       throw new SolrException(
           SolrException.ErrorCode.SERVER_ERROR, "Error while creating field '" + field + "'", e);

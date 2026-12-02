@@ -127,8 +127,8 @@ public class JavabinLoader extends ContentStreamLoader {
               processor.processAdd(addCmd);
               addCmd.clear();
             } catch (IOException e) {
-              if (log.isTraceEnabled()) {
-                log.trace("Error adding document {}", document, e);
+              if (log.isDebugEnabled()) {
+                log.debug("Error adding document {}", document, e);
               }
               throw new SolrException(
                   SolrException.ErrorCode.SERVER_ERROR,
