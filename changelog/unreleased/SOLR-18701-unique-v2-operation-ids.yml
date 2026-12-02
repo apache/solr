@@ -1,7 +1,6 @@
 title: >
   Renamed four generated v2 SolrJ request classes that had a numeric suffix, such as
-  QueryingApi.Query1, which is now QueryingApi.Select. The build now fails when two v2 APIs
-  share a method name.
+  QueryingApi.Query1, which is now QueryingApi.Select.
 type: changed
 authors:
   - name: Eric Pugh

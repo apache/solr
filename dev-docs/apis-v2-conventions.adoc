@@ -113,7 +113,6 @@ Each interface method name becomes the operation's OpenAPI `operationId`, which 
 Method names must therefore be unique across *all* v2 API interfaces, not just within one.
 When two share a name, swagger renames one to `name_1`, which turns names like `Query1` into public client API, and adding an unrelated endpoint can rename an existing operation.
 Include the resource in the name instead (e.g. `listCoreSnapshots` rather than `listSnapshots`).
-The `validateOpenApiSpec` task, part of `gradlew check`, fails on a renamed operation.
 
 == Dynamic and Partially-Dynamic Request POJOs
 
