@@ -909,7 +909,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
 
     // deleting a field also deletes the copy fields from it
     SchemaDesignerResponse response =
-        schemaDesigner.deleteField(configSet, "keywords", schemaVersion);
+        schemaDesigner.deleteDesignerField(configSet, "keywords", schemaVersion);
     assertNull(response.updateError);
     assertFalse(names(response.fields).contains("keywords"));
     ManagedIndexSchema schema = schemaDesigner.loadLatestSchema(mutableId);
@@ -917,7 +917,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     assertTrue(schema.getCopySources("_text_").isEmpty());
     schemaVersion = response.schemaVersion;
 
-    response = schemaDesigner.deleteDynamicField(configSet, "*_s", schemaVersion);
+    response = schemaDesigner.deleteDesignerDynamicField(configSet, "*_s", schemaVersion);
     assertFalse(names(response.dynamicFields).contains("*_s"));
     schemaVersion = response.schemaVersion;
 
@@ -925,19 +925,19 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
         schemaDesigner.addSchemaObject(
                 configSet, schemaVersion, loadAddBody("schema-designer/add-new-type.json"))
             .schemaVersion;
-    response = schemaDesigner.deleteFieldType(configSet, "test_txt", schemaVersion);
+    response = schemaDesigner.deleteDesignerFieldType(configSet, "test_txt", schemaVersion);
     assertFalse(names(response.fieldTypes).contains("test_txt"));
     final int finalVersion = response.schemaVersion;
 
     // the Schema API refuses to delete a field type that fields still use
     expectThrows(
         SolrException.class,
-        () -> schemaDesigner.deleteFieldType(configSet, "string", finalVersion));
+        () -> schemaDesigner.deleteDesignerFieldType(configSet, "string", finalVersion));
     for (String field : List.of("id", "_version_", "_root_", "_nest_path_")) {
       SolrException exc =
           expectThrows(
               SolrException.class,
-              () -> schemaDesigner.deleteField(configSet, field, finalVersion));
+              () -> schemaDesigner.deleteDesignerField(configSet, field, finalVersion));
       assertEquals(field, SolrException.ErrorCode.BAD_REQUEST.code, exc.code());
     }
     assertTrue(schemaDesigner.loadLatestSchema(mutableId).hasExplicitField("id"));
@@ -945,7 +945,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     SolrException missing =
         expectThrows(
             SolrException.class,
-            () -> schemaDesigner.deleteDynamicField(configSet, "*_nope", finalVersion));
+            () -> schemaDesigner.deleteDesignerDynamicField(configSet, "*_nope", finalVersion));
     assertEquals(SolrException.ErrorCode.NOT_FOUND.code, missing.code());
   }
 
@@ -964,13 +964,13 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     assertTrue(names(response.fields).contains("genre_s"));
 
     // the *_s dynamic field covers genre_s once the explicit field is gone
-    response = schemaDesigner.deleteField(configSet, "genre_s", response.schemaVersion);
+    response = schemaDesigner.deleteDesignerField(configSet, "genre_s", response.schemaVersion);
     assertNull(response.updateError);
     assertFalse(names(response.fields).contains("genre_s"));
     assertEquals(Integer.valueOf(2), response.numDocs);
 
     // field guessing adds a field back if the sample docs still have it
-    response = schemaDesigner.deleteField(configSet, "title", response.schemaVersion);
+    response = schemaDesigner.deleteDesignerField(configSet, "title", response.schemaVersion);
     assertNull(response.updateError);
     assertTrue(names(response.fields).contains("title"));
   }
