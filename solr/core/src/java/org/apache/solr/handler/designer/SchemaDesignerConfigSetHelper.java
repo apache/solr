@@ -72,7 +72,6 @@ import org.apache.solr.common.cloud.ZkMaintenanceUtils;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.EnvUtils;
-import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.ConfigSetService;
@@ -80,7 +79,6 @@ import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrConfig;
 import org.apache.solr.core.SolrResourceLoader;
 import org.apache.solr.filestore.ClusterFileStore;
-import org.apache.solr.filestore.DistribFileStore;
 import org.apache.solr.filestore.FileStore;
 import org.apache.solr.filestore.FileStoreAPI;
 import org.apache.solr.handler.admin.CollectionsHandler;
@@ -90,6 +88,7 @@ import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.schema.ManagedIndexSchema;
 import org.apache.solr.schema.ManagedIndexSchemaFactory;
 import org.apache.solr.schema.SchemaField;
+import org.apache.solr.schema.SchemaMetadata;
 import org.apache.solr.schema.TextField;
 import org.apache.solr.servlet.CoreContainerProvider;
 import org.apache.solr.util.RTimer;
@@ -370,6 +369,11 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
 
       if ("required".equals(attr)) {
         diff.put(attr, attrValue != null ? attrValue : false);
+      } else if (SchemaMetadata.META.equals(attr)) {
+        // field types do not pass metadata to their fields, so never drop it as "inherited"
+        if (attrValue != null) {
+          diff.put(attr, attrValue);
+        }
       } else {
         Object fromType = fromTypeProps.get(attr);
         if (fromType == null || !fromType.equals(attrValue)) {
@@ -481,10 +485,7 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
   }
 
   void deleteStoredSampleDocs(String configSet) {
-    String path = getSampleDocsPathFromConfigSet(configSet);
-    // why do I have to do this in two stages?
-    DistribFileStore.deleteZKFileEntry(cc.getZkController().getZkClient(), path);
-    cc.getFileStore().delete(path);
+    cc.getFileStore().delete(getSampleDocsPathFromConfigSet(configSet));
   }
 
   @SuppressWarnings("unchecked")
@@ -649,7 +650,7 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
 
   ManagedIndexSchema loadLatestSchema(SolrConfig solrConfig) {
     ManagedIndexSchemaFactory factory = new ManagedIndexSchemaFactory();
-    factory.init(new NamedList<>());
+    factory.init(SimpleOrderedMap.of());
     return factory.create(DEFAULT_MANAGED_SCHEMA_RESOURCE_NAME, solrConfig, null);
   }
 
@@ -1015,7 +1016,7 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
                       targetSchema.newDynamicField(
                           prototype.getName(),
                           prototype.getType().getTypeName(),
-                          prototype.getArgs()))
+                          argsWithMetadata(prototype)))
               .collect(Collectors.toList());
       if (!addDynFields.isEmpty()) {
         schema = schema.addDynamicFields(addDynFields, null, false);
@@ -1054,6 +1055,14 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
   private boolean isLangTextType(final FieldType t, final Set<String> langSet) {
     return isTextType(t)
         && (langSet == null || langSet.contains(t.getTypeName().substring("text_".length())));
+  }
+
+  private static Map<String, Object> argsWithMetadata(SchemaField field) {
+    Map<String, Object> args = new HashMap<>(field.getArgs());
+    if (!field.getMetadata().isEmpty()) {
+      args.put(SchemaMetadata.META, field.getMetadata().toMap());
+    }
+    return args;
   }
 
   protected ManagedIndexSchema removeDynamicFields(ManagedIndexSchema schema) {
