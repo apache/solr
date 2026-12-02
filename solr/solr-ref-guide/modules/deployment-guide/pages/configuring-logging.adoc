@@ -203,7 +203,8 @@ For example:
 
 == Logging Rejected Field Values
 
-When a document fails to index, the error message returned to the client and written to the log names the document id and the field, but not the field value, since values may contain sensitive data.
+Solr omits field values from several indexing error messages, since values may contain sensitive data; document ids and field names are retained.
+Field-type messages (for example, invalid-date errors) and exception stack traces may still contain input values even when `DEBUG` logging is disabled.
 
 To see the rejected values while troubleshooting, set these loggers to `DEBUG`, either temporarily as described in <<Temporary Logging Settings>> or in `log4j2.xml`:
 
