@@ -1,0 +1,9 @@
+title: >
+  The Schema Designer can delete fields, dynamic fields and field types, with a Delete button in the Admin UI.
+type: added
+authors:
+  - name: Eric Pugh
+    nick: epugh
+links:
+  - name: SOLR-18700
+    url: https://issues.apache.org/jira/browse/SOLR-18700

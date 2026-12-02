@@ -18,7 +18,10 @@
 package org.apache.solr.handler.designer;
 
 import static org.apache.solr.common.params.CommonParams.JSON_MIME;
+import static org.apache.solr.common.params.CommonParams.VERSION_FIELD;
 import static org.apache.solr.handler.admin.ConfigSetsHandler.DEFAULT_CONFIGSET_NAME;
+import static org.apache.solr.schema.IndexSchema.NEST_PATH_FIELD_NAME;
+import static org.apache.solr.schema.IndexSchema.ROOT_FIELD_NAME;
 import static org.apache.solr.security.PermissionNameProvider.Name.CONFIG_EDIT_PERM;
 import static org.apache.solr.security.PermissionNameProvider.Name.CONFIG_READ_PERM;
 
@@ -84,6 +87,7 @@ import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrConfig;
 import org.apache.solr.core.SolrResourceLoader;
+import org.apache.solr.handler.designer.SchemaDesignerConfigSetHelper.SchemaObjectType;
 import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.schema.ManagedIndexSchema;
@@ -568,6 +572,90 @@ public class SchemaDesigner extends JerseyResource
     addErrorToResponse(mutableId, solrExc, errorsDuringIndexing, response, updateError);
 
     response.rebuild = needsRebuild;
+    return response;
+  }
+
+  @Override
+  @PermissionName(CONFIG_EDIT_PERM)
+  public SchemaDesignerResponse deleteField(
+      String configSet, String fieldName, Integer schemaVersion) throws Exception {
+    return deleteSchemaObject(configSet, schemaVersion, SchemaObjectType.FIELD, fieldName);
+  }
+
+  @Override
+  @PermissionName(CONFIG_EDIT_PERM)
+  public SchemaDesignerResponse deleteDynamicField(
+      String configSet, String dynamicFieldName, Integer schemaVersion) throws Exception {
+    return deleteSchemaObject(
+        configSet, schemaVersion, SchemaObjectType.DYNAMIC_FIELD, dynamicFieldName);
+  }
+
+  @Override
+  @PermissionName(CONFIG_EDIT_PERM)
+  public SchemaDesignerResponse deleteFieldType(
+      String configSet, String fieldTypeName, Integer schemaVersion) throws Exception {
+    return deleteSchemaObject(configSet, schemaVersion, SchemaObjectType.FIELD_TYPE, fieldTypeName);
+  }
+
+  private SchemaDesignerResponse deleteSchemaObject(
+      String configSet, Integer schemaVersion, SchemaObjectType objectType, String name)
+      throws Exception {
+    requireNotEmpty(CONFIG_SET_PARAM, configSet);
+    requireSchemaVersion(schemaVersion);
+    requireNotEmpty("name", name);
+    final String mutableId = checkMutable(configSet, schemaVersion);
+
+    SchemaDesignerSettings settings = getMutableSchemaForConfigSet(configSet, -1, null);
+    ManagedIndexSchema schema = settings.getSchema();
+    if (objectType == SchemaObjectType.FIELD) {
+      if (name.equals(schema.getUniqueKeyField().getName())) {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST,
+            "Can't delete the uniqueKey field '" + name + "'; choose a different one first.");
+      }
+      if (VERSION_FIELD.equals(name)) {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST, "Can't delete the '" + name + "' field.");
+      }
+      if (ROOT_FIELD_NAME.equals(name) || NEST_PATH_FIELD_NAME.equals(name)) {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST,
+            "Can't delete the '" + name + "' field; disable nested documents instead.");
+      }
+    }
+
+    configSetHelper.deleteSchemaObject(configSet, objectType, name, schema);
+
+    // re-index the sample docs, which may add the field back if field guessing is enabled
+    List<SolrInputDocument> docs = configSetHelper.retrieveSampleDocs(configSet);
+    String uniqueKey = schema.getUniqueKeyField().getName();
+    Map<Object, Throwable> errorsDuringIndexing = null;
+    SolrException solrExc = null;
+    String updateError = null;
+    String[] analysisErrorHolder = new String[1];
+    if (!docs.isEmpty()) {
+      try {
+        errorsDuringIndexing =
+            indexSampleDocsWithRebuildOnAnalysisError(
+                uniqueKey, docs, mutableId, false, analysisErrorHolder);
+      } catch (SolrException exc) {
+        solrExc = exc;
+        updateError =
+            "Failed to re-index sample documents after deleting "
+                + name
+                + " due to: "
+                + exc.getMessage();
+      }
+    }
+
+    schema = loadLatestSchema(mutableId);
+    SchemaDesignerResponse response =
+        buildSchemaDesignerResponse(
+            SchemaDesignerResponse.class, configSet, schema, settings, docs);
+    if (analysisErrorHolder[0] != null) {
+      response.analysisError = analysisErrorHolder[0];
+    }
+    addErrorToResponse(mutableId, solrExc, errorsDuringIndexing, response, updateError);
     return response;
   }
 

@@ -891,6 +891,89 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
   }
 
   @Test
+  public void testDeleteSchemaObjects() throws Exception {
+    String configSet = "deleteSchemaObjects";
+    int schemaVersion = schemaDesigner.prepNewSchema(configSet, null).schemaVersion;
+
+    schemaVersion =
+        schemaDesigner.addSchemaObject(
+                configSet, schemaVersion, loadAddBody("schema-designer/add-new-field.json"))
+            .schemaVersion;
+    SchemaDesignerAddRequestBody addCopyField = new SchemaDesignerAddRequestBody();
+    addCopyField.addCopyField = Map.of("source", "keywords", "dest", "_text_");
+    schemaVersion =
+        schemaDesigner.addSchemaObject(configSet, schemaVersion, addCopyField).schemaVersion;
+    String mutableId = getMutableId(configSet);
+    assertEquals(
+        1, schemaDesigner.loadLatestSchema(mutableId).getCopyFieldsList("keywords").size());
+
+    // deleting a field also deletes the copy fields from it
+    SchemaDesignerResponse response =
+        schemaDesigner.deleteField(configSet, "keywords", schemaVersion);
+    assertNull(response.updateError);
+    assertFalse(names(response.fields).contains("keywords"));
+    ManagedIndexSchema schema = schemaDesigner.loadLatestSchema(mutableId);
+    assertFalse(schema.hasExplicitField("keywords"));
+    assertTrue(schema.getCopySources("_text_").isEmpty());
+    schemaVersion = response.schemaVersion;
+
+    response = schemaDesigner.deleteDynamicField(configSet, "*_s", schemaVersion);
+    assertFalse(names(response.dynamicFields).contains("*_s"));
+    schemaVersion = response.schemaVersion;
+
+    schemaVersion =
+        schemaDesigner.addSchemaObject(
+                configSet, schemaVersion, loadAddBody("schema-designer/add-new-type.json"))
+            .schemaVersion;
+    response = schemaDesigner.deleteFieldType(configSet, "test_txt", schemaVersion);
+    assertFalse(names(response.fieldTypes).contains("test_txt"));
+    final int finalVersion = response.schemaVersion;
+
+    // the Schema API refuses to delete a field type that fields still use
+    expectThrows(
+        SolrException.class,
+        () -> schemaDesigner.deleteFieldType(configSet, "string", finalVersion));
+    for (String field : List.of("id", "_version_", "_root_", "_nest_path_")) {
+      SolrException exc =
+          expectThrows(
+              SolrException.class,
+              () -> schemaDesigner.deleteField(configSet, field, finalVersion));
+      assertEquals(field, SolrException.ErrorCode.BAD_REQUEST.code, exc.code());
+    }
+    assertTrue(schemaDesigner.loadLatestSchema(mutableId).hasExplicitField("id"));
+  }
+
+  @Test
+  public void testDeleteFieldReindexesSampleDocs() throws Exception {
+    String configSet = "deleteFieldReindex";
+    String json =
+        """
+        [{"id":"1","title":"first","genre_s":"drama"},
+         {"id":"2","title":"second","genre_s":"comedy"}]
+        """;
+    when(mockReq.getContentStreams())
+        .thenReturn(List.of(new ContentStreamBase.StringStream(json, JSON_MIME)));
+    SchemaDesignerResponse response =
+        schemaDesigner.analyze(configSet, null, null, null, null, true, true, false);
+    assertTrue(names(response.fields).contains("genre_s"));
+
+    // the *_s dynamic field covers genre_s once the explicit field is gone
+    response = schemaDesigner.deleteField(configSet, "genre_s", response.schemaVersion);
+    assertNull(response.updateError);
+    assertFalse(names(response.fields).contains("genre_s"));
+    assertEquals(Integer.valueOf(2), response.numDocs);
+
+    // field guessing adds a field back if the sample docs still have it
+    response = schemaDesigner.deleteField(configSet, "title", response.schemaVersion);
+    assertNull(response.updateError);
+    assertTrue(names(response.fields).contains("title"));
+  }
+
+  private static List<Object> names(List<Map<String, Object>> objects) {
+    return objects.stream().map(m -> m.get("name")).toList();
+  }
+
+  @Test
   public void testRequireSchemaVersionRejectsNegativeValues() throws Exception {
     String configSet = "schemaVersionValidation";
     schemaDesigner.prepNewSchema(configSet, null);
