@@ -107,6 +107,25 @@ Please use the following conventions when implementing similar endpoints:
 
 See the `fetchFile()` method in `ReplicationApis.java` for a concrete example.
 
+== Operation Names
+
+Each interface method name becomes the operation's OpenAPI `operationId`, which names the generated SolrJ request class (e.g. `CoreSnapshotsApi.ListSnapshots`) and the JS and Python client methods.
+OpenAPI requires operationIds to be unique across *all* v2 APIs; when two methods share a name, swagger renames one to `name_1`, which leaks into the client names (e.g. `Query1`).
+
+Use the natural method name anyway.
+If another API already uses it, set an `operationId` of `<tag>_<methodName>` on the `@Operation`, using the camel-cased tag:
+
+```
+  @Operation(
+      operationId = "coreSnapshots_listSnapshots",
+      summary = "List existing snapshots for the specified core.",
+      tags = {"core-snapshots"})
+  ListCoreSnapshotsResponse listSnapshots(...);
+```
+The client generators run with `removeOperationIdPrefix`, which drops everything up to the first `_`, so the client name is still `ListSnapshots`.
+Clients are grouped into one class per tag, so the same name in two tags doesn't clash.
+Don't use `_` in an `operationId` otherwise.
+
 == Dynamic and Partially-Dynamic Request POJOs
 
 Many Solr APIs have a request body that is fully dynamic or open-ended, with users able to specify any property name and value.
