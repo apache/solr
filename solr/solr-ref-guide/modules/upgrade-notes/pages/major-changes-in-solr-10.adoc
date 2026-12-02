@@ -99,8 +99,23 @@ Nodes running an older version reject commands that name an `id` and any `update
 
 === SolrJ
 
-The generated v2 request class for `/select`, `QueryingApi.Query` in Solr 10.0, is named `QueryingApi.Query1` in Solr 10.1, because the Schema Designer API added a `SchemaDesignerApi.Query` class.
-In Solr 11 it is named `QueryingApi.Query` again.
+Four generated v2 API request classes in `org.apache.solr.client.solrj.request` had a `1` suffix, because another API used the same name.
+The suffix has been removed:
+
+[%autowidth.stretch]
+|===
+|Solr 10.1 |Solr 10.2
+
+|`QueryingApi.Query1` |`QueryingApi.Query`
+|`CoreSnapshotsApi.ListSnapshots1` |`CoreSnapshotsApi.ListSnapshots`
+|`ReplicationApi.FetchFile1` |`ReplicationApi.FetchFile`
+|`ReplicationBackupsApi.CreateBackup1` |`ReplicationBackupsApi.CreateBackup`
+|===
+
+`QueryingApi.Query` was the class's name in Solr 10.0; it became `QueryingApi.Query1` in Solr 10.1, when the Schema Designer API added a `SchemaDesignerApi.Query` class.
+
+The JavaScript and Python clients generated from Solr's OpenAPI spec drop the suffix too (e.g. `query1()` is now `query()`).
+The HTTP endpoints are unchanged.
 
 == Solr 10.1
 
