@@ -97,6 +97,11 @@ Editing permissions of the Rule-Based Authorization Plugin now stores an `id` on
 Finish a rolling upgrade before editing permissions.
 Nodes running an older version reject commands that name an `id` and any `update-permission` on a permission that has one, and drop the `id` of any permission they replace.
 
+=== SolrJ
+
+The generated v2 request class for `/select`, `QueryingApi.Query` in Solr 10.0, is named `QueryingApi.Query1` in Solr 10.1, because the Schema Designer API added a `SchemaDesignerApi.Query` class.
+It has now been renamed back to `QueryingApi.Select`.
+
 == Solr 10.1
 
 === Misc
