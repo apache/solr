@@ -254,7 +254,7 @@ public enum CoreAdminOperation implements CoreAdminOp {
         final CoreSnapshot coreSnapshotAPI =
             new CoreSnapshot(it.req, it.rsp, coreContainer, it.handler.getCoreAdminAsyncTracker());
 
-        final ListCoreSnapshotsResponse response = coreSnapshotAPI.listSnapshots(coreName);
+        final ListCoreSnapshotsResponse response = coreSnapshotAPI.listCoreSnapshots(coreName);
 
         V2ApiUtils.squashIntoSolrResponseWithoutHeader(it.rsp, response);
       }),

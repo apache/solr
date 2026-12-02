@@ -101,7 +101,7 @@ public interface ReplicationApis {
         @Extension(properties = {@ExtensionProperty(name = RAW_OUTPUT_PROPERTY, value = "true")})
       })
   @Path("/files/{filePath}")
-  StreamingOutput fetchFile(
+  StreamingOutput fetchReplicationFile(
       @PathParam("filePath") String filePath,
       @Parameter(
               description =

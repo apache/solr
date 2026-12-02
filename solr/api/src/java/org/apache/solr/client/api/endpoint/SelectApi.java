@@ -49,7 +49,7 @@ public interface SelectApi {
   @Operation(
       summary = "Query a Solr core or collection using individual query parameters",
       tags = {"querying"})
-  FlexibleSolrJerseyResponse query(
+  FlexibleSolrJerseyResponse select(
       @QueryParam("q") String query,
       @QueryParam("fq") List<String> filterQueries,
       @QueryParam("fl") String fieldList,

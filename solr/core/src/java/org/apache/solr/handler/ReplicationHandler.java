@@ -395,7 +395,7 @@ public class ReplicationHandler extends RequestHandlerBase
       return;
     }
 
-    coreReplicationAPI.fetchFile(
+    coreReplicationAPI.fetchReplicationFile(
         fileName,
         dirType,
         solrParams.get(OFFSET),

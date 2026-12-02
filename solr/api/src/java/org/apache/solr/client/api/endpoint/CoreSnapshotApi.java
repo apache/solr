@@ -51,7 +51,7 @@ public interface CoreSnapshotApi {
   @Operation(
       summary = "List existing snapshots for the specified core.",
       tags = {"core-snapshots"})
-  ListCoreSnapshotsResponse listSnapshots(
+  ListCoreSnapshotsResponse listCoreSnapshots(
       @Parameter(
               description = "The name of the core for which to retrieve snapshots.",
               required = true)

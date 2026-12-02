@@ -107,7 +107,7 @@ public class CoreSnapshotAPITest extends SolrTestCaseJ4 {
       snapshotsToCleanup.add(snapshotName);
     }
 
-    final ListCoreSnapshotsResponse response = api.listSnapshots(coreName);
+    final ListCoreSnapshotsResponse response = api.listCoreSnapshots(coreName);
 
     assertEquals(5, response.snapshots.size());
   }
@@ -120,7 +120,7 @@ public class CoreSnapshotAPITest extends SolrTestCaseJ4 {
         expectThrows(
             SolrException.class,
             () -> {
-              api.listSnapshots(nonExistentCoreName);
+              api.listCoreSnapshots(nonExistentCoreName);
             });
     assertEquals(400, solrException.code());
     assertTrue(
@@ -139,7 +139,7 @@ public class CoreSnapshotAPITest extends SolrTestCaseJ4 {
     assertEquals(coreName, deleteResponse.coreName);
     assertEquals(snapshotName, deleteResponse.commitName);
 
-    final ListCoreSnapshotsResponse response = api.listSnapshots(coreName);
+    final ListCoreSnapshotsResponse response = api.listCoreSnapshots(coreName);
 
     assertEquals(0, response.snapshots.size());
   }

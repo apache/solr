@@ -83,7 +83,7 @@ public class CoreReplication extends ReplicationAPIBase implements ReplicationAp
 
   @Override
   @PermissionName(CORE_READ_PERM)
-  public StreamingOutput fetchFile(
+  public StreamingOutput fetchReplicationFile(
       String filePath,
       String dirType,
       String offset,

@@ -57,7 +57,7 @@ public class SnapshotBackupAPITest extends SolrTestCase {
         expectThrows(
             SolrException.class,
             () -> {
-              snapshotBackupApi.createBackup(null);
+              snapshotBackupApi.createReplicationBackup(null);
             });
     assertEquals(400, expected.code());
     assertEquals("Required request-body is missing", expected.getMessage());
@@ -72,7 +72,7 @@ public class SnapshotBackupAPITest extends SolrTestCase {
 
     final var responseBody =
         new TrackingSnapshotBackupAPI(solrCore, replicationHandlerConfig)
-            .createBackup(backupRequestBody);
+            .createReplicationBackup(backupRequestBody);
 
     assertEquals(7, TrackingSnapshotBackupAPI.numberToKeep.get());
     assertEquals(11, TrackingSnapshotBackupAPI.numberBackupsToKeep.get());

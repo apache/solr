@@ -103,7 +103,7 @@ public class CoreSnapshot extends CoreAdminAPIBase implements CoreSnapshotApi {
   /** This API is analogous to V1 (GET /solr/admin/cores?action=LISTSNAPSHOTS) */
   @Override
   @PermissionName(CORE_READ_PERM)
-  public ListCoreSnapshotsResponse listSnapshots(String coreName) throws Exception {
+  public ListCoreSnapshotsResponse listCoreSnapshots(String coreName) throws Exception {
     final ListCoreSnapshotsResponse response =
         instantiateJerseyResponse(ListCoreSnapshotsResponse.class);
 

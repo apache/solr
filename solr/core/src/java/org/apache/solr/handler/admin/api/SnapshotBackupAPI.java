@@ -60,7 +60,7 @@ public class SnapshotBackupAPI extends JerseyResource implements ReplicationBack
    */
   @Override
   @PermissionName(CORE_EDIT_PERM)
-  public ReplicationBackupResponse createBackup(
+  public ReplicationBackupResponse createReplicationBackup(
       @RequestBody ReplicationBackupRequestBody backupReplicationPayload) {
     ensureRequiredRequestBodyProvided(backupReplicationPayload);
     return doBackup(backupReplicationPayload);
