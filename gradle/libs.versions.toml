@@ -51,7 +51,7 @@ asciidoctor-tabs = "1.0.0-beta.6"
 azagniotov-langdetect = "12.5.2"
 barfuin-jacocolog = "4.0.3"
 bc-jose4j = "0.9.7"
-benmanes-caffeine = "3.3.1"
+benmanes-caffeine = "3.2.4"
 benmanes-versions = "0.67.0"
 bouncycastle = "1.87"
 # @keep Browserify version used in ref-guide
