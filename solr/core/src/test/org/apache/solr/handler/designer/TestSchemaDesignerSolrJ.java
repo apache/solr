@@ -141,7 +141,7 @@ public class TestSchemaDesignerSolrJ extends SolrCloudTestCase {
 
   /**
    * Deletes a field, a dynamic field (whose name has a {@code *} in the URL path) and a field type
-   * through the generated client, and checks that an unknown name returns a 404.
+   * through the generated client, and checks that an unknown name or configSet returns a 404.
    */
   @Test
   public void testDeleteSchemaObjects() throws Exception {
@@ -179,6 +179,11 @@ public class TestSchemaDesignerSolrJ extends SolrCloudTestCase {
     missing.setSchemaVersion(resp.schemaVersion);
     RemoteSolrException exc =
         expectThrows(RemoteSolrException.class, () -> missing.process(client));
+    assertEquals(SolrException.ErrorCode.NOT_FOUND.code, exc.code());
+
+    var notDesigned = new SchemaDesignerApi.DeleteField("notBeingDesigned", "keywords");
+    notDesigned.setSchemaVersion(0);
+    exc = expectThrows(RemoteSolrException.class, () -> notDesigned.process(client));
     assertEquals(SolrException.ErrorCode.NOT_FOUND.code, exc.code());
   }
 

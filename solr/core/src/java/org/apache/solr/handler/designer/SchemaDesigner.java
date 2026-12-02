@@ -948,15 +948,7 @@ public class SchemaDesigner extends JerseyResource
   @PermissionName(CONFIG_READ_PERM)
   public FlexibleSolrJerseyResponse query(String configSet) throws Exception {
     requireNotEmpty(CONFIG_SET_PARAM, configSet);
-    String mutableId = getMutableId(configSet);
-    if (!configExists(mutableId)) {
-      throw new SolrException(
-          SolrException.ErrorCode.BAD_REQUEST,
-          mutableId
-              + " configSet not found! Are you sure "
-              + configSet
-              + " was being edited by the schema designer?");
-    }
+    String mutableId = requireMutableConfigSet(configSet);
 
     if (!zkStateReader().getClusterState().hasCollection(mutableId)) {
       removeIndexedVersion(mutableId);
@@ -1607,17 +1599,26 @@ public class SchemaDesigner extends JerseyResource
     response.copyFrom = settings.getCopyFrom();
   }
 
-  protected String checkMutable(String configSet, int clientSchemaVersion) throws IOException {
-    // an apply just copies over the temp config to the "live" location
+  /**
+   * Returns the id of the configSet's mutable copy, or throws a 404 if the designer isn't editing
+   * the configSet.
+   */
+  protected String requireMutableConfigSet(String configSet) throws IOException {
     String mutableId = getMutableId(configSet);
     if (!configExists(mutableId)) {
       throw new SolrException(
-          SolrException.ErrorCode.BAD_REQUEST,
+          SolrException.ErrorCode.NOT_FOUND,
           mutableId
               + " configSet not found! Are you sure "
               + configSet
               + " was being edited by the schema designer?");
     }
+    return mutableId;
+  }
+
+  protected String checkMutable(String configSet, int clientSchemaVersion) throws IOException {
+    // an apply just copies over the temp config to the "live" location
+    String mutableId = requireMutableConfigSet(configSet);
 
     final int schemaVersionInZk = configSetHelper.getCurrentSchemaVersion(mutableId);
     if (schemaVersionInZk != -1) {
