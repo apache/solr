@@ -383,12 +383,14 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     // that are always null, analyzed with nested docs disabled
     String configSet = "mastodonStatuses";
     String json =
-        "[{\"id\":101,\"spoiler_text\":\"\",\"card\":null,"
-            + "\"application\":{\"id\":\"a1\",\"name\":\"Web\"},\"tags\":[],"
-            + "\"account\":{\"id\":\"u1\",\"username\":\"alice\"}},"
-            + "{\"id\":102,\"spoiler_text\":\"cw\",\"card\":null,\"application\":null,"
-            + "\"tags\":[{\"id\":\"t1\",\"tag_name\":\"solr\"}],"
-            + "\"account\":{\"id\":\"u2\",\"username\":\"bob\"}}]";
+        """
+        [{"id":101,"spoiler_text":"","card":null,
+          "application":{"id":"a1","name":"Web"},"tags":[],
+          "account":{"id":"u1","username":"alice"}},
+         {"id":102,"spoiler_text":"cw","card":null,"application":null,
+          "tags":[{"id":"t1","tag_name":"solr"}],
+          "account":{"id":"u2","username":"bob"}}]
+        """;
     when(mockReq.getContentStreams())
         .thenReturn(List.of(new ContentStreamBase.StringStream(json, JSON_MIME)));
 
@@ -410,8 +412,10 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
   public void testSuggestFieldsFromChildDocsAndMixedNumbers() throws Exception {
     String configSet = "childDocsAndMixedNumbers";
     String json =
-        "[{\"id\":\"1\",\"rating\":4.5,\"cast\":[{\"id\":\"1-1\",\"actor\":\"Jane\"}]},"
-            + "{\"id\":\"2\",\"rating\":3}]";
+        """
+        [{"id":"1","rating":4.5,"cast":[{"id":"1-1","actor":"Jane"}]},
+         {"id":"2","rating":3}]
+        """;
     when(mockReq.getContentStreams())
         .thenReturn(List.of(new ContentStreamBase.StringStream(json, JSON_MIME)));
 
