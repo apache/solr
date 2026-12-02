@@ -83,8 +83,8 @@ Searching from any Javadoc page now covers the whole API rather than the one mod
 
 === Language-Specific Fields Moved to `_multilingual`
 
-The shipped `_default` configset now contains general-purpose field types and dynamic fields, with generic stopword and synonym files.
-Language-specific text types, including `text_en` and its splitting variants, their dynamic fields, and language files have moved to the new `_multilingual` configset.
+Language-specific text types, including `text_en` and its splitting variants, their dynamic fields, and language files have moved out of the shipped `_default` configset into the new `_multilingual` configset.
+`_default` keeps its general-purpose field types, dynamic fields, and generic stopword and synonym files.
 The full distribution includes `_multilingual`; the slim distribution ships only `_default`.
 When creating a collection that needs types such as `text_en` or dynamic fields such as `*_txt_en` and `*_txt_fr`, select `_multilingual` explicitly, for example with `bin/solr create -c mycollection -d _multilingual`.
 The xref:indexing-guide:schema-designer.adoc[Schema Designer] can also add selected languages from `_multilingual` to a schema copied from `_default`.
