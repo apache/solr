@@ -112,7 +112,9 @@ See the `fetchFile()` method in `ReplicationApis.java` for a concrete example.
 Each interface method name becomes the operation's OpenAPI `operationId`, which names the generated SolrJ request class (e.g. `CoreSnapshotsApi.ListSnapshots`) and the JS and Python client methods.
 OpenAPI requires operationIds to be unique across *all* v2 APIs; when two methods share a name, swagger renames one to `name_1`, which leaks into the client names (e.g. `Query1`).
 
-Use the natural method name anyway.
+Name methods verb plus noun, e.g. `listSnapshots` or `createCollection`, rather than a bare verb like `list`; tags often group several resources, and bare verbs collide with reserved words in the generated clients.
+
+Use the natural method name even if another API already has it.
 If another API already uses it, set an `operationId` of `<tag>_<methodName>` on the `@Operation`, using the camel-cased tag:
 
 ```
