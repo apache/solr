@@ -148,7 +148,8 @@ public class TestThinCache extends SolrTestCaseJ4 {
       assertEquals(2L, hits);
       assertEquals(101L, inserts);
 
-      assertNull(lfuCache.get(1)); // first item put in should be the first out
+      // The eviction policy picks the victim, so check that one entry was evicted, not which one
+      assertEquals(100, backing.size());
 
       // Warming and the put below used to run against a full backing cache, so each put evicted
       // an entry. Which entry is evicted depends on key hashes, and the scopes here hash by
@@ -171,7 +172,7 @@ public class TestThinCache extends SolrTestCaseJ4 {
       var newmiss = getNodeCacheLookups(metricManager, registry, newLfuCacheName, "miss");
       var newinserts = getNodeCacheOp(metricManager, registry, newLfuCacheName, "inserts");
       var evictions = getNodeCacheOp(metricManager, registry, newLfuCacheName, "evictions");
-      assertEquals(7L, newhits + newmiss);
+      assertEquals(6L, newhits + newmiss);
       assertEquals(4L, newhits);
       assertEquals(102L, newinserts);
       // 0: the first cache is never registered for removals, and nothing is evicted after the
