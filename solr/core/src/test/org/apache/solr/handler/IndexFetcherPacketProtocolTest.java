@@ -180,7 +180,7 @@ public class IndexFetcherPacketProtocolTest extends SolrTestCaseJ4 {
     // Corrupt the checksum bytes (bytes 4-11 after packet size)
     // Stream format: int(size) + long(checksum) + data
     if (streamBytes.length > 12) {
-      streamBytes[5] ^= 0xFF; // Flip bits in checksum
+      streamBytes[5] = (byte) (streamBytes[5] ^ 0xFF);
     }
 
     ByteArrayOutputStream output = new ByteArrayOutputStream();
