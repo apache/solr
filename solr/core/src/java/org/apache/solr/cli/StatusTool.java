@@ -233,12 +233,12 @@ public class StatusTool extends ToolBase {
     if (printStopPort) {
       Optional<SolrProcess> proc =
           port == null ? Optional.empty() : processMgr.processForPort(port);
-      if (proc.isEmpty()) {
-        CLIO.err("Could not find a running Solr on port " + port);
+      if (proc.isEmpty() || proc.get().stopPort().isEmpty()) {
+        CLIO.err("Could not find the stop port of a running Solr on port " + port);
         runtime.exit(1);
         return 1;
       }
-      CLIO.out(String.valueOf(proc.get().stopPort()));
+      CLIO.out(String.valueOf(proc.get().stopPort().getAsInt()));
       runtime.exit(0);
       return 0;
     }

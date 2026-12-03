@@ -106,9 +106,8 @@ public class SolrProcessManagerTest extends SolrTestCase {
                 "-Dsolr.port.listen=" + port,
                 "-DisHttps=" + https,
                 "-D" + SolrProcessManager.PROCESS_SCAN_MARKER + "=" + SCAN_MARKER));
-    if (stopPort > 0) {
-      command.add("-DSTOP.PORT=" + stopPort);
-    }
+    command.add("-DSTOP.PORT=" + stopPort);
+    command.add("-Ddecoy=-DSTOP.PORT=1");
     command.addAll(
         List.of(
             "-cp",
@@ -183,14 +182,14 @@ public class SolrProcessManagerTest extends SolrTestCase {
     SolrProcess http = solrProcessManager.processForPort(processHttp.getKey()).orElseThrow();
     assertEquals(processHttp.getValue().pid(), http.pid());
     assertEquals(processHttp.getKey().intValue(), http.port());
-    assertEquals(processHttp.getKey() - 1000, http.stopPort());
+    assertTrue(http.stopPort().isEmpty());
     assertFalse(http.isHttps());
     assertEquals("http://localhost:" + processHttp.getKey() + "/solr", http.getLocalUrl());
 
     SolrProcess https = solrProcessManager.processForPort(processHttps.getKey()).orElseThrow();
     assertEquals(processHttps.getValue().pid(), https.pid());
     assertEquals(processHttps.getKey().intValue(), https.port());
-    assertEquals(EXPLICIT_STOP_PORT, https.stopPort());
+    assertEquals(EXPLICIT_STOP_PORT, https.stopPort().getAsInt());
     assertTrue(https.isHttps());
     assertEquals("https://localhost:" + processHttps.getKey() + "/solr", https.getLocalUrl());
   }

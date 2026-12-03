@@ -1299,6 +1299,7 @@ GOTO :eof
     -Dlog4j.configurationFile="file:///%DEFAULT_SERVER_DIR%\resources\log4j2-console.xml" ^
     -classpath "%SOLR_TIP%\lib\*;%DEFAULT_SERVER_DIR%\solr-webapp\webapp\WEB-INF\lib\*;%DEFAULT_SERVER_DIR%\lib\ext\*" ^
     org.apache.solr.cli.SolrCLI status -p %1 --stop-port >"%STOP_PORT_OUT%" 2>%STOP_PORT_ERR%
+  set STOP_PORT_RC=!ERRORLEVEL!
   IF EXIST "%STOP_PORT_OUT%" (
     REM Iterating the file takes its last line, as 'tail -1' does in bin/solr.
     for /f "usebackq delims=" %%s in ("%STOP_PORT_OUT%") do set "RESOLVED_STOP_PORT=%%~s"
@@ -1307,6 +1308,7 @@ GOTO :eof
   REM Only a bare number is an answer; anything else means the tool could not resolve the port.
   echo(!RESOLVED_STOP_PORT!| findstr /r /c:"^[0-9][0-9]*$" >nul
   IF ERRORLEVEL 1 set RESOLVED_STOP_PORT=
+  IF NOT "!STOP_PORT_RC!"=="0" set RESOLVED_STOP_PORT=
   IF "!RESOLVED_STOP_PORT!"=="" (
     IF "%STOP_PORT%"=="" (set /A "RESOLVED_STOP_PORT=%1 - 1000") ELSE (set RESOLVED_STOP_PORT=%STOP_PORT%)
   )

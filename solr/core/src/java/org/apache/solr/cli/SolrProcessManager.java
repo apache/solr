@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -46,9 +47,6 @@ import org.slf4j.LoggerFactory;
 /** Class to interact with Solr OS processes */
 public class SolrProcessManager {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
-
-  /** The stop port {@code bin/solr} derives from the listen port unless STOP_PORT is set. */
-  private static final int DEFAULT_STOP_PORT_OFFSET = 1000;
 
   private static final String STOP_PORT_ARG = "-DSTOP.PORT=";
 
@@ -94,7 +92,7 @@ public class SolrProcessManager {
                     ph -> {
                       int port = parsePortFromProcess(ph).orElseThrow();
                       return new SolrProcess(
-                          ph.pid(), port, parseStopPortFromProcess(ph, port), isProcessSsl(ph));
+                          ph.pid(), port, parseStopPortFromProcess(ph), isProcessSsl(ph));
                     }));
     portProcessMap =
         pidProcessMap.values().stream().collect(Collectors.toUnmodifiableMap(p -> p.port, p -> p));
@@ -178,21 +176,24 @@ public class SolrProcessManager {
   }
 
   /**
-   * Finds the Jetty stop port of a running node from its {@code -DSTOP.PORT} argument, falling back
-   * to the port that {@code bin/solr} derives when nothing was configured.
+   * Finds the Jetty stop port of a running node from its last {@code -DSTOP.PORT} argument. Empty
+   * if there is none or it is not a port that can be connected to, e.g. 0 (picked by Jetty) or -1
+   * (disabled).
    */
-  private int parseStopPortFromProcess(ProcessHandle ph, int port) {
+  private OptionalInt parseStopPortFromProcess(ProcessHandle ph) {
     for (String arg : arguments(ph).reversed()) {
-      int idx = arg.indexOf(STOP_PORT_ARG);
-      if (idx >= 0) {
+      // Arguments split from a Windows command line may still carry their quotes
+      String unquoted = arg.startsWith("\"") ? arg.replace("\"", "") : arg;
+      if (unquoted.startsWith(STOP_PORT_ARG)) {
         try {
-          return Integer.parseInt(arg.substring(idx + STOP_PORT_ARG.length()));
+          int stopPort = Integer.parseInt(unquoted.substring(STOP_PORT_ARG.length()));
+          return stopPort > 0 && stopPort <= 65535 ? OptionalInt.of(stopPort) : OptionalInt.empty();
         } catch (NumberFormatException e) {
-          log.warn("Ignoring unparseable {} of process {}", arg, ph.pid());
+          return OptionalInt.empty();
         }
       }
     }
-    return port - DEFAULT_STOP_PORT_OFFSET;
+    return OptionalInt.empty();
   }
 
   private boolean isProcessSsl(ProcessHandle ph) {
@@ -270,8 +271,12 @@ public class SolrProcessManager {
     }
   }
 
-  /** Represents a running Solr process */
-  public record SolrProcess(long pid, int port, int stopPort, boolean isHttps) {
+  /**
+   * Represents a running Solr process
+   *
+   * @param stopPort the Jetty stop port from the process arguments, empty if unknown
+   */
+  public record SolrProcess(long pid, int port, OptionalInt stopPort, boolean isHttps) {
 
     public String getLocalUrl() {
       return String.format(Locale.ROOT, "%s://localhost:%s/solr", isHttps ? "https" : "http", port);
