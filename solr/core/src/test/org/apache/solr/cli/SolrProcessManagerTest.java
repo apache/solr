@@ -58,6 +58,7 @@ public class SolrProcessManagerTest extends SolrTestCase {
     writePidFile(processHttp);
     writePidFile(processHttps);
     Files.writeString(pidDir.resolve("solr-99999.pid"), "99999"); // Stale
+    Files.writeString(pidDir.resolve("solr-99998.pid"), ""); // Being written
     // The legacy Windows port file is no longer read
     Files.writeString(
         pidDir.resolve("solr-" + processHttp.getKey() + ".port"),
@@ -160,6 +161,9 @@ public class SolrProcessManagerTest extends SolrTestCase {
     assertEquals(2, processes.size());
     assertFalse(
         "Stale PID file should have been deleted", Files.exists(pidDir.resolve("solr-99999.pid")));
+    assertTrue(
+        "Unreadable PID file should be skipped, not deleted",
+        Files.exists(pidDir.resolve("solr-99998.pid")));
     assertTrue(
         "Legacy .port file should be left alone, not scanned",
         Files.exists(pidDir.resolve("solr-" + processHttp.getKey() + ".port")));

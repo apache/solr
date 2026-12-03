@@ -135,7 +135,16 @@ public class SolrProcessManager {
         Files.list(pidDir)
             .filter(p -> pidFilePattern.matcher(p.getFileName().toString()).matches())) {
       for (Path p : pidFiles.toList()) {
-        Long pid = Long.valueOf(Files.readAllLines(p).getFirst().trim());
+        long pid;
+        try {
+          pid = Long.parseLong(Files.readString(p).trim());
+        } catch (NumberFormatException e) {
+          // Empty or partly written, e.g. by a start that is still in progress
+          if (log.isDebugEnabled()) {
+            log.debug("Skipping unreadable PID file {}", p.getFileName());
+          }
+          continue;
+        }
         Optional<SolrProcess> process = getProcessForPid(pid);
         if (process.isPresent()) {
           processes.add(process.get());

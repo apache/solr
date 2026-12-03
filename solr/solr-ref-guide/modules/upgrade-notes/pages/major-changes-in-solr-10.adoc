@@ -95,6 +95,8 @@ The v1 `CLUSTERSTATUS` command is unchanged, and `includeAll` still defaults to 
 
 On Windows, `bin\solr.cmd` now writes a true `solr-<port>.pid` file instead of relying on the `solr-<port>.port` file.
 The `solr-<port>.port` file is deprecated and will no longer be written in Solr 11.0.
+A foreground start no longer writes it.
+`bin\solr.cmd stop --all` only finds nodes with a `.pid` file, so stop running nodes with the old script before upgrading.
 
 === Field mutating update processors now change child documents
 
