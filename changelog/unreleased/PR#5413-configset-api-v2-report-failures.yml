@@ -1,0 +1,9 @@
+title: >
+  The v2 configset delete API (DELETE /api/configsets/{name}) now returns an error when the
+  delete fails, such as for a configset still used by a collection, instead of reporting success.
+type: fixed
+authors:
+  - name: Eric Pugh
+links:
+  - name: PR#5413
+    url: https://github.com/apache/solr/pull/5413
