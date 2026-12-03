@@ -814,7 +814,7 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
     final Set<String> usedLangs =
         schema.getFields().values().stream()
             .filter(f -> isTextType(f.getType()))
-            .map(f -> languageOf(f.getType().getTypeName().substring(TEXT_PREFIX_LEN)))
+            .map(f -> languageOfType(f.getType().getTypeName()))
             .collect(Collectors.toSet());
 
     // don't remove types / files for langs that are explicitly being used by a field
@@ -825,8 +825,7 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
         types.values().stream()
             .filter(this::isTextType)
             .map(FieldType::getTypeName)
-            .filter(
-                typeName -> !languages.contains(languageOf(typeName.substring(TEXT_PREFIX_LEN))))
+            .filter(typeName -> !languages.contains(languageOfType(typeName)))
             .filter(t -> !usedTypes.contains(t)) // not explicitly used by a field
             .collect(Collectors.toSet());
 
@@ -1008,9 +1007,11 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
   }
 
   private boolean isLangTextType(final FieldType t, final Set<String> langSet) {
-    return isTextType(t)
-        && (langSet == null
-            || langSet.contains(languageOf(t.getTypeName().substring(TEXT_PREFIX_LEN))));
+    return isTextType(t) && (langSet == null || langSet.contains(languageOfType(t.getTypeName())));
+  }
+
+  private static String languageOfType(String textTypeName) {
+    return languageOf(textTypeName.substring(TEXT_PREFIX_LEN));
   }
 
   /**

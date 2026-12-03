@@ -144,6 +144,10 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     assertNotNull(response.configSet);
     assertNotNull(response.schemaVersion);
     assertEquals(Integer.valueOf(2), response.numDocs);
+    // new designs start without nested docs even though _default has the nested docs fields
+    assertFalse(response.enableNestedDocs);
+    assertFalse(
+        schemaDesigner.loadLatestSchema(getMutableId(configSet)).hasExplicitField("_root_"));
 
     reqParams.clear();
     reqParams.set(CONFIG_SET_PARAM, configSet);
@@ -736,14 +740,12 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     assertEquals("string", field.get("type"));
 
     String mutableId = getMutableId(configSet);
-    SchemaDesignerConfigSetHelper configSetHelper =
-        new SchemaDesignerConfigSetHelper(cc, SchemaDesigner.newSchemaSuggester());
     ManagedIndexSchema schema = schemaDesigner.loadLatestSchema(mutableId);
 
     // make it required
     Map<String, Object> updateField =
         Map.of("name", fieldName, "type", field.get("type"), "required", true);
-    configSetHelper.updateField(configSet, updateField, schema);
+    helper.updateField(configSet, updateField, schema);
 
     schema = schemaDesigner.loadLatestSchema(mutableId);
     SchemaField schemaField = schema.getField(fieldName);
@@ -751,7 +753,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
 
     updateField =
         Map.of("name", fieldName, "type", field.get("type"), "required", false, "stored", false);
-    configSetHelper.updateField(configSet, updateField, schema);
+    helper.updateField(configSet, updateField, schema);
     schema = schemaDesigner.loadLatestSchema(mutableId);
     schemaField = schema.getField(fieldName);
     assertFalse(schemaField.isRequired());
@@ -769,7 +771,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
             false,
             "multiValued",
             true);
-    configSetHelper.updateField(configSet, updateField, schema);
+    helper.updateField(configSet, updateField, schema);
     schema = schemaDesigner.loadLatestSchema(mutableId);
     schemaField = schema.getField(fieldName);
     assertFalse(schemaField.isRequired());
@@ -777,7 +779,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     assertTrue(schemaField.multiValued());
 
     updateField = Map.of("name", fieldName, "type", "strings", "copyDest", "_text_");
-    configSetHelper.updateField(configSet, updateField, schema);
+    helper.updateField(configSet, updateField, schema);
     schema = schemaDesigner.loadLatestSchema(mutableId);
     schemaField = schema.getField(fieldName);
     assertTrue(schemaField.multiValued());
@@ -797,7 +799,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     schema = schemaDesigner.loadLatestSchema(mutableId);
     updateField =
         Map.of("name", fieldName, "type", "strings", "stored", false, SchemaMetadata.META, meta);
-    configSetHelper.updateField(configSet, updateField, schema);
+    helper.updateField(configSet, updateField, schema);
     schema = schemaDesigner.loadLatestSchema(mutableId);
     schemaField = schema.getField(fieldName);
     assertFalse(schemaField.stored());

@@ -223,11 +223,7 @@ public class SchemaDesigner extends JerseyResource
     SolrConfig srcConfig = exists ? configSetHelper.loadSolrConfig(configSet) : null;
     boolean mutableExists = configExists(mutableId);
     SolrConfig solrConfig = mutableExists ? configSetHelper.loadSolrConfig(mutableId) : srcConfig;
-    SchemaDesignerSettings settings =
-        !mutableExists && srcConfig != null
-            ? settingsDAO.getPublishedSettings(
-                srcConfig, () -> configSetHelper.loadLatestSchema(srcConfig))
-            : settingsDAO.getSettings(solrConfig);
+    SchemaDesignerSettings settings = settingsDAO.getSettings(solrConfig);
     addSettingsToResponse(settings, response);
 
     response.schemaVersion = configSetHelper.getCurrentSchemaVersion(mutableId);
@@ -1104,11 +1100,10 @@ public class SchemaDesigner extends JerseyResource
       configSetHelper.checkSchemaVersion(mutableId, schemaVersion, schema.getSchemaZkVersion());
     }
 
-    final ManagedIndexSchema loadedSchema = schema;
     SchemaDesignerSettings settings =
-        isNew && publishedVersion != -1
-            ? settingsDAO.getPublishedSettings(solrConfig, () -> loadedSchema)
-            : settingsDAO.getSettings(solrConfig);
+        isNew && publishedVersion == -1
+            ? settingsDAO.getNewDesignSettings(solrConfig)
+            : settingsDAO.getSettings(solrConfig, schema);
     if (isNew) {
       if (!configSet.equals(copyFrom)) {
         settings.setDisabled(false);

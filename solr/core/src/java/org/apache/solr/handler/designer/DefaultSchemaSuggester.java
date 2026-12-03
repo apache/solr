@@ -200,10 +200,8 @@ public class DefaultSchemaSuggester implements SchemaSuggester {
     Map<String, List<Object>> mapByField = new HashMap<>();
     Set<String> childLabels = new HashSet<>();
     docs.forEach(doc -> transposeDoc(doc, mapByField, childLabels));
-    // a child label can be null or empty in some samples, and a field with no values in any sample
-    // has nothing to guess its type from, so neither belongs in the schema
+    // a child label can be null or empty in some samples, so it may still have been collected
     mapByField.keySet().removeAll(childLabels);
-    mapByField.values().removeIf(List::isEmpty);
     return mapByField;
   }
 
@@ -224,14 +222,15 @@ public class DefaultSchemaSuggester implements SchemaSuggester {
         }
         continue;
       }
-      List<Object> values = mapByField.computeIfAbsent(field.getName(), k -> new ArrayList<>());
       List<Object> nonNull =
           field.getValues() == null
               ? List.of()
               : field.getValues().stream().filter(Objects::nonNull).toList();
       if (!nonNull.isEmpty()) {
         // flatten single values so every field doesn't end up multivalued
-        values.add(nonNull.size() == 1 ? nonNull.getFirst() : nonNull);
+        mapByField
+            .computeIfAbsent(field.getName(), k -> new ArrayList<>())
+            .add(nonNull.size() == 1 ? nonNull.getFirst() : nonNull);
       }
     }
     if (doc.hasChildDocuments()) {

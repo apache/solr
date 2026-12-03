@@ -27,7 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Supplier;
+import java.util.function.BooleanSupplier;
 import org.apache.solr.cloud.ZkController;
 import org.apache.solr.cloud.ZkSolrResourceLoader;
 import org.apache.solr.common.cloud.SolrZkClient;
@@ -61,26 +61,27 @@ class SchemaDesignerSettingsDAO implements SchemaDesignerConstants {
     return getSettings(solrConfig);
   }
 
-  /**
-   * Settings for opening an already published configSet. If the designer never stored a nested docs
-   * setting for it, the setting reflects whether its schema has the nested docs fields, so opening
-   * it does not remove them.
-   */
-  SchemaDesignerSettings getPublishedSettings(
-      SolrConfig solrConfig, Supplier<ManagedIndexSchema> schemaSupplier) {
-    SchemaDesignerSettings settings = getSettings(solrConfig);
-    ConfigOverlay overlay = solrConfig.getOverlay();
-    Map<String, Object> userProps = overlay != null ? overlay.getUserProps() : null;
-    if (userProps == null || !userProps.containsKey(DESIGNER_KEY + ENABLE_NESTED_DOCS_PARAM)) {
-      ManagedIndexSchema schema = schemaSupplier.get();
-      settings.setNestedDocsEnabled(
-          schema.hasExplicitField(ROOT_FIELD_NAME)
-              || schema.hasExplicitField(NEST_PATH_FIELD_NAME));
-    }
-    return settings;
+  SchemaDesignerSettings getSettings(SolrConfig solrConfig) {
+    return getSettings(
+        solrConfig, () -> hasNestedDocsFields(configSetHelper.loadLatestSchema(solrConfig)));
   }
 
-  SchemaDesignerSettings getSettings(SolrConfig solrConfig) {
+  /** Same as {@link #getSettings(SolrConfig)} but reuses an already loaded schema. */
+  SchemaDesignerSettings getSettings(SolrConfig solrConfig, ManagedIndexSchema schema) {
+    return getSettings(solrConfig, () -> hasNestedDocsFields(schema));
+  }
+
+  /** Settings for a new design, which starts without nested docs unless a setting is stored. */
+  SchemaDesignerSettings getNewDesignSettings(SolrConfig solrConfig) {
+    return getSettings(solrConfig, () -> false);
+  }
+
+  /**
+   * If the designer never stored a nested docs setting, it reflects whether the schema has the
+   * nested docs fields, so opening an existing schema does not remove them.
+   */
+  private SchemaDesignerSettings getSettings(
+      SolrConfig solrConfig, BooleanSupplier nestedDocsDefault) {
     Map<String, Object> map = new HashMap<>();
 
     boolean isFieldGuessingEnabled = true;
@@ -96,9 +97,16 @@ class SchemaDesignerSettingsDAO implements SchemaDesignerConstants {
     map.putIfAbsent(AUTO_CREATE_FIELDS, isFieldGuessingEnabled);
     map.putIfAbsent(DESIGNER_KEY + LANGUAGES_PARAM, List.of());
     map.putIfAbsent(DESIGNER_KEY + ENABLE_DYNAMIC_FIELDS_PARAM, true);
-    map.putIfAbsent(DESIGNER_KEY + ENABLE_NESTED_DOCS_PARAM, false);
+    map.computeIfAbsent(
+        DESIGNER_KEY + ENABLE_NESTED_DOCS_PARAM,
+        k -> solrConfig != null && nestedDocsDefault.getAsBoolean());
 
     return new SchemaDesignerSettings(map);
+  }
+
+  private static boolean hasNestedDocsFields(ManagedIndexSchema schema) {
+    return schema.hasExplicitField(ROOT_FIELD_NAME)
+        || schema.hasExplicitField(NEST_PATH_FIELD_NAME);
   }
 
   boolean persistIfChanged(String configSet, SchemaDesignerSettings settings) throws IOException {

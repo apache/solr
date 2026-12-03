@@ -557,7 +557,7 @@ public class AddSchemaFieldsUpdateProcessorFactory extends UpdateRequestProcesso
               solrInputFields = new ArrayList<>();
               unknownFields.put(fieldName, solrInputFields);
             }
-            solrInputFields.add(doc.getField(fieldName));
+            solrInputFields.add(field);
           }
         }
       }
