@@ -617,3 +617,12 @@ configure(project(":solr:modules:extraction")) {
     }
   }
 }
+
+// Exclude generate JMH classes
+configure(project(":solr:benchmark")) {
+  plugins.withId(libs.plugins.ltgt.errorprone.get().pluginId) {
+    tasks.withType(JavaCompile) {
+      options.errorprone.excludedPaths = ".*/build/generated/.*"
+    }
+  }
+}
