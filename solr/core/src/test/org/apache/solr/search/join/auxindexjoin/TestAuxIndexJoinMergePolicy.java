@@ -183,7 +183,8 @@ public class TestAuxIndexJoinMergePolicy extends SolrTestCase {
   private Set<String> searchAllParents(
       IndexSearcher parentsSearcher, IndexSearcher childrenSearcher) throws IOException {
     Query aiJoinQuery =
-        joinIndex.newJoinQuery(PARENT_ID_FK, new MatchAllDocsQuery(), childrenSearcher, PARENT_ID);
+        joinIndex.newJoinQuery(
+            PARENT_ID_FK, MatchAllDocsQuery.INSTANCE, childrenSearcher, PARENT_ID);
     TopDocs topDocs =
         parentsSearcher.search(aiJoinQuery, parentsSearcher.getIndexReader().maxDoc());
     Set<String> parentIds = new TreeSet<>();
@@ -625,7 +626,8 @@ public class TestAuxIndexJoinMergePolicy extends SolrTestCase {
 
       Query joinQuery =
           parents.rewrite(
-              joinIndex.newJoinQuery(PARENT_ID_FK, new MatchAllDocsQuery(), children, PARENT_ID));
+              joinIndex.newJoinQuery(
+                  PARENT_ID_FK, MatchAllDocsQuery.INSTANCE, children, PARENT_ID));
       // the weight snapshots which pair columns exist right now...
       Weight weight = joinQuery.createWeight(parents, ScoreMode.COMPLETE_NO_SCORES, 1f);
 

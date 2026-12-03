@@ -290,7 +290,7 @@ public class RecoveryStrategy implements Runnable, Closeable {
             log.debug(
                 "{} replicated {} from core {} on node {} gen: {} data: {} index: {} newIndex: {} files: {}",
                 core.getCoreContainer().getZkController().getNodeName(),
-                searcher.count(new MatchAllDocsQuery()),
+                searcher.count(MatchAllDocsQuery.INSTANCE),
                 leaderCore,
                 leaderBaseUrl,
                 (null == commit ? "null" : commit.getGeneration()),
@@ -937,7 +937,7 @@ public class RecoveryStrategy implements Runnable, Closeable {
       RefCounted<SolrIndexSearcher> searchHolder = core.getNewestSearcher(false);
       SolrIndexSearcher searcher = searchHolder.get();
       try {
-        final int totalHits = searcher.count(new MatchAllDocsQuery());
+        final int totalHits = searcher.count(MatchAllDocsQuery.INSTANCE);
         final String nodeName = core.getCoreContainer().getZkController().getNodeName();
         log.debug("[{}] {} [{} total hits]", nodeName, op, totalHits);
       } finally {

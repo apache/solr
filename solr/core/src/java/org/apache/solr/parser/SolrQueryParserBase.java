@@ -718,7 +718,7 @@ public abstract class SolrQueryParserBase extends QueryBuilder {
    * @return new MatchAllDocsQuery instance
    */
   protected Query newMatchAllDocsQuery() {
-    return new MatchAllDocsQuery();
+    return MatchAllDocsQuery.INSTANCE;
   }
 
   /**
@@ -1247,7 +1247,7 @@ public abstract class SolrQueryParserBase extends QueryBuilder {
                 // query parser. This happens when a field tries to parse a query term that has a
                 // type incompatible with the field e.g. a numerical field trying to parse a textual
                 // query term
-                subqs.add(new MatchNoDocsQuery());
+                subqs.add(MatchNoDocsQuery.INSTANCE);
               }
             }
             if (subqs.size() == 1) {

@@ -76,7 +76,7 @@ class RequestSyncShardOp implements CoreAdminHandler.CoreAdminOp {
                 log.debug(
                     "{} synced {}",
                     core.getCoreContainer().getZkController().getNodeName(),
-                    searcher.count(new MatchAllDocsQuery()));
+                    searcher.count(MatchAllDocsQuery.INSTANCE));
               }
             } finally {
               searchHolder.decref();

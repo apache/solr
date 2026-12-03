@@ -129,7 +129,7 @@ public class TestReplicationHandlerBackup extends SolrTestCaseJ4 {
     try (Directory dir = new NIOFSDirectory(backup);
         IndexReader reader = DirectoryReader.open(dir)) {
       IndexSearcher searcher = new IndexSearcher(reader);
-      TopDocs hits = searcher.search(new MatchAllDocsQuery(), 1);
+      TopDocs hits = searcher.search(MatchAllDocsQuery.INSTANCE, 1);
       assertEquals(nDocs, hits.totalHits.value());
     }
   }

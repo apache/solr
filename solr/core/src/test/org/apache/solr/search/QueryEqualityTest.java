@@ -2049,7 +2049,7 @@ public class QueryEqualityTest extends SolrTestCaseJ4 {
       var schemaField = req.getSchema().getField("_nest_path_");
       Query expectedQ =
           new BooleanQuery.Builder()
-              .add(new MatchAllDocsQuery(), BooleanClause.Occur.MUST)
+              .add(MatchAllDocsQuery.INSTANCE, BooleanClause.Occur.MUST)
               .add(
                   schemaField.getType().getExistenceQuery(null, schemaField),
                   BooleanClause.Occur.MUST_NOT)

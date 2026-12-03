@@ -1057,8 +1057,6 @@ public class SolrIndexSearcher extends IndexSearcher implements Closeable, SolrI
     return answer;
   }
 
-  private static final MatchAllDocsQuery MATCH_ALL_DOCS_QUERY = new MatchAllDocsQuery();
-
   /** Used as a synchronization point to handle the lazy-init of {@link #liveDocs}. */
   private final Object liveDocsCacheLock = new Object();
 
@@ -1126,7 +1124,8 @@ public class SolrIndexSearcher extends IndexSearcher implements Closeable, SolrI
       liveDocsNaiveCacheHitCount.increment();
     } else {
       docs = populateLiveDocs(this::computeLiveDocs);
-      // assert DocSetUtil.equals(docs, DocSetUtil.createDocSetGeneric(this, MATCH_ALL_DOCS_QUERY));
+      // assert DocSetUtil.equals(docs, DocSetUtil.createDocSetGeneric(this,
+      // MatchAllDocsQuery.INSTANCE));
     }
     assert docs.size() == numDocs();
     return docs;
@@ -1192,7 +1191,7 @@ public class SolrIndexSearcher extends IndexSearcher implements Closeable, SolrI
       collector = pf.postFilter;
     }
 
-    Query query = pf.filter != null ? pf.filter : MATCH_ALL_DOCS_QUERY;
+    Query query = pf.filter != null ? pf.filter : MatchAllDocsQuery.INSTANCE;
 
     search(query, collector);
 

@@ -384,7 +384,7 @@ public class ExpandComponent extends SearchComponent implements PluginInfoInitia
       // we need to also consider docs w/o a field value
       final BooleanQuery.Builder inner = new BooleanQuery.Builder();
       inner.add(fieldType.getExistenceQuery(null, schemaField), BooleanClause.Occur.MUST_NOT);
-      inner.add(new MatchAllDocsQuery(), BooleanClause.Occur.MUST);
+      inner.add(MatchAllDocsQuery.INSTANCE, BooleanClause.Occur.MUST);
       final BooleanQuery.Builder outer = new BooleanQuery.Builder();
       outer.add(inner.build(), BooleanClause.Occur.SHOULD);
       outer.add(groupQuery, BooleanClause.Occur.SHOULD);

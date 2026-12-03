@@ -39,7 +39,7 @@ public class FilterQuery extends ExtendedQueryBase {
 
   public FilterQuery(Query q) {
     if (q == null) {
-      this.q = new MatchNoDocsQuery();
+      this.q = MatchNoDocsQuery.INSTANCE;
       return;
     }
     this.q = q;

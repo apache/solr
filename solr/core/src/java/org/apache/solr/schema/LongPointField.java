@@ -72,7 +72,7 @@ public class LongPointField extends PointField implements LongValueFieldType {
     } else {
       actualMin = parseLongFromUser(field.getName(), min);
       if (!minInclusive) {
-        if (actualMin == Long.MAX_VALUE) return new MatchNoDocsQuery();
+        if (actualMin == Long.MAX_VALUE) return MatchNoDocsQuery.INSTANCE;
         actualMin++;
       }
     }
@@ -81,7 +81,7 @@ public class LongPointField extends PointField implements LongValueFieldType {
     } else {
       actualMax = parseLongFromUser(field.getName(), max);
       if (!maxInclusive) {
-        if (actualMax == Long.MIN_VALUE) return new MatchNoDocsQuery();
+        if (actualMax == Long.MIN_VALUE) return MatchNoDocsQuery.INSTANCE;
         actualMax--;
       }
     }
