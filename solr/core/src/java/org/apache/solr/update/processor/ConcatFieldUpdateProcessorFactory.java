@@ -83,8 +83,7 @@ public final class ConcatFieldUpdateProcessorFactory extends FieldMutatingUpdate
           result.setValue(
               src.getValues().stream().map(String::valueOf).collect(Collectors.joining(delimiter)));
           return result;
-        },
-        false);
+        });
   }
 
   @Override

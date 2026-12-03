@@ -72,11 +72,12 @@ public abstract class FieldMutatingUpdateProcessor extends UpdateRequestProcesso
   protected abstract SolrInputField mutate(final SolrInputField src);
 
   /**
-   * Whether {@link #mutate} is applied to each atomic update operand. Return <code>false</code> if
-   * <code>mutate</code> acts on all of a field's values together (e.g. counting them).
+   * Whether {@link #mutate} is applied to each atomic update operand. The default is <code>false
+   * </code>: <code>mutate</code> acts on all of a field's values together (e.g. counting them).
+   * Processors that mutate one value at a time override this to opt in.
    */
   protected boolean mutateAtomicOperands() {
-    return true;
+    return false;
   }
 
   /**
@@ -340,12 +341,13 @@ public abstract class FieldMutatingUpdateProcessor extends UpdateRequestProcesso
       FieldNameSelector selector,
       UpdateRequestProcessor next,
       Function<SolrInputField, SolrInputField> fun) {
-    return mutator(selector, next, fun, true);
+    return mutator(selector, next, fun, false);
   }
 
   /**
    * As {@link #mutator(FieldNameSelector, UpdateRequestProcessor, Function)}; if <code>
-   * applyToAtomicOperands</code> is false, atomic updates are passed to <code>fun</code> unchanged.
+   * applyToAtomicOperands</code> is true, <code>fun</code> is applied to each atomic update operand
+   * instead of passing atomic updates to <code>fun</code> unchanged.
    */
   public static FieldMutatingUpdateProcessor mutator(
       FieldNameSelector selector,

@@ -834,9 +834,9 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
     d = runProcessor(optOut, doc(f("id", "1111"), f("name", "aaa", "bbb")));
     assertEquals(List.of("AAA", "BBB"), List.copyOf(d.getFieldValues("name")));
 
-    // without the opt-out, the same function mutates the operands instead
+    // with the opt-in, the same function mutates the operands instead
     UpdateRequestProcessor optIn =
-        FieldMutatingUpdateProcessor.mutator(fieldName -> true, null, upperCaseValues);
+        FieldMutatingUpdateProcessor.mutator(fieldName -> true, null, upperCaseValues, true);
     d = runProcessor(optIn, doc(f("id", "1111"), f("ops", Map.of("add", "aaa"))));
     assertEquals(Map.of("add", "AAA"), d.getFieldValue("ops"));
   }

@@ -53,7 +53,7 @@ public final class IgnoreFieldUpdateProcessorFactory extends FieldMutatingUpdate
   @Override
   public UpdateRequestProcessor getInstance(
       SolrQueryRequest req, SolrQueryResponse rsp, UpdateRequestProcessor next) {
-    return mutator(getSelector(), next, src -> null, false);
+    return mutator(getSelector(), next, src -> null);
   }
 
   @Override

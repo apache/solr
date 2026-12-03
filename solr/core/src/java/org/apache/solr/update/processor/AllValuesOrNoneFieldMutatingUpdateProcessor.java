@@ -60,6 +60,12 @@ public abstract class AllValuesOrNoneFieldMutatingUpdateProcessor
     super(selector, next);
   }
 
+  /** Values are mutated one at a time, so atomic update operands are mutated too. */
+  @Override
+  protected boolean mutateAtomicOperands() {
+    return true;
+  }
+
   /**
    * Mutates individual values of a field as needed, or returns the original value.
    *
