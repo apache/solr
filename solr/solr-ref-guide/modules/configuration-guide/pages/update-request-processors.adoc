@@ -367,6 +367,7 @@ This processor can also be used at runtime (without defining it in `solrconfig.x
 
 These factories all provide functionality to _modify_ fields in a document as they're being indexed.
 When using any of these factories, please consult the {solr-core-javadocs}/org/apache/solr/update/processor/FieldMutatingUpdateProcessorFactory.html[FieldMutatingUpdateProcessorFactory javadocs] for details on the common options they all support for configuring which fields are modified.
+These factories also modify the selected fields in xref:indexing-guide:indexing-nested-documents.adoc[nested child documents], at any depth.
 
 For an xref:indexing-guide:partial-document-updates.adoc[atomic update], most of these factories modify the values of the `set`, `add`, `add-distinct` and `remove` operations the same way they modify regular field values.
 Other operations, such as `inc` and `removeregex`, are left unchanged.
@@ -405,6 +406,8 @@ Custom subclasses of `FieldMutatingUpdateProcessor` that work this way should ov
 {solr-core-javadocs}/org/apache/solr/update/processor/ParseIntFieldUpdateProcessorFactory.html[ParseIntFieldUpdateProcessorFactory]::: Attempts to mutate selected fields that have only CharSequence-typed values into Integer values.
 
 {solr-core-javadocs}/org/apache/solr/update/processor/ParseLongFieldUpdateProcessorFactory.html[ParseLongFieldUpdateProcessorFactory]::: Attempts to mutate selected fields that have only CharSequence-typed values into Long values.
+
+For these four numeric processors, non-numeric values, including empty strings, are left unmodified.
 
 {solr-core-javadocs}/org/apache/solr/update/processor/RegexReplaceProcessorFactory.html[RegexReplaceProcessorFactory]:: An updated processor that applies a configured regex to any CharSequence values found in the selected fields, and replaces any matches with the configured replacement string.
 

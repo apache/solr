@@ -16,6 +16,7 @@
  */
 package org.apache.solr.update.processor;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -26,6 +27,7 @@ import java.util.function.Function;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.SolrInputField;
+import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.update.AddUpdateCommand;
 import org.apache.solr.util.ErrorLogMuter;
@@ -94,6 +96,59 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
 
     // slightly more interesting
     assertEquals("processor borked non string value", 42, d.getFieldValue("foo_d"));
+  }
+
+  public void testTrimAllRecurseIntoNestedDocuments() throws Exception {
+    final SolrInputDocument grandChild = new SolrInputDocument();
+    grandChild.addField("child_s", " grandchild ");
+
+    final SolrInputDocument child = new SolrInputDocument();
+    child.addField("child_s", " child ");
+    child.addChildDocument(grandChild);
+
+    final SolrInputDocument root = new SolrInputDocument();
+    root.addField("root_s", " root ");
+    root.addChildDocument(child);
+
+    final SolrInputDocument d = processAdd("trim-all", root);
+
+    assertNotNull(d);
+    assertEquals("root", root.getFieldValue("root_s"));
+    assertEquals("child", child.getFieldValue("child_s"));
+    assertEquals("grandchild", grandChild.getFieldValue("child_s"));
+  }
+
+  public void testTrimFieldsRecurseIntoUnselectedParentFields() throws Exception {
+    final SolrInputDocument grandChild = new SolrInputDocument();
+    grandChild.addField("name", " grandchild ");
+    grandChild.addField("bar_s", " unchanged grandchild ");
+
+    final SolrInputDocument childUnderUnselected = new SolrInputDocument();
+    childUnderUnselected.addField("name", " unselected child ");
+    childUnderUnselected.addField("foo_t", " unselected text ");
+    childUnderUnselected.addField("bar_s", " unchanged child ");
+    childUnderUnselected.addField("grandchild_doc", grandChild);
+
+    final SolrInputDocument childUnderSelected = new SolrInputDocument();
+    childUnderSelected.addField("name", " selected child ");
+
+    final SolrInputDocument root = new SolrInputDocument();
+    root.addField("name", " root ");
+    root.addField("bar_s", " unchanged root ");
+    root.addField("child_doc", childUnderUnselected);
+    root.addField("foo_t", childUnderSelected);
+
+    final SolrInputDocument d = processAdd("trim-fields", root);
+
+    assertNotNull(d);
+    assertEquals("root", root.getFieldValue("name"));
+    assertEquals("unselected child", childUnderUnselected.getFieldValue("name"));
+    assertEquals("unselected text", childUnderUnselected.getFieldValue("foo_t"));
+    assertEquals("selected child", childUnderSelected.getFieldValue("name"));
+    assertEquals("grandchild", grandChild.getFieldValue("name"));
+    assertEquals(" unchanged root ", root.getFieldValue("bar_s"));
+    assertEquals(" unchanged child ", childUnderUnselected.getFieldValue("bar_s"));
+    assertEquals(" unchanged grandchild ", grandChild.getFieldValue("bar_s"));
   }
 
   public void testUniqValues() throws Exception {
@@ -322,6 +377,33 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
     assertEquals("processor borked non string value", 42, d.getFieldValue("foo_d"));
   }
 
+  public void testRemoveBlanksRecurseIntoNestedDocuments() throws Exception {
+    final SolrInputDocument grandChild = new SolrInputDocument();
+    grandChild.addField("foo_s", "grandchild");
+    grandChild.addField("yak_t", "");
+
+    final SolrInputDocument child = new SolrInputDocument();
+    child.addField("foo_s", "");
+    child.addField("yak_t", "child");
+    child.addChildDocument(grandChild);
+
+    final SolrInputDocument root = new SolrInputDocument();
+    root.addField("id", "1111");
+    root.addField("foo_s", "root");
+    root.addField("yak_t", "");
+    root.addChildDocument(child);
+
+    final SolrInputDocument d = processAdd("remove-all-blanks", root);
+
+    assertNotNull(d);
+    assertEquals(List.of("root"), List.copyOf(root.getFieldValues("foo_s")));
+    assertFalse(root.containsKey("yak_t"));
+    assertFalse(child.containsKey("foo_s"));
+    assertEquals(List.of("child"), List.copyOf(child.getFieldValues("yak_t")));
+    assertEquals(List.of("grandchild"), List.copyOf(grandChild.getFieldValues("foo_s")));
+    assertFalse(grandChild.containsKey("yak_t"));
+  }
+
   public void testStrLength() throws Exception {
     SolrInputDocument d = null;
     d =
@@ -429,6 +511,39 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
 
     assertEquals("Let's <try> this one", d.getFieldValue("content"));
     assertEquals("Let's <try> <try> this one", d.getFieldValue("title"));
+  }
+
+  public void testRegexReplaceRecurseIntoNestedDocuments() throws Exception {
+    final SolrInputDocument grandChild = new SolrInputDocument();
+    grandChild.addField("content", "grand child text");
+    grandChild.addField("title", "grand child title");
+    grandChild.addField("other_s", "grand child other");
+
+    final SolrInputDocument child = new SolrInputDocument();
+    child.addField("content", "child text");
+    child.addField("title", "child title");
+    child.addField("other_s", "child other");
+    child.addChildDocument(grandChild);
+
+    final SolrInputDocument root = new SolrInputDocument();
+    root.addField("id", "regex-root");
+    root.addField("content", "root text");
+    root.addField("title", "root title");
+    root.addField("other_s", "root other");
+    root.addChildDocument(child);
+
+    final SolrInputDocument d = processAdd("regex-replace", root);
+
+    assertNotNull(d);
+    assertEquals("rootXtext", root.getFieldValue("content"));
+    assertEquals("rootXtitle", root.getFieldValue("title"));
+    assertEquals("root other", root.getFieldValue("other_s"));
+    assertEquals("childXtext", child.getFieldValue("content"));
+    assertEquals("childXtitle", child.getFieldValue("title"));
+    assertEquals("child other", child.getFieldValue("other_s"));
+    assertEquals("grandXchildXtext", grandChild.getFieldValue("content"));
+    assertEquals("grandXchildXtitle", grandChild.getFieldValue("title"));
+    assertEquals("grand child other", grandChild.getFieldValue("other_s"));
   }
 
   public void testFirstValue() throws Exception {
@@ -589,6 +704,63 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
     assertTrue("error doesn't mention field name", error.getMessage().contains("foo_s"));
   }
 
+  public void testSubsetValueProcessorsRecurseIntoNestedDocuments() throws Exception {
+    List<String> ordered = List.of("first", "second");
+    List<String> orderedBar = List.of("bar first", "bar second");
+    assertSubsetValueAtEveryLevel("first-value", ordered, orderedBar, "first", "bar first", null);
+    assertSubsetValueAtEveryLevel("last-value", ordered, orderedBar, "second", "bar second", null);
+
+    List<String> unordered = List.of("zzz", "aaa", "mmm");
+    assertSubsetValueAtEveryLevel(
+        "min-value", unordered, unordered, "aaa", "aaa", List.of(1, 2, 3));
+    assertSubsetValueAtEveryLevel(
+        "max-value", unordered, unordered, "zzz", "zzz", List.of(5, 8, 9));
+  }
+
+  private static final List<String> SUBSET_LEVELS = List.of("root", "child", "grand");
+
+  /** A root document with a child and a grandchild, each with level-prefixed values. */
+  private static List<SolrInputDocument> subsetTree(
+      List<String> fooValues, List<String> barValues) {
+    List<List<Integer>> ints = List.of(List.of(4, 1, 5), List.of(6, 2, 8), List.of(9, 3, 7));
+    List<SolrInputDocument> docs = new ArrayList<>();
+    for (int i = 0; i < SUBSET_LEVELS.size(); i++) {
+      String level = SUBSET_LEVELS.get(i);
+      SolrInputDocument doc = new SolrInputDocument();
+      fooValues.forEach(v -> doc.addField("foo_s", level + " " + v));
+      ints.get(i).forEach(n -> doc.addField("foo_i", n));
+      barValues.forEach(v -> doc.addField("bar_s", level + " " + v));
+      doc.addField("other_s", level + " untouched");
+      docs.add(doc);
+    }
+    docs.get(0).addField("id", "subset-root");
+    docs.get(0).addChildDocument(docs.get(1));
+    docs.get(1).addChildDocument(docs.get(2));
+    return docs;
+  }
+
+  private void assertSubsetValueAtEveryLevel(
+      String chain,
+      List<String> fooValues,
+      List<String> barValues,
+      String expectedFoo,
+      String expectedBar,
+      List<Integer> expectedInts)
+      throws Exception {
+    List<SolrInputDocument> docs = subsetTree(fooValues, barValues);
+    assertNotNull(processAdd(chain, docs.get(0)));
+    for (int i = 0; i < docs.size(); i++) {
+      String level = SUBSET_LEVELS.get(i);
+      SolrInputDocument doc = docs.get(i);
+      assertEquals(List.of(level + " " + expectedFoo), List.copyOf(doc.getFieldValues("foo_s")));
+      assertEquals(List.of(level + " " + expectedBar), List.copyOf(doc.getFieldValues("bar_s")));
+      assertEquals(List.of(level + " untouched"), List.copyOf(doc.getFieldValues("other_s")));
+      if (expectedInts != null) {
+        assertEquals(List.of(expectedInts.get(i)), List.copyOf(doc.getFieldValues("foo_i")));
+      }
+    }
+  }
+
   public void testHtmlStrip() throws Exception {
     SolrInputDocument d = null;
 
@@ -606,6 +778,33 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
     assertEquals("<body>hi &amp; bye", d.getFieldValue("bar_s"));
   }
 
+  public void testHtmlStripRecurseIntoNestedDocuments() throws Exception {
+    final SolrInputDocument grandChild = new SolrInputDocument();
+    grandChild.addField("html_s", "<i>grand</i> child");
+    grandChild.addField("bar_s", "<i>grand</i> untouched");
+
+    final SolrInputDocument child = new SolrInputDocument();
+    child.addField("html_s", "<p>child</p>");
+    child.addField("bar_s", "<p>child untouched</p>");
+    child.addChildDocument(grandChild);
+
+    final SolrInputDocument root = new SolrInputDocument();
+    root.addField("id", "html-root");
+    root.addField("html_s", "<b>root</b>");
+    root.addField("bar_s", "<b>root untouched</b>");
+    root.addChildDocument(child);
+
+    final SolrInputDocument d = processAdd("html-strip", root);
+
+    assertNotNull(d);
+    assertEquals("root", root.getFieldValue("html_s"));
+    assertEquals("<b>root untouched</b>", root.getFieldValue("bar_s"));
+    assertEquals("child", child.getFieldValue("html_s"));
+    assertEquals("<p>child untouched</p>", child.getFieldValue("bar_s"));
+    assertEquals("grand child", grandChild.getFieldValue("html_s"));
+    assertEquals("<i>grand</i> untouched", grandChild.getFieldValue("bar_s"));
+  }
+
   public void testTruncate() throws Exception {
     SolrInputDocument d = null;
 
@@ -614,6 +813,64 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
     assertNotNull(d);
 
     assertEquals(List.of("12345", "", 42, "abcd"), List.copyOf(d.getFieldValues("trunc")));
+  }
+
+  public void testTruncateRecurseIntoNestedDocuments() throws Exception {
+    final SolrInputDocument grandChild = new SolrInputDocument();
+    grandChild.addField("trunc", "grandchild");
+
+    final SolrInputDocument child = new SolrInputDocument();
+    child.addField("trunc", "child");
+    child.addChildDocument(grandChild);
+
+    final SolrInputDocument root = new SolrInputDocument();
+    root.addField("id", "trunc-root");
+    root.addField("trunc", "root-value");
+    root.addField("other_s", "root-value");
+    root.addChildDocument(child);
+
+    final SolrInputDocument d = processAdd("truncate", root);
+
+    assertNotNull(d);
+    assertEquals("root-", root.getFieldValue("trunc"));
+    assertEquals("root-value", root.getFieldValue("other_s"));
+    assertEquals("child", child.getFieldValue("trunc"));
+    assertEquals("grand", grandChild.getFieldValue("trunc"));
+  }
+
+  public void testStrLengthRecurseIntoNestedDocuments() throws Exception {
+    final SolrInputDocument grandChild = new SolrInputDocument();
+    grandChild.addField("foo_s", "grandchild");
+    grandChild.addField("yak_t", "grand yak");
+    grandChild.addField("bar_dt", "grand bar");
+
+    final SolrInputDocument child = new SolrInputDocument();
+    child.addField("foo_s", "child");
+    child.addField("yak_t", "");
+    child.addField("bar_dt", "child bar");
+    child.addChildDocument(grandChild);
+
+    final SolrInputDocument root = new SolrInputDocument();
+    root.addField("id", "length-root");
+    root.addField("foo_s", "root");
+    root.addField("yak_t", "yak");
+    root.addField("bar_dt", "root bar");
+    root.addField("foo_d", 42);
+    root.addChildDocument(child);
+
+    final SolrInputDocument d = processAdd("length-some", root);
+
+    assertNotNull(d);
+    assertEquals(List.of(4), List.copyOf(root.getFieldValues("foo_s")));
+    assertEquals(List.of(3), List.copyOf(root.getFieldValues("yak_t")));
+    assertEquals("root bar", root.getFieldValue("bar_dt"));
+    assertEquals(42, root.getFieldValue("foo_d"));
+    assertEquals(List.of(5), List.copyOf(child.getFieldValues("foo_s")));
+    assertEquals(List.of(0), List.copyOf(child.getFieldValues("yak_t")));
+    assertEquals("child bar", child.getFieldValue("bar_dt"));
+    assertEquals(List.of(10), List.copyOf(grandChild.getFieldValues("foo_s")));
+    assertEquals(List.of(9), List.copyOf(grandChild.getFieldValues("yak_t")));
+    assertEquals("grand bar", grandChild.getFieldValue("bar_dt"));
   }
 
   public void testIgnore() throws Exception {
@@ -762,6 +1019,31 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
     assertFalse(d.containsKey("id"));
     assertFalse(d.containsKey("t_raw"));
     assertFalse(d.containsKey("foo_s"));
+  }
+
+  public void testIgnoreRecurseIntoNestedDocuments() throws Exception {
+    final SolrInputDocument grandChild = new SolrInputDocument();
+    grandChild.addField("grand_giberish", "ignore me");
+    grandChild.addField("foo_s", "grandchild");
+
+    final SolrInputDocument child = new SolrInputDocument();
+    child.addField("child_giberish", "ignore me too");
+    child.addField("foo_s", "child");
+    child.addChildDocument(grandChild);
+
+    final SolrInputDocument root = new SolrInputDocument();
+    root.addField("id", "1111");
+    root.addField("foo_s", "root");
+    root.addChildDocument(child);
+
+    final SolrInputDocument d = processAdd("ignore-not-in-schema", root);
+
+    assertNotNull(d);
+    assertEquals("root", root.getFieldValue("foo_s"));
+    assertEquals("child", child.getFieldValue("foo_s"));
+    assertEquals("grandchild", grandChild.getFieldValue("foo_s"));
+    assertFalse(child.containsKey("child_giberish"));
+    assertFalse(grandChild.containsKey("grand_giberish"));
   }
 
   public void testCountValues() throws Exception {
@@ -921,6 +1203,120 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
 
   public void testConcatExplicitWithDelim() throws Exception {
     doSimpleDelimTest("concat-type-delim", "; ");
+  }
+
+  public void testConcatFieldRecurseIntoNestedDocuments() throws Exception {
+    final SolrInputDocument grandChild = new SolrInputDocument();
+    grandChild.addField("foo_s", "grandchild-a");
+    grandChild.addField("foo_s", "grandchild-b");
+
+    final SolrInputDocument child = new SolrInputDocument();
+    child.addField("foo_s", "child-a");
+    child.addField("foo_s", "child-b");
+    child.addChildDocument(grandChild);
+
+    final SolrInputDocument root = new SolrInputDocument();
+    root.addField("foo_s", "root-a");
+    root.addField("foo_s", "root-b");
+    root.addChildDocument(child);
+
+    final SolrInputDocument d = processAdd("concat-field", root);
+
+    assertNotNull(d);
+    assertEquals("root-a, root-b", root.getFieldValue("foo_s"));
+    assertEquals("child-a, child-b", child.getFieldValue("foo_s"));
+    assertEquals("grandchild-a, grandchild-b", grandChild.getFieldValue("foo_s"));
+  }
+
+  public void testCountRecurseIntoNestedDocuments() throws Exception {
+    final SolrInputDocument grandChild = new SolrInputDocument();
+    grandChild.addField("count_field", "grandchild-a");
+    grandChild.addField("count_field", "grandchild-b");
+    grandChild.addField("count_field", "grandchild-c");
+
+    final SolrInputDocument child = new SolrInputDocument();
+    child.addField("count_field", "child-a");
+    child.addField("count_field", "child-b");
+    child.addChildDocument(grandChild);
+
+    final SolrInputDocument root = new SolrInputDocument();
+    root.addField("id", "1111");
+    root.addField("count_field", "root-a");
+    root.addField("count_field", "root-b");
+    root.addField("count_field", "root-c");
+    root.addField("count_field", "root-d");
+    root.addChildDocument(child);
+
+    final SolrInputDocument d = processAdd("count", root);
+
+    assertNotNull(d);
+    assertEquals(4, root.getFieldValue("count_field"));
+    assertEquals(2, child.getFieldValue("count_field"));
+    assertEquals(3, grandChild.getFieldValue("count_field"));
+  }
+
+  public void testMutatingProcessorsVisitSharedNestedDocumentsOnce() throws Exception {
+    final SolrInputDocument grandChild = new SolrInputDocument();
+    grandChild.addField("child_s", "grandchild");
+
+    final SolrInputDocument child = new SolrInputDocument();
+    child.addField("child_s", "child");
+    child.addChildDocument(grandChild);
+
+    final SolrInputDocument root = new SolrInputDocument();
+    root.addField("root_s", "root");
+    root.addField("children", child);
+    root.addField("other_children", child);
+    root.addChildDocument(child);
+
+    final FieldMutatingUpdateProcessor processor =
+        new FieldMutatingUpdateProcessor(fname -> fname.endsWith("_s"), null) {
+          @Override
+          protected SolrInputField mutate(SolrInputField src) {
+            final SolrInputField dest = new SolrInputField(src.getName());
+            for (Object value : src.getValues()) {
+              dest.addValue("mutated-" + value);
+            }
+            return dest;
+          }
+        };
+
+    addWith(processor, root);
+
+    assertEquals("mutated-root", root.getFieldValue("root_s"));
+    assertEquals("mutated-child", child.getFieldValue("child_s"));
+    assertEquals("mutated-grandchild", grandChild.getFieldValue("child_s"));
+  }
+
+  public void testRemovedChildFieldIsNotTraversed() throws Exception {
+    final SolrInputDocument child = doc(f("child_s", "unchanged"));
+    final SolrInputDocument root = doc(f("children", child));
+    final FieldMutatingUpdateProcessor processor =
+        new FieldMutatingUpdateProcessor(
+            fname -> fname.equals("children") || fname.endsWith("_s"), null) {
+          @Override
+          protected SolrInputField mutate(SolrInputField src) {
+            if (src.getName().equals("children")) {
+              return null;
+            }
+            final SolrInputField dest = new SolrInputField(src.getName());
+            dest.setValue("mutated");
+            return dest;
+          }
+        };
+    addWith(processor, root);
+
+    assertFalse(root.containsKey("children"));
+    assertEquals("unchanged", child.getFieldValue("child_s"));
+  }
+
+  private static void addWith(UpdateRequestProcessor processor, SolrInputDocument doc)
+      throws IOException {
+    try (SolrQueryRequest req = req()) {
+      final AddUpdateCommand cmd = new AddUpdateCommand(req);
+      cmd.solrDoc = doc;
+      processor.processAdd(cmd);
+    }
   }
 
   private void doSimpleDelimTest(final String chain, final String delim) throws Exception {

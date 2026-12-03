@@ -68,7 +68,7 @@ if [ $$ -ne $(ps -o pid='' -p $$ || echo 0) ] ; then
   exit 1
 fi
 
-# This helps with debugging when running bats tests however the whole script is not compliant yet
+# This helps with debugging when running shell tests however the whole script is not compliant yet
 # set -u
 # set -o pipefail
 
@@ -175,7 +175,7 @@ if [[ $? -ne 0 ]] ; then
   echo >&2 "${PATH}"
   exit 1
 else
-  JAVA_VER_NUM=$(echo "$JAVA_VER" | grep -v '_OPTIONS' | head -1 | awk -F '"' '/version/ {print $2}' | sed -e's/^1\.//' | sed -e's/[._-].*$//')
+  JAVA_VER_NUM=$(echo "$JAVA_VER" | grep -v '_OPTIONS' | awk -F '"' '/ version "/ {print $2; exit}' | sed -e's/^1\.//' | sed -e's/[._-].*$//')
   if (( JAVA_VER_NUM < JAVA_VER_REQ )) ; then
     echo >&2 "Your current version of Java is too old to run this version of Solr."
     echo >&2 "We found major version $JAVA_VER_NUM, using command '${JAVA} -version', with response:"
@@ -604,8 +604,8 @@ function stop_solr() {
 if [ $# -eq 1 ]; then
   case $1 in
     --help|-h)
-        run_tool ""
-        exit
+        run_tool --help
+        exit $?
     ;;
   esac
 fi
