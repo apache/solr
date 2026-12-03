@@ -145,6 +145,12 @@ Editing permissions of the Rule-Based Authorization Plugin now stores an `id` on
 Finish a rolling upgrade before editing permissions.
 Nodes running an older version reject commands that name an `id` and any `update-permission` on a permission that has one, and drop the `id` of any permission they replace.
 
+=== JSON Lines on /update/json/docs is deprecated
+
+The `/update/json/docs` path, and the v2 `/update` and `/update/json` paths that map to it, currently accept a payload of several whitespace separated JSON objects.
+In a future version, only valid JSON will be allowed for this endpoint, either a single JSON object or an array of objects.
+Use the `/update/ndjson` endpoint for JSON Lines (newline-delimited JSON) payloads.
+
 == Solr 10.1
 
 === Misc
