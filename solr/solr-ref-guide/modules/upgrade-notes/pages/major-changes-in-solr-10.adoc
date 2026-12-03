@@ -100,6 +100,13 @@ The v2 snapshot APIs return HTTP 404 for missing collections, and v2 snapshot de
 The v1 response formats and error codes are unchanged.
 See xref:deployment-guide:collection-management.adoc#createsnapshot[collection snapshots] for examples.
 
+=== Delete-by-Query Deletes Nested Descendants
+
+When the schema has the `\_nest_path_` field, a delete-by-query now also deletes all nested descendants of the documents it matches, at any depth.
+Previously, a query matching a parent but not all of its descendants left orphaned child documents behind, violating Solr's integrity assumptions for nested documents.
+To opt out, add the `withDescendants=false` local param to the query, e.g., `{!lucene withDescendants=false}category:obsolete`.
+See xref:indexing-guide:indexing-nested-documents.adoc[] for details.
+
 === Field mutating update processors now change child documents
 
 The xref:configuration-guide:update-request-processors.adoc#fieldmutatingupdateprocessorfactory-derived-factories[field mutating update processors], such as `TrimFieldUpdateProcessorFactory`, `RegexReplaceProcessorFactory`, `RemoveBlankFieldUpdateProcessorFactory`, `IgnoreFieldUpdateProcessorFactory` and the `Parse*FieldUpdateProcessorFactory` factories, now apply to nested child documents at any depth, not only to the top-level document.
