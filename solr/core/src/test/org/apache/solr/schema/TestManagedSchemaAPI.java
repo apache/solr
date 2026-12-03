@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Predicate;
 import org.apache.solr.client.solrj.RemoteSolrException;
+import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.impl.CloudSolrClient;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
@@ -39,6 +40,9 @@ import org.apache.solr.client.solrj.response.schema.SchemaResponse;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.cloud.Replica;
+import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.params.SolrParams;
+import org.apache.solr.common.util.NamedList;
 import org.apache.solr.core.SolrCore;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -338,6 +342,97 @@ public class TestManagedSchemaAPI extends SolrCloudTestCase {
         .withPayload(commands)
         .build()
         .process(cluster.getSolrClient());
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  public void testV2ReadsIncludeMetadataOnRequest() throws Exception {
+    String collection = "v2_read_meta";
+    CloudSolrClient client = cluster.getSolrClient();
+    CollectionAdminRequest.createCollection(collection, "conf1", 1, 2).process(client);
+    cluster.waitForActiveCollection(collection, 1, 2);
+
+    Map<String, Object> meta = Map.of("dc:description", "described");
+    v2Bulk(
+        collection,
+        List.of(
+            Map.of(
+                "operationType",
+                "add-field-type",
+                "name",
+                "readType",
+                "class",
+                "solr.StrField",
+                "meta",
+                meta),
+            Map.of(
+                "operationType",
+                "add-field",
+                "name",
+                "read_field",
+                "type",
+                "readType",
+                "meta",
+                meta),
+            Map.of(
+                "operationType",
+                "add-dynamic-field",
+                "name",
+                "*_readdyn",
+                "type",
+                "readType",
+                "meta",
+                meta),
+            Map.of("operationType", "set-schema-meta", "meta", meta)));
+
+    // (path, key holding the elements, element name); a null name is the schema itself
+    String[][] reads = {
+      {"fields", "fields", "read_field"},
+      {"dynamicfields", "dynamicFields", "*_readdyn"},
+      {"fieldtypes", "fieldTypes", "readType"},
+    };
+    for (String include : new String[] {null, "false", "true"}) {
+      boolean expected = "true".equals(include);
+      ModifiableSolrParams params = new ModifiableSolrParams();
+      if (include != null) {
+        params.set("includeMetadata", include);
+      }
+      for (String[] read : reads) {
+        NamedList<Object> list = v2Read(collection, "/schema/" + read[0], params);
+        assertEquals(
+            read[0] + " includeMetadata=" + include,
+            expected,
+            hasMeta((List<Object>) list.get(read[1]), read[2]));
+      }
+      NamedList<Object> whole = v2Read(collection, "/schema", params);
+      NamedList<Object> schema = (NamedList<Object>) whole.get("schema");
+      assertEquals("schema includeMetadata=" + include, expected, schema.get("meta") != null);
+      assertEquals(expected, hasMeta((List<Object>) schema.get("fields"), "read_field"));
+      assertEquals(expected, hasMeta((List<Object>) schema.get("dynamicFields"), "*_readdyn"));
+      assertEquals(expected, hasMeta((List<Object>) schema.get("fieldTypes"), "readType"));
+    }
+  }
+
+  private static boolean hasMeta(List<Object> elements, String name) {
+    for (Object element : elements) {
+      @SuppressWarnings("unchecked")
+      NamedList<Object> nl = (NamedList<Object>) element;
+      if (name.equals(nl.get("name"))) {
+        return nl.get("meta") != null;
+      }
+    }
+    fail("'" + name + "' is not in " + elements);
+    return false;
+  }
+
+  private NamedList<Object> v2Read(String collection, String path, SolrParams params)
+      throws IOException, SolrServerException {
+    return new V2Request.Builder("/collections/" + collection + path)
+        .withMethod(SolrRequest.METHOD.GET)
+        .withParams(params)
+        .build()
+        .process(cluster.getSolrClient())
+        .getResponse();
   }
 
   private static Object description(IndexSchema schema, String fieldName) {
