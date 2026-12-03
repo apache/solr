@@ -17,7 +17,6 @@
 package org.apache.solr.schema;
 
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.apache.commons.io.file.PathUtils;
@@ -75,7 +74,7 @@ public class TestSchemaManagerMetadata extends SolrTestCaseJ4 {
     op.name = name;
     op.type = "string";
     props.forEach(op::setAdditionalProperty);
-    if (meta != null || props.containsKey(META)) {
+    if (meta != null) {
       op.setAdditionalProperty(META, meta);
     }
     return op;
@@ -168,10 +167,9 @@ public class TestSchemaManagerMetadata extends SolrTestCaseJ4 {
 
   @Test
   public void testReplaceKeepsMetadataWhenNull() throws Exception {
-    Map<String, Object> props = new HashMap<>();
-    props.put("stored", true);
-    props.put(META, null);
-    runOk(field("replace-field", "md_field", props, null));
+    UpsertFieldOperation replace = field("replace-field", "md_field", Map.of("stored", true), null);
+    replace.setAdditionalProperty(META, null);
+    runOk(replace);
     assertEquals("field", fieldMeta());
     assertEquals(
         "only metadata could have changed, and it did not", Boolean.FALSE, reindexRequired);

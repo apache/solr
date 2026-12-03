@@ -65,7 +65,6 @@ import org.apache.solr.common.SolrException.ErrorCode;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.cloud.SolrClassLoader;
 import org.apache.solr.common.params.CommonParams;
-import org.apache.solr.common.params.MapSolrParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.NamedList;
@@ -460,9 +459,7 @@ public class IndexSchema {
 
   private Map<String, Object> wholeSchemaProperties(boolean includeMetadata) {
     return getNamedPropertyValues(
-        null,
-        new MapSolrParams(
-            Map.of(SchemaMetadata.INCLUDE_METADATA, String.valueOf(includeMetadata))));
+        null, SolrParams.of(SchemaMetadata.INCLUDE_METADATA, String.valueOf(includeMetadata)));
   }
 
   /**
@@ -1708,18 +1705,20 @@ public class IndexSchema {
     }
 
     SimpleOrderedMap<Object> getProperties(FieldType ft) {
-      SimpleOrderedMap<Object> result = ft.getNamedPropertyValues(showDefaults);
+      return maybeWithoutMetadata(ft.getNamedPropertyValues(showDefaults));
+    }
+
+    private SimpleOrderedMap<Object> maybeWithoutMetadata(
+        SimpleOrderedMap<Object> properties) {
       if (!includeMetadata) {
-        result.remove(SchemaMetadata.META);
+        properties.remove(SchemaMetadata.META);
       }
-      return result;
+      return properties;
     }
 
     SimpleOrderedMap<Object> getProperties(SchemaField sf) {
-      SimpleOrderedMap<Object> result = sf.getNamedPropertyValues(showDefaults);
-      if (!includeMetadata) {
-        result.remove(SchemaMetadata.META);
-      }
+      SimpleOrderedMap<Object> result =
+          maybeWithoutMetadata(sf.getNamedPropertyValues(showDefaults));
       if (schema.isDynamicField(sf.name)) {
         String dynamicBase = schema.getDynamicPattern(sf.getName());
         // Add dynamicBase property if it's different from the field name.

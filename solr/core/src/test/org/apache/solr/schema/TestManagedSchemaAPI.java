@@ -233,21 +233,18 @@ public class TestManagedSchemaAPI extends SolrCloudTestCase {
         Map.of("type", "string", "meta", Map.of("dc:description", "before")));
 
     V2Response rsp =
-        new V2Request.Builder("/collections/" + collection + "/schema/bulk")
-            .POST()
-            .withPayload(
-                List.of(
-                    Map.of(
-                        "operationType",
-                        "replace-field",
-                        "name",
-                        "bulk_field",
-                        "type",
-                        "string",
-                        "meta",
-                        Map.of("dc:description", "after"))))
-            .build()
-            .process(client);
+        v2Bulk(
+            collection,
+            List.of(
+                Map.of(
+                    "operationType",
+                    "replace-field",
+                    "name",
+                    "bulk_field",
+                    "type",
+                    "string",
+                    "meta",
+                    Map.of("dc:description", "after"))));
     assertEquals(Boolean.FALSE, rsp.getResponse().get("reindexRequired"));
     assertEveryReplicaLatestSchema(collection, s -> "after".equals(description(s, "bulk_field")));
   }
@@ -260,17 +257,14 @@ public class TestManagedSchemaAPI extends SolrCloudTestCase {
     cluster.waitForActiveCollection(collection, 1, 2);
 
     V2Response rsp =
-        new V2Request.Builder("/collections/" + collection + "/schema/bulk")
-            .POST()
-            .withPayload(
-                List.of(
-                    Map.of(
-                        "operationType",
-                        "set-schema-meta",
-                        "meta",
-                        Map.of("dc:description", "the schema"))))
-            .build()
-            .process(client);
+        v2Bulk(
+            collection,
+            List.of(
+                Map.of(
+                    "operationType",
+                    "set-schema-meta",
+                    "meta",
+                    Map.of("dc:description", "the schema"))));
     assertEquals(Boolean.FALSE, rsp.getResponse().get("reindexRequired"));
     assertEveryReplicaLatestSchema(
         collection, s -> "the schema".equals(s.getMetadata().get("dc:description")));
@@ -385,7 +379,7 @@ public class TestManagedSchemaAPI extends SolrCloudTestCase {
                 meta),
             Map.of("operationType", "set-schema-meta", "meta", meta)));
 
-    // (path, key holding the elements, element name); a null name is the schema itself
+    // (path, key holding the elements, element name)
     String[][] reads = {
       {"fields", "fields", "read_field"},
       {"dynamicfields", "dynamicFields", "*_readdyn"},

@@ -19,7 +19,6 @@ package org.apache.solr.handler.admin.api;
 
 import jakarta.inject.Inject;
 import java.lang.invoke.MethodHandles;
-import java.util.Map;
 import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.api.endpoint.GetSchemaApi;
 import org.apache.solr.client.api.model.SchemaInfoResponse;
@@ -30,7 +29,6 @@ import org.apache.solr.client.api.model.SchemaVersionResponse;
 import org.apache.solr.client.api.model.SchemaZkVersionResponse;
 import org.apache.solr.cloud.ZkSolrResourceLoader;
 import org.apache.solr.common.SolrException;
-import org.apache.solr.common.params.MapSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.jersey.PermissionName;
@@ -64,13 +62,11 @@ public class GetSchema extends JerseyResource implements GetSchemaApi {
 
     // Only includeMetadata applies to the whole schema; showDefaults, fl and the like do not.
     final var schemaParams =
-        new MapSolrParams(
-            Map.of(
-                SchemaMetadata.INCLUDE_METADATA,
-                String.valueOf(
-                    params.getBool(
-                        SchemaMetadata.INCLUDE_METADATA,
-                        SchemaMetadata.INCLUDE_METADATA_DEFAULT))));
+        SolrParams.of(
+            SchemaMetadata.INCLUDE_METADATA,
+            String.valueOf(
+                params.getBool(
+                    SchemaMetadata.INCLUDE_METADATA, SchemaMetadata.INCLUDE_METADATA_DEFAULT)));
     response.schema = indexSchema.getNamedPropertyValues(null, schemaParams);
 
     return response;

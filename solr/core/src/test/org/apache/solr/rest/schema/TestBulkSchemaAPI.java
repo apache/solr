@@ -323,14 +323,12 @@ public class TestBulkSchemaAPI extends RestTestBase {
     assertNull(map.toString(), map.get("error"));
 
     for (String jsonNl : List.of("flat", "map")) {
-      for (String param : List.of("&includeMetadata=true")) {
-        String q = "?json.nl=" + jsonNl + param;
-        Map field = (Map) getAsMap("/schema/fields/meta_field" + q, restTestHarness).get("field");
-        Map meta = (Map) field.get("meta");
-        assertEquals(q, "field description", meta.get("dc:description"));
-        assertEquals(q, List.of("a", "b"), meta.get("ext:tags"));
-        assertEquals(q, Map.of("team", "search"), meta.get("ext:owner"));
-      }
+      String q = "?json.nl=" + jsonNl + "&includeMetadata=true";
+      Map field = (Map) getAsMap("/schema/fields/meta_field" + q, restTestHarness).get("field");
+      Map meta = (Map) field.get("meta");
+      assertEquals(q, "field description", meta.get("dc:description"));
+      assertEquals(q, List.of("a", "b"), meta.get("ext:tags"));
+      assertEquals(q, Map.of("team", "search"), meta.get("ext:owner"));
     }
 
     // each read endpoint, with and without metadata

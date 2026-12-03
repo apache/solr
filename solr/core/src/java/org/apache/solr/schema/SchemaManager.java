@@ -148,8 +148,9 @@ public class SchemaManager {
         managedIndexSchema = getFreshManagedSchema(req.getCore());
         boolean additiveOnly = canApplyWithoutReload(operations, managedIndexSchema);
         reindexRequired = null;
+        // a batch that only adds elements cannot be metadata-only
         String schemaBefore =
-            canChangeOnlyMetadata(operations)
+            !additiveOnly && canChangeOnlyMetadata(operations)
                 ? managedIndexSchema.serializeWithoutMetadata()
                 : null;
         for (SchemaChange op : operations) {
