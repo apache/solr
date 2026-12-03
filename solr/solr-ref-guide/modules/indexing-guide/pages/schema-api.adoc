@@ -721,18 +721,18 @@ curl 'http://localhost:8983/api/collections/techproducts/schema/bulk' -H 'Conten
 ==== Metadata-Only Changes
 
 Changing metadata does not change how documents are indexed or queried, so it never requires reindexing.
-When every command in a request replaces an existing element or is `set-schema-meta`, and the schema ends up the same except for its metadata, the response includes `"reindexRequired":false`:
+When every command in a request replaces an existing element or is `set-schema-meta`, and the schema ends up the same except for its metadata, the `responseHeader` of the response includes `"reindexRequired":false`:
 
 [source,json]
 ----
 {
   "responseHeader":{
     "status":0,
-    "QTime":187},
-  "reindexRequired":false}
+    "QTime":187,
+    "reindexRequired":false}}
 ----
 
-Any other response omits `reindexRequired`.
+Any other response omits `reindexRequired` from its header.
 Solr does not work out whether other changes need a reindex, so the absence of the key does not mean that one is required - the presence of `"reindexRequired": false` simply means that the request modified only schema metadata.
 
 A request that changes metadata still reloads the core, like any other command except the additions listed in <<Modify the Schema>>.

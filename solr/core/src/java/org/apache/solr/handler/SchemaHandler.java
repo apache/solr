@@ -110,8 +110,9 @@ public class SchemaHandler extends RequestHandlerBase
             throw new SolrErrorWrappingException(
                 SolrException.ErrorCode.BAD_REQUEST, "error processing commands", errs);
           }
-          if (schemaManager.getReindexRequired() != null) {
-            rsp.add("reindexRequired", schemaManager.getReindexRequired());
+          final var header = rsp.getResponseHeader();
+          if (header != null && schemaManager.getReindexRequired() != null) {
+            header.add("reindexRequired", schemaManager.getReindexRequired());
           }
         } catch (IOException e) {
           throw new SolrException(

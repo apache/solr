@@ -48,6 +48,10 @@ public class SolrJerseyResponse implements ReflectWritable {
     @JsonProperty("partialResults")
     public Boolean partialResults;
 
+    /** Set by schema updates: false when only metadata changed, absent when that is unknown. */
+    @JsonProperty("reindexRequired")
+    public Boolean reindexRequired;
+
     private Map<String, Object> unknownFields = new HashMap<>();
 
     @JsonAnyGetter

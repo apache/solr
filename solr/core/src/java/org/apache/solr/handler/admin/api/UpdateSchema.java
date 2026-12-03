@@ -37,7 +37,6 @@ import org.apache.solr.client.api.model.DeleteDynamicFieldOperation;
 import org.apache.solr.client.api.model.DeleteFieldOperation;
 import org.apache.solr.client.api.model.DeleteFieldTypeOperation;
 import org.apache.solr.client.api.model.SchemaChange;
-import org.apache.solr.client.api.model.SchemaUpdateResponse;
 import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.client.api.model.UpsertDynamicFieldOperation;
 import org.apache.solr.client.api.model.UpsertFieldOperation;
@@ -65,9 +64,9 @@ public class UpdateSchema extends JerseyResource implements UpdateSchemaApi {
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_EDIT_PERM)
-  public SchemaUpdateResponse addField(String fieldName, UpsertFieldOperation requestBody)
+  public SolrJerseyResponse addField(String fieldName, UpsertFieldOperation requestBody)
       throws Exception {
-    final var response = instantiateJerseyResponse(SchemaUpdateResponse.class);
+    final var response = instantiateJerseyResponse(SolrJerseyResponse.class);
     ensureSchemaMutable();
     ensureRequiredParameterProvided("fieldName", fieldName);
     ensureRequiredRequestBodyProvided(requestBody);
@@ -75,7 +74,7 @@ public class UpdateSchema extends JerseyResource implements UpdateSchemaApi {
     requestBody.name = fieldName;
     requestBody.operationType = "upsert-field";
 
-    response.reindexRequired = runWithSchemaManager(List.of(requestBody));
+    response.responseHeader.reindexRequired = runWithSchemaManager(List.of(requestBody));
 
     return response;
   }
@@ -299,13 +298,13 @@ public class UpdateSchema extends JerseyResource implements UpdateSchemaApi {
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_EDIT_PERM)
-  public SchemaUpdateResponse bulkSchemaModification(List<SchemaChange> requestBody)
+  public SolrJerseyResponse bulkSchemaModification(List<SchemaChange> requestBody)
       throws Exception {
-    final var response = instantiateJerseyResponse(SchemaUpdateResponse.class);
+    final var response = instantiateJerseyResponse(SolrJerseyResponse.class);
     ensureSchemaMutable();
     ensureRequiredRequestBodyProvided(requestBody);
 
-    response.reindexRequired = runWithSchemaManager(requestBody);
+    response.responseHeader.reindexRequired = runWithSchemaManager(requestBody);
 
     return response;
   }

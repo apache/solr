@@ -395,7 +395,9 @@ public class TestBulkSchemaAPI extends RestTestBase {
         """;
     Map map = (Map) fromJSONString(restTestHarness.post("/schema", json(add)));
     assertNull(map.toString(), map.get("error"));
-    assertNull("an addition changes more than metadata", map.get("reindexRequired"));
+    assertNull(
+        "an addition changes more than metadata",
+        ((Map) map.get("responseHeader")).get("reindexRequired"));
 
     String replaceMeta =
         """
@@ -404,12 +406,12 @@ public class TestBulkSchemaAPI extends RestTestBase {
         """;
     map = (Map) fromJSONString(restTestHarness.post("/schema", json(replaceMeta)));
     assertNull(map.toString(), map.get("error"));
-    assertEquals(Boolean.FALSE, map.get("reindexRequired"));
+    assertEquals(Boolean.FALSE, ((Map) map.get("responseHeader")).get("reindexRequired"));
 
     String replaceKeepingMeta =
         "{'replace-field': {'name': 'reindex_field', 'type': 'string', 'stored': true}}";
     map = (Map) fromJSONString(restTestHarness.post("/schema", json(replaceKeepingMeta)));
-    assertEquals(Boolean.FALSE, map.get("reindexRequired"));
+    assertEquals(Boolean.FALSE, ((Map) map.get("responseHeader")).get("reindexRequired"));
     Map field =
         (Map)
             getAsMap("/schema/fields/reindex_field?includeMetadata=true", restTestHarness)
@@ -419,7 +421,7 @@ public class TestBulkSchemaAPI extends RestTestBase {
     String replaceDefinition =
         "{'replace-field': {'name': 'reindex_field', 'type': 'string', 'stored': false}}";
     map = (Map) fromJSONString(restTestHarness.post("/schema", json(replaceDefinition)));
-    assertNull(map.toString(), map.get("reindexRequired"));
+    assertNull(map.toString(), ((Map) map.get("responseHeader")).get("reindexRequired"));
 
     // a batch is metadata-only only when every command is
     String mixed =
@@ -429,7 +431,7 @@ public class TestBulkSchemaAPI extends RestTestBase {
          'add-field': {'name': 'reindex_other', 'type': 'string'}}
         """;
     map = (Map) fromJSONString(restTestHarness.post("/schema", json(mixed)));
-    assertNull(map.toString(), map.get("reindexRequired"));
+    assertNull(map.toString(), ((Map) map.get("responseHeader")).get("reindexRequired"));
   }
 
   @SuppressWarnings({"rawtypes"})
@@ -438,7 +440,7 @@ public class TestBulkSchemaAPI extends RestTestBase {
         "{'set-schema-meta': {'meta': {'dc:description': 'the schema', 'ext:tags': ['a']}}}";
     Map map = (Map) fromJSONString(restTestHarness.post("/schema", json(set)));
     assertNull(map.toString(), map.get("error"));
-    assertEquals(Boolean.FALSE, map.get("reindexRequired"));
+    assertEquals(Boolean.FALSE, ((Map) map.get("responseHeader")).get("reindexRequired"));
 
     Map schema = (Map) getAsMap("/schema?includeMetadata=true", restTestHarness).get("schema");
     assertEquals("the schema", ((Map) schema.get("meta")).get("dc:description"));

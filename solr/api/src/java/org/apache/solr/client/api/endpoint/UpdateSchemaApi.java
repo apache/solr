@@ -31,7 +31,6 @@ import jakarta.ws.rs.PathParam;
 import java.util.List;
 import org.apache.solr.client.api.model.CopyFieldDestination;
 import org.apache.solr.client.api.model.SchemaChange;
-import org.apache.solr.client.api.model.SchemaUpdateResponse;
 import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.client.api.model.UpsertDynamicFieldOperation;
 import org.apache.solr.client.api.model.UpsertFieldOperation;
@@ -46,7 +45,7 @@ public interface UpdateSchemaApi {
   @Operation(
       summary = "Add a standard (i.e. non-dynamic) field with the specified name.",
       tags = {"schema"})
-  SchemaUpdateResponse addField(
+  SolrJerseyResponse addField(
       @PathParam("fieldName") String fieldName,
       @RequestBody(
               extensions = {
@@ -171,5 +170,5 @@ public interface UpdateSchemaApi {
   @Operation(
       summary = "Perform the specified schema modifications.",
       tags = {"schema"})
-  SchemaUpdateResponse bulkSchemaModification(List<SchemaChange> requestBody) throws Exception;
+  SolrJerseyResponse bulkSchemaModification(List<SchemaChange> requestBody) throws Exception;
 }

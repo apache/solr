@@ -195,7 +195,8 @@ public class TestManagedSchemaAPI extends SolrCloudTestCase {
             collection,
             "meta_field",
             Map.of("type", "string", "stored", true, "meta", Map.of("dc:description", "first")));
-    assertNull("an addition changes more than metadata", rsp.getResponse().get("reindexRequired"));
+    assertNull(
+        "an addition changes more than metadata", rsp.getResponseHeader().get("reindexRequired"));
     assertEveryReplicaLatestSchema(collection, s -> "first".equals(description(s, "meta_field")));
 
     rsp =
@@ -203,12 +204,12 @@ public class TestManagedSchemaAPI extends SolrCloudTestCase {
             collection,
             "meta_field",
             Map.of("type", "string", "stored", true, "meta", Map.of("dc:description", "second")));
-    assertEquals(Boolean.FALSE, rsp.getResponse().get("reindexRequired"));
+    assertEquals(Boolean.FALSE, rsp.getResponseHeader().get("reindexRequired"));
     assertEveryReplicaLatestSchema(collection, s -> "second".equals(description(s, "meta_field")));
 
     // no meta: the existing metadata is kept
     rsp = v2AddField(collection, "meta_field", Map.of("type", "string", "stored", true));
-    assertEquals(Boolean.FALSE, rsp.getResponse().get("reindexRequired"));
+    assertEquals(Boolean.FALSE, rsp.getResponseHeader().get("reindexRequired"));
     assertEveryReplicaLatestSchema(collection, s -> "second".equals(description(s, "meta_field")));
 
     // a change to the definition is not metadata-only
@@ -217,7 +218,7 @@ public class TestManagedSchemaAPI extends SolrCloudTestCase {
             collection,
             "meta_field",
             Map.of("type", "string", "stored", false, "meta", Map.of("dc:description", "third")));
-    assertNull(rsp.getResponse().get("reindexRequired"));
+    assertNull(rsp.getResponseHeader().get("reindexRequired"));
     assertEveryReplicaLatestSchema(collection, s -> "third".equals(description(s, "meta_field")));
   }
 
@@ -245,7 +246,7 @@ public class TestManagedSchemaAPI extends SolrCloudTestCase {
                     "string",
                     "meta",
                     Map.of("dc:description", "after"))));
-    assertEquals(Boolean.FALSE, rsp.getResponse().get("reindexRequired"));
+    assertEquals(Boolean.FALSE, rsp.getResponseHeader().get("reindexRequired"));
     assertEveryReplicaLatestSchema(collection, s -> "after".equals(description(s, "bulk_field")));
   }
 
@@ -265,7 +266,7 @@ public class TestManagedSchemaAPI extends SolrCloudTestCase {
                     "set-schema-meta",
                     "meta",
                     Map.of("dc:description", "the schema"))));
-    assertEquals(Boolean.FALSE, rsp.getResponse().get("reindexRequired"));
+    assertEquals(Boolean.FALSE, rsp.getResponseHeader().get("reindexRequired"));
     assertEveryReplicaLatestSchema(
         collection, s -> "the schema".equals(s.getMetadata().get("dc:description")));
   }
