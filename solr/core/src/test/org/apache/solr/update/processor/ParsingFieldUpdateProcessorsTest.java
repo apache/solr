@@ -80,15 +80,9 @@ public class ParsingFieldUpdateProcessorsTest extends UpdateProcessorTestBase {
                 f("name_s", Map.of("set", dateString))));
     assertNotNull(d);
 
-    Object set = d.getFieldValue("date_dt");
-    assertTrue(set instanceof Map);
-    Object parsed = ((Map<?, ?>) set).get("set");
-    assertTrue("set operand should be parsed: " + parsed, parsed instanceof Date);
-    assertEquals(Instant.parse(dateString), ((Date) parsed).toInstant());
-
-    Object add = d.getFieldValue("dates_dt");
-    assertTrue(add instanceof Map);
-    assertTrue(((Map<?, ?>) add).get("add") instanceof Date);
+    Date parsed = Date.from(Instant.parse(dateString));
+    assertEquals(Map.of("set", parsed), d.getFieldValue("date_dt"));
+    assertEquals(Map.of("add", parsed), d.getFieldValue("dates_dt"));
 
     // other operations are untouched
     assertEquals(Map.of("inc", 1), d.getFieldValue("count_i"));

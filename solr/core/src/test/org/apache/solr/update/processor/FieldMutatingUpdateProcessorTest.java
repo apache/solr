@@ -808,14 +808,6 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
   }
 
   public void testAtomicOperandsOptOut() throws Exception {
-
-    // A processor that considers the values of a field as a whole (the way
-    // CountFieldValuesUpdateProcessorFactory does) opts out of the
-    // atomic-operand path: mutate is called on the field as it stands, so an
-    // operation map is seen as one plain value and its operands are never
-    // mutated on their own. What a counted field itself makes of an atomic
-    // update is CountFieldValuesUpdateProcessorFactory's own behavior, and
-    // is not asserted here.
     Function<SolrInputField, SolrInputField> upperCaseValues =
         src -> {
           SolrInputField result = new SolrInputField(src.getName());
@@ -830,18 +822,13 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
     UpdateRequestProcessor optOut =
         FieldMutatingUpdateProcessor.mutator(fieldName -> true, null, upperCaseValues, false);
 
-    // the operation maps pass through untouched: their operands are not
-    // values of the field, so the upper-casing never reaches them
-    SolrInputDocument d = null;
-
-    d = runProcessor(optOut, doc(f("id", "1111"), f("ops", Map.of("add", "aaa"))));
-    assertEquals(Map.of("add", "aaa"), d.getFieldValue("ops"));
-
-    d = runProcessor(optOut, doc(f("id", "1111"), f("ops", Map.of("remove", "aaa"))));
-    assertEquals(Map.of("remove", "aaa"), d.getFieldValue("ops"));
-
-    d = runProcessor(optOut, doc(f("id", "1111"), f("ops", Map.of("set", List.of("aaa", "bbb")))));
-    assertEquals(Map.of("set", List.of("aaa", "bbb")), d.getFieldValue("ops"));
+    SolrInputDocument d;
+    for (Map<String, ?> ops :
+        List.of(
+            Map.of("add", "aaa"), Map.of("remove", "aaa"), Map.of("set", List.of("aaa", "bbb")))) {
+      d = runProcessor(optOut, doc(f("id", "1111"), f("ops", ops)));
+      assertEquals(ops, d.getFieldValue("ops"));
+    }
 
     // plain values are still mutated as a whole field
     d = runProcessor(optOut, doc(f("id", "1111"), f("name", "aaa", "bbb")));
@@ -881,15 +868,13 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
 
   public void testAtomicOperandsOfWholeFieldProcessorsNotMutated() throws Exception {
     Map<String, List<String>> remove = Map.of("remove", List.of("aaa", "bbb"));
-    for (List<String> chainAndField :
-        List.of(
-            List.of("first-value", "foo_s"),
-            List.of("last-value", "foo_s"),
-            List.of("concat-defaults", "foo_s1"))) {
-      String chain = chainAndField.get(0);
-      String field = chainAndField.get(1);
-      SolrInputDocument d = processAdd(chain, doc(f("id", "1111"), f(field, remove)));
-      assertEquals(chain, remove, d.getFieldValue(field));
+    Map<String, String> fieldByChain =
+        Map.of("first-value", "foo_s", "last-value", "foo_s", "concat-defaults", "foo_s1");
+    for (Map.Entry<String, String> chainAndField : fieldByChain.entrySet()) {
+      String field = chainAndField.getValue();
+      SolrInputDocument d =
+          processAdd(chainAndField.getKey(), doc(f("id", "1111"), f(field, remove)));
+      assertEquals(chainAndField.getKey(), remove, d.getFieldValue(field));
     }
 
     SolrInputDocument d =

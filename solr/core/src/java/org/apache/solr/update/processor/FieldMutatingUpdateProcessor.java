@@ -29,7 +29,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
-import org.apache.solr.common.SolrDocumentBase;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.SolrInputField;
@@ -73,14 +72,8 @@ public abstract class FieldMutatingUpdateProcessor extends UpdateRequestProcesso
   protected abstract SolrInputField mutate(final SolrInputField src);
 
   /**
-   * Whether {@link #mutate} should be applied to the operand of each operation of an atomic update,
-   * the same way it is applied to the values of a regular update. Processors whose mutation
-   * considers the values of a field as a whole, instead of one value at a time (for example a
-   * processor that replaces the values of a field with their count), override this method to return
-   * <code>false</code>: an operand is a single value, not the field's value list, so mutating it as
-   * if it were the list does not produce the mutation of the field.
-   *
-   * @return <code>true</code> if the operands of atomic updates should be mutated
+   * Whether {@link #mutate} is applied to each atomic update operand. Return <code>false</code> if
+   * <code>mutate</code> acts on all of a field's values together (e.g. counting them).
    */
   protected boolean mutateAtomicOperands() {
     return true;
@@ -92,7 +85,6 @@ public abstract class FieldMutatingUpdateProcessor extends UpdateRequestProcesso
    * the Field name, wrapped and re-thrown.
    */
   @Override
-  @SuppressWarnings("ReferenceEquality") // NOT_ATOMIC is a unique sentinel
   public void processAdd(AddUpdateCommand cmd) throws IOException {
     final SolrInputDocument doc = cmd.getSolrInputDocument();
 
@@ -107,10 +99,8 @@ public abstract class FieldMutatingUpdateProcessor extends UpdateRequestProcesso
 
       SolrInputField dest = null;
       try {
-        dest = mutateAtomicOperations(fname, src);
-        if (dest == NOT_ATOMIC) {
-          dest = mutate(src);
-        }
+        final Map<?, ?> operations = atomicOperations(src);
+        dest = operations == null ? mutate(src) : mutateAtomicOperations(fname, operations);
       } catch (SolrException e) {
         String msg = "Unable to mutate field '" + fname + "': " + e.getMessage();
         log.error(msg, e);
@@ -133,37 +123,33 @@ public abstract class FieldMutatingUpdateProcessor extends UpdateRequestProcesso
     super.processAdd(cmd);
   }
 
-  /** Marker returned by {@link #mutateAtomicOperations} when the field is not an atomic update. */
-  private static final SolrInputField NOT_ATOMIC = new SolrInputField("not-atomic");
-
   /** Atomic update operations whose value is stored as given, and so should be mutated. */
   private static final Set<String> VALUE_OPERATIONS =
       Set.of("set", "add", "add-distinct", "remove");
 
   /**
-   * If the field's only value is an atomic update such as <code>{"set": "2018-08-08"}</code>, runs
-   * {@link #mutate} on the operand of each value operation, so that the stored value is mutated the
-   * same way as in a regular update. Operations like <code>inc</code> and <code>removeregex</code>
-   * are left as they are. An operation whose operand is removed by {@link #mutate} is dropped,
-   * except <code>set</code>, which becomes <code>{"set": null}</code> so the field is still
-   * cleared.
-   *
-   * @return the field with the mutated operands, null if no operation is left, or {@link
-   *     #NOT_ATOMIC} if the field is not an atomic update
+   * Returns the field's atomic update operations if {@link #mutate} should be applied to their
+   * operands, or null to mutate the field as a whole.
    */
-  private SolrInputField mutateAtomicOperations(String fname, SolrInputField src) {
+  private Map<?, ?> atomicOperations(SolrInputField src) {
     if (!mutateAtomicOperands()
         || src.getValueCount() != 1
-        || !(src.getValue() instanceof Map)
-        || src.getValue() instanceof SolrDocumentBase) {
-      return NOT_ATOMIC;
+        || !AtomicUpdateDocumentMerger.isAtomicUpdate(src)) {
+      return null;
     }
     final Map<?, ?> operations = (Map<?, ?>) src.getValue();
-    if (operations.isEmpty()
-        || !operations.keySet().stream().allMatch(op -> op instanceof String)
-        || !operations.keySet().stream().anyMatch(VALUE_OPERATIONS::contains)) {
-      return NOT_ATOMIC;
-    }
+    return operations.keySet().stream().anyMatch(VALUE_OPERATIONS::contains) ? operations : null;
+  }
+
+  /**
+   * Runs {@link #mutate} on the operand of each <code>set</code>, <code>add</code>, <code>
+   * add-distinct</code> and <code>remove</code> operation; other operations are kept as they are.
+   * An operation whose operand is removed is dropped, except <code>set</code>, which becomes <code>
+   * {"set": null}</code> so the field is still cleared.
+   *
+   * @return the field with the mutated operands, or null if no operation is left
+   */
+  private SolrInputField mutateAtomicOperations(String fname, Map<?, ?> operations) {
     final Map<Object, Object> mutated = new LinkedHashMap<>();
     for (Map.Entry<?, ?> operation : operations.entrySet()) {
       if (!VALUE_OPERATIONS.contains(operation.getKey()) || operation.getValue() == null) {
@@ -358,10 +344,8 @@ public abstract class FieldMutatingUpdateProcessor extends UpdateRequestProcesso
   }
 
   /**
-   * As {@link #mutator(FieldNameSelector, UpdateRequestProcessor, Function)}, except that when
-   * <code>applyToAtomicOperands</code> is <code>false</code> the function is not applied to the
-   * operands of atomic updates, so it sees an atomic update the same way it sees any other field
-   * value.
+   * As {@link #mutator(FieldNameSelector, UpdateRequestProcessor, Function)}; if <code>
+   * applyToAtomicOperands</code> is false, atomic updates are passed to <code>fun</code> unchanged.
    */
   public static FieldMutatingUpdateProcessor mutator(
       FieldNameSelector selector,
