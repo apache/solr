@@ -133,12 +133,8 @@ public class JsonLoader extends ContentStreamLoader {
     return isCommandsContentType(req.getParams().get(UpdateParams.ASSUME_CONTENT_TYPE));
   }
 
-  /** Whether the given Content-Type, ignoring any parameters, is {@link #COMMANDS_CONTENT_TYPE}. */
-  public static boolean isCommandsContentType(String contentType) {
-    if (contentType == null) return false;
-    int idx = contentType.indexOf(';');
-    String mimeType = (idx >= 0 ? contentType.substring(0, idx) : contentType).trim();
-    return COMMANDS_CONTENT_TYPE.equalsIgnoreCase(mimeType);
+  private static boolean isCommandsContentType(String contentType) {
+    return COMMANDS_CONTENT_TYPE.equals(UpdateRequestHandler.baseContentType(contentType));
   }
 
   private static boolean mapEntryIsChildDoc(Object val) {
@@ -157,6 +153,7 @@ public class JsonLoader extends ContentStreamLoader {
     protected JSONParser parser;
     protected final int commitWithin;
     protected final boolean overwrite;
+    private boolean commandsContentType;
 
     SingleThreadedJsonLoader(
         SolrQueryRequest req, SolrQueryResponse rsp, UpdateRequestProcessor processor) {
@@ -175,10 +172,10 @@ public class JsonLoader extends ContentStreamLoader {
         ContentStream stream,
         UpdateRequestProcessor processor)
         throws Exception {
-      boolean commandsContentType =
+      commandsContentType =
           isCommandsContentType(stream.getContentType()) || isCommandsContentType(req);
       try (Reader reader = getReader(stream)) {
-        this.processUpdate(reader, commandsContentType);
+        this.processUpdate(reader);
       } catch (ParseException e) {
         throw new SolrException(
             SolrException.ErrorCode.BAD_REQUEST, "Cannot parse provided JSON: " + e.getMessage());
@@ -195,7 +192,7 @@ public class JsonLoader extends ContentStreamLoader {
     }
 
     @SuppressWarnings("fallthrough")
-    void processUpdate(Reader reader, boolean commandsContentType) throws IOException {
+    void processUpdate(Reader reader) throws IOException {
       String path = (String) req.getContext().get(PATH);
       if (req.getOriginalParams().get(JSON_COMMAND_PARAM) != null) {
         DeprecationLog.log(

@@ -21,9 +21,11 @@ import static org.apache.solr.client.solrj.SolrRequest.METHOD.POST;
 import static org.apache.solr.common.params.CommonParams.PATH;
 import static org.apache.solr.security.PermissionNameProvider.Name.UPDATE_PERM;
 
+import java.util.Set;
 import org.apache.solr.api.EndPoint;
 import org.apache.solr.common.params.UpdateParams;
 import org.apache.solr.handler.UpdateRequestHandler;
+import org.apache.solr.handler.loader.JsonLoader;
 import org.apache.solr.handler.loader.NDJsonLoader;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
@@ -34,7 +36,8 @@ import org.apache.solr.util.ContentStream;
  *
  * <p>Most of these v2 APIs are implemented as pure "pass-throughs" to the v1 code paths, but there
  * are a few exceptions: /update and /update/json are both rewritten to /update/json/docs, unless
- * /update is given newline delimited JSON, in which case it is rewritten to /update/ndjson.
+ * /update is given newline delimited JSON, in which case it is rewritten to /update/ndjson, or JSON
+ * update commands ({@link JsonLoader#COMMANDS_CONTENT_TYPE}), rewritten to /update/json.
  */
 public class UpdateAPI {
   private final UpdateRequestHandler updateRequestHandler;
@@ -45,9 +48,13 @@ public class UpdateAPI {
 
   @EndPoint(method = POST, path = "/update", permission = UPDATE_PERM)
   public void update(SolrQueryRequest req, SolrQueryResponse rsp) throws Exception {
-    req.getContext()
-        .put(
-            PATH, isNdJson(req) ? UpdateRequestHandler.NDJSON_PATH : UpdateRequestHandler.DOC_PATH);
+    String path = UpdateRequestHandler.DOC_PATH;
+    if (allStreamsMatch(req, NDJsonLoader.CONTENT_TYPES)) {
+      path = UpdateRequestHandler.NDJSON_PATH;
+    } else if (allStreamsMatch(req, Set.of(JsonLoader.COMMANDS_CONTENT_TYPE))) {
+      path = UpdateRequestHandler.JSON_PATH;
+    }
+    req.getContext().put(PATH, path);
     updateRequestHandler.handleRequest(req, rsp);
   }
 
@@ -78,14 +85,14 @@ public class UpdateAPI {
   }
 
   /**
-   * Whether this request should be routed to the NDJSON loader. The rewritten path applies to every
-   * content stream of the request, so a request is only treated as NDJSON when all of its streams
-   * are; anything else keeps the historic {@code /update/json/docs} behavior.
+   * Whether every content stream of this request has one of the given content types. The rewritten
+   * path applies to every stream, so anything else keeps the historic {@code /update/json/docs}
+   * behavior.
    */
-  private static boolean isNdJson(SolrQueryRequest req) {
+  private static boolean allStreamsMatch(SolrQueryRequest req, Set<String> contentTypes) {
     String assumed = req.getParams().get(UpdateParams.ASSUME_CONTENT_TYPE);
     if (assumed != null) {
-      return isNdJsonContentType(assumed);
+      return hasContentType(assumed, contentTypes);
     }
     Iterable<ContentStream> streams = req.getContentStreams();
     if (streams == null || !streams.iterator().hasNext()) {
@@ -93,15 +100,15 @@ public class UpdateAPI {
       return false;
     }
     for (ContentStream stream : streams) {
-      if (!isNdJsonContentType(stream.getContentType())) {
+      if (!hasContentType(stream.getContentType(), contentTypes)) {
         return false;
       }
     }
     return true;
   }
 
-  private static boolean isNdJsonContentType(String contentType) {
+  private static boolean hasContentType(String contentType, Set<String> contentTypes) {
     return contentType != null
-        && NDJsonLoader.CONTENT_TYPES.contains(UpdateRequestHandler.baseContentType(contentType));
+        && contentTypes.contains(UpdateRequestHandler.baseContentType(contentType));
   }
 }
