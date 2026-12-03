@@ -543,30 +543,23 @@ public class TestCoordinatorRole extends SolrCloudTestCase {
         configureCluster(2).addConfig("conf", configset("cloud-minimal")).configure();
 
     List<String> dataNodes =
-        cluster.getJettySolrRunners().stream()
-            .map(JettySolrRunner::getNodeName)
-            .toList();
+        cluster.getJettySolrRunners().stream().map(JettySolrRunner::getNodeName).toList();
     try {
       CloudSolrClient client = cluster.getSolrClient();
 
       String collectionName = "test_coll";
-      CollectionAdminRequest.createCollection(collectionName, "conf", 1, 1)
-          .process(client);
+      CollectionAdminRequest.createCollection(collectionName, "conf", 1, 1).process(client);
       cluster.waitForActiveCollection(collectionName, 1, 1);
       Collection<Slice> collection_state = getCollectionState(collectionName).getSlices();
       assertEquals(1, collection_state.size());
 
-      String dataNodeWithReplica = collection_state
-          .iterator()
-          .next()
-          .getReplicas()
-          .iterator()
-          .next()
-          .getNodeName();
-      String otherDataNode = dataNodes.stream()
-          .filter(node -> !Objects.equals(node, dataNodeWithReplica))
-          .findFirst()
-          .orElseThrow(() -> new RuntimeException("No other data node found"));
+      String dataNodeWithReplica =
+          collection_state.iterator().next().getReplicas().iterator().next().getNodeName();
+      String otherDataNode =
+          dataNodes.stream()
+              .filter(node -> !Objects.equals(node, dataNodeWithReplica))
+              .findFirst()
+              .orElseThrow(() -> new RuntimeException("No other data node found"));
 
       UpdateRequest ur = new UpdateRequest();
       for (int i = 0; i < 10; i++) {
@@ -586,13 +579,15 @@ public class TestCoordinatorRole extends SolrCloudTestCase {
         System.clearProperty(NodeRoles.NODE_ROLES_PROP);
       }
 
-      QueryResponse rslt = new QueryRequest(new SolrQuery("*:*"))
-          .setPreferredNodes(List.of(coordinatorJetty.getNodeName()))
-          .process(client, collectionName);
+      QueryResponse rslt =
+          new QueryRequest(new SolrQuery("*:*"))
+              .setPreferredNodes(List.of(coordinatorJetty.getNodeName()))
+              .process(client, collectionName);
       assertEquals(10, rslt.getResults().size());
 
       String coordinatorNodeName = coordinatorJetty.getNodeName();
-      CollectionAdminRequest.AsyncCollectionAdminRequest replaceNodeRequest = new CollectionAdminRequest.ReplaceNode(dataNodeWithReplica, null);
+      CollectionAdminRequest.AsyncCollectionAdminRequest replaceNodeRequest =
+          new CollectionAdminRequest.ReplaceNode(dataNodeWithReplica, null);
       replaceNodeRequest.process(client);
 
       waitForState(
@@ -600,16 +595,19 @@ public class TestCoordinatorRole extends SolrCloudTestCase {
           collectionName,
           (liveNodes, collectionState) -> {
             if (collectionState.getSlices().size() == 1) {
-              Replica replica = collectionState.getSlices().iterator().next().getReplicas().iterator().next();
-              return !replica.getNodeName().equals(dataNodeWithReplica) && !replica.getNodeName().equals(coordinatorNodeName);
+              Replica replica =
+                  collectionState.getSlices().iterator().next().getReplicas().iterator().next();
+              return !replica.getNodeName().equals(dataNodeWithReplica)
+                  && !replica.getNodeName().equals(coordinatorNodeName);
             }
             return false;
           });
 
       // Verify that after moving, the coordinator can still query and serve documents
-      rslt = new QueryRequest(new SolrQuery("*:*"))
-          .setPreferredNodes(List.of(coordinatorJetty.getNodeName()))
-          .process(client, collectionName);
+      rslt =
+          new QueryRequest(new SolrQuery("*:*"))
+              .setPreferredNodes(List.of(coordinatorJetty.getNodeName()))
+              .process(client, collectionName);
       assertEquals(10, rslt.getResults().size());
 
     } finally {
@@ -626,8 +624,7 @@ public class TestCoordinatorRole extends SolrCloudTestCase {
       CloudSolrClient client = cluster.getSolrClient();
 
       String collectionName = "test_coll";
-      CollectionAdminRequest.createCollection(collectionName, "conf", 1, 1)
-          .process(client);
+      CollectionAdminRequest.createCollection(collectionName, "conf", 1, 1).process(client);
       cluster.waitForActiveCollection(collectionName, 1, 1);
 
       System.setProperty(NodeRoles.NODE_ROLES_PROP, "coordinator:on");
@@ -637,9 +634,14 @@ public class TestCoordinatorRole extends SolrCloudTestCase {
       } finally {
         System.clearProperty(NodeRoles.NODE_ROLES_PROP);
       }
-      CollectionAdminRequest.AsyncCollectionAdminRequest replaceNodeRequest = new CollectionAdminRequest.ReplaceNode(dataNodeName, null);
-      SolrException exception = expectThrows(SolrException.class, () -> replaceNodeRequest.process(client));
-      assertTrue(exception.getMessage().contains("are live and have node role data:on, therefore replicas cannot be moved"));
+      CollectionAdminRequest.AsyncCollectionAdminRequest replaceNodeRequest =
+          new CollectionAdminRequest.ReplaceNode(dataNodeName, null);
+      SolrException exception =
+          expectThrows(SolrException.class, () -> replaceNodeRequest.process(client));
+      assertTrue(
+          exception
+              .getMessage()
+              .contains("are live and have node role data:on, therefore replicas cannot be moved"));
     } finally {
       cluster.shutdown();
     }
@@ -654,8 +656,7 @@ public class TestCoordinatorRole extends SolrCloudTestCase {
       CloudSolrClient client = cluster.getSolrClient();
 
       String collectionName = "test_coll";
-      CollectionAdminRequest.createCollection(collectionName, "conf", 1, 1)
-          .process(client);
+      CollectionAdminRequest.createCollection(collectionName, "conf", 1, 1).process(client);
       cluster.waitForActiveCollection(collectionName, 1, 1);
 
       System.setProperty(NodeRoles.NODE_ROLES_PROP, "coordinator:on");
@@ -668,12 +669,15 @@ public class TestCoordinatorRole extends SolrCloudTestCase {
 
       // Ensure that if we select the coordinator as a source node then an exception is thrown
       String coordinatorNodeName = coordinatorJetty.getNodeName();
-      CollectionAdminRequest.AsyncCollectionAdminRequest replaceNodeRequest = new CollectionAdminRequest.ReplaceNode(coordinatorNodeName, null);
-      SolrException exception = expectThrows(SolrException.class, () -> replaceNodeRequest.process(client));
+      CollectionAdminRequest.AsyncCollectionAdminRequest replaceNodeRequest =
+          new CollectionAdminRequest.ReplaceNode(coordinatorNodeName, null);
+      SolrException exception =
+          expectThrows(SolrException.class, () -> replaceNodeRequest.process(client));
       assertTrue(exception.getMessage().contains("has node role data:off"));
 
       // Ensure that if we select the coordinator as a target node then an exception is thrown
-      CollectionAdminRequest.AsyncCollectionAdminRequest replaceNodeRequest2 = new CollectionAdminRequest.ReplaceNode(dataNodeName, coordinatorNodeName);
+      CollectionAdminRequest.AsyncCollectionAdminRequest replaceNodeRequest2 =
+          new CollectionAdminRequest.ReplaceNode(dataNodeName, coordinatorNodeName);
       exception = expectThrows(SolrException.class, () -> replaceNodeRequest2.process(client));
       assertTrue(exception.getMessage().contains("has node role data:off"));
     } finally {

@@ -307,7 +307,6 @@ public class MigrateReplicasTest extends SolrCloudTestCase {
     String nodeOne = cluster.getJettySolrRunners().get(0).getNodeName();
     String nodeTwo = cluster.getJettySolrRunners().get(1).getNodeName();
 
-
     CloudSolrClient cloudClient = cluster.getSolrClient();
     cloudClient.request(
         CollectionAdminRequest.createCollection(coll, "conf", 2, 1, 0, 0)
@@ -324,8 +323,7 @@ public class MigrateReplicasTest extends SolrCloudTestCase {
     String coordinatorNode = coordinatorJetty.getNodeName();
 
     Map<?, ?> response =
-        callMigrateReplicas(
-            new MigrateReplicasRequestBody(Set.of(nodeOne), Set.of(), true, null));
+        callMigrateReplicas(new MigrateReplicasRequestBody(Set.of(nodeOne), Set.of(), true, null));
     assertEquals(
         "MigrateReplicas request was unsuccessful",
         0L,
@@ -335,7 +333,6 @@ public class MigrateReplicasTest extends SolrCloudTestCase {
     assertTrue(collection.getReplicasOnNode(nodeOne).isEmpty());
     assertTrue(collection.getReplicasOnNode(coordinatorNode).isEmpty());
     assertEquals(2, collection.getReplicasOnNode(nodeTwo).size());
-
   }
 
   @Test
@@ -362,8 +359,7 @@ public class MigrateReplicasTest extends SolrCloudTestCase {
     String coordinatorNode = coordinatorJetty.getNodeName();
 
     Map<?, ?> response =
-        callMigrateReplicas(
-            new MigrateReplicasRequestBody(Set.of(nodeOne), Set.of(), true, null));
+        callMigrateReplicas(new MigrateReplicasRequestBody(Set.of(nodeOne), Set.of(), true, null));
     assertNotNull(
         "No error in response, when the request should have failed", response.get("error"));
     assertEquals(
