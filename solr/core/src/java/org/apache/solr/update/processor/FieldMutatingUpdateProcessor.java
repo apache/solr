@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import org.apache.solr.common.SolrDocumentBase;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.SolrInputField;
@@ -143,13 +144,18 @@ public abstract class FieldMutatingUpdateProcessor extends UpdateRequestProcesso
    * If the field's only value is an atomic update such as <code>{"set": "2018-08-08"}</code>, runs
    * {@link #mutate} on the operand of each value operation, so that the stored value is mutated the
    * same way as in a regular update. Operations like <code>inc</code> and <code>removeregex</code>
-   * are left as they are, and an operation whose operand is removed by {@link #mutate} is dropped.
+   * are left as they are. An operation whose operand is removed by {@link #mutate} is dropped,
+   * except <code>set</code>, which becomes <code>{"set": null}</code> so the field is still
+   * cleared.
    *
    * @return the field with the mutated operands, null if no operation is left, or {@link
    *     #NOT_ATOMIC} if the field is not an atomic update
    */
   private SolrInputField mutateAtomicOperations(String fname, SolrInputField src) {
-    if (!mutateAtomicOperands() || src.getValueCount() != 1 || !(src.getValue() instanceof Map)) {
+    if (!mutateAtomicOperands()
+        || src.getValueCount() != 1
+        || !(src.getValue() instanceof Map)
+        || src.getValue() instanceof SolrDocumentBase) {
       return NOT_ATOMIC;
     }
     final Map<?, ?> operations = (Map<?, ?>) src.getValue();
@@ -171,6 +177,8 @@ public abstract class FieldMutatingUpdateProcessor extends UpdateRequestProcesso
         mutated.put(
             operation.getKey(),
             result.getValueCount() > 1 ? new ArrayList<>(result.getValues()) : result.getValue());
+      } else if ("set".equals(operation.getKey())) {
+        mutated.put("set", null);
       }
     }
     if (mutated.isEmpty()) {

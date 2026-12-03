@@ -45,7 +45,8 @@ public abstract class FieldValueSubsetUpdateProcessorFactory
           SolrInputField result = new SolrInputField(src.getName());
           result.setValue(pickSubset(src.getValues()));
           return result;
-        });
+        },
+        false);
   }
 
   /**

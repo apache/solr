@@ -854,6 +854,51 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
     assertEquals(Map.of("add", "AAA"), d.getFieldValue("ops"));
   }
 
+  public void testAtomicSetOfBlankClearsField() throws Exception {
+    SolrInputDocument d =
+        processAdd(
+            "remove-all-blanks",
+            doc(
+                f("id", "1111"),
+                f("empty_list", Map.of("set", List.of())),
+                f("blank_string", Map.of("set", "")),
+                f("blank_add", Map.of("add", "")),
+                f("mixed", Map.of("add", List.of("", "x")))));
+    for (String field : List.of("empty_list", "blank_string")) {
+      Map<?, ?> ops = (Map<?, ?>) d.getFieldValue(field);
+      assertTrue(field + " should keep its set operation", ops.containsKey("set"));
+      assertNull(field + " should be cleared", ops.get("set"));
+    }
+    assertNull("an add with nothing left is dropped", d.getField("blank_add"));
+    assertEquals(Map.of("add", "x"), d.getFieldValue("mixed"));
+  }
+
+  public void testAtomicOperandsOfChildDocumentNotMutated() throws Exception {
+    SolrInputDocument child = doc(f("id", "2222"), f("set", ""), f("add", "x"));
+    SolrInputDocument d = processAdd("remove-all-blanks", doc(f("id", "1111"), f("review", child)));
+    assertSame(child, d.getFieldValue("review"));
+  }
+
+  public void testAtomicOperandsOfWholeFieldProcessorsNotMutated() throws Exception {
+    Map<String, List<String>> remove = Map.of("remove", List.of("aaa", "bbb"));
+    for (List<String> chainAndField :
+        List.of(
+            List.of("first-value", "foo_s"),
+            List.of("last-value", "foo_s"),
+            List.of("concat-defaults", "foo_s1"))) {
+      String chain = chainAndField.get(0);
+      String field = chainAndField.get(1);
+      SolrInputDocument d = processAdd(chain, doc(f("id", "1111"), f(field, remove)));
+      assertEquals(chain, remove, d.getFieldValue(field));
+    }
+
+    SolrInputDocument d =
+        processAdd(
+            "ignore-not-in-schema",
+            doc(f("id", "1111"), f("not_in_schema", Map.of("add", "x", "removeregex", "y.*"))));
+    assertNull(d.getField("not_in_schema"));
+  }
+
   private static SolrInputDocument runProcessor(
       UpdateRequestProcessor processor, SolrInputDocument doc) throws Exception {
     AddUpdateCommand cmd = new AddUpdateCommand(null);

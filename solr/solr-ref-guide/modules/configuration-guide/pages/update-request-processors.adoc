@@ -368,6 +368,12 @@ This processor can also be used at runtime (without defining it in `solrconfig.x
 These factories all provide functionality to _modify_ fields in a document as they're being indexed.
 When using any of these factories, please consult the {solr-core-javadocs}/org/apache/solr/update/processor/FieldMutatingUpdateProcessorFactory.html[FieldMutatingUpdateProcessorFactory javadocs] for details on the common options they all support for configuring which fields are modified.
 
+For an xref:indexing-guide:partial-document-updates.adoc[atomic update], most of these factories modify the values of the `set`, `add`, `add-distinct` and `remove` operations the same way they modify regular field values.
+Other operations, such as `inc` and `removeregex`, are left unchanged.
+If a factory removes the value of a `set` operation, the field is cleared.
+Factories that work on all of a field's values at once (Concat, Count, First, Last, Min, Max, Uniq and Ignore) leave atomic updates unchanged.
+Custom subclasses of `FieldMutatingUpdateProcessor` that work this way should override `mutateAtomicOperands()` to return `false`.
+
 {solr-core-javadocs}/org/apache/solr/update/processor/ConcatFieldUpdateProcessorFactory.html[ConcatFieldUpdateProcessorFactory]:: Concatenates multiple values for fields matching the specified conditions using a configurable delimiter.
 
 {solr-core-javadocs}/org/apache/solr/update/processor/CountFieldValuesUpdateProcessorFactory.html[CountFieldValuesUpdateProcessorFactory]:: Replaces any list of values for a field matching the specified conditions with the count of the number of values for that field.
