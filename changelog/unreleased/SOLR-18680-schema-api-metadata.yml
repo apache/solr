@@ -1,0 +1,8 @@
+title: >
+  Schema metadata API: add, replace and read field, dynamic field and field type metadata.
+type: added
+authors:
+  - name: Andrzej Białecki
+links:
+  - name: SOLR-18680
+    url: https://issues.apache.org/jira/browse/SOLR-18680
