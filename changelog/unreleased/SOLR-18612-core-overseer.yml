@@ -1,0 +1,15 @@
+# See https://github.com/apache/solr/blob/main/dev-docs/changelog.adoc
+
+title: >
+  Collections API responses report the success and failure of several replicas under a single
+  success and a single failure object keyed by node and core, instead of repeating the key once per
+  replica (DELETESHARD, DELETEREPLICA with count, REPLACENODE, DELETENODE, MIGRATE_REPLICAS,
+  BALANCE_REPLICAS, MAINTAINROUTEDALIAS). The result lists of Collections API commands, whether run
+  by the Overseer or by the distributed command runner, are now SimpleOrderedMap instances.
+type: changed
+authors:
+  - name: Ivan Šarić
+    nick: isaric
+links:
+  - name: SOLR-18612
+    url: https://issues.apache.org/jira/browse/SOLR-18612

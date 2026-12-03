@@ -1708,8 +1708,7 @@ public class IndexSchema {
       return maybeWithoutMetadata(ft.getNamedPropertyValues(showDefaults));
     }
 
-    private SimpleOrderedMap<Object> maybeWithoutMetadata(
-        SimpleOrderedMap<Object> properties) {
+    private SimpleOrderedMap<Object> maybeWithoutMetadata(SimpleOrderedMap<Object> properties) {
       if (!includeMetadata) {
         properties.remove(SchemaMetadata.META);
       }
