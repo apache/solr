@@ -382,6 +382,86 @@ public class TestBulkSchemaAPI extends RestTestBase {
   }
 
   @SuppressWarnings({"rawtypes"})
+  public void testReindexRequiredIsReportedForMetadataOnlyChanges() throws Exception {
+    String add =
+        """
+        {'add-field': {'name': 'reindex_field', 'type': 'string', 'stored': true,
+                       'meta': {'dc:description': 'one'}}}
+        """;
+    Map map = (Map) fromJSONString(restTestHarness.post("/schema", json(add)));
+    assertNull(map.toString(), map.get("error"));
+    assertNull("an addition changes more than metadata", map.get("reindexRequired"));
+
+    String replaceMeta =
+        """
+        {'replace-field': {'name': 'reindex_field', 'type': 'string', 'stored': true,
+                           'meta': {'dc:description': 'two'}}}
+        """;
+    map = (Map) fromJSONString(restTestHarness.post("/schema", json(replaceMeta)));
+    assertNull(map.toString(), map.get("error"));
+    assertEquals(Boolean.FALSE, map.get("reindexRequired"));
+
+    String replaceKeepingMeta =
+        "{'replace-field': {'name': 'reindex_field', 'type': 'string', 'stored': true}}";
+    map = (Map) fromJSONString(restTestHarness.post("/schema", json(replaceKeepingMeta)));
+    assertEquals(Boolean.FALSE, map.get("reindexRequired"));
+    Map field = (Map) getAsMap("/schema/fields/reindex_field", restTestHarness).get("field");
+    assertEquals("two", ((Map) field.get("meta")).get("dc:description"));
+
+    String replaceDefinition =
+        "{'replace-field': {'name': 'reindex_field', 'type': 'string', 'stored': false}}";
+    map = (Map) fromJSONString(restTestHarness.post("/schema", json(replaceDefinition)));
+    assertNull(map.toString(), map.get("reindexRequired"));
+
+    // a batch is metadata-only only when every command is
+    String mixed =
+        """
+        {'replace-field': {'name': 'reindex_field', 'type': 'string', 'stored': false,
+                           'meta': {'dc:description': 'three'}},
+         'add-field': {'name': 'reindex_other', 'type': 'string'}}
+        """;
+    map = (Map) fromJSONString(restTestHarness.post("/schema", json(mixed)));
+    assertNull(map.toString(), map.get("reindexRequired"));
+  }
+
+  @SuppressWarnings({"rawtypes"})
+  public void testSetSchemaMeta() throws Exception {
+    String set =
+        "{'set-schema-meta': {'meta': {'dc:description': 'the schema', 'ext:tags': ['a']}}}";
+    Map map = (Map) fromJSONString(restTestHarness.post("/schema", json(set)));
+    assertNull(map.toString(), map.get("error"));
+    assertEquals(Boolean.FALSE, map.get("reindexRequired"));
+
+    Map schema = (Map) getAsMap("/schema", restTestHarness).get("schema");
+    assertEquals("the schema", ((Map) schema.get("meta")).get("dc:description"));
+    assertEquals(List.of("a"), ((Map) schema.get("meta")).get("ext:tags"));
+
+    schema = (Map) getAsMap("/schema?includeMetadata=false", restTestHarness).get("schema");
+    assertNull(schema.get("meta"));
+
+    // a bulk-only command: it needs meta, and an invalid meta changes nothing
+    map = (Map) fromJSONString(restTestHarness.post("/schema", json("{'set-schema-meta': {}}")));
+    assertNotNull(map.toString(), map.get("error"));
+    map =
+        (Map)
+            fromJSONString(
+                restTestHarness.post(
+                    "/schema", json("{'set-schema-meta': {'meta': {'bogus': 'x'}}}")));
+    assertTrue(map.toString(), map.get("error").toString().contains("bogus"));
+    schema = (Map) getAsMap("/schema", restTestHarness).get("schema");
+    assertEquals("the schema", ((Map) schema.get("meta")).get("dc:description"));
+
+    // an empty meta clears it
+    map =
+        (Map)
+            fromJSONString(
+                restTestHarness.post("/schema", json("{'set-schema-meta': {'meta': {}}}")));
+    assertNull(map.toString(), map.get("error"));
+    schema = (Map) getAsMap("/schema", restTestHarness).get("schema");
+    assertNull(schema.get("meta"));
+  }
+
+  @SuppressWarnings({"rawtypes"})
   private static boolean hasMeta(Map response, String key) {
     return ((Map) response.get(key)).get("meta") != null;
   }

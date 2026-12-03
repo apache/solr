@@ -104,10 +104,14 @@ public class SchemaHandler extends RequestHandlerBase
               ops.stream()
                   .map(co -> SchemaManagerUtils.convertToSchemaChangeOperations(co))
                   .collect(Collectors.toList());
-          errs = new SchemaManager(req).performOperations(operationList);
+          final var schemaManager = new SchemaManager(req);
+          errs = schemaManager.performOperations(operationList);
           if (!errs.isEmpty()) {
             throw new SolrErrorWrappingException(
                 SolrException.ErrorCode.BAD_REQUEST, "error processing commands", errs);
+          }
+          if (schemaManager.getReindexRequired() != null) {
+            rsp.add("reindexRequired", schemaManager.getReindexRequired());
           }
         } catch (IOException e) {
           throw new SolrException(

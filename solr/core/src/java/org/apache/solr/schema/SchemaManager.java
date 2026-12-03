@@ -45,6 +45,7 @@ import org.apache.solr.client.api.model.DeleteDynamicFieldOperation;
 import org.apache.solr.client.api.model.DeleteFieldOperation;
 import org.apache.solr.client.api.model.DeleteFieldTypeOperation;
 import org.apache.solr.client.api.model.SchemaChange;
+import org.apache.solr.client.api.model.SetSchemaMetaOperation;
 import org.apache.solr.client.api.model.UpsertDynamicFieldOperation;
 import org.apache.solr.client.api.model.UpsertFieldOperation;
 import org.apache.solr.client.api.model.UpsertFieldTypeOperation;
@@ -245,7 +246,8 @@ public class SchemaManager {
           OpType.REPLACE_FIELD_TYPE,
           OpType.UPSERT_FIELD,
           OpType.UPSERT_DYNAMIC_FIELD,
-          OpType.UPSERT_FIELD_TYPE);
+          OpType.UPSERT_FIELD_TYPE,
+          OpType.SET_SCHEMA_META);
 
   /**
    * Whether the batch holds only operations that replace elements, so that it may change just
@@ -579,6 +581,20 @@ public class SchemaManager {
           return true;
         } catch (Exception e) {
           log.error("Could not replace field", e);
+          throw new SchemaOperationException(getErrorStr(e));
+        }
+      }
+    },
+    SET_SCHEMA_META("set-schema-meta") {
+      @Override
+      public boolean perform(SchemaChange op, SchemaManager mgr) throws SchemaOperationException {
+        final var setMetaOp = (SetSchemaMetaOperation) op;
+        Map<String, Object> meta = ensureNotNull(SchemaMetadata.META, setMetaOp.meta);
+        try {
+          mgr.managedIndexSchema = mgr.managedIndexSchema.replaceSchemaMetadata(meta);
+          return true;
+        } catch (Exception e) {
+          log.error("Could not set schema metadata", e);
           throw new SchemaOperationException(getErrorStr(e));
         }
       }

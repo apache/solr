@@ -766,6 +766,25 @@ public final class ManagedIndexSchema extends IndexSchema {
     return newSchema;
   }
 
+  /**
+   * Replaces the metadata of the schema itself, validating it. An empty map clears it.
+   *
+   * @throws SolrException with BAD_REQUEST if the metadata is invalid
+   */
+  ManagedIndexSchema replaceSchemaMetadata(Map<String, Object> meta) {
+    if (!isMutable) {
+      String msg = "This ManagedIndexSchema is not mutable.";
+      log.error(msg);
+      throw new SolrException(ErrorCode.SERVER_ERROR, msg);
+    }
+    SchemaMetadata replacement = SchemaMetadata.fromObject(meta, "schema");
+    ManagedIndexSchema newSchema = shallowCopy(true);
+    newSchema.metadata = replacement;
+    newSchema.postReadInform();
+    newSchema.refreshAnalyzers();
+    return newSchema;
+  }
+
   @Override
   @SuppressWarnings({"unchecked"})
   public ManagedIndexSchema replaceDynamicField(

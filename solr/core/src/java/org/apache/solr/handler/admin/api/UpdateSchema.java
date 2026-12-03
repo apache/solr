@@ -29,6 +29,7 @@ import org.apache.solr.client.api.model.DeleteDynamicFieldOperation;
 import org.apache.solr.client.api.model.DeleteFieldOperation;
 import org.apache.solr.client.api.model.DeleteFieldTypeOperation;
 import org.apache.solr.client.api.model.SchemaChange;
+import org.apache.solr.client.api.model.SchemaUpdateResponse;
 import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.client.api.model.UpsertDynamicFieldOperation;
 import org.apache.solr.client.api.model.UpsertFieldOperation;
@@ -55,9 +56,9 @@ public class UpdateSchema extends JerseyResource implements UpdateSchemaApi {
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_EDIT_PERM)
-  public SolrJerseyResponse addField(String fieldName, UpsertFieldOperation requestBody)
+  public SchemaUpdateResponse addField(String fieldName, UpsertFieldOperation requestBody)
       throws Exception {
-    final var response = instantiateJerseyResponse(SolrJerseyResponse.class);
+    final var response = instantiateJerseyResponse(SchemaUpdateResponse.class);
     ensureSchemaMutable();
     ensureRequiredParameterProvided("fieldName", fieldName);
     ensureRequiredRequestBodyProvided(requestBody);
@@ -65,7 +66,7 @@ public class UpdateSchema extends JerseyResource implements UpdateSchemaApi {
     requestBody.name = fieldName;
     requestBody.operationType = "upsert-field";
 
-    runWithSchemaManager(List.of(requestBody));
+    response.reindexRequired = runWithSchemaManager(List.of(requestBody));
 
     return response;
   }
@@ -153,13 +154,13 @@ public class UpdateSchema extends JerseyResource implements UpdateSchemaApi {
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_EDIT_PERM)
-  public SolrJerseyResponse bulkSchemaModification(List<SchemaChange> requestBody)
+  public SchemaUpdateResponse bulkSchemaModification(List<SchemaChange> requestBody)
       throws Exception {
-    final var response = instantiateJerseyResponse(SolrJerseyResponse.class);
+    final var response = instantiateJerseyResponse(SchemaUpdateResponse.class);
     ensureSchemaMutable();
     ensureRequiredRequestBodyProvided(requestBody);
 
-    runWithSchemaManager(requestBody);
+    response.reindexRequired = runWithSchemaManager(requestBody);
 
     return response;
   }
@@ -172,7 +173,11 @@ public class UpdateSchema extends JerseyResource implements UpdateSchemaApi {
     }
   }
 
-  private void runWithSchemaManager(List<SchemaChange> operations) throws Exception {
+  /**
+   * Applies the operations and returns {@link SchemaManager#getReindexRequired()}, which is false
+   * when only metadata changed and null otherwise.
+   */
+  private Boolean runWithSchemaManager(List<SchemaChange> operations) throws Exception {
     final var schemaManager = new SchemaManager(solrQueryRequest);
     final var errorDetails = schemaManager.performOperations(operations);
     if (errorDetails != null && !errorDetails.isEmpty()) {
@@ -184,6 +189,7 @@ public class UpdateSchema extends JerseyResource implements UpdateSchemaApi {
       throw new SolrErrorWrappingException(
           SolrException.ErrorCode.BAD_REQUEST, summarizeSchemaErrors(errorDetails), errorDetails);
     }
+    return schemaManager.getReindexRequired();
   }
 
   private static String summarizeSchemaErrors(List<Map<String, Object>> errorDetails) {

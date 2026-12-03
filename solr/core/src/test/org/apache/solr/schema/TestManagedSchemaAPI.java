@@ -178,7 +178,104 @@ public class TestManagedSchemaAPI extends SolrCloudTestCase {
     assertEveryReplicaLatestSchema(collection, s -> s.getFieldOrNull("existing_field").stored());
   }
 
-  private void v2AddField(String collection, String fieldName, Map<String, Object> body)
+  @Test
+  public void testV2MetadataOnlyChangeIsReportedAndReachesEveryReplica() throws Exception {
+    String collection = "v2_meta_only";
+    CloudSolrClient client = cluster.getSolrClient();
+    CollectionAdminRequest.createCollection(collection, "conf1", 1, 2).process(client);
+    cluster.waitForActiveCollection(collection, 1, 2);
+
+    V2Response rsp =
+        v2AddField(
+            collection,
+            "meta_field",
+            Map.of("type", "string", "stored", true, "meta", Map.of("dc:description", "first")));
+    assertNull("an addition changes more than metadata", rsp.getResponse().get("reindexRequired"));
+    assertEveryReplicaLatestSchema(collection, s -> "first".equals(description(s, "meta_field")));
+
+    rsp =
+        v2AddField(
+            collection,
+            "meta_field",
+            Map.of("type", "string", "stored", true, "meta", Map.of("dc:description", "second")));
+    assertEquals(Boolean.FALSE, rsp.getResponse().get("reindexRequired"));
+    assertEveryReplicaLatestSchema(collection, s -> "second".equals(description(s, "meta_field")));
+
+    // no meta: the existing metadata is kept
+    rsp = v2AddField(collection, "meta_field", Map.of("type", "string", "stored", true));
+    assertEquals(Boolean.FALSE, rsp.getResponse().get("reindexRequired"));
+    assertEveryReplicaLatestSchema(collection, s -> "second".equals(description(s, "meta_field")));
+
+    // a change to the definition is not metadata-only
+    rsp =
+        v2AddField(
+            collection,
+            "meta_field",
+            Map.of("type", "string", "stored", false, "meta", Map.of("dc:description", "third")));
+    assertNull(rsp.getResponse().get("reindexRequired"));
+    assertEveryReplicaLatestSchema(collection, s -> "third".equals(description(s, "meta_field")));
+  }
+
+  @Test
+  public void testV2BulkMetadataOnlyChangeIsReported() throws Exception {
+    String collection = "v2_bulk_meta_only";
+    CloudSolrClient client = cluster.getSolrClient();
+    CollectionAdminRequest.createCollection(collection, "conf1", 1, 2).process(client);
+    cluster.waitForActiveCollection(collection, 1, 2);
+    v2AddField(
+        collection,
+        "bulk_field",
+        Map.of("type", "string", "meta", Map.of("dc:description", "before")));
+
+    V2Response rsp =
+        new V2Request.Builder("/collections/" + collection + "/schema/bulk")
+            .POST()
+            .withPayload(
+                List.of(
+                    Map.of(
+                        "operationType",
+                        "replace-field",
+                        "name",
+                        "bulk_field",
+                        "type",
+                        "string",
+                        "meta",
+                        Map.of("dc:description", "after"))))
+            .build()
+            .process(client);
+    assertEquals(Boolean.FALSE, rsp.getResponse().get("reindexRequired"));
+    assertEveryReplicaLatestSchema(collection, s -> "after".equals(description(s, "bulk_field")));
+  }
+
+  @Test
+  public void testV2BulkSetSchemaMetaReachesEveryReplica() throws Exception {
+    String collection = "v2_bulk_schema_meta";
+    CloudSolrClient client = cluster.getSolrClient();
+    CollectionAdminRequest.createCollection(collection, "conf1", 1, 2).process(client);
+    cluster.waitForActiveCollection(collection, 1, 2);
+
+    V2Response rsp =
+        new V2Request.Builder("/collections/" + collection + "/schema/bulk")
+            .POST()
+            .withPayload(
+                List.of(
+                    Map.of(
+                        "operationType",
+                        "set-schema-meta",
+                        "meta",
+                        Map.of("dc:description", "the schema"))))
+            .build()
+            .process(client);
+    assertEquals(Boolean.FALSE, rsp.getResponse().get("reindexRequired"));
+    assertEveryReplicaLatestSchema(
+        collection, s -> "the schema".equals(s.getMetadata().get("dc:description")));
+  }
+
+  private static Object description(IndexSchema schema, String fieldName) {
+    return schema.getField(fieldName).getMetadata().get("dc:description");
+  }
+
+  private V2Response v2AddField(String collection, String fieldName, Map<String, Object> body)
       throws IOException, SolrServerException {
     V2Response rsp =
         new V2Request.Builder("/collections/" + collection + "/schema/fields/" + fieldName)
@@ -187,6 +284,7 @@ public class TestManagedSchemaAPI extends SolrCloudTestCase {
             .build()
             .process(cluster.getSolrClient());
     assertEquals(0, rsp.getStatus());
+    return rsp;
   }
 
   private void assertEveryReplicaLatestSchema(String collection, Predicate<IndexSchema> expectation)

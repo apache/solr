@@ -23,6 +23,7 @@ import java.util.Map;
 import org.apache.commons.io.file.PathUtils;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.client.api.model.SchemaChange;
+import org.apache.solr.client.api.model.SetSchemaMetaOperation;
 import org.apache.solr.client.api.model.UpsertDynamicFieldOperation;
 import org.apache.solr.client.api.model.UpsertFieldOperation;
 import org.apache.solr.client.api.model.UpsertFieldTypeOperation;
@@ -104,6 +105,13 @@ public class TestSchemaManagerMetadata extends SolrTestCaseJ4 {
     if (meta != null) {
       op.setAdditionalProperty(META, meta);
     }
+    return op;
+  }
+
+  private static SetSchemaMetaOperation schemaMeta(Map<String, Object> meta) {
+    SetSchemaMetaOperation op = new SetSchemaMetaOperation();
+    op.operationType = "set-schema-meta";
+    op.meta = meta;
     return op;
   }
 
@@ -282,5 +290,70 @@ public class TestSchemaManagerMetadata extends SolrTestCaseJ4 {
     assertFalse(errors.isEmpty());
     assertTrue(errors.toString(), errors.toString().contains("bogus"));
     assertEquals("field", fieldMeta());
+  }
+
+  @Test
+  public void testSetSchemaMetadata() throws Exception {
+    assertTrue(schema().getMetadata().isEmpty());
+
+    runOk(schemaMeta(meta("whole schema")));
+    assertEquals(Map.of("dc:description", "whole schema"), schema().getMetadata().getEntries());
+    assertEquals("only metadata changed", Boolean.FALSE, reindexRequired);
+
+    // replaces, does not merge
+    runOk(schemaMeta(Map.of("ext:owner", "search")));
+    assertEquals(Map.of("ext:owner", "search"), schema().getMetadata().getEntries());
+
+    runOk(schemaMeta(Map.of()));
+    assertTrue(schema().getMetadata().isEmpty());
+    assertEquals(Boolean.FALSE, reindexRequired);
+  }
+
+  @Test
+  public void testSchemaMetadataSurvivesOtherChanges() throws Exception {
+    runOk(schemaMeta(meta("whole schema")));
+
+    runOk(field("add-field", "later_field", Map.of("stored", true), null));
+    assertEquals("whole schema", schema().getMetadata().get("dc:description"));
+
+    runOk(field("replace-field", "md_field", Map.of("stored", false), null));
+    assertEquals("whole schema", schema().getMetadata().get("dc:description"));
+    assertEquals("field", fieldMeta());
+  }
+
+  @Test
+  public void testSetSchemaMetadataNeedsMeta() throws Exception {
+    runOk(schemaMeta(meta("whole schema")));
+
+    List<Map<String, Object>> errors = run(schemaMeta(null));
+    assertFalse(errors.isEmpty());
+    assertTrue(errors.toString(), errors.toString().contains("meta"));
+    assertEquals("whole schema", schema().getMetadata().get("dc:description"));
+  }
+
+  @Test
+  public void testInvalidSchemaMetadataFailsWithoutChange() throws Exception {
+    runOk(schemaMeta(meta("whole schema")));
+
+    List<Map<String, Object>> errors = run(schemaMeta(Map.of("bogus", "x")));
+    assertFalse(errors.isEmpty());
+    assertTrue(errors.toString(), errors.toString().contains("bogus"));
+    assertEquals(Map.of("dc:description", "whole schema"), schema().getMetadata().getEntries());
+  }
+
+  @Test
+  public void testSetSchemaMetadataInBatches() throws Exception {
+    // with another metadata-only change
+    runOk(
+        schemaMeta(meta("a")),
+        field("replace-field", "md_field", Map.of("stored", true), meta("b")));
+    assertEquals(Boolean.FALSE, reindexRequired);
+
+    // with a change that is not
+    runOk(
+        schemaMeta(meta("c")),
+        field("replace-field", "md_field", Map.of("stored", false), meta("d")));
+    assertNull(reindexRequired);
+    assertEquals("c", schema().getMetadata().get("dc:description"));
   }
 }
