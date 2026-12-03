@@ -86,6 +86,7 @@ The following commands are supported:
 * `replace-field-type`: replace an existing field type with one that is differently configured.
 * `add-copy-field`: add a new copy field rule.
 * `delete-copy-field`: delete a copy field rule.
+* `set-schema-meta`: replace the top-level metadata of the schema itself.
 
 These commands can be issued in separate POST requests or in the same POST request.
 Commands are executed in the order in which they are specified.
@@ -100,6 +101,7 @@ Previously indexed documents will *not* be automatically handled - they *must* b
 
 The `add-field` command adds a new field definition to your schema.
 If a field with the same name exists an error is thrown.
+Add a `meta` object to give the field descriptive metadata; see <<Metadata in Schema Changes>>.
 
 All of the properties available when defining a field with manual schema edits can be passed via the API.
 These request attributes are described in detail in the section xref:fields.adoc[].
@@ -171,6 +173,7 @@ curl -X DELETE 'http://localhost:8983/api/collections/techproducts/schema/fields
 The `replace-field` command replaces a field's definition.
 Note that you must supply the full definition for a field - this command will *not* partially modify a field's definition.
 If the field does not exist in the schema an error is thrown.
+Unless the command has a `meta` object, the field keeps its metadata; see <<Metadata in Schema Changes>>.
 
 All of the properties available when defining a field with manual schema edits can be passed via the API.
 These request attributes are described in detail in the section xref:fields.adoc[].
@@ -209,6 +212,7 @@ curl -X PUT 'http://localhost:8983/api/collections/techproducts/schema/fields/se
 === Add a Dynamic Field Rule
 
 The `add-dynamic-field` command adds a new dynamic field rule to your schema.
+Add a `meta` object to give the dynamic field descriptive metadata; see <<Metadata in Schema Changes>>.
 
 All of the properties available when editing the schema can be passed with the POST request.
 The section xref:dynamic-fields.adoc[] has details on all of the attributes that can be defined for a dynamic field rule.
@@ -279,6 +283,7 @@ curl -X DELETE 'http://localhost:8983/api/collections/techproducts/schema/dynami
 The `replace-dynamic-field` command replaces a dynamic field rule in your schema.
 Note that you must supply the full definition for a dynamic field rule - this command will *not* partially modify a dynamic field rule's definition.
 If the dynamic field rule does not exist in the schema an error is thrown.
+Unless the command has a `meta` object, the dynamic field keeps its metadata; see <<Metadata in Schema Changes>>.
 
 All of the properties available when editing the schema can be passed with the POST request.
 The section xref:dynamic-fields.adoc[] has details on all of the attributes that can be defined for a dynamic field rule.
@@ -317,6 +322,7 @@ curl -X PUT 'http://localhost:8983/api/collections/techproducts/schema/dynamicfi
 === Add a New Field Type
 
 The `add-field-type` command adds a new field type to your schema.
+Add a `meta` object to give the field type descriptive metadata; see <<Metadata in Schema Changes>>.
 
 All of the field type properties available when editing the schema by hand are available for use in a POST request.
 The structure of the command is a JSON mapping of the standard field type definition, including the name, class, index and query analyzer definitions, etc.
@@ -430,6 +436,7 @@ curl -X DELETE 'http://localhost:8983/api/collections/techproducts/schema/fieldt
 The `replace-field-type` command replaces a field type in your schema.
 Note that you must supply the full definition for a field type - this command will *not* partially modify a field type's definition.
 If the field type does not exist in the schema an error is thrown.
+Unless the command has a `meta` object, the field type keeps its metadata; see <<Metadata in Schema Changes>>.
 
 All of the field type properties available when editing the schema by hand are available for use in a POST request.
 The structure of the command is a JSON mapping of the standard field type definition, including the name, class, index and query analyzer definitions, etc.
@@ -573,6 +580,125 @@ curl 'http://localhost:8983/api/collections/techproducts/schema/bulk' -H 'Conten
 ----
 ====
 ======
+
+=== Metadata in Schema Changes
+
+The `add-` and `replace-` commands for fields, dynamic fields and field types accept a `meta` object with descriptive metadata.
+Its keys and values follow the rules in xref:fields.adoc#field-metadata[Field Metadata], including the vocabulary and the limits.
+A command with invalid metadata fails, and the error names the element and the key.
+Like any other failed command, it leaves the schema unchanged.
+
+For example, to add a field with metadata:
+
+[tabs#add-meta-request]
+======
+V1 API::
++
+====
+[source,bash]
+----
+curl 'http://localhost:8983/solr/techproducts/schema' -H 'Content-type:application/json' --data-binary '{
+  "add-field":{
+     "name":"sell_by",
+     "type":"pdate",
+     "stored":true,
+     "meta":{
+        "dc:description":"Date after which the product is not sold",
+        "ext:owner":{ "team":"catalog" } } }
+}'
+----
+====
+
+V2 API::
++
+====
+[source,bash]
+----
+curl -X PUT 'http://localhost:8983/api/collections/techproducts/schema/fields/sell_by' -H 'Content-type:application/json' --data-binary '{
+  "type":"pdate",
+  "stored":true,
+  "meta":{
+     "dc:description":"Date after which the product is not sold",
+     "ext:owner":{ "team":"catalog" } }
+}'
+----
+====
+======
+
+The <<Retrieve Schema Information,read endpoints>> return metadata only when the request has `includeMetadata=true`.
+
+==== Replacing an Element Keeps Its Metadata
+
+A `replace-` command must repeat the whole definition of an element, but not its metadata:
+
+* A command without `meta`, or with a `null` one, keeps the metadata the element has.
+* A command with a `meta` object replaces all of the metadata.
+The entries are not merged with the existing ones.
+* A command with `"meta":{}` removes all of the metadata.
+
+For example, this request removes the metadata of the field "sell_by":
+
+[source,bash]
+----
+curl 'http://localhost:8983/solr/techproducts/schema' -H 'Content-type:application/json' --data-binary '{
+  "replace-field":{
+     "name":"sell_by",
+     "type":"pdate",
+     "stored":true,
+     "meta":{} }
+}'
+----
+
+==== Set Schema Metadata
+
+The `set-schema-meta` command replaces the top-level metadata of the `<schema>` element itself.
+The `meta` object is required, and `"meta":{}` removes all of the metadata.
+This command is available in a v1 request to `/schema` and in the v2 bulk endpoint, but not as a separate v2 endpoint.
+
+[tabs#set-schema-meta-request]
+======
+V1 API::
++
+====
+[source,bash]
+----
+curl 'http://localhost:8983/solr/techproducts/schema' -H 'Content-type:application/json' --data-binary '{
+  "set-schema-meta":{
+     "meta":{ "dc:description":"Products of the demo shop" } }
+}'
+----
+====
+
+V2 API::
++
+====
+[source,bash]
+----
+curl 'http://localhost:8983/api/collections/techproducts/schema/bulk' -H 'Content-type:application/json' --data-binary '[
+  { "operationType":"set-schema-meta", "meta":{ "dc:description":"Products of the demo shop" } }
+]'
+----
+====
+======
+
+==== Metadata-Only Changes
+
+Changing metadata does not change how documents are indexed or queried, so it never requires reindexing.
+When every command in a request replaces an existing element or is `set-schema-meta`, and the schema ends up the same except for its metadata, the response includes `"reindexRequired":false`:
+
+[source,json]
+----
+{
+  "responseHeader":{
+    "status":0,
+    "QTime":187},
+  "reindexRequired":false}
+----
+
+Any other response omits `reindexRequired`.
+Solr does not work out whether other changes need a reindex, so the absence of the key does not mean that one is required - the presence of `"reindexRequired": false` simply means that the request modified only schema metadata.
+
+A request that changes metadata still reloads the core, like any other command except the additions listed in <<Modify the Schema>>.
 
 === Multiple Commands in a Single POST
 
@@ -724,6 +850,17 @@ The query parameters should be added to the API request after '?'.
 +
 Defines the format of the response.
 The options are `json`, `xml` or `schema.xml`.
+
+`includeMetadata`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `false`
+|===
++
+If `true`, the `meta` object of the schema and of each field, dynamic field and field type that has metadata is included in the response.
+If `false`, metadata is left out.
+See xref:fields.adoc#field-metadata[Field Metadata].
 
 ==== Retrieve Schema Response
 
@@ -957,6 +1094,17 @@ If `false`, matching dynamic fields will not be returned.
 If `true`, all default field properties from each field's field type will be included in the response (e.g., `tokenized` for `solr.TextField`).
 If `false`, only explicitly specified field properties will be included.
 
+`includeMetadata`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `false`
+|===
++
+If `true`, the `meta` object of each field that has metadata is included in the response.
+If `false`, metadata is left out.
+See xref:fields.adoc#field-metadata[Field Metadata].
+
 ==== List Fields Response
 
 The output will include each field and any defined configuration for each field.
@@ -1074,6 +1222,17 @@ The options are `json` or `xml`.
 +
 If `true`, all default field properties from each dynamic field's field type will be included in the response (e.g., `tokenized` for `solr.TextField`).
 If `false`, only explicitly specified field properties will be included.
+
+`includeMetadata`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `false`
+|===
++
+If `true`, the `meta` object of each dynamic field that has metadata is included in the response.
+If `false`, metadata is left out.
+See xref:fields.adoc#field-metadata[Field Metadata].
 
 ==== List Dynamic Field Response
 
@@ -1202,6 +1361,17 @@ The options are `json` or `xml`.
 +
 If `true`, all default field properties from each dynamic field's field type will be included in the response (e.g., `tokenized` for `solr.TextField`).
 If `false`, only explicitly specified field properties will be included.
+
+`includeMetadata`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `false`
+|===
++
+If `true`, the `meta` object of each field type that has metadata is included in the response.
+If `false`, metadata is left out.
+See xref:fields.adoc#field-metadata[Field Metadata].
 
 ==== List Field Type Response
 

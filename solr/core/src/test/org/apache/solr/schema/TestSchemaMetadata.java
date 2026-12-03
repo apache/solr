@@ -632,13 +632,11 @@ public class TestSchemaMetadata extends SolrTestCase {
   @Test
   public void testIncludeMetadataParameter() throws IOException {
     IndexSchema schema = load(SCHEMA);
-    ModifiableSolrParams on = new ModifiableSolrParams();
+    ModifiableSolrParams on = new ModifiableSolrParams().set(SchemaMetadata.INCLUDE_METADATA, true);
     ModifiableSolrParams off =
         new ModifiableSolrParams().set(SchemaMetadata.INCLUDE_METADATA, false);
 
-    // default is true, and an explicit true is the same
     Map<String, Object> whole = schema.getNamedPropertyValues(null, on);
-    assertEquals(whole, schema.getNamedPropertyValues(null, on.set("includeMetadata", true)));
     assertEquals("Product catalog", ((Map<?, ?>) whole.get("meta")).get("dc:description"));
     assertTrue(anyHasMeta(elements(whole, "fields")));
     assertTrue(anyHasMeta(elements(whole, "dynamicFields")));
@@ -646,6 +644,8 @@ public class TestSchemaMetadata extends SolrTestCase {
 
     // false drops schema-level, field type, field and dynamic field metadata, nothing else
     Map<String, Object> bare = schema.getNamedPropertyValues(null, off);
+    // and it is the default
+    assertEquals(bare, schema.getNamedPropertyValues(null, new ModifiableSolrParams()));
     assertNull(bare.get("meta"));
     assertFalse(anyHasMeta(elements(bare, "fields")));
     assertFalse(anyHasMeta(elements(bare, "dynamicFields")));

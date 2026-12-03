@@ -455,7 +455,14 @@ public class IndexSchema {
   /** Writes the schema in schema.xml format to the given writer */
   void persist(Writer writer) throws IOException {
     SchemaMetadata.validateTotalSize(this);
-    write(writer, getNamedPropertyValues());
+    write(writer, wholeSchemaProperties(true));
+  }
+
+  private Map<String, Object> wholeSchemaProperties(boolean includeMetadata) {
+    return getNamedPropertyValues(
+        null,
+        new MapSolrParams(
+            Map.of(SchemaMetadata.INCLUDE_METADATA, String.valueOf(includeMetadata))));
   }
 
   /**
@@ -464,10 +471,7 @@ public class IndexSchema {
    */
   String serializeWithoutMetadata() throws IOException {
     StringWriter writer = new StringWriter();
-    write(
-        writer,
-        getNamedPropertyValues(
-            null, new MapSolrParams(Map.of(SchemaMetadata.INCLUDE_METADATA, "false"))));
+    write(writer, wholeSchemaProperties(false));
     return writer.toString();
   }
 
@@ -1584,11 +1588,6 @@ public class IndexSchema {
     return copyFieldTargetCounts.containsKey(f);
   }
 
-  /** Get a map of property name -&gt; value for the whole schema. */
-  public Map<String, Object> getNamedPropertyValues() {
-    return getNamedPropertyValues(null, new MapSolrParams(Map.of()));
-  }
-
   public static class SchemaProps implements MapWriter {
     private static final String SOURCE_FIELD_LIST = IndexSchema.SOURCE + "." + CommonParams.FL;
     private static final String DESTINATION_FIELD_LIST =
@@ -1684,7 +1683,8 @@ public class IndexSchema {
       this.schema = schema;
       showDefaults = params.getBool("showDefaults", false);
       includeDynamic = params.getBool("includeDynamic", false);
-      includeMetadata = params.getBool(SchemaMetadata.INCLUDE_METADATA, true);
+      includeMetadata =
+          params.getBool(SchemaMetadata.INCLUDE_METADATA, SchemaMetadata.INCLUDE_METADATA_DEFAULT);
       requestedSourceFields = readMultiVals(SOURCE_FIELD_LIST);
       requestedDestinationFields = readMultiVals(DESTINATION_FIELD_LIST);
       requestedFields = readMultiVals(CommonParams.FL);

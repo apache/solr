@@ -49,9 +49,13 @@ public final class SchemaMetadata {
   public static final String META = SchemaMetadataValidator.META;
 
   /**
-   * Boolean Schema API read parameter, default {@code true}: whether responses include metadata.
+   * Boolean Schema API read parameter, default {@link #INCLUDE_METADATA_DEFAULT}: whether responses
+   * include metadata.
    */
   public static final String INCLUDE_METADATA = "includeMetadata";
+
+  /** Reads leave metadata out unless asked, so existing clients see the same responses. */
+  public static final boolean INCLUDE_METADATA_DEFAULT = false;
 
   /** Attribute names that suggest metadata was meant; errors about them point to {@code <meta>}. */
   private static final Set<String> METADATA_LIKE_ATTRIBUTES =

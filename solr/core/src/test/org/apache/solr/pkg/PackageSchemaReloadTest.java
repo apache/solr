@@ -206,7 +206,7 @@ public class PackageSchemaReloadTest extends SolrCloudTestCase {
                   readSchemaElement(collection, v2, "fields", fieldName, params).get("field");
 
           boolean expectPackageInfo = "true".equals(packageInfo);
-          boolean expectMetadata = !"false".equals(includeMetadata);
+          boolean expectMetadata = "true".equals(includeMetadata);
 
           // package info goes on the plugin definition, and only when asked for
           assertEquals(what, expectPackageInfo, type.get("_packageinfo_") != null);

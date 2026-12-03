@@ -91,7 +91,7 @@ public class GetSchemaAPITest extends SolrTestCaseJ4 {
     verify(mockSchema, times(3)).getNamedPropertyValues(isNull(), captor.capture());
     final var passed = captor.getAllValues();
     assertEquals(
-        List.of("true", "true", "false"),
+        List.of("false", "true", "false"),
         passed.stream().map(p -> p.get("includeMetadata")).toList());
     // other read parameters never apply to the whole schema
     passed.forEach(p -> assertNull(p.get("showDefaults")));

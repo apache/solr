@@ -323,7 +323,7 @@ public class TestBulkSchemaAPI extends RestTestBase {
     assertNull(map.toString(), map.get("error"));
 
     for (String jsonNl : List.of("flat", "map")) {
-      for (String param : List.of("", "&includeMetadata=true")) {
+      for (String param : List.of("&includeMetadata=true")) {
         String q = "?json.nl=" + jsonNl + param;
         Map field = (Map) getAsMap("/schema/fields/meta_field" + q, restTestHarness).get("field");
         Map meta = (Map) field.get("meta");
@@ -337,6 +337,13 @@ public class TestBulkSchemaAPI extends RestTestBase {
     String field = "/schema/fields/meta_field";
     String dynamicField = "/schema/dynamicfields/*_metadyn";
     String fieldType = "/schema/fieldtypes/metaType";
+
+    // by default, metadata is left out
+    assertFalse(hasMeta(getAsMap(field, restTestHarness), "field"));
+    assertFalse(hasMeta(getAsMap(dynamicField, restTestHarness), "dynamicField"));
+    assertFalse(hasMeta(getAsMap(fieldType, restTestHarness), "fieldType"));
+    assertFalse(hasMetaIn(getAsMap("/schema/fields", restTestHarness), "fields", "meta_field"));
+    assertNull(((Map) getAsMap("/schema", restTestHarness).get("schema")).get("meta"));
     for (boolean include : List.of(true, false)) {
       String q = "?includeMetadata=" + include;
       assertEquals(include, hasMeta(getAsMap(field + q, restTestHarness), "field"));
@@ -369,7 +376,7 @@ public class TestBulkSchemaAPI extends RestTestBase {
     }
 
     // meta=true is the unrelated package-info switch: it leaves metadata alone
-    Map packageInfo = getAsMap(field + "?meta=true", restTestHarness);
+    Map packageInfo = getAsMap(field + "?meta=true&includeMetadata=true", restTestHarness);
     assertEquals(
         "field description",
         ((Map) ((Map) packageInfo.get("field")).get("meta")).get("dc:description"));
@@ -377,7 +384,7 @@ public class TestBulkSchemaAPI extends RestTestBase {
         hasMeta(getAsMap(field + "?meta=true&includeMetadata=false", restTestHarness), "field"));
 
     // the stored schema is not affected by reads that leave metadata out
-    Map reread = getAsMap("/schema/fields/meta_field", restTestHarness);
+    Map reread = getAsMap(field + "?includeMetadata=true", restTestHarness);
     assertTrue(hasMeta(reread, "field"));
   }
 
@@ -405,7 +412,10 @@ public class TestBulkSchemaAPI extends RestTestBase {
         "{'replace-field': {'name': 'reindex_field', 'type': 'string', 'stored': true}}";
     map = (Map) fromJSONString(restTestHarness.post("/schema", json(replaceKeepingMeta)));
     assertEquals(Boolean.FALSE, map.get("reindexRequired"));
-    Map field = (Map) getAsMap("/schema/fields/reindex_field", restTestHarness).get("field");
+    Map field =
+        (Map)
+            getAsMap("/schema/fields/reindex_field?includeMetadata=true", restTestHarness)
+                .get("field");
     assertEquals("two", ((Map) field.get("meta")).get("dc:description"));
 
     String replaceDefinition =
@@ -432,11 +442,11 @@ public class TestBulkSchemaAPI extends RestTestBase {
     assertNull(map.toString(), map.get("error"));
     assertEquals(Boolean.FALSE, map.get("reindexRequired"));
 
-    Map schema = (Map) getAsMap("/schema", restTestHarness).get("schema");
+    Map schema = (Map) getAsMap("/schema?includeMetadata=true", restTestHarness).get("schema");
     assertEquals("the schema", ((Map) schema.get("meta")).get("dc:description"));
     assertEquals(List.of("a"), ((Map) schema.get("meta")).get("ext:tags"));
 
-    schema = (Map) getAsMap("/schema?includeMetadata=false", restTestHarness).get("schema");
+    schema = (Map) getAsMap("/schema", restTestHarness).get("schema");
     assertNull(schema.get("meta"));
 
     // a bulk-only command: it needs meta, and an invalid meta changes nothing
@@ -448,7 +458,7 @@ public class TestBulkSchemaAPI extends RestTestBase {
                 restTestHarness.post(
                     "/schema", json("{'set-schema-meta': {'meta': {'bogus': 'x'}}}")));
     assertTrue(map.toString(), map.get("error").toString().contains("bogus"));
-    schema = (Map) getAsMap("/schema", restTestHarness).get("schema");
+    schema = (Map) getAsMap("/schema?includeMetadata=true", restTestHarness).get("schema");
     assertEquals("the schema", ((Map) schema.get("meta")).get("dc:description"));
 
     // an empty meta clears it
@@ -457,7 +467,7 @@ public class TestBulkSchemaAPI extends RestTestBase {
             fromJSONString(
                 restTestHarness.post("/schema", json("{'set-schema-meta': {'meta': {}}}")));
     assertNull(map.toString(), map.get("error"));
-    schema = (Map) getAsMap("/schema", restTestHarness).get("schema");
+    schema = (Map) getAsMap("/schema?includeMetadata=true", restTestHarness).get("schema");
     assertNull(schema.get("meta"));
   }
 

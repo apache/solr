@@ -67,7 +67,10 @@ public class GetSchema extends JerseyResource implements GetSchemaApi {
         new MapSolrParams(
             Map.of(
                 SchemaMetadata.INCLUDE_METADATA,
-                String.valueOf(params.getBool(SchemaMetadata.INCLUDE_METADATA, true))));
+                String.valueOf(
+                    params.getBool(
+                        SchemaMetadata.INCLUDE_METADATA,
+                        SchemaMetadata.INCLUDE_METADATA_DEFAULT))));
     response.schema = indexSchema.getNamedPropertyValues(null, schemaParams);
 
     return response;
