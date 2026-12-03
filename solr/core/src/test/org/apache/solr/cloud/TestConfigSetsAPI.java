@@ -1655,6 +1655,32 @@ public class TestConfigSetsAPI extends SolrCloudTestCase {
     verifyException(solrClient, delete, "Requested delete of immutable ConfigSet");
   }
 
+  @Test
+  @SuppressWarnings("try")
+  public void testDeleteErrorsV2() throws Exception {
+    final SolrClient solrClient = cluster.getJettySolrRunners().get(0).getSolrClient();
+    final String configSet = "immutableV2";
+    final Path tmpConfigDir = createTempDir();
+    PathUtils.copyDirectory(configset("configset-2"), tmpConfigDir);
+    Files.writeString(
+        tmpConfigDir.resolve("configsetprops.json"),
+        getConfigSetProps(Map.of("immutable", "true")),
+        UTF_8);
+    getConfigSetService().uploadConfig(configSet, tmpConfigDir);
+
+    final String errorContains = "Requested delete of immutable ConfigSet";
+    try (ErrorLogMuter ignored = ErrorLogMuter.regex(errorContains)) {
+      Exception e =
+          expectThrows(
+              Exception.class,
+              () -> solrClient.request(new ConfigsetsApi.DeleteConfigSet(configSet)));
+      assertTrue(
+          "Expected exception message to contain: " + errorContains + " got: " + e.getMessage(),
+          e.getMessage().contains(errorContains));
+    }
+    assertTrue(getConfigSetService().checkConfigExists(configSet));
+  }
+
   @SuppressWarnings("try")
   private void verifyException(
       SolrClient solrClient, ConfigSetAdminRequest<?, ?> request, String errorContains) {

@@ -114,7 +114,7 @@ public class CreateShardCmd implements CollApiCmds.CollectionApiCommand {
     numReplicas.writeProps(addReplicasProps);
 
     CollectionHandlingUtils.addPropertyParams(message, addReplicasProps);
-    final NamedList<Object> addResult = new NamedList<>();
+    final NamedList<Object> addResult = new SimpleOrderedMap<>();
     try {
       new AddReplicaCmd(ccc)
           .addReplica(
@@ -127,25 +127,11 @@ public class CreateShardCmd implements CollApiCmds.CollectionApiCommand {
                 @SuppressWarnings("unchecked")
                 NamedList<Object> addResultFailure = (NamedList<Object>) addResult.get("failure");
                 if (addResultFailure != null) {
-                  @SuppressWarnings("unchecked")
-                  SimpleOrderedMap<Object> failure =
-                      (SimpleOrderedMap<Object>) results.get("failure");
-                  if (failure == null) {
-                    failure = new SimpleOrderedMap<>();
-                    results.add("failure", failure);
-                  }
-                  failure.addAll(addResultFailure);
+                  CollectionHandlingUtils.failureMap(results).addAll(addResultFailure);
                 } else {
                   @SuppressWarnings("unchecked")
-                  SimpleOrderedMap<Object> success =
-                      (SimpleOrderedMap<Object>) results.get("success");
-                  if (success == null) {
-                    success = new SimpleOrderedMap<>();
-                    results.add("success", success);
-                  }
-                  @SuppressWarnings("unchecked")
                   NamedList<Object> addResultSuccess = (NamedList<Object>) addResult.get("success");
-                  success.addAll(addResultSuccess);
+                  CollectionHandlingUtils.successMap(results).addAll(addResultSuccess);
                 }
               });
     } catch (Assign.AssignmentException e) {

@@ -40,6 +40,7 @@ import org.apache.solr.common.cloud.Slice;
 import org.apache.solr.common.cloud.ZkNodeProps;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.cloud.ZkStateReaderAccessor;
+import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.core.ZkContainer;
 import org.apache.solr.embedded.JettySolrRunner;
@@ -182,10 +183,17 @@ public class DeleteReplicaTest extends SolrCloudTestCase {
         .process(cluster.getSolrClient());
     waitForState("Expected a single shard with three replicas", collectionName, clusterShape(1, 3));
 
-    CollectionAdminRequest.deleteReplicasFromShard(collectionName, "shard1", 2)
-        .process(cluster.getSolrClient());
+    NamedList<Object> response =
+        CollectionAdminRequest.deleteReplicasFromShard(collectionName, "shard1", 2)
+            .process(cluster.getSolrClient())
+            .getResponse();
     waitForState(
         "Expected a single shard with a single replica", collectionName, clusterShape(1, 1));
+    assertNull("unexpected failure in " + response, response.get("failure"));
+    assertEquals(
+        "one entry per deleted replica in " + response,
+        2,
+        ((NamedList<?>) response.get("success")).size());
 
     SolrException e =
         expectThrows(
@@ -216,6 +224,28 @@ public class DeleteReplicaTest extends SolrCloudTestCase {
     CollectionAdminRequest.deleteReplicasFromAllShards(collectionName, 1)
         .process(cluster.getSolrClient());
     waitForState("Expected two shards with one replica each", collectionName, clusterShape(2, 2));
+  }
+
+  @Test
+  public void deleteReplicaByCountFollowsAliases() throws Exception {
+    final String collectionName = "deleteByCountAlias";
+    final String aliasName = "deleteByCountAliasName";
+    CollectionAdminRequest.createCollection(collectionName, "conf", 2, 3)
+        .process(cluster.getSolrClient());
+    cluster.waitForActiveCollection(collectionName, 2, 6);
+    CollectionAdminRequest.createAlias(aliasName, collectionName).process(cluster.getSolrClient());
+
+    CollectionAdminRequest.DeleteReplica forShard =
+        CollectionAdminRequest.deleteReplicasFromShard(aliasName, "shard1", 1);
+    forShard.setFollowAliases(true);
+    forShard.process(cluster.getSolrClient());
+    waitForState("Expected one replica deleted from shard1", collectionName, clusterShape(2, 5));
+
+    CollectionAdminRequest.DeleteReplica forAllShards =
+        CollectionAdminRequest.deleteReplicasFromAllShards(aliasName, 1);
+    forAllShards.setFollowAliases(true);
+    forAllShards.process(cluster.getSolrClient());
+    waitForState("Expected one replica deleted per shard", collectionName, clusterShape(2, 3));
   }
 
   @Test
