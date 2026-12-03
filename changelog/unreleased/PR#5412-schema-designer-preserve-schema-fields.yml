@@ -1,6 +1,6 @@
 title: >
   Schema Designer keeps existing schema fields, field types, and the dynamic fields the schema
-  needs intact, rolls back changes the schema can't load, and can analyze sample documents with a
+  needs intact, rolls back schema changes and file edits that can't load, and can analyze sample documents with a
   numeric uniqueKey, child documents, or null values. Field guessing in the Schema Designer and
   schemaless mode now adds the fields of labeled child documents and guesses pdouble for numbers
   mixing whole and decimal values.

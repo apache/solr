@@ -341,6 +341,32 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
   }
 
   @Test
+  public void testFileUpdateThatCannotLoadIsRestored() throws Exception {
+    String configSet = "restoreFileOnLoadFailure";
+    cc.getConfigSetService().copyConfig(DEFAULT_CONFIGSET_NAME, configSet);
+    when(mockReq.getContentStreams()).thenReturn(null);
+    schemaDesigner.analyze(configSet, null, null, null, null, true, true, true);
+    String mutableId = getMutableId(configSet);
+    byte[] synonyms = cc.getConfigSetService().downloadFileFromConfig(mutableId, "synonyms.txt");
+
+    SchemaDesignerFileContentsResponse response =
+        schemaDesigner.updateFileContents(
+            configSet,
+            "synonyms.txt",
+            new ByteArrayInputStream("foo => \n".getBytes(StandardCharsets.UTF_8)));
+    assertNotNull(response.updateFileError);
+    assertTrue(response.updateFileError, response.updateFileError.contains("synonym"));
+    assertEquals("foo => \n", response.fileContent);
+    assertArrayEquals(
+        synonyms, cc.getConfigSetService().downloadFileFromConfig(mutableId, "synonyms.txt"));
+
+    int version = helper.getCurrentSchemaVersion(mutableId);
+    SchemaDesignerResponse analyzed =
+        schemaDesigner.analyze(configSet, version, null, null, List.of("en"), true, true, true);
+    assertEquals(List.of("en"), analyzed.languages);
+  }
+
+  @Test
   public void testAnalyzeRollsBackChangesTheCollectionCannotLoad() throws Exception {
     String configSet = "rollbackOnLoadFailure";
     cc.getConfigSetService().copyConfig(DEFAULT_CONFIGSET_NAME, configSet);

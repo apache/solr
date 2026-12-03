@@ -295,8 +295,6 @@ public class SchemaDesigner extends JerseyResource
     try (InputStream in = fileContents) {
       data = in.readAllBytes();
     }
-    Exception updateFileError = null;
-
     if (SOLR_CONFIG_XML.equals(file)) {
       // verify the updated solrconfig.xml is valid before saving to ZK (to avoid things blowing up
       // later)
@@ -305,30 +303,27 @@ public class SchemaDesigner extends JerseyResource
             new InMemoryResourceLoader(coreContainer, mutableId, SOLR_CONFIG_XML, data);
         SolrConfig.readFromResourceLoader(loader, SOLR_CONFIG_XML, null);
       } catch (Exception exc) {
-        updateFileError = exc;
+        // haven't impacted the configSet yet, so just return the error directly
+        return fileUpdateErrorResponse(SolrException.getRootCause(exc).getMessage(), data);
       }
-    }
-
-    if (updateFileError != null) {
-      // solrconfig.xml update failed, but haven't impacted the configSet yet, so just return the
-      // error directly
-      Throwable causedBy = SolrException.getRootCause(updateFileError);
-      final var errorResponse = instantiateJerseyResponse(SchemaDesignerFileContentsResponse.class);
-      errorResponse.updateFileError = causedBy.getMessage();
-      errorResponse.fileContent = new String(data, StandardCharsets.UTF_8);
-      return errorResponse;
     }
 
     // apply the update and reload the temp collection / re-index sample docs
     SolrZkClient zkClient = zkStateReader().getZkClient();
+    byte[] previousData = setZkData(zkClient, zkPath, data);
     try {
-      zkClient.setData(zkPath, data);
-    } catch (KeeperException | InterruptedException e) {
-      throw new IOException(
-          "Failed to save data in ZK at path: " + zkPath, SolrZkClient.checkInterrupted(e));
+      configSetHelper.reloadTempCollection(mutableId, false);
+    } catch (Exception exc) {
+      // other files (e.g. synonyms) are only checked when the collection loads them
+      String cause = describeLoadFailure(mutableId, exc);
+      setZkData(zkClient, zkPath, previousData);
+      try {
+        configSetHelper.reloadTempCollection(mutableId, false);
+      } catch (Exception reloadExc) {
+        log.error("Failed to reload {} after restoring {}", mutableId, file, reloadExc);
+      }
+      return fileUpdateErrorResponse(cause, data);
     }
-
-    configSetHelper.reloadTempCollection(mutableId, false);
 
     ManagedIndexSchema schema = loadLatestSchema(mutableId);
     Map<Object, Throwable> errorsDuringIndexing = null;
@@ -873,9 +868,45 @@ public class SchemaDesigner extends JerseyResource
     try {
       loadLatestSchema(mutableId);
     } catch (Exception exc) {
-      return SolrException.getRootCause(exc).getMessage();
+      return describeCauses(exc);
     }
-    return SolrException.getRootCause(loadFailure).getMessage();
+    return describeCauses(loadFailure);
+  }
+
+  /**
+   * The distinct messages along the cause chain, since the root cause alone can be meaningless,
+   * e.g. a NullPointerException for a missing resource.
+   */
+  static String describeCauses(Throwable exc) {
+    List<String> messages = new ArrayList<>();
+    for (Throwable t = exc; t != null; t = t.getCause()) {
+      String msg = t.getMessage() != null ? t.getMessage().strip() : "";
+      if (!msg.isEmpty() && messages.stream().noneMatch(m -> m.contains(msg))) {
+        messages.add(msg);
+      }
+    }
+    return String.join("; ", messages);
+  }
+
+  private SchemaDesignerFileContentsResponse fileUpdateErrorResponse(
+      String updateFileError, byte[] data) {
+    final var errorResponse = instantiateJerseyResponse(SchemaDesignerFileContentsResponse.class);
+    errorResponse.updateFileError = updateFileError;
+    errorResponse.fileContent = new String(data, StandardCharsets.UTF_8);
+    return errorResponse;
+  }
+
+  /** Sets the data of an existing znode, returning its previous data. */
+  private static byte[] setZkData(SolrZkClient zkClient, String zkPath, byte[] data)
+      throws IOException {
+    try {
+      byte[] previous = zkClient.getData(zkPath, null, null);
+      zkClient.setData(zkPath, data);
+      return previous;
+    } catch (KeeperException | InterruptedException e) {
+      throw new IOException(
+          "Failed to save data in ZK at path: " + zkPath, SolrZkClient.checkInterrupted(e));
+    }
   }
 
   private void rollback(SchemaDesignerConfigSetHelper.ConfigSnapshot snapshot) {
@@ -1093,7 +1124,14 @@ public class SchemaDesigner extends JerseyResource
     }
 
     SolrConfig solrConfig = configSetHelper.loadSolrConfig(mutableId);
-    schema = configSetHelper.loadLatestSchema(solrConfig);
+    try {
+      schema = configSetHelper.loadLatestSchema(solrConfig);
+    } catch (SolrException exc) {
+      throw new SolrException(
+          SolrException.ErrorCode.SERVER_ERROR,
+          "Failed to load the schema of " + mutableId + ": " + describeCauses(exc),
+          exc);
+    }
     if (!isNew) {
       // schema is not new, so the provided version must match, otherwise, we're trying to edit
       // dirty data
