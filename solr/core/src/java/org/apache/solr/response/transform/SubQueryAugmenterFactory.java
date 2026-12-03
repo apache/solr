@@ -153,7 +153,7 @@ public class SubQueryAugmenterFactory extends TransformerFactory {
   }
 }
 
-class SubQueryAugmenter extends DocTransformer implements FullDocumentTransformer {
+class SubQueryAugmenter extends DocTransformer {
 
   private static final class Result extends ResultContext {
     private final SolrDocumentList docList;
@@ -341,9 +341,9 @@ class SubQueryAugmenter extends DocTransformer implements FullDocumentTransforme
   }
 
   @Override
-  public boolean requiresFullDocument() {
+  public String[] getExtraRequestFields() {
     // Subrequest parameter resolution can read arbitrary fields from the parent row.
-    return true;
+    return ALL_FIELDS;
   }
 
   @Override

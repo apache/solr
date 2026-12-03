@@ -157,4 +157,13 @@ public abstract class ReturnFields {
 
   /** Returns the DocTransformer used to modify documents, or <code>null</code> */
   public abstract DocTransformer getTransformer();
+
+  /**
+   * Returns <code>true</code> if a transformer has declared that it needs the full document (see
+   * {@link DocTransformer#ALL_FIELDS}), so every stored field should be loaded rather than only the
+   * requested ones.
+   */
+  public boolean loadsAllFields() {
+    return false;
+  }
 }

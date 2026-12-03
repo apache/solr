@@ -18,6 +18,7 @@ package org.apache.solr.search;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Deque;
@@ -57,6 +58,10 @@ public class SolrReturnFields extends ReturnFields {
   // The lucene field names to request from the SolrIndexSearcher
   // This *may* include fields that will not be in the final response
   private final Set<String> loadFields = new HashSet<>();
+
+  // True when a transformer declared it needs the full document (DocTransformer.ALL_FIELDS);
+  // every stored field is then loaded, whatever loadFields holds
+  private boolean loadAllFields = false;
 
   // Field names that are OK to include in the response.
   // This will include pseudo fields, lucene fields, and matching globs
@@ -150,7 +155,7 @@ public class SolrReturnFields extends ReturnFields {
       // doc transformer can request extra fields.
       String[] extraRequestFields = docTransformer.getExtraRequestFields();
       if (extraRequestFields != null) {
-        Collections.addAll(loadFields, extraRequestFields); // do NOT call addField
+        addExtraRequestFields(extraRequestFields); // do NOT call addField
       }
     }
   }
@@ -187,7 +192,7 @@ public class SolrReturnFields extends ReturnFields {
       if (!_returnAllFields) {
         final String[] extraRequestFields = t.getExtraRequestFields();
         if (extraRequestFields != null) {
-          Collections.addAll(loadFields, extraRequestFields);
+          addExtraRequestFields(extraRequestFields);
         }
       }
     }
@@ -366,7 +371,7 @@ public class SolrReturnFields extends ReturnFields {
               if (!_returnAllFields) {
                 String[] extra = t.getExtraRequestFields();
                 if (extra != null) {
-                  Collections.addAll(loadFields, extra);
+                  addExtraRequestFields(extra);
                 }
               }
               augmenters.addTransformer(t);
@@ -528,9 +533,27 @@ public class SolrReturnFields extends ReturnFields {
     return !globs.isEmpty();
   }
 
+  /**
+   * Records the fields a transformer asked to have loaded. A return of exactly {@link
+   * DocTransformer#ALL_FIELDS} is not a field name; it declares that the transformer needs the full
+   * document, which {@link #loadsAllFields()} and {@link #loadsField(String)} then honor.
+   */
+  private void addExtraRequestFields(String[] extraRequestFields) {
+    if (Arrays.equals(extraRequestFields, DocTransformer.ALL_FIELDS)) {
+      loadAllFields = true;
+    } else {
+      Collections.addAll(loadFields, extraRequestFields);
+    }
+  }
+
+  @Override
+  public boolean loadsAllFields() {
+    return loadAllFields;
+  }
+
   @Override
   public boolean loadsField(String field) {
-    if (_returnAllFields || loadFields.contains(field)) {
+    if (_returnAllFields || loadAllFields || loadFields.contains(field)) {
       return true;
     }
     if (explicitReturnFields != null && explicitReturnFields.contains(field)) {

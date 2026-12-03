@@ -79,7 +79,6 @@ import org.apache.solr.request.SolrQueryRequestBase;
 import org.apache.solr.response.ResultContext;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.response.transform.DocTransformer;
-import org.apache.solr.response.transform.FullDocumentTransformer;
 import org.apache.solr.schema.FieldType;
 import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.schema.SchemaField;
@@ -231,7 +230,6 @@ public class RealTimeGetComponent extends SearchComponent {
     ResultContext resultContext = null;
     final ReturnFields returnFields = rsp.getReturnFields();
     final DocTransformer transformer = returnFields.getTransformer();
-    final boolean useLegacyStoredFields = FullDocumentTransformer.requiresFullDocument(transformer);
 
     // true in any situation where we have to use a realtime searcher rather then returning docs
     // directly from the UpdateLog
@@ -361,9 +359,7 @@ public class RealTimeGetComponent extends SearchComponent {
           storedFields = docFetcher.getStoredFieldsToLoad(returnFields);
         }
         Document luceneDocument = docFetcher.doc(docid, storedFields);
-        SolrDocument doc =
-            toSolrDoc(
-                luceneDocument, searcher.getSchema(), useLegacyStoredFields ? null : returnFields);
+        SolrDocument doc = toSolrDoc(luceneDocument, searcher.getSchema(), returnFields);
         if (reuseDvIters == null) {
           reuseDvIters = new DocValuesIteratorCache(searcherInfo.getSearcher());
         }

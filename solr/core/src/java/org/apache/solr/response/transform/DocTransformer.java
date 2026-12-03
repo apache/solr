@@ -105,10 +105,21 @@ public abstract class DocTransformer {
       throws IOException;
 
   /**
+   * The {@link #getExtraRequestFields()} return value for a transformer that reads fields from the
+   * input {@link SolrDocument} which cannot be determined in advance, so it needs the full
+   * document: document loading must not restrict the stored fields such a transformer sees.
+   * Implementors should return this constant rather than spelling out the array themselves.
+   */
+  public static final String[] ALL_FIELDS = new String[] {"*"};
+
+  /**
    * When a transformer needs access to fields that are not automatically derived from the input
    * fields names, this option lets us explicitly say the field names that we hope will be in the
    * SolrDocument. These fields will be requested from the {@link SolrIndexSearcher} but may or may
    * not be returned in the final {@link QueryResponseWriter}
+   *
+   * <p>A transformer whose field needs cannot be determined in advance should instead return
+   * exactly {@link #ALL_FIELDS}; document loading then loads every stored field for it.
    *
    * @return a list of extra lucene fields
    */

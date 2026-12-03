@@ -18,6 +18,7 @@ package org.apache.solr.response.transform;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
@@ -27,7 +28,7 @@ import org.apache.solr.response.ResultContext;
 import org.apache.solr.search.DocIterationInfo;
 
 /** Transform a document before it gets sent out */
-public class DocTransformers extends DocTransformer implements FullDocumentTransformer {
+public class DocTransformers extends DocTransformer {
   final List<DocTransformer> children = new ArrayList<>();
 
   @Override
@@ -85,8 +86,13 @@ public class DocTransformers extends DocTransformer implements FullDocumentTrans
     return children.stream().anyMatch(DocTransformer::needsSolrIndexSearcher);
   }
 
+  /** {@link #ALL_FIELDS} if any child transformer declares it needs the full document. */
   @Override
-  public boolean requiresFullDocument() {
-    return children.stream().anyMatch(FullDocumentTransformer::requiresFullDocument);
+  public String[] getExtraRequestFields() {
+    return children.stream()
+            .map(DocTransformer::getExtraRequestFields)
+            .anyMatch(extra -> Arrays.equals(extra, ALL_FIELDS))
+        ? ALL_FIELDS
+        : null;
   }
 }
