@@ -892,8 +892,14 @@ public final class ManagedIndexSchema extends IndexSchema {
   }
 
   @Override
-  @SuppressWarnings({"unchecked"})
   public ManagedIndexSchema deleteCopyFields(Map<String, Collection<String>> copyFields) {
+    return deleteCopyFields(copyFields, ErrorCode.BAD_REQUEST);
+  }
+
+  /** Deletes copy-field rules, using the supplied error code when a rule is absent. */
+  @SuppressWarnings({"unchecked"})
+  public ManagedIndexSchema deleteCopyFields(
+      Map<String, Collection<String>> copyFields, ErrorCode missingRuleErrorCode) {
     ManagedIndexSchema newSchema;
     if (isMutable) {
       newSchema = shallowCopy(true);
@@ -909,7 +915,7 @@ public final class ManagedIndexSchema extends IndexSchema {
       for (Map.Entry<String, Collection<String>> entry : copyFields.entrySet()) {
         // Key is the source, values are the destinations
         for (String destination : entry.getValue()) {
-          newSchema.deleteCopyField(entry.getKey(), destination);
+          newSchema.deleteCopyField(entry.getKey(), destination, missingRuleErrorCode);
         }
       }
       newSchema.postReadInform();
@@ -922,7 +928,7 @@ public final class ManagedIndexSchema extends IndexSchema {
     return newSchema;
   }
 
-  private void deleteCopyField(String source, String dest) {
+  private void deleteCopyField(String source, String dest, ErrorCode missingRuleErrorCode) {
     // Assumption: a copy field directive will exist only if the source & destination (dynamic)
     // fields exist
     SchemaField destSchemaField = fields.get(dest);
@@ -986,7 +992,7 @@ public final class ManagedIndexSchema extends IndexSchema {
     }
     if (!found) {
       throw new SolrException(
-          ErrorCode.BAD_REQUEST,
+          missingRuleErrorCode,
           "Copy field directive not found: '" + source + "' -> '" + dest + "'");
     }
   }
@@ -1197,7 +1203,8 @@ public final class ManagedIndexSchema extends IndexSchema {
 
           // Add the replacement field
           SchemaField replacementField =
-              SchemaField.create(fieldName, replacementFieldType, oldField.getArgs());
+              SchemaField.create(
+                  fieldName, replacementFieldType, oldField.getArgs(), oldField.getMetadata());
           // Save the new field to be added after iteration is finished
           replacementFields.add(replacementField);
           if (null != replacementField.getDefaultValue()) {
@@ -1248,7 +1255,10 @@ public final class ManagedIndexSchema extends IndexSchema {
           newSchema.dynamicFields[i] =
               new DynamicField(
                   SchemaField.create(
-                      prototype.getName(), replacementFieldType, prototype.getArgs()));
+                      prototype.getName(),
+                      replacementFieldType,
+                      prototype.getArgs(),
+                      prototype.getMetadata()));
         }
       }
       // Find dynamic copy fields where the destination field's type is being replaced
@@ -1426,6 +1436,7 @@ public final class ManagedIndexSchema extends IndexSchema {
 
     newSchema.name = name;
     newSchema.version = version;
+    newSchema.metadata = metadata;
     newSchema.similarity = similarity;
     newSchema.similarityFactory = similarityFactory;
     newSchema.isExplicitSimilarity = isExplicitSimilarity;

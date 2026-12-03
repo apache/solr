@@ -38,7 +38,26 @@ The v2 snapshot APIs return HTTP 404 for missing collections, and v2 snapshot de
 The v1 response formats and error codes are unchanged.
 See xref:deployment-guide:collection-management.adoc#createsnapshot[collection snapshots] for examples.
 
+=== Collections API: one `success` and one `failure` entry per response
+
+Commands that act on several replicas reported the outcome of each replica under its own `success` or `failure` key, so the response could contain the same key several times.
+The top-level response is a JSON object, so these appeared as duplicate properties, which JSON parsers reduce to one entry; `REQUESTSTATUS`, which copies the stored entries into a map, kept the last one, and SolrJ's `CollectionAdminResponse.getErrorMessages()` returned the first.
+These commands now merge all outcomes into a single `success` object and a single `failure` object keyed by `node/core`, the same shape that `CREATE`, `ADDREPLICA` and `CREATESHARD` always used.
+Affected: `DELETESHARD`, `DELETEREPLICA` with `count`, `REPLACENODE`, `DELETENODE`, `MIGRATE_REPLICAS`, `BALANCE_REPLICAS`.
+The internal `MAINTAINROUTEDALIAS` command likewise reports the collections it created under one `create` object keyed by collection name.
+
 == Removed Features
+
+=== Ping Request Handler and SolrJ Ping APIs
+
+`PingRequestHandler` and its `/admin/ping` endpoint, deprecated in Solr 10.1, have been removed.
+Remove any explicit `PingRequestHandler` declarations from `solrconfig.xml` before upgrading; otherwise the core cannot load the removed class.
+Update monitoring probes to use `/api/node/health` (V2) or `/solr/admin/info/health` (V1) for node health.
+These endpoints do not execute a query; use a query request when you need to verify that a core or collection can serve searches.
+See xref:deployment-guide:healthcheck.adoc[] for the available health checks.
+
+`SolrPing`, `SolrPingResponse`, and both `SolrClient.ping()` overloads have also been removed.
+SolrJ applications should use `HealthCheckRequest` for node health or `QueryRequest` for a query check.
 
 === Overseer Roles API
 
@@ -75,3 +94,15 @@ Plugins that use them, for example custom request handlers or update processors,
 SolrJ clients write request content with `RequestWriter.ContentWriter` instead.
 
 The unused `ContentStreamBase.create(RequestWriter, SolrRequest)` and `ContentStreamBase.setSize(Long)` methods have been removed.
+
+== Update Request Processors
+
+=== TextProfileSignature tie-breaking
+
+`TextProfileSignature` now breaks ties between tokens that share the same quantized frequency by comparing the token strings.
+That makes the signature stable across internal `HashMap` rehashes (SOLR-18200).
+
+For profiles whose tied tokens previously appeared in a different order, the signature value can change.
+Documents already in the index keep their old signatures, so `overwriteDupes` may no longer match them on a later add.
+If the signature field is also the unique key, a later add can get a different document ID.
+Rebuild or reindex if you rely on matching existing `TextProfileSignature` values.
