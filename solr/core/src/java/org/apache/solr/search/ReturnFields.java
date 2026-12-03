@@ -159,11 +159,9 @@ public abstract class ReturnFields {
   public abstract DocTransformer getTransformer();
 
   /**
-   * Returns <code>true</code> if a transformer has declared that it needs the full document (see
-   * {@link DocTransformer#ALL_FIELDS}), so every stored field should be loaded rather than only the
-   * requested ones.
+   * Returns <code>true</code> if every stored field should be loaded rather than only the requested
+   * ones, whether because the request asks for all fields or because a transformer has declared
+   * that it needs the full document (see {@link DocTransformer#ALL_FIELDS}).
    */
-  public boolean loadsAllFields() {
-    return false;
-  }
+  public abstract boolean loadsAllFields();
 }

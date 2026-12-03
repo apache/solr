@@ -902,12 +902,11 @@ public class SolrDocumentFetcher {
    * substitution. A null result means all stored fields; otherwise the returned set is mutable.
    */
   public Set<String> getStoredFieldsToLoad(ReturnFields returnFields) {
-    final Set<String> storedFields = new HashSet<>();
-    Set<String> fnames = returnFields.getLuceneFieldNames();
     if (returnFields.loadsAllFields()) {
-      // A transformer declared it needs the full document, so load every stored field.
       return null;
     }
+    final Set<String> storedFields = new HashSet<>();
+    Set<String> fnames = returnFields.getLuceneFieldNames();
     if (returnFields.returnsAllFields()) {
       return null;
     } else if (returnFields.hasPatternMatching()) {

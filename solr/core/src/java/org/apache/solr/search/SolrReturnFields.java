@@ -548,12 +548,12 @@ public class SolrReturnFields extends ReturnFields {
 
   @Override
   public boolean loadsAllFields() {
-    return loadAllFields;
+    return _returnAllFields || loadAllFields;
   }
 
   @Override
   public boolean loadsField(String field) {
-    if (_returnAllFields || loadAllFields || loadFields.contains(field)) {
+    if (loadsAllFields() || loadFields.contains(field)) {
       return true;
     }
     if (explicitReturnFields != null && explicitReturnFields.contains(field)) {
