@@ -47,6 +47,7 @@ import org.apache.solr.common.util.JsonRecordReader;
 import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.handler.RequestHandlerUtils;
 import org.apache.solr.handler.UpdateRequestHandler;
+import org.apache.solr.logging.DeprecationLog;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.schema.IndexSchema;
@@ -68,6 +69,16 @@ import org.slf4j.LoggerFactory;
  * @since solr 4.0
  */
 public class JsonLoader extends ContentStreamLoader {
+
+  /** Content-Type for a body of Solr JSON update commands, e.g. {@code {"add":..,"commit":{}}}. */
+  public static final String COMMANDS_CONTENT_TYPE = "application/vnd.solr.commands+json";
+
+  /**
+   * @deprecated Use {@link UpdateRequestHandler#DOC_PATH} for documents and {@link
+   *     #COMMANDS_CONTENT_TYPE} for commands. Will be removed in Solr 11.
+   */
+  @Deprecated public static final String JSON_COMMAND_PARAM = "json.command";
+
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
   private static final AtomicBoolean WARNED_ABOUT_INDEX_TIME_BOOSTS = new AtomicBoolean();
   public static final String CHILD_DOC_KEY = "_childDocuments_";
@@ -112,6 +123,18 @@ public class JsonLoader extends ContentStreamLoader {
     return result;
   }
 
+  private static boolean isCommandsContentType(SolrQueryRequest req) {
+    return isCommandsContentType(req.getParams().get(UpdateParams.ASSUME_CONTENT_TYPE));
+  }
+
+  /** Whether the given Content-Type, ignoring any parameters, is {@link #COMMANDS_CONTENT_TYPE}. */
+  public static boolean isCommandsContentType(String contentType) {
+    if (contentType == null) return false;
+    int idx = contentType.indexOf(';');
+    String mimeType = (idx >= 0 ? contentType.substring(0, idx) : contentType).trim();
+    return COMMANDS_CONTENT_TYPE.equalsIgnoreCase(mimeType);
+  }
+
   private static boolean mapEntryIsChildDoc(Object val) {
     if (val instanceof List<?> listVal) {
       if (listVal.size() == 0) return false;
@@ -146,8 +169,10 @@ public class JsonLoader extends ContentStreamLoader {
         ContentStream stream,
         UpdateRequestProcessor processor)
         throws Exception {
+      boolean commandsContentType =
+          isCommandsContentType(stream.getContentType()) || isCommandsContentType(req);
       try (Reader reader = getReader(stream)) {
-        this.processUpdate(reader);
+        this.processUpdate(reader, commandsContentType);
       } catch (ParseException e) {
         throw new SolrException(
             SolrException.ErrorCode.BAD_REQUEST, "Cannot parse provided JSON: " + e.getMessage());
@@ -164,10 +189,33 @@ public class JsonLoader extends ContentStreamLoader {
     }
 
     @SuppressWarnings("fallthrough")
-    void processUpdate(Reader reader) throws IOException {
+    void processUpdate(Reader reader, boolean commandsContentType) throws IOException {
       String path = (String) req.getContext().get(PATH);
-      if (UpdateRequestHandler.DOC_PATH.equals(path)
-          || "false".equals(req.getParams().get("json.command"))) {
+      if (req.getOriginalParams().get(JSON_COMMAND_PARAM) != null) {
+        DeprecationLog.log(
+            JSON_COMMAND_PARAM,
+            "The '"
+                + JSON_COMMAND_PARAM
+                + "' request parameter is deprecated and will be removed in Solr 11. Send single"
+                + " documents to /update/json/docs, and send JSON update commands with"
+                + " Content-Type: "
+                + COMMANDS_CONTENT_TYPE);
+      }
+      boolean docsMode =
+          UpdateRequestHandler.DOC_PATH.equals(path)
+              || "false".equals(req.getParams().get(JSON_COMMAND_PARAM));
+      if (commandsContentType && docsMode) {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST,
+            "Content-Type "
+                + COMMANDS_CONTENT_TYPE
+                + " cannot be combined with "
+                + UpdateRequestHandler.DOC_PATH
+                + " or "
+                + JSON_COMMAND_PARAM
+                + "=false");
+      }
+      if (docsMode) {
         String split = req.getParams().get("split");
         String[] f = req.getParams().getParams("f");
         handleSplitMode(split, f, reader);

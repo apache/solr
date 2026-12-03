@@ -29,6 +29,7 @@ import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.handler.loader.JsonLoader;
 import org.apache.solr.request.SolrQueryRequest;
+import org.apache.solr.request.SolrQueryRequestBase;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.update.AddUpdateCommand;
 import org.apache.solr.update.CommitUpdateCommand;
@@ -142,6 +143,59 @@ public class JsonLoaderTest extends SolrTestCaseJ4 {
     assertEquals(1, p.rollbackCommands.size());
 
     req.close();
+  }
+
+  public void testCommandsContentType() throws Exception {
+    SolrQueryRequest req = req();
+    SolrQueryResponse rsp = new SolrQueryResponse();
+    BufferingRequestProcessor p = new BufferingRequestProcessor(null);
+    String singleCommand = "{'add':{'doc':{'id':'1'}}}".replace('\'', '"');
+    new JsonLoader()
+        .load(
+            req,
+            rsp,
+            new ContentStreamBase.StringStream(
+                singleCommand, JsonLoader.COMMANDS_CONTENT_TYPE + "; charset=UTF-8"),
+            p);
+    assertEquals(1, p.addCommands.size());
+    assertEquals("1", p.addCommands.get(0).solrDoc.getFieldValue("id"));
+    req.close();
+  }
+
+  public void testCommandsContentTypeConflictsWithDocsMode() {
+    String doc = "{'id':'1'}".replace('\'', '"');
+    SolrQueryRequest jsonCommandFalse = req("json.command", "false");
+    SolrQueryRequest docPath = req();
+    docPath.getContext().put("path", UpdateRequestHandler.DOC_PATH);
+    for (SolrQueryRequest req : List.of(jsonCommandFalse, docPath)) {
+      SolrException e =
+          expectThrows(
+              SolrException.class,
+              () ->
+                  new JsonLoader()
+                      .load(
+                          req,
+                          new SolrQueryResponse(),
+                          new ContentStreamBase.StringStream(doc, JsonLoader.COMMANDS_CONTENT_TYPE),
+                          new BufferingRequestProcessor(null)));
+      assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, e.code());
+      req.close();
+    }
+  }
+
+  public void testUpdateHandlerAcceptsCommandsContentType() throws Exception {
+    String cmds = "{'add':{'doc':{'id':'18453'}},'commit':{}}".replace('\'', '"');
+    SolrQueryRequest req = req();
+    ((SolrQueryRequestBase) req)
+        .setContentStreams(
+            List.of(new ContentStreamBase.StringStream(cmds, JsonLoader.COMMANDS_CONTENT_TYPE)));
+    SolrQueryResponse rsp = new SolrQueryResponse();
+    h.getCore().getRequestHandler("/update").handleRequest(req, rsp);
+    req.close();
+    assertNull(rsp.getException());
+    assertJQ(req("q", "id:18453"), "/response/numFound==1");
+    assertU(delQ("id:18453"));
+    assertU(commit());
   }
 
   public void testSimpleFormat() throws Exception {
