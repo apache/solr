@@ -32,6 +32,7 @@ import org.apache.solr.common.cloud.ZkNodeProps;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.CollectionParams;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.handler.admin.CollectionsHandler;
 import org.slf4j.Logger;
@@ -197,7 +198,13 @@ public class MaintainRoutedAliasCmd extends AliasCmd {
         createCollectionAndWait(
             adminCmdContext, aliasName, aliasMetadata, action.targetCollection, ccc);
     if (createResults != null) {
-      results.add("create", createResults);
+      @SuppressWarnings("unchecked")
+      SimpleOrderedMap<Object> created = (SimpleOrderedMap<Object>) results.get("create");
+      if (created == null) {
+        created = new SimpleOrderedMap<>();
+        results.add("create", created);
+      }
+      created.add(action.targetCollection, createResults);
     }
     addCollectionToAlias(aliasName, aliasesManager, action.targetCollection);
   }

@@ -96,6 +96,22 @@ The v1 `CLUSTERSTATUS` command is unchanged, and `includeAll` still defaults to 
 On Windows, `bin\solr.cmd` now writes a true `solr-<port>.pid` file instead of relying on the `solr-<port>.port` file.
 The `solr-<port>.port` file is deprecated and will no longer be written in Solr 11.0.
 
+=== Field mutating update processors now change child documents
+
+The xref:configuration-guide:update-request-processors.adoc#fieldmutatingupdateprocessorfactory-derived-factories[field mutating update processors], such as `TrimFieldUpdateProcessorFactory`, `RegexReplaceProcessorFactory`, `RemoveBlankFieldUpdateProcessorFactory`, `IgnoreFieldUpdateProcessorFactory` and the `Parse*FieldUpdateProcessorFactory` factories, now apply to nested child documents at any depth, not only to the top-level document.
+This covers child documents sent as a field value (for example `"comments": [{...}]`) and anonymous `_childDocuments_`.
+
+Each processor's field selection is applied to the fields of every child document, whether or not the field holding the children is selected.
+For example, a `ParseDateFieldUpdateProcessorFactory` that selects `created_at` now also parses a `created_at` field inside a child document.
+
+If your update chains receive child documents, check that each processor should apply to child fields before upgrading.
+
+=== Permissions have a stable `id`
+
+Editing permissions of the Rule-Based Authorization Plugin now stores an `id` on each permission in `security.json`.
+Finish a rolling upgrade before editing permissions.
+Nodes running an older version reject commands that name an `id` and any `update-permission` on a permission that has one, and drop the `id` of any permission they replace.
+
 == Solr 10.1
 
 === Misc
