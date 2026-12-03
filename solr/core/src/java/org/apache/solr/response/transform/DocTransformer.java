@@ -110,6 +110,7 @@ public abstract class DocTransformer {
    * document: document loading must not restrict the stored fields such a transformer sees.
    * Implementors should return this constant rather than spelling out the array themselves.
    */
+  @SuppressWarnings("MutablePublicArray")
   public static final String[] ALL_FIELDS = new String[] {"*"};
 
   /**
