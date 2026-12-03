@@ -462,6 +462,54 @@ public class TestBulkSchemaAPI extends RestTestBase {
   }
 
   @SuppressWarnings({"rawtypes"})
+  public void testInvalidMetadataErrorsNameTheElementAndTheKey() throws Exception {
+    String setup =
+        """
+        {'add-field-type': {'name': 'errType', 'class': 'solr.StrField'},
+         'add-field': {'name': 'err_field', 'type': 'errType'},
+         'add-dynamic-field': {'name': '*_errdyn', 'type': 'errType'}}
+        """;
+    Map map = (Map) fromJSONString(restTestHarness.post("/schema", json(setup)));
+    assertNull(map.toString(), map.get("error"));
+
+    String[][] commands = {
+      {"add-field", "{'name': 'err_new', 'type': 'errType'", "err_new"},
+      {"replace-field", "{'name': 'err_field', 'type': 'errType'", "err_field"},
+      {"add-dynamic-field", "{'name': '*_errnew', 'type': 'errType'", "*_errnew"},
+      {"replace-dynamic-field", "{'name': '*_errdyn', 'type': 'errType'", "*_errdyn"},
+      {"add-field-type", "{'name': 'errNew', 'class': 'solr.StrField'", "errNew"},
+      {"replace-field-type", "{'name': 'errType', 'class': 'solr.StrField'", "errType"},
+      {"set-schema-meta", "{", "schema"},
+    };
+    for (String[] c : commands) {
+      for (String bad : List.of("solr:x", "bogus")) {
+        String meta = (c[1].endsWith("{") ? "" : ", ") + "'meta': {'" + bad + "': 'v'}}";
+        String payload = "{'" + c[0] + "': " + c[1] + meta + "}";
+        map = (Map) fromJSONString(restTestHarness.post("/schema", json(payload)));
+        Map error = (Map) map.get("error");
+        assertNotNull(payload + " -> " + map, error);
+        assertEquals(payload, 400L, ((Number) error.get("code")).longValue());
+        // the details carry the messages; the echoed command alone must not satisfy this
+        String messages = ((List) error.get("details")).toString();
+        String errorMessages = messages.substring(messages.indexOf("errorMessages"));
+        assertTrue(payload + " -> " + errorMessages, errorMessages.contains(bad));
+        assertTrue(payload + " -> " + errorMessages, errorMessages.contains(c[2]));
+      }
+    }
+    // nothing was changed by the failures
+    assertNull(getAsMap("/schema/fields/err_new", restTestHarness).get("field"));
+  }
+
+  @SuppressWarnings({"rawtypes"})
+  public void testUnknownCommandIsABadRequest() throws Exception {
+    Map map =
+        (Map) fromJSONString(restTestHarness.post("/schema", json("{'no-such-command': {}}")));
+    Map error = (Map) map.get("error");
+    assertEquals(map.toString(), 400L, ((Number) error.get("code")).longValue());
+    assertTrue(map.toString(), error.get("msg").toString().contains("no-such-command"));
+  }
+
+  @SuppressWarnings({"rawtypes"})
   private static boolean hasMeta(Map response, String key) {
     return ((Map) response.get(key)).get("meta") != null;
   }

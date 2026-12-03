@@ -112,6 +112,17 @@ public class SchemaManager {
    * @return List of errors. If the List is empty then the operation was successful.
    */
   public List<Map<String, Object>> performOperations(List<SchemaChange> ops) throws Exception {
+    for (SchemaChange op : ops) {
+      if (op == null || op.operationType == null) {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST,
+            "Every command needs an '" + OPERATION_TYPE_PROP + "'");
+      }
+      if (OpType.get(op.operationType) == null) {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST, "No such operation: " + op.operationType);
+      }
+    }
     IndexSchema schema = req.getCore().getLatestSchema();
     if (schema instanceof ManagedIndexSchema && schema.isMutable()) {
       return doOperations(ops);

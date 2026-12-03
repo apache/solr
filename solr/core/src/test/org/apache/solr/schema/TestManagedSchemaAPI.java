@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Predicate;
+import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.impl.CloudSolrClient;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
@@ -269,6 +270,74 @@ public class TestManagedSchemaAPI extends SolrCloudTestCase {
     assertEquals(Boolean.FALSE, rsp.getResponse().get("reindexRequired"));
     assertEveryReplicaLatestSchema(
         collection, s -> "the schema".equals(s.getMetadata().get("dc:description")));
+  }
+
+  @Test
+  public void testV2InvalidMetadataIsABadRequestNamingTheElementAndTheKey() throws Exception {
+    String collection = "v2_invalid_meta";
+    CloudSolrClient client = cluster.getSolrClient();
+    CollectionAdminRequest.createCollection(collection, "conf1", 1, 2).process(client);
+    cluster.waitForActiveCollection(collection, 1, 2);
+    v2AddField(collection, "err_field", Map.of("type", "string"));
+
+    // single-field endpoint: an addition and a replace
+    for (String field : List.of("err_new", "err_field")) {
+      RemoteSolrException e =
+          expectThrows(
+              RemoteSolrException.class,
+              () ->
+                  v2AddField(
+                      collection, field, Map.of("type", "string", "meta", Map.of("bogus", "v"))));
+      assertEquals(400, e.code());
+      assertTrue(e.getMessage(), e.getMessage().contains("bogus"));
+      assertTrue(e.getMessage(), e.getMessage().contains(field));
+    }
+
+    // bulk: every command kind
+    List<Map<String, Object>> bad =
+        List.of(
+            Map.of("operationType", "add-field", "name", "bulk_new", "type", "string"),
+            Map.of("operationType", "replace-field", "name", "err_field", "type", "string"),
+            Map.of("operationType", "add-dynamic-field", "name", "*_bulknew", "type", "string"),
+            Map.of("operationType", "add-field-type", "name", "bulkType", "class", "solr.StrField"),
+            Map.of(
+                "operationType", "replace-field-type", "name", "string", "class", "solr.StrField"),
+            Map.of("operationType", "set-schema-meta"));
+    for (Map<String, Object> command : bad) {
+      Map<String, Object> withMeta = new HashMap<>(command);
+      withMeta.put("meta", Map.of("solr:x", "v"));
+      RemoteSolrException e =
+          expectThrows(RemoteSolrException.class, () -> v2Bulk(collection, List.of(withMeta)));
+      assertEquals(command.toString(), 400, e.code());
+      assertTrue(e.getMessage(), e.getMessage().contains("solr:x"));
+      Object name = command.get("name");
+      assertTrue(
+          e.getMessage(), e.getMessage().contains(name == null ? "schema" : name.toString()));
+    }
+  }
+
+  @Test
+  public void testV2MissingOperationTypeIsABadRequest() throws Exception {
+    String collection = "v2_missing_operation";
+    CloudSolrClient client = cluster.getSolrClient();
+    CollectionAdminRequest.createCollection(collection, "conf1", 1, 2).process(client);
+    cluster.waitForActiveCollection(collection, 1, 2);
+
+    RemoteSolrException e =
+        expectThrows(
+            RemoteSolrException.class,
+            () -> v2Bulk(collection, List.of(Map.of("name", "x", "type", "string"))));
+    assertEquals(400, e.code());
+    assertTrue(e.getMessage(), e.getMessage().contains("operationType"));
+  }
+
+  private V2Response v2Bulk(String collection, List<Map<String, Object>> commands)
+      throws IOException, SolrServerException {
+    return new V2Request.Builder("/collections/" + collection + "/schema/bulk")
+        .POST()
+        .withPayload(commands)
+        .build()
+        .process(cluster.getSolrClient());
   }
 
   private static Object description(IndexSchema schema, String fieldName) {

@@ -27,6 +27,8 @@ import org.apache.solr.client.api.model.SetSchemaMetaOperation;
 import org.apache.solr.client.api.model.UpsertDynamicFieldOperation;
 import org.apache.solr.client.api.model.UpsertFieldOperation;
 import org.apache.solr.client.api.model.UpsertFieldTypeOperation;
+import org.apache.solr.common.schema.SchemaMetadataValidator;
+import org.apache.solr.common.util.CommandOperation;
 import org.apache.solr.request.SolrQueryRequest;
 import org.junit.After;
 import org.junit.Before;
@@ -355,5 +357,86 @@ public class TestSchemaManagerMetadata extends SolrTestCaseJ4 {
         field("replace-field", "md_field", Map.of("stored", false), meta("d")));
     assertNull(reindexRequired);
     assertEquals("c", schema().getMetadata().get("dc:description"));
+  }
+
+  @Test
+  public void testValidationErrorsNameTheElementAndTheKey() throws Exception {
+    Map<String, Object> reserved = Map.of("solr:x", "v");
+    Map<String, Object> unprefixed = Map.of("bogus", "v");
+    Map<String, Object> badName = Map.of("ext:has space", "v");
+    Map<String, String> keys =
+        Map.of("solr:x", "solr:x", "bogus", "bogus", "ext:has space", "has space");
+    for (Map<String, Object> invalid : List.of(reserved, unprefixed, badName)) {
+      String key = keys.get(invalid.keySet().iterator().next());
+      assertErrorNames(
+          key, "new_field", field("add-field", "new_field", Map.of("stored", true), invalid));
+      assertErrorNames(
+          key, "md_field", field("replace-field", "md_field", Map.of("stored", true), invalid));
+      assertErrorNames(
+          key,
+          "*_new",
+          dynamicField("add-dynamic-field", "*_new", Map.of("stored", true), invalid));
+      assertErrorNames(
+          key,
+          "*_md",
+          dynamicField("replace-dynamic-field", "*_md", Map.of("stored", true), invalid));
+      assertErrorNames(
+          key,
+          "newType",
+          type("add-field-type", "newType", Map.of("class", "solr.StrField"), invalid));
+      assertErrorNames(
+          key,
+          "mdType",
+          type("replace-field-type", "mdType", Map.of("class", "solr.StrField"), invalid));
+      assertErrorNames(key, "schema", schemaMeta(invalid));
+    }
+  }
+
+  @Test
+  public void testLimitErrorsNameTheElementAndTheProperty() throws Exception {
+    System.setProperty(SchemaMetadataValidator.PROP_STRING_LENGTH_MAX, "5");
+    Map<String, Object> tooLong = Map.of("dc:description", "much too long a string");
+    for (SchemaChange operation :
+        List.<SchemaChange>of(
+            field("replace-field", "md_field", Map.of("stored", true), tooLong),
+            dynamicField("add-dynamic-field", "*_new", Map.of("stored", true), tooLong),
+            type("replace-field-type", "mdType", Map.of("class", "solr.StrField"), tooLong),
+            schemaMeta(tooLong))) {
+      List<Map<String, Object>> errors = run(operation);
+      assertEquals(operation.operationType + ": " + errors, 1, errors.size());
+      String messages = String.valueOf(errors.get(0).get(CommandOperation.ERR_MSGS));
+      assertTrue(messages, messages.contains("dc:description"));
+      assertTrue(messages, messages.contains(SchemaMetadataValidator.PROP_STRING_LENGTH_MAX));
+    }
+  }
+
+  @Test
+  public void testTotalSizeLimitIsReportedAsAnError() throws Exception {
+    long current = SchemaMetadata.totalSize(schema());
+    System.setProperty(SchemaMetadataValidator.PROP_TOTAL_SIZE_MAX, String.valueOf(current + 10));
+    List<Map<String, Object>> errors =
+        run(
+            field(
+                "add-field",
+                "big_meta_field",
+                Map.of("stored", true),
+                Map.of("dc:description", "x".repeat(100))));
+    assertEquals(errors.toString(), 1, errors.size());
+    String messages = String.valueOf(errors.get(0).get(CommandOperation.ERR_MSGS));
+    assertTrue(messages, messages.contains(SchemaMetadataValidator.PROP_TOTAL_SIZE_MAX));
+    assertNull(schema().getFieldOrNull("big_meta_field"));
+  }
+
+  /** The error messages alone, not the echoed command, must say what is wrong and where. */
+  private void assertErrorNames(String key, String element, SchemaChange operation)
+      throws Exception {
+    List<Map<String, Object>> errors = run(operation);
+    assertEquals(operation.operationType + ": " + errors, 1, errors.size());
+    String messages = String.valueOf(errors.get(0).get(CommandOperation.ERR_MSGS));
+    assertTrue(
+        operation.operationType + " names '" + key + "': " + messages, messages.contains(key));
+    assertTrue(
+        operation.operationType + " names '" + element + "': " + messages,
+        messages.contains(element));
   }
 }
