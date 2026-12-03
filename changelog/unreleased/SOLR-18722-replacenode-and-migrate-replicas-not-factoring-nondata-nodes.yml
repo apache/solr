@@ -1,0 +1,10 @@
+title: >
+  REPLACENODE and MIGRATEREPLICAS API commands do not factor in non-data nodes when no target is selected,
+  which can allow these non-data nodes to be selected as targets and attempt to place replicas on them.
+type: fixed
+authors:
+  - name: Richard Goodman
+    nick: goodmanR
+links:
+  - name: SOLR-18722
+    url: https://issues.apache.org/jira/browse/SOLR-18722
