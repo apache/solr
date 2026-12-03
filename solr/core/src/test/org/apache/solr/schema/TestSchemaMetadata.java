@@ -592,6 +592,95 @@ public class TestSchemaMetadata extends SolrTestCase {
     }
   }
 
+  @Test
+  public void testSerializeWithoutMetadata() throws IOException {
+    IndexSchema schema = load(SCHEMA);
+    String bare = schema.serializeWithoutMetadata();
+    assertFalse(bare, bare.contains("<meta"));
+    assertFalse(bare, bare.contains("Product catalog"));
+    assertTrue(persist(schema).contains("<meta>"));
+
+    // the same as the schema without metadata in the first place
+    String noMeta = SCHEMA.replaceAll("(?s)\\s*<meta>.*?</meta>", "");
+    assertFalse(noMeta.contains("<meta"));
+    assertEquals(load(noMeta).serializeWithoutMetadata(), bare);
+    assertEquals(persist(load(noMeta)), bare);
+
+    // anything but metadata shows
+    assertNotEquals(
+        bare,
+        load(SCHEMA.replace(
+                "<field name=\"name\" type=\"string\"",
+                "<field name=\"name\" type=\"string\" docValues=\"false\""))
+            .serializeWithoutMetadata());
+  }
+
+  private static List<?> elements(Map<String, Object> props, String key) {
+    return (List<?>) props.get(key);
+  }
+
+  private static boolean anyHasMeta(List<?> elements) {
+    return elements.stream()
+        .anyMatch(e -> ((SimpleOrderedMap<?>) e).get(SchemaMetadata.META) != null);
+  }
+
+  private static boolean allHaveMeta(List<?> elements) {
+    return elements.stream()
+        .allMatch(e -> ((SimpleOrderedMap<?>) e).get(SchemaMetadata.META) != null);
+  }
+
+  @Test
+  public void testIncludeMetadataParameter() throws IOException {
+    IndexSchema schema = load(SCHEMA);
+    ModifiableSolrParams on = new ModifiableSolrParams();
+    ModifiableSolrParams off =
+        new ModifiableSolrParams().set(SchemaMetadata.INCLUDE_METADATA, false);
+
+    // default is true, and an explicit true is the same
+    Map<String, Object> whole = schema.getNamedPropertyValues(null, on);
+    assertEquals(whole, schema.getNamedPropertyValues(null, on.set("includeMetadata", true)));
+    assertEquals("Product catalog", ((Map<?, ?>) whole.get("meta")).get("dc:description"));
+    assertTrue(anyHasMeta(elements(whole, "fields")));
+    assertTrue(anyHasMeta(elements(whole, "dynamicFields")));
+    assertTrue(anyHasMeta(elements(whole, "fieldTypes")));
+
+    // false drops schema-level, field type, field and dynamic field metadata, nothing else
+    Map<String, Object> bare = schema.getNamedPropertyValues(null, off);
+    assertNull(bare.get("meta"));
+    assertFalse(anyHasMeta(elements(bare, "fields")));
+    assertFalse(anyHasMeta(elements(bare, "dynamicFields")));
+    assertFalse(anyHasMeta(elements(bare, "fieldTypes")));
+    assertEquals(elements(whole, "fields").size(), elements(bare, "fields").size());
+    assertEquals(
+        ((SimpleOrderedMap<?>) elements(whole, "fields").get(0)).get("name"),
+        ((SimpleOrderedMap<?>) elements(bare, "fields").get(0)).get("name"));
+
+    // the same through single-element handlers, with the other read parameters
+    for (boolean showDefaults : List.of(false, true)) {
+      on.set("showDefaults", showDefaults);
+      off.set("showDefaults", showDefaults);
+      assertTrue(
+          allHaveMeta(
+              elements(schema.getNamedPropertyValues("fields", on.set("fl", "id")), "fields")));
+      assertFalse(
+          anyHasMeta(
+              elements(schema.getNamedPropertyValues("fields", off.set("fl", "id")), "fields")));
+    }
+    on.remove("fl");
+    off.remove("fl");
+    on.set("includeDynamic", true);
+    off.set("includeDynamic", true);
+    assertTrue(anyHasMeta(elements(schema.getNamedPropertyValues("fields", on), "fields")));
+    assertFalse(anyHasMeta(elements(schema.getNamedPropertyValues("fields", off), "fields")));
+    assertFalse(
+        anyHasMeta(elements(schema.getNamedPropertyValues("dynamicfields", off), "dynamicFields")));
+    assertFalse(
+        anyHasMeta(elements(schema.getNamedPropertyValues("fieldtypes", off), "fieldTypes")));
+
+    // persistence reads the schema without request parameters and keeps all metadata
+    assertExampleMetadata(load(persist(schema)));
+  }
+
   /** A field type that consumes its own {@code meta} argument, as a third-party plugin might. */
   public static class MetaArgField extends StrField {
     String metaArg;

@@ -48,6 +48,11 @@ public final class SchemaMetadata {
   /** Element and property name used for metadata. */
   public static final String META = SchemaMetadataValidator.META;
 
+  /**
+   * Boolean Schema API read parameter, default {@code true}: whether responses include metadata.
+   */
+  public static final String INCLUDE_METADATA = "includeMetadata";
+
   /** Attribute names that suggest metadata was meant; errors about them point to {@code <meta>}. */
   private static final Set<String> METADATA_LIKE_ATTRIBUTES =
       Set.of(META, "metadata", "description");

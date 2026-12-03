@@ -299,6 +299,105 @@ public class TestBulkSchemaAPI extends RestTestBase {
     assertNotNull("Field '" + newFieldName + "' is not in the schema", map);
   }
 
+  @SuppressWarnings({"rawtypes", "unchecked"})
+  public void testIncludeMetadataOnReads() throws Exception {
+    String payload =
+        """
+        {
+          'add-field-type': {
+            'name': 'metaType', 'class': 'solr.StrField',
+            'meta': {'dc:description': 'type description'}
+          },
+          'add-field': {
+            'name': 'meta_field', 'type': 'metaType', 'stored': true,
+            'meta': {'dc:description': 'field description', 'ext:tags': ['a', 'b'],
+                     'ext:owner': {'team': 'search'}}
+          },
+          'add-dynamic-field': {
+            'name': '*_metadyn', 'type': 'metaType', 'stored': true,
+            'meta': {'dc:description': 'dynamic description'}
+          }
+        }
+        """;
+    Map map = (Map) fromJSONString(restTestHarness.post("/schema", json(payload)));
+    assertNull(map.toString(), map.get("error"));
+
+    for (String jsonNl : List.of("flat", "map")) {
+      for (String param : List.of("", "&includeMetadata=true")) {
+        String q = "?json.nl=" + jsonNl + param;
+        Map field = (Map) getAsMap("/schema/fields/meta_field" + q, restTestHarness).get("field");
+        Map meta = (Map) field.get("meta");
+        assertEquals(q, "field description", meta.get("dc:description"));
+        assertEquals(q, List.of("a", "b"), meta.get("ext:tags"));
+        assertEquals(q, Map.of("team", "search"), meta.get("ext:owner"));
+      }
+    }
+
+    // each read endpoint, with and without metadata
+    String field = "/schema/fields/meta_field";
+    String dynamicField = "/schema/dynamicfields/*_metadyn";
+    String fieldType = "/schema/fieldtypes/metaType";
+    for (boolean include : List.of(true, false)) {
+      String q = "?includeMetadata=" + include;
+      assertEquals(include, hasMeta(getAsMap(field + q, restTestHarness), "field"));
+      assertEquals(include, hasMeta(getAsMap(dynamicField + q, restTestHarness), "dynamicField"));
+      assertEquals(include, hasMeta(getAsMap(fieldType + q, restTestHarness), "fieldType"));
+      assertEquals(
+          include,
+          hasMeta(
+              getAsMap("/schema/fields/meta_field" + q + "&showDefaults=true", restTestHarness),
+              "field"));
+
+      Map fields = getAsMap("/schema/fields" + q, restTestHarness);
+      assertEquals(include, hasMetaIn(fields, "fields", "meta_field"));
+      Map dynamicFields = getAsMap("/schema/dynamicfields" + q, restTestHarness);
+      assertEquals(include, hasMetaIn(dynamicFields, "dynamicFields", "*_metadyn"));
+      Map fieldTypes = getAsMap("/schema/fieldtypes" + q, restTestHarness);
+      assertEquals(include, hasMetaIn(fieldTypes, "fieldTypes", "metaType"));
+
+      Map schema = (Map) getAsMap("/schema" + q, restTestHarness).get("schema");
+      assertEquals(include, hasMetaIn(schema, "fields", "meta_field"));
+      assertEquals(include, hasMetaIn(schema, "dynamicFields", "*_metadyn"));
+      assertEquals(include, hasMetaIn(schema, "fieldTypes", "metaType"));
+    }
+
+    // with includeDynamic, dynamic field instances follow the parameter too
+    Map withDynamic =
+        getAsMap("/schema/fields?includeDynamic=true&includeMetadata=false", restTestHarness);
+    for (Object f : (List) withDynamic.get("fields")) {
+      assertNull(f.toString(), ((Map) f).get("meta"));
+    }
+
+    // meta=true is the unrelated package-info switch: it leaves metadata alone
+    Map packageInfo = getAsMap(field + "?meta=true", restTestHarness);
+    assertEquals(
+        "field description",
+        ((Map) ((Map) packageInfo.get("field")).get("meta")).get("dc:description"));
+    assertFalse(
+        hasMeta(getAsMap(field + "?meta=true&includeMetadata=false", restTestHarness), "field"));
+
+    // the stored schema is not affected by reads that leave metadata out
+    Map reread = getAsMap("/schema/fields/meta_field", restTestHarness);
+    assertTrue(hasMeta(reread, "field"));
+  }
+
+  @SuppressWarnings({"rawtypes"})
+  private static boolean hasMeta(Map response, String key) {
+    return ((Map) response.get(key)).get("meta") != null;
+  }
+
+  @SuppressWarnings({"rawtypes"})
+  private static boolean hasMetaIn(Map response, String key, String name) {
+    for (Object o : (List) response.get(key)) {
+      Map m = (Map) o;
+      if (name.equals(m.get("name"))) {
+        return m.get("meta") != null;
+      }
+    }
+    fail("'" + name + "' not in " + key);
+    return false;
+  }
+
   public void testAddIllegalDynamicField() throws Exception {
     RestTestHarness harness = restTestHarness;
 

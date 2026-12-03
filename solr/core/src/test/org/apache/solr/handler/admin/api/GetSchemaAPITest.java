@@ -16,13 +16,20 @@
  */
 package org.apache.solr.handler.admin.api;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.List;
 import java.util.Map;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.client.api.model.SchemaNameResponse;
 import org.apache.solr.client.solrj.response.schema.SchemaResponse;
+import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.core.SolrCore;
@@ -30,10 +37,12 @@ import org.apache.solr.handler.SchemaHandler;
 import org.apache.solr.handler.api.V2ApiUtils;
 import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.schema.SchemaField;
+import org.apache.solr.schema.SchemaMetadata;
 import org.apache.solr.schema.SimilarityFactory;
 import org.apache.solr.schema.StrField;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
 
 /** Unit tests for {@link GetSchema} */
 public class GetSchemaAPITest extends SolrTestCaseJ4 {
@@ -49,12 +58,13 @@ public class GetSchemaAPITest extends SolrTestCaseJ4 {
     mockCore = mock(SolrCore.class);
     mockSchema = mock(IndexSchema.class);
     when(mockCore.getLatestSchema()).thenReturn(mockSchema);
-    api = new GetSchema(mockCore, mockSchema);
+    api = new GetSchema(mockCore, mockSchema, new ModifiableSolrParams());
   }
 
   @Test
   public void testReliesOnIndexSchemaWhenFetchingWholeSchema() {
-    when(mockSchema.getNamedPropertyValues()).thenReturn(Map.of("flagKey", "flagValue"));
+    when(mockSchema.getNamedPropertyValues(isNull(), any()))
+        .thenReturn(Map.of("flagKey", "flagValue"));
 
     final var response = api.getSchemaInfo();
 
@@ -62,6 +72,30 @@ public class GetSchemaAPITest extends SolrTestCaseJ4 {
     assertNotNull(response.schema);
     assertEquals(1, response.schema.size());
     assertEquals("flagValue", response.schema.get("flagKey"));
+  }
+
+  @Test
+  public void testPassesOnlyIncludeMetadataWhenFetchingWholeSchema() {
+    when(mockSchema.getNamedPropertyValues(isNull(), any())).thenReturn(Map.of());
+    final var captor = ArgumentCaptor.forClass(SolrParams.class);
+
+    for (String requested : new String[] {null, "true", "false"}) {
+      final var requestParams =
+          new ModifiableSolrParams().set("showDefaults", true).set("fl", "id");
+      if (requested != null) {
+        requestParams.set(SchemaMetadata.INCLUDE_METADATA, requested);
+      }
+      new GetSchema(mockCore, mockSchema, requestParams).getSchemaInfo();
+    }
+
+    verify(mockSchema, times(3)).getNamedPropertyValues(isNull(), captor.capture());
+    final var passed = captor.getAllValues();
+    assertEquals(
+        List.of("true", "true", "false"),
+        passed.stream().map(p -> p.get("includeMetadata")).toList());
+    // other read parameters never apply to the whole schema
+    passed.forEach(p -> assertNull(p.get("showDefaults")));
+    passed.forEach(p -> assertNull(p.get("fl")));
   }
 
   @Test
