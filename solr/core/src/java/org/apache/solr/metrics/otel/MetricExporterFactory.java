@@ -99,7 +99,7 @@ public interface MetricExporterFactory {
     } catch (NumberFormatException | ArithmeticException e) {
       // falls through to the default
     }
-    LoggerFactory.getLogger(MetricExporterFactory.class)
+    LoggerFactory.getLogger(MetricExporterFactory.class) // nowarn_valid_logger
         .warn("Ignoring invalid {}={}, using {} ms", name, value, DEFAULT_INTERVAL_MS);
     return DEFAULT_INTERVAL_MS;
   }
