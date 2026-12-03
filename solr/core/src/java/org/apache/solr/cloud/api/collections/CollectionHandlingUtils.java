@@ -49,6 +49,7 @@ import org.apache.solr.cloud.Overseer;
 import org.apache.solr.cloud.overseer.ClusterStateMutator;
 import org.apache.solr.cloud.overseer.OverseerAction;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.common.cloud.Aliases;
 import org.apache.solr.common.cloud.ClusterState;
 import org.apache.solr.common.cloud.DocCollection;
 import org.apache.solr.common.cloud.DocCollection.CollectionStateProps;
@@ -108,6 +109,16 @@ public class CollectionHandlingUtils {
   // Immutable Maps are null-hostile, so build our own
   public static final Map<String, Object> COLLECTION_PROPS_AND_DEFAULTS =
       Collections.unmodifiableMap(makeCollectionPropsAndDefaults());
+
+  /**
+   * The collection a command locks: {@code collName}, resolved through {@code aliases} when the
+   * message sets {@code followAliases}, so the lock matches the collection the command acts on.
+   */
+  static String lockCollectionName(ZkNodeProps message, String collName, Aliases aliases) {
+    return message.getBool(CollectionAdminParams.FOLLOW_ALIASES, false)
+        ? aliases.resolveSimpleAlias(collName)
+        : collName;
+  }
 
   private static Map<String, Object> makeCollectionPropsAndDefaults() {
     Map<String, Object> propsAndDefaults =
@@ -377,7 +388,7 @@ public class CollectionHandlingUtils {
       BackupRepository repository, URI backupUri, BackupId backupId, CollectionCommandContext ccc)
       throws Exception {
     new DeleteBackupCmd(ccc)
-        .deleteBackupIds(backupUri, repository, Set.of(backupId), new NamedList<>());
+        .deleteBackupIds(backupUri, repository, Set.of(backupId), new SimpleOrderedMap<>());
   }
 
   static void deleteBackup(
@@ -500,26 +511,34 @@ public class CollectionHandlingUtils {
     }
   }
 
-  private static void addFailure(
+  static void addFailure(
       NamedList<Object> results, String nodeName, String coreNodeName, Object value) {
-    @SuppressWarnings("unchecked")
-    SimpleOrderedMap<Object> failure = (SimpleOrderedMap<Object>) results.get("failure");
-    if (failure == null) {
-      failure = new SimpleOrderedMap<>();
-      results.add("failure", failure);
-    }
-    failure.add(requestKey(nodeName, coreNodeName), value);
+    failureMap(results).add(requestKey(nodeName, coreNodeName), value);
   }
 
-  private static void addSuccess(
+  static void addSuccess(
       NamedList<Object> results, String nodeName, String coreNodeName, Object value) {
-    @SuppressWarnings("unchecked")
-    SimpleOrderedMap<Object> success = (SimpleOrderedMap<Object>) results.get("success");
-    if (success == null) {
-      success = new SimpleOrderedMap<>();
-      results.add("success", success);
+    successMap(results).add(requestKey(nodeName, coreNodeName), value);
+  }
+
+  /** The single {@code failure} entry of the results, keyed by node/core; created on first use. */
+  static SimpleOrderedMap<Object> failureMap(NamedList<Object> results) {
+    return resultMap(results, "failure");
+  }
+
+  /** The single {@code success} entry of the results, keyed by node/core; created on first use. */
+  static SimpleOrderedMap<Object> successMap(NamedList<Object> results) {
+    return resultMap(results, "success");
+  }
+
+  @SuppressWarnings("unchecked")
+  private static SimpleOrderedMap<Object> resultMap(NamedList<Object> results, String key) {
+    SimpleOrderedMap<Object> map = (SimpleOrderedMap<Object>) results.get(key);
+    if (map == null) {
+      map = new SimpleOrderedMap<>();
+      results.add(key, map);
     }
-    success.add(requestKey(nodeName, coreNodeName), value);
+    return map;
   }
 
   private static NamedList<Object> waitForCoreAdminAsyncCallToComplete(
