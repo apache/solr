@@ -167,7 +167,10 @@ public class DefaultSampleDocumentsLoader implements SampleDocumentsLoader {
       }
     }
 
-    return docs.stream().map(JsonLoader::buildDoc).collect(Collectors.toList());
+    return docs.stream()
+        .map(JsonLoader::buildDoc)
+        .map(DefaultSampleDocumentsLoader::removeEmptyFields)
+        .collect(Collectors.toList());
   }
 
   private void parseStringToJson(List<Map<String, Object>> docs, String line) throws IOException {
@@ -230,7 +233,26 @@ public class DefaultSampleDocumentsLoader implements SampleDocumentsLoader {
     if (maxDocsToLoad > 0 && docs.size() > maxDocsToLoad) {
       docs = docs.subList(0, maxDocsToLoad);
     }
-    return docs.stream().map(JsonLoader::buildDoc).collect(Collectors.toList());
+    return docs.stream()
+        .map(JsonLoader::buildDoc)
+        .map(DefaultSampleDocumentsLoader::removeEmptyFields)
+        .collect(Collectors.toList());
+  }
+
+  /**
+   * JSON nulls and empty arrays have no values to index or guess a field type from, and field
+   * guessing would otherwise add a field for them anyway.
+   */
+  private static SolrInputDocument removeEmptyFields(SolrInputDocument doc) {
+    doc.values().removeIf(field -> field.getValueCount() == 0);
+    for (SolrInputField field : doc) {
+      for (Object value : field) {
+        if (value instanceof SolrInputDocument child) {
+          removeEmptyFields(child);
+        }
+      }
+    }
+    return doc;
   }
 
   protected List<SolrInputDocument> loadXmlDocs(
