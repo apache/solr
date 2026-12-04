@@ -72,9 +72,7 @@ We have one firm expectation: **don't pass off AI-written text as your own words
   If AI wrote it, or a substantial part of it, mark it -- a 🤖 is enough; naming the tool is a nice touch.
   Text you wrote yourself and only had AI polish (grammar, wording) doesn't need marking.
 * **Code and docs needn't be marked line by line.**
-  But if AI substantially generated a PR's contents, say so in the commit message(s) with a trailer naming the tool, e.g. `Generated-by: <tool>` (or similar -- there's no standard yet; `Assisted-by:` or `Co-authored-by:` are fine).
-  Committers squash-merging such a PR should keep the trailer.
-* **You own what you submit.**
+  But if AI substantially generated a PR's contents, say so in the commit message(s) with a trailer naming the tool, e.g. `Generated-by: <tool>` (or similar -- there's no standard yet; `Assisted-by:` or `Co-authored-by:` are fine).* **You own what you submit.**
   Review and understand it, and be ready to explain it.
   If you didn't review it or don't understand it then admit this in a comment up front.
   You are encouraged to self-review!
