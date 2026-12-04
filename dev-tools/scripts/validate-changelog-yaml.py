@@ -31,16 +31,46 @@ Checks:
 - Contains required 'title' field (non-empty string)
 - Contains required 'type' field (one of: added, changed, fixed, deprecated, removed, dependency_update, security, other)
 - Contains required 'authors' field with at least one author
-- Each author has a 'name' field (non-empty string)
+- Each author has a 'name' field (non-empty string) naming one person (no commas)
+- Warns (non-fatal) if an author 'name' looks like a handle: a single word, a leading '@', or equal to 'nick'
 - Contains either 'links' or 'issues' field (or both)
 - If 'issues' is present, it must be a list of integers not exceeding 17000
 - If 'links' is present, each entry must be a mapping with 'name' and 'url' fields (not a plain string)
 - Comment block is removed
 """
 
+import re
 import sys
 from pathlib import Path
 import yaml
+
+
+def find_line(raw_content, name):
+    """Best-effort 1-based line number of the author's 'name:' line, or None."""
+    pattern = re.compile(r'^\s*-?\s*name:\s*[\'"]?' + re.escape(name) + r'[\'"]?\s*$')
+    for i, line in enumerate(raw_content.splitlines(), start=1):
+        if pattern.match(line):
+            return i
+    return None
+
+
+def warn_author_name(file_path, raw_content, author):
+    """Emit a non-fatal warning if the author's name looks like a handle rather than a full name."""
+    name = author['name'].strip()
+    nick = author.get('nick')
+    if name.startswith('@'):
+        problem = "starts with '@'"
+    elif nick and name == str(nick).strip():
+        problem = "is the same as 'nick'"
+    elif len(name.split()) < 2:
+        problem = "is a single word"
+    else:
+        return
+    line = find_line(raw_content, author['name'])
+    location = f"file={file_path},line={line}" if line else f"file={file_path}"
+    print(f"::warning {location},title=Changelog author::Author name '{name}' {problem}. "
+          f"Please use the person's full name (e.g. 'Jane Doe'); it's used to thank contributors when Solr is released. "
+          f"Put a GitHub handle in 'nick'.")
 
 
 def validate_changelog_yaml(file_path):
@@ -107,6 +137,10 @@ def validate_changelog_yaml(file_path):
             if not isinstance(author['name'], str) or not author['name'].strip():
                 print(f"::error file={file_path}::Author {i} 'name' must be a non-empty string")
                 return False
+            if ',' in author['name']:
+                print(f"::error file={file_path}::Author {i} 'name' contains a comma; list each person as a separate '- name:' entry")
+                return False
+            warn_author_name(file_path, raw_content, author)
 
         # Validate that either 'links' or 'issues' exists (or both)
         if 'links' not in data and 'issues' not in data:

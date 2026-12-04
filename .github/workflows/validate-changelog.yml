@@ -76,17 +76,20 @@ jobs:
         set -euo pipefail
         entries="$RUNNER_TEMP/entry-paths.txt"
         yamls="$RUNNER_TEMP/entries"
-        mkdir -p "$yamls"
+        mkdir -p "$yamls/changelog/unreleased"
 
         # PR-authored data: fetched outside the workspace and only ever parsed.
+        # Kept at its repo-relative path so annotations attach to the PR diff.
         while IFS=$'\t' read -r file url; do
           echo "Fetching $file"
           case "$url" in
             "https://api.github.com/repos/${REPO}/contents/"*) ;;
             *) echo "Refusing to fetch $file from unexpected URL: $url"; exit 1 ;;
           esac
-          gh api -H "Accept: application/vnd.github.raw" "$url" > "${yamls}/$(basename "$file")"
+          gh api -H "Accept: application/vnd.github.raw" "$url" > "${yamls}/changelog/unreleased/$(basename "$file")"
         done < "$entries"
 
-        python3 dev-tools/scripts/validate-changelog-yaml.py "$yamls" \
+        # Python puts the script's directory on sys.path, not the cwd.
+        cd "$yamls"
+        python3 "$GITHUB_WORKSPACE/dev-tools/scripts/validate-changelog-yaml.py" changelog/unreleased \
           || { echo "Please see dev-docs/changelog.adoc for more info."; exit 1; }
