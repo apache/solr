@@ -1,6 +1,7 @@
 title: StandardDirectoryFactory and implementing classes honor `preload`, which now accepts
-  `ALL_FILES` or a comma separated list of file extensions to preload. The legacy `preload=true`
-  and `preload=false` values are still accepted, equivalent to `ALL_FILES` and no preloading
+  `ALL_FILES` or a comma separated list of file extensions to preload. The legacy boolean values
+  `true`/`on`/`yes` and `false`/`off`/`no` are still accepted, equivalent to `ALL_FILES` and no
+  preloading. Invalid values are now rejected instead of being ignored
 type: added
 authors:
 - name: Kevin Liang

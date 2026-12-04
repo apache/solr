@@ -76,7 +76,7 @@ Extensions are matched against the end of the file name, and the leading `.` is 
 The order of the extensions does not matter.
 
 When `preload` is not set, no files are preloaded.
-Unrecognized values, including an empty list, log a warning and preload no files.
+Unrecognized values, including an empty list, are rejected and the core fails to load.
 
 `preload` is honored by `solr.MMapDirectoryFactory`, `solr.StandardDirectoryFactory`, and the default `solr.NRTCachingDirectoryFactory`.
 It has no effect when the underlying directory is not memory mapped, as with `solr.NIOFSDirectoryFactory`.

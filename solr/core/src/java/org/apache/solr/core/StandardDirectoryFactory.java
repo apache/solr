@@ -57,13 +57,14 @@ import org.slf4j.LoggerFactory;
  * <ul>
  *   <li>preload -- Which index files to load into the OS page cache when they are opened:
  *       <ul>
- *         <li>{@code ALL_FILES} or {@code true} -- all files.
- *         <li>{@code false}, or not set -- no files.
+ *         <li>{@code ALL_FILES}, or the legacy {@code true}, {@code on} or {@code yes} -- all
+ *             files.
+ *         <li>The legacy {@code false}, {@code off} or {@code no}, or not set -- no files.
  *         <li>Comma separated alphanumeric file extensions, such as {@code vex,vec} -- only files
  *             whose name ends with a listed extension. The leading {@code .} is optional.
  *       </ul>
- *       Values are matched case-insensitively. Any other value logs a warning and preloads no
- *       files.
+ *       Values are matched case-insensitively. Any other value, including a list with no
+ *       extensions, is rejected with a {@link SolrException}.
  * </ul>
  *
  * <p>This parameter only applies when the underlying directory is an {@link MMapDirectory}, which
@@ -74,6 +75,9 @@ public class StandardDirectoryFactory extends CachingDirectoryFactory {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
   static final String PRELOAD_ALL_FILES = "ALL_FILES";
+  // preload used to be a boolean parsed by StrUtils#parseBool, so its aliases are still accepted
+  private static final Set<String> PRELOAD_LEGACY_TRUE = Set.of("true", "on", "yes");
+  private static final Set<String> PRELOAD_LEGACY_FALSE = Set.of("false", "off", "no");
   private static final Pattern PRELOAD_EXTENSION = Pattern.compile("\\.?[a-z0-9]+");
 
   private BiPredicate<String, IOContext> preloadPredicate = MMapDirectory.NO_FILES;
@@ -89,39 +93,44 @@ public class StandardDirectoryFactory extends CachingDirectoryFactory {
     if (value == null) {
       return MMapDirectory.NO_FILES;
     }
-    String trimmed = value.trim();
-    if (trimmed.equalsIgnoreCase(PRELOAD_ALL_FILES) || trimmed.equalsIgnoreCase("true")) {
+    String normalized = value.trim().toLowerCase(Locale.ROOT);
+    if (normalized.equals(PRELOAD_ALL_FILES.toLowerCase(Locale.ROOT))
+        || PRELOAD_LEGACY_TRUE.contains(normalized)) {
       return MMapDirectory.ALL_FILES;
     }
-    if (trimmed.equalsIgnoreCase("false")) {
+    if (PRELOAD_LEGACY_FALSE.contains(normalized)) {
       return MMapDirectory.NO_FILES;
     }
     Set<String> extensions = new HashSet<>();
-    for (String extension : trimmed.toLowerCase(Locale.ROOT).split(",")) {
+    for (String extension : normalized.split(",")) {
       extension = extension.trim();
       if (extension.isEmpty()) {
         continue;
       }
       if (!PRELOAD_EXTENSION.matcher(extension).matches()) {
-        log.warn(
-            "Invalid preload value '{}': expected {}, true, false, or comma separated alphanumeric file extensions. No files will be preloaded",
-            value,
-            PRELOAD_ALL_FILES);
-        return MMapDirectory.NO_FILES;
+        throw invalidPreload(value);
       }
       extensions.add(extension.startsWith(".") ? extension : "." + extension);
     }
     if (extensions.isEmpty()) {
-      log.warn(
-          "No file extensions found in preload value '{}', so no files will be preloaded", value);
-      return MMapDirectory.NO_FILES;
+      throw invalidPreload(value);
     }
-    log.info("Preloading index files with extensions: {}", extensions);
+    log.debug("Preloading index files with extensions: {}", extensions);
     Set<String> preloadExtensions = Collections.unmodifiableSet(extensions);
     return (name, ioContext) -> {
       int dot = name.lastIndexOf('.');
       return dot >= 0 && preloadExtensions.contains(name.substring(dot).toLowerCase(Locale.ROOT));
     };
+  }
+
+  private static SolrException invalidPreload(String value) {
+    return new SolrException(
+        SolrException.ErrorCode.SERVER_ERROR,
+        "Invalid preload value '"
+            + value
+            + "': expected "
+            + PRELOAD_ALL_FILES
+            + ", true, false, or comma separated alphanumeric file extensions");
   }
 
   @VisibleForTesting

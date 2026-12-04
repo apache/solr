@@ -25,6 +25,7 @@ import org.apache.lucene.store.IndexOutput;
 import org.apache.lucene.store.MMapDirectory;
 import org.apache.lucene.store.NIOFSDirectory;
 import org.apache.solr.SolrTestCase;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.common.util.NamedList;
 
 /** Tests the preload settings of {@link StandardDirectoryFactory} and its subclasses. */
@@ -40,10 +41,10 @@ public class StandardDirectoryFactoryTest extends SolrTestCase {
     assertSame(MMapDirectory.ALL_FILES, preloadPredicate(args));
   }
 
-  public void testEmptyPreloadExtensionsSelectsNoFiles() {
+  public void testEmptyPreloadExtensionsIsRejected() {
     NamedList<Object> args = new NamedList<>();
     args.add("preload", " , ");
-    assertSame(MMapDirectory.NO_FILES, preloadPredicate(args));
+    expectThrows(SolrException.class, () -> preloadPredicate(args));
   }
 
   public void testPreloadExtensionsMatchesOnlyListedExtensions() {
