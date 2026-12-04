@@ -4,7 +4,7 @@ title: >
   Election node names now carry the ZooKeeper session ID as an unsigned number.
 type: fixed
 authors:
-  - name: aadrian
+  - name: Adrian Antal
     nick: aadrian
 links:
   - name: SOLR-17694
