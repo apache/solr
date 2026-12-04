@@ -116,7 +116,9 @@ public final class CryptoKeys {
         } catch (NoSuchAlgorithmException e) {
           throw new SolrException(SolrException.ErrorCode.SERVER_ERROR, e);
         } catch (InvalidKeyException e) {
-          log.debug("Cannot use key {}", entry.getKey(), e);
+          if (log.isDebugEnabled()) {
+            log.debug("Cannot use key {}", entry.getKey(), e);
+          }
         }
       }
     }
