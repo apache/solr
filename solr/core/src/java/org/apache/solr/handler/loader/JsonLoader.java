@@ -77,7 +77,8 @@ public class JsonLoader extends ContentStreamLoader {
    * @deprecated Use {@link UpdateRequestHandler#DOC_PATH} for documents and {@link
    *     #COMMANDS_CONTENT_TYPE} for commands. Will be removed in Solr 11.
    */
-  @Deprecated public static final String JSON_COMMAND_PARAM = "json.command";
+  @Deprecated(since = "10.2")
+  public static final String JSON_COMMAND_PARAM = "json.command";
 
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
   private static final AtomicBoolean WARNED_ABOUT_INDEX_TIME_BOOSTS = new AtomicBoolean();
