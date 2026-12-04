@@ -159,9 +159,10 @@ public interface SchemaDesignerApi {
   @DELETE
   @Path("/{configSet}/fields/{fieldName}")
   @Operation(
+      operationId = "schemaDesigner_deleteField",
       summary = "Delete a field, and any copy fields from it, from the schema being designed.",
       tags = {"schema-designer"})
-  SchemaDesignerResponse deleteDesignerField(
+  SchemaDesignerResponse deleteField(
       @PathParam("configSet") String configSet,
       @PathParam("fieldName") String fieldName,
       @QueryParam("schemaVersion") Integer schemaVersion)
@@ -170,9 +171,10 @@ public interface SchemaDesignerApi {
   @DELETE
   @Path("/{configSet}/dynamicfields/{dynamicFieldName}")
   @Operation(
+      operationId = "schemaDesigner_deleteDynamicField",
       summary = "Delete a dynamic field from the schema being designed.",
       tags = {"schema-designer"})
-  SchemaDesignerResponse deleteDesignerDynamicField(
+  SchemaDesignerResponse deleteDynamicField(
       @PathParam("configSet") String configSet,
       @PathParam("dynamicFieldName") String dynamicFieldName,
       @QueryParam("schemaVersion") Integer schemaVersion)
@@ -181,9 +183,10 @@ public interface SchemaDesignerApi {
   @DELETE
   @Path("/{configSet}/fieldtypes/{fieldTypeName}")
   @Operation(
+      operationId = "schemaDesigner_deleteFieldType",
       summary = "Delete a field type that no field uses from the schema being designed.",
       tags = {"schema-designer"})
-  SchemaDesignerResponse deleteDesignerFieldType(
+  SchemaDesignerResponse deleteFieldType(
       @PathParam("configSet") String configSet,
       @PathParam("fieldTypeName") String fieldTypeName,
       @QueryParam("schemaVersion") Integer schemaVersion)

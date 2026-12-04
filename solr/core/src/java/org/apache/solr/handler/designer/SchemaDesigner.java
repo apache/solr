@@ -575,14 +575,14 @@ public class SchemaDesigner extends JerseyResource
 
   @Override
   @PermissionName(CONFIG_EDIT_PERM)
-  public SchemaDesignerResponse deleteDesignerField(
+  public SchemaDesignerResponse deleteField(
       String configSet, String fieldName, Integer schemaVersion) throws Exception {
     return deleteSchemaObject(configSet, schemaVersion, SchemaObjectType.FIELD, fieldName);
   }
 
   @Override
   @PermissionName(CONFIG_EDIT_PERM)
-  public SchemaDesignerResponse deleteDesignerDynamicField(
+  public SchemaDesignerResponse deleteDynamicField(
       String configSet, String dynamicFieldName, Integer schemaVersion) throws Exception {
     return deleteSchemaObject(
         configSet, schemaVersion, SchemaObjectType.DYNAMIC_FIELD, dynamicFieldName);
@@ -590,7 +590,7 @@ public class SchemaDesigner extends JerseyResource
 
   @Override
   @PermissionName(CONFIG_EDIT_PERM)
-  public SchemaDesignerResponse deleteDesignerFieldType(
+  public SchemaDesignerResponse deleteFieldType(
       String configSet, String fieldTypeName, Integer schemaVersion) throws Exception {
     return deleteSchemaObject(configSet, schemaVersion, SchemaObjectType.FIELD_TYPE, fieldTypeName);
   }

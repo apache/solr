@@ -1423,9 +1423,9 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
   };
 
   var deleteApis = {
-    "Field": {fn: "deleteDesignerField", list: "fields", parentNodeId: "fields"},
-    "Dynamic Field": {fn: "deleteDesignerDynamicField", list: "dynamicFields", parentNodeId: "dynamicFields"},
-    "Type": {fn: "deleteDesignerFieldType", list: "fieldTypes", parentNodeId: "fieldTypes"}
+    "Field": {fn: "deleteField", list: "fields", parentNodeId: "fields"},
+    "Dynamic Field": {fn: "deleteDynamicField", list: "dynamicFields", parentNodeId: "dynamicFields"},
+    "Type": {fn: "deleteFieldType", list: "fieldTypes", parentNodeId: "fieldTypes"}
   };
 
   // dynamic fields are in the tree as "field/<name>" nodes too, so tell them apart by name

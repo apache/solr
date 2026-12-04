@@ -155,12 +155,12 @@ public class TestSchemaDesignerSolrJ extends SolrCloudTestCase {
     addDyn.setAddDynamicField(Map.of("name", "*_smoke", "type", "string"));
     schemaVersion = addDyn.process(client).schemaVersion;
 
-    var deleteDyn = new SchemaDesignerApi.DeleteDesignerDynamicField(configSet, "*_smoke");
+    var deleteDyn = new SchemaDesignerApi.DeleteDynamicField(configSet, "*_smoke");
     deleteDyn.setSchemaVersion(schemaVersion);
     SchemaDesignerResponse resp = deleteDyn.process(client);
     assertTrue(resp.dynamicFields.stream().noneMatch(f -> "*_smoke".equals(f.get("name"))));
 
-    var deleteField = new SchemaDesignerApi.DeleteDesignerField(configSet, "_text_");
+    var deleteField = new SchemaDesignerApi.DeleteField(configSet, "_text_");
     deleteField.setSchemaVersion(resp.schemaVersion);
     resp = deleteField.process(client);
     assertTrue(resp.fields.stream().noneMatch(f -> "_text_".equals(f.get("name"))));
@@ -170,18 +170,18 @@ public class TestSchemaDesignerSolrJ extends SolrCloudTestCase {
     addType.setAddFieldType(Map.of("name", "unused_str", "class", "solr.StrField"));
     schemaVersion = addType.process(client).schemaVersion;
 
-    var deleteType = new SchemaDesignerApi.DeleteDesignerFieldType(configSet, "unused_str");
+    var deleteType = new SchemaDesignerApi.DeleteFieldType(configSet, "unused_str");
     deleteType.setSchemaVersion(schemaVersion);
     resp = deleteType.process(client);
     assertTrue(resp.fieldTypes.stream().noneMatch(t -> "unused_str".equals(t.get("name"))));
 
-    var missing = new SchemaDesignerApi.DeleteDesignerField(configSet, "no_such_field");
+    var missing = new SchemaDesignerApi.DeleteField(configSet, "no_such_field");
     missing.setSchemaVersion(resp.schemaVersion);
     RemoteSolrException exc =
         expectThrows(RemoteSolrException.class, () -> missing.process(client));
     assertEquals(SolrException.ErrorCode.NOT_FOUND.code, exc.code());
 
-    var notDesigned = new SchemaDesignerApi.DeleteDesignerField("notBeingDesigned", "keywords");
+    var notDesigned = new SchemaDesignerApi.DeleteField("notBeingDesigned", "keywords");
     notDesigned.setSchemaVersion(0);
     exc = expectThrows(RemoteSolrException.class, () -> notDesigned.process(client));
     assertEquals(SolrException.ErrorCode.NOT_FOUND.code, exc.code());
