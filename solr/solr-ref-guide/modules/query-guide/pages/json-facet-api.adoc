@@ -223,6 +223,7 @@ This parameter indicates the facet algorithm to use:
 * `stream` Presently equivalent to `enum`. Used for indexed, non-point fields with sort `index asc` and `allBuckets`, `numBuckets`, and `missing` disabled.
 * `smart` Pick the best method for the field type (this is the default)
 
+|`cacheDf` |Only used by the `enum` and `stream` methods: the minimum number of documents a term must match for the `filterCache` to be used for that term. `-1` never uses the `filterCache`. The default, `0`, uses 1/16 of the documents in the index (`maxDoc`), but at least 3. Unlike `facet.enum.cache.minDf`, `0` does not cache all terms.
 |`prelim_sort` |An optional parameter for specifying an approximation of the final `sort` to use during initial collection of top buckets when the <<sorting-facets-by-nested-functions,`sort` parameter is very costly>>.
 |===
 
@@ -571,6 +572,7 @@ Instead, they calculate something over all the documents in the domain.
 |min |`min(salary)` |minimum value
 |max |`max(mul(price,popularity))` |maximum value
 |missing |`missing(author)` |number of documents which do not have value for given field or function
+|count |`count()` |number of documents in the domain, the same as the bucket's `count`; useful for sorting
 |countvals |`countvals(author)` |number of values for a given field or function
 |unique |`unique(author)` |number of unique values of the given field. Beyond 100 values it yields not exact estimate
 |uniqueBlock |`uniqueBlock(\_root_)` or `uniqueBlock($fldref)` where `fldref=\_root_` |same as above with smaller footprint strictly for xref:json-faceting-domain-changes.adoc#block-join-domain-changes[counting the number of Block Join blocks]. The given field must be unique across blocks, and only singlevalued string fields are supported, docValues are recommended.
@@ -665,6 +667,11 @@ These sub-facets are then evaluated against the domains defined by the set of al
 
 The syntax is identical to top-level facets - just add a `facet` command to the facet command block of the parent facet.
 Technically, every facet command is actually a sub-facet since we start off with a single facet bucket with a domain defined by the main query and filters.
+
+A bucket without documents shows only its `count`: its stats and sub-facets are not computed.
+`"processEmpty": true` in a `facet` block computes them anyway, for the buckets of the facet that the block belongs to (at the top level, for the main domain).
+This applies, for example, to `terms` buckets returned with `"mincount": 0`, or to a `query` facet that matches nothing.
+It does not carry over to nested facets: each `facet` block needs its own `processEmpty`.
 
 === Nested Facet Example
 
