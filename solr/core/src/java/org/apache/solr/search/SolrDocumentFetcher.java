@@ -907,9 +907,7 @@ public class SolrDocumentFetcher {
     }
     final Set<String> storedFields = new HashSet<>();
     Set<String> fnames = returnFields.getLuceneFieldNames();
-    if (returnFields.returnsAllFields()) {
-      return null;
-    } else if (returnFields.hasPatternMatching()) {
+    if (returnFields.hasPatternMatching()) {
       for (String s : getAllStored()) {
         if (returnFields.loadsField(s)) {
           storedFields.add(s);

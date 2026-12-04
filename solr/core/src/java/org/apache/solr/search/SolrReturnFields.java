@@ -59,8 +59,9 @@ public class SolrReturnFields extends ReturnFields {
   // This *may* include fields that will not be in the final response
   private final Set<String> loadFields = new HashSet<>();
 
-  // True when a transformer declared it needs the full document (DocTransformer.ALL_FIELDS);
-  // every stored field is then loaded, whatever loadFields holds
+  // True when every stored field is to be loaded, whatever loadFields holds: either the request
+  // returns all fields or a transformer declared it needs the full document
+  // (DocTransformer.ALL_FIELDS). Invariant: true whenever _returnAllFields is true.
   private boolean loadAllFields = false;
 
   // Field names that are OK to include in the response.
@@ -104,6 +105,7 @@ public class SolrReturnFields extends ReturnFields {
 
   public SolrReturnFields() {
     _returnAllFields = true;
+    loadAllFields = true;
   }
 
   public SolrReturnFields(SolrQueryRequest req) {
@@ -121,6 +123,7 @@ public class SolrReturnFields extends ReturnFields {
         // See ConvertedLegacyTest
         _returnScore = true;
         _returnAllFields = true;
+        loadAllFields = true;
         transformer = new ScoreAugmenter(SCORE);
         scoreDependentFields.put(SCORE, "");
       } else {
@@ -149,14 +152,12 @@ public class SolrReturnFields extends ReturnFields {
       }
     } else {
       _returnAllFields = true;
+      loadAllFields = true;
     }
     if (docTransformer != null) {
       transformer = docTransformer;
       // doc transformer can request extra fields.
-      String[] extraRequestFields = docTransformer.getExtraRequestFields();
-      if (extraRequestFields != null) {
-        addExtraRequestFields(extraRequestFields); // do NOT call addField
-      }
+      addExtraRequestFields(docTransformer.getExtraRequestFields()); // do NOT call addField
     }
   }
 
@@ -177,6 +178,7 @@ public class SolrReturnFields extends ReturnFields {
     _returnAllFields = false;
     if (fl == null || fl.length == 0 || (fl.length == 1 && fl[0].isEmpty())) {
       _returnAllFields = true;
+      loadAllFields = true;
       return;
     }
 
@@ -190,10 +192,7 @@ public class SolrReturnFields extends ReturnFields {
       DocTransformer t = e.create(renamedNotCopied, explicitReturnFields);
       augmenters.addTransformer(t);
       if (!_returnAllFields) {
-        final String[] extraRequestFields = t.getExtraRequestFields();
-        if (extraRequestFields != null) {
-          addExtraRequestFields(extraRequestFields);
-        }
+        addExtraRequestFields(t.getExtraRequestFields());
       }
     }
     if (!renamedNotCopied.isEmpty()) {
@@ -306,6 +305,7 @@ public class SolrReturnFields extends ReturnFields {
             // "*" looks and acts like a glob, but we give it special treatment
             if ("*".equals(field)) {
               _returnAllFields = true;
+              loadAllFields = true;
             } else {
               globs.add(field);
             }
@@ -369,10 +369,7 @@ public class SolrReturnFields extends ReturnFields {
             DocTransformer t = factory.create(disp, augmenterParams, req);
             if (t != null) {
               if (!_returnAllFields) {
-                String[] extra = t.getExtraRequestFields();
-                if (extra != null) {
-                  addExtraRequestFields(extra);
-                }
+                addExtraRequestFields(t.getExtraRequestFields());
               }
               augmenters.addTransformer(t);
             }
@@ -538,17 +535,20 @@ public class SolrReturnFields extends ReturnFields {
    * DocTransformer#ALL_FIELDS} is not a field name; it declares that the transformer needs the full
    * document, which {@link #loadsAllFields()} and {@link #loadsField(String)} then honor.
    */
-  private void addExtraRequestFields(String[] extraRequestFields) {
-    if (Arrays.equals(extraRequestFields, DocTransformer.ALL_FIELDS)) {
+  private void addExtraRequestFields(String[] transformerLoadFields) {
+    if (transformerLoadFields == null) {
+      return;
+    }
+    if (Arrays.equals(transformerLoadFields, DocTransformer.ALL_FIELDS)) {
       loadAllFields = true;
     } else {
-      Collections.addAll(loadFields, extraRequestFields);
+      Collections.addAll(loadFields, transformerLoadFields);
     }
   }
 
   @Override
   public boolean loadsAllFields() {
-    return _returnAllFields || loadAllFields;
+    return loadAllFields;
   }
 
   @Override
