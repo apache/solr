@@ -27,9 +27,9 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import org.apache.lucene.util.UnicodeUtil;
 import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.params.ModifiableSolrParams;
-import org.apache.solr.common.util.ByteUtils;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.XML;
@@ -185,7 +185,7 @@ public class SchemaXmlWriter extends TextResponseWriter {
       throw new IllegalStateException("writing to a StringWriter failed", e);
     }
     StringBuffer xml = out.getBuffer();
-    return ByteUtils.calcUTF16toUTF8Length(xml, 0, xml.length());
+    return UnicodeUtil.calcUTF16toUTF8Length(xml, 0, xml.length());
   }
 
   /** Writes a {@code <meta>} element with typed children. */
