@@ -1,0 +1,11 @@
+title: >
+  CurrencyFieldType now writes docValues for its sub-fields when they declare them; with schema 1.7
+  defaults, range queries, sorting and currency() on currency fields failed. Indexes whose currency
+  sub-fields declare docValues must be reindexed.
+type: fixed
+authors:
+  - name: Adrian Antal
+    nick: aadrian
+links:
+  - name: SOLR-15358
+    url: https://issues.apache.org/jira/browse/SOLR-15358

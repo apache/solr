@@ -80,6 +80,15 @@ You must specify parameters `amountLongSuffix` and `codeStrSuffix`, correspondin
 In the above example, the raw amount field will use the `"*_l_ns"` dynamic field, which must exist in the schema and use a long field type, i.e., one that extends `LongValueFieldType`.
 The currency code field will use the `"*_s_ns"` dynamic field, which must exist in the schema and use a string field type, i.e., one that is or extends `StrField`.
 
+Range queries, sorting and the `currency()` function read the sub-fields through docValues, or by uninverting them when they have none.
+Since schema version 1.7, field types have docValues by default; set `useDocValuesAsStored="false"` on the sub-fields so that `fl=*` does not return them:
+
+[source,xml]
+----
+<dynamicField name="*_s_ns" type="string" indexed="true" stored="false" useDocValuesAsStored="false"/>
+<dynamicField name="*_l_ns" type="plong" indexed="true" stored="false" useDocValuesAsStored="false"/>
+----
+
 .Atomic Updates won't work if dynamic sub-fields are stored
 [NOTE]
 ====

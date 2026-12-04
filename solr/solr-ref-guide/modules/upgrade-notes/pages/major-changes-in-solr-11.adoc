@@ -106,3 +106,15 @@ For profiles whose tied tokens previously appeared in a different order, the sig
 Documents already in the index keep their old signatures, so `overwriteDupes` may no longer match them on a later add.
 If the signature field is also the unique key, a later add can get a different document ID.
 Rebuild or reindex if you rely on matching existing `TextProfileSignature` values.
+
+== Schema
+
+=== CurrencyFieldType sub-fields get docValues
+
+`CurrencyFieldType` now indexes its amount and currency code sub-fields with docValues when their dynamic fields declare them (SOLR-15358).
+It never wrote them before, so with the defaults of schema version 1.7 (docValues on, `uninvertible="false"`), as in `sample_techproducts_configs`, range queries, existence queries, sorting and `currency()` on a currency field failed.
+
+Nothing changes when the sub-fields have no docValues.
+When they declare docValues, documents already in the index have none, and Lucene rejects new documents that add them: reindex, or set `docValues="false"` and `uninvertible="true"` on the sub-field dynamic fields to keep the existing index.
+
+From schema version 1.6, `fl=*` also returns sub-fields with docValues; set `useDocValuesAsStored="false"` on them, as `sample_techproducts_configs` now does.
