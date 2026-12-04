@@ -27,9 +27,10 @@ import java.util.Objects;
 import java.util.Set;
 import org.apache.solr.common.ConfigNode;
 import org.apache.solr.common.SolrException;
-import org.apache.solr.common.SolrException.ErrorCode;
+import org.apache.solr.common.schema.SchemaMetadataValidator;
 import org.apache.solr.common.util.DOMUtil;
 import org.apache.solr.common.util.SimpleOrderedMap;
+import org.apache.solr.response.SchemaXmlWriter;
 
 /**
  * Descriptive metadata attached to a schema, a field type, a field or a dynamic field. It is
@@ -45,7 +46,7 @@ import org.apache.solr.common.util.SimpleOrderedMap;
 public final class SchemaMetadata {
 
   /** Element and property name used for metadata. */
-  public static final String META = "meta";
+  public static final String META = SchemaMetadataValidator.META;
 
   /** Attribute names that suggest metadata was meant; errors about them point to {@code <meta>}. */
   private static final Set<String> METADATA_LIKE_ATTRIBUTES =
@@ -53,9 +54,9 @@ public final class SchemaMetadata {
 
   /**
    * Hard limit on nesting while parsing, applied before validation so that deeply nested input
-   * cannot exhaust the stack. {@link SchemaMetadataValidator} may apply a tighter supported limit.
+   * cannot exhaust the stack. The configurable depth limit cannot be set higher.
    */
-  static final int MAX_PARSE_DEPTH = 10;
+  static final int MAX_PARSE_DEPTH = SchemaMetadataValidator.MAX_DEPTH_CEILING;
 
   public static final SchemaMetadata EMPTY = new SchemaMetadata(Map.of());
 
@@ -129,9 +130,7 @@ public final class SchemaMetadata {
       return metadata;
     }
     if (!(value instanceof Map)) {
-      throw new SolrException(
-          ErrorCode.BAD_REQUEST,
-          "Invalid '" + META + "' for " + context + ": expected an object, got " + describe(value));
+      throw error(context, "expected an object, got " + describe(value));
     }
     @SuppressWarnings("unchecked")
     Map<String, Object> normalized = (Map<String, Object>) normalize(value, context, META, 0);
@@ -311,13 +310,47 @@ public final class SchemaMetadata {
     return "";
   }
 
+  /**
+   * Checks that all metadata in the schema, on the schema itself and on its field types, fields and
+   * dynamic fields, stays within the total size limit.
+   */
+  static void validateTotalSize(IndexSchema schema) {
+    SchemaMetadataValidator.validateTotalSize(
+        totalSize(schema),
+        "schema '"
+            + (schema.getSchemaName() != null ? schema.getSchemaName() : schema.getResourceName())
+            + "'",
+        SchemaMetadataValidator.Limits.fromSystemProperties());
+  }
+
+  /**
+   * Returns the size of all {@code <meta>} elements in the schema file, in UTF-8 bytes, as checked
+   * by the total limit.
+   */
+  static long totalSize(IndexSchema schema) {
+    long total = xmlSize(schema.getMetadata(), 1);
+    for (FieldType fieldType : schema.getFieldTypes().values()) {
+      total += xmlSize(fieldType.getMetadata(), 2);
+    }
+    for (SchemaField field : schema.getFields().values()) {
+      total += xmlSize(field.getMetadata(), 2);
+    }
+    for (IndexSchema.DynamicField dynamicField : schema.getDynamicFields()) {
+      total += xmlSize(dynamicField.getPrototype().getMetadata(), 2);
+    }
+    return total;
+  }
+
+  private static long xmlSize(SchemaMetadata metadata, int level) {
+    return metadata.isEmpty() ? 0 : SchemaXmlWriter.metaSize(metadata.toMap(), level);
+  }
+
   static SolrException error(String context, String message) {
-    return error(context, message, null);
+    return SchemaMetadataValidator.error(context, message);
   }
 
   static SolrException error(String context, String message, Throwable cause) {
-    return new SolrException(
-        ErrorCode.BAD_REQUEST, "Invalid '" + META + "' for " + context + ": " + message, cause);
+    return SchemaMetadataValidator.error(context, message, cause);
   }
 
   @Override

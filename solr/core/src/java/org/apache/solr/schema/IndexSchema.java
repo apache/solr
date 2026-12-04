@@ -453,6 +453,7 @@ public class IndexSchema {
 
   /** Writes the schema in schema.xml format to the given writer */
   void persist(Writer writer) throws IOException {
+    SchemaMetadata.validateTotalSize(this);
     final SolrQueryResponse response = new SolrQueryResponse();
     response.add(IndexSchema.SCHEMA, getNamedPropertyValues());
     final SolrParams args = (new ModifiableSolrParams()).set("indent", "on");
@@ -647,6 +648,8 @@ public class IndexSchema {
 
       dynamicCopyFields = new DynamicCopy[] {};
       loadCopyFields(rootNode);
+
+      SchemaMetadata.validateTotalSize(this);
 
       postReadInform();
     } catch (SolrException e) {
