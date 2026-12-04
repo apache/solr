@@ -205,7 +205,13 @@ The designer cannot protect you from making an incompatible change for in-use sc
 Typically adding new fields and field types is a safe operation for existing schemas. Changing field and/or field type properties can lead to index corruption.
 ====
 
-The Schema Designer does not support deleting fields from the schema.
+To delete a field, dynamic field, or field type, select it in the tree, click btn:[Delete], and confirm.
+Deleting a field also deletes the copy fields from or to it.
+A field type can only be deleted once no field uses it, and the unique key field and Solr's internal fields, such as `\_version_`, can't be deleted.
+
+The sample documents are re-indexed after a delete.
+If they still contain a deleted field that no dynamic field matches and field guessing is enabled, the field is added back, and the Schema Designer warns you.
+To keep it out, turn off field guessing or remove the field from your sample documents.
 
 === Text Analysis
 

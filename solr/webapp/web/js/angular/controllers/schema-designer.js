@@ -21,6 +21,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
   $scope.schemas = [];
   $scope.publishedSchemas = [];
   $scope.sampleDocIds = [];
+  $scope.dynamicFieldNames = [];
   $scope.sortableFields = [];
   $scope.hlFields = [];
   $scope.types = [];
@@ -447,7 +448,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     delete $scope.queryResultsTree;
   };
 
-  $scope.onSchemaUpdated = function (schema, data, nodeId) {
+  $scope.onSchemaUpdated = function (schema, data, nodeId, statusMessage) {
     $scope.hasDocsOnServer = data.numDocs && data.numDocs > 0;
     $scope.uniqueKeyField = data.uniqueKeyField;
     $scope.updateUniqueKeyField = $scope.uniqueKeyField;
@@ -488,6 +489,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
 
     $scope.fields = data.fields;
     $scope.fieldNames = data.fields.map(f => f.name).sort();
+    $scope.dynamicFieldNames = (data.dynamicFields || []).map(f => f.name);
     $scope.possibleIdFields = data.fields.filter(f => f.indexed && f.stored && !f.tokenized).map(f => f.name).sort();
     $scope.sortableFields = data.fields.filter(f => (f.indexed || f.docValues) && !f.multiValued && !f.tokenized).map(f => f.name).sort();
     $scope.sortableFields.push("score");
@@ -540,7 +542,10 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
         if (data.updateError != null) {
           $scope.onError(data.updateError, data.updateErrorCode, data.errorDetails);
         } else {
-          if ($scope.selectedUpdated) {
+          if (statusMessage) {
+            $scope.updateStatusMessage = statusMessage;
+            $timeout(function () { delete $scope.updateStatusMessage; }, 5000);
+          } else if ($scope.selectedUpdated) {
             $scope.selectedUpdated = false;
             $scope.updateStatusMessage = "Changes applied successfully.";
             var waitMs = 3000;
@@ -1049,6 +1054,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
 
   $scope.onSelectSchemaTreeNode = function (id) {
     id = stripAnchorSuffix(id);
+    $scope.confirmDeleteSelected = false;
     $scope.showFieldDetails = false;
     $scope.isSchemaRoot = false;
     $scope.isLeafNode = false;
@@ -1416,8 +1422,58 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     $scope.selectedUpdated = true; // enable the update button for this field
   };
 
+  var deleteApis = {
+    "Field": {fn: "deleteField", list: "fields", parentNodeId: "fields"},
+    "Dynamic Field": {fn: "deleteDynamicField", list: "dynamicFields", parentNodeId: "dynamicFields"},
+    "Type": {fn: "deleteFieldType", list: "fieldTypes", parentNodeId: "fieldTypes"}
+  };
+
+  // dynamic fields are in the tree as "field/<name>" nodes too, so tell them apart by name
+  $scope.deleteKind = function () {
+    if (!$scope.isLeafNode || !$scope.selectedNode || !deleteApis[$scope.selectedType]) {
+      return null;
+    }
+    var name = $scope.selectedNode.name;
+    if ($scope.selectedType !== "Field") {
+      return $scope.selectedType;
+    }
+    if ($scope.dynamicFieldNames.includes(name)) {
+      return "Dynamic Field";
+    }
+    if (name === $scope.uniqueKeyField || ["_version_", "_root_", "_nest_path_"].includes(name)) {
+      return null;
+    }
+    return "Field";
+  };
+
   $scope.deleteSelected = function () {
-    // console.log(">> deleteSelected");
+    $scope.confirmDeleteSelected = false;
+    var kind = $scope.deleteKind();
+    if (!kind) {
+      return;
+    }
+    var api = deleteApis[kind];
+
+    var label = kind.toLowerCase() + " " + $scope.selectedNode.name;
+    var name = $scope.selectedNode.name;
+    $scope.updateWorking = true;
+    $scope.updateStatusMessage = "Deleting " + label + " ...";
+
+    SchemaDesignerV2[api.fn]($scope.currentSchema, name, {schemaVersion: $scope.schemaVersion}, function (error, data, response) {
+      $timeout(function () {
+        if (error) {
+          $scope.errorHandlerV2(response);
+          return;
+        }
+
+        $scope.selectedNode = null;
+        $scope.onSchemaUpdated($scope.currentSchema, data, api.parentNodeId, "Deleted " + label + ".");
+        if (!data.updateError && (data[api.list] || []).some(o => o.name === name)) {
+          $scope.onWarning("Deleted " + label + ", but field guessing added it back when re-indexing the sample documents, " +
+              "which still contain it. Disable field guessing, or remove it from the sample documents, to keep it out of the schema.");
+        }
+      });
+    });
   };
 
   $scope.updateSelected = function () {

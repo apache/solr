@@ -638,6 +638,8 @@ limitations under the License.
 #content #designer #updateSelected span { background-image: url( ../../img/ico/tick.png ); }
 #content #designer #deleteSelected { margin-right: 0px; }
 #content #designer #deleteSelected span { background-image: url( ../../img/ico/cross-button.png ); }
+#content #designer #confirmDeleteSelected { float: right; margin-top: 5px; }
+#content #designer #confirmDeleteSelected p { display: inline; margin-right: 10px; }
 
 #content #designer #updateStatusMessage { color: darkgreen; float: right; margin-top: 5px; background-image: url( ../../img/ico/tick.png ); }
 #content #designer #updateStatusMessage span { margin-left: 18px; }
