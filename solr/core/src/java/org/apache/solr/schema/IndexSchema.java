@@ -613,8 +613,13 @@ public class IndexSchema {
         }
 
         if (!uniqueKeyField.stored()) {
-          log.warn(
-              "{} is not stored - distributed search and MoreLikeThis will not work", UNIQUE_KEY);
+          if (uniqueKeyField.hasDocValues()) {
+            log.warn("{} is not stored - MoreLikeThis will not work", UNIQUE_KEY);
+          } else {
+            log.warn(
+                "{} is neither stored nor has docValues - distributed search and MoreLikeThis will not work",
+                UNIQUE_KEY);
+          }
         }
         if (uniqueKeyField.multiValued()) {
           String msg =

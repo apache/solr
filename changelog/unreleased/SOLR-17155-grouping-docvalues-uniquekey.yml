@@ -1,0 +1,10 @@
+title: >
+  Distributed grouping now works when the uniqueKey field is not stored but has docValues; it failed
+  with a NullPointerException.
+type: fixed
+authors:
+  - name: aadrian
+    nick: aadrian
+links:
+  - name: SOLR-17155
+    url: https://issues.apache.org/jira/browse/SOLR-17155
