@@ -19,6 +19,7 @@ package org.apache.solr.response;
 import static org.apache.solr.common.params.CommonParams.NAME;
 
 import java.io.IOException;
+import java.io.StringWriter;
 import java.io.Writer;
 import java.lang.invoke.MethodHandles;
 import java.util.Arrays;
@@ -27,10 +28,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import org.apache.solr.common.SolrDocument;
+import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.util.ByteUtils;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.XML;
 import org.apache.solr.request.SolrQueryRequest;
+import org.apache.solr.request.SolrQueryRequestBase;
 import org.apache.solr.schema.FieldType;
 import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.schema.SchemaMetadata;
@@ -158,6 +162,30 @@ public class SchemaXmlWriter extends TextResponseWriter {
       decLevel();
       endTag(tag);
     }
+  }
+
+  /**
+   * Returns the size of a {@code <meta>} element as written into a schema file, in UTF-8 bytes,
+   * including the line break and indentation before it.
+   *
+   * @param meta the metadata, as returned by {@link SchemaMetadata#toMap()}
+   * @param level the nesting level of the element: 1 for the schema's own metadata, 2 for metadata
+   *     of field types, fields and dynamic fields
+   */
+  public static long metaSize(Map<String, Object> meta, int level) {
+    StringWriter out = new StringWriter();
+    SolrQueryRequestBase req =
+        new SolrQueryRequestBase(null, new ModifiableSolrParams().set("indent", "on"));
+    try {
+      SchemaXmlWriter writer = new SchemaXmlWriter(out, req, new SolrQueryResponse());
+      writer.setLevel(level);
+      writer.writeMeta(meta);
+      writer.close();
+    } catch (IOException e) {
+      throw new IllegalStateException("writing to a StringWriter failed", e);
+    }
+    StringBuffer xml = out.getBuffer();
+    return ByteUtils.calcUTF16toUTF8Length(xml, 0, xml.length());
   }
 
   /** Writes a {@code <meta>} element with typed children. */
