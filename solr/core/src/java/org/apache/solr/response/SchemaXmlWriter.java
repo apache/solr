@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.io.StringWriter;
 import java.io.Writer;
 import java.lang.invoke.MethodHandles;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
@@ -29,7 +30,6 @@ import java.util.Map;
 import java.util.Map.Entry;
 import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.params.ModifiableSolrParams;
-import org.apache.solr.common.util.ByteUtils;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.XML;
@@ -184,8 +184,7 @@ public class SchemaXmlWriter extends TextResponseWriter {
     } catch (IOException e) {
       throw new IllegalStateException("writing to a StringWriter failed", e);
     }
-    StringBuffer xml = out.getBuffer();
-    return ByteUtils.calcUTF16toUTF8Length(xml, 0, xml.length());
+    return out.toString().getBytes(StandardCharsets.UTF_8).length;
   }
 
   /** Writes a {@code <meta>} element with typed children. */
