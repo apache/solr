@@ -106,7 +106,7 @@ public class LeaderElector {
 
     // If any double-registrations exist for me, remove all but this latest one!
     // TODO: can we even get into this state?
-    String prefix = zkClient.getZkSessionId() + "-" + context.id + "-";
+    String prefix = electionSessionId() + "-" + context.id + "-";
     Iterator<String> it = seqs.iterator();
     while (it.hasNext()) {
       String elec = it.next();
@@ -169,6 +169,16 @@ public class LeaderElector {
   }
 
   /**
+   * The ZooKeeper session ID as written into election node names. A session ID is an opaque 64-bit
+   * value; ZooKeeper puts its server ID into the top 8 bits, so with a server ID ({@code myid}) of
+   * 128 or more it is negative as a Java {@code long}. It is written unsigned so that the node name
+   * never starts with a "-", which {@link #getNodeName(String)} and the other parsers rely on.
+   */
+  private String electionSessionId() {
+    return Long.toUnsignedString(zkClient.getZkSessionId());
+  }
+
+  /**
    * Returns int given String of form n_0000000001 or n_0000000003, etc.
    *
    * @return sequence number
@@ -225,8 +235,7 @@ public class LeaderElector {
 
     final String shardsElectZkPath = context.electionPath + LeaderElector.ELECTION_NODE;
 
-    long sessionId = zkClient.getZkSessionId();
-    String id = sessionId + "-" + context.id;
+    String id = electionSessionId() + "-" + context.id;
     String leaderSeqPath = null;
     boolean cont = true;
     int tries = 0;
