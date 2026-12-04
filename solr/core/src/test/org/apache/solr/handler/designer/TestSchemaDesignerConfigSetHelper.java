@@ -25,6 +25,7 @@ import static org.apache.solr.schema.IndexSchema.ROOT_FIELD_NAME;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -80,10 +81,149 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
   }
 
   @Test
+  public void testDefaultConfigSetContainsGenericTypesOnly() throws Exception {
+    ManagedIndexSchema schema = helper.loadLatestSchema(DEFAULT_CONFIGSET_NAME);
+    assertNotNull(schema.getFieldTypeByName("text_general"));
+    assertNull(schema.getFieldTypeByName("text_en"));
+    assertNull(schema.getFieldTypeByName("text_fr"));
+    assertNull(schema.getFieldOrNull("*_txt_en"));
+    assertFalse(
+        cc.getConfigSetService()
+            .getAllConfigFiles(DEFAULT_CONFIGSET_NAME)
+            .contains("lang/stopwords_en.txt"));
+  }
+
+  @Test
+  public void testMultilingualConfigSetUploadedOnDemand() throws Exception {
+    var service = cc.getConfigSetService();
+    if (service.checkConfigExists(MULTILINGUAL_CONFIGSET_NAME)) {
+      service.deleteConfig(MULTILINGUAL_CONFIGSET_NAME);
+    }
+    assertTrue(helper.ensureMultilingualConfigSet());
+    assertTrue(service.checkConfigExists(MULTILINGUAL_CONFIGSET_NAME));
+    ManagedIndexSchema schema = helper.loadLatestSchema(MULTILINGUAL_CONFIGSET_NAME);
+    assertNotNull(schema.getFieldTypeByName("text_general"));
+    assertNotNull(schema.getFieldTypeByName("text_en"));
+    assertNotNull(schema.getFieldTypeByName("text_fr"));
+    assertNotNull(schema.getFieldOrNull("*_txt_en"));
+    assertNotNull(schema.getFieldOrNull("*_txt_fr"));
+    assertTrue(
+        service.getAllConfigFiles(MULTILINGUAL_CONFIGSET_NAME).contains("lang/protwords_en.txt"));
+  }
+
+  @Test
+  public void testEnsureMultilingualPreservesExistingConfigSet() throws Exception {
+    var service = cc.getConfigSetService();
+    assertTrue(helper.ensureMultilingualConfigSet());
+    String file = "lang/stopwords_fr.txt";
+    byte[] original = service.downloadFileFromConfig(MULTILINGUAL_CONFIGSET_NAME, file);
+    byte[] customized = "custom-stopword\n".getBytes(StandardCharsets.UTF_8);
+    try {
+      service.uploadFileToConfig(MULTILINGUAL_CONFIGSET_NAME, file, customized, true);
+      assertTrue(helper.ensureMultilingualConfigSet());
+      assertArrayEquals(
+          customized, service.downloadFileFromConfig(MULTILINGUAL_CONFIGSET_NAME, file));
+    } finally {
+      service.uploadFileToConfig(MULTILINGUAL_CONFIGSET_NAME, file, original, true);
+    }
+  }
+
+  @Test
+  public void testLanguageRestorePreservesCustomSource() throws Exception {
+    String source = "customLanguageSource";
+    var service = cc.getConfigSetService();
+    assertTrue(helper.ensureMultilingualConfigSet());
+    service.copyConfig(MULTILINGUAL_CONFIGSET_NAME, source);
+    ManagedIndexSchema custom = helper.loadLatestSchema(source);
+    custom =
+        custom.replaceFieldType(
+            "text_fr",
+            "solr.TextField",
+            Map.of(
+                "name",
+                "text_fr",
+                "class",
+                "solr.TextField",
+                "positionIncrementGap",
+                "222",
+                "analyzer",
+                Map.of("tokenizer", Map.of("name", "keyword"))));
+    custom = custom.deleteDynamicFields(List.of("*_txt_fr"));
+    custom = helper.removeLanguageSpecificObjectsAndFiles(source, custom, List.of("fr"));
+    custom.persistManagedSchema(false);
+    byte[] stopwords = "custom-stopword\n".getBytes(StandardCharsets.UTF_8);
+    service.uploadFileToConfig(source, "lang/stopwords_fr.txt", stopwords, true);
+
+    String target = getMutableId("languageRestorePreservesCustomSource");
+    service.copyConfig(DEFAULT_CONFIGSET_NAME, target);
+    ManagedIndexSchema schema =
+        helper.syncLanguageSpecificObjectsAndFiles(
+            target, helper.loadLatestSchema(target), List.of("fr", "es"), true, source);
+    assertEquals(
+        222,
+        schema.getFieldTypeByName("text_fr").getIndexAnalyzer().getPositionIncrementGap("title"));
+    assertEquals(
+        222,
+        schema
+            .getFieldOrNull("*_txt_fr")
+            .getType()
+            .getIndexAnalyzer()
+            .getPositionIncrementGap("title"));
+    assertNotNull(schema.getFieldTypeByName("text_es"));
+    assertNotNull(schema.getFieldOrNull("*_txt_es"));
+    assertArrayEquals(stopwords, service.downloadFileFromConfig(target, "lang/stopwords_fr.txt"));
+    assertNotNull(helper.loadLatestSchema(target).getFieldTypeByName("text_es"));
+
+    String originalDefault = "originalDefaultForLanguageRestore";
+    service.copyConfig(DEFAULT_CONFIGSET_NAME, originalDefault);
+    try {
+      service.deleteConfig(DEFAULT_CONFIGSET_NAME);
+      service.copyConfig(source, DEFAULT_CONFIGSET_NAME);
+      String upgradeTarget = getMutableId("restoreFromExistingDefault");
+      service.copyConfig(originalDefault, upgradeTarget);
+      ManagedIndexSchema restored =
+          helper.syncLanguageSpecificObjectsAndFiles(
+              upgradeTarget,
+              helper.loadLatestSchema(upgradeTarget),
+              List.of("fr"),
+              true,
+              DEFAULT_CONFIGSET_NAME);
+      assertEquals(
+          222,
+          restored
+              .getFieldTypeByName("text_fr")
+              .getIndexAnalyzer()
+              .getPositionIncrementGap("title"));
+      assertArrayEquals(
+          stopwords, service.downloadFileFromConfig(upgradeTarget, "lang/stopwords_fr.txt"));
+    } finally {
+      service.deleteConfig(DEFAULT_CONFIGSET_NAME);
+      service.copyConfig(originalDefault, DEFAULT_CONFIGSET_NAME);
+      service.deleteConfig(originalDefault);
+    }
+  }
+
+  @Test
+  public void testRestoreLanguageDynamicFieldsFromSlimDefault() throws Exception {
+    String target = getMutableId("restoreLanguageDynamicFields");
+    cc.getConfigSetService().copyConfig(DEFAULT_CONFIGSET_NAME, target);
+    ManagedIndexSchema schema =
+        helper.syncLanguageSpecificObjectsAndFiles(
+            target, helper.loadLatestSchema(target), List.of("fr"), false, DEFAULT_CONFIGSET_NAME);
+    assertNull(schema.getFieldOrNull("*_txt_fr"));
+    schema = helper.restoreDynamicFields(target, schema, List.of("fr"), DEFAULT_CONFIGSET_NAME);
+    assertNotNull(schema.getFieldOrNull("*_txt_fr"));
+    assertNull(schema.getFieldOrNull("*_txt_en"));
+    schema.persistManagedSchema(false);
+    assertNotNull(helper.loadLatestSchema(target).getFieldOrNull("*_txt_fr"));
+  }
+
+  @Test
   public void testLanguageRestoreKeepsDynamicFieldMetadata() throws Exception {
     String source = "metadataLanguageSource";
     var service = cc.getConfigSetService();
-    service.copyConfig(DEFAULT_CONFIGSET_NAME, source);
+    assertTrue(helper.ensureMultilingualConfigSet());
+    service.copyConfig(MULTILINGUAL_CONFIGSET_NAME, source);
     ManagedIndexSchema custom = helper.loadLatestSchema(source);
     custom =
         custom.replaceDynamicField(
@@ -100,9 +240,6 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
 
     String target = getMutableId("languageRestoreKeepsMetadata");
     service.copyConfig(DEFAULT_CONFIGSET_NAME, target);
-    ManagedIndexSchema targetSchema = helper.loadLatestSchema(target);
-    targetSchema = targetSchema.deleteDynamicFields(List.of("*_txt_es"));
-    targetSchema.persistManagedSchema(false);
 
     ManagedIndexSchema schema =
         helper.syncLanguageSpecificObjectsAndFiles(
@@ -150,7 +287,7 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
 
     schema =
         helper.syncLanguageSpecificObjectsAndFiles(
-            configSet, schema, List.of(), true, DEFAULT_CONFIGSET_NAME);
+            mutableId, schema, List.of(), true, DEFAULT_CONFIGSET_NAME);
     assertEquals(2, schema.getSchemaZkVersion());
 
     byte[] zipped = DownloadConfigSet.zipConfigSet(cc.getConfigSetService(), mutableId);
@@ -159,8 +296,9 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
 
   @Test
   public void testDownloadAndZip() throws IOException {
+    assertTrue(helper.ensureMultilingualConfigSet());
     byte[] zipped =
-        DownloadConfigSet.zipConfigSet(cc.getConfigSetService(), DEFAULT_CONFIGSET_NAME);
+        DownloadConfigSet.zipConfigSet(cc.getConfigSetService(), MULTILINGUAL_CONFIGSET_NAME);
     ZipInputStream stream = new ZipInputStream(new ByteArrayInputStream(zipped));
 
     boolean foundSolrConfig = false;
@@ -236,28 +374,28 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
 
     schema =
         helper.syncLanguageSpecificObjectsAndFiles(
-            configSet, schema, List.of("en"), true, DEFAULT_CONFIGSET_NAME);
+            mutableId, schema, List.of("en"), true, DEFAULT_CONFIGSET_NAME);
     assertNotNull(schema.getFieldTypeByName("text_en"));
     assertNotNull(schema.getFieldOrNull("*_txt_en"));
     assertNull(schema.getFieldTypeByName("text_fr"));
 
     schema =
         helper.syncLanguageSpecificObjectsAndFiles(
-            configSet, schema, List.of("en"), false, DEFAULT_CONFIGSET_NAME);
+            mutableId, schema, List.of("en"), false, DEFAULT_CONFIGSET_NAME);
     assertNotNull(schema.getFieldTypeByName("text_en"));
     assertNull(schema.getFieldOrNull("*_txt_en"));
     assertNull(schema.getFieldTypeByName("text_fr"));
 
     schema =
         helper.syncLanguageSpecificObjectsAndFiles(
-            configSet, schema, Arrays.asList("en", "fr"), false, DEFAULT_CONFIGSET_NAME);
+            mutableId, schema, Arrays.asList("en", "fr"), false, DEFAULT_CONFIGSET_NAME);
     assertNotNull(schema.getFieldTypeByName("text_en"));
     assertNull(schema.getFieldOrNull("*_txt_en"));
     assertNotNull(schema.getFieldTypeByName("text_fr"));
 
     schema =
         helper.syncLanguageSpecificObjectsAndFiles(
-            configSet, schema, Arrays.asList("en", "fr"), true, DEFAULT_CONFIGSET_NAME);
+            mutableId, schema, Arrays.asList("en", "fr"), true, DEFAULT_CONFIGSET_NAME);
     assertNotNull(schema.getFieldTypeByName("text_en"));
     assertNotNull(schema.getFieldOrNull("*_txt_en"));
     assertTrue(
@@ -279,7 +417,7 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
 
     schema =
         helper.syncLanguageSpecificObjectsAndFiles(
-            configSet, schema, List.of("fr"), true, DEFAULT_CONFIGSET_NAME);
+            mutableId, schema, List.of("fr"), true, DEFAULT_CONFIGSET_NAME);
     assertNotNull(schema.getFieldTypeByName("text_en")); // being used, so not removed
     assertNotNull(schema.getFieldOrNull("*_txt_en"));
     assertTrue(
@@ -292,7 +430,7 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
 
     schema =
         helper.syncLanguageSpecificObjectsAndFiles(
-            configSet, schema, List.of(), true, DEFAULT_CONFIGSET_NAME);
+            mutableId, schema, List.of(), true, DEFAULT_CONFIGSET_NAME);
     assertNotNull(schema.getFieldTypeByName("text_en"));
     assertNotNull(schema.getFieldOrNull("*_txt_en"));
     assertNotNull(schema.getFieldTypeByName("text_fr"));
@@ -302,7 +440,7 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
 
     schema =
         helper.syncLanguageSpecificObjectsAndFiles(
-            configSet, schema, List.of(), false, DEFAULT_CONFIGSET_NAME);
+            mutableId, schema, List.of(), false, DEFAULT_CONFIGSET_NAME);
     assertNotNull(schema.getFieldTypeByName("text_en"));
     assertNull(schema.getFieldOrNull("*_txt_en"));
     assertNotNull(schema.getFieldTypeByName("text_fr"));
@@ -371,7 +509,7 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
     assertEquals(schema.getSchemaZkVersion(), helper.getCurrentSchemaVersion(mutableId));
     helper.createCollection(mutableId, mutableId);
 
-    Map<String, Object> addField = Map.of("name", "title", "type", "text_en");
+    Map<String, Object> addField = Map.of("name", "title", "type", "text_general");
     String addedFieldName = helper.addSchemaObject(configSet, Map.of("add-field", addField));
     assertEquals("title", addedFieldName);
 
