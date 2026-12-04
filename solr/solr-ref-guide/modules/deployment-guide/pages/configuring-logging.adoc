@@ -201,6 +201,25 @@ For example:
 </Logger>
 ----
 
+== Logging Rejected Field Values
+
+Solr omits field values from several indexing error messages, since values may contain sensitive data; document ids and field names are retained.
+Field-type messages (for example, invalid-date errors) and exception stack traces may still contain input values even when `DEBUG` logging is disabled.
+
+To see the rejected values while troubleshooting, set these loggers to `DEBUG`, either temporarily as described in <<Temporary Logging Settings>> or in `log4j2.xml`:
+
+* `org.apache.solr.update.DocumentBuilder`
+* `org.apache.solr.schema` (field type conversion errors)
+* `org.apache.solr.handler.loader.JavabinLoader`
+
+[source,xml]
+----
+<Logger name="org.apache.solr.update.DocumentBuilder" level="debug"/>
+----
+
+`DocumentBuilder` truncates values to 256 characters; the others log the full value, and `JavabinLoader` logs the whole document.
+Note that a root log level of `DEBUG` will also log these values.
+
 == Request Logging
 
 Every incoming HTTP(s) request is by default logged in the standard https://en.wikipedia.org/wiki/Common_Log_Format[`NCSA format`]
