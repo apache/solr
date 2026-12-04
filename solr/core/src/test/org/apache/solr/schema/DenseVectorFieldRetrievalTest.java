@@ -1062,11 +1062,11 @@ public class DenseVectorFieldRetrievalTest extends SolrTestCase {
   public void alternativeVectorCodecs_shouldPreserveOriginalValues() throws Exception {
     var expected =
         Map.of(
-            "vector_scalar", A_FLOAT_VECTOR,
-            "vector_binary", A_FLOAT_VECTOR,
-            "vector_flat", A_FLOAT_VECTOR,
-            "vector_scalar_flat", A_FLOAT_VECTOR,
-            "vector_flat_byte", A_BYTE_VECTOR);
+            "scalar_quantized_vector", A_FLOAT_VECTOR,
+            "binary_quantized_vector", A_FLOAT_VECTOR,
+            "flat_float_vector", A_FLOAT_VECTOR,
+            "flat_scalar_quantized_vector", A_FLOAT_VECTOR,
+            "flat_byte_vector", A_BYTE_VECTOR);
     var doc = new SolrInputDocument();
     doc.setField(CommonParams.ID, "110");
     expected.forEach(doc::setField);

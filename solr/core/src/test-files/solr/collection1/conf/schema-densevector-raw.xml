@@ -61,11 +61,11 @@
   <field name="raw_copy_source" type="raw_float" indexed="${tests.rawvectors.indexed:true}" stored="${tests.rawvectors.stored:false}"/>
   <field name="raw_copy_target" type="raw_float" indexed="${tests.rawvectors.indexed:true}" stored="${tests.rawvectors.stored:false}"/>
   <copyField source="raw_copy_source" dest="raw_copy_target"/>
-  <field name="vector_scalar" type="raw_scalar" indexed="${tests.rawvectors.indexed:true}" stored="${tests.rawvectors.stored:false}"/>
-  <field name="vector_binary" type="raw_binary" indexed="${tests.rawvectors.indexed:true}" stored="${tests.rawvectors.stored:false}"/>
-  <field name="vector_flat" type="raw_flat" indexed="${tests.rawvectors.indexed:true}" stored="${tests.rawvectors.stored:false}"/>
-  <field name="vector_scalar_flat" type="raw_scalar_flat" indexed="${tests.rawvectors.indexed:true}" stored="${tests.rawvectors.stored:false}"/>
-  <field name="vector_flat_byte" type="raw_flat_byte" indexed="${tests.rawvectors.indexed:true}" stored="${tests.rawvectors.stored:false}"/>
+  <field name="scalar_quantized_vector" type="raw_scalar" indexed="${tests.rawvectors.indexed:true}" stored="${tests.rawvectors.stored:false}"/>
+  <field name="binary_quantized_vector" type="raw_binary" indexed="${tests.rawvectors.indexed:true}" stored="${tests.rawvectors.stored:false}"/>
+  <field name="flat_float_vector" type="raw_flat" indexed="${tests.rawvectors.indexed:true}" stored="${tests.rawvectors.stored:false}"/>
+  <field name="flat_scalar_quantized_vector" type="raw_scalar_flat" indexed="${tests.rawvectors.indexed:true}" stored="${tests.rawvectors.stored:false}"/>
+  <field name="flat_byte_vector" type="raw_flat_byte" indexed="${tests.rawvectors.indexed:true}" stored="${tests.rawvectors.stored:false}"/>
 
   <uniqueKey>id</uniqueKey>
 </schema>
