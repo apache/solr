@@ -476,10 +476,10 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
   @Test
   public void testAnalyzeRollsBackChangesTheCollectionCannotLoad() throws Exception {
     String configSet = "rollbackOnLoadFailure";
-    assertTrue(helper.ensureMultilingualConfigSet());
-    cc.getConfigSetService().copyConfig(MULTILINGUAL_CONFIGSET_NAME, configSet);
+    when(mockReq.getContentStreams())
+        .thenReturn(List.of(new ContentStreamBase.StringStream("[{\"id\":\"1\"}]", JSON_MIME)));
+    schemaDesigner.analyze(configSet, null, DEFAULT_CONFIGSET_NAME, null, null, true, true, true);
     when(mockReq.getContentStreams()).thenReturn(null);
-    schemaDesigner.analyze(configSet, null, null, null, null, true, true, true);
 
     // text_general isn't a language type, so it survives language sync, but the Spanish stopwords
     // it now uses do not
