@@ -1046,15 +1046,11 @@ public class HttpSolrCall {
     return auditLogger != null && auditLogger.isLogRequestBody();
   }
 
-  /**
-   * Captures the body of ADMIN requests for the audit log. Skipped for the security config APIs,
-   * whose bodies carry credentials, and for content that is not JSON, XML or text.
-   */
+  /** Captures the body of ADMIN requests for the audit log, if it is JSON, XML or text. */
   private void enableAuditBodyCapture() {
     if (req instanceof AuditBodyCapturingRequest capturingRequest
         && requestType == RequestType.ADMIN
-        && isLoggableContentType(req.getContentType())
-        && !isSecurityConfigPath(path)) {
+        && isLoggableContentType(req.getContentType())) {
       capturingRequest.enableCapture();
     }
   }
@@ -1067,17 +1063,19 @@ public class HttpSolrCall {
     return type.contains("json") || type.contains("xml") || type.startsWith("text/");
   }
 
-  static boolean isSecurityConfigPath(String path) {
+  /** Whether the body may carry credentials. True for the authentication config APIs. */
+  static boolean isCredentialsPath(String path) {
     return path != null
-        && (path.contains("/security/")
-            || path.endsWith("/authentication")
-            || path.endsWith("/authorization"));
+        && (path.endsWith("/authentication")
+            || (path.contains("/security/") && !path.endsWith("/authorization")));
   }
 
   private String getAuditBody() {
-    return req instanceof AuditBodyCapturingRequest capturingRequest
-        ? capturingRequest.getCapturedBody()
-        : null;
+    if (!(req instanceof AuditBodyCapturingRequest capturingRequest)) {
+      return null;
+    }
+    String body = capturingRequest.getCapturedBody();
+    return isCredentialsPath(path) ? AuditBodyCapturingRequest.redact(body) : body;
   }
 
   private AuthorizationContext getAuthCtx() {

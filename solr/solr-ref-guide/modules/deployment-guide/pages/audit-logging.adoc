@@ -141,7 +141,8 @@ See the section <<Muting Certain Events>> below for mute rule options.
 +
 Whether to include the request body of `ADMIN` requests, such as V2 API commands, in the event as `requestBody`.
 Only JSON, XML and plain text bodies are included, truncated at 8 KB.
-The body is available on `COMPLETED` and `ERROR` events, and is never included for the security configuration APIs, which carry credentials.
+The body is available on `COMPLETED` and `ERROR` events.
+For the authentication configuration API, which carries credentials, all values are replaced by `--REDACTED--`.
 
 [#audit-event-types]
 === Event Types

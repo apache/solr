@@ -23,6 +23,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.apache.solr.common.util.Utils;
 
 /**
  * Keeps a size-capped copy of the request body as the handler reads it, for the audit log. Nothing
@@ -31,6 +35,7 @@ import java.nio.charset.StandardCharsets;
 class AuditBodyCapturingRequest extends HttpServletRequestWrapper {
   static final int MAX_BYTES = 8192;
   static final String TRUNCATED_SUFFIX = "...[truncated]";
+  static final String REDACTED = "--REDACTED--";
 
   private ByteArrayOutputStream captured;
   private boolean readStarted;
@@ -54,6 +59,33 @@ class AuditBodyCapturingRequest extends HttpServletRequestWrapper {
     }
     String body = captured.toString(charset());
     return truncated ? body + TRUNCATED_SUFFIX : body;
+  }
+
+  /**
+   * Returns the JSON body with every value replaced by {@link #REDACTED}, keeping the structure and
+   * keys. A body that is not valid JSON, e.g. because it was truncated, is redacted as a whole.
+   */
+  static String redact(String body) {
+    if (body == null) {
+      return null;
+    }
+    try {
+      return Utils.toJSONString(redactValues(Utils.fromJSONString(body)), -1);
+    } catch (RuntimeException e) {
+      return REDACTED;
+    }
+  }
+
+  private static Object redactValues(Object json) {
+    if (json instanceof Map<?, ?> map) {
+      Map<Object, Object> redacted = new LinkedHashMap<>();
+      map.forEach((k, v) -> redacted.put(k, redactValues(v)));
+      return redacted;
+    }
+    if (json instanceof List<?> list) {
+      return list.stream().map(AuditBodyCapturingRequest::redactValues).toList();
+    }
+    return REDACTED;
   }
 
   private Charset charset() {

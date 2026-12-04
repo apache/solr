@@ -76,11 +76,24 @@ public class AuditBodyCapturingRequestTest extends SolrTestCase {
   }
 
   @Test
-  public void securityConfigPaths() {
-    assertTrue(HttpSolrCall.isSecurityConfigPath("/admin/authentication"));
-    assertTrue(HttpSolrCall.isSecurityConfigPath("/admin/authorization"));
-    assertTrue(HttpSolrCall.isSecurityConfigPath("/cluster/security/authentication"));
-    assertFalse(HttpSolrCall.isSecurityConfigPath("/admin/collections"));
+  public void credentialsPaths() {
+    assertTrue(HttpSolrCall.isCredentialsPath("/admin/authentication"));
+    assertTrue(HttpSolrCall.isCredentialsPath("/cluster/security/authentication"));
+    assertFalse(HttpSolrCall.isCredentialsPath("/admin/authorization"));
+    assertFalse(HttpSolrCall.isCredentialsPath("/cluster/security/authorization"));
+    assertFalse(HttpSolrCall.isCredentialsPath("/admin/collections"));
+  }
+
+  @Test
+  public void redactsValuesButKeepsKeys() {
+    assertEquals(
+        "{\"set-user\":{\"tom\":\"--REDACTED--\"},\"set-property\":{\"a\":[\"--REDACTED--\"]}}",
+        AuditBodyCapturingRequest.redact(
+            "{\"set-user\": {\"tom\": \"secret\"}, \"set-property\": {\"a\": [true]}}"));
+    assertEquals(
+        AuditBodyCapturingRequest.REDACTED,
+        AuditBodyCapturingRequest.redact("{\"set-user\": {\"tom\": \"sec"));
+    assertNull(AuditBodyCapturingRequest.redact(null));
   }
 
   private static String read(HttpServletRequest req) throws IOException {

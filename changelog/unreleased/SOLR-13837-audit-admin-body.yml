@@ -1,6 +1,6 @@
 title: >
   Audit logging now includes the request body (JSON, XML or text, max 8 KB) of admin requests, such as V2 API commands.
-  Bodies of the security configuration APIs are never logged. Disable with "logRequestBody": false.
+  Values in authentication configuration API bodies are redacted. Disable with "logRequestBody": false.
 type: changed
 authors:
   - name: Jan Høydahl
