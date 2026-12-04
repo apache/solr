@@ -579,7 +579,7 @@ public class CreateCollectionCmd implements CollApiCmds.CollectionApiCommand {
       // We shouldn't be passing 'results' here for the cleanup as the response would then contain
       // 'success' element, which may be interpreted by the user as a positive ack
       CollectionHandlingUtils.cleanupCollection(
-          adminCmdContext, collectionName, new NamedList<>(), ccc);
+          adminCmdContext, collectionName, new SimpleOrderedMap<>(), ccc);
       log.info("Cleaned up artifacts for failed create collection for [{}]", collectionName);
     } catch (Exception cleanupFailure) {
       if (cleanupFailure instanceof InterruptedException) {

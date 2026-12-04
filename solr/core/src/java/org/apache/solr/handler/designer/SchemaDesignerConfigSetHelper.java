@@ -67,8 +67,10 @@ import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.cloud.ZkMaintenanceUtils;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.Utils;
+import org.apache.solr.core.ConfigSetService;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrConfig;
 import org.apache.solr.core.SolrResourceLoader;
@@ -260,7 +262,14 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
       createCollection(mutableId, mutableId);
       log.debug("Deleted and re-created existing collection: {}", mutableId);
     } else {
-      CollectionAdminRequest.reloadCollection(mutableId).process(cloudClient());
+      // the Collections API reports replicas that failed to reload in the response, not by throwing
+      NamedList<String> failures =
+          CollectionAdminRequest.reloadCollection(mutableId)
+              .process(cloudClient())
+              .getErrorMessages();
+      if (failures != null && failures.size() > 0) {
+        throw new SolrException(SolrException.ErrorCode.SERVER_ERROR, failures.getVal(0));
+      }
       log.debug("Reloaded existing collection: {}", mutableId);
     }
   }
@@ -574,17 +583,50 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
     return getConfigSetZkPath(configSet, DEFAULT_MANAGED_SCHEMA_RESOURCE_NAME);
   }
 
-  ManagedIndexSchema toggleNestedDocsFields(ManagedIndexSchema schema, boolean enabled) {
-    return enabled
-        ? enableNestedDocsFields(schema, true)
-        : deleteNestedDocsFieldsIfNeeded(schema, true);
+  /** The contents of some or all of a configSet's files, used to roll back a failed update. */
+  record ConfigSnapshot(String configSet, Map<String, byte[]> files, boolean allFiles) {}
+
+  ConfigSnapshot snapshotConfig(String configSet, String schemaResourceName, boolean allFiles)
+      throws IOException {
+    ConfigSetService configSetService = cc.getConfigSetService();
+    List<String> paths =
+        allFiles
+            ? configSetService.getAllConfigFiles(configSet).stream()
+                .filter(path -> !path.endsWith("/"))
+                .toList()
+            : List.of(schemaResourceName);
+    Map<String, byte[]> files = new HashMap<>();
+    for (String path : paths) {
+      byte[] data = configSetService.downloadFileFromConfig(configSet, path);
+      if (data != null) {
+        files.put(path, data);
+      }
+    }
+    return new ConfigSnapshot(configSet, files, allFiles);
+  }
+
+  void restoreConfig(ConfigSnapshot snapshot) throws IOException {
+    ConfigSetService configSetService = cc.getConfigSetService();
+    if (snapshot.allFiles()) {
+      List<String> added =
+          configSetService.getAllConfigFiles(snapshot.configSet()).stream()
+              .filter(path -> !path.endsWith("/") && !snapshot.files().containsKey(path))
+              .toList();
+      if (!added.isEmpty()) {
+        configSetService.deleteFilesFromConfig(snapshot.configSet(), added);
+      }
+    }
+    for (Map.Entry<String, byte[]> file : snapshot.files().entrySet()) {
+      configSetService.uploadFileToConfig(
+          snapshot.configSet(), file.getKey(), file.getValue(), true);
+    }
   }
 
   ManagedIndexSchema enableNestedDocsFields(ManagedIndexSchema schema, boolean persist) {
     boolean madeChanges = false;
 
     if (!schema.hasExplicitField(ROOT_FIELD_NAME)) {
-      Map<String, Object> fieldAttrs = Map.of("docValues", false, "indexed", true, "stored", false);
+      Map<String, Object> fieldAttrs = Map.of("indexed", true, "stored", false);
       schema =
           (ManagedIndexSchema)
               schema.addField(schema.newField(ROOT_FIELD_NAME, "string", fieldAttrs), false);
@@ -818,7 +860,7 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
     final Set<String> usedLangs =
         schema.getFields().values().stream()
             .filter(f -> isTextType(f.getType()))
-            .map(f -> f.getType().getTypeName().substring(TEXT_PREFIX_LEN))
+            .map(f -> languageOfType(f.getType().getTypeName()))
             .collect(Collectors.toSet());
 
     // don't remove types / files for langs that are explicitly being used by a field
@@ -829,7 +871,7 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
         types.values().stream()
             .filter(this::isTextType)
             .map(FieldType::getTypeName)
-            .filter(typeName -> !languages.contains(typeName.substring(TEXT_PREFIX_LEN)))
+            .filter(typeName -> !languages.contains(languageOfType(typeName)))
             .filter(t -> !usedTypes.contains(t)) // not explicitly used by a field
             .collect(Collectors.toSet());
 
@@ -1011,13 +1053,46 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
   }
 
   private boolean isLangTextType(final FieldType t, final Set<String> langSet) {
-    return isTextType(t)
-        && (langSet == null || langSet.contains(t.getTypeName().substring("text_".length())));
+    return isTextType(t) && (langSet == null || langSet.contains(languageOfType(t.getTypeName())));
   }
 
+  private static String languageOfType(String textTypeName) {
+    return languageOf(textTypeName.substring(TEXT_PREFIX_LEN));
+  }
+
+  /**
+   * The language id of a text type or dynamic field suffix, i.e. the part before any variant
+   * suffix, so {@code general_rev} is {@code general} and {@code en_splitting} is {@code en}.
+   */
+  static String languageOf(String suffix) {
+    int underscoreAt = suffix.indexOf('_');
+    return underscoreAt == -1 ? suffix : suffix.substring(0, underscoreAt);
+  }
+
+  /**
+   * Removes the dynamic fields, except those that copyFields or field types (e.g. the {@code
+   * amountLongSuffix} of a currency field type) rely on, since the schema can't load without them.
+   */
   protected ManagedIndexSchema removeDynamicFields(ManagedIndexSchema schema) {
+    Set<String> requiredNames = new HashSet<>();
+    for (SimpleOrderedMap<Object> copyField : schema.getCopyFieldProperties(false, null, null)) {
+      for (String key : List.of(IndexSchema.SOURCE, IndexSchema.DESTINATION)) {
+        String name = (String) copyField.get(key);
+        if (!schema.hasExplicitField(name)) {
+          requiredNames.add(name);
+        }
+      }
+    }
+    for (FieldType fieldType : schema.getFieldTypes().values()) {
+      for (Map.Entry<String, Object> arg : fieldType.getNamedPropertyValues(false)) {
+        if (arg.getKey().endsWith("Suffix") && arg.getValue() instanceof String suffix) {
+          requiredNames.add("subfield" + suffix);
+        }
+      }
+    }
     List<String> dynamicFieldNames =
         Arrays.stream(schema.getDynamicFields())
+            .filter(df -> requiredNames.stream().noneMatch(df::matches))
             .map(f -> f.getPrototype().getName())
             .collect(Collectors.toList());
     if (!dynamicFieldNames.isEmpty()) {
@@ -1059,7 +1134,8 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
               .filter(
                   df ->
                       !df.getName().startsWith("*_txt_")
-                          || langSet.contains(df.getName().substring("*_txt_".length())))
+                          || langSet.contains(
+                              languageOf(df.getName().substring("*_txt_".length()))))
               .collect(Collectors.toList());
     }
 

@@ -14,13 +14,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.apache.solr.client.solrj.response;
 
-/**
- * @deprecated This class is deprecated and will be removed in a future release.
- * @since solr 1.3
- */
-@Deprecated(since = "10.1")
-public class SolrPingResponse extends SolrResponseBase {
-  // nothing special now...
-}
+/** Rules for descriptive schema metadata, shared by Solr and its clients. */
+package org.apache.solr.common.schema;

@@ -172,6 +172,14 @@ For instance, to filter fields with `docValues` enabled, choose `feature` and th
 
 image::schema-designer/field-filters.png[image,width=500]
 
+[NOTE]
+====
+Every field found in your sample documents is listed as an explicit field, including fields that already match a dynamic field.
+For example, a `genre_s` field in a sample document is added as an explicit `genre_s` field even when the schema has a `*_s` dynamic field.
+This lets you see and edit every field from your data, but it also means the published schema contains these fields.
+The Schema Designer can't delete fields, so if you want the dynamic field to handle them instead, remove them after publishing with the xref:schema-api.adoc#delete-a-field[Schema API].
+====
+
 To edit a field, click on the name of the field in the tree to load the field information in the main editor panel to the right of the tree.
 
 image::schema-designer/schema-editor-update.png[image,width=750]

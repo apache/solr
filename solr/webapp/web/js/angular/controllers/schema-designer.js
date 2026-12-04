@@ -105,6 +105,31 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     reportApiFailure(data.error, data.errorDetails, path, (response && response.status) || 408);
   };
 
+  // A failed analyze may have applied none of the requested settings, so reset the settings
+  // controls to what the server has rather than leaving the rejected values to be re-sent.
+  $scope.analyzeErrorHandler = function (e) {
+    $scope.errorHandler(e);
+    if (e.status === 409 || !$scope.currentSchema) {
+      return;
+    }
+    SchemaDesignerV2.getInfo($scope.currentSchema, function (error, data) {
+      $timeout(function () {
+        if (error) {
+          return;
+        }
+        $scope.initDesignerSettingsFromResponse(data);
+        $scope.selectedUpdated = false;
+        if (data.schemaVersion !== -1) {
+          $scope.schemaVersion = data.schemaVersion;
+        }
+        if ($scope.designerAPIError) {
+          var sep = $scope.designerAPIError.trim().endsWith(".") ? " " : ". ";
+          $scope.designerAPIError += sep + "Your settings have been reset to the last saved values.";
+        }
+      });
+    });
+  };
+
   $scope.closeWarnDialog = function () {
     delete $scope.apiWarning;
     delete $scope.apiWarningDetails;
@@ -485,6 +510,15 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
       $scope.sampleDocIds = data.docIds;
     } else {
       $scope.sampleDocIds = [];
+    }
+
+    // field types in use may have changed, so rebuild the type filter options
+    if ($scope.treeFilter === "type") {
+      var currentFilterOption = $scope.treeFilterOption;
+      $scope.initTreeFilters();
+      if ($scope.treeFilterOptions.includes(currentFilterOption)) {
+        $scope.treeFilterOption = currentFilterOption;
+      }
     }
 
     // re-apply the filters on the updated schema
@@ -1291,7 +1325,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
         $("#upload-file").val("");
         delete $scope.fileUpload;
         $scope.onSchemaUpdated(schema, data, nodeId);
-      }, $scope.errorHandler);
+      }, $scope.analyzeErrorHandler);
     } else {
       // don't need to keep re-posting the same sample if already stored in the blob store
       var postData = null;
@@ -1320,11 +1354,11 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
       }
 
       if (contentType === "text/xml") {
-        SchemaDesigner.postXml(params, postData, respHandler, $scope.errorHandler);
+        SchemaDesigner.postXml(params, postData, respHandler, $scope.analyzeErrorHandler);
       } else if (contentType === "application/csv") {
-        SchemaDesigner.postCsv(params, postData, respHandler, $scope.errorHandler);
+        SchemaDesigner.postCsv(params, postData, respHandler, $scope.analyzeErrorHandler);
       } else {
-        SchemaDesigner.post(params, postData, respHandler, $scope.errorHandler);
+        SchemaDesigner.post(params, postData, respHandler, $scope.analyzeErrorHandler);
       }
     }
   };
