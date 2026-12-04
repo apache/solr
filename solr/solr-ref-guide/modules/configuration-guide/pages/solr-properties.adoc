@@ -70,6 +70,8 @@ NOTE: Properties marked with "!" indicate inverted meaning between pre Solr 10 a
 
 |solr.index.updatelog.enabled|enable.update.log|true (in default solrconfig.xml)|Controls whether the UpdateLog is enabled. The UpdateLog is required for atomic updates, real-time get, and transaction log replay. May be disabled in testing environments or with schemas that don't support versioning (older schemas) to improve performance at the cost of data durability.
 
+|SOLR_JETTY_GRACEFUL| |true|Controls whether Jetty's graceful shutdown is enabled. When `true`, Jetty stops accepting new requests on shutdown and waits for in-flight requests to finish, up to `SOLR_STOP_WAIT`.
+
 |solr.logs.dir|solr.log.dir|server/logs|Specifies the directory where Solr logs are stored.
 
 |SOLR_LOGS_REQUESTLOG_ENABLED |SOLR_REQUESTLOG_ENABLED|true|Specifies if Jetty's request logs should be created and retained.
