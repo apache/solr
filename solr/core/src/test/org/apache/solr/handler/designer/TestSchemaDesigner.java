@@ -476,7 +476,8 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
   @Test
   public void testAnalyzeRollsBackChangesTheCollectionCannotLoad() throws Exception {
     String configSet = "rollbackOnLoadFailure";
-    cc.getConfigSetService().copyConfig(DEFAULT_CONFIGSET_NAME, configSet);
+    assertTrue(helper.ensureMultilingualConfigSet());
+    cc.getConfigSetService().copyConfig(MULTILINGUAL_CONFIGSET_NAME, configSet);
     when(mockReq.getContentStreams()).thenReturn(null);
     schemaDesigner.analyze(configSet, null, null, null, null, true, true, true);
 
