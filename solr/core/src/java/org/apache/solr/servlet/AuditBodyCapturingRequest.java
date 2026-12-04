@@ -110,15 +110,6 @@ class AuditBodyCapturingRequest extends HttpServletRequestWrapper {
         }
         return n;
       }
-
-      @Override
-      public int readLine(byte[] b, int off, int len) throws IOException {
-        int n = stream.readLine(b, off, len);
-        if (n > 0) {
-          capture(b, off, n);
-        }
-        return n;
-      }
     };
   }
 }
