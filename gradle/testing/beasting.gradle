@@ -57,12 +57,17 @@ if (beastingMode) {
       // generate N test tasks and attach them to the beasting task for this project;
       // the test filter will be applied by the beast task once it is received from
       // command line.
-      def testSourceSet = sourceSets.test
+      // The copies follow the project's 'test' task. It is read lazily: a project's build file
+      // configures 'test' after this code has run.
+      def testTask = tasks.named('test')
       def subtasks = (1..dups).collect {value ->
         return tasks.create(name: "test_${value}", type: Test, {
           // Gradle 9+ no longer sets these for custom Test tasks.
-          testClassesDirs = testSourceSet.output.classesDirs
-          classpath = testSourceSet.runtimeClasspath
+          testClassesDirs = files({ testTask.get().testClassesDirs })
+          classpath = files({ testTask.get().classpath })
+          // Projects that disable 'test' (e.g. suites that need a distribution or Docker image)
+          // are not beasted either.
+          onlyIf("'test' is enabled in this project") { testTask.get().enabled }
 
           failFast = true
           doFirst {
