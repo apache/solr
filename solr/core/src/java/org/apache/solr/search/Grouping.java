@@ -148,6 +148,9 @@ public class Grouping {
     ValueSource valueSource = fieldType.getValueSource(schemaField, null);
     if (!(valueSource instanceof StrFieldSource)) {
       addFunctionCommand(field, request);
+      if (commands.get(commands.size() - 1) instanceof CommandFunc commandFunc) {
+        commandFunc.groupField = schemaField;
+      }
       return;
     }
 
@@ -933,6 +936,8 @@ public class Grouping {
   public class CommandFunc extends Command<MutableValue> {
 
     public ValueSource groupBy;
+    // set for group.field: its type gives the group value, e.g. an enum's name
+    SchemaField groupField;
     Map<Object, Object> context;
 
     private ValueSourceGroupSelector newSelector() {
@@ -1047,7 +1052,9 @@ public class Grouping {
       for (GroupDocs<MutableValue> group : result.groups) {
         NamedList<Object> nl = new SimpleOrderedMap<>();
         groupList.add(nl); // grouped={ key={ groups=[ {
-        nl.add("groupValue", group.groupValue().toObject());
+        Object groupValue = group.groupValue().toObject();
+        if (groupField != null) groupValue = groupField.getType().toNativeType(groupValue);
+        nl.add("groupValue", groupValue);
         addDocList(nl, group);
       }
     }
