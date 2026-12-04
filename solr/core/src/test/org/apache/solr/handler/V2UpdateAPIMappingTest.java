@@ -108,15 +108,6 @@ public class V2UpdateAPIMappingTest extends SolrTestCaseJ4 {
       assertEquals(contentType, "/update/ndjson", req.getContext().get(PATH));
     }
 
-    // JSON update commands on /update are rewritten to /update/json
-    for (String contentType :
-        List.of(
-            "application/vnd.solr.commands+json",
-            "application/VND.solr.commands+json; charset=utf-8")) {
-      final SolrQueryRequest req = runUpdateApi("/update", contentType);
-      assertEquals(contentType, "/update/json", req.getContext().get(PATH));
-    }
-
     // Anything else keeps the historic /update/json/docs behavior
     for (String contentType : List.of("application/json", "text/json", "application/xml")) {
       final SolrQueryRequest req = runUpdateApi("/update", contentType);

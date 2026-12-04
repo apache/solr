@@ -147,8 +147,9 @@ Use the `/update/ndjson` endpoint for JSON Lines (newline-delimited JSON) payloa
 The `json.command` parameter, used to send a single JSON document to `/update` with `json.command=false`, is deprecated and will be removed in Solr 11.
 Send single documents to `/update/json/docs` instead.
 
-Solr now also accepts JSON update commands with `Content-Type: application/vnd.solr.commands+json`, including on the v2 `/update` endpoint.
-From Solr 11 this Content-Type will be required for JSON update commands, so clients sending commands should start using it.
+Solr now also accepts JSON update commands with `Content-Type: application/vnd.solr.commands+json`.
+From Solr 11 this Content-Type will be required for JSON update commands, as `application/json` will then mean documents.
+It is a transition aid for existing clients, as the command syntax itself is planned for removal in a later major version.
 See xref:indexing-guide:indexing-with-update-handlers.adoc#solr-style-json[Solr-Style JSON].
 
 == Solr 10.1

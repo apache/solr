@@ -48,10 +48,11 @@ A stream of documents may also be sent as <<Newline Delimited JSON>>.
 
 JSON formatted update requests may be sent to Solr's `/update` handler using `Content-Type: application/json` or `Content-Type: text/json`.
 
-JSON update commands may also be sent with `Content-Type: application/vnd.solr.commands+json`, also to the v2 `/api/collections/{collection}/update` endpoint, which otherwise treats JSON as documents.
+JSON update commands may also be sent with `Content-Type: application/vnd.solr.commands+json`.
 
-IMPORTANT: From Solr 11, JSON update commands must be sent with `Content-Type: application/vnd.solr.commands+json`, and the `json.command` request parameter is removed.
-A JSON body sent as `application/json` will then be treated as documents.
+IMPORTANT: From Solr 11, a JSON body sent as `application/json` will be treated as documents, and the `json.command` request parameter is removed.
+JSON update commands will then need `Content-Type: application/vnd.solr.commands+json`.
+This content type is a transition aid for existing clients, as the command syntax itself is planned for removal in a later major version.
 
 JSON formatted updates can take 3 basic forms, described in depth below:
 
