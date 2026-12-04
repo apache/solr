@@ -1709,7 +1709,8 @@ public class IndexSchema {
     }
 
     private SimpleOrderedMap<Object> maybeWithoutMetadata(SimpleOrderedMap<Object> properties) {
-      if (!includeMetadata) {
+      // metadata is a map, unlike a field type's own "meta" argument
+      if (!includeMetadata && properties.get(SchemaMetadata.META) instanceof Map) {
         properties.remove(SchemaMetadata.META);
       }
       return properties;

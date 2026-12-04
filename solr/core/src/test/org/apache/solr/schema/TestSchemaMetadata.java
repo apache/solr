@@ -714,6 +714,28 @@ public class TestSchemaMetadata extends SolrTestCase {
   }
 
   @Test
+  public void testPluginMetaArgumentIsNotHiddenWithMetadata() throws IOException {
+    IndexSchema schema = load(pluginSchema(""));
+    for (boolean includeMetadata : List.of(false, true)) {
+      Map<String, Object> props =
+          schema.getNamedPropertyValues(
+              "fieldtypes",
+              new ModifiableSolrParams().set(SchemaMetadata.INCLUDE_METADATA, includeMetadata));
+      SimpleOrderedMap<?> tagged =
+          elements(props, "fieldTypes").stream()
+              .map(e -> (SimpleOrderedMap<?>) e)
+              .filter(e -> "tagged".equals(e.get("name")))
+              .findFirst()
+              .orElseThrow();
+      assertEquals("legacy", tagged.get(SchemaMetadata.META));
+    }
+
+    // a change to the argument is a change to the schema, not to metadata
+    String other = pluginSchema("").replace("meta=\"legacy\"", "meta=\"other\"");
+    assertNotEquals(schema.serializeWithoutMetadata(), load(other).serializeWithoutMetadata());
+  }
+
+  @Test
   public void testPluginMetaArgumentWithMetaElementRejected() {
     assertLoadFails(
         pluginSchema("<meta><str name=\"dc:description\">tagged strings</str></meta>"),
