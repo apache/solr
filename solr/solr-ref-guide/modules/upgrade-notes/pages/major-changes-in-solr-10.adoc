@@ -162,6 +162,26 @@ The `/update/json/docs` path, and the v2 `/update` and `/update/json` paths that
 In a future version, only valid JSON will be allowed for this endpoint, either a single JSON object or an array of objects.
 Use the `/update/ndjson` endpoint for JSON Lines (newline-delimited JSON) payloads.
 
+=== SolrJ
+
+Four generated v2 API request classes in `org.apache.solr.client.solrj.request` had a `1` suffix, because another API used the same name.
+The suffix has been removed:
+
+[%autowidth.stretch]
+|===
+|Solr 10.1 |Solr 10.2
+
+|`QueryingApi.Query1` |`QueryingApi.Query`
+|`CoreSnapshotsApi.ListSnapshots1` |`CoreSnapshotsApi.ListSnapshots`
+|`ReplicationApi.FetchFile1` |`ReplicationApi.FetchFile`
+|`ReplicationBackupsApi.CreateBackup1` |`ReplicationBackupsApi.CreateBackup`
+|===
+
+`QueryingApi.Query` was the class's name in Solr 10.0; it became `QueryingApi.Query1` in Solr 10.1, when the Schema Designer API added a `SchemaDesignerApi.Query` class.
+
+The JavaScript and Python clients generated from Solr's OpenAPI spec drop the suffix too (e.g. `query1()` is now `query()`).
+The HTTP endpoints are unchanged.
+
 == Solr 10.1
 
 === Misc

@@ -48,6 +48,7 @@ import org.apache.solr.client.api.model.SchemaDesignerSchemaDiffResponse;
 import org.apache.solr.client.api.model.SchemaDesignerUpdateRequestBody;
 import org.apache.solr.client.api.model.SchemaDesignerUpdateResponse;
 import org.apache.solr.client.solrj.SolrServerException;
+import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.SolrQuery;
 import org.apache.solr.client.solrj.response.QueryResponse;
 import org.apache.solr.cloud.SolrCloudTestCase;
@@ -77,6 +78,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
 
   private CoreContainer cc;
   private SchemaDesigner schemaDesigner;
+  private SchemaDesignerConfigSetHelper helper;
   private SolrQueryRequest mockReq;
 
   @BeforeClass
@@ -108,6 +110,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
             SchemaDesigner.newSchemaSuggester(),
             SchemaDesigner.newSampleDocumentsLoader(),
             mockReq);
+    helper = new SchemaDesignerConfigSetHelper(cc, SchemaDesigner.newSchemaSuggester());
   }
 
   // indexedVersion lives in ZK now, so invalidate it by deleting the znode directly.
@@ -142,6 +145,10 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     assertNotNull(response.configSet);
     assertNotNull(response.schemaVersion);
     assertEquals(Integer.valueOf(2), response.numDocs);
+    // new designs start without nested docs even though _default has the nested docs fields
+    assertFalse(response.enableNestedDocs);
+    assertFalse(
+        schemaDesigner.loadLatestSchema(getMutableId(configSet)).hasExplicitField("_root_"));
 
     reqParams.clear();
     reqParams.set(CONFIG_SET_PARAM, configSet);
@@ -381,6 +388,183 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     } catch (SolrException solrExc) {
       assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, solrExc.code());
     }
+  }
+
+  @Test
+  public void testOpeningPublishedSchemaKeepsNestedDocsFields() throws Exception {
+    String configSet = "publishedWithNestedDocs";
+    cc.getConfigSetService().copyConfig(DEFAULT_CONFIGSET_NAME, configSet);
+    assertTrue(helper.loadLatestSchema(configSet).hasExplicitField("_nest_path_"));
+
+    SchemaDesignerInfoResponse info = schemaDesigner.getInfo(configSet);
+    assertTrue(info.enableNestedDocs);
+
+    // the UI sends back the setting from getInfo when it opens the schema
+    when(mockReq.getContentStreams()).thenReturn(null);
+    SchemaDesignerResponse response =
+        schemaDesigner.analyze(
+            configSet, null, null, null, List.of("es"), true, true, info.enableNestedDocs);
+    assertTrue(response.enableNestedDocs);
+
+    ManagedIndexSchema schema = helper.loadLatestSchema(getMutableId(configSet));
+    assertTrue(schema.hasExplicitField("_nest_path_"));
+    assertTrue(schema.hasExplicitField("_root_"));
+    assertNotNull(schema.getFieldTypeByName("text_es"));
+    assertNotNull(schema.getFieldTypeByName("text_general_rev"));
+  }
+
+  @Test
+  public void testOpeningPublishedSchemaWithOnlyRootFieldKeepsIt() throws Exception {
+    String configSet = "publishedWithRootOnly";
+    cc.getConfigSetService().copyConfig(DEFAULT_CONFIGSET_NAME, configSet);
+    ManagedIndexSchema published = helper.loadLatestSchema(configSet);
+    published.deleteFields(List.of("_nest_path_")).persistManagedSchema(false);
+
+    SchemaDesignerInfoResponse info = schemaDesigner.getInfo(configSet);
+    assertTrue(info.enableNestedDocs);
+
+    when(mockReq.getContentStreams()).thenReturn(null);
+    schemaDesigner.analyze(configSet, null, null, null, null, true, true, info.enableNestedDocs);
+
+    ManagedIndexSchema schema = helper.loadLatestSchema(getMutableId(configSet));
+    assertTrue(schema.hasExplicitField("_root_"));
+    assertFalse(schema.hasExplicitField("_nest_path_"));
+  }
+
+  @Test
+  public void testDisablingDynamicFieldsKeepsThoseTheSchemaNeeds() throws Exception {
+    String configSet = "techproductsNoDynamic";
+    cc.getConfigSetService().uploadConfig(configSet, ExternalPaths.TECHPRODUCTS_CONFIGSET);
+
+    when(mockReq.getContentStreams()).thenReturn(null);
+    schemaDesigner.analyze(configSet, null, null, null, null, false, null, null);
+
+    ManagedIndexSchema schema = helper.loadLatestSchema(getMutableId(configSet));
+    // copyField author -> author_s, and the currency type's amountLongSuffix / codeStrSuffix
+    assertNotNull(schema.getFieldOrNull("*_s"));
+    assertNotNull(schema.getFieldOrNull("*_l_ns"));
+    assertNotNull(schema.getFieldOrNull("*_s_ns"));
+    assertNull(schema.getFieldOrNull("*_i"));
+  }
+
+  @Test
+  public void testFileUpdateThatCannotLoadIsRestored() throws Exception {
+    String configSet = "restoreFileOnLoadFailure";
+    cc.getConfigSetService().copyConfig(DEFAULT_CONFIGSET_NAME, configSet);
+    when(mockReq.getContentStreams()).thenReturn(null);
+    schemaDesigner.analyze(configSet, null, null, null, null, true, true, true);
+    String mutableId = getMutableId(configSet);
+    byte[] synonyms = cc.getConfigSetService().downloadFileFromConfig(mutableId, "synonyms.txt");
+
+    SchemaDesignerFileContentsResponse response =
+        schemaDesigner.updateFileContents(
+            configSet,
+            "synonyms.txt",
+            new ByteArrayInputStream("foo => \n".getBytes(StandardCharsets.UTF_8)));
+    assertNotNull(response.updateFileError);
+    assertTrue(response.updateFileError, response.updateFileError.contains("synonym"));
+    assertEquals("foo => \n", response.fileContent);
+    assertArrayEquals(
+        synonyms, cc.getConfigSetService().downloadFileFromConfig(mutableId, "synonyms.txt"));
+
+    int version = helper.getCurrentSchemaVersion(mutableId);
+    SchemaDesignerResponse analyzed =
+        schemaDesigner.analyze(configSet, version, null, null, List.of("en"), true, true, true);
+    assertEquals(List.of("en"), analyzed.languages);
+  }
+
+  @Test
+  public void testAnalyzeRollsBackChangesTheCollectionCannotLoad() throws Exception {
+    String configSet = "rollbackOnLoadFailure";
+    cc.getConfigSetService().copyConfig(DEFAULT_CONFIGSET_NAME, configSet);
+    when(mockReq.getContentStreams()).thenReturn(null);
+    schemaDesigner.analyze(configSet, null, null, null, null, true, true, true);
+
+    // text_general isn't a language type, so it survives language sync, but the Spanish stopwords
+    // it now uses do not
+    String mutableId = getMutableId(configSet);
+    ManagedIndexSchema schema = helper.loadLatestSchema(mutableId);
+    Map<String, Object> analyzer =
+        Map.of(
+            "tokenizer",
+            Map.of("class", "solr.StandardTokenizerFactory"),
+            "filters",
+            List.of(Map.of("class", "solr.StopFilterFactory", "words", "lang/stopwords_es.txt")));
+    schema
+        .replaceFieldType(
+            "text_general",
+            "solr.TextField",
+            Map.of("name", "text_general", "class", "solr.TextField", "analyzer", analyzer))
+        .persistManagedSchema(false);
+    int version = helper.getCurrentSchemaVersion(mutableId);
+    // analyze re-creates the temp collection, and that fails to load the schema
+    CollectionAdminRequest.deleteCollection(mutableId).process(cluster.getSolrClient());
+
+    SolrException exc =
+        expectThrows(
+            SolrException.class,
+            () ->
+                schemaDesigner.analyze(
+                    configSet, version, null, null, List.of("en"), true, true, true));
+    assertTrue(exc.getMessage(), exc.getMessage().contains("Changes were not applied"));
+
+    schema = helper.loadLatestSchema(mutableId);
+    assertNotNull(schema.getFieldTypeByName("text_es"));
+    assertNotNull(
+        cc.getConfigSetService().downloadFileFromConfig(mutableId, "lang/stopwords_es.txt"));
+    assertTrue(schemaDesigner.getInfo(configSet).languages.isEmpty());
+  }
+
+  @Test
+  public void testAnalyzeMastodonLikeStatuses() throws Exception {
+    // SOLR-16673: numeric ids, child objects that are null or empty in some statuses, and fields
+    // that are always null, analyzed with nested docs disabled
+    String configSet = "mastodonStatuses";
+    String json =
+        """
+        [{"id":101,"spoiler_text":"","card":null,
+          "application":{"id":"a1","name":"Web"},"tags":[],
+          "account":{"id":"u1","username":"alice"}},
+         {"id":102,"spoiler_text":"cw","card":null,"application":null,
+          "tags":[{"id":"t1","tag_name":"solr"}],
+          "account":{"id":"u2","username":"bob"}}]
+        """;
+    when(mockReq.getContentStreams())
+        .thenReturn(List.of(new ContentStreamBase.StringStream(json, JSON_MIME)));
+
+    SchemaDesignerResponse response =
+        schemaDesigner.analyze(configSet, null, null, null, null, true, true, false);
+    assertNull(response.updateError);
+    assertEquals(List.of("101", "102"), response.docIds);
+    assertTrue(response.enableNestedDocs);
+
+    ManagedIndexSchema schema = helper.loadLatestSchema(getMutableId(configSet));
+    assertNotNull(schema.getFieldOrNull("username"));
+    assertNotNull(schema.getFieldOrNull("tag_name"));
+    for (String notAField : List.of("application", "tags", "account", "card")) {
+      assertFalse(notAField, schema.hasExplicitField(notAField));
+    }
+  }
+
+  @Test
+  public void testSuggestFieldsFromChildDocsAndMixedNumbers() throws Exception {
+    String configSet = "childDocsAndMixedNumbers";
+    String json =
+        """
+        [{"id":"1","rating":4.5,"cast":[{"id":"1-1","actor":"Jane"}]},
+         {"id":"2","rating":3}]
+        """;
+    when(mockReq.getContentStreams())
+        .thenReturn(List.of(new ContentStreamBase.StringStream(json, JSON_MIME)));
+
+    SchemaDesignerResponse response =
+        schemaDesigner.analyze(configSet, null, null, null, List.of("en"), true, false, true);
+    assertEquals(Integer.valueOf(2), response.numDocs);
+
+    ManagedIndexSchema schema = helper.loadLatestSchema(getMutableId(configSet));
+    assertEquals("pdouble", schema.getField("rating").getType().getTypeName());
+    assertNotNull(schema.getFieldOrNull("actor"));
+    assertNull(schema.getFieldOrNull("cast"));
   }
 
   @Test
@@ -689,14 +873,12 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     assertEquals("string", field.get("type"));
 
     String mutableId = getMutableId(configSet);
-    SchemaDesignerConfigSetHelper configSetHelper =
-        new SchemaDesignerConfigSetHelper(cc, SchemaDesigner.newSchemaSuggester());
     ManagedIndexSchema schema = schemaDesigner.loadLatestSchema(mutableId);
 
     // make it required
     Map<String, Object> updateField =
         Map.of("name", fieldName, "type", field.get("type"), "required", true);
-    configSetHelper.updateField(configSet, updateField, schema);
+    helper.updateField(configSet, updateField, schema);
 
     schema = schemaDesigner.loadLatestSchema(mutableId);
     SchemaField schemaField = schema.getField(fieldName);
@@ -704,7 +886,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
 
     updateField =
         Map.of("name", fieldName, "type", field.get("type"), "required", false, "stored", false);
-    configSetHelper.updateField(configSet, updateField, schema);
+    helper.updateField(configSet, updateField, schema);
     schema = schemaDesigner.loadLatestSchema(mutableId);
     schemaField = schema.getField(fieldName);
     assertFalse(schemaField.isRequired());
@@ -722,7 +904,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
             false,
             "multiValued",
             true);
-    configSetHelper.updateField(configSet, updateField, schema);
+    helper.updateField(configSet, updateField, schema);
     schema = schemaDesigner.loadLatestSchema(mutableId);
     schemaField = schema.getField(fieldName);
     assertFalse(schemaField.isRequired());
@@ -730,7 +912,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     assertTrue(schemaField.multiValued());
 
     updateField = Map.of("name", fieldName, "type", "strings", "copyDest", "_text_");
-    configSetHelper.updateField(configSet, updateField, schema);
+    helper.updateField(configSet, updateField, schema);
     schema = schemaDesigner.loadLatestSchema(mutableId);
     schemaField = schema.getField(fieldName);
     assertTrue(schemaField.multiValued());
@@ -750,7 +932,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     schema = schemaDesigner.loadLatestSchema(mutableId);
     updateField =
         Map.of("name", fieldName, "type", "strings", "stored", false, SchemaMetadata.META, meta);
-    configSetHelper.updateField(configSet, updateField, schema);
+    helper.updateField(configSet, updateField, schema);
     schema = schemaDesigner.loadLatestSchema(mutableId);
     schemaField = schema.getField(fieldName);
     assertFalse(schemaField.stored());
@@ -995,6 +1177,95 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
             + "indexedVersion cache and skip re-indexing, not rebuild again",
         1,
         rebuildCount.get());
+  }
+
+  @Test
+  public void testDeleteSchemaObjects() throws Exception {
+    String configSet = "deleteSchemaObjects";
+    int schemaVersion = schemaDesigner.prepNewSchema(configSet, null).schemaVersion;
+
+    schemaVersion =
+        schemaDesigner.addSchemaObject(
+                configSet, schemaVersion, loadAddBody("schema-designer/add-new-field.json"))
+            .schemaVersion;
+    SchemaDesignerAddRequestBody addCopyField = new SchemaDesignerAddRequestBody();
+    addCopyField.addCopyField = Map.of("source", "keywords", "dest", "_text_");
+    schemaVersion =
+        schemaDesigner.addSchemaObject(configSet, schemaVersion, addCopyField).schemaVersion;
+    String mutableId = getMutableId(configSet);
+    assertEquals(
+        1, schemaDesigner.loadLatestSchema(mutableId).getCopyFieldsList("keywords").size());
+
+    // deleting a field also deletes the copy fields from it
+    SchemaDesignerResponse response =
+        schemaDesigner.deleteField(configSet, "keywords", schemaVersion);
+    assertNull(response.updateError);
+    assertFalse(names(response.fields).contains("keywords"));
+    ManagedIndexSchema schema = schemaDesigner.loadLatestSchema(mutableId);
+    assertFalse(schema.hasExplicitField("keywords"));
+    assertTrue(schema.getCopySources("_text_").isEmpty());
+    schemaVersion = response.schemaVersion;
+
+    response = schemaDesigner.deleteDynamicField(configSet, "*_s", schemaVersion);
+    assertFalse(names(response.dynamicFields).contains("*_s"));
+    schemaVersion = response.schemaVersion;
+
+    schemaVersion =
+        schemaDesigner.addSchemaObject(
+                configSet, schemaVersion, loadAddBody("schema-designer/add-new-type.json"))
+            .schemaVersion;
+    response = schemaDesigner.deleteFieldType(configSet, "test_txt", schemaVersion);
+    assertFalse(names(response.fieldTypes).contains("test_txt"));
+    final int finalVersion = response.schemaVersion;
+
+    // the Schema API refuses to delete a field type that fields still use
+    expectThrows(
+        SolrException.class,
+        () -> schemaDesigner.deleteFieldType(configSet, "string", finalVersion));
+    for (String field : List.of("id", "_version_", "_root_", "_nest_path_")) {
+      SolrException exc =
+          expectThrows(
+              SolrException.class,
+              () -> schemaDesigner.deleteField(configSet, field, finalVersion));
+      assertEquals(field, SolrException.ErrorCode.BAD_REQUEST.code, exc.code());
+    }
+    assertTrue(schemaDesigner.loadLatestSchema(mutableId).hasExplicitField("id"));
+
+    SolrException missing =
+        expectThrows(
+            SolrException.class,
+            () -> schemaDesigner.deleteDynamicField(configSet, "*_nope", finalVersion));
+    assertEquals(SolrException.ErrorCode.NOT_FOUND.code, missing.code());
+  }
+
+  @Test
+  public void testDeleteFieldReindexesSampleDocs() throws Exception {
+    String configSet = "deleteFieldReindex";
+    String json =
+        """
+        [{"id":"1","title":"first","genre_s":"drama"},
+         {"id":"2","title":"second","genre_s":"comedy"}]
+        """;
+    when(mockReq.getContentStreams())
+        .thenReturn(List.of(new ContentStreamBase.StringStream(json, JSON_MIME)));
+    SchemaDesignerResponse response =
+        schemaDesigner.analyze(configSet, null, null, null, null, true, true, false);
+    assertTrue(names(response.fields).contains("genre_s"));
+
+    // the *_s dynamic field covers genre_s once the explicit field is gone
+    response = schemaDesigner.deleteField(configSet, "genre_s", response.schemaVersion);
+    assertNull(response.updateError);
+    assertFalse(names(response.fields).contains("genre_s"));
+    assertEquals(Integer.valueOf(2), response.numDocs);
+
+    // field guessing adds a field back if the sample docs still have it
+    response = schemaDesigner.deleteField(configSet, "title", response.schemaVersion);
+    assertNull(response.updateError);
+    assertTrue(names(response.fields).contains("title"));
+  }
+
+  private static List<Object> names(List<Map<String, Object>> objects) {
+    return objects.stream().map(m -> m.get("name")).toList();
   }
 
   @Test

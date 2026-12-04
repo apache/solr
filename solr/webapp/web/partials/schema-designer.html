@@ -524,7 +524,12 @@ limitations under the License.
         <div id="tree-node-content" ng-show="showFieldDetails">
           <div id="field-top-right">
             <button id="updateSelected" class="action" ng-click="updateSelected()" ng-show="selectedUpdated"><span>Update {{ selectedType }}</span></button>
-            <!-- <button id="deleteSelected" class="action" ng-click="deleteSelected()" ng-show="selectedNode"><span>Delete {{ selectedType }}</span></button> -->
+            <button id="deleteSelected" class="action" ng-click="confirmDeleteSelected = true" ng-show="deleteKind() && !confirmDeleteSelected" ng-disabled="updateWorking"><span>Delete {{ deleteKind() }}</span></button>
+            <div id="confirmDeleteSelected" ng-show="confirmDeleteSelected">
+              <p>Delete {{ deleteKind() | lowercase }} <b>{{ selectedNode.name }}</b><span ng-show="deleteKind() !== 'Type'"> and any copy fields from or to it</span>?</p>
+              <button id="confirmDeleteButton" class="submit" ng-click="deleteSelected()"><span>Delete</span></button>
+              <button id="cancelDeleteButton" class="reset" ng-click="confirmDeleteSelected = false"><span>Cancel</span></button>
+            </div>
           </div>
 
           <div id="schema-root-details" ng-show="isSchemaRoot">

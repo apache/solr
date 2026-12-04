@@ -25,7 +25,7 @@ import org.openqa.selenium.WebElement;
 
 /**
  * Happy-path test of the Schema Designer screen: create a new schema, paste a sample document and
- * let the designer analyze it.
+ * let the designer analyze it, then add and delete a field.
  *
  * <p>The Analyze action remains disabled until creation of the mutable schema has completed, so a
  * fast user cannot race the prep and analyze requests.
@@ -81,6 +81,17 @@ public class AdminUiSchemaDesignerTest extends AdminUiTestBase {
     click(By.xpath("//button[@ng-click='addField()']"));
 
     waitForPageContains("extra_test_field");
+    assertNoSevereConsoleErrors();
+
+    // delete it again; the delete needs a confirmation
+    By fieldNode = By.id("field/extra_test_field_anchor");
+    click(fieldNode);
+    click(By.id("deleteSelected"));
+    click(By.id("confirmDeleteButton"));
+
+    waitForPageContains("Deleted field extra_test_field.");
+    waitUntil(
+        "extra_test_field is gone from the tree", () -> driver.findElements(fieldNode).isEmpty());
     assertNoSevereConsoleErrors();
   }
 
