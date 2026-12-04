@@ -310,6 +310,10 @@ public class HttpJettySolrClient extends HttpSolrClient {
             ConnectionPool pool = poolFactory.newConnectionPool(destination);
             if (pool instanceof AbstractConnectionPool abstractPool) {
               abstractPool.setMaxDuration(maxDurationMillis);
+            } else {
+              log.warn(
+                  "Connection max duration not applied: {} is not an AbstractConnectionPool",
+                  pool.getClass().getName());
             }
             return pool;
           });
@@ -323,10 +327,19 @@ public class HttpJettySolrClient extends HttpSolrClient {
         asyncTracker.getMaxRequestsQueuedPerDestination());
     httpClient.setUserAgentField(new HttpField(HttpHeader.USER_AGENT, USER_AGENT));
     httpClient.setConnectTimeout(builder.getConnectionTimeoutMillis());
-    httpClient.setIdleTimeout(
-        builder.connectionIdleTimeoutMillis != null && builder.connectionIdleTimeoutMillis > 0
-            ? builder.connectionIdleTimeoutMillis
-            : -1);
+    if (builder.connectionIdleTimeoutMillis != null && builder.connectionIdleTimeoutMillis > 0) {
+      long connectionIdleTimeoutMillis = builder.connectionIdleTimeoutMillis;
+      httpClient.setIdleTimeout(connectionIdleTimeoutMillis);
+      if (!builder.shouldUseHttp1_1()
+          && connectionIdleTimeoutMillis <= builder.getIdleTimeoutMillis()) {
+        log.warn(
+            "Connection idle timeout ({} ms) is at or below the request idle timeout ({} ms). With HTTP/2, a request that waits that long for a response fails, and so does every other request on the same connection",
+            connectionIdleTimeoutMillis,
+            builder.getIdleTimeoutMillis());
+      }
+    } else {
+      httpClient.setIdleTimeout(-1);
+    }
     // note: per-request idle & request timeouts are set on each request
 
     var cookieStore = builder.getCookieStore();
@@ -1165,8 +1178,9 @@ public class HttpJettySolrClient extends HttpSolrClient {
     /**
      * Set the maximum time a pooled connection may be used for. Once a connection is older than
      * this, it is closed instead of being reused, and a new connection is opened when needed. This
-     * applies to both HTTP/1.1 and HTTP/2 connections. If unset, 0 or less, connections are reused
-     * for as long as they stay open.
+     * applies to both HTTP/1.1 and HTTP/2 connections. Connections to a host are usually opened
+     * together, so they also expire together, causing a burst of new connections about once per
+     * period. If unset, 0 or less, connections are reused for as long as they stay open.
      *
      * @param duration Maximum connection lifetime
      * @param unit The unit for the duration
@@ -1201,10 +1215,11 @@ public class HttpJettySolrClient extends HttpSolrClient {
     /**
      * Set how long a connection may go without any traffic before it is closed. This applies to
      * both HTTP/1.1 and HTTP/2 connections. It is separate from {@link #withIdleTimeout(long,
-     * TimeUnit)}, which limits how long a single request may wait for data. Set it above the
-     * longest expected wait for a response: an HTTP/2 connection that sees no traffic for this long
-     * is closed even while a request on it is waiting. If unset, 0 or less, idle connections are
-     * not closed by the client.
+     * TimeUnit)}, which limits how long a single request may wait for data. With HTTP/2, waiting
+     * for a response counts as no traffic: a connection that sees none for this long is closed, and
+     * every request still waiting on it fails, not just the slow one. Set it above the request idle
+     * timeout; with HTTP/2, a warning is logged when it is at or below. If unset, 0 or less, idle
+     * connections are not closed by the client.
      *
      * @param timeout Idle timeout for connections
      * @param unit The unit for the timeout
@@ -1291,9 +1306,9 @@ public class HttpJettySolrClient extends HttpSolrClient {
           || sslConfig != null
           || cookieStore != null
           || keyStoreReloadIntervalSecs != null
-          || connectionMaxDurationMillis != null
+          || (connectionMaxDurationMillis != null && connectionMaxDurationMillis > 0)
           || maxHttp2ConnectionsPerHost != null
-          || connectionIdleTimeoutMillis != null;
+          || (connectionIdleTimeoutMillis != null && connectionIdleTimeoutMillis > 0);
     }
   }
 

@@ -191,6 +191,7 @@ Defaults are unchanged unless they are set.
 The maximum time a pooled connection is used for.
 A connection older than this is closed instead of being reused, and a new one is opened when needed.
 Applies to both HTTP/1.1 and HTTP/2.
+Connections to a node are usually opened together, so they also expire together, causing a burst of new connections about once per period.
 
 `withMaxHttp2ConnectionsPerHost(int)`::
 The number of HTTP/2 connections opened per node, over which requests are multiplexed.
@@ -200,7 +201,8 @@ For HTTP/1.1, use `withMaxConnectionsPerHost(int)` instead.
 `withConnectionIdleTimeout(long, TimeUnit)`::
 How long a connection may go without any traffic before the client closes it.
 This is separate from `withIdleTimeout(long, TimeUnit)`, which limits how long a single request waits for data.
-Set it above the longest expected wait for a response: an HTTP/2 connection that sees no traffic for this long is closed even while a request on it is waiting.
+With HTTP/2, waiting for a response counts as no traffic: a connection that sees none for this long is closed, and every request still waiting on it fails, not just the slow one.
+Set it above the `withIdleTimeout` value, which defaults to 600000 ms; with HTTP/2, the client logs a warning when it is at or below.
 By default, the client does not close idle connections.
 
 These options configure a new Jetty `HttpClient`, so they cannot be combined with `withHttpClient(HttpJettySolrClient)`, which reuses the `HttpClient` of an existing client.

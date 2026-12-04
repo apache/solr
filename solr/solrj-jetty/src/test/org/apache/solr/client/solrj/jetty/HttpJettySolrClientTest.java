@@ -31,6 +31,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.apache.lucene.tests.util.LuceneTestCase;
@@ -60,6 +61,7 @@ import org.apache.solr.common.util.ExecutorUtil;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SolrNamedThreadFactory;
 import org.apache.solr.common.util.TimeSource;
+import org.apache.solr.util.LogListener;
 import org.apache.solr.util.ServletFixtures;
 import org.apache.solr.util.ServletFixtures.DebugServlet;
 import org.apache.solr.util.ServletFixtures.SlowServlet;
@@ -941,10 +943,10 @@ public class HttpJettySolrClientTest extends HttpSolrClientTestBase {
     assertThat(t.getMessage(), containsStringIgnoringCase("Timeout"));
   }
 
-  private static final long CONNECTION_MAX_DURATION_MS = 50;
+  private static final long CONNECTION_MAX_DURATION_MS = 300;
 
   /** How long to keep sending requests before giving up on seeing a replaced connection. */
-  private static final long CONNECTION_REPLACED_DEADLINE_MS = 100 * CONNECTION_MAX_DURATION_MS;
+  private static final long CONNECTION_REPLACED_DEADLINE_MS = 20 * CONNECTION_MAX_DURATION_MS;
 
   @Test
   public void testConnectionMaxDurationIsApplied() throws Exception {
@@ -971,15 +973,24 @@ public class HttpJettySolrClientTest extends HttpSolrClientTestBase {
               .useHttp1_1(useHttp1_1)
               .withConnectionMaxDuration(CONNECTION_MAX_DURATION_MS, TimeUnit.MILLISECONDS)
               .build()) {
-        queryDefaultCollection(client);
-        Connection first = idleConnection(client);
-        new TimeOut(CONNECTION_REPLACED_DEADLINE_MS, TimeUnit.MILLISECONDS, TimeSource.NANO_TIME)
-            .waitFor(
-                "connection was not replaced, useHttp1_1=" + useHttp1_1,
-                () -> {
-                  queryDefaultCollection(client);
-                  return idleConnection(client) != first;
-                });
+        TimeOut timeOut =
+            new TimeOut(
+                CONNECTION_REPLACED_DEADLINE_MS, TimeUnit.MILLISECONDS, TimeSource.NANO_TIME);
+        AtomicReference<Connection> first = new AtomicReference<>();
+        timeOut.waitFor(
+            "no pooled connection, useHttp1_1=" + useHttp1_1,
+            () -> {
+              queryDefaultCollection(client);
+              first.set(idleConnectionOrNull(client));
+              return first.get() != null;
+            });
+        timeOut.waitFor(
+            "connection was not replaced, useHttp1_1=" + useHttp1_1,
+            () -> {
+              queryDefaultCollection(client);
+              Connection current = idleConnectionOrNull(client);
+              return current != null && current != first.get();
+            });
       }
     }
   }
@@ -992,9 +1003,9 @@ public class HttpJettySolrClientTest extends HttpSolrClientTestBase {
               .useHttp1_1(useHttp1_1)
               .build()) {
         queryDefaultCollection(client);
-        Connection first = idleConnection(client);
+        Connection first = awaitIdleConnection(client);
         queryDefaultCollection(client);
-        assertSame("useHttp1_1=" + useHttp1_1, first, idleConnection(client));
+        assertSame("useHttp1_1=" + useHttp1_1, first, awaitIdleConnection(client));
         assertEquals(0, connectionPool(client).getMaxDuration());
       }
     }
@@ -1105,6 +1116,53 @@ public class HttpJettySolrClientTest extends HttpSolrClientTestBase {
     }
   }
 
+  @Test
+  public void testUnsetConnectionOptionsWithHttpClient() {
+    try (var seed = new HttpJettySolrClient.Builder(solrTestRule.getBaseUrl()).build();
+        var client =
+            new HttpJettySolrClient.Builder(solrTestRule.getBaseUrl())
+                .withHttpClient(seed)
+                .withConnectionMaxDuration(0, TimeUnit.MILLISECONDS)
+                .withConnectionIdleTimeout(0, TimeUnit.MILLISECONDS)
+                .build()) {
+      assertSame(seed.getHttpClient(), client.getHttpClient());
+    }
+  }
+
+  @Test
+  public void testHttp2ConnectionIdleTimeoutWarning() {
+    try (LogListener warnLog =
+        LogListener.warn(HttpJettySolrClient.class).substring("Connection idle timeout")) {
+      try (var client =
+          new HttpJettySolrClient.Builder(solrTestRule.getBaseUrl())
+              .useHttp1_1(false)
+              .withConnectionIdleTimeout(CONNECTION_IDLE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+              .build()) {
+        assertEquals(CONNECTION_IDLE_TIMEOUT_MS, client.getHttpClient().getIdleTimeout());
+        assertNotNull(warnLog.pollMessage());
+      }
+
+      try (var client =
+          new HttpJettySolrClient.Builder(solrTestRule.getBaseUrl())
+              .useHttp1_1(true)
+              .withConnectionIdleTimeout(CONNECTION_IDLE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+              .build()) {
+        assertEquals(CONNECTION_IDLE_TIMEOUT_MS, client.getHttpClient().getIdleTimeout());
+      }
+
+      try (var client =
+          new HttpJettySolrClient.Builder(solrTestRule.getBaseUrl())
+              .useHttp1_1(false)
+              .withIdleTimeout(CONNECTION_IDLE_TIMEOUT_MS / 2, TimeUnit.MILLISECONDS)
+              .withConnectionIdleTimeout(CONNECTION_IDLE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+              .build()) {
+        assertEquals(CONNECTION_IDLE_TIMEOUT_MS, client.getHttpClient().getIdleTimeout());
+      }
+
+      assertEquals(1, warnLog.getCount());
+    }
+  }
+
   private static void queryDefaultCollection(HttpJettySolrClient client) {
     try {
       client.query(DEFAULT_COLLECTION, new SolrQuery("*:*"));
@@ -1119,13 +1177,38 @@ public class HttpJettySolrClientTest extends HttpSolrClientTestBase {
     return (AbstractConnectionPool) destinations.get(0).getConnectionPool();
   }
 
-  /** The pooled connection the next request would use, without opening a new one. */
-  private static Connection idleConnection(HttpJettySolrClient client) {
+  /**
+   * The pooled connection the next request would use, without opening a new one, or null if there
+   * is none. Acquiring closes a connection that is past its max duration, so null is a normal
+   * result when one is set.
+   */
+  private static Connection idleConnectionOrNull(HttpJettySolrClient client) {
     AbstractConnectionPool pool = connectionPool(client);
     Connection connection = pool.acquire(false);
-    assertNotNull("no idle connection in " + pool, connection);
-    pool.release(connection);
+    if (connection != null) {
+      pool.release(connection);
+    }
     return connection;
+  }
+
+  /** How long to wait for a connection to be released to the pool after its response. */
+  private static final long CONNECTION_RELEASE_DEADLINE_MS = 5000;
+
+  /**
+   * The pooled connection the next request would use, waiting for it to be released. A request can
+   * return before Jetty releases its connection, so with HTTP/1.1 the pool may briefly have no idle
+   * connection. Only for clients without a max duration, where that is the only reason.
+   */
+  private static Connection awaitIdleConnection(HttpJettySolrClient client) throws Exception {
+    AtomicReference<Connection> connection = new AtomicReference<>();
+    new TimeOut(CONNECTION_RELEASE_DEADLINE_MS, TimeUnit.MILLISECONDS, TimeSource.NANO_TIME)
+        .waitFor(
+            "connection not released to " + connectionPool(client),
+            () -> {
+              connection.set(idleConnectionOrNull(client));
+              return connection.get() != null;
+            });
+    return connection.get();
   }
 
   /* Missed tests : - set cookies via interceptor - invariant params - compression */
