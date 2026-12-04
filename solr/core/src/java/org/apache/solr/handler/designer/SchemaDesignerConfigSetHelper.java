@@ -37,6 +37,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -94,6 +95,13 @@ import org.slf4j.LoggerFactory;
 class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
 
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
+
+  /** The kinds of schema object the designer can delete. */
+  enum SchemaObjectType {
+    FIELD,
+    DYNAMIC_FIELD,
+    FIELD_TYPE
+  }
 
   private static final Set<String> removeFieldProps =
       new HashSet<>(Arrays.asList("href", "id", "copyDest"));
@@ -190,15 +198,53 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
     // Using the SchemaAPI vs. working on the schema directly because SchemaField.create methods are
     // package protected
     log.info("Sending {} request for configSet {}: {}", action, mutableId, addJson);
-    SchemaResponse.UpdateResponse schemaResponse = addAction.process(cloudClient(), mutableId);
+    processSchemaUpdate(addAction, mutableId);
+
+    return objectName;
+  }
+
+  /**
+   * Deletes a field, dynamic field, or field type from the mutable schema using the Schema API.
+   * Deleting a field or dynamic field also deletes the copy fields it is the source or destination
+   * of, as the Schema API refuses to delete a field that copy fields still refer to.
+   */
+  void deleteSchemaObject(
+      String configSet, SchemaObjectType objectType, String name, ManagedIndexSchema schema)
+      throws IOException, SolrServerException {
+    String mutableId = getMutableId(configSet);
+    List<SchemaRequest.Update> deletes = new ArrayList<>();
+    if (objectType == SchemaObjectType.FIELD_TYPE) {
+      deletes.add(new SchemaRequest.DeleteFieldType(name));
+    } else {
+      Map<String, List<String>> copyFields = new LinkedHashMap<>();
+      List<SimpleOrderedMap<Object>> props =
+          new ArrayList<>(schema.getCopyFieldProperties(false, Set.of(name), null));
+      props.addAll(schema.getCopyFieldProperties(false, null, Set.of(name)));
+      for (SimpleOrderedMap<Object> cf : props) {
+        copyFields
+            .computeIfAbsent((String) cf.get(IndexSchema.SOURCE), k -> new ArrayList<>())
+            .add((String) cf.get(IndexSchema.DESTINATION));
+      }
+      copyFields.forEach(
+          (source, dests) -> deletes.add(new SchemaRequest.DeleteCopyField(source, dests)));
+      deletes.add(
+          objectType == SchemaObjectType.FIELD
+              ? new SchemaRequest.DeleteField(name)
+              : new SchemaRequest.DeleteDynamicField(name));
+    }
+    log.info("Deleting {} {} from configSet {}", objectType, name, mutableId);
+    processSchemaUpdate(new SchemaRequest.MultiUpdate(deletes), mutableId);
+  }
+
+  private void processSchemaUpdate(SchemaRequest.Update update, String mutableId)
+      throws IOException, SolrServerException {
+    SchemaResponse.UpdateResponse schemaResponse = update.process(cloudClient(), mutableId);
     Exception exc = schemaResponse.getException();
     if (exc instanceof SolrException) {
       throw (SolrException) exc;
     } else if (schemaResponse.getStatus() != 0) {
       throw new SolrException(SolrException.ErrorCode.SERVER_ERROR, exc);
     }
-
-    return objectName;
   }
 
   void reloadTempCollection(String mutableId, boolean delete)

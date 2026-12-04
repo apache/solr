@@ -27,8 +27,11 @@ import org.apache.solr.client.api.model.SchemaDesignerFileContentsResponse;
 import org.apache.solr.client.api.model.SchemaDesignerInfoResponse;
 import org.apache.solr.client.api.model.SchemaDesignerResponse;
 import org.apache.solr.client.api.model.SchemaDesignerUpdateResponse;
+import org.apache.solr.client.solrj.RemoteSolrException;
+import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.SchemaDesignerApi;
 import org.apache.solr.cloud.SolrCloudTestCase;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.util.ExternalPaths;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
@@ -134,6 +137,54 @@ public class TestSchemaDesignerSolrJ extends SolrCloudTestCase {
     SchemaDesignerInfoResponse info =
         new SchemaDesignerApi.GetInfo(configSet).process(cluster.getSolrClient());
     assertEquals(configSet, info.configSet);
+  }
+
+  /**
+   * Deletes a field, a dynamic field (whose name has a {@code *} in the URL path) and a field type
+   * through the generated client, and checks that an unknown name or configSet returns a 404.
+   */
+  @Test
+  public void testDeleteSchemaObjects() throws Exception {
+    final String configSet = "solrjDeleteSmoke";
+    SolrClient client = cluster.getSolrClient();
+    int schemaVersion =
+        new SchemaDesignerApi.PrepNewSchema(configSet).process(client).schemaVersion;
+
+    var addDyn = new SchemaDesignerApi.AddSchemaObject(configSet);
+    addDyn.setSchemaVersion(schemaVersion);
+    addDyn.setAddDynamicField(Map.of("name", "*_smoke", "type", "string"));
+    schemaVersion = addDyn.process(client).schemaVersion;
+
+    var deleteDyn = new SchemaDesignerApi.DeleteDynamicField(configSet, "*_smoke");
+    deleteDyn.setSchemaVersion(schemaVersion);
+    SchemaDesignerResponse resp = deleteDyn.process(client);
+    assertTrue(resp.dynamicFields.stream().noneMatch(f -> "*_smoke".equals(f.get("name"))));
+
+    var deleteField = new SchemaDesignerApi.DeleteField(configSet, "_text_");
+    deleteField.setSchemaVersion(resp.schemaVersion);
+    resp = deleteField.process(client);
+    assertTrue(resp.fields.stream().noneMatch(f -> "_text_".equals(f.get("name"))));
+
+    var addType = new SchemaDesignerApi.AddSchemaObject(configSet);
+    addType.setSchemaVersion(resp.schemaVersion);
+    addType.setAddFieldType(Map.of("name", "unused_str", "class", "solr.StrField"));
+    schemaVersion = addType.process(client).schemaVersion;
+
+    var deleteType = new SchemaDesignerApi.DeleteFieldType(configSet, "unused_str");
+    deleteType.setSchemaVersion(schemaVersion);
+    resp = deleteType.process(client);
+    assertTrue(resp.fieldTypes.stream().noneMatch(t -> "unused_str".equals(t.get("name"))));
+
+    var missing = new SchemaDesignerApi.DeleteField(configSet, "no_such_field");
+    missing.setSchemaVersion(resp.schemaVersion);
+    RemoteSolrException exc =
+        expectThrows(RemoteSolrException.class, () -> missing.process(client));
+    assertEquals(SolrException.ErrorCode.NOT_FOUND.code, exc.code());
+
+    var notDesigned = new SchemaDesignerApi.DeleteField("notBeingDesigned", "keywords");
+    notDesigned.setSchemaVersion(0);
+    exc = expectThrows(RemoteSolrException.class, () -> notDesigned.process(client));
+    assertEquals(SolrException.ErrorCode.NOT_FOUND.code, exc.code());
   }
 
   /**
