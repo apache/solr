@@ -16,6 +16,7 @@
  */
 package org.apache.solr.servlet;
 
+import static org.apache.solr.SolrTestCaseJ4.assumeWorkingMockito;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -26,9 +27,15 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import org.apache.solr.SolrTestCase;
+import org.junit.BeforeClass;
 import org.junit.Test;
 
 public class AuditBodyCapturingRequestTest extends SolrTestCase {
+
+  @BeforeClass
+  public static void ensureAssumptions() {
+    assumeWorkingMockito();
+  }
 
   @Test
   public void capturesWhatIsRead() throws IOException {
