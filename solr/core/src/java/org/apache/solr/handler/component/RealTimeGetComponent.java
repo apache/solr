@@ -359,7 +359,7 @@ public class RealTimeGetComponent extends SearchComponent {
         docFetcher.decorateDocValueFields(
             doc, docid, docFetcher.getNonStoredDVsUsedAsStored(), reuseDvIters);
 
-        docFetcher.decorateRawVectorFields(doc, docid, rsp.getReturnFields());
+        docFetcher.decorateWithRawVectorFields(doc, docid, rsp.getReturnFields());
 
         if (null != transformer) {
           if (null == resultContext) {

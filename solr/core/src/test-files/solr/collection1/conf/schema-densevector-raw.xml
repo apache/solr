@@ -54,9 +54,9 @@
   <fieldType name="raw_scalar_flat" class="solr.ScalarQuantizedDenseVectorField" vectorDimension="4" knnAlgorithm="flat" similarityFunction="cosine" useRawVectorsAsStored="true"/>
   <fieldType name="raw_flat_byte" class="solr.DenseVectorField" vectorDimension="4" knnAlgorithm="flat" vectorEncoding="BYTE" useRawVectorsAsStored="true"/>
 
-  <field name="field_opt_in" type="raw_field_default" indexed="true" stored="false" useRawVectorsAsStored="true"/>
-  <field name="field_opt_out" type="raw_float" indexed="true" stored="false" useRawVectorsAsStored="false"/>
-  <field name="field_opt_out_stored" type="raw_float" indexed="true" stored="true" useRawVectorsAsStored="false"/>
+  <field name="unstored_vector_with_raw_retrieval_enabled_by_override" type="raw_field_default" indexed="true" stored="false" useRawVectorsAsStored="true"/>
+  <field name="unstored_vector_with_raw_retrieval_disabled_by_override" type="raw_float" indexed="true" stored="false" useRawVectorsAsStored="false"/>
+  <field name="stored_vector_with_raw_retrieval_disabled_by_override" type="raw_float" indexed="true" stored="true" useRawVectorsAsStored="false"/>
   <dynamicField name="raw_dynamic_*" type="raw_float" indexed="${tests.rawvectors.indexed:true}" stored="${tests.rawvectors.stored:false}"/>
   <field name="raw_copy_source" type="raw_float" indexed="${tests.rawvectors.indexed:true}" stored="${tests.rawvectors.stored:false}"/>
   <field name="raw_copy_target" type="raw_float" indexed="${tests.rawvectors.indexed:true}" stored="${tests.rawvectors.stored:false}"/>

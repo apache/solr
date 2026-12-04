@@ -807,12 +807,12 @@ public class SolrDocumentFetcher {
   }
 
   /** Adds raw vector values for the fields requested by {@code returnFields}. */
-  public void decorateRawVectorFields(SolrDocument sdoc, int luceneDocId, ReturnFields returnFields)
-      throws IOException {
-    decorateRawVectorFields(sdoc, luceneDocId, getRawVectorFieldsFrom(returnFields));
+  public void decorateWithRawVectorFields(
+      SolrDocument toDecorate, int luceneDocId, ReturnFields returnFields) throws IOException {
+    decorateWithRawVectorFields(toDecorate, luceneDocId, getRawVectorFieldsFrom(returnFields));
   }
 
-  private void decorateRawVectorFields(
+  private void decorateWithRawVectorFields(
       SolrDocument sdoc, int luceneDocId, Set<String> vectorFieldNames) throws IOException {
     if (vectorFieldNames.isEmpty()) {
       return;
@@ -996,7 +996,7 @@ public class SolrDocumentFetcher {
         if (returnDVFields()) {
           decorateDocValueFields(sdoc, luceneDocId, getDvFields(), reuseDvIters);
         }
-        decorateRawVectorFields(sdoc, luceneDocId, rawVectorFields);
+        decorateWithRawVectorFields(sdoc, luceneDocId, rawVectorFields);
       } catch (IOException e) {
         throw new SolrException(
             SolrException.ErrorCode.SERVER_ERROR,
