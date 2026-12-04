@@ -86,6 +86,24 @@ public class ManagedSchemaDiffTest extends SolrCloudTestCase {
         removedFields.get("boolfield"));
   }
 
+  public void testPropertiesOnlyOnOneSide() {
+    SimpleOrderedMap<Object> before = new SimpleOrderedMap<>();
+    before.add("name", "text");
+    before.add("indexAnalyzer", "index chain");
+    before.add("queryAnalyzer", "query chain");
+    SimpleOrderedMap<Object> after = new SimpleOrderedMap<>();
+    after.add("name", "text");
+    after.add("analyzer", "one chain");
+
+    Map<String, Object> diff =
+        ManagedSchemaDiff.diff(Map.of("text", before), Map.of("text", after));
+    assertEquals(
+        Arrays.asList(
+            Map.of("indexAnalyzer", "index chain", "queryAnalyzer", "query chain"),
+            Map.of("analyzer", "one chain")),
+        getInnerMap(diff, "updated").get("text"));
+  }
+
   public void testSimpleOrderedMapListDiff() {
     SimpleOrderedMap<Object> obj1 = new SimpleOrderedMap<>();
     obj1.add("name", "obj1");
