@@ -47,6 +47,7 @@ public interface SelectApi {
   @GET
   @StoreApiParameters
   @Operation(
+      operationId = "querying_query",
       summary = "Query a Solr core or collection using individual query parameters",
       tags = {"querying"})
   FlexibleSolrJerseyResponse query(
