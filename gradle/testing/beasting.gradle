@@ -57,8 +57,13 @@ if (beastingMode) {
       // generate N test tasks and attach them to the beasting task for this project;
       // the test filter will be applied by the beast task once it is received from
       // command line.
+      def testSourceSet = sourceSets.test
       def subtasks = (1..dups).collect {value ->
         return tasks.create(name: "test_${value}", type: Test, {
+          // Gradle 9+ no longer sets these for custom Test tasks.
+          testClassesDirs = testSourceSet.output.classesDirs
+          classpath = testSourceSet.runtimeClasspath
+
           failFast = true
           doFirst {
             // If there is a global root seed, use it (all duplicated tasks will run
