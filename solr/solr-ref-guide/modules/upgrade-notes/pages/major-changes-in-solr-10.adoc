@@ -36,6 +36,17 @@ Solr 10.0 requires at least Java 21, while SolrJ 10.0 requires at least Java 17.
 
 == Solr 10.2
 
+=== Package signatures must use SHA512
+
+Package and file store signatures are now verified as `SHA512withRSA` instead of `SHA1withRSA`, and trusted RSA keys shorter than 2048 bits are ignored.
+Packages signed for earlier versions, including those already installed, fail verification and will not load.
+Before upgrading, re-sign the artifacts with `openssl dgst -sha512` and a key of at least 2048 bits, and add the new public key with `bin/solr package add-key`.
+Package repositories need to do the same.
+
+To keep existing packages working while migrating, start all nodes with `-Dsolr.packages.sha1.enabled=true`.
+This property is deprecated and will be removed in a future release.
+See xref:configuration-guide:package-manager-internals.adoc#upload-your-keys[Package Manager Internals].
+
 === Snapshot commands are now `bin/solr snapshot` sub-commands
 
 The `snapshot-create`, `snapshot-delete`, `snapshot-describe`, `snapshot-export` and `snapshot-list` commands of the experimental picocli command line interface are replaced by the sub-commands of `bin/solr snapshot`:

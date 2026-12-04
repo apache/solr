@@ -46,19 +46,6 @@ These commands now merge all outcomes into a single `success` object and a singl
 Affected: `DELETESHARD`, `DELETEREPLICA` with `count`, `REPLACENODE`, `DELETENODE`, `MIGRATE_REPLICAS`, `BALANCE_REPLICAS`.
 The internal `MAINTAINROUTEDALIAS` command likewise reports the collections it created under one `create` object keyed by collection name.
 
-== Package Manager
-
-=== Package signatures must use SHA512
-
-Package and file store signatures are now verified as `SHA512withRSA` instead of `SHA1withRSA`, and trusted RSA keys shorter than 2048 bits are ignored.
-Packages signed for earlier versions, including those already installed, fail verification and will not load.
-Before upgrading, re-sign the artifacts with `openssl dgst -sha512` and a key of at least 2048 bits, and add the new public key with `bin/solr package add-key`.
-Package repositories need to do the same.
-
-To keep existing packages working while migrating, start all nodes with `-Dsolr.packages.sha1.enabled=true`.
-This property is deprecated and will be removed in a future release.
-See xref:configuration-guide:package-manager-internals.adoc#upload-your-keys[Package Manager Internals].
-
 == Removed Features
 
 === Ping Request Handler and SolrJ Ping APIs

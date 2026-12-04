@@ -55,7 +55,7 @@ bin/solr start -Dsolr.packages.enabled=true
 Package binaries must be signed with your private keys and ensure your public keys are published in package store's trusted store.
 Signatures must be `SHA512withRSA`, made with an RSA key of at least 2048 bits.
 
-NOTE: Signatures made with SHA1 and keys shorter than 2048 bits, as used before Solr 11, are rejected.
+NOTE: Signatures made with SHA1 and keys shorter than 2048 bits, as used before Solr 10.2, are rejected.
 The deprecated system property `solr.packages.sha1.enabled=true` accepts them during a migration, and will be removed in a future release.
 
 *Example*
