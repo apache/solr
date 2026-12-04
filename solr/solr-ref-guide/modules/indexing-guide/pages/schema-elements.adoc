@@ -109,7 +109,7 @@ Solr stores and returns this metadata but never uses it for indexing or querying
 </schema>
 ----
 
-The `<meta>` element uses the same typed entries as field metadata, described in xref:fields.adoc#field-metadata[Field Metadata].
+The `<meta>` element uses the same typed entries, keys and limits as field metadata, described in xref:fields.adoc#field-metadata[Field Metadata].
 It is returned as a `meta` property of the schema, for example from the xref:schema-api.adoc[Schema API].
 
 == Similarity
