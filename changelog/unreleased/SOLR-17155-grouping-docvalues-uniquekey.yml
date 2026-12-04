@@ -3,7 +3,7 @@ title: >
   with a NullPointerException.
 type: fixed
 authors:
-  - name: aadrian
+  - name: Adrian Antal
     nick: aadrian
 links:
   - name: SOLR-17155
