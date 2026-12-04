@@ -72,12 +72,33 @@ public class MigrateReplicasCmd implements CollApiCmds.CollectionApiCommand {
       }
     }
 
+    if (!targetNodes.isEmpty()) {
+      // Ensure that all the target nodes are data nodes
+      Collection<String> dataTargetNodes =
+          Assign.filterNonDataNodes(
+              ccc.getSolrCloudManager().getDistribStateManager(), targetNodes);
+      if (dataTargetNodes.size() != targetNodes.size()) {
+        Set<String> nonDataTargetNodes = new HashSet<>(targetNodes);
+        nonDataTargetNodes.removeAll(dataTargetNodes);
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST,
+            "Target nodes: "
+                + String.join(",", nonDataTargetNodes)
+                + " have node role data:off, therefore replicas cannot be migrated to them");
+      }
+    }
+
     if (targetNodes.isEmpty()) {
-      // If no target nodes are provided, use all other live nodes that are not the sourceNodes
+      // If no target nodes are provided, use all other live nodes that are not the sourceNodes and
+      // are data nodes
       targetNodes =
-          clusterState.getLiveNodes().stream()
-              .filter(n -> !sourceNodes.contains(n))
-              .collect(Collectors.toSet());
+          new HashSet<>(
+              Assign.filterNonDataNodes(
+                  ccc.getSolrCloudManager().getDistribStateManager(),
+                  clusterState.getLiveNodes().stream()
+                      .filter(node -> !sourceNodes.contains(node))
+                      .collect(Collectors.toSet())));
+
       if (targetNodes.isEmpty()) {
         throw new SolrException(
             SolrException.ErrorCode.BAD_REQUEST,

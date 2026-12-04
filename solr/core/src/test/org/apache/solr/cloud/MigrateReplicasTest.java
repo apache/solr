@@ -38,6 +38,7 @@ import org.apache.solr.common.cloud.Slice;
 import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.CoreContainer;
+import org.apache.solr.core.NodeRoles;
 import org.apache.solr.core.SolrInfoBean;
 import org.apache.solr.embedded.JettySolrRunner;
 import org.apache.solr.util.SolrMetricTestUtils;
@@ -289,6 +290,76 @@ public class MigrateReplicasTest extends SolrCloudTestCase {
     String liveNode = cloudClient.getClusterState().getLiveNodes().iterator().next();
     Map<?, ?> response =
         callMigrateReplicas(new MigrateReplicasRequestBody(Set.of(liveNode), Set.of(), true, null));
+    assertNotNull(
+        "No error in response, when the request should have failed", response.get("error"));
+    assertEquals(
+        "Wrong error message",
+        "No nodes other than the source nodes are live, therefore replicas cannot be migrated",
+        ((Map<?, ?>) response.get("error")).get("msg"));
+  }
+
+  @Test
+  public void testWithNoTargetSkipsCoordinatorNodes() throws Exception {
+    MiniSolrCloudCluster cluster =
+        configureCluster(2).addConfig("conf", configset("cloud-minimal")).configure();
+
+    String coll = "test_coll";
+    String nodeOne = cluster.getJettySolrRunners().get(0).getNodeName();
+    String nodeTwo = cluster.getJettySolrRunners().get(1).getNodeName();
+
+    CloudSolrClient cloudClient = cluster.getSolrClient();
+    cloudClient.request(
+        CollectionAdminRequest.createCollection(coll, "conf", 2, 1, 0, 0)
+            .setCreateNodeSet(nodeOne));
+    cluster.waitForActiveCollection(coll, 2, 2);
+
+    System.setProperty(NodeRoles.NODE_ROLES_PROP, "coordinator:on");
+    JettySolrRunner coordinatorJetty;
+    try {
+      coordinatorJetty = cluster.startJettySolrRunner();
+    } finally {
+      System.clearProperty(NodeRoles.NODE_ROLES_PROP);
+    }
+    String coordinatorNode = coordinatorJetty.getNodeName();
+
+    Map<?, ?> response =
+        callMigrateReplicas(new MigrateReplicasRequestBody(Set.of(nodeOne), Set.of(), true, null));
+    assertEquals(
+        "MigrateReplicas request was unsuccessful",
+        0L,
+        ((Map<?, ?>) response.get("responseHeader")).get("status"));
+
+    DocCollection collection = cloudClient.getClusterState().getCollectionOrNull(coll, false);
+    assertTrue(collection.getReplicasOnNode(nodeOne).isEmpty());
+    assertTrue(collection.getReplicasOnNode(coordinatorNode).isEmpty());
+    assertEquals(2, collection.getReplicasOnNode(nodeTwo).size());
+  }
+
+  @Test
+  public void testFailWhenOnlyCoordinatorNodesAreAvailable() throws Exception {
+    MiniSolrCloudCluster cluster =
+        configureCluster(1).addConfig("conf", configset("cloud-minimal")).configure();
+
+    String coll = "test_coll";
+    String nodeOne = cluster.getJettySolrRunners().get(0).getNodeName();
+
+    CloudSolrClient cloudClient = cluster.getSolrClient();
+    cloudClient.request(
+        CollectionAdminRequest.createCollection(coll, "conf", 2, 1, 0, 0)
+            .setCreateNodeSet(nodeOne));
+    cluster.waitForActiveCollection(coll, 2, 2);
+
+    System.setProperty(NodeRoles.NODE_ROLES_PROP, "coordinator:on");
+    JettySolrRunner coordinatorJetty;
+    try {
+      coordinatorJetty = cluster.startJettySolrRunner();
+    } finally {
+      System.clearProperty(NodeRoles.NODE_ROLES_PROP);
+    }
+    String coordinatorNode = coordinatorJetty.getNodeName();
+
+    Map<?, ?> response =
+        callMigrateReplicas(new MigrateReplicasRequestBody(Set.of(nodeOne), Set.of(), true, null));
     assertNotNull(
         "No error in response, when the request should have failed", response.get("error"));
     assertEquals(
