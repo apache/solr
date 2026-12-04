@@ -36,6 +36,13 @@ Solr 10.0 requires at least Java 21, while SolrJ 10.0 requires at least Java 17.
 
 == Solr 10.2
 
+=== PKI inter-node authentication signature profiles
+
+Inter-node requests can now be signed with RSA and SHA-384 in a new `SolrAuthV3` header, instead of the `SolrAuthV2` header (RSA and SHA-256).
+This is opt-in: nodes accept both headers but send only `SolrAuthV2` by default.
+The size of the generated node key can be set with `solr.security.pki.rsa.key.size`.
+See xref:deployment-guide:authentication-and-authorization-plugins.adoc#pki-signature-profiles[PKI Signature Profiles].
+
 === Snapshot commands are now `bin/solr snapshot` sub-commands
 
 The `snapshot-create`, `snapshot-delete`, `snapshot-describe`, `snapshot-export` and `snapshot-list` commands of the experimental picocli command line interface are replaced by the sub-commands of `bin/solr snapshot`:

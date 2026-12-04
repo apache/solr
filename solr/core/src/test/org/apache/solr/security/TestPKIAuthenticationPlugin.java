@@ -32,11 +32,17 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.security.Principal;
 import java.security.PublicKey;
+import java.security.interfaces.RSAKey;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.core.CloudConfig;
 import org.apache.solr.metrics.SolrMetricsContext;
 import org.apache.solr.request.SolrQueryRequestBase;
 import org.apache.solr.request.SolrRequestInfo;
@@ -51,10 +57,14 @@ public class TestPKIAuthenticationPlugin extends SolrTestCaseJ4 {
   private static class MockPKIAuthenticationPlugin extends PKIAuthenticationPlugin {
     SolrRequestInfo solrRequestInfo;
 
-    final PublicKey myKey;
+    PublicKey myKey;
 
     public MockPKIAuthenticationPlugin(String node) {
-      super(null, node, new PublicKeyHandler());
+      this(node, new PublicKeyHandler());
+    }
+
+    public MockPKIAuthenticationPlugin(String node, PublicKeyHandler publicKeyHandler) {
+      super(null, node, publicKeyHandler);
       myKey = CryptoKeys.deserializeX509PublicKey(getPublicKey());
     }
 
@@ -89,6 +99,7 @@ public class TestPKIAuthenticationPlugin extends SolrTestCaseJ4 {
   HttpServletRequest mockReq;
   MockPKIAuthenticationPlugin mock;
   Map<String, String> headers;
+  final Map<String, String> extraRequestHeaders = new HashMap<>();
 
   @Override
   public void setUp() throws Exception {
@@ -102,7 +113,9 @@ public class TestPKIAuthenticationPlugin extends SolrTestCaseJ4 {
     headerKey = PKIAuthenticationPlugin.HEADER_V2;
 
     mockReq = createMockRequest(headerValue);
+    System.setProperty(PKISignatureProfile.SEND_PROFILES_PROP, "v2,rsa-sha384");
     mock = new MockPKIAuthenticationPlugin(nodeName);
+    System.clearProperty(PKISignatureProfile.SEND_PROFILES_PROP);
     mockMetrics(mock);
     headers = new HashMap<>();
   }
@@ -224,16 +237,211 @@ public class TestPKIAuthenticationPlugin extends SolrTestCaseJ4 {
         "Should not have proceeded after authentication failure", wrappedRequestByFilter.get());
   }
 
+  public void testV3Request() throws Exception {
+    String username = "solr user"; // with spaces
+    solrQueryRequestBase.setUserPrincipalName(username);
+    mock.solrRequestInfo = new SolrRequestInfo(solrQueryRequestBase, new SolrQueryResponse());
+    mockSetHeaderOnRequest();
+    headerKey = PKIAuthenticationPlugin.HEADER_V3;
+    headerValue.set(headers.get(headerKey));
+    assertNotNull(headerValue.get());
+    assertTrue(headerValue.get().startsWith("rsa-sha384 " + nodeName + " "));
+    assertTrue(mock.authenticate(mockReq, null, filterChain));
+    assertEquals(
+        username, ((HttpServletRequest) wrappedRequestByFilter.get()).getUserPrincipal().getName());
+  }
+
+  public void testDefaultProfiles() throws Exception {
+    mock.solrRequestInfo = null;
+    try (MockPKIAuthenticationPlugin defaults = new MockPKIAuthenticationPlugin(nodeName)) {
+      mockMetrics(defaults);
+      defaults.myKey = mock.myKey;
+      Map<String, String> sent = new HashMap<>();
+      defaults.setHeader(sent::put);
+      assertEquals(Set.of(PKIAuthenticationPlugin.HEADER_V2), sent.keySet());
+
+      mockSetHeaderOnRequest();
+      headerKey = PKIAuthenticationPlugin.HEADER_V3;
+      headerValue.set(headers.get(headerKey));
+      assertTrue(defaults.authenticate(mockReq, null, filterChain));
+    }
+  }
+
+  public void testUserNameInHeader() throws Exception {
+    // A request that Solr itself originates is sent as the node
+    solrQueryRequestBase.setUserPrincipalName(PKIAuthenticationPlugin.NODE_IS_USER);
+    mock.solrRequestInfo = new SolrRequestInfo(solrQueryRequestBase, new SolrQueryResponse());
+    mockSetHeaderOnRequest();
+    headerValue.set(headers.get(headerKey));
+    assertTrue(mock.authenticate(mockReq, null, filterChain));
+    assertFalse(mock.needsAuthorization((HttpServletRequest) wrappedRequestByFilter.get()));
+
+    // Names that cannot be represented in the header are not sent
+    for (String name : List.of("", " ", "solr\nuser", PKIAuthenticationPlugin.NODE_IS_USER)) {
+      HttpServletRequest userReq = mock(HttpServletRequest.class);
+      when(userReq.getUserPrincipal()).thenReturn(new SimplePrincipal(name));
+      mock.solrRequestInfo = new SolrRequestInfo(userReq, new SolrQueryResponse());
+      headers.clear();
+      mockSetHeaderOnRequest();
+      assertTrue(name, headers.isEmpty());
+    }
+  }
+
+  public void testV3PreferredOverV2() throws Exception {
+    mock.solrRequestInfo = null;
+    mockSetHeaderOnRequest();
+    String v2Token = headers.get(PKIAuthenticationPlugin.HEADER_V2);
+    String v3Token = headers.get(PKIAuthenticationPlugin.HEADER_V3);
+    headerKey = PKIAuthenticationPlugin.HEADER_V3;
+
+    // A valid v3 header is used, the invalid v2 header is never looked at
+    headerValue.set(v3Token);
+    extraRequestHeaders.put(PKIAuthenticationPlugin.HEADER_V2, nodeName + " $ 1 AAAA");
+    assertTrue(mock.authenticate(mockReq, null, filterChain));
+    assertNotNull(wrappedRequestByFilter.get());
+
+    // An invalid v3 header is not downgraded to the valid v2 header
+    wrappedRequestByFilter.set(null);
+    headerValue.set(v3Token.substring(0, v3Token.lastIndexOf(' ')) + " AAAA");
+    extraRequestHeaders.put(PKIAuthenticationPlugin.HEADER_V2, v2Token);
+    HttpServletResponse response = mock(HttpServletResponse.class);
+    assertFalse(mock.authenticate(mockReq, response, filterChain));
+    verify(response).sendError(ArgumentMatchers.eq(401), anyString());
+    assertNull(wrappedRequestByFilter.get());
+
+    // A v3 header with a profile that is not accepted is ignored in favor of v2
+    System.setProperty(PKISignatureProfile.ACCEPT_PROFILES_PROP, "v2");
+    try (MockPKIAuthenticationPlugin legacy = new MockPKIAuthenticationPlugin(nodeName)) {
+      System.clearProperty(PKISignatureProfile.ACCEPT_PROFILES_PROP);
+      mockMetrics(legacy);
+      legacy.myKey = mock.myKey;
+      assertTrue(legacy.authenticate(mockReq, null, filterChain));
+      assertNotNull(wrappedRequestByFilter.get());
+    }
+  }
+
+  public void testV3HeaderWithOtherProfileRejected() throws Exception {
+    mock.solrRequestInfo = null;
+    mockSetHeaderOnRequest();
+    headerKey = PKIAuthenticationPlugin.HEADER_V3;
+
+    // The v2 token is not valid as a v3 header, and the profile is part of the signed data
+    String v2Token = headers.get(PKIAuthenticationPlugin.HEADER_V2);
+    String v3Token = headers.get(PKIAuthenticationPlugin.HEADER_V3);
+    for (String header :
+        List.of(
+            "v2 " + v2Token,
+            "rsa-sha384 " + v2Token,
+            "unknown " + v3Token.substring(v3Token.indexOf(' ') + 1),
+            "rsa-sha384",
+            "rsa-sha384 " + nodeName)) {
+      headerValue.set(header);
+      HttpServletResponse response = mock(HttpServletResponse.class);
+      assertFalse(header, mock.authenticate(mockReq, response, filterChain));
+      verify(response).sendError(ArgumentMatchers.eq(401), anyString());
+    }
+    assertNull(wrappedRequestByFilter.get());
+  }
+
+  public void testAcceptProfiles() throws Exception {
+    mock.solrRequestInfo = null;
+    mockSetHeaderOnRequest();
+
+    System.setProperty(PKISignatureProfile.ACCEPT_PROFILES_PROP, "rsa-sha384");
+    MockPKIAuthenticationPlugin strict = new MockPKIAuthenticationPlugin(nodeName);
+    System.setProperty(PKISignatureProfile.ACCEPT_PROFILES_PROP, "v2");
+    MockPKIAuthenticationPlugin legacy = new MockPKIAuthenticationPlugin(nodeName);
+    System.clearProperty(PKISignatureProfile.ACCEPT_PROFILES_PROP);
+    for (MockPKIAuthenticationPlugin plugin : List.of(strict, legacy)) {
+      mockMetrics(plugin);
+      plugin.myKey = mock.myKey;
+    }
+
+    headerValue.set(headers.get(PKIAuthenticationPlugin.HEADER_V2));
+    assertTrue(legacy.authenticate(mockReq, null, filterChain));
+    HttpServletResponse response = mock(HttpServletResponse.class);
+    assertFalse(strict.authenticate(mockReq, response, filterChain));
+    verify(response)
+        .setHeader(HttpHeader.WWW_AUTHENTICATE.asString(), PKIAuthenticationPlugin.HEADER_V3);
+
+    headerKey = PKIAuthenticationPlugin.HEADER_V3;
+    headerValue.set(headers.get(PKIAuthenticationPlugin.HEADER_V3));
+    assertTrue(strict.authenticate(mockReq, null, filterChain));
+    response = mock(HttpServletResponse.class);
+    assertFalse(legacy.authenticate(mockReq, response, filterChain));
+    verify(response)
+        .setHeader(HttpHeader.WWW_AUTHENTICATE.asString(), PKIAuthenticationPlugin.HEADER_V2);
+
+    strict.close();
+    legacy.close();
+  }
+
+  public void testSendProfiles() throws Exception {
+    System.setProperty(PKISignatureProfile.SEND_PROFILES_PROP, "rsa-sha384");
+    try (MockPKIAuthenticationPlugin strict = new MockPKIAuthenticationPlugin(nodeName)) {
+      strict.setHeader((k, v) -> headers.put(k, v));
+      assertEquals(Set.of(PKIAuthenticationPlugin.HEADER_V3), headers.keySet());
+    }
+
+    System.setProperty(PKISignatureProfile.SEND_PROFILES_PROP, "v2,nosuchprofile");
+    SolrException e =
+        expectThrows(SolrException.class, () -> new MockPKIAuthenticationPlugin(nodeName));
+    assertTrue(e.getMessage(), e.getMessage().contains("nosuchprofile"));
+    System.clearProperty(PKISignatureProfile.SEND_PROFILES_PROP);
+  }
+
+  public void testProfileSkippedWhenKeyTooShort() throws Exception {
+    ClassLoader loader = getClass().getClassLoader();
+    CloudConfig cloudConfig =
+        new CloudConfig.CloudConfigBuilder("localhost", 8983)
+            .setPkiHandlerPrivateKeyPath(
+                loader.getResource("cryptokeys/priv_key512_pkcs8.pem").toExternalForm())
+            .setPkiHandlerPublicKeyPath(
+                loader.getResource("cryptokeys/pub_key512.der").toExternalForm())
+            .build();
+    PublicKeyHandler shortKey = new PublicKeyHandler(new SolrNodeKeyPair(cloudConfig));
+    System.setProperty(PKISignatureProfile.SEND_PROFILES_PROP, "v2,rsa-sha384");
+    try (MockPKIAuthenticationPlugin plugin = new MockPKIAuthenticationPlugin(nodeName, shortKey)) {
+      plugin.setHeader((k, v) -> headers.put(k, v));
+      assertEquals(Set.of(PKIAuthenticationPlugin.HEADER_V2), headers.keySet());
+    }
+
+    System.setProperty(PKISignatureProfile.SEND_PROFILES_PROP, "rsa-sha384");
+    try {
+      expectThrows(SolrException.class, () -> new MockPKIAuthenticationPlugin(nodeName, shortKey));
+    } finally {
+      System.clearProperty(PKISignatureProfile.SEND_PROFILES_PROP);
+    }
+  }
+
+  public void testGeneratedKeySize() {
+    assertEquals(2048, ((RSAKey) mock.myKey).getModulus().bitLength());
+    System.setProperty(CryptoKeys.RSAKeyPair.KEY_SIZE_PROP, "1024");
+    try {
+      PublicKey key = new CryptoKeys.RSAKeyPair().getPublicKey();
+      assertEquals(1024, ((RSAKey) key).getModulus().bitLength());
+    } finally {
+      System.clearProperty(CryptoKeys.RSAKeyPair.KEY_SIZE_PROP);
+    }
+  }
+
   private HttpServletRequest createMockRequest(final AtomicReference<String> headerValue) {
     HttpServletRequest mockReq = mock(HttpServletRequest.class);
     when(mockReq.getHeader(any(String.class)))
+        .then(invocation -> requestHeader(invocation.getArgument(0)));
+    when(mockReq.getHeaders(any(String.class)))
         .then(
             invocation -> {
-              if (headerKey.equals(invocation.getArgument(0))) {
-                return headerValue.get();
-              } else return null;
+              String value = requestHeader(invocation.getArgument(0));
+              return value != null
+                  ? Collections.enumeration(List.of(value))
+                  : Collections.emptyEnumeration();
             });
     when(mockReq.getRequestURI()).thenReturn("/collection1/select");
     return mockReq;
+  }
+
+  private String requestHeader(String name) {
+    return headerKey.equals(name) ? headerValue.get() : extraRequestHeaders.get(name);
   }
 }

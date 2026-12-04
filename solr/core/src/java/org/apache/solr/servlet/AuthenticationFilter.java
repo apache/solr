@@ -147,8 +147,10 @@ public class AuthenticationFilter extends CoreContainerAwareHttpFilter {
   }
 
   private boolean isInternodePKI(HttpServletRequest req, CoreContainer cores) {
-    String headerV2 = req.getHeader(PKIAuthenticationPlugin.HEADER_V2);
-    return headerV2 != null && cores.getPkiAuthenticationSecurityBuilder() != null;
+    boolean hasPkiHeader =
+        req.getHeader(PKIAuthenticationPlugin.HEADER_V2) != null
+            || req.getHeader(PKIAuthenticationPlugin.HEADER_V3) != null;
+    return hasPkiHeader && cores.getPkiAuthenticationSecurityBuilder() != null;
   }
 
   private void logAuthAttempt(HttpServletRequest req) {

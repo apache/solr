@@ -32,15 +32,20 @@ import java.security.Principal;
 import java.security.PublicKey;
 import java.security.SignatureException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Enumeration;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 import org.apache.solr.client.solrj.jetty.HttpListenerFactory;
 import org.apache.solr.client.solrj.jetty.MutableListenerFactory;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.ExecutorUtil;
 import org.apache.solr.common.util.NamedList;
@@ -77,7 +82,10 @@ public class PKIAuthenticationPlugin extends AuthenticationPlugin
   private final PublicKeyHandler publicKeyHandler;
   private final CoreContainer cores;
   private final LoadingCache<String, PKIHeaderData> validatedHeaderCache;
-  private final LoadingCache<String, String> generatedV2TokenCache;
+  private final LoadingCache<String, PKIHeaderData> validatedV3HeaderCache;
+  private final LoadingCache<String, List<PKIHeader>> generatedTokenCache;
+  private final Set<PKISignatureProfile> sendProfiles;
+  private final Set<PKISignatureProfile> acceptProfiles;
   private static final int MAX_VALIDITY = Integer.getInteger("pkiauth.ttl", 10000);
   private final String myNodeName;
   private boolean interceptorRegistered = false;
@@ -94,6 +102,15 @@ public class PKIAuthenticationPlugin extends AuthenticationPlugin
     this.publicKeyHandler = publicKeyHandler;
     this.cores = cores;
     myNodeName = nodeName;
+    acceptProfiles = PKISignatureProfile.acceptProfiles();
+    sendProfiles = PKISignatureProfile.sendProfiles();
+    sendProfiles.removeIf(this::cannotSign);
+    if (sendProfiles.isEmpty()) {
+      throw new SolrException(
+          SolrException.ErrorCode.SERVER_ERROR,
+          "This node's key cannot sign with any profile in "
+              + PKISignatureProfile.SEND_PROFILES_PROP);
+    }
 
     // Don't expire after read, because there is no reason to add the overhead of updating expiry
     // information after each read. The expiration time here doesn't matter too much, because we
@@ -104,6 +121,11 @@ public class PKIAuthenticationPlugin extends AuthenticationPlugin
             .maximumSize(1000)
             .expireAfterWrite(MAX_VALIDITY, TimeUnit.MILLISECONDS)
             .build(this::decipherHeaderV2);
+    validatedV3HeaderCache =
+        Caffeine.newBuilder()
+            .maximumSize(1000)
+            .expireAfterWrite(MAX_VALIDITY, TimeUnit.MILLISECONDS)
+            .build(this::decipherHeaderV3);
     // We must expire much earlier than the max validity, because these cached Auth tokens still
     // need to be sent to the server, which will validate the TTL. If we expire at maxValidity, the
     // TTL check will always fail before the cache entry is expired.
@@ -114,12 +136,12 @@ public class PKIAuthenticationPlugin extends AuthenticationPlugin
     // runway for requests to come in to trigger an asynchronous-refresh before expiry causes a
     // synchronous-refresh.
     long shouldRefreshTime = Math.max(1, expireAfterTime / 2);
-    generatedV2TokenCache =
+    generatedTokenCache =
         Caffeine.newBuilder()
             .maximumSize(100)
             .refreshAfterWrite(shouldRefreshTime, TimeUnit.MILLISECONDS)
             .expireAfterWrite(expireAfterTime, TimeUnit.MILLISECONDS)
-            .build(this::generateTokenV2);
+            .build(this::generateTokens);
   }
 
   @Override
@@ -133,18 +155,25 @@ public class PKIAuthenticationPlugin extends AuthenticationPlugin
     // Getting the received time must be the first thing we do, processing the request can take time
     long receivedTime = System.currentTimeMillis();
 
-    String headerV2 = request.getHeader(HEADER_V2);
-    if (headerV2 == null) {
-      return sendError(response, "No PKI auth header was provided");
-    }
+    PKIHeaderData headerData;
+    String headerV3 = findAcceptedHeaderV3(request);
+    if (headerV3 != null) {
+      headerData = validatedV3HeaderCache.get(headerV3);
+    } else {
+      String headerV2 =
+          acceptProfiles.contains(PKISignatureProfile.V2) ? request.getHeader(HEADER_V2) : null;
+      if (headerV2 == null) {
+        return sendError(response, "No PKI auth header with an accepted profile was provided");
+      }
 
-    int nodeNameEnd = headerV2.indexOf(' ');
-    if (nodeNameEnd <= 0) {
-      // Do not log the value as it is likely gibberish
-      return sendError(response, "Could not parse node name from SolrAuthV2 header.");
-    }
+      int nodeNameEnd = headerV2.indexOf(' ');
+      if (nodeNameEnd <= 0) {
+        // Do not log the value as it is likely gibberish
+        return sendError(response, "Could not parse node name from SolrAuthV2 header.");
+      }
 
-    PKIHeaderData headerData = validatedHeaderCache.get(headerV2);
+      headerData = validatedHeaderCache.get(headerV2);
+    }
 
     if (headerData == null) {
       return sendError(response, "Could not validate PKI header.");
@@ -176,7 +205,9 @@ public class PKIAuthenticationPlugin extends AuthenticationPlugin
   private boolean sendError(HttpServletResponse response, String message) throws IOException {
     numErrors.inc();
     log.error(message);
-    response.setHeader(HttpHeader.WWW_AUTHENTICATE.asString(), HEADER_V2);
+    response.setHeader(
+        HttpHeader.WWW_AUTHENTICATE.asString(),
+        acceptProfiles.contains(PKISignatureProfile.V2) ? HEADER_V2 : HEADER_V3);
     response.sendError(HttpServletResponse.SC_UNAUTHORIZED, message);
     return false;
   }
@@ -191,6 +222,41 @@ public class PKIAuthenticationPlugin extends AuthenticationPlugin
     }
   }
 
+  private record PKIHeader(String name, String value) {}
+
+  private boolean cannotSign(PKISignatureProfile profile) {
+    try {
+      publicKeyHandler.getKeyPair().sign(profile.getAlgorithm(), new byte[0]);
+      return false;
+    } catch (SolrException e) {
+      log.warn(
+          "This node's key cannot sign with PKI signature profile {}, not sending it",
+          profile.getName(),
+          e);
+      return true;
+    }
+  }
+
+  /** Returns the first SolrAuthV3 header that has an accepted profile, or null. */
+  private String findAcceptedHeaderV3(HttpServletRequest request) {
+    Enumeration<String> headers = request.getHeaders(HEADER_V3);
+    while (headers != null && headers.hasMoreElements()) {
+      String header = headers.nextElement();
+      PKISignatureProfile profile = profileOfHeaderV3(header);
+      if (profile != null && acceptProfiles.contains(profile)) {
+        return header;
+      }
+    }
+    return null;
+  }
+
+  private static PKISignatureProfile profileOfHeaderV3(String header) {
+    int profileEnd = header.indexOf(' ');
+    PKISignatureProfile profile =
+        profileEnd > 0 ? PKISignatureProfile.fromName(header.substring(0, profileEnd)) : null;
+    return profile == PKISignatureProfile.V2 ? null : profile;
+  }
+
   private PublicKey getOrFetchPublicKey(String nodeName) {
     PublicKey key = keyCache.get(nodeName);
     if (key == null) {
@@ -203,44 +269,72 @@ public class PKIAuthenticationPlugin extends AuthenticationPlugin
   }
 
   private PKIHeaderData decipherHeaderV2(String header) {
-    String nodeName = header.substring(0, header.indexOf(' '));
-    PublicKey key = getOrFetchPublicKey(nodeName);
+    return decipherHeader(PKISignatureProfile.V2, header, header);
+  }
 
-    int sigStart = header.lastIndexOf(' ');
+  private PKIHeaderData decipherHeaderV3(String header) {
+    PKISignatureProfile profile = profileOfHeaderV3(header);
+    return decipherHeader(profile, header, header.substring(profile.getName().length() + 1));
+  }
 
-    String data = header.substring(0, sigStart);
-    byte[] sig;
-    try {
-      sig = Base64.getDecoder().decode(header.substring(sigStart + 1));
-    } catch (IllegalArgumentException e) {
-      log.warn("Could not parse signature in SolrAuthV2 header as base64");
+  /**
+   * @param header the full header value, of which all but the signature is signed
+   * @param token the "node user timestamp signature" part of the header
+   */
+  private PKIHeaderData decipherHeader(PKISignatureProfile profile, String header, String token) {
+    int nodeNameEnd = token.indexOf(' ');
+    int sigStart = token.lastIndexOf(' ');
+    if (nodeNameEnd <= 0 || sigStart <= nodeNameEnd) {
+      log.warn("Could not parse PKI auth header");
       return null;
     }
-    PKIHeaderData rv = validateSignature(data, sig, key, false);
+    String nodeName = token.substring(0, nodeNameEnd);
+    PublicKey key = getOrFetchPublicKey(nodeName);
+
+    String signedData = header.substring(0, header.lastIndexOf(' '));
+    String data = token.substring(0, sigStart);
+    byte[] sig;
+    try {
+      sig = Base64.getDecoder().decode(token.substring(sigStart + 1));
+    } catch (IllegalArgumentException e) {
+      log.warn("Could not parse signature in PKI auth header as base64");
+      return null;
+    }
+    PKIHeaderData rv = validateSignature(profile, signedData, data, sig, key, false);
     if (rv == null) {
       log.warn("Failed to verify signature, trying after refreshing the key ");
       key = fetchPublicKeyFromRemote(nodeName);
-      rv = validateSignature(data, sig, key, true);
+      rv = validateSignature(profile, signedData, data, sig, key, true);
     }
 
     return rv;
   }
 
-  private PKIHeaderData validateSignature(String data, byte[] sig, PublicKey key, boolean isRetry) {
+  /**
+   * @param signedData the signed part of the header
+   * @param data the "node user timestamp" part of the header
+   */
+  private PKIHeaderData validateSignature(
+      PKISignatureProfile profile,
+      String signedData,
+      String data,
+      byte[] sig,
+      PublicKey key,
+      boolean isRetry) {
     if (key == null) {
       log.warn("Key is null when attempting to validate signature; skipping...");
       return null;
     }
 
     try {
-      if (CryptoKeys.verifySha256(data.getBytes(UTF_8), sig, key)) {
+      if (CryptoKeys.verify(profile.getAlgorithm(), signedData.getBytes(UTF_8), sig, key)) {
         int timestampStart = data.lastIndexOf(' ');
         PKIHeaderData rv = new PKIHeaderData();
         String ts = data.substring(timestampStart + 1);
         try {
           rv.timestamp = Long.parseLong(ts);
         } catch (NumberFormatException e) {
-          log.error("SolrAuthV2 header error, cannot parse {} as timestamp", ts);
+          log.error("PKI auth header error, cannot parse {} as timestamp", ts);
           return null;
         }
         rv.userName = data.substring(data.indexOf(' ') + 1, timestampStart);
@@ -349,9 +443,12 @@ public class PKIAuthenticationPlugin extends AuthenticationPlugin
 
             final Optional<String> preFetchedUser = getUserFromJettyRequest(request);
             preFetchedUser
-                .map(generatedV2TokenCache::get)
+                .map(generatedTokenCache::get)
                 .ifPresent(
-                    token -> request.headers(httpFields -> httpFields.add(HEADER_V2, token)));
+                    tokens ->
+                        request.headers(
+                            httpFields ->
+                                tokens.forEach(t -> httpFields.add(t.name(), t.value()))));
           }
 
           private void cachePreFetchedUserOnJettyRequest(Request request) {
@@ -382,8 +479,7 @@ public class PKIAuthenticationPlugin extends AuthenticationPlugin
         // so we do not need to set a principal
         return Optional.empty();
       } else {
-        assert principal.getName() != null;
-        return Optional.of(principal.getName());
+        return headerUserName(principal);
       }
     } else {
       if (!isSolrThread()) {
@@ -397,21 +493,48 @@ public class PKIAuthenticationPlugin extends AuthenticationPlugin
     }
   }
 
-  private String generateTokenV2(String user) {
+  /** The user name that represents the principal in the header, if it can be represented. */
+  // Identity against the internal singleton is intentionally stricter than equals().
+  @SuppressWarnings("ReferenceEquality")
+  private static Optional<String> headerUserName(Principal principal) {
+    if (principal == CLUSTER_MEMBER_NODE) {
+      return Optional.of(NODE_IS_USER);
+    }
+    String name = principal.getName();
+    if (name == null
+        || name.isBlank()
+        || NODE_IS_USER.equals(name)
+        || name.chars().anyMatch(Character::isISOControl)) {
+      log.warn("Principal name cannot be sent in a PKI auth header, sending none");
+      return Optional.empty();
+    }
+    return Optional.of(name);
+  }
+
+  /** Generates one header per send profile. */
+  private List<PKIHeader> generateTokens(String user) {
     assert user != null;
     String s = myNodeName + " " + user + " " + Instant.now().toEpochMilli();
 
-    byte[] payload = s.getBytes(UTF_8);
-    byte[] signature = publicKeyHandler.getKeyPair().signSha256(payload);
-    String base64Signature = Base64.getEncoder().encodeToString(signature);
-    return s + " " + base64Signature;
+    List<PKIHeader> headers = new ArrayList<>(sendProfiles.size());
+    for (PKISignatureProfile profile : sendProfiles) {
+      boolean isV2 = profile == PKISignatureProfile.V2;
+      String signedData = isV2 ? s : profile.getName() + " " + s;
+      byte[] signature =
+          publicKeyHandler.getKeyPair().sign(profile.getAlgorithm(), signedData.getBytes(UTF_8));
+      headers.add(
+          new PKIHeader(
+              isV2 ? HEADER_V2 : HEADER_V3,
+              signedData + " " + Base64.getEncoder().encodeToString(signature)));
+    }
+    return headers;
   }
 
   @VisibleForTesting
   void setHeader(BiConsumer<String, String> httpRequest) {
     getUser()
-        .map(generatedV2TokenCache::get)
-        .ifPresent(token -> httpRequest.accept(HEADER_V2, token));
+        .map(generatedTokenCache::get)
+        .ifPresent(tokens -> tokens.forEach(t -> httpRequest.accept(t.name(), t.value())));
   }
 
   boolean isSolrThread() {
@@ -434,6 +557,10 @@ public class PKIAuthenticationPlugin extends AuthenticationPlugin
   }
 
   public static final String HEADER_V2 = "SolrAuthV2";
+
+  /** Header with value {@code <profile> <node> <user> <timestamp> <signature>}. */
+  public static final String HEADER_V3 = "SolrAuthV3";
+
   public static final String NODE_IS_USER = "$";
   // special principal to denote the cluster member
   public static final Principal CLUSTER_MEMBER_NODE = new SimplePrincipal("$");

@@ -49,6 +49,14 @@ public class PKIAuthenticationIntegrationTest extends SolrCloudAuthTestCase {
                 "authentication",
                 Map.of("class", MockAuthenticationPlugin.class.getName())));
 
+    if (random().nextBoolean()) {
+      String profiles = random().nextBoolean() ? "rsa-sha384" : "v2,rsa-sha384";
+      System.setProperty(PKISignatureProfile.SEND_PROFILES_PROP, profiles);
+      if (random().nextBoolean()) {
+        System.setProperty(PKISignatureProfile.ACCEPT_PROFILES_PROP, profiles);
+      }
+    }
+
     configureCluster(2)
         .addConfig("conf", configset("cloud-minimal"))
         .withSecurityJson(SECURITY_CONF)
