@@ -84,6 +84,10 @@ Test group filters can be combined into Boolean expressions:
 
 gradlew -p solr/core test -Ptests.filter="default and not(@awaitsfix)"
 
+Docker (Testcontainers) based tests are skipped if Docker isn't available.
+-Ptests.docker=false (or env var TESTS_DOCKER) skips them without contacting
+Docker; =true fails them if Docker is unavailable.
+
 
 Reiteration ("beasting")
 ------------------------
