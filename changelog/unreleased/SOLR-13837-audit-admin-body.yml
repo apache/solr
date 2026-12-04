@@ -8,3 +8,5 @@ authors:
 links:
   - name: SOLR-13837
     url: https://issues.apache.org/jira/browse/SOLR-13837
+  - name: PR#5443
+    url: https://github.com/apache/solr/pull/5443
