@@ -16,6 +16,7 @@
  */
 package org.apache.solr.util;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.invoke.MethodHandles;
@@ -35,9 +36,11 @@ import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.security.interfaces.RSAKey;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.HashMap;
@@ -45,6 +48,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.common.util.EnvUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -52,49 +56,97 @@ import org.slf4j.LoggerFactory;
 public final class CryptoKeys {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
+  /**
+   * Deprecated opt-in that also accepts legacy SHA1withRSA signatures and RSA keys shorter than
+   * {@value #MIN_KEY_BITS} bits.
+   */
+  public static final String SHA1_ENABLED_PROP = "solr.packages.sha1.enabled";
+
+  public static final int MIN_KEY_BITS = 2048;
+
+  /** Appended to errors raised when no trusted key verifies a signature. */
+  public static final String SIGNATURE_HINT =
+      " Signatures must be SHA512withRSA with a key of at least "
+          + MIN_KEY_BITS
+          + " bits. Legacy SHA1 signatures are only accepted with -D"
+          + SHA1_ENABLED_PROP
+          + "=true";
+
+  private static final String SHA512_WITH_RSA = "SHA512withRSA";
+  private static final String SHA1_WITH_RSA = "SHA1withRSA";
+
   private final Map<String, PublicKey> keys;
-  private Exception exception;
+  private final boolean sha1Enabled = EnvUtils.getPropertyAsBool(SHA1_ENABLED_PROP, false);
 
   public CryptoKeys(Map<String, byte[]> trustedKeys) throws Exception {
     HashMap<String, PublicKey> m = new HashMap<>();
     for (Map.Entry<String, byte[]> e : trustedKeys.entrySet()) {
-      m.put(e.getKey(), getX509PublicKey(e.getValue()));
+      PublicKey key = getX509PublicKey(e.getValue());
+      int bits = ((RSAKey) key).getModulus().bitLength();
+      if (bits < MIN_KEY_BITS && !sha1Enabled) {
+        log.warn(
+            "Ignoring public key {} of {} bits, minimum is {}. Set {}=true to allow it.",
+            e.getKey(),
+            bits,
+            MIN_KEY_BITS,
+            SHA1_ENABLED_PROP);
+        continue;
+      }
+      m.put(e.getKey(), key);
     }
     this.keys = Map.copyOf(m);
   }
 
-  /** Try with all signatures and return the name of the signature that matched */
+  /** Try with all keys and return the name of the key that matched, or null */
   public String verify(String sig, ByteBuffer data) {
-    exception = null;
-    for (Map.Entry<String, PublicKey> entry : keys.entrySet()) {
-      boolean verified;
-      try {
-        verified = CryptoKeys.verify(entry.getValue(), Base64.getDecoder().decode(sig), data);
-        log.debug("verified {} ", verified);
-        if (verified) return entry.getKey();
-      } catch (Exception e) {
-        exception = e;
-        log.debug("NOT verified  ");
-      }
-    }
-
-    return null;
+    return verify(sig, new ByteArrayInputStream(data.array(), data.arrayOffset(), data.limit()));
   }
 
+  /** Try with all keys and return the name of the key that matched, or null */
   public String verify(String sig, InputStream is) {
-    exception = null;
+    record Candidate(String keyName, String algorithm, Signature signature) {}
+    List<Candidate> candidates = new ArrayList<>();
     for (Map.Entry<String, PublicKey> entry : keys.entrySet()) {
-      boolean verified;
-      try {
-        verified = CryptoKeys.verify(entry.getValue(), Base64.getDecoder().decode(sig), is);
-        log.debug("verified {} ", verified);
-        if (verified) return entry.getKey();
-      } catch (Exception e) {
-        exception = e;
-        log.debug("NOT verified  ");
+      for (String algorithm :
+          sha1Enabled ? List.of(SHA512_WITH_RSA, SHA1_WITH_RSA) : List.of(SHA512_WITH_RSA)) {
+        try {
+          Signature signature = Signature.getInstance(algorithm);
+          signature.initVerify(entry.getValue());
+          candidates.add(new Candidate(entry.getKey(), algorithm, signature));
+        } catch (NoSuchAlgorithmException e) {
+          throw new SolrException(SolrException.ErrorCode.SERVER_ERROR, e);
+        } catch (InvalidKeyException e) {
+          log.debug("Cannot use key {}", entry.getKey(), e);
+        }
       }
     }
-
+    try {
+      byte[] sigBytes = Base64.getDecoder().decode(sig);
+      byte[] buf = new byte[8192];
+      int sz;
+      while ((sz = is.read(buf)) != -1) {
+        for (Candidate c : candidates) {
+          c.signature.update(buf, 0, sz);
+        }
+      }
+      for (Candidate c : candidates) {
+        try {
+          if (c.signature.verify(sigBytes)) {
+            if (SHA1_WITH_RSA.equals(c.algorithm)) {
+              log.warn(
+                  "Accepted deprecated SHA1 signature for key {}. Re-sign with SHA512; {} will be removed.",
+                  c.keyName,
+                  SHA1_ENABLED_PROP);
+            }
+            return c.keyName;
+          }
+        } catch (SignatureException e) {
+          log.debug("NOT verified with key {}", c.keyName, e);
+        }
+      }
+    } catch (IOException | SignatureException | IllegalArgumentException e) {
+      log.debug("NOT verified", e);
+    }
     return null;
   }
 
@@ -106,49 +158,6 @@ public final class CryptoKeys {
       return kf.generatePublic(spec);
     } catch (NoSuchAlgorithmException e) {
       throw new AssertionError("JVM spec is required to support RSA", e);
-    }
-  }
-
-  /**
-   * Verify the signature of a file
-   *
-   * @param publicKey the public key used to sign this
-   * @param sig the signature
-   * @param data The data tha is signed
-   */
-  public static boolean verify(PublicKey publicKey, byte[] sig, ByteBuffer data)
-      throws InvalidKeyException, SignatureException {
-    data = ByteBuffer.wrap(data.array(), data.arrayOffset(), data.limit());
-    try {
-      Signature signature = Signature.getInstance("SHA1withRSA");
-      signature.initVerify(publicKey);
-      signature.update(data);
-      return signature.verify(sig);
-    } catch (NoSuchAlgorithmException e) {
-      // wil not happen
-      throw new SolrException(SolrException.ErrorCode.SERVER_ERROR, e);
-    }
-  }
-
-  public static boolean verify(PublicKey publicKey, byte[] sig, InputStream is)
-      throws InvalidKeyException, SignatureException, IOException {
-    try {
-      Signature signature = Signature.getInstance("SHA1withRSA");
-      signature.initVerify(publicKey);
-      byte[] buf = new byte[1024];
-      while (true) {
-        int sz = is.read(buf);
-        if (sz == -1) break;
-        signature.update(buf, 0, sz);
-      }
-      try {
-        return signature.verify(sig);
-      } catch (SignatureException e) {
-        return false;
-      }
-    } catch (NoSuchAlgorithmException e) {
-      // will not happen
-      throw new SolrException(SolrException.ErrorCode.SERVER_ERROR, e);
     }
   }
 

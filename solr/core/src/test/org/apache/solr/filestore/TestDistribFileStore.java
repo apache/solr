@@ -24,6 +24,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.lang.invoke.MethodHandles;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyFactory;
+import java.security.Signature;
+import java.security.spec.PKCS8EncodedKeySpec;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -74,15 +79,15 @@ public class TestDistribFileStore extends SolrCloudTestCase {
             .addConfig("conf", configset("cloud-minimal"))
             .configure();
     try {
-      byte[] derFile = readFile("cryptokeys/pub_key512.der");
-      uploadKey(derFile, ClusterFileStore.KEYS_DIR + "/pub_key512.der", cluster);
+      byte[] derFile = readFile("cryptokeys/pub_key2048.der");
+      uploadKey(derFile, ClusterFileStore.KEYS_DIR + "/pub_key2048.der", cluster);
 
       try {
         postFile(
             cluster.getSolrClient(),
             getFileContent("runtimecode/runtimelibs.jar.bin"),
             "/package/mypkg/v1.0/runtimelibs.jar",
-            "j+Rflxi64tXdqosIhbusqi6GTwZq8znunC/dzwcWW0/dHlFGKDurOaE1Nz9FSPJuXbHkVLj638yZ0Lp1ssnoYA==");
+            sign("runtimecode/runtimelibs_v2.jar.bin"));
         fail("should have failed because of wrong signature ");
       } catch (RemoteSolrException e) {
         assertThat(e.getMessage(), containsString("Signature does not match"));
@@ -92,14 +97,14 @@ public class TestDistribFileStore extends SolrCloudTestCase {
           cluster.getSolrClient(),
           getFileContent("runtimecode/runtimelibs.jar.bin"),
           "/package/mypkg/v1.0/runtimelibs.jar",
-          "L3q/qIGs4NaF6JiO0ZkMUFa88j0OmYc+I6O7BOdNuMct/xoZ4h73aZHZGc0+nmI1f/U3bOlMPINlSOM6LK3JpQ==");
+          sign("runtimecode/runtimelibs.jar.bin"));
 
       UploadToFileStoreResponse rsp =
           postFile(
               cluster.getSolrClient(),
               getFileContent("runtimecode/runtimelibs.jar.bin"),
               "/package/mypkg/v1.0/runtimelibs.jar",
-              "L3q/qIGs4NaF6JiO0ZkMUFa88j0OmYc+I6O7BOdNuMct/xoZ4h73aZHZGc0+nmI1f/U3bOlMPINlSOM6LK3JpQ==");
+              sign("runtimecode/runtimelibs.jar.bin"));
 
       assertTrue(
           Objects.requireNonNullElse(rsp.message, "").contains("File with same metadata exists "));
@@ -114,8 +119,7 @@ public class TestDistribFileStore extends SolrCloudTestCase {
               ":files:/package/mypkg/v1.0[0]:name", "runtimelibs.jar",
               ":files:/package/mypkg/v1.0[0]:sha512",
                   "d01b51de67ae1680a84a813983b1de3b592fc32f1a22b662fc9057da5953abd1b72476388ba342cad21671cd0b805503c78ab9075ff2f3951fdf75fa16981420",
-              ":files:/package/mypkg/v1.0[0]:sig[0]",
-                  "L3q/qIGs4NaF6JiO0ZkMUFa88j0OmYc+I6O7BOdNuMct/xoZ4h73aZHZGc0+nmI1f/U3bOlMPINlSOM6LK3JpQ=="));
+              ":files:/package/mypkg/v1.0[0]:sig[0]", sign("runtimecode/runtimelibs.jar.bin")));
 
       assertResponseValues(
           10,
@@ -396,6 +400,21 @@ public class TestDistribFileStore extends SolrCloudTestCase {
     postFile(cluster.getSolrClient(), fileContent, path, sig);
 
     checkAllNodesForFile(cluster, path, Map.of(":files:" + path + ":sha512", sha512), false);
+  }
+
+  /**
+   * Returns the base64 SHA512withRSA signature of a classpath resource, by the 2048-bit test key
+   */
+  public static String sign(String fname) throws Exception {
+    String pem =
+        new String(readFile("cryptokeys/priv_key2048_pkcs8.pem"), StandardCharsets.UTF_8)
+            .replaceAll("-----(BEGIN|END) PRIVATE KEY-----", "");
+    Signature signature = Signature.getInstance("SHA512withRSA");
+    signature.initSign(
+        KeyFactory.getInstance("RSA")
+            .generatePrivate(new PKCS8EncodedKeySpec(Base64.getMimeDecoder().decode(pem))));
+    signature.update(readFile(fname));
+    return Base64.getEncoder().encodeToString(signature.sign());
   }
 
   /**
