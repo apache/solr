@@ -92,6 +92,7 @@ import org.apache.solr.response.ResponseWritersRegistry;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.security.AuditEvent;
 import org.apache.solr.security.AuditEvent.EventType;
+import org.apache.solr.security.AuditLoggerPlugin;
 import org.apache.solr.security.AuthenticationPlugin;
 import org.apache.solr.security.AuthorizationContext;
 import org.apache.solr.security.AuthorizationContext.CollectionRequest;
@@ -167,7 +168,7 @@ public class HttpSolrCall {
       HttpServletResponse response,
       boolean retry) {
     this.cores = cores;
-    this.req = request;
+    this.req = shouldCaptureBodyForAudit(cores) ? new AuditBodyCapturingRequest(request) : request;
     this.response = response;
     this.retry = retry;
     this.requestType = RequestType.UNKNOWN;
@@ -465,6 +466,7 @@ public class HttpSolrCall {
 
     try {
       init();
+      enableAuditBodyCapture();
 
       TraceUtils.ifNotNoop(getSpan(), this::populateTracingSpan);
 
@@ -521,7 +523,10 @@ public class HttpSolrCall {
             EventType eventType = exception == null ? COMPLETED : ERROR;
             double time = solrReq.getRequestTimer().getTime();
             cores.audit(
-                () -> new AuditEvent(eventType, req, getAuthCtx(), time, exception), eventType);
+                () ->
+                    new AuditEvent(eventType, req, getAuthCtx(), time, exception)
+                        .setRequestBody(getAuditBody()),
+                eventType);
             HttpCacheHeaderUtil.checkHttpCachingVeto(solrRsp, resp, reqMethod);
             Iterator<Map.Entry<String, String>> headers = solrRsp.httpHeaders();
             while (headers.hasNext()) {
@@ -538,7 +543,7 @@ public class HttpSolrCall {
           return action;
       }
     } catch (Throwable ex) {
-      cores.audit(() -> new AuditEvent(ERROR, ex, req), ERROR);
+      cores.audit(() -> new AuditEvent(ERROR, ex, req).setRequestBody(getAuditBody()), ERROR);
       sendError(ex);
       // walk the entire cause chain to search for an Error
       Throwable t = ex;
@@ -753,7 +758,9 @@ public class HttpSolrCall {
     Exception ex = solrResp.getException();
     EventType eventType = ex == null ? COMPLETED : ERROR;
     double time = solrReq.getRequestTimer().getTime();
-    cores.audit(() -> new AuditEvent(eventType, req, getAuthCtx(), time, ex), eventType);
+    cores.audit(
+        () -> new AuditEvent(eventType, req, getAuthCtx(), time, ex).setRequestBody(getAuditBody()),
+        eventType);
   }
 
   /**
@@ -1032,6 +1039,45 @@ public class HttpSolrCall {
       assert false : e.toString();
       return null;
     }
+  }
+
+  private static boolean shouldCaptureBodyForAudit(CoreContainer cores) {
+    AuditLoggerPlugin auditLogger = cores == null ? null : cores.getAuditLoggerPlugin();
+    return auditLogger != null && auditLogger.isLogRequestBody();
+  }
+
+  /**
+   * Captures the body of ADMIN requests for the audit log. Skipped for the security config APIs,
+   * whose bodies carry credentials, and for content that is not JSON, XML or text.
+   */
+  private void enableAuditBodyCapture() {
+    if (req instanceof AuditBodyCapturingRequest capturingRequest
+        && requestType == RequestType.ADMIN
+        && isLoggableContentType(req.getContentType())
+        && !isSecurityConfigPath(path)) {
+      capturingRequest.enableCapture();
+    }
+  }
+
+  static boolean isLoggableContentType(String contentType) {
+    if (contentType == null) {
+      return false;
+    }
+    String type = contentType.toLowerCase(Locale.ROOT);
+    return type.contains("json") || type.contains("xml") || type.startsWith("text/");
+  }
+
+  static boolean isSecurityConfigPath(String path) {
+    return path != null
+        && (path.contains("/security/")
+            || path.endsWith("/authentication")
+            || path.endsWith("/authorization"));
+  }
+
+  private String getAuditBody() {
+    return req instanceof AuditBodyCapturingRequest capturingRequest
+        ? capturingRequest.getCapturedBody()
+        : null;
   }
 
   private AuthorizationContext getAuthCtx() {

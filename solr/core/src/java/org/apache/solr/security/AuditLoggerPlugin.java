@@ -64,6 +64,7 @@ public abstract class AuditLoggerPlugin implements Closeable, Runnable, SolrInfo
   static final String PARAM_QUEUE_SIZE = "queueSize";
   static final String PARAM_NUM_THREADS = "numThreads";
   static final String PARAM_MUTE_RULES = "muteRules";
+  static final String PARAM_LOG_REQUEST_BODY = "logRequestBody";
   private static final int DEFAULT_QUEUE_SIZE = 4096;
   private static final int DEFAULT_NUM_THREADS =
       Math.max(2, Runtime.getRuntime().availableProcessors() / 2);
@@ -78,6 +79,7 @@ public abstract class AuditLoggerPlugin implements Closeable, Runnable, SolrInfo
   private ExecutorService executorService;
   private boolean closed;
   private MuteRules muteRules;
+  private boolean logRequestBody = true;
 
   protected SolrMetricsContext solrMetricsContext;
   protected AttributedLongCounter numLogged;
@@ -123,6 +125,10 @@ public abstract class AuditLoggerPlugin implements Closeable, Runnable, SolrInfo
                 String.valueOf(pluginConfig.getOrDefault(PARAM_NUM_THREADS, DEFAULT_NUM_THREADS)))
             : 1;
     muteRules = new MuteRules(pluginConfig.remove(PARAM_MUTE_RULES));
+    logRequestBody =
+        Boolean.parseBoolean(
+            String.valueOf(pluginConfig.getOrDefault(PARAM_LOG_REQUEST_BODY, true)));
+    pluginConfig.remove(PARAM_LOG_REQUEST_BODY);
     pluginConfig.remove(PARAM_ASYNC);
     pluginConfig.remove(PARAM_BLOCKASYNC);
     pluginConfig.remove(PARAM_QUEUE_SIZE);
@@ -238,6 +244,11 @@ public abstract class AuditLoggerPlugin implements Closeable, Runnable, SolrInfo
         auditsInFlight.decrementAndGet();
       }
     }
+  }
+
+  /** Whether the body of ADMIN requests should be captured for audit events. */
+  public boolean isLogRequestBody() {
+    return logRequestBody;
   }
 
   /**
