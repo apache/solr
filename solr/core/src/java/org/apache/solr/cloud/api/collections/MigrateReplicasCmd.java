@@ -83,7 +83,7 @@ public class MigrateReplicasCmd implements CollApiCmds.CollectionApiCommand {
         throw new SolrException(
             SolrException.ErrorCode.BAD_REQUEST,
             "Target nodes: "
-                + String.join(",", targetNodes)
+                + String.join(",", nonDataTargetNodes)
                 + " have node role data:off, therefore replicas cannot be migrated to them");
       }
     }
