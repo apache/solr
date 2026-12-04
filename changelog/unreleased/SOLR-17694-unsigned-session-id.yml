@@ -1,0 +1,11 @@
+title: >
+  With ZooKeeper servers whose server ID (myid) is 128 or more, OVERSEERSTATUS now reports the
+  correct Overseer leader, and Overseer role changes and REBALANCELEADERS find the right nodes.
+  Election node names now carry the ZooKeeper session ID as an unsigned number.
+type: fixed
+authors:
+  - name: aadrian
+    nick: aadrian
+links:
+  - name: SOLR-17694
+    url: https://issues.apache.org/jira/browse/SOLR-17694
