@@ -153,6 +153,7 @@ public class UpdateRequestHandler extends ContentStreamHandlerBase
     registry.put("text/csv", registry.get("application/csv"));
     registry.put("text/xml", registry.get("application/xml"));
     registry.put("text/json", registry.get("application/json"));
+    registry.put(JsonLoader.COMMANDS_CONTENT_TYPE, registry.get("application/json"));
     ContentStreamLoader ndJsonLoader = new NDJsonLoader().init(p);
     for (String contentType : NDJsonLoader.CONTENT_TYPES) {
       registry.put(contentType, ndJsonLoader);

@@ -1,0 +1,10 @@
+title: >
+  The `json.command` request parameter for JSON updates is deprecated, to be removed in Solr 11. Use `/update/json/docs`
+  for documents. JSON update commands can now be sent with Content-Type `application/vnd.solr.commands+json`.
+type: deprecated
+authors:
+  - name: Jan Høydahl
+    nick: janhoy
+links:
+  - name: SOLR-18453
+    url: https://issues.apache.org/jira/browse/SOLR-18453
