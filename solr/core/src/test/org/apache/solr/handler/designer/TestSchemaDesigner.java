@@ -31,6 +31,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -158,6 +159,112 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     assertFalse(cc.getZkController().getClusterState().hasCollection(mutableId));
     SolrZkClient zkClient = cc.getZkController().getZkClient();
     assertFalse(zkClient.exists("/configs/" + mutableId));
+  }
+
+  @Test
+  public void testDesignerWithoutMultilingualConfigSet() throws Exception {
+    // simulate the slim distribution: no _multilingual in ZooKeeper nor bundled on disk
+    var service = cc.getConfigSetService();
+    if (service.checkConfigExists(MULTILINGUAL_CONFIGSET_NAME)) {
+      service.deleteConfig(MULTILINGUAL_CONFIGSET_NAME);
+    }
+    String installDir = System.getProperty("solr.install.dir");
+    System.setProperty("solr.install.dir", createTempDir().toString());
+    try {
+      assertTrue(availableLanguages().isEmpty());
+      assertFalse(service.checkConfigExists(MULTILINGUAL_CONFIGSET_NAME));
+      String configSet = "slimDistributionDesign";
+      SchemaDesignerResponse response = schemaDesigner.prepNewSchema(configSet, null);
+      assertNotNull(response.schemaVersion);
+      var helper = new SchemaDesignerConfigSetHelper(cc, SchemaDesigner.newSchemaSuggester());
+      String mutableId = getMutableId(configSet);
+      var schema =
+          helper.syncLanguageSpecificObjectsAndFiles(
+              mutableId,
+              helper.loadLatestSchema(mutableId),
+              List.of(),
+              true,
+              DEFAULT_CONFIGSET_NAME);
+      schema = helper.removeDynamicFields(schema);
+      schema = helper.restoreDynamicFields(mutableId, schema, List.of(), DEFAULT_CONFIGSET_NAME);
+      assertNotNull(schema.getFieldTypeByName("text_general"));
+      assertNotNull(schema.getFieldOrNull("*_txt"));
+      assertNull(schema.getFieldTypeByName("text_fr"));
+    } finally {
+      System.setProperty("solr.install.dir", installDir);
+    }
+  }
+
+  @Test
+  public void testAvailableLanguagesFollowMultilingualSchema() throws Exception {
+    Map<String, String> languages = availableLanguages();
+    assertEquals("English", languages.get("en"));
+    assertEquals("Czech", languages.get("cs"));
+    assertFalse(languages.containsKey("cz"));
+    assertEquals("Persian", languages.get("fa"));
+    assertEquals("CJK bigram", languages.get("cjk"));
+    assertTrue(languages.containsKey("fr"));
+    assertFalse(languages.containsKey("general"));
+    assertFalse(languages.containsKey("ws"));
+    assertFalse(languages.containsKey("en_splitting"));
+    var names = List.copyOf(languages.values());
+    assertEquals(names.stream().sorted().toList(), names);
+
+    var service = cc.getConfigSetService();
+    byte[] original =
+        service.downloadFileFromConfig(MULTILINGUAL_CONFIGSET_NAME, "managed-schema.xml");
+    try {
+      var helper = new SchemaDesignerConfigSetHelper(cc, SchemaDesigner.newSchemaSuggester());
+      var schema = helper.loadLatestSchema(MULTILINGUAL_CONFIGSET_NAME);
+      schema = schema.deleteDynamicFields(List.of("*_txt_fr"));
+      schema = schema.deleteFieldTypes(List.of("text_fr"));
+      var ukrainian =
+          schema.newFieldType(
+              "text_uk",
+              "solr.TextField",
+              Map.of(
+                  "name", "text_uk",
+                  "class", "solr.TextField",
+                  "analyzer", Map.of("tokenizer", Map.of("name", "standard"))));
+      schema = schema.addFieldTypes(List.of(ukrainian), false);
+      schema.persistManagedSchema(false);
+
+      languages = availableLanguages();
+      assertEquals("Ukrainian", languages.get("uk"));
+      assertFalse(languages.containsKey("fr"));
+      assertEquals("English", languages.get("en"));
+    } finally {
+      service.uploadFileToConfig(MULTILINGUAL_CONFIGSET_NAME, "managed-schema.xml", original, true);
+    }
+  }
+
+  @SuppressWarnings("unchecked")
+  private Map<String, String> availableLanguages() throws Exception {
+    var response =
+        SolrJacksonMapper.getObjectMapper()
+            .convertValue(schemaDesigner.listDesignerConfigs(), Map.class);
+    var languages = (List<Map<String, String>>) response.get("availableLanguages");
+    assertNotNull("Language choices must be included in the configs response", languages);
+    Map<String, String> result = new LinkedHashMap<>();
+    for (var language : languages) {
+      result.put(language.get("code"), language.get("name"));
+    }
+    assertEquals("Language codes must be unique", languages.size(), result.size());
+    return result;
+  }
+
+  @Test
+  public void testBuiltInConfigSetsAreNotEditable() throws Exception {
+    Map<String, Integer> configs = schemaDesigner.listEnabledConfigs();
+    assertFalse(configs.containsKey("_default"));
+    assertFalse(configs.containsKey(MULTILINGUAL_CONFIGSET_NAME));
+    for (String config : List.of("_default", MULTILINGUAL_CONFIGSET_NAME)) {
+      SolrException error =
+          expectThrows(
+              SolrException.class,
+              () -> schemaDesigner.analyze(config, null, null, null, null, null, null, null));
+      assertEquals(400, error.code());
+    }
   }
 
   @Test
@@ -369,9 +476,10 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
   @Test
   public void testAnalyzeRollsBackChangesTheCollectionCannotLoad() throws Exception {
     String configSet = "rollbackOnLoadFailure";
-    cc.getConfigSetService().copyConfig(DEFAULT_CONFIGSET_NAME, configSet);
+    when(mockReq.getContentStreams())
+        .thenReturn(List.of(new ContentStreamBase.StringStream("[{\"id\":\"1\"}]", JSON_MIME)));
+    schemaDesigner.analyze(configSet, null, DEFAULT_CONFIGSET_NAME, null, null, true, true, true);
     when(mockReq.getContentStreams()).thenReturn(null);
-    schemaDesigner.analyze(configSet, null, null, null, null, true, true, true);
 
     // text_general isn't a language type, so it survives language sync, but the Spanish stopwords
     // it now uses do not
@@ -587,7 +695,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     assertDesignerSettings(expSettings, response);
 
     List<String> filesInResp = response.files;
-    assertEquals(5, filesInResp.size());
+    assertEquals(6, filesInResp.size());
     assertTrue(filesInResp.contains("lang/stopwords_en.txt"));
 
     schemaVersion = response.schemaVersion;
@@ -607,7 +715,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     assertDesignerSettings(expSettings, response);
 
     filesInResp = response.files;
-    assertEquals(7, filesInResp.size());
+    assertEquals(8, filesInResp.size());
     assertTrue(filesInResp.contains("lang/stopwords_fr.txt"));
 
     schemaVersion = response.schemaVersion;
@@ -627,7 +735,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     assertDesignerSettings(expSettings, response);
 
     filesInResp = response.files;
-    assertEquals(43, filesInResp.size());
+    assertEquals(44, filesInResp.size());
     assertTrue(filesInResp.contains("lang/stopwords_fr.txt"));
     assertTrue(filesInResp.contains("lang/stopwords_en.txt"));
     assertTrue(filesInResp.contains("lang/stopwords_it.txt"));
