@@ -130,6 +130,7 @@ import org.apache.solr.cloud.OverseerTaskQueue.QueueEvent;
 import org.apache.solr.cloud.ZkController;
 import org.apache.solr.cloud.ZkController.NotInClusterStateException;
 import org.apache.solr.cloud.api.collections.AdminCmdContext;
+import org.apache.solr.cloud.api.collections.CollApiCmds;
 import org.apache.solr.cloud.api.collections.CollectionHandlingUtils;
 import org.apache.solr.cloud.api.collections.DistributedCollectionConfigSetCommandRunner;
 import org.apache.solr.cloud.api.collections.ReindexCollectionCmd;
@@ -363,6 +364,12 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
       }
       if (StrUtils.isNotBlank(adminCmdContext.getCallingLockId())) {
         additionalProps.put(CALLING_LOCK_ID_HEADER, adminCmdContext.getCallingLockId());
+      }
+      // MODIFYCOLLECTION waits for message keys to appear in the collection state, and a routed
+      // CREATEALIAS stores them as alias properties
+      if (adminCmdContext.getAction() != MODIFYCOLLECTION
+          && adminCmdContext.getAction() != CREATEALIAS) {
+        CollApiCmds.TraceAwareCommand.injectTraceContext(additionalProps);
       }
       m = m.plus(additionalProps);
       if (adminCmdContext.getAsyncId() != null) {

@@ -68,6 +68,7 @@ import static org.apache.solr.common.params.CommonParams.NAME;
 
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.context.Context;
+import io.opentelemetry.context.propagation.TextMapGetter;
 import java.lang.invoke.MethodHandles;
 import java.util.HashMap;
 import java.util.Map;
@@ -203,9 +204,38 @@ public class CollApiCmds {
 
   public static class TraceAwareCommand implements CollectionApiCommand {
 
+    private static final String MESSAGE_TRACE_PREFIX = "_trace.";
+
+    private static final TextMapGetter<ZkNodeProps> MESSAGE_GETTER =
+        new TextMapGetter<>() {
+          @Override
+          public Iterable<String> keys(ZkNodeProps message) {
+            return message.keySet().stream()
+                .filter(k -> k.startsWith(MESSAGE_TRACE_PREFIX))
+                .map(k -> k.substring(MESSAGE_TRACE_PREFIX.length()))
+                .toList();
+          }
+
+          @Override
+          public String get(ZkNodeProps message, String key) {
+            return message.getStr(MESSAGE_TRACE_PREFIX + key);
+          }
+        };
+
     private final CollectionApiCommand command;
-    private final Context ctx =
-        TraceUtils.extractContext(null); // allows trace id to be generated if missing
+
+    /** Adds the current trace context to a message bound for the Overseer. */
+    public static void injectTraceContext(Map<String, Object> message) {
+      if (Span.current().getSpanContext().isValid()) {
+        TraceUtils.getTextMapPropagator()
+            .inject(Context.current(), message, (m, k, v) -> m.put(MESSAGE_TRACE_PREFIX + k, v));
+      }
+    }
+
+    /** Reads the trace context added by {@link #injectTraceContext(Map)}, if any. */
+    public static Context extractTraceContext(ZkNodeProps message) {
+      return TraceUtils.getTextMapPropagator().extract(Context.current(), message, MESSAGE_GETTER);
+    }
 
     public TraceAwareCommand(CollectionApiCommand command) {
       this.command = command;
@@ -219,16 +249,17 @@ public class CollApiCmds {
       final Context localContext;
       if (Span.current().isRecording()) {
         localSpan = null;
-        localContext = ctx;
+        localContext = Context.current();
       } else {
         String collection =
             Optional.ofNullable(message.getStr(COLLECTION_PROP, message.getStr(NAME)))
                 .orElse("unknown");
         boolean isAsync = adminCmdContext.getAsyncId() != null;
+        Context parent = extractTraceContext(message);
         localSpan =
             TraceUtils.startCollectionApiCommandSpan(
-                command.getClass().getSimpleName(), collection, isAsync);
-        localContext = ctx.with(localSpan);
+                command.getClass().getSimpleName(), collection, isAsync, parent);
+        localContext = parent.with(localSpan);
       }
 
       try (var scope = localContext.makeCurrent()) {
