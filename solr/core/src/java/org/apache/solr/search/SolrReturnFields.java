@@ -157,7 +157,7 @@ public class SolrReturnFields extends ReturnFields {
     if (docTransformer != null) {
       transformer = docTransformer;
       // doc transformer can request extra fields.
-      addExtraRequestFields(docTransformer.getExtraRequestFields()); // do NOT call addField
+      addTransformerLoadFields(docTransformer.getExtraRequestFields()); // do NOT call addField
     }
   }
 
@@ -192,7 +192,7 @@ public class SolrReturnFields extends ReturnFields {
       DocTransformer t = e.create(renamedNotCopied, explicitReturnFields);
       augmenters.addTransformer(t);
       if (!_returnAllFields) {
-        addExtraRequestFields(t.getExtraRequestFields());
+        addTransformerLoadFields(t.getExtraRequestFields());
       }
     }
     if (!renamedNotCopied.isEmpty()) {
@@ -369,7 +369,7 @@ public class SolrReturnFields extends ReturnFields {
             DocTransformer t = factory.create(disp, augmenterParams, req);
             if (t != null) {
               if (!_returnAllFields) {
-                addExtraRequestFields(t.getExtraRequestFields());
+                addTransformerLoadFields(t.getExtraRequestFields());
               }
               augmenters.addTransformer(t);
             }
@@ -535,7 +535,7 @@ public class SolrReturnFields extends ReturnFields {
    * DocTransformer#ALL_FIELDS} is not a field name; it declares that the transformer needs the full
    * document, which {@link #loadsAllFields()} and {@link #loadsField(String)} then honor.
    */
-  private void addExtraRequestFields(String[] transformerLoadFields) {
+  private void addTransformerLoadFields(String[] transformerLoadFields) {
     if (transformerLoadFields == null) {
       return;
     }

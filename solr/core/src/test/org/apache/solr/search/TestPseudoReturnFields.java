@@ -22,8 +22,10 @@ import java.util.List;
 import java.util.Random;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.cloud.TestCloudPseudoReturnFields;
+import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
+import org.apache.solr.response.transform.DocTransformer;
 import org.apache.solr.schema.SchemaField;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -942,5 +944,37 @@ public class TestPseudoReturnFields extends SolrTestCaseJ4 {
         }
       }
     }
+  }
+
+  public void testLoadsAllFields() {
+    // no field restriction at all
+    assertTrue(new SolrReturnFields().loadsAllFields());
+    assertTrue(new SolrReturnFields((List<String>) null, null).loadsAllFields());
+
+    // an explicit field list loads only those fields
+    SolrReturnFields explicit = new SolrReturnFields(Arrays.asList("id", "subject"), null);
+    assertFalse(explicit.loadsAllFields());
+    assertTrue(explicit.loadsField("id"));
+    assertFalse(explicit.loadsField("val_i"));
+
+    // a transformer that needs the full document makes every field load
+    DocTransformer needsFullDocument =
+        new DocTransformer() {
+          @Override
+          public String getName() {
+            return "needsFullDocument";
+          }
+
+          @Override
+          public void transform(SolrDocument doc, int docid, DocIterationInfo docInfo) {}
+
+          @Override
+          public String[] getExtraRequestFields() {
+            return ALL_FIELDS;
+          }
+        };
+    SolrReturnFields withTransformer = new SolrReturnFields(Arrays.asList("id"), needsFullDocument);
+    assertTrue(withTransformer.loadsAllFields());
+    assertTrue(withTransformer.loadsField("val_i"));
   }
 }
