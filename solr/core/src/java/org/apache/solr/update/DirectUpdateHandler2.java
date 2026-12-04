@@ -176,13 +176,8 @@ public class DirectUpdateHandler2 extends UpdateHandler
             true);
 
     commitWithinSoftCommit = updateHandlerInfo.commitWithinSoftCommit;
+    applyReplicaTypeCommitSettings(core);
 
-    ZkController zkController = core.getCoreContainer().getZkController();
-    if (zkController != null
-        && core.getCoreDescriptor().getCloudDescriptor().getReplicaType() == Replica.Type.TLOG) {
-      commitWithinSoftCommit = false;
-      commitTracker.setOpenSearcher(true);
-    }
     if (ulog != null) {
       initUlog(true);
     }
@@ -220,6 +215,7 @@ public class DirectUpdateHandler2 extends UpdateHandler
             true);
 
     commitWithinSoftCommit = updateHandlerInfo.commitWithinSoftCommit;
+    applyReplicaTypeCommitSettings(core);
 
     if (ulog != null) {
       // If we are reusing the existing update log, inform the log that its update handler has
@@ -229,6 +225,20 @@ public class DirectUpdateHandler2 extends UpdateHandler
       //  avoiding the need for the `UpdateHandler(SolrCore, UpdateLog, boolean)` ctor
       //  (with the extra boolean `initUlog` param).
       initUlog(ulog != updateHandler.getUpdateLog());
+    }
+  }
+
+  /**
+   * TLOG and PULL followers only see what the TLOG leader hard commits, so on a TLOG replica
+   * commitWithin must be a hard commit that opens a searcher, whatever solrconfig says. Called by
+   * both constructors so a core reload keeps these settings.
+   */
+  private void applyReplicaTypeCommitSettings(SolrCore core) {
+    ZkController zkController = core.getCoreContainer().getZkController();
+    if (zkController != null
+        && core.getCoreDescriptor().getCloudDescriptor().getReplicaType() == Replica.Type.TLOG) {
+      commitWithinSoftCommit = false;
+      commitTracker.setOpenSearcher(true);
     }
   }
 
