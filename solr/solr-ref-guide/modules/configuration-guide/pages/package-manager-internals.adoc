@@ -53,11 +53,15 @@ bin/solr start -Dsolr.packages.enabled=true
 
 === Upload Your Keys
 Package binaries must be signed with your private keys and ensure your public keys are published in package store's trusted store.
+Signatures must be `SHA512withRSA`, made with an RSA key of at least 2048 bits.
+
+NOTE: Signatures made with SHA1 and keys shorter than 2048 bits, as used before Solr 10.2, are rejected.
+The deprecated system property `solr.packages.sha1.enabled=true` accepts them during a migration, and will be removed in a future release.
 
 *Example*
 [source,bash]
 ----
-openssl genrsa -out my_key.pem 512
+openssl genrsa -out my_key.pem 4096
 # create the public key in .der format
 openssl rsa -in my_key.pem -pubout -outform DER -out my_key.der
 # upload key to package store
@@ -71,7 +75,7 @@ Package store is a distributed file store which can store arbitrary files in the
 * It lives at <solr.home>/filestore on each Solr node.
 * Every entry is a file + metadata.
 The metadata is named `.<filename>.json`.
-* The metadata file contains the sha256, signatures of the file.
+* The metadata file contains the sha512, signatures of the file.
 * Users can’t create files starting with period (.).
 * It is agnostic of content type of files.
 You may store jars as well as other files.
@@ -108,7 +112,7 @@ curl -o runtimelibs.jar   -LO 'https://github.com/apache/solr/blob/releases/solr
 +
 [source, bash]
 ----
-openssl dgst -sha1 -sign my_key.pem runtimelibs.jar | openssl enc -base64 | sed 's/+/%2B/g' | tr -d \\n | sed
+openssl dgst -sha512 -sign my_key.pem runtimelibs.jar | openssl enc -base64 -A | sed 's/+/%2B/g'
 ----
 
 . Upload your jar with signature, replacing the `sig` parameter with the output from the previous command:
@@ -324,7 +328,7 @@ Get a new version of the jar, sign and upload it:
 ----
 curl -o runtimelibs3.jar   -LO 'https://github.com/apache/solr/blob/releases/solr/{solr-full-version}/solr/core/src/test-files/runtimecode/runtimelibs_v3.jar.bin?raw=true'
 
-openssl dgst -sha1 -sign my_key.pem runtimelibs.jar | openssl enc -base64 | sed 's/+/%2B/g' | tr -d \\n | sed
+openssl dgst -sha512 -sign my_key.pem runtimelibs3.jar | openssl enc -base64 -A | sed 's/+/%2B/g'
 
 curl --data-binary @runtimelibs3.jar -X PUT  'http://localhost:8983/api/cluster/filestore/files/mypkg/2.0/myplugins.jar?sig=<signature>'
 ----

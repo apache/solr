@@ -432,7 +432,9 @@ public class ClusterFileStore extends JerseyResource implements ClusterFileStore
                 + " len: "
                 + buf.length
                 + " content sha512: "
-                + DigestUtils.sha512Hex(buf));
+                + DigestUtils.sha512Hex(buf)
+                + "."
+                + CryptoKeys.SIGNATURE_HINT);
       }
     }
   }

@@ -9,7 +9,7 @@
         "artifacts": [
           {
             "url": "question-answer-request-handler-1.0.jar.tmp",
-            "sig": "C9UWKkucmY3UNzqn0VLneVMe9kCbJjw7Urc76vGenoRwp32xvNn5ZIGZ7G34xZP7cVjqn/ltDlLWBZ/C3eAtuw=="
+            "sig": "PR/QqD6oDRyrHMbiiF/cBmCO7uSRFZyCVxqZc6XdK+RIuLTRvJXZPudRsmn25JQjDVjuP7KVmKLdj1f39Z53xXLaLYA/u+cpUgSzpLmkeXzUij8MVHI7PEeh8us+qIo5U7ermSuVRKX72eyYPFtNk4AzC3oSr1ufFel1rj7TlW3z9TpnEf/UbnaUpnItmgpZ4F0HooGuYoNFWZn2h2etPqzSysQ5Gg4LAm4iWTlFsg3j/gb9mq3rzwJH9dC6qiUw12znJkioDenHivjVZOCuap5Jvp8n5lGejLUw25y+tsCeHEeW6pgmAxOej6lkgIi5Nn8AfGcCCF37OcXVZKrYxQ=="
           }
         ],
         "manifest": {
@@ -46,7 +46,7 @@
         "artifacts": [
           {
             "url": "question-answer-request-handler-1.1.jar.tmp",
-            "sig": "2PBHV2xBqd+teFpSY322lviCrr6EXB7g1Q7UAZcNsr2qzR+w+sPSyfV4YYeHKHYbMkyw1YBz11Gw/Fdgd1VIOQ=="
+            "sig": "qvLty+nQj6xWdTszoOVm9/eP3g5vmQv08fuHVMSjyoC2H7Xun77tqK4veD503+slyMZDYpR039NsAuFspkZvTLd9I8p2AmBrpGHK/jKXxze8pDGd+Zj7eldnZESBLt/ntkCh80Sz/fhxSgG5HtyAHtEAFdgXP64xisxTUwdKLEunr73A6FuHIPGnXaXfDnhTuekd5thewsYtFsNn/KOm76+xgRLpJED2/kMeZkEEBUX6yWiRZgodO6u4JLv732dSNEFWT6nZNDPpFBpeOheZMk0QeYpr1ZIPoetyQtGaWSxrSoPMgP/rL6G8CeOvBk1Se75orWfY+arfuCEYh+RfhA=="
           }
         ],
         "manifest": {

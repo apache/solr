@@ -129,13 +129,13 @@ public class TestPackages extends SolrCloudTestCase {
   public void testCoreReloadingPlugin() throws Exception {
     String FILE1 = "/mypkg/runtimelibs.jar";
     String COLLECTION_NAME = "testCoreReloadingPluginColl";
-    byte[] derFile = readFile("cryptokeys/pub_key512.der");
-    uploadKey(derFile, ClusterFileStore.KEYS_DIR + "/pub_key512.der", cluster);
+    byte[] derFile = readFile("cryptokeys/pub_key2048.der");
+    uploadKey(derFile, ClusterFileStore.KEYS_DIR + "/pub_key2048.der", cluster);
     postFileAndWait(
         cluster,
         "runtimecode/runtimelibs.jar.bin",
         FILE1,
-        "L3q/qIGs4NaF6JiO0ZkMUFa88j0OmYc+I6O7BOdNuMct/xoZ4h73aZHZGc0+nmI1f/U3bOlMPINlSOM6LK3JpQ==");
+        TestDistribFileStore.sign("runtimecode/runtimelibs.jar.bin"));
 
     PackageApi.AddPackageVersion req = new PackageApi.AddPackageVersion("mypkg");
     req.setVersion("1.0");
@@ -183,25 +183,25 @@ public class TestPackages extends SolrCloudTestCase {
     String URP2 = "/mypkg/testurpv2.jar";
     String EXPR1 = "/mypkg/expressible.jar";
     String COLLECTION_NAME = "testPluginLoadingColl";
-    byte[] derFile = readFile("cryptokeys/pub_key512.der");
-    uploadKey(derFile, ClusterFileStore.KEYS_DIR + "/pub_key512.der", cluster);
+    byte[] derFile = readFile("cryptokeys/pub_key2048.der");
+    uploadKey(derFile, ClusterFileStore.KEYS_DIR + "/pub_key2048.der", cluster);
     postFileAndWait(
         cluster,
         "runtimecode/runtimelibs.jar.bin",
         FILE1,
-        "L3q/qIGs4NaF6JiO0ZkMUFa88j0OmYc+I6O7BOdNuMct/xoZ4h73aZHZGc0+nmI1f/U3bOlMPINlSOM6LK3JpQ==");
+        TestDistribFileStore.sign("runtimecode/runtimelibs.jar.bin"));
 
     postFileAndWait(
         cluster,
         "runtimecode/testurp_v1.jar.bin",
         URP1,
-        "h6UmMzuPqu4hQFGLBMJh/6kDSEXpJlgLsQDXx0KuxXWkV5giilRP57K3towiJRh2J+rqihqIghNCi3YgzgUnWQ==");
+        TestDistribFileStore.sign("runtimecode/testurp_v1.jar.bin"));
 
     postFileAndWait(
         cluster,
         "runtimecode/expressible.jar.bin",
         EXPR1,
-        "ZOT11arAiPmPZYOHzqodiNnxO9pRyRozWZEBX8XGjU1/HJptFnZK+DI7eXnUtbNaMcbXE2Ze8hh4M/eGyhY8BQ==");
+        TestDistribFileStore.sign("runtimecode/expressible.jar.bin"));
 
     PackageApi.AddPackageVersion req = new PackageApi.AddPackageVersion("mypkg");
     req.setVersion("1.0");
@@ -315,13 +315,13 @@ public class TestPackages extends SolrCloudTestCase {
         cluster,
         "runtimecode/runtimelibs_v2.jar.bin",
         FILE2,
-        "j+Rflxi64tXdqosIhbusqi6GTwZq8znunC/dzwcWW0/dHlFGKDurOaE1Nz9FSPJuXbHkVLj638yZ0Lp1ssnoYA==");
+        TestDistribFileStore.sign("runtimecode/runtimelibs_v2.jar.bin"));
 
     postFileAndWait(
         cluster,
         "runtimecode/testurp_v2.jar.bin",
         URP2,
-        "P/ptFXRvQMd4oKPvadSpd+A9ffwY3gcex5GVFVRy3df0/OF8XT5my8rQz7FZva+2ORbWxdXS8NKwNrbPVHLGXw==");
+        TestDistribFileStore.sign("runtimecode/testurp_v2.jar.bin"));
     // add the version using package API
     req.setVersion("1.1");
     req.setFiles(List.of(FILE2, URP2, EXPR1));
@@ -350,7 +350,7 @@ public class TestPackages extends SolrCloudTestCase {
         cluster,
         "runtimecode/runtimelibs_v3.jar.bin",
         FILE3,
-        "a400n4T7FT+2gM0SC6+MfSOExjud8MkhTSFylhvwNjtWwUgKdPFn434Wv7Qc4QEqDVLhQoL3WqYtQmLPti0G4Q==");
+        TestDistribFileStore.sign("runtimecode/runtimelibs_v3.jar.bin"));
 
     req.setVersion("2.1");
     req.setFiles(List.of(FILE3, URP2, EXPR1));
