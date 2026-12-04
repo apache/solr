@@ -144,6 +144,15 @@ public class DirectUpdateHandler2 extends UpdateHandler
     this.commitWithinSoftCommit = value;
   }
 
+  /**
+   * Whether commitWithin is applied as a soft commit rather than a hard commit.
+   *
+   * @lucene.internal
+   */
+  public boolean isCommitWithinSoftCommit() {
+    return commitWithinSoftCommit;
+  }
+
   public DirectUpdateHandler2(SolrCore core) {
     super(core, null, false);
 
