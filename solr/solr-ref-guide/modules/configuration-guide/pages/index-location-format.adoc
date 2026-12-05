@@ -46,9 +46,40 @@ You can force a particular implementation and/or configuration options by specif
 ----
 <directoryFactory name="DirectoryFactory"
                   class="solr.MMapDirectoryFactory">
-  <bool name="preload">true</bool>
+  <str name="preload">ALL_FILES</str>
 </directoryFactory>
 ----
+
+`preload` loads index files into the OS page cache as they are opened, instead of letting pages fault in on demand as queries touch them.
+Files are opened when a segment is opened, so this applies at startup and again for every newly flushed or merged segment.
+It avoids slow first queries against a cold index, at the cost of a blocking page-in each time a segment is opened.
+
+Preloading an entire large index is often undesirable.
+Such an index may not fit in the memory available for the OS page cache, in which case files compete for finite space and preloading one that contributes little to query latency evicts one that matters.
+Instead of `ALL_FILES`, `preload` accepts a comma separated list of file extensions, restricting preloading to the files with the most impact on performance:
+
+[source,xml]
+----
+<directoryFactory name="DirectoryFactory"
+                  class="solr.MMapDirectoryFactory">
+  <str name="preload">vex,vec</str>
+</directoryFactory>
+----
+
+This is particularly useful for dense vector search, which depends on the HNSW graph and vector data being resident in memory for best performance.
+
+`preload` accepts the following values, matched case insensitively:
+
+* `ALL_FILES`: preload all index files.
+* A comma separated list of alphanumeric file extensions: preload only files with those extensions.
+Extensions are matched against the end of the file name, and the leading `.` is optional.
+The order of the extensions does not matter.
+
+When `preload` is not set, no files are preloaded.
+Unrecognized values, including an empty list, are rejected and the core fails to load.
+
+`preload` is honored by `solr.MMapDirectoryFactory`, `solr.StandardDirectoryFactory`, and the default `solr.NRTCachingDirectoryFactory`.
+It has no effect when the underlying directory is not memory mapped, as with `solr.NIOFSDirectoryFactory`.
 
 The {solr-core-javadocs}/org/apache/solr/core/RAMDirectoryFactory.html[`solr.RAMDirectoryFactory`] is memory based, not persistent, and does not work with replication.
 Use this DirectoryFactory to store your index in RAM.
