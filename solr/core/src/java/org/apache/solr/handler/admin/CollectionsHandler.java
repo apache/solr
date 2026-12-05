@@ -23,6 +23,8 @@ import static org.apache.solr.cloud.api.collections.CollectionHandlingUtils.NUM_
 import static org.apache.solr.cloud.api.collections.CollectionHandlingUtils.SHARD_UNIQUE;
 import static org.apache.solr.common.SolrException.ErrorCode.BAD_REQUEST;
 import static org.apache.solr.common.cloud.ZkStateReader.COLLECTION_PROP;
+import static org.apache.solr.common.cloud.ZkStateReader.MAX_AT_ONCE_PROP;
+import static org.apache.solr.common.cloud.ZkStateReader.MAX_WAIT_SECONDS_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.PROPERTY_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.PROPERTY_VALUE_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.REPLICATION_FACTOR;
@@ -190,11 +192,11 @@ import org.apache.solr.handler.admin.api.ListClusterNodes;
 import org.apache.solr.handler.admin.api.ListCollectionBackups;
 import org.apache.solr.handler.admin.api.ListCollectionSnapshots;
 import org.apache.solr.handler.admin.api.ListCollections;
-import org.apache.solr.handler.admin.api.MigrateDocsAPI;
+import org.apache.solr.handler.admin.api.MigrateDocs;
 import org.apache.solr.handler.admin.api.MigrateReplicas;
 import org.apache.solr.handler.admin.api.ModifyCollectionAPI;
 import org.apache.solr.handler.admin.api.MoveReplicaAPI;
-import org.apache.solr.handler.admin.api.RebalanceLeadersAPI;
+import org.apache.solr.handler.admin.api.RebalanceLeaders;
 import org.apache.solr.handler.admin.api.ReloadCollectionAPI;
 import org.apache.solr.handler.admin.api.RenameCollection;
 import org.apache.solr.handler.admin.api.ReplaceNode;
@@ -684,10 +686,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
           DeleteReplica.invokeWithV1Params(h.coreContainer, req, rsp);
           return null;
         }),
-    /**
-     * V2 equivalent: {@link MigrateDocsAPI} ({@code POST /collections/{collection}} with the {@code
-     * migrate-docs} command).
-     */
+    /** V2 equivalent: {@link MigrateDocs} ({@code POST /collections/{collection}/migrate}). */
     MIGRATE_OP(
         MIGRATE,
         (req, rsp, h) -> {
@@ -839,13 +838,22 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
           return null;
         }),
     /**
-     * V2 equivalent: {@link RebalanceLeadersAPI} ({@code POST /collections/{collection}} with the
-     * {@code rebalance-leaders} command).
+     * V2 equivalent: {@link RebalanceLeaders} ({@code POST
+     * /collections/{collection}/rebalance-leaders}).
      */
     REBALANCELEADERS_OP(
         REBALANCELEADERS,
         (req, rsp, h) -> {
-          new RebalanceLeaders(req, rsp, h).execute();
+          req.getParams().required().check(COLLECTION_PROP);
+          rsp.getValues()
+              .addAll(
+                  new RebalanceLeadersCmd(
+                          req.getParams().get(COLLECTION_PROP),
+                          req.getParams().getInt(MAX_AT_ONCE_PROP, Integer.MAX_VALUE),
+                          req.getParams().getInt(MAX_WAIT_SECONDS_PROP, 60),
+                          (String) req.getContext().get(CALLING_LOCK_ID_HEADER),
+                          h)
+                      .execute());
           return null;
         }),
     // XXX should this command support followAliases?
@@ -1221,6 +1229,8 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
         BalanceReplicas.class,
         RestoreCollection.class,
         SplitShard.class,
+        RebalanceLeaders.class,
+        MigrateDocs.class,
         SyncShard.class,
         CollectionProperty.class,
         DeleteNode.class,
@@ -1236,10 +1246,8 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
   @Override
   public Collection<Api> getApis() {
     final List<Api> apis = new ArrayList<>();
-    apis.addAll(AnnotatedApi.getApis(new MigrateDocsAPI(this)));
     apis.addAll(AnnotatedApi.getApis(new ModifyCollectionAPI(this)));
     apis.addAll(AnnotatedApi.getApis(new MoveReplicaAPI(this)));
-    apis.addAll(AnnotatedApi.getApis(new RebalanceLeadersAPI(this)));
     return apis;
   }
 

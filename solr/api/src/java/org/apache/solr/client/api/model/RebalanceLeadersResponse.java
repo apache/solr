@@ -14,21 +14,20 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.apache.solr.client.solrj.request.beans;
+package org.apache.solr.client.api.model;
 
-import org.apache.solr.common.annotation.JsonProperty;
-import org.apache.solr.common.util.ReflectMapWriter;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
+import java.util.Map;
 
-public class MigrateDocsPayload implements ReflectMapWriter {
-  @JsonProperty(required = true)
-  public String target;
+/** Results of rebalancing preferred leaders, keyed by shard or replica as applicable. */
+public class RebalanceLeadersResponse extends SolrJerseyResponse {
+  @JsonProperty("Summary")
+  @Schema(description = "Overall success or failure of the leader rebalance")
+  public Map<String, String> summary;
 
-  @JsonProperty(required = true)
-  public String splitKey;
-
-  @JsonProperty public Integer forwardTimeout = 60;
-
-  @JsonProperty public Boolean followAliases;
-
-  @JsonProperty public String async;
+  @JsonProperty public Map<String, Map<String, String>> successes;
+  @JsonProperty public Map<String, Map<String, String>> failures;
+  @JsonProperty public Map<String, Map<String, String>> alreadyLeaders;
+  @JsonProperty public Map<String, Map<String, String>> inactivePreferreds;
 }
