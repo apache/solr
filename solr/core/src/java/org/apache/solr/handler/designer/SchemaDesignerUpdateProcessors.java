@@ -19,11 +19,14 @@ package org.apache.solr.handler.designer;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.apache.solr.cloud.ZkController;
 import org.apache.solr.cloud.ZkSolrResourceLoader;
@@ -31,6 +34,7 @@ import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.ConfigOverlay;
 import org.apache.solr.core.RequestParams;
+import org.apache.solr.core.SolrConfig;
 import org.apache.solr.schema.DateValueFieldType;
 import org.apache.solr.schema.DoubleValueFieldType;
 import org.apache.solr.schema.FloatValueFieldType;
@@ -73,38 +77,27 @@ class SchemaDesignerUpdateProcessors {
   /** A parse processor and the field types whose string values it converts. */
   enum Parser {
     DATE(
-        "parse-date",
         ParseDateFieldUpdateProcessorFactory.class,
         DateValueFieldType.class,
         Map.of("format", DefaultSchemaSuggester.DEFAULT_DATE_TIME_PATTERNS)),
-    INT("parse-int", ParseIntFieldUpdateProcessorFactory.class, IntValueFieldType.class, Map.of()),
-    LONG(
-        "parse-long",
-        ParseLongFieldUpdateProcessorFactory.class,
-        LongValueFieldType.class,
-        Map.of()),
-    FLOAT(
-        "parse-float",
-        ParseFloatFieldUpdateProcessorFactory.class,
-        FloatValueFieldType.class,
-        Map.of()),
-    DOUBLE(
-        "parse-double",
-        ParseDoubleFieldUpdateProcessorFactory.class,
-        DoubleValueFieldType.class,
-        Map.of());
+    INT(ParseIntFieldUpdateProcessorFactory.class, IntValueFieldType.class),
+    LONG(ParseLongFieldUpdateProcessorFactory.class, LongValueFieldType.class),
+    FLOAT(ParseFloatFieldUpdateProcessorFactory.class, FloatValueFieldType.class),
+    DOUBLE(ParseDoubleFieldUpdateProcessorFactory.class, DoubleValueFieldType.class);
 
-    final String processorName;
+    final String processorName = NAME_PREFIX + "parse-" + name().toLowerCase(Locale.ROOT);
     private final Class<? extends UpdateRequestProcessorFactory> factory;
     private final Class<?> fieldType;
     private final Map<String, Object> args;
 
+    Parser(Class<? extends UpdateRequestProcessorFactory> factory, Class<?> fieldType) {
+      this(factory, fieldType, Map.of());
+    }
+
     Parser(
-        String name,
         Class<? extends UpdateRequestProcessorFactory> factory,
         Class<?> fieldType,
         Map<String, Object> args) {
-      this.processorName = NAME_PREFIX + name;
       this.factory = factory;
       this.fieldType = fieldType;
       this.args = args;
@@ -118,19 +111,12 @@ class SchemaDesignerUpdateProcessors {
       definition.putAll(args);
       return definition;
     }
-
-    boolean converts(SchemaField field) {
-      return fieldType.isInstance(field.getType());
-    }
   }
 
   private final SchemaDesignerConfigSetHelper configSetHelper;
-  private final SchemaDesignerSettingsDAO settingsDAO;
 
-  SchemaDesignerUpdateProcessors(
-      SchemaDesignerConfigSetHelper configSetHelper, SchemaDesignerSettingsDAO settingsDAO) {
+  SchemaDesignerUpdateProcessors(SchemaDesignerConfigSetHelper configSetHelper) {
     this.configSetHelper = configSetHelper;
-    this.settingsDAO = settingsDAO;
   }
 
   /**
@@ -142,19 +128,18 @@ class SchemaDesignerUpdateProcessors {
    */
   static Set<Parser> needed(Map<String, List<Object>> sampleValues, IndexSchema schema) {
     Set<Parser> needed = EnumSet.noneOf(Parser.class);
-    for (Map.Entry<String, List<Object>> entry : sampleValues.entrySet()) {
-      SchemaField field = schema.getFieldOrNull(entry.getKey());
-      if (field == null) {
-        continue;
-      }
-      for (Parser parser : Parser.values()) {
-        if (!needed.contains(parser)
-            && parser.converts(field)
-            && entry.getValue().stream().anyMatch(value -> needsParsing(field, value))) {
-          needed.add(parser);
-        }
-      }
-    }
+    sampleValues.forEach(
+        (name, values) -> {
+          SchemaField field = schema.getFieldOrNull(name);
+          if (field == null) {
+            return;
+          }
+          Arrays.stream(Parser.values())
+              .filter(parser -> parser.fieldType.isInstance(field.getType()))
+              .findFirst()
+              .filter(parser -> values.stream().anyMatch(value -> needsParsing(field, value)))
+              .ifPresent(needed::add);
+        });
     return needed;
   }
 
@@ -180,16 +165,15 @@ class SchemaDesignerUpdateProcessors {
    * @return whether the configSet changed, so the collection using it needs a reload
    */
   boolean sync(String configSet, Set<Parser> needed) throws IOException {
-    boolean overlayChanged = syncOverlay(configSet, needed);
-    boolean paramsChanged = syncParams(configSet, needed);
-    return overlayChanged || paramsChanged;
+    try (ZkSolrResourceLoader loader = configSetHelper.zkLoaderForConfigSet(configSet)) {
+      // non-short-circuit, so both files are synced
+      return syncOverlay(loader, needed) | syncParams(loader, needed);
+    }
   }
 
-  private boolean syncOverlay(String configSet, Set<Parser> needed) throws IOException {
-    ConfigOverlay overlay = settingsDAO.getConfigOverlay(configSet);
-    if (overlay == null) {
-      overlay = new ConfigOverlay(null, -1);
-    }
+  private static boolean syncOverlay(ZkSolrResourceLoader loader, Set<Parser> needed)
+      throws IOException {
+    ConfigOverlay overlay = SolrConfig.getConfigOverlay(loader);
     Map<String, Map<String, Object>> installed = overlay.getNamedPlugins(UPDATE_PROCESSOR);
     ConfigOverlay updated = overlay;
     for (Parser parser : Parser.values()) {
@@ -206,49 +190,63 @@ class SchemaDesignerUpdateProcessors {
     if (updated == overlay) {
       return false;
     }
-    settingsDAO.persistConfigOverlay(configSet, updated);
+    ZkController.persistConfigResourceToZooKeeper(
+        loader, overlay.getVersion(), ConfigOverlay.RESOURCE_NAME, updated.toByteArray(), true);
     return true;
   }
 
-  private boolean syncParams(String configSet, Set<Parser> needed) throws IOException {
-    try (ZkSolrResourceLoader loader = configSetHelper.zkLoaderForConfigSet(configSet)) {
-      RequestParams params = RequestParams.getFreshRequestParams(loader, null);
-      RequestParams updated = params;
-      for (String paramSetName : UPDATE_PARAM_SETS) {
-        RequestParams.ParamSet paramSet = updated.getParams(paramSetName);
-        Map<String, Object> values =
-            paramSet == null
-                ? new LinkedHashMap<>()
-                : Utils.convertToMap(paramSet, new LinkedHashMap<>());
-        List<String> processors = new ArrayList<>();
-        needed.forEach(parser -> processors.add(parser.processorName));
-        Object current = values.get(PROCESSOR_PARAM);
-        if (current != null) {
-          StrUtils.splitSmart(current.toString(), ',').stream()
-              .map(String::trim)
-              .filter(name -> !name.isEmpty() && !name.startsWith(NAME_PREFIX))
-              .forEach(processors::add);
-        }
-        String processorParam = processors.isEmpty() ? null : String.join(",", processors);
-        if (processorParam == null ? current == null : processorParam.equals(current)) {
-          continue;
-        }
-        if (processorParam == null) {
-          values.remove(PROCESSOR_PARAM);
-        } else {
-          values.put(PROCESSOR_PARAM, processorParam);
-        }
-        boolean onlyMetadata = values.keySet().stream().allMatch(String::isEmpty);
-        updated =
-            updated.setParams(
-                paramSetName, onlyMetadata ? null : RequestParams.createParamSet(values, null));
+  private static boolean syncParams(ZkSolrResourceLoader loader, Set<Parser> needed)
+      throws IOException {
+    RequestParams params = RequestParams.getFreshRequestParams(loader, null);
+    List<String> neededNames = needed.stream().map(parser -> parser.processorName).toList();
+    RequestParams updated = params;
+    for (String paramSetName : UPDATE_PARAM_SETS) {
+      RequestParams.ParamSet paramSet = updated.getParams(paramSetName);
+      RequestParams.ParamSet updatedSet = withProcessors(paramSet, neededNames);
+      if (updatedSet != paramSet) {
+        updated = updated.setParams(paramSetName, updatedSet);
       }
-      if (updated == params) {
-        return false;
-      }
-      ZkController.persistConfigResourceToZooKeeper(
-          loader, params.getZnodeVersion(), RequestParams.RESOURCE, updated.toByteArray(), true);
-      return true;
     }
+    if (updated == params) {
+      return false;
+    }
+    ZkController.persistConfigResourceToZooKeeper(
+        loader, params.getZnodeVersion(), RequestParams.RESOURCE, updated.toByteArray(), true);
+    return true;
+  }
+
+  /**
+   * The param set with the designer's processors replaced by {@code neededNames}, the same param
+   * set if that's no change, or null if nothing is left in it.
+   */
+  private static RequestParams.ParamSet withProcessors(
+      RequestParams.ParamSet paramSet, List<String> neededNames) {
+    Map<String, Object> values =
+        paramSet == null
+            ? new LinkedHashMap<>()
+            : Utils.convertToMap(paramSet, new LinkedHashMap<>());
+    Object current = values.get(PROCESSOR_PARAM);
+    List<String> processors = new ArrayList<>(neededNames);
+    if (current != null) {
+      StrUtils.splitSmart(current.toString(), ',').stream()
+          .map(String::trim)
+          .filter(name -> !name.isEmpty() && !name.startsWith(NAME_PREFIX))
+          .forEach(processors::add);
+    }
+    String processorParam = processors.isEmpty() ? null : String.join(",", processors);
+    if (Objects.equals(processorParam, current)) {
+      return paramSet;
+    }
+    if (processorParam == null) {
+      values.remove(PROCESSOR_PARAM);
+    } else {
+      values.put(PROCESSOR_PARAM, processorParam);
+    }
+    values.remove(""); // the version, bumped below as the Request Parameters API does
+    if (values.isEmpty()) {
+      return null;
+    }
+    long version = paramSet == null ? 0 : paramSet.getVersion() + 1;
+    return RequestParams.createParamSet(values, version);
   }
 }

@@ -125,21 +125,17 @@ class SchemaDesignerSettingsDAO implements SchemaDesignerConstants {
     }
 
     if (changed) {
-      persistConfigOverlay(configSet, overlay);
+      try (ZkSolrResourceLoader resourceLoader = configSetHelper.zkLoaderForConfigSet(configSet)) {
+        ZkController.persistConfigResourceToZooKeeper(
+            resourceLoader,
+            overlay.getVersion(),
+            ConfigOverlay.RESOURCE_NAME,
+            overlay.toByteArray(),
+            true);
+      }
     }
 
     return changed;
-  }
-
-  void persistConfigOverlay(String configSet, ConfigOverlay overlay) throws IOException {
-    try (ZkSolrResourceLoader resourceLoader = configSetHelper.zkLoaderForConfigSet(configSet)) {
-      ZkController.persistConfigResourceToZooKeeper(
-          resourceLoader,
-          overlay.getVersion(),
-          ConfigOverlay.RESOURCE_NAME,
-          overlay.toByteArray(),
-          true);
-    }
   }
 
   boolean isDesignerDisabled(String configSet) {
@@ -156,7 +152,7 @@ class SchemaDesignerSettingsDAO implements SchemaDesignerConstants {
   }
 
   @SuppressWarnings("unchecked")
-  ConfigOverlay getConfigOverlay(String config) throws IOException {
+  private ConfigOverlay getConfigOverlay(String config) throws IOException {
     ConfigOverlay overlay = null;
     String path = getConfigSetZkPath(config, CONFIGOVERLAY_JSON);
     byte[] data = null;

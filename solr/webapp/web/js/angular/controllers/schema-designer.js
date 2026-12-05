@@ -461,6 +461,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
 
     var fieldTypes = fieldTypesToTree(data.fieldTypes);
     var files = filesToTree(data.files);
+    $scope.readOnlyFiles = data.readOnlyFiles;
 
     var rootChildren = [];
     $scope.fieldsSrc = fieldsToTree(data.fields);
@@ -772,16 +773,20 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     });
   }
 
-  function toSortedNameAndTypeList(fields, typeAttr) {
+  // the fields the designer adds or removes with the nested documents setting
+  var NESTED_DOCS_FIELDS = ["_root_", "_nest_path_"];
+
+  function toSortedNameAndTypeList(fields, typeAttr, noteFor) {
     var list = [];
     var keys = Object.keys(fields);
     for (var f in keys) {
       var field = fields[keys[f]];
       var type = field[typeAttr];
+      var note = noteFor ? noteFor(field) : "";
       if (type) {
-        list.push(field.name + ": "+type);
+        list.push(field.name + ": " + type + note);
       } else {
-        list.push(field.name);
+        list.push(field.name + note);
       }
     }
     return list.sort();
@@ -800,12 +805,10 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     var changes = [];
     var addChange = function (file, change, path, oldValue, newValue) {
       var known = CONFIG_CHANGE_LABELS[path];
-      var row = {file: file, change: change, path: known ? known.label : path, oldValue: oldValue, newValue: newValue};
-      if (known) {
-        row.oldText = oldValue !== undefined ? known.format(oldValue) : undefined;
-        row.newText = newValue !== undefined ? known.format(newValue) : undefined;
-      }
-      changes.push(row);
+      var text = function (value) {
+        return value === undefined ? undefined : known ? known.format(value) : angular.toJson(value, true);
+      };
+      changes.push({file: file, change: change, path: known ? known.label : path, oldText: text(oldValue), newText: text(newValue)});
     };
     angular.forEach(configDiff || {}, function (fileDiff, file) {
       angular.forEach(fileDiff.added || {}, function (value, path) {
@@ -873,10 +876,8 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
         }
         if (diff.fields && diff.fields.removed) {
           var nestedDocsOff = data.enableNestedDocs === false;
-          $scope.schemaDiff.removedFields = toSortedNameAndTypeList(diff.fields.removed, "type").map(function (f) {
-            var name = f.split(":")[0];
-            return nestedDocsOff && (name === "_root_" || name === "_nest_path_")
-                ? f + " (removed because nested documents are off)" : f;
+          $scope.schemaDiff.removedFields = toSortedNameAndTypeList(diff.fields.removed, "type", function (field) {
+            return nestedDocsOff && NESTED_DOCS_FIELDS.includes(field.name) ? " (removed because nested documents are off)" : "";
           });
         }
         if (diff.fieldTypes && diff.fieldTypes.removed) {
@@ -1054,11 +1055,8 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     });
   };
 
-  // maintained through the Config and Request Parameters APIs, which the designer uses too
-  var READ_ONLY_FILES = ["configoverlay.json", "params.json"];
-
   $scope.isReadOnlyFile = function () {
-    return READ_ONLY_FILES.includes($scope.selectedFile);
+    return ($scope.readOnlyFiles || []).includes($scope.selectedFile);
   };
 
   $scope.onSelectFileNode = function (id, doSelectOnTree) {

@@ -62,6 +62,7 @@ import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.CoreContainer;
+import org.apache.solr.core.RequestParams;
 import org.apache.solr.handler.TestSampleDocumentsLoader;
 import org.apache.solr.jersey.SolrJacksonMapper;
 import org.apache.solr.request.SolrQueryRequest;
@@ -1077,7 +1078,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
             mockReq) {
           @Override
           protected Map<Object, Throwable> indexSampleDocsWithRebuildOnAnalysisError(
-              String idField,
+              ManagedIndexSchema schema,
               List<SolrInputDocument> docs,
               String collectionName,
               boolean asBatch,
@@ -1160,7 +1161,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
               mockReq) {
             @Override
             protected Map<Object, Throwable> indexSampleDocsWithRebuildOnAnalysisError(
-                String idField,
+                ManagedIndexSchema schema,
                 List<SolrInputDocument> docs,
                 String collectionName,
                 boolean asBatch,
@@ -1168,7 +1169,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
                 throws IOException, SolrServerException {
               rebuildCount.incrementAndGet();
               return super.indexSampleDocsWithRebuildOnAnalysisError(
-                  idField, docs, collectionName, asBatch, analysisErrorHolder);
+                  schema, docs, collectionName, asBatch, analysisErrorHolder);
             }
           };
       perRequestInstance.query(configSet);
@@ -1296,20 +1297,22 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
 
     // the diff shows the config changes, and the files are listed but read-only
     SchemaDesignerSchemaDiffResponse diff = schemaDesigner.getSchemaDiff(configSet);
-    Map<?, ?> overlayDiff = (Map<?, ?>) diff.configDiff.get("configoverlay.json");
-    assertTrue(((Map<?, ?>) overlayDiff.get("added")).containsKey("updateProcessor/" + date));
-    assertTrue(
-        ((Map<?, ?>) overlayDiff.get("added")).containsKey("userProps/update.autoCreateFields"));
-    Map<?, ?> paramsDiff = (Map<?, ?>) diff.configDiff.get("params.json");
-    assertTrue(((Map<?, ?>) paramsDiff.get("added")).containsKey("params/_UPDATE"));
-    assertTrue(response.files.containsAll(List.of("configoverlay.json", "params.json")));
+    Map<?, ?> overlayAdded =
+        configChanges(diff, CONFIGOVERLAY_JSON, ManagedSchemaDiff.ADDED_KEY_STRING);
+    assertTrue(overlayAdded.containsKey("updateProcessor/" + date));
+    assertTrue(overlayAdded.containsKey("userProps/update.autoCreateFields"));
+    Map<?, ?> paramsAdded =
+        configChanges(diff, RequestParams.RESOURCE, ManagedSchemaDiff.ADDED_KEY_STRING);
+    assertTrue(paramsAdded.containsKey("params/_UPDATE/processor"));
+    assertTrue(response.files.containsAll(ConfigFilesDiff.FILES));
+    assertEquals(ConfigFilesDiff.FILES, response.readOnlyFiles);
     SolrException readOnly =
         expectThrows(
             SolrException.class,
             () ->
                 schemaDesigner.updateFileContents(
                     configSet,
-                    "configoverlay.json",
+                    CONFIGOVERLAY_JSON,
                     new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8))));
     assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, readOnly.code());
 
@@ -1342,7 +1345,14 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     assertNull(response.updateError);
     assertEquals(Set.of(), installedProcessors(configSet));
     assertNull(processorParam(configSet, "_UPDATE"));
-    assertNull(schemaDesigner.getSchemaDiff(configSet).configDiff.get("params.json"));
+    assertNull(schemaDesigner.getSchemaDiff(configSet).configDiff.get(RequestParams.RESOURCE));
+  }
+
+  private static Map<?, ?> configChanges(
+      SchemaDesignerSchemaDiffResponse diff, String file, String change) {
+    Map<?, ?> fileDiff = (Map<?, ?>) diff.configDiff.get(file);
+    Object changes = fileDiff == null ? null : fileDiff.get(change);
+    return changes == null ? Map.of() : (Map<?, ?>) changes;
   }
 
   private long countSampleDocs(String configSet) throws Exception {
@@ -1366,7 +1376,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
 
   private Set<String> installedProcessors(String configSet) throws Exception {
     Map<?, ?> processors =
-        (Map<?, ?>) readConfigJson(configSet, "configoverlay.json").get("updateProcessor");
+        (Map<?, ?>) readConfigJson(configSet, CONFIGOVERLAY_JSON).get("updateProcessor");
     if (processors == null) {
       return Set.of();
     }
@@ -1377,7 +1387,8 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
   }
 
   private String processorParam(String configSet, String paramSet) throws Exception {
-    Map<?, ?> paramSets = (Map<?, ?>) readConfigJson(configSet, "params.json").get("params");
+    Map<?, ?> paramSets =
+        (Map<?, ?>) readConfigJson(configSet, RequestParams.RESOURCE).get("params");
     Map<?, ?> params = paramSets == null ? null : (Map<?, ?>) paramSets.get(paramSet);
     return params == null ? null : (String) params.get("processor");
   }

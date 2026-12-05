@@ -39,9 +39,8 @@ import org.apache.solr.core.RequestParams;
  */
 final class ConfigFilesDiff {
 
+  /** The files, which the designer also keeps read-only since the Config APIs maintain them. */
   static final List<String> FILES = List.of(CONFIGOVERLAY_JSON, RequestParams.RESOURCE);
-
-  private static final String USER_PROPS = "userProps";
 
   private ConfigFilesDiff() {}
 
@@ -60,58 +59,47 @@ final class ConfigFilesDiff {
   }
 
   static Map<String, Object> diff(Map<?, ?> before, Map<?, ?> after) {
-    Map<String, Object> added = new TreeMap<>();
-    Map<String, Object> removed = new TreeMap<>();
-    Map<String, Object> updated = new TreeMap<>();
-    collect("", before, after, added, removed, updated);
-    Map<String, Object> diff = new LinkedHashMap<>();
-    if (!added.isEmpty()) {
-      diff.put(ManagedSchemaDiff.ADDED_KEY_STRING, added);
-    }
-    if (!removed.isEmpty()) {
-      diff.put(ManagedSchemaDiff.REMOVED_KEY_STRING, removed);
-    }
-    if (!updated.isEmpty()) {
-      diff.put(ManagedSchemaDiff.UPDATED_KEY_STRING, updated);
-    }
-    return diff;
+    Map<String, Map<String, Object>> diff = new LinkedHashMap<>();
+    diff.put(ManagedSchemaDiff.ADDED_KEY_STRING, new TreeMap<>());
+    diff.put(ManagedSchemaDiff.REMOVED_KEY_STRING, new TreeMap<>());
+    diff.put(ManagedSchemaDiff.UPDATED_KEY_STRING, new TreeMap<>());
+    collect("", before, after, diff);
+    diff.values().removeIf(Map::isEmpty);
+    return new LinkedHashMap<String, Object>(diff);
   }
 
   private static void collect(
-      String path,
-      Map<?, ?> before,
-      Map<?, ?> after,
-      Map<String, Object> added,
-      Map<String, Object> removed,
-      Map<String, Object> updated) {
+      String path, Map<?, ?> before, Map<?, ?> after, Map<String, Map<String, Object>> diff) {
     Set<Object> keys = new LinkedHashSet<>(before.keySet());
     keys.addAll(after.keySet());
     for (Object key : keys) {
       String keyPath = path.isEmpty() ? String.valueOf(key) : path + "/" + key;
       Object oldValue = before.get(key);
       Object newValue = after.get(key);
-      // report each entry of a group, such as updateProcessor or userProps, on its own
-      if (oldValue == null && isGroup(keyPath, newValue)) {
-        collect(keyPath, Map.of(), (Map<?, ?>) newValue, added, removed, updated);
-      } else if (newValue == null && isGroup(keyPath, oldValue)) {
-        collect(keyPath, (Map<?, ?>) oldValue, Map.of(), added, removed, updated);
-      } else if (oldValue == null) {
-        added.put(keyPath, newValue);
+      if (isEntryGroup(keyPath)) {
+        // report each entry on its own, whether or not the group exists on the other side
+        oldValue = oldValue == null && newValue instanceof Map ? Map.of() : oldValue;
+        newValue = newValue == null && oldValue instanceof Map ? Map.of() : newValue;
+      }
+      if (oldValue == null) {
+        diff.get(ManagedSchemaDiff.ADDED_KEY_STRING).put(keyPath, newValue);
       } else if (newValue == null) {
-        removed.put(keyPath, oldValue);
+        diff.get(ManagedSchemaDiff.REMOVED_KEY_STRING).put(keyPath, oldValue);
       } else if (oldValue instanceof Map<?, ?> oldMap && newValue instanceof Map<?, ?> newMap) {
-        collect(keyPath, oldMap, newMap, added, removed, updated);
+        collect(keyPath, oldMap, newMap, diff);
       } else if (!oldValue.equals(newValue)) {
-        updated.put(keyPath, List.of(oldValue, newValue));
+        diff.get(ManagedSchemaDiff.UPDATED_KEY_STRING).put(keyPath, List.of(oldValue, newValue));
       }
     }
   }
 
-  /** Whether value groups independent entries: named plugins, or user properties. */
-  private static boolean isGroup(String path, Object value) {
-    return value instanceof Map<?, ?> map
-        && !map.isEmpty()
-        && (USER_PROPS.equals(path) || map.values().stream().allMatch(v -> v instanceof Map));
+  /**
+   * Whether the path holds independent entries: each top-level section, such as {@code userProps}
+   * or a plugin type like {@code updateProcessor}, and each param set in {@code params}.
+   */
+  private static boolean isEntryGroup(String path) {
+    int depth = path.split("/").length;
+    return depth == 1 || (depth == 2 && path.startsWith(RequestParams.NAME + "/"));
   }
 
   @SuppressWarnings("unchecked")
@@ -123,10 +111,10 @@ final class ConfigFilesDiff {
     }
     Map<String, Object> json = Utils.getDeepCopy((Map<String, Object>) Utils.fromJSON(data), 5);
     // the designer's own settings and each param set's version aren't configuration changes
-    if (json.get(USER_PROPS) instanceof Map<?, ?> userProps) {
+    if (json.get("userProps") instanceof Map<?, ?> userProps) {
       userProps.keySet().removeIf(key -> String.valueOf(key).startsWith(DESIGNER_KEY));
       if (userProps.isEmpty()) {
-        json.remove(USER_PROPS);
+        json.remove("userProps");
       }
     }
     if (json.get(RequestParams.NAME) instanceof Map<?, ?> paramSets) {

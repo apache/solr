@@ -139,7 +139,7 @@ public class SchemaDesigner extends JerseyResource
     this.configSetHelper =
         new SchemaDesignerConfigSetHelper(this.coreContainer, this.schemaSuggester);
     this.settingsDAO = new SchemaDesignerSettingsDAO(coreContainer, configSetHelper);
-    this.updateProcessors = new SchemaDesignerUpdateProcessors(configSetHelper, settingsDAO);
+    this.updateProcessors = new SchemaDesignerUpdateProcessors(configSetHelper);
   }
 
   public static SchemaSuggester newSchemaSuggester() {
@@ -345,11 +345,10 @@ public class SchemaDesigner extends JerseyResource
     List<SolrInputDocument> docs = configSetHelper.retrieveSampleDocs(configSet);
     String[] analysisErrorHolder = new String[1];
     if (!docs.isEmpty()) {
-      String idField = schema.getUniqueKeyField().getName();
       try {
         errorsDuringIndexing =
             indexSampleDocsWithRebuildOnAnalysisError(
-                idField, docs, mutableId, true, analysisErrorHolder);
+                schema, docs, mutableId, true, analysisErrorHolder);
       } catch (SolrException exc) {
         solrExc = exc;
       }
@@ -551,7 +550,7 @@ public class SchemaDesigner extends JerseyResource
       try {
         errorsDuringIndexing =
             indexSampleDocsWithRebuildOnAnalysisError(
-                schema.getUniqueKeyField().getName(), docs, mutableId, false, analysisErrorHolder);
+                schema, docs, mutableId, false, analysisErrorHolder);
       } catch (SolrException exc) {
         solrExc = exc;
         updateError =
@@ -657,7 +656,6 @@ public class SchemaDesigner extends JerseyResource
 
     // re-index the sample docs, which may add the field back if field guessing is enabled
     List<SolrInputDocument> docs = configSetHelper.retrieveSampleDocs(configSet);
-    String uniqueKey = schema.getUniqueKeyField().getName();
     Map<Object, Throwable> errorsDuringIndexing = null;
     SolrException solrExc = null;
     String updateError = null;
@@ -666,7 +664,7 @@ public class SchemaDesigner extends JerseyResource
       try {
         errorsDuringIndexing =
             indexSampleDocsWithRebuildOnAnalysisError(
-                uniqueKey, docs, mutableId, false, analysisErrorHolder);
+                loadLatestSchema(mutableId), docs, mutableId, false, analysisErrorHolder);
       } catch (SolrException exc) {
         solrExc = exc;
         updateError =
@@ -913,7 +911,10 @@ public class SchemaDesigner extends JerseyResource
       if (sampleDocLoader.ensureUniqueKey(schema.getUniqueKeyField(), docs)) {
         configSetHelper.storeSampleDocs(configSet, docs);
       }
-      schema = analyzeInputDocs(schemaSuggester.transposeDocs(docs), schema, langs);
+      Map<String, List<Object>> sampleValues = schemaSuggester.transposeDocs(docs);
+      schema = analyzeInputDocs(sampleValues, schema, langs);
+      // before the reload below, so it picks up the processors
+      syncUpdateProcessors(mutableId, sampleValues, schema);
     }
 
     // persist the updated schema
@@ -947,10 +948,9 @@ public class SchemaDesigner extends JerseyResource
     String[] analysisErrorHolder = new String[1];
     Map<Object, Throwable> errorsDuringIndexing = null;
     if (!docs.isEmpty()) {
-      String idField = schema.getUniqueKeyField().getName();
       errorsDuringIndexing =
           indexSampleDocsWithRebuildOnAnalysisError(
-              idField, docs, mutableId, false, analysisErrorHolder);
+              schema, docs, mutableId, false, analysisErrorHolder);
     }
 
     if (settingsDAO.persistIfChanged(mutableId, settings)) {
@@ -1063,8 +1063,7 @@ public class SchemaDesigner extends JerseyResource
       if (!docs.isEmpty()) {
         ManagedIndexSchema schema = loadLatestSchema(mutableId);
         errorsDuringIndexing =
-            indexSampleDocsWithRebuildOnAnalysisError(
-                schema.getUniqueKeyField().getName(), docs, mutableId, true, null);
+            indexSampleDocsWithRebuildOnAnalysisError(schema, docs, mutableId, true, null);
         // the version changes when you index (due to field guessing URP)
         currentVersion = configSetHelper.getCurrentSchemaVersion(mutableId);
       }
@@ -1319,20 +1318,21 @@ public class SchemaDesigner extends JerseyResource
     return coreContainer.getZkController().getZkStateReader();
   }
 
+  /**
+   * Indexes the sample docs into the temp collection, first installing the parse processors their
+   * values need for {@code schema}, the collection's current schema.
+   */
   protected Map<Object, Throwable> indexSampleDocsWithRebuildOnAnalysisError(
-      String idField,
+      ManagedIndexSchema schema,
       List<SolrInputDocument> docs,
       final String collectionName,
       boolean asBatch,
       String[] analysisErrorHolder)
       throws IOException, SolrServerException {
-    // the sample docs may have values the schema's field types can't read without parsing
-    Set<SchemaDesignerUpdateProcessors.Parser> parsers =
-        SchemaDesignerUpdateProcessors.needed(
-            schemaSuggester.transposeDocs(docs), loadLatestSchema(collectionName));
-    if (updateProcessors.sync(collectionName, parsers)) {
+    if (syncUpdateProcessors(collectionName, schemaSuggester.transposeDocs(docs), schema)) {
       configSetHelper.reloadTempCollection(collectionName, false);
     }
+    String idField = schema.getUniqueKeyField().getName();
 
     Map<Object, Throwable> results;
     try {
@@ -1355,6 +1355,14 @@ public class SchemaDesigner extends JerseyResource
           results);
     }
     return results;
+  }
+
+  /** Installs the parse processors that the sample values need for the schema. */
+  private boolean syncUpdateProcessors(
+      String mutableId, Map<String, List<Object>> sampleValues, ManagedIndexSchema schema)
+      throws IOException {
+    return updateProcessors.sync(
+        mutableId, SchemaDesignerUpdateProcessors.needed(sampleValues, schema));
   }
 
   protected Map<Object, Throwable> indexSampleDocs(
@@ -1525,6 +1533,7 @@ public class SchemaDesigner extends JerseyResource
     List<String> sortedFiles = new ArrayList<>(stripPrefix);
     Collections.sort(sortedFiles);
     response.files = sortedFiles;
+    response.readOnlyFiles = ConfigFilesDiff.FILES;
 
     // info about the sample docs
     if (docs != null) {
