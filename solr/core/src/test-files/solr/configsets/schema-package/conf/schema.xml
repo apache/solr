@@ -25,6 +25,10 @@
   <fieldType name="int" class="solr.IntPointField" docValues="false"/>
   <fieldType name="long" class="solr.LongPointField" docValues="false" />
   <fieldType name="myNewTextFieldWithAnalyzerClass" class="schemapkg:my.pkg.MyTextField">
+    <meta>
+      <str name="dc:description">Text type implemented in a package</str>
+      <lst name="ext:impl"><str name="class">schemapkg:my.pkg.MyTextField</str></lst>
+    </meta>
     <analyzer>
       <charFilter class="schemapkg:my.pkg.MyPatternReplaceCharFilterFactory" pattern="([a-zA-Z])\\1+" replacement="$1$1"/>
       <tokenizer class="schemapkg:my.pkg.MyWhitespaceTokenizerFactory"/>
@@ -46,5 +50,11 @@
   <field name="_version_" type="long" indexed="true" stored="true"/>
   <field name="id" type="string" indexed="true" stored="true"/>
   <field name="id_prefix" type="composite_id_prefix" indexed="true" stored="false"/>
+  <field name="pkg_text" type="myNewTextFieldWithAnalyzerClass" indexed="true" stored="false">
+    <meta>
+      <str name="dc:description">Field of a package type</str>
+      <lst name="ext:impl"><str name="class">schemapkg:my.pkg.MyTextField</str></lst>
+    </meta>
+  </field>
   <copyField source="id" dest="id_prefix"/>
 </schema>

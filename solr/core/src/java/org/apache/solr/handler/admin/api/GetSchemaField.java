@@ -40,6 +40,7 @@ import org.apache.solr.core.PluginInfo;
 import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.pkg.PackageListeningClassLoader;
 import org.apache.solr.schema.IndexSchema;
+import org.apache.solr.schema.SchemaMetadata;
 import org.apache.solr.security.PermissionNameProvider;
 
 /**
@@ -239,6 +240,8 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
       NamedList<Object> nl = (NamedList<Object>) o;
       nl.forEach(
           (n, v) -> {
+            // Metadata is free-form user data, not plugin configuration.
+            if (SchemaMetadata.META.equals(n)) return;
             if (v instanceof NamedList || v instanceof List) insertPackageInfo(v);
           });
       Object v = nl.get("class");

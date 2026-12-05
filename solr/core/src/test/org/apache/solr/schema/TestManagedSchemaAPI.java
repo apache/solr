@@ -25,6 +25,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Predicate;
+import org.apache.solr.client.solrj.RemoteSolrException;
+import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.impl.CloudSolrClient;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
@@ -38,6 +40,9 @@ import org.apache.solr.client.solrj.response.schema.SchemaResponse;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.cloud.Replica;
+import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.params.SolrParams;
+import org.apache.solr.common.util.NamedList;
 import org.apache.solr.core.SolrCore;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -178,7 +183,258 @@ public class TestManagedSchemaAPI extends SolrCloudTestCase {
     assertEveryReplicaLatestSchema(collection, s -> s.getFieldOrNull("existing_field").stored());
   }
 
-  private void v2AddField(String collection, String fieldName, Map<String, Object> body)
+  @Test
+  public void testV2MetadataOnlyChangeIsReportedAndReachesEveryReplica() throws Exception {
+    String collection = "v2_meta_only";
+    CloudSolrClient client = cluster.getSolrClient();
+    CollectionAdminRequest.createCollection(collection, "conf1", 1, 2).process(client);
+    cluster.waitForActiveCollection(collection, 1, 2);
+
+    V2Response rsp =
+        v2AddField(
+            collection,
+            "meta_field",
+            Map.of("type", "string", "stored", true, "meta", Map.of("dc:description", "first")));
+    assertNull(
+        "an addition changes more than metadata", rsp.getResponseHeader().get("reindexRequired"));
+    assertEveryReplicaLatestSchema(collection, s -> "first".equals(description(s, "meta_field")));
+
+    rsp =
+        v2AddField(
+            collection,
+            "meta_field",
+            Map.of("type", "string", "stored", true, "meta", Map.of("dc:description", "second")));
+    assertEquals(Boolean.FALSE, rsp.getResponseHeader().get("reindexRequired"));
+    assertEveryReplicaLatestSchema(collection, s -> "second".equals(description(s, "meta_field")));
+
+    // no meta: the existing metadata is kept
+    rsp = v2AddField(collection, "meta_field", Map.of("type", "string", "stored", true));
+    assertEquals(Boolean.FALSE, rsp.getResponseHeader().get("reindexRequired"));
+    assertEveryReplicaLatestSchema(collection, s -> "second".equals(description(s, "meta_field")));
+
+    // a change to the definition is not metadata-only
+    rsp =
+        v2AddField(
+            collection,
+            "meta_field",
+            Map.of("type", "string", "stored", false, "meta", Map.of("dc:description", "third")));
+    assertNull(rsp.getResponseHeader().get("reindexRequired"));
+    assertEveryReplicaLatestSchema(collection, s -> "third".equals(description(s, "meta_field")));
+  }
+
+  @Test
+  public void testV2BulkMetadataOnlyChangeIsReported() throws Exception {
+    String collection = "v2_bulk_meta_only";
+    CloudSolrClient client = cluster.getSolrClient();
+    CollectionAdminRequest.createCollection(collection, "conf1", 1, 2).process(client);
+    cluster.waitForActiveCollection(collection, 1, 2);
+    v2AddField(
+        collection,
+        "bulk_field",
+        Map.of("type", "string", "meta", Map.of("dc:description", "before")));
+
+    V2Response rsp =
+        v2Bulk(
+            collection,
+            List.of(
+                Map.of(
+                    "operationType",
+                    "replace-field",
+                    "name",
+                    "bulk_field",
+                    "type",
+                    "string",
+                    "meta",
+                    Map.of("dc:description", "after"))));
+    assertEquals(Boolean.FALSE, rsp.getResponseHeader().get("reindexRequired"));
+    assertEveryReplicaLatestSchema(collection, s -> "after".equals(description(s, "bulk_field")));
+  }
+
+  @Test
+  public void testV2BulkSetSchemaMetaReachesEveryReplica() throws Exception {
+    String collection = "v2_bulk_schema_meta";
+    CloudSolrClient client = cluster.getSolrClient();
+    CollectionAdminRequest.createCollection(collection, "conf1", 1, 2).process(client);
+    cluster.waitForActiveCollection(collection, 1, 2);
+
+    V2Response rsp =
+        v2Bulk(
+            collection,
+            List.of(
+                Map.of(
+                    "operationType",
+                    "set-schema-meta",
+                    "meta",
+                    Map.of("dc:description", "the schema"))));
+    assertEquals(Boolean.FALSE, rsp.getResponseHeader().get("reindexRequired"));
+    assertEveryReplicaLatestSchema(
+        collection, s -> "the schema".equals(s.getMetadata().get("dc:description")));
+  }
+
+  @Test
+  public void testV2InvalidMetadataIsABadRequestNamingTheElementAndTheKey() throws Exception {
+    String collection = "v2_invalid_meta";
+    CloudSolrClient client = cluster.getSolrClient();
+    CollectionAdminRequest.createCollection(collection, "conf1", 1, 2).process(client);
+    cluster.waitForActiveCollection(collection, 1, 2);
+    v2AddField(collection, "err_field", Map.of("type", "string"));
+
+    // single-field endpoint: an addition and a replace
+    for (String field : List.of("err_new", "err_field")) {
+      RemoteSolrException e =
+          expectThrows(
+              RemoteSolrException.class,
+              () ->
+                  v2AddField(
+                      collection, field, Map.of("type", "string", "meta", Map.of("bogus", "v"))));
+      assertEquals(400, e.code());
+      assertTrue(e.getMessage(), e.getMessage().contains("bogus"));
+      assertTrue(e.getMessage(), e.getMessage().contains(field));
+    }
+
+    // bulk: every command kind
+    List<Map<String, Object>> bad =
+        List.of(
+            Map.of("operationType", "add-field", "name", "bulk_new", "type", "string"),
+            Map.of("operationType", "replace-field", "name", "err_field", "type", "string"),
+            Map.of("operationType", "add-dynamic-field", "name", "*_bulknew", "type", "string"),
+            Map.of("operationType", "add-field-type", "name", "bulkType", "class", "solr.StrField"),
+            Map.of(
+                "operationType", "replace-field-type", "name", "string", "class", "solr.StrField"),
+            Map.of("operationType", "set-schema-meta"));
+    for (Map<String, Object> command : bad) {
+      Map<String, Object> withMeta = new HashMap<>(command);
+      withMeta.put("meta", Map.of("solr:x", "v"));
+      RemoteSolrException e =
+          expectThrows(RemoteSolrException.class, () -> v2Bulk(collection, List.of(withMeta)));
+      assertEquals(command.toString(), 400, e.code());
+      assertTrue(e.getMessage(), e.getMessage().contains("solr:x"));
+      Object name = command.get("name");
+      assertTrue(
+          e.getMessage(), e.getMessage().contains(name == null ? "schema" : name.toString()));
+    }
+  }
+
+  @Test
+  public void testV2MissingOperationTypeIsABadRequest() throws Exception {
+    String collection = "v2_missing_operation";
+    CloudSolrClient client = cluster.getSolrClient();
+    CollectionAdminRequest.createCollection(collection, "conf1", 1, 2).process(client);
+    cluster.waitForActiveCollection(collection, 1, 2);
+
+    RemoteSolrException e =
+        expectThrows(
+            RemoteSolrException.class,
+            () -> v2Bulk(collection, List.of(Map.of("name", "x", "type", "string"))));
+    assertEquals(400, e.code());
+    assertTrue(e.getMessage(), e.getMessage().contains("operationType"));
+  }
+
+  private V2Response v2Bulk(String collection, List<Map<String, Object>> commands)
+      throws IOException, SolrServerException {
+    return new V2Request.Builder("/collections/" + collection + "/schema/bulk")
+        .POST()
+        .withPayload(commands)
+        .build()
+        .process(cluster.getSolrClient());
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  public void testV2ReadsIncludeMetadataOnRequest() throws Exception {
+    String collection = "v2_read_meta";
+    CloudSolrClient client = cluster.getSolrClient();
+    CollectionAdminRequest.createCollection(collection, "conf1", 1, 2).process(client);
+    cluster.waitForActiveCollection(collection, 1, 2);
+
+    Map<String, Object> meta = Map.of("dc:description", "described");
+    v2Bulk(
+        collection,
+        List.of(
+            Map.of(
+                "operationType",
+                "add-field-type",
+                "name",
+                "readType",
+                "class",
+                "solr.StrField",
+                "meta",
+                meta),
+            Map.of(
+                "operationType",
+                "add-field",
+                "name",
+                "read_field",
+                "type",
+                "readType",
+                "meta",
+                meta),
+            Map.of(
+                "operationType",
+                "add-dynamic-field",
+                "name",
+                "*_readdyn",
+                "type",
+                "readType",
+                "meta",
+                meta),
+            Map.of("operationType", "set-schema-meta", "meta", meta)));
+
+    // (path, key holding the elements, element name)
+    String[][] reads = {
+      {"fields", "fields", "read_field"},
+      {"dynamicfields", "dynamicFields", "*_readdyn"},
+      {"fieldtypes", "fieldTypes", "readType"},
+    };
+    for (String include : new String[] {null, "false", "true"}) {
+      boolean expected = "true".equals(include);
+      ModifiableSolrParams params = new ModifiableSolrParams();
+      if (include != null) {
+        params.set("includeMetadata", include);
+      }
+      for (String[] read : reads) {
+        NamedList<Object> list = v2Read(collection, "/schema/" + read[0], params);
+        assertEquals(
+            read[0] + " includeMetadata=" + include,
+            expected,
+            hasMeta((List<Object>) list.get(read[1]), read[2]));
+      }
+      NamedList<Object> whole = v2Read(collection, "/schema", params);
+      NamedList<Object> schema = (NamedList<Object>) whole.get("schema");
+      assertEquals("schema includeMetadata=" + include, expected, schema.get("meta") != null);
+      assertEquals(expected, hasMeta((List<Object>) schema.get("fields"), "read_field"));
+      assertEquals(expected, hasMeta((List<Object>) schema.get("dynamicFields"), "*_readdyn"));
+      assertEquals(expected, hasMeta((List<Object>) schema.get("fieldTypes"), "readType"));
+    }
+  }
+
+  private static boolean hasMeta(List<Object> elements, String name) {
+    for (Object element : elements) {
+      @SuppressWarnings("unchecked")
+      NamedList<Object> nl = (NamedList<Object>) element;
+      if (name.equals(nl.get("name"))) {
+        return nl.get("meta") != null;
+      }
+    }
+    fail("'" + name + "' is not in " + elements);
+    return false;
+  }
+
+  private NamedList<Object> v2Read(String collection, String path, SolrParams params)
+      throws IOException, SolrServerException {
+    return new V2Request.Builder("/collections/" + collection + path)
+        .withMethod(SolrRequest.METHOD.GET)
+        .withParams(params)
+        .build()
+        .process(cluster.getSolrClient())
+        .getResponse();
+  }
+
+  private static Object description(IndexSchema schema, String fieldName) {
+    return schema.getField(fieldName).getMetadata().get("dc:description");
+  }
+
+  private V2Response v2AddField(String collection, String fieldName, Map<String, Object> body)
       throws IOException, SolrServerException {
     V2Response rsp =
         new V2Request.Builder("/collections/" + collection + "/schema/fields/" + fieldName)
@@ -187,6 +443,7 @@ public class TestManagedSchemaAPI extends SolrCloudTestCase {
             .build()
             .process(cluster.getSolrClient());
     assertEquals(0, rsp.getStatus());
+    return rsp;
   }
 
   private void assertEveryReplicaLatestSchema(String collection, Predicate<IndexSchema> expectation)

@@ -564,7 +564,8 @@ public final class ManagedIndexSchema extends IndexSchema {
 
       // Add the replacement field
       SchemaField replacementField =
-          SchemaField.create(fieldName, replacementFieldType, replacementArgs);
+          createReplacement(
+              fieldName, replacementFieldType, replacementArgs, oldField.getMetadata());
       newSchema.fields.put(fieldName, replacementField);
       if (null != replacementField.getDefaultValue()) {
         if (log.isDebugEnabled()) {
@@ -765,6 +766,25 @@ public final class ManagedIndexSchema extends IndexSchema {
     return newSchema;
   }
 
+  /**
+   * Replaces the metadata of the schema itself, validating it. An empty map clears it.
+   *
+   * @throws SolrException with BAD_REQUEST if the metadata is invalid
+   */
+  ManagedIndexSchema replaceSchemaMetadata(Map<String, Object> meta) {
+    if (!isMutable) {
+      String msg = "This ManagedIndexSchema is not mutable.";
+      log.error(msg);
+      throw new SolrException(ErrorCode.SERVER_ERROR, msg);
+    }
+    SchemaMetadata replacement = SchemaMetadata.fromObject(meta, "schema");
+    ManagedIndexSchema newSchema = shallowCopy(true);
+    newSchema.metadata = replacement;
+    newSchema.postReadInform();
+    newSchema.refreshAnalyzers();
+    return newSchema;
+  }
+
   @Override
   @SuppressWarnings({"unchecked"})
   public ManagedIndexSchema replaceDynamicField(
@@ -800,7 +820,11 @@ public final class ManagedIndexSchema extends IndexSchema {
 
       // Put the replacement dynamic field in place
       SchemaField prototype =
-          SchemaField.create(fieldNamePattern, replacementFieldType, replacementArgs);
+          createReplacement(
+              fieldNamePattern,
+              replacementFieldType,
+              replacementArgs,
+              oldDynamicField.getPrototype().getMetadata());
       newSchema.dynamicFields[dfPos] = new DynamicField(prototype);
 
       // Find dynamic copy fields where this dynamic field is the source or target base; remember
@@ -1186,9 +1210,12 @@ public final class ManagedIndexSchema extends IndexSchema {
       newSchema.dynamicFields = new DynamicField[dynamicFields.length];
       System.arraycopy(dynamicFields, 0, newSchema.dynamicFields, 0, dynamicFields.length);
 
-      newSchema.fieldTypes.remove(typeName);
+      FieldType oldFieldType = newSchema.fieldTypes.remove(typeName);
       FieldType replacementFieldType =
           newSchema.newFieldType(typeName, replacementClassName, replacementArgs);
+      if (replacementArgs.get(SchemaMetadata.META) == null) {
+        replacementFieldType.setMetadata(oldFieldType.getMetadata());
+      }
       newSchema.fieldTypes.put(typeName, replacementFieldType);
 
       // Rebuild fields of the type being replaced
@@ -1402,6 +1429,21 @@ public final class ManagedIndexSchema extends IndexSchema {
     if (!schemaAwareList.isEmpty()) schemaAware.addAll(schemaAwareList);
 
     return ft;
+  }
+
+  /**
+   * Creates the replacement of a field or dynamic field. A replacement that has no {@value
+   * SchemaMetadata#META} property, or a null one, keeps the metadata of the element it replaces; an
+   * empty map clears it.
+   */
+  private static SchemaField createReplacement(
+      String name, FieldType type, Map<String, ?> args, SchemaMetadata existingMetadata) {
+    if (args.get(SchemaMetadata.META) != null) {
+      return SchemaField.create(name, type, args);
+    }
+    Map<String, Object> declared = new HashMap<>(args);
+    declared.remove(SchemaMetadata.META);
+    return SchemaField.create(name, type, declared, existingMetadata);
   }
 
   private ManagedIndexSchema(

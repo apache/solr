@@ -104,10 +104,15 @@ public class SchemaHandler extends RequestHandlerBase
               ops.stream()
                   .map(co -> SchemaManagerUtils.convertToSchemaChangeOperations(co))
                   .collect(Collectors.toList());
-          errs = new SchemaManager(req).performOperations(operationList);
+          final var schemaManager = new SchemaManager(req);
+          errs = schemaManager.performOperations(operationList);
           if (!errs.isEmpty()) {
             throw new SolrErrorWrappingException(
                 SolrException.ErrorCode.BAD_REQUEST, "error processing commands", errs);
+          }
+          final var header = rsp.getResponseHeader();
+          if (header != null && schemaManager.getReindexRequired() != null) {
+            header.add("reindexRequired", schemaManager.getReindexRequired());
           }
         } catch (IOException e) {
           throw new SolrException(
@@ -151,38 +156,45 @@ public class SchemaHandler extends RequestHandlerBase
         case "/schema":
           {
             V2ApiUtils.squashIntoSolrResponseWithoutHeader(
-                rsp, new GetSchema(req.getCore(), req.getSchema()).getSchemaInfo());
+                rsp,
+                new GetSchema(req.getCore(), req.getSchema(), req.getParams()).getSchemaInfo());
             break;
           }
         case "/schema/version":
           {
             V2ApiUtils.squashIntoSolrResponseWithoutHeader(
-                rsp, new GetSchema(req.getCore(), req.getSchema()).getSchemaVersion());
+                rsp,
+                new GetSchema(req.getCore(), req.getSchema(), req.getParams()).getSchemaVersion());
             break;
           }
         case "/schema/uniquekey":
           {
             V2ApiUtils.squashIntoSolrResponseWithoutHeader(
-                rsp, new GetSchema(req.getCore(), req.getSchema()).getSchemaUniqueKey());
+                rsp,
+                new GetSchema(req.getCore(), req.getSchema(), req.getParams())
+                    .getSchemaUniqueKey());
             break;
           }
         case "/schema/similarity":
           {
             V2ApiUtils.squashIntoSolrResponseWithoutHeader(
-                rsp, new GetSchema(req.getCore(), req.getSchema()).getSchemaSimilarity());
+                rsp,
+                new GetSchema(req.getCore(), req.getSchema(), req.getParams())
+                    .getSchemaSimilarity());
             break;
           }
         case "/schema/name":
           {
             V2ApiUtils.squashIntoSolrResponseWithoutHeader(
-                rsp, new GetSchema(req.getCore(), req.getSchema()).getSchemaName());
+                rsp,
+                new GetSchema(req.getCore(), req.getSchema(), req.getParams()).getSchemaName());
             break;
           }
         case "/schema/zkversion":
           {
             V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                 rsp,
-                new GetSchema(req.getCore(), req.getSchema())
+                new GetSchema(req.getCore(), req.getSchema(), req.getParams())
                     .getSchemaZkVersion(req.getParams().getInt("refreshIfBelowVersion", -1)));
             break;
           }

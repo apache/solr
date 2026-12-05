@@ -74,7 +74,7 @@ public class UpdateSchema extends JerseyResource implements UpdateSchemaApi {
     requestBody.name = fieldName;
     requestBody.operationType = "upsert-field";
 
-    runWithSchemaManager(List.of(requestBody));
+    response.responseHeader.reindexRequired = runWithSchemaManager(List.of(requestBody));
 
     return response;
   }
@@ -304,7 +304,7 @@ public class UpdateSchema extends JerseyResource implements UpdateSchemaApi {
     ensureSchemaMutable();
     ensureRequiredRequestBodyProvided(requestBody);
 
-    runWithSchemaManager(requestBody);
+    response.responseHeader.reindexRequired = runWithSchemaManager(requestBody);
 
     return response;
   }
@@ -317,7 +317,11 @@ public class UpdateSchema extends JerseyResource implements UpdateSchemaApi {
     }
   }
 
-  private void runWithSchemaManager(List<SchemaChange> operations) throws Exception {
+  /**
+   * Applies the operations and returns {@link SchemaManager#getReindexRequired()}, which is false
+   * when only metadata changed and null otherwise.
+   */
+  private Boolean runWithSchemaManager(List<SchemaChange> operations) throws Exception {
     final var schemaManager = new SchemaManager(solrQueryRequest);
     final var errorDetails = schemaManager.performOperations(operations);
     if (errorDetails != null && !errorDetails.isEmpty()) {
@@ -329,6 +333,7 @@ public class UpdateSchema extends JerseyResource implements UpdateSchemaApi {
       throw new SolrErrorWrappingException(
           SolrException.ErrorCode.BAD_REQUEST, summarizeSchemaErrors(errorDetails), errorDetails);
     }
+    return schemaManager.getReindexRequired();
   }
 
   private static String summarizeSchemaErrors(List<Map<String, Object>> errorDetails) {
