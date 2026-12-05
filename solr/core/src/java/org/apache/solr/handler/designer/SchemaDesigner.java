@@ -90,6 +90,7 @@ import org.apache.solr.core.SolrResourceLoader;
 import org.apache.solr.handler.designer.SchemaDesignerConfigSetHelper.SchemaObjectType;
 import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.request.SolrQueryRequest;
+import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.schema.ManagedIndexSchema;
 import org.apache.solr.schema.SchemaField;
 import org.apache.solr.util.ContentStream;
@@ -560,7 +561,12 @@ public class SchemaDesigner extends JerseyResource
             SchemaDesignerUpdateResponse.class, configSet, schema, settings, docs);
     response.updateType = updateType;
     if (FIELD_PARAM.equals(updateType)) {
-      response.field = fieldToMap(schema.getField(name), schema);
+      SimpleOrderedMap<Object> field = fieldToMap(schema.getField(name), schema);
+      if (isHandledByDynamicField(name, schema)) {
+        // the update failed, so this is still a dynamic field match
+        field.add("dynamicBase", schema.getDynamicPattern(name));
+      }
+      response.field = field;
     } else if ("type".equals(updateType)) {
       response.type = schema.getFieldTypeByName(name).getNamedPropertyValues(true);
     }
@@ -1170,11 +1176,26 @@ public class SchemaDesigner extends JerseyResource
     for (String field : docs.keySet()) {
       List<Object> sampleValues = docs.getOrDefault(field, List.of());
 
-      // Collapse all whitespace in fields to a single underscore
-      String normalizedField = field.trim().replaceAll("\\s+", "_");
+      String normalizedField = normalizeFieldName(field);
       if (schema.hasExplicitField(normalizedField)) {
         SchemaField existing = schema.getField(normalizedField);
         schema = schemaSuggester.adaptExistingFieldToData(existing, sampleValues, schema);
+        continue;
+      }
+
+      if (isHandledByDynamicField(normalizedField, schema)) {
+        SchemaField dynamicMatch = schema.getField(normalizedField);
+        if (dynamicMatch.multiValued() || !hasMultipleValues(sampleValues)) {
+          continue;
+        }
+        // the dynamic field can't hold this field's values, so add it as a multi-valued field
+        SimpleOrderedMap<Object> props = dynamicMatch.getNamedPropertyValues(false);
+        props.remove("name");
+        props.remove("type");
+        props.remove("multiValued");
+        props.add("multiValued", true);
+        fieldsToAdd.add(
+            schema.newField(normalizedField, dynamicMatch.getType().getTypeName(), props));
         continue;
       }
 
@@ -1186,6 +1207,52 @@ public class SchemaDesigner extends JerseyResource
       schema = (ManagedIndexSchema) schema.addFields(fieldsToAdd);
     }
     return schema;
+  }
+
+  /**
+   * Whether a dynamic field defines {@code name} in a way that's useful to design with. A catch-all
+   * {@code *} dynamic field, or one that neither indexes nor stores its values, doesn't count, so
+   * field guessing still adds explicit fields for what it would match.
+   */
+  static boolean isHandledByDynamicField(String name, IndexSchema schema) {
+    String pattern = schema.getDynamicPattern(name);
+    if (pattern == null || "*".equals(pattern) || schema.getFields().containsKey(name)) {
+      return false;
+    }
+    SchemaField field = schema.getField(name);
+    return field.indexed() || field.stored() || field.hasDocValues();
+  }
+
+  private static boolean hasMultipleValues(List<Object> sampleValues) {
+    return sampleValues.stream().anyMatch(v -> v instanceof Collection);
+  }
+
+  /** Collapses all whitespace in a sample document's field name to a single underscore. */
+  private static String normalizeFieldName(String field) {
+    return field.trim().replaceAll("\\s+", "_");
+  }
+
+  /**
+   * Lists the fields in the sample docs that only a dynamic field defines, with the pattern of that
+   * dynamic field as {@code dynamicBase}.
+   */
+  List<Map<String, Object>> dynamicFieldMatches(
+      List<SolrInputDocument> docs, ManagedIndexSchema schema) {
+    if (docs == null || docs.isEmpty()) {
+      return List.of();
+    }
+    return schemaSuggester.transposeDocs(docs).keySet().stream()
+        .map(SchemaDesigner::normalizeFieldName)
+        .distinct()
+        .filter(name -> isHandledByDynamicField(name, schema))
+        .sorted()
+        .<Map<String, Object>>map(
+            name -> {
+              SimpleOrderedMap<Object> map = fieldToMap(schema.getField(name), schema);
+              map.add("dynamicBase", schema.getDynamicPattern(name));
+              return map;
+            })
+        .toList();
   }
 
   SchemaDesignerSettings getMutableSchemaForConfigSet(
@@ -1461,6 +1528,8 @@ public class SchemaDesigner extends JerseyResource
             .map(f -> fieldToMap(f, schema))
             .sorted(Comparator.comparing(map -> ((String) map.get("name"))))
             .collect(Collectors.toList());
+
+    response.dynamicFieldMatches = dynamicFieldMatches(docs, schema);
 
     if (settings == null) {
       settings = settingsDAO.getSettings(mutableId);

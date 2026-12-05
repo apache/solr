@@ -462,8 +462,13 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     var fieldTypes = fieldTypesToTree(data.fieldTypes);
     var files = filesToTree(data.files);
 
+    // sample doc fields that only a dynamic field defines are listed with the explicit fields
+    var dynamicFieldMatches = data.dynamicFieldMatches || [];
+    var allFields = data.fields.concat(dynamicFieldMatches)
+        .sort((a, b) => a.name.localeCompare(b.name));
+
     var rootChildren = [];
-    $scope.fieldsSrc = fieldsToTree(data.fields);
+    $scope.fieldsSrc = fieldsToTree(allFields);
     $scope.fieldsNode = {
       "id": "fields",
       "text": "Fields",
@@ -492,15 +497,16 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
 
     var tree = [{"id":"/", "text": schema, "a_attr": {"href": "/"}, "state":{"opened": true}, "children": rootChildren}];
 
-    $scope.fields = data.fields;
+    $scope.fields = allFields;
     $scope.fieldNames = data.fields.map(f => f.name).sort();
+    $scope.dynamicFieldMatchNames = dynamicFieldMatches.map(f => f.name);
     $scope.dynamicFieldNames = (data.dynamicFields || []).map(f => f.name);
     $scope.possibleIdFields = data.fields.filter(f => f.indexed && f.stored && !f.tokenized).map(f => f.name).sort();
-    $scope.sortableFields = data.fields.filter(f => (f.indexed || f.docValues) && !f.multiValued && !f.tokenized).map(f => f.name).sort();
+    $scope.sortableFields = allFields.filter(f => (f.indexed || f.docValues) && !f.multiValued && !f.tokenized).map(f => f.name).sort();
     $scope.sortableFields.push("score");
 
-    $scope.facetFields = data.fields.filter(f => (f.indexed || f.docValues) && !f.tokenized && f.name !== '_version_').map(f => f.name).sort();
-    $scope.hlFields = data.fields.filter(f => f.stored && f.tokenized).map(f => f.name).sort();
+    $scope.facetFields = allFields.filter(f => (f.indexed || f.docValues) && !f.tokenized && f.name !== '_version_').map(f => f.name).sort();
+    $scope.hlFields = allFields.filter(f => f.stored && f.tokenized).map(f => f.name).sort();
 
     $scope.schemaVersion = data.schemaVersion;
     $scope.currentSchema = data.configSet;
@@ -684,7 +690,8 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
         if ($scope.luke && $scope.luke.dynamic_fields[$scope.newField.name]) {
           $scope.addErrors.push("dynamic field '" + $scope.newField.name + "' already exists!");
         }
-      } else {
+      } else if (!$scope.dynamicFieldMatchNames.includes($scope.newField.name)) {
+        // luke lists indexed dynamic field matches too, but those can still be added explicitly
         if ($scope.luke && $scope.luke.fields[$scope.newField.name]) {
           $scope.addErrors.push("field '" + $scope.newField.name + "' already exists!");
         }
@@ -1237,7 +1244,12 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
         if (fields[i].name === $scope.uniqueKeyField) {
           text += "*"; // unique key field
         }
-        children.push({"text": text, "a_attr": fields[i], "id": id});
+        var node = {"text": text, "a_attr": fields[i], "id": id};
+        if (fields[i].dynamicBase) {
+          node.text += " (" + fields[i].dynamicBase + ")";
+          node.li_attr = {"class": "dynamic-field-match", "title": "Defined by dynamic field " + fields[i].dynamicBase};
+        }
+        children.push(node);
       }
     }
     return children;
@@ -1442,6 +1454,9 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     if ($scope.selectedType !== "Field") {
       return $scope.selectedType;
     }
+    if ($scope.selectedNode.dynamicBase) {
+      return null; // nothing to delete, only a dynamic field defines it
+    }
     if ($scope.dynamicFieldNames.includes(name)) {
       return "Dynamic Field";
     }
@@ -1503,7 +1518,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
       var fields = putData.copyDest.split(",");
       for (var f in fields) {
         var name = fields[f].trim();
-        if (!$scope.fieldNames.includes(name)) {
+        if (!$scope.fieldNames.includes(name) && !$scope.dynamicFieldMatchNames.includes(name)) {
           $scope.updateSelectedError = "Copy to field '" + name + "' doesn't exist!";
           return;
         }
@@ -1519,6 +1534,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     delete putData.fieldType;
     delete putData.href;
     delete putData.id;
+    delete putData.dynamicBase;
 
     putData = applyConstraintsOnField(putData);
 

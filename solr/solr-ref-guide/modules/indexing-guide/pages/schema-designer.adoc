@@ -175,10 +175,13 @@ image::schema-designer/field-filters.png[image,width=500]
 
 [NOTE]
 ====
-Every field found in your sample documents is listed as an explicit field, including fields that already match a dynamic field.
-For example, a `genre_s` field in a sample document is added as an explicit `genre_s` field even when the schema has a `*_s` dynamic field.
-This lets you see and edit every field from your data, but it also means the published schema contains these fields.
-The Schema Designer can't delete fields, so if you want the dynamic field to handle them instead, remove them after publishing with the xref:schema-api.adoc#delete-a-field[Schema API].
+Fields in your sample documents that match a dynamic field aren't added to the schema; the dynamic field handles them.
+They're listed in the tree with the pattern they match, such as `genre_s (*_s)`, and you can query, facet, and analyze them like any other field.
+Updating one adds it to the schema as an explicit field, and deleting that explicit field hands it back to the dynamic field.
+There are two exceptions.
+A field with several values that matches a single-valued dynamic field is added as an explicit multi-valued field.
+A catch-all `*` dynamic field, or one that neither indexes nor stores values, doesn't count as a match, so field guessing adds explicit fields as usual.
+If you disable dynamic fields, the next analysis adds explicit fields for them instead.
 ====
 
 To edit a field, click on the name of the field in the tree to load the field information in the main editor panel to the right of the tree.

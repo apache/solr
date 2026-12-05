@@ -155,12 +155,6 @@ public class DefaultSchemaSuggester implements SchemaSuggester {
   public Optional<SchemaField> suggestField(
       String fieldName, List<Object> sampleValues, IndexSchema schema, List<String> langs) {
 
-    // start by looking at the fieldName and seeing if there is a dynamic field in the schema that
-    // already applies
-    if (schema.isDynamicField(fieldName)) {
-      return Optional.of(schema.getFieldOrNull(fieldName));
-    }
-
     // TODO: use passed in langs
     Locale locale = Locale.ROOT;
 

@@ -616,6 +616,9 @@ limitations under the License.
               <div id="field-top">
                 <div id="field-top-left">
                   <div class="field-top-form">{{selectedType}}: <b>{{selectedNode.name}}</b></div>
+                  <p id="dynamicFieldMatchNote" class="clearfix note" ng-show="selectedType === 'Field' && selectedNode.dynamicBase">
+                    <span>The <b>{{selectedNode.dynamicBase}}</b> dynamic field defines this field. Updating it adds <b>{{selectedNode.name}}</b> to the schema as an explicit field.</span>
+                  </p>
                   <div class="field-top-form" ng-show="selectedType === 'Field'">
                     <label for="field_type">Type:</label>
                     <select chosen

@@ -1251,18 +1251,172 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
         .thenReturn(List.of(new ContentStreamBase.StringStream(json, JSON_MIME)));
     SchemaDesignerResponse response =
         schemaDesigner.analyze(configSet, null, null, null, null, true, true, false);
-    assertTrue(names(response.fields).contains("genre_s"));
-
-    // the *_s dynamic field covers genre_s once the explicit field is gone
-    response = schemaDesigner.deleteField(configSet, "genre_s", response.schemaVersion);
-    assertNull(response.updateError);
-    assertFalse(names(response.fields).contains("genre_s"));
+    assertTrue(names(response.fields).contains("title"));
     assertEquals(Integer.valueOf(2), response.numDocs);
 
     // field guessing adds a field back if the sample docs still have it
     response = schemaDesigner.deleteField(configSet, "title", response.schemaVersion);
     assertNull(response.updateError);
     assertTrue(names(response.fields).contains("title"));
+  }
+
+  @Test
+  public void testSampleFieldsMatchingDynamicFieldsAreNotAdded() throws Exception {
+    String configSet = "dynamicFieldMatches";
+    String json =
+        """
+        [{"id":"1","title":"first","genre_s":"drama","pages_i":100},
+         {"id":"2","title":"second","genre_s":"comedy","pages_i":200}]
+        """;
+    when(mockReq.getContentStreams())
+        .thenReturn(List.of(new ContentStreamBase.StringStream(json, JSON_MIME)));
+    SchemaDesignerResponse response =
+        schemaDesigner.analyze(configSet, null, null, null, null, true, true, false);
+    assertTrue(names(response.fields).contains("title"));
+    assertFalse(names(response.fields).contains("genre_s"));
+    assertFalse(names(response.fields).contains("pages_i"));
+    assertEquals(List.of("genre_s", "pages_i"), names(response.dynamicFieldMatches));
+    Map<String, Object> genre = response.dynamicFieldMatches.getFirst();
+    assertEquals("*_s", genre.get("dynamicBase"));
+    assertEquals("string", genre.get("type"));
+    assertEquals("*_i", response.dynamicFieldMatches.get(1).get("dynamicBase"));
+
+    // editing a dynamic field match adds it as an explicit field
+    SchemaDesignerUpdateRequestBody update = new SchemaDesignerUpdateRequestBody();
+    genre.forEach(update::setAdditionalProperty);
+    update.name = "genre_s";
+    update.setAdditionalProperty("stored", false);
+    SchemaDesignerUpdateResponse updateResponse =
+        schemaDesigner.updateSchemaObject(configSet, response.schemaVersion, update);
+    assertNull(updateResponse.updateError);
+    assertEquals("field", updateResponse.updateType);
+    assertEquals(Boolean.FALSE, updateResponse.field.get("stored"));
+    assertTrue(names(updateResponse.fields).contains("genre_s"));
+    assertEquals(List.of("pages_i"), names(updateResponse.dynamicFieldMatches));
+
+    // deleting the explicit field hands genre_s back to the *_s dynamic field
+    response = schemaDesigner.deleteField(configSet, "genre_s", updateResponse.schemaVersion);
+    assertNull(response.updateError);
+    assertFalse(names(response.fields).contains("genre_s"));
+    assertEquals(List.of("genre_s", "pages_i"), names(response.dynamicFieldMatches));
+
+    // without dynamic fields, re-analyzing guesses explicit fields for them
+    response =
+        schemaDesigner.analyze(
+            configSet, response.schemaVersion, null, null, null, false, true, false);
+    assertTrue(names(response.fields).containsAll(List.of("genre_s", "pages_i")));
+    assertTrue(response.dynamicFieldMatches.isEmpty());
+  }
+
+  @Test
+  public void testMultiValuedSampleFieldOnSingleValuedDynamicFieldIsAdded() throws Exception {
+    String configSet = "dynamicFieldMultiValued";
+    String json =
+        """
+        [{"id":"1","genre_s":["drama","comedy"],"color_s":"red"}]
+        """;
+    when(mockReq.getContentStreams())
+        .thenReturn(List.of(new ContentStreamBase.StringStream(json, JSON_MIME)));
+    SchemaDesignerResponse response =
+        schemaDesigner.analyze(configSet, null, null, null, null, true, true, false);
+    assertNull(response.updateError);
+    Map<String, Object> genre =
+        response.fields.stream()
+            .filter(f -> "genre_s".equals(f.get("name")))
+            .findFirst()
+            .orElseThrow();
+    assertEquals("string", genre.get("type"));
+    assertEquals(Boolean.TRUE, genre.get("multiValued"));
+    assertEquals(List.of("color_s"), names(response.dynamicFieldMatches));
+  }
+
+  @Test
+  public void testFailedUpdateOfDynamicFieldMatchKeepsDynamicBase() throws Exception {
+    String configSet = "dynamicFieldFailedUpdate";
+    String json =
+        """
+        [{"id":"1","genre_s":"drama"}]
+        """;
+    when(mockReq.getContentStreams())
+        .thenReturn(List.of(new ContentStreamBase.StringStream(json, JSON_MIME)));
+    SchemaDesignerResponse response =
+        schemaDesigner.analyze(configSet, null, null, null, null, true, true, false);
+
+    SchemaDesignerUpdateRequestBody update = new SchemaDesignerUpdateRequestBody();
+    response.dynamicFieldMatches.getFirst().forEach(update::setAdditionalProperty);
+    update.name = "genre_s";
+    update.setAdditionalProperty("type", "pint");
+    SchemaDesignerUpdateResponse updateResponse =
+        schemaDesigner.updateSchemaObject(configSet, response.schemaVersion, update);
+    assertNotNull(updateResponse.updateError);
+    assertEquals("*_s", updateResponse.field.get("dynamicBase"));
+    assertEquals(List.of("genre_s"), names(updateResponse.dynamicFieldMatches));
+  }
+
+  @Test
+  public void testUpdateDynamicFieldMatchKeepsPatternCopyFields() throws Exception {
+    String configSet = "dynamicFieldCopyFields";
+    String json =
+        """
+        [{"id":"1","genre_s":"drama"}]
+        """;
+    when(mockReq.getContentStreams())
+        .thenReturn(List.of(new ContentStreamBase.StringStream(json, JSON_MIME)));
+    SchemaDesignerResponse response =
+        schemaDesigner.analyze(configSet, null, null, null, null, true, true, false);
+
+    SchemaDesignerAddRequestBody addCopy = new SchemaDesignerAddRequestBody();
+    addCopy.addCopyField = Map.of("source", "*_s", "dest", "_text_");
+    SchemaDesignerAddResponse addResponse =
+        schemaDesigner.addSchemaObject(configSet, response.schemaVersion, addCopy);
+    Map<String, Object> genre = addResponse.dynamicFieldMatches.getFirst();
+    assertEquals("_text_", genre.get("copyDest"));
+
+    // keeping the pattern's copy field doesn't add an explicit one
+    SchemaDesignerUpdateRequestBody update = new SchemaDesignerUpdateRequestBody();
+    genre.forEach(update::setAdditionalProperty);
+    update.name = "genre_s";
+    update.setAdditionalProperty("stored", false);
+    SchemaDesignerUpdateResponse updateResponse =
+        schemaDesigner.updateSchemaObject(configSet, addResponse.schemaVersion, update);
+    assertNull(updateResponse.updateError);
+    ManagedIndexSchema schema = schemaDesigner.loadLatestSchema(getMutableId(configSet));
+    assertFalse(schema.getCopyFieldsMap().containsKey("genre_s"));
+
+    // clearing copyDest leaves the pattern's copy field alone
+    update.setAdditionalProperty("copyDest", "");
+    update.setAdditionalProperty("stored", true);
+    updateResponse =
+        schemaDesigner.updateSchemaObject(configSet, updateResponse.schemaVersion, update);
+    assertNull(updateResponse.updateError);
+    schema = schemaDesigner.loadLatestSchema(getMutableId(configSet));
+    assertEquals(
+        List.of("_text_"),
+        schema.getCopyFieldsList("genre_s").stream()
+            .map(cf -> cf.getDestination().getName())
+            .toList());
+  }
+
+  @Test
+  public void testCatchAllDynamicFieldDoesNotPreventFieldGuessing() throws Exception {
+    String configSet = "dynamicFieldCatchAll";
+    SchemaDesignerResponse response = schemaDesigner.prepNewSchema(configSet, null);
+    SchemaDesignerAddRequestBody addCatchAll = new SchemaDesignerAddRequestBody();
+    addCatchAll.addDynamicField = Map.of("name", "*", "type", "ignored");
+    SchemaDesignerAddResponse addResponse =
+        schemaDesigner.addSchemaObject(configSet, response.schemaVersion, addCatchAll);
+
+    String json =
+        """
+        [{"id":"1","color":"red","genre_s":"drama"}]
+        """;
+    when(mockReq.getContentStreams())
+        .thenReturn(List.of(new ContentStreamBase.StringStream(json, JSON_MIME)));
+    response =
+        schemaDesigner.analyze(
+            configSet, addResponse.schemaVersion, null, null, null, true, true, false);
+    assertTrue(names(response.fields).contains("color"));
+    assertEquals(List.of("genre_s"), names(response.dynamicFieldMatches));
   }
 
   private static List<Object> names(List<Map<String, Object>> objects) {

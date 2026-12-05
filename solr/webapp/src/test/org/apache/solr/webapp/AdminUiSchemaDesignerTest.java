@@ -50,11 +50,19 @@ public class AdminUiSchemaDesignerTest extends AdminUiTestBase {
     // paste a sample document and analyze it
     WebElement sampleDocs = waitFor(By.cssSelector("#sample-docs textarea#document"));
     sampleDocs.clear();
-    sampleDocs.sendKeys("[{\"id\":\"1\",\"designer_title\":\"Hello Designer\"}]");
+    sampleDocs.sendKeys(
+        "[{\"id\":\"1\",\"designer_title\":\"Hello Designer\",\"designer_genre_s\":\"drama\"}]");
     click(By.cssSelector("#analyze:not([disabled])"));
 
     waitForPageContains("designer_title");
     assertNoSevereConsoleErrors();
+
+    // a field the *_s dynamic field matches is listed with its pattern and can't be deleted
+    By genreNode = By.id("field/designer_genre_s_anchor");
+    assertTrue(waitFor(genreNode).getText().contains("designer_genre_s (*_s)"));
+    click(genreNode);
+    assertTrue(waitFor(By.id("dynamicFieldMatchNote")).isDisplayed());
+    assertFalse(driver.findElement(By.id("deleteSelected")).isDisplayed());
 
     click(By.cssSelector("#schemaJsTree > ul > li > .jstree-anchor"));
     var languages = waitFor(By.id("languages"));
