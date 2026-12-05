@@ -31,6 +31,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
+import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest.METHOD;
 import org.apache.solr.client.solrj.SolrRequest.SolrRequestType;
 import org.apache.solr.client.solrj.SolrServerException;
@@ -204,8 +205,8 @@ public class TestRebalanceLeaders extends SolrCloudTestCase {
     assertNotNull(response.successes);
     assertEquals(preferredLeaders.keySet(), response.successes.keySet());
     for (var result : response.successes.values()) {
-      assertEquals("success", result.get("status"));
-      assertNotNull(result.get("msg"));
+      assertEquals("success", result.status);
+      assertNotNull(result.msg);
     }
     waitForState(
         "Expected every preferred replica to become leader",
@@ -222,6 +223,18 @@ public class TestRebalanceLeaders extends SolrCloudTestCase {
     final var alreadyBalanced = request.process(cluster.getSolrClient());
     assertEquals(0, alreadyBalanced.responseHeader.status);
     assertEquals(Set.copyOf(preferredLeaders.values()), alreadyBalanced.alreadyLeaders.keySet());
+    for (var result : alreadyBalanced.alreadyLeaders.values()) {
+      assertEquals("skipped", result.status);
+    }
+  }
+
+  @Test
+  public void testV2RebalanceLeadersUnknownCollection() {
+    final var request = new CollectionsApi.RebalanceLeaders("doesNotExist");
+    final var exception =
+        expectThrows(RemoteSolrException.class, () -> request.process(cluster.getSolrClient()));
+    assertEquals(404, exception.code());
+    assertTrue(exception.getMessage().contains("does not exist"));
   }
 
   @Test

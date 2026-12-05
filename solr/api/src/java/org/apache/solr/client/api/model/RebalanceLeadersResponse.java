@@ -20,14 +20,37 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.Map;
 
-/** Results of rebalancing preferred leaders, keyed by shard or replica as applicable. */
+/** Results of rebalancing preferred leaders in a collection. */
 public class RebalanceLeadersResponse extends SolrJerseyResponse {
   @JsonProperty("Summary")
-  @Schema(description = "Overall success or failure of the leader rebalance")
+  @Schema(
+      description =
+          "Overall outcome, keyed by 'Success' or 'Failure', with a human-readable message")
   public Map<String, String> summary;
 
-  @JsonProperty public Map<String, Map<String, String>> successes;
-  @JsonProperty public Map<String, Map<String, String>> failures;
-  @JsonProperty public Map<String, Map<String, String>> alreadyLeaders;
-  @JsonProperty public Map<String, Map<String, String>> inactivePreferreds;
+  @JsonProperty
+  @Schema(description = "Shards whose leader was changed, keyed by shard name")
+  public Map<String, ReplicaResult> successes;
+
+  @JsonProperty
+  @Schema(description = "Shards whose leader could not be changed, keyed by shard name")
+  public Map<String, ReplicaResult> failures;
+
+  @JsonProperty
+  @Schema(description = "Preferred leaders that already led their shard, keyed by replica name")
+  public Map<String, ReplicaResult> alreadyLeaders;
+
+  @JsonProperty
+  @Schema(
+      description = "Preferred leaders skipped because they are inactive, keyed by replica name")
+  public Map<String, ReplicaResult> inactivePreferreds;
+
+  /** The outcome for a single shard or replica. */
+  public static class ReplicaResult {
+    @JsonProperty
+    @Schema(description = "One of 'success', 'failed' or 'skipped'")
+    public String status;
+
+    @JsonProperty public String msg;
+  }
 }

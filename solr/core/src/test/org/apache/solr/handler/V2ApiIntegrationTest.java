@@ -91,8 +91,8 @@ public class V2ApiIntegrationTest extends SolrCloudTestCase {
   @Test
   public void testException() {
     String notFoundPath = "/c/" + COLL_NAME + "/abccdef";
-    String payload = "{\"maxAtOnce\": 1}";
-    String badRequestPath = "/collections/nonexistent/rebalance-leaders";
+    String payload = "{\"target\": \"someTarget\"}";
+    String badRequestPath = "/collections/" + COLL_NAME + "/migrate";
     testException(new XMLResponseParser(), 404, notFoundPath, payload);
     testException(new JsonMapResponseParser(), 404, notFoundPath, payload);
     testException(new JavaBinResponseParser(), 404, notFoundPath, payload);

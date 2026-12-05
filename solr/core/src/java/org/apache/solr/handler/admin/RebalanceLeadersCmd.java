@@ -99,8 +99,6 @@ public class RebalanceLeadersCmd {
 
   final CollectionsHandler collectionsHandler;
   final CoreContainer coreContainer;
-  private final int maxAtOnce;
-  private final int maxWaitSeconds;
   private final String callingLockId;
   private final Set<String> asyncRequests = new HashSet<>();
   static final String INACTIVE_PREFERREDS = "inactivePreferreds";
@@ -112,25 +110,22 @@ public class RebalanceLeadersCmd {
   private final String collectionName;
 
   public RebalanceLeadersCmd(
-      String collectionName,
-      int maxAtOnce,
-      int maxWaitSeconds,
-      String callingLockId,
-      CollectionsHandler collectionsHandler) {
+      String collectionName, String callingLockId, CollectionsHandler collectionsHandler) {
     this.collectionName = collectionName;
-    this.maxAtOnce = maxAtOnce;
-    this.maxWaitSeconds = maxWaitSeconds;
     this.callingLockId = callingLockId;
     this.collectionsHandler = collectionsHandler;
     coreContainer = collectionsHandler.getCoreContainer();
   }
 
-  public NamedList<Object> execute() throws Exception {
-    DocCollection dc = checkParams();
-
+  /**
+   * Rebalances leaders in a collection previously validated by {@link #checkParams()}.
+   *
+   * @return the summary followed by per-shard and per-replica results
+   */
+  public NamedList<Object> execute(DocCollection dc, int maxAtOnce, int maxWaitSecs)
+      throws Exception {
     int max = maxAtOnce;
     if (max <= 0) max = Integer.MAX_VALUE;
-    int maxWaitSecs = maxWaitSeconds;
 
     // If there are a maximum number of simultaneous requests specified, we have to pause when we
     // have that many outstanding requests and wait for at least one to finish before going on the
@@ -171,8 +166,8 @@ public class RebalanceLeadersCmd {
     return response;
   }
 
-  // Insure that ll required parameters are there and the doc colection exists.
-  private DocCollection checkParams() throws KeeperException, InterruptedException {
+  /** Ensures the collection name is present and the collection exists. */
+  public DocCollection checkParams() throws KeeperException, InterruptedException {
     if (StrUtils.isBlank(collectionName)) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST,

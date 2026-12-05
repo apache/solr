@@ -23,8 +23,6 @@ import static org.apache.solr.cloud.api.collections.CollectionHandlingUtils.NUM_
 import static org.apache.solr.cloud.api.collections.CollectionHandlingUtils.SHARD_UNIQUE;
 import static org.apache.solr.common.SolrException.ErrorCode.BAD_REQUEST;
 import static org.apache.solr.common.cloud.ZkStateReader.COLLECTION_PROP;
-import static org.apache.solr.common.cloud.ZkStateReader.MAX_AT_ONCE_PROP;
-import static org.apache.solr.common.cloud.ZkStateReader.MAX_WAIT_SECONDS_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.PROPERTY_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.PROPERTY_VALUE_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.REPLICATION_FACTOR;
@@ -690,14 +688,8 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
     MIGRATE_OP(
         MIGRATE,
         (req, rsp, h) -> {
-          Map<String, Object> map =
-              copy(
-                  req.getParams().required(),
-                  null,
-                  COLLECTION_PROP,
-                  "split.key",
-                  "target.collection");
-          return copy(req.getParams(), map, "forward.timeout", FOLLOW_ALIASES);
+          MigrateDocs.invokeWithV1Params(h.coreContainer, req, rsp);
+          return null;
         }),
     CLUSTERPROP_OP(
         CLUSTERPROP,
@@ -844,16 +836,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
     REBALANCELEADERS_OP(
         REBALANCELEADERS,
         (req, rsp, h) -> {
-          req.getParams().required().check(COLLECTION_PROP);
-          rsp.getValues()
-              .addAll(
-                  new RebalanceLeadersCmd(
-                          req.getParams().get(COLLECTION_PROP),
-                          req.getParams().getInt(MAX_AT_ONCE_PROP, Integer.MAX_VALUE),
-                          req.getParams().getInt(MAX_WAIT_SECONDS_PROP, 60),
-                          (String) req.getContext().get(CALLING_LOCK_ID_HEADER),
-                          h)
-                      .execute());
+          RebalanceLeaders.invokeWithV1Params(h.coreContainer, req, rsp);
           return null;
         }),
     // XXX should this command support followAliases?
@@ -1272,7 +1255,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
   }
 
   /** Copy all params to the given map or if the given map is null create a new one */
-  static Map<String, Object> copy(
+  public static Map<String, Object> copy(
       SolrParams source, Map<String, Object> sink, String... paramNames) {
     return copy(source, sink, paramNames == null ? List.of() : Arrays.asList(paramNames));
   }

@@ -17,6 +17,7 @@
 
 package org.apache.solr.handler.admin.api;
 
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -26,6 +27,7 @@ import java.util.Map;
 import org.apache.solr.client.api.model.RebalanceLeadersRequestBody;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.DocCollection;
+import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.handler.admin.CollectionsHandler;
 import org.junit.Before;
 import org.junit.Test;
@@ -40,6 +42,7 @@ public class RebalanceLeadersAPITest extends MockV2APITest {
   public void setUp() throws Exception {
     super.setUp();
     when(mockCoreContainer.isZooKeeperAware()).thenReturn(true);
+    when(mockClusterState.hasCollection(anyString())).thenReturn(true);
     final var handler = mock(CollectionsHandler.class);
     when(mockCoreContainer.getCollectionsHandler()).thenReturn(handler);
     when(handler.getCoreContainer()).thenReturn(mockCoreContainer);
@@ -64,6 +67,59 @@ public class RebalanceLeadersAPITest extends MockV2APITest {
     final var response = api.rebalanceLeaders("collection", null);
 
     assertNotNull(response.summary);
+  }
+
+  @Test
+  public void testV1ResponseKeepsSummaryFirst() throws Exception {
+    final var v1Params = new ModifiableSolrParams();
+    v1Params.set("collection", "collection");
+    when(mockQueryRequest.getParams()).thenReturn(v1Params);
+
+    RebalanceLeaders.invokeWithV1Params(mockCoreContainer, mockQueryRequest, queryResponse);
+
+    assertEquals("Summary", queryResponse.getValues().getName(0));
+  }
+
+  @Test
+  public void testV1UnknownCollectionIsBadRequestBeforeOptionParsing() {
+    final var v1Params = new ModifiableSolrParams();
+    v1Params.set("collection", "missing");
+    v1Params.set("maxAtOnce", "notANumber");
+    when(mockQueryRequest.getParams()).thenReturn(v1Params);
+
+    final var exception =
+        expectThrows(
+            SolrException.class,
+            () ->
+                RebalanceLeaders.invokeWithV1Params(
+                    mockCoreContainer, mockQueryRequest, queryResponse));
+    assertEquals(400, exception.code());
+    assertEquals("Collection 'missing' does not exist, no action taken.", exception.getMessage());
+  }
+
+  @Test
+  public void testV1RequiresCollection() {
+    when(mockQueryRequest.getParams()).thenReturn(new ModifiableSolrParams());
+
+    final var exception =
+        expectThrows(
+            SolrException.class,
+            () ->
+                RebalanceLeaders.invokeWithV1Params(
+                    mockCoreContainer, mockQueryRequest, queryResponse));
+    assertEquals(400, exception.code());
+    assertEquals("Missing required parameter: collection", exception.getMessage());
+  }
+
+  @Test
+  public void testUnknownCollectionIsNotFound() {
+    when(mockClusterState.hasCollection("missing")).thenReturn(false);
+    final var exception =
+        expectThrows(
+            SolrException.class,
+            () -> api.rebalanceLeaders("missing", new RebalanceLeadersRequestBody()));
+    assertEquals(404, exception.code());
+    assertEquals("Collection 'missing' does not exist, no action taken.", exception.getMessage());
   }
 
   @Test

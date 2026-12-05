@@ -18,7 +18,11 @@
 package org.apache.solr.handler.admin.api;
 
 import static org.apache.solr.common.cloud.ZkStateReader.COLLECTION_PROP;
+import static org.apache.solr.common.params.CollectionAdminParams.CALLING_LOCK_ID_HEADER;
+import static org.apache.solr.common.params.CollectionAdminParams.FOLLOW_ALIASES;
+import static org.apache.solr.common.params.CommonAdminParams.ASYNC;
 import static org.apache.solr.common.params.CommonAdminParams.SPLIT_KEY;
+import static org.apache.solr.handler.admin.CollectionsHandler.DEFAULT_COLLECTION_OP_TIMEOUT;
 import static org.apache.solr.security.PermissionNameProvider.Name.COLL_EDIT_PERM;
 
 import jakarta.inject.Inject;
@@ -27,9 +31,13 @@ import java.util.Map;
 import org.apache.solr.client.api.endpoint.MigrateDocsApi;
 import org.apache.solr.client.api.model.MigrateDocsRequestBody;
 import org.apache.solr.client.api.model.SubResponseAccumulatingJerseyResponse;
+import org.apache.solr.client.solrj.SolrResponse;
+import org.apache.solr.cloud.api.collections.AdminCmdContext;
 import org.apache.solr.common.cloud.ZkNodeProps;
 import org.apache.solr.common.params.CollectionParams;
+import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.core.CoreContainer;
+import org.apache.solr.handler.admin.CollectionsHandler;
 import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
@@ -41,6 +49,8 @@ import org.apache.solr.response.SolrQueryResponse;
  * /admin/collections?action=MIGRATE command.
  */
 public class MigrateDocs extends AdminAPIBase implements MigrateDocsApi {
+  private static final String TARGET_COLLECTION = "target.collection";
+  private static final String FORWARD_TIMEOUT = "forward.timeout";
 
   @Inject
   public MigrateDocs(
@@ -60,14 +70,15 @@ public class MigrateDocs extends AdminAPIBase implements MigrateDocsApi {
     ensureRequiredRequestBodyProvided(requestBody);
     ensureRequiredParameterProvided("target", requestBody.target);
     ensureRequiredParameterProvided("splitKey", requestBody.splitKey);
+    resolveCollectionName(collectionName, Boolean.TRUE.equals(requestBody.followAliases));
     recordCollectionForLogAndTracing(collectionName, solrQueryRequest);
 
     final Map<String, Object> messageProps = new HashMap<>();
     messageProps.put(COLLECTION_PROP, collectionName);
-    messageProps.put("target.collection", requestBody.target);
+    messageProps.put(TARGET_COLLECTION, requestBody.target);
     messageProps.put(SPLIT_KEY, requestBody.splitKey);
-    insertIfNotNull(messageProps, "forward.timeout", requestBody.forwardTimeout);
-    insertIfNotNull(messageProps, "followAliases", requestBody.followAliases);
+    insertIfNotNull(messageProps, FORWARD_TIMEOUT, requestBody.forwardTimeout);
+    insertIfNotNull(messageProps, FOLLOW_ALIASES, requestBody.followAliases);
 
     submitRemoteMessageAndHandleResponse(
         response,
@@ -75,5 +86,32 @@ public class MigrateDocs extends AdminAPIBase implements MigrateDocsApi {
         new ZkNodeProps(messageProps),
         requestBody.async);
     return response;
+  }
+
+  /** Runs a v1 MIGRATE request, keeping the v1 parameter handling, errors and response format. */
+  public static void invokeWithV1Params(
+      CoreContainer coreContainer,
+      SolrQueryRequest solrQueryRequest,
+      SolrQueryResponse solrQueryResponse)
+      throws Exception {
+    final SolrParams params = solrQueryRequest.getParams();
+    final Map<String, Object> messageProps =
+        CollectionsHandler.copy(
+            params.required(), null, COLLECTION_PROP, SPLIT_KEY, TARGET_COLLECTION);
+    CollectionsHandler.copy(params, messageProps, FORWARD_TIMEOUT, FOLLOW_ALIASES);
+
+    final SolrResponse remoteResponse =
+        CollectionsHandler.submitCollectionApiCommand(
+            coreContainer.getZkController(),
+            new AdminCmdContext(
+                CollectionParams.CollectionAction.MIGRATE,
+                params.get(ASYNC),
+                (String) solrQueryRequest.getContext().get(CALLING_LOCK_ID_HEADER)),
+            new ZkNodeProps(messageProps),
+            DEFAULT_COLLECTION_OP_TIMEOUT);
+    solrQueryResponse.getValues().addAll(remoteResponse.getResponse());
+    if (remoteResponse.getException() != null) {
+      solrQueryResponse.setException(remoteResponse.getException());
+    }
   }
 }
