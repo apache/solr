@@ -66,6 +66,10 @@ public class SchemaDesignerResponse extends SchemaDesignerSettingsResponse {
   @JsonProperty("files")
   public List<String> files;
 
+  /** Files in {@code files} that the Config API maintains, so they can't be edited here. */
+  @JsonProperty("readOnlyFiles")
+  public List<String> readOnlyFiles;
+
   /** IDs of the first 100 sample documents (present when docs were loaded/analyzed). */
   @JsonProperty("docIds")
   public List<String> docIds;

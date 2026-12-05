@@ -461,6 +461,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
 
     var fieldTypes = fieldTypesToTree(data.fieldTypes);
     var files = filesToTree(data.files);
+    $scope.readOnlyFiles = data.readOnlyFiles;
 
     var rootChildren = [];
     $scope.fieldsSrc = fieldsToTree(data.fields);
@@ -772,19 +773,55 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     });
   }
 
-  function toSortedNameAndTypeList(fields, typeAttr) {
+  // the fields the designer adds or removes with the nested documents setting
+  var NESTED_DOCS_FIELDS = ["_root_", "_nest_path_"];
+
+  function toSortedNameAndTypeList(fields, typeAttr, noteFor) {
     var list = [];
     var keys = Object.keys(fields);
     for (var f in keys) {
       var field = fields[keys[f]];
       var type = field[typeAttr];
+      var note = noteFor ? noteFor(field) : "";
       if (type) {
-        list.push(field.name + ": "+type);
+        list.push(field.name + ": " + type + note);
       } else {
-        list.push(field.name);
+        list.push(field.name + note);
       }
     }
     return list.sort();
+  }
+
+  // friendlier names and values for config changes that come from designer settings
+  var CONFIG_CHANGE_LABELS = {
+    "userProps/update.autoCreateFields": {
+      label: "Field guessing (update.autoCreateFields)",
+      format: function (value) { return value === true || value === "true" ? "on" : "off"; }
+    }
+  };
+
+  // one row per change in configoverlay.json and params.json
+  function toConfigChanges(configDiff) {
+    var changes = [];
+    var addChange = function (file, change, path, oldValue, newValue) {
+      var known = CONFIG_CHANGE_LABELS[path];
+      var text = function (value) {
+        return value === undefined ? undefined : known ? known.format(value) : angular.toJson(value, true);
+      };
+      changes.push({file: file, change: change, path: known ? known.label : path, oldText: text(oldValue), newText: text(newValue)});
+    };
+    angular.forEach(configDiff || {}, function (fileDiff, file) {
+      angular.forEach(fileDiff.added || {}, function (value, path) {
+        addChange(file, "Added", path, undefined, value);
+      });
+      angular.forEach(fileDiff.removed || {}, function (value, path) {
+        addChange(file, "Removed", path, value, undefined);
+      });
+      angular.forEach(fileDiff.updated || {}, function (values, path) {
+        addChange(file, "Updated", path, values[0], values[1]);
+      });
+    });
+    return changes;
   }
 
   function toSortedFieldList(fields) {
@@ -838,13 +875,19 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
           $scope.schemaDiff.addedFields = toSortedFieldList(diff.fields.added);
         }
         if (diff.fields && diff.fields.removed) {
-          $scope.schemaDiff.removedFields = toSortedNameAndTypeList(diff.fields.removed, "type");
+          var nestedDocsOff = data.enableNestedDocs === false;
+          $scope.schemaDiff.removedFields = toSortedNameAndTypeList(diff.fields.removed, "type", function (field) {
+            return nestedDocsOff && NESTED_DOCS_FIELDS.includes(field.name) ? " (removed because nested documents are off)" : "";
+          });
         }
         if (diff.fieldTypes && diff.fieldTypes.removed) {
           $scope.schemaDiff.removedTypes = toSortedNameAndTypeList(diff.fieldTypes.removed, "class");
         }
 
-        $scope.schemaDiffExists = !(diff.fields == null && diff.fieldTypes == null && dynamicFields == null && diff.copyFields == null);
+        $scope.schemaDiff.configChanges = toConfigChanges(data.configDiff);
+
+        $scope.schemaDiffExists = !(diff.fields == null && diff.fieldTypes == null && dynamicFields == null && diff.copyFields == null)
+            || $scope.schemaDiff.configChanges.length > 0;
         $scope.showDiff = true;
       });
     });
@@ -1010,6 +1053,10 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
         }
       });
     });
+  };
+
+  $scope.isReadOnlyFile = function () {
+    return ($scope.readOnlyFiles || []).includes($scope.selectedFile);
   };
 
   $scope.onSelectFileNode = function (id, doSelectOnTree) {
@@ -1215,11 +1262,6 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     if (files) {
       var dirs = []; // lookup for known dirs by path since nodes don't keep a ref to their parent node
       for (var i in files) {
-        // hide the configoverlay.json from the UI
-        if (files[i] === "configoverlay.json") {
-          continue;
-        }
-
         addFileNode(dirs, filesNode, files[i]);
       }
       delete dirs;
