@@ -18,6 +18,9 @@
 solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, $cookies, $window, Constants, SchemaDesigner, SchemaDesignerV2, ConfigSetFiles, Luke) {
   $scope.resetMenu("schema-designer", Constants.IS_ROOT_PAGE);
 
+  // larger pasted samples are taken out of the textarea once analyzed
+  var MAX_SAMPLE_TEXTAREA_CHARS = 15000;
+
   $scope.schemas = [];
   $scope.publishedSchemas = [];
   $scope.sampleDocIds = [];
@@ -1347,7 +1350,22 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
         }
       }
 
+      // browsers are slow to lay out a large sample in the textarea as the page updates, so take it
+      // out while analyzing; once analyzed, the sample is stored on the server
+      var errorHandler = $scope.analyzeErrorHandler;
+      if (postData && postData.length > MAX_SAMPLE_TEXTAREA_CHARS) {
+        delete $scope.sampleDocuments;
+        errorHandler = function (e) {
+          $scope.sampleDocuments = postData;
+          $scope.analyzeErrorHandler(e);
+        };
+      }
+
       var respHandler = function (data) {
+        if (postData && postData.length > MAX_SAMPLE_TEXTAREA_CHARS) {
+          $scope.sampleMessage = "Analyzed " + data.numDocs + " pasted sample documents, which are stored on the server. " +
+              "Paste or upload documents to replace them.";
+        }
         $scope.onSchemaUpdated(schema, data, nodeId);
       };
 
@@ -1365,11 +1383,11 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
       }
 
       if (contentType === "text/xml") {
-        SchemaDesigner.postXml(params, postData, respHandler, $scope.analyzeErrorHandler);
+        SchemaDesigner.postXml(params, postData, respHandler, errorHandler);
       } else if (contentType === "application/csv") {
-        SchemaDesigner.postCsv(params, postData, respHandler, $scope.analyzeErrorHandler);
+        SchemaDesigner.postCsv(params, postData, respHandler, errorHandler);
       } else {
-        SchemaDesigner.post(params, postData, respHandler, $scope.analyzeErrorHandler);
+        SchemaDesigner.post(params, postData, respHandler, errorHandler);
       }
     }
   };
