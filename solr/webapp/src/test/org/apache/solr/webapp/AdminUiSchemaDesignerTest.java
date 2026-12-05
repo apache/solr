@@ -21,6 +21,7 @@ import java.util.List;
 import org.apache.solr.client.solrj.request.SchemaDesignerApi;
 import org.junit.Test;
 import org.openqa.selenium.By;
+import org.openqa.selenium.StaleElementReferenceException;
 import org.openqa.selenium.WebElement;
 
 /**
@@ -130,9 +131,14 @@ public class AdminUiSchemaDesignerTest extends AdminUiTestBase {
       openPage("~schema-designer", By.id("designer"));
       waitUntil(
           "the new schema language appears in the selector",
-          () ->
-              driver.findElements(By.cssSelector("#languages option")).stream()
-                  .anyMatch(option -> label.equals(option.getDomProperty("textContent"))));
+          () -> {
+            try {
+              return driver.findElements(By.cssSelector("#languages option")).stream()
+                  .anyMatch(option -> label.equals(option.getDomProperty("textContent")));
+            } catch (StaleElementReferenceException e) {
+              return false; // the options were re-rendered; look again
+            }
+          });
       assertNoSevereConsoleErrors();
     } finally {
       service.uploadFileToConfig("_multilingual", "managed-schema.xml", original, true);
