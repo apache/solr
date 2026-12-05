@@ -71,7 +71,14 @@ public class AdminUiSchemaDesignerTest extends AdminUiTestBase {
     String configChanges =
         waitForTextContains(By.id("config-diff"), "updateProcessor/schema-designer-parse-date");
     assertTrue(configChanges.contains("Field guessing (update.autoCreateFields)"));
+    // the sample has no child documents, so nested documents are off
+    assertTrue(
+        waitForTextContains(By.id("fields-removed"), "_root_")
+            .contains("_root_: string (removed because nested documents are off)"));
     click(By.xpath("//div[@id='show-diff-dialog']//button[@ng-click='toggleDiff()']"));
+    waitUntil(
+        "the Show Changes dialog is closed",
+        () -> !driver.findElement(By.id("show-diff-dialog")).isDisplayed());
 
     click(By.cssSelector("#schemaJsTree > ul > li > .jstree-anchor"));
     var languages = waitFor(By.id("languages"));

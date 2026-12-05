@@ -872,7 +872,12 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
           $scope.schemaDiff.addedFields = toSortedFieldList(diff.fields.added);
         }
         if (diff.fields && diff.fields.removed) {
-          $scope.schemaDiff.removedFields = toSortedNameAndTypeList(diff.fields.removed, "type");
+          var nestedDocsOff = data.enableNestedDocs === false;
+          $scope.schemaDiff.removedFields = toSortedNameAndTypeList(diff.fields.removed, "type").map(function (f) {
+            var name = f.split(":")[0];
+            return nestedDocsOff && (name === "_root_" || name === "_nest_path_")
+                ? f + " (removed because nested documents are off)" : f;
+          });
         }
         if (diff.fieldTypes && diff.fieldTypes.removed) {
           $scope.schemaDiff.removedTypes = toSortedNameAndTypeList(diff.fieldTypes.removed, "class");
