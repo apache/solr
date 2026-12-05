@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -43,6 +44,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrInputDocument;
+import org.apache.solr.common.SolrInputField;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.schema.FieldType;
@@ -196,27 +198,44 @@ public class DefaultSchemaSuggester implements SchemaSuggester {
   @Override
   public Map<String, List<Object>> transposeDocs(List<SolrInputDocument> docs) {
     Map<String, List<Object>> mapByField = new HashMap<>();
-    docs.forEach(
-        doc ->
-            doc.getFieldNames()
-                .forEach(
-                    f -> {
-                      // skip the version field on incoming docs
-                      if (!VERSION_FIELD.equals(f)) {
-                        List<Object> values = mapByField.computeIfAbsent(f, k -> new ArrayList<>());
-                        Collection<Object> fieldValues = doc.getFieldValues(f);
-                        if (fieldValues != null && !fieldValues.isEmpty()) {
-                          if (fieldValues.size() == 1) {
-                            // flatten so every field doesn't end up multivalued
-                            values.add(fieldValues.iterator().next());
-                          } else {
-                            // truly multi-valued
-                            values.add(fieldValues);
-                          }
-                        }
-                      }
-                    }));
+    Set<String> childLabels = new HashSet<>();
+    docs.forEach(doc -> transposeDoc(doc, mapByField, childLabels));
+    // a child label can be null or empty in some samples, so it may still have been collected
+    mapByField.keySet().removeAll(childLabels);
     return mapByField;
+  }
+
+  private void transposeDoc(
+      SolrInputDocument doc, Map<String, List<Object>> mapByField, Set<String> childLabels) {
+    for (SolrInputField field : doc) {
+      // skip the version field on incoming docs
+      if (VERSION_FIELD.equals(field.getName())) {
+        continue;
+      }
+      if (field.getFirstValue() instanceof SolrInputDocument) {
+        // labeled child documents: their fields belong in the schema, not the label
+        childLabels.add(field.getName());
+        for (Object child : field.getValues()) {
+          if (child instanceof SolrInputDocument childDoc) {
+            transposeDoc(childDoc, mapByField, childLabels);
+          }
+        }
+        continue;
+      }
+      List<Object> nonNull =
+          field.getValues() == null
+              ? List.of()
+              : field.getValues().stream().filter(Objects::nonNull).toList();
+      if (!nonNull.isEmpty()) {
+        // flatten single values so every field doesn't end up multivalued
+        mapByField
+            .computeIfAbsent(field.getName(), k -> new ArrayList<>())
+            .add(nonNull.size() == 1 ? nonNull.getFirst() : nonNull);
+      }
+    }
+    if (doc.hasChildDocuments()) {
+      doc.getChildDocuments().forEach(child -> transposeDoc(child, mapByField, childLabels));
+    }
   }
 
   protected String guessFieldType(final List<Object> sampleValues, boolean isMV, Locale locale) {
@@ -297,6 +316,10 @@ public class DefaultSchemaSuggester implements SchemaSuggester {
     format.setRoundingMode(RoundingMode.CEILING);
     // boolean isFloat = true;
     for (Object next : values) {
+      if (next instanceof Number) {
+        // whole numbers mixed in with decimals, e.g. [4.5, 3]
+        continue;
+      }
       Object parsed = ParseDoubleFieldUpdateProcessorFactory.parsePossibleDouble(next, format);
       if (parsed == null) {
         // not a double ...

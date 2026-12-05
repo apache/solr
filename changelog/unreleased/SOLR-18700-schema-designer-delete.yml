@@ -1,0 +1,10 @@
+title: >
+  The Schema Designer can delete fields, dynamic fields and field types, with a Delete button in the Admin UI.
+  Schema Designer APIs now return 404 instead of 400 for a configSet the designer isn't editing.
+type: added
+authors:
+  - name: Eric Pugh
+    nick: epugh
+links:
+  - name: SOLR-18700
+    url: https://issues.apache.org/jira/browse/SOLR-18700
