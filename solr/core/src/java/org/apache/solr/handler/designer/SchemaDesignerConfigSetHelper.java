@@ -515,8 +515,7 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
 
   /** Whether {@code name} is the pattern of a dynamic field, e.g. {@code *_s}. */
   static boolean isDynamicFieldPattern(IndexSchema schema, String name) {
-    return Arrays.stream(schema.getDynamicFieldPrototypes())
-        .anyMatch(f -> f.getName().equals(name));
+    return schema.hasExplicitField(name) && !schema.getFields().containsKey(name);
   }
 
   protected void validateMultiValuedChange(String configSet, SchemaField field, Boolean multiValued)
@@ -846,16 +845,14 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
               "Skipping copy-field dest {} for {} because it doesn't exist!", toAdd, fieldName);
         }
       }
-      Set<String> existing = explicitCopyDests(schema, fieldName);
-      // copy fields with a dynamic source pattern already apply, so don't duplicate them
-      Set<String> fromPatterns =
+      // includes copy fields with a dynamic source pattern, which already apply
+      Set<String> applied =
           schema.getCopyFieldsList(fieldName).stream()
               .map(cf -> cf.getDestination().getName())
-              .filter(d -> !existing.contains(d))
               .collect(Collectors.toSet());
       Set<String> add =
           desired.stream()
-              .filter(e -> !existing.contains(e) && !fromPatterns.contains(e))
+              .filter(e -> !applied.contains(e))
               .collect(Collectors.toUnmodifiableSet());
       if (!add.isEmpty()) {
         SchemaRequest.AddCopyField addAction =
@@ -868,8 +865,9 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
         updated = true;
       } // no additions ...
 
+      // only explicit copy fields from this field can be deleted
       Set<String> del =
-          existing.stream()
+          explicitCopyDests(schema, fieldName).stream()
               .filter(e -> !desired.contains(e))
               .collect(Collectors.toUnmodifiableSet());
       if (!del.isEmpty()) {

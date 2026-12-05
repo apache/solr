@@ -1268,10 +1268,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
         [{"id":"1","title":"first","genre_s":"drama","pages_i":100},
          {"id":"2","title":"second","genre_s":"comedy","pages_i":200}]
         """;
-    when(mockReq.getContentStreams())
-        .thenReturn(List.of(new ContentStreamBase.StringStream(json, JSON_MIME)));
-    SchemaDesignerResponse response =
-        schemaDesigner.analyze(configSet, null, null, null, null, true, true, false);
+    SchemaDesignerResponse response = analyzeSample(configSet, null, json);
     assertTrue(names(response.fields).contains("title"));
     assertFalse(names(response.fields).contains("genre_s"));
     assertFalse(names(response.fields).contains("pages_i"));
@@ -1282,9 +1279,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     assertEquals("*_i", response.dynamicFieldMatches.get(1).get("dynamicBase"));
 
     // editing a dynamic field match adds it as an explicit field
-    SchemaDesignerUpdateRequestBody update = new SchemaDesignerUpdateRequestBody();
-    genre.forEach(update::setAdditionalProperty);
-    update.name = "genre_s";
+    SchemaDesignerUpdateRequestBody update = updateBodyFrom(genre);
     update.setAdditionalProperty("stored", false);
     SchemaDesignerUpdateResponse updateResponse =
         schemaDesigner.updateSchemaObject(configSet, response.schemaVersion, update);
@@ -1315,10 +1310,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
         """
         [{"id":"1","genre_s":["drama","comedy"],"color_s":"red"}]
         """;
-    when(mockReq.getContentStreams())
-        .thenReturn(List.of(new ContentStreamBase.StringStream(json, JSON_MIME)));
-    SchemaDesignerResponse response =
-        schemaDesigner.analyze(configSet, null, null, null, null, true, true, false);
+    SchemaDesignerResponse response = analyzeSample(configSet, null, json);
     assertNull(response.updateError);
     Map<String, Object> genre =
         response.fields.stream()
@@ -1337,14 +1329,10 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
         """
         [{"id":"1","genre_s":"drama"}]
         """;
-    when(mockReq.getContentStreams())
-        .thenReturn(List.of(new ContentStreamBase.StringStream(json, JSON_MIME)));
-    SchemaDesignerResponse response =
-        schemaDesigner.analyze(configSet, null, null, null, null, true, true, false);
+    SchemaDesignerResponse response = analyzeSample(configSet, null, json);
 
-    SchemaDesignerUpdateRequestBody update = new SchemaDesignerUpdateRequestBody();
-    response.dynamicFieldMatches.getFirst().forEach(update::setAdditionalProperty);
-    update.name = "genre_s";
+    SchemaDesignerUpdateRequestBody update =
+        updateBodyFrom(response.dynamicFieldMatches.getFirst());
     update.setAdditionalProperty("type", "pint");
     SchemaDesignerUpdateResponse updateResponse =
         schemaDesigner.updateSchemaObject(configSet, response.schemaVersion, update);
@@ -1360,10 +1348,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
         """
         [{"id":"1","genre_s":"drama"}]
         """;
-    when(mockReq.getContentStreams())
-        .thenReturn(List.of(new ContentStreamBase.StringStream(json, JSON_MIME)));
-    SchemaDesignerResponse response =
-        schemaDesigner.analyze(configSet, null, null, null, null, true, true, false);
+    SchemaDesignerResponse response = analyzeSample(configSet, null, json);
 
     SchemaDesignerAddRequestBody addCopy = new SchemaDesignerAddRequestBody();
     addCopy.addCopyField = Map.of("source", "*_s", "dest", "_text_");
@@ -1373,9 +1358,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     assertEquals("_text_", genre.get("copyDest"));
 
     // keeping the pattern's copy field doesn't add an explicit one
-    SchemaDesignerUpdateRequestBody update = new SchemaDesignerUpdateRequestBody();
-    genre.forEach(update::setAdditionalProperty);
-    update.name = "genre_s";
+    SchemaDesignerUpdateRequestBody update = updateBodyFrom(genre);
     update.setAdditionalProperty("stored", false);
     SchemaDesignerUpdateResponse updateResponse =
         schemaDesigner.updateSchemaObject(configSet, addResponse.schemaVersion, update);
@@ -1402,7 +1385,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     String configSet = "dynamicFieldCatchAll";
     SchemaDesignerResponse response = schemaDesigner.prepNewSchema(configSet, null);
     SchemaDesignerAddRequestBody addCatchAll = new SchemaDesignerAddRequestBody();
-    addCatchAll.addDynamicField = Map.of("name", "*", "type", "ignored");
+    addCatchAll.addDynamicField = Map.of("name", "*", "type", "string");
     SchemaDesignerAddResponse addResponse =
         schemaDesigner.addSchemaObject(configSet, response.schemaVersion, addCatchAll);
 
@@ -1410,13 +1393,23 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
         """
         [{"id":"1","color":"red","genre_s":"drama"}]
         """;
-    when(mockReq.getContentStreams())
-        .thenReturn(List.of(new ContentStreamBase.StringStream(json, JSON_MIME)));
-    response =
-        schemaDesigner.analyze(
-            configSet, addResponse.schemaVersion, null, null, null, true, true, false);
+    response = analyzeSample(configSet, addResponse.schemaVersion, json);
     assertTrue(names(response.fields).contains("color"));
     assertEquals(List.of("genre_s"), names(response.dynamicFieldMatches));
+  }
+
+  private SchemaDesignerResponse analyzeSample(String configSet, Integer schemaVersion, String json)
+      throws Exception {
+    when(mockReq.getContentStreams())
+        .thenReturn(List.of(new ContentStreamBase.StringStream(json, JSON_MIME)));
+    return schemaDesigner.analyze(configSet, schemaVersion, null, null, null, true, true, false);
+  }
+
+  private static SchemaDesignerUpdateRequestBody updateBodyFrom(Map<String, Object> field) {
+    SchemaDesignerUpdateRequestBody update = new SchemaDesignerUpdateRequestBody();
+    field.forEach(update::setAdditionalProperty);
+    update.name = (String) field.get("name");
+    return update;
   }
 
   private static List<Object> names(List<Map<String, Object>> objects) {

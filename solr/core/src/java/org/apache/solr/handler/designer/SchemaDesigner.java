@@ -561,12 +561,7 @@ public class SchemaDesigner extends JerseyResource
             SchemaDesignerUpdateResponse.class, configSet, schema, settings, docs);
     response.updateType = updateType;
     if (FIELD_PARAM.equals(updateType)) {
-      SimpleOrderedMap<Object> field = fieldToMap(schema.getField(name), schema);
-      if (isHandledByDynamicField(name, schema)) {
-        // the update failed, so this is still a dynamic field match
-        field.add("dynamicBase", schema.getDynamicPattern(name));
-      }
-      response.field = field;
+      response.field = fieldToMap(schema.getField(name), schema);
     } else if ("type".equals(updateType)) {
       response.type = schema.getFieldTypeByName(name).getNamedPropertyValues(true);
     }
@@ -633,9 +628,7 @@ public class SchemaDesigner extends JerseyResource
     boolean exists =
         switch (objectType) {
           case FIELD -> schema.hasExplicitField(name);
-          case DYNAMIC_FIELD ->
-              Arrays.stream(schema.getDynamicFieldPrototypes())
-                  .anyMatch(f -> f.getName().equals(name));
+          case DYNAMIC_FIELD -> SchemaDesignerConfigSetHelper.isDynamicFieldPattern(schema, name);
           case FIELD_TYPE -> schema.getFieldTypes().containsKey(name);
         };
     if (!exists) {
@@ -1183,7 +1176,7 @@ public class SchemaDesigner extends JerseyResource
         continue;
       }
 
-      if (isHandledByDynamicField(normalizedField, schema)) {
+      if (dynamicBase(normalizedField, schema) != null) {
         SchemaField dynamicMatch = schema.getField(normalizedField);
         if (dynamicMatch.multiValued() || !hasMultipleValues(sampleValues)) {
           continue;
@@ -1192,8 +1185,7 @@ public class SchemaDesigner extends JerseyResource
         SimpleOrderedMap<Object> props = dynamicMatch.getNamedPropertyValues(false);
         props.remove("name");
         props.remove("type");
-        props.remove("multiValued");
-        props.add("multiValued", true);
+        props.put("multiValued", true);
         fieldsToAdd.add(
             schema.newField(normalizedField, dynamicMatch.getType().getTypeName(), props));
         continue;
@@ -1210,17 +1202,21 @@ public class SchemaDesigner extends JerseyResource
   }
 
   /**
-   * Whether a dynamic field defines {@code name} in a way that's useful to design with. A catch-all
-   * {@code *} dynamic field, or one that neither indexes nor stores its values, doesn't count, so
-   * field guessing still adds explicit fields for what it would match.
+   * The pattern of the dynamic field that defines {@code name}, or null if there's none that's
+   * useful to design with. A catch-all {@code *} dynamic field, or one that neither indexes nor
+   * stores its values, doesn't count, so field guessing still adds explicit fields for what it
+   * would match.
    */
-  static boolean isHandledByDynamicField(String name, IndexSchema schema) {
+  static String dynamicBase(String name, IndexSchema schema) {
+    if (schema.getFields().containsKey(name)) {
+      return null;
+    }
     String pattern = schema.getDynamicPattern(name);
-    if (pattern == null || "*".equals(pattern) || schema.getFields().containsKey(name)) {
-      return false;
+    if (pattern == null || "*".equals(pattern)) {
+      return null;
     }
     SchemaField field = schema.getField(name);
-    return field.indexed() || field.stored() || field.hasDocValues();
+    return field.indexed() || field.stored() || field.hasDocValues() ? pattern : null;
   }
 
   private static boolean hasMultipleValues(List<Object> sampleValues) {
@@ -1244,14 +1240,9 @@ public class SchemaDesigner extends JerseyResource
     return schemaSuggester.transposeDocs(docs).keySet().stream()
         .map(SchemaDesigner::normalizeFieldName)
         .distinct()
-        .filter(name -> isHandledByDynamicField(name, schema))
+        .filter(name -> dynamicBase(name, schema) != null)
         .sorted()
-        .<Map<String, Object>>map(
-            name -> {
-              SimpleOrderedMap<Object> map = fieldToMap(schema.getField(name), schema);
-              map.add("dynamicBase", schema.getDynamicPattern(name));
-              return map;
-            })
+        .<Map<String, Object>>map(name -> fieldToMap(schema.getField(name), schema))
         .toList();
   }
 
@@ -1744,6 +1735,12 @@ public class SchemaDesigner extends JerseyResource
             .map(c -> c.getDestination().getName())
             .collect(Collectors.toList());
     map.add("copyDest", String.join(",", copyFieldNames));
+
+    // a field that only a dynamic field defines carries that field's pattern
+    String dynamicBase = dynamicBase(f.getName(), schema);
+    if (dynamicBase != null) {
+      map.add("dynamicBase", dynamicBase);
+    }
 
     return map;
   }

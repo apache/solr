@@ -499,7 +499,6 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
 
     $scope.fields = allFields;
     $scope.fieldNames = data.fields.map(f => f.name).sort();
-    $scope.dynamicFieldMatchNames = dynamicFieldMatches.map(f => f.name);
     $scope.dynamicFieldNames = (data.dynamicFields || []).map(f => f.name);
     $scope.possibleIdFields = data.fields.filter(f => f.indexed && f.stored && !f.tokenized).map(f => f.name).sort();
     $scope.sortableFields = allFields.filter(f => (f.indexed || f.docValues) && !f.multiValued && !f.tokenized).map(f => f.name).sort();
@@ -689,11 +688,6 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
       if (isDynamic) {
         if ($scope.luke && $scope.luke.dynamic_fields[$scope.newField.name]) {
           $scope.addErrors.push("dynamic field '" + $scope.newField.name + "' already exists!");
-        }
-      } else if (!$scope.dynamicFieldMatchNames.includes($scope.newField.name)) {
-        // luke lists indexed dynamic field matches too, but those can still be added explicitly
-        if ($scope.luke && $scope.luke.fields[$scope.newField.name]) {
-          $scope.addErrors.push("field '" + $scope.newField.name + "' already exists!");
         }
       }
 
@@ -1518,7 +1512,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
       var fields = putData.copyDest.split(",");
       for (var f in fields) {
         var name = fields[f].trim();
-        if (!$scope.fieldNames.includes(name) && !$scope.dynamicFieldMatchNames.includes(name)) {
+        if (!$scope.fields.some(f => f.name === name)) {
           $scope.updateSelectedError = "Copy to field '" + name + "' doesn't exist!";
           return;
         }
