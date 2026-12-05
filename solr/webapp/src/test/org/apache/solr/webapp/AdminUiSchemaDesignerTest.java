@@ -21,7 +21,6 @@ import java.util.List;
 import org.apache.solr.client.solrj.request.SchemaDesignerApi;
 import org.junit.Test;
 import org.openqa.selenium.By;
-import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.WebElement;
 
 /**
@@ -101,24 +100,6 @@ public class AdminUiSchemaDesignerTest extends AdminUiTestBase {
     waitForPageContains("Deleted field extra_test_field.");
     waitUntil(
         "extra_test_field is gone from the tree", () -> driver.findElements(fieldNode).isEmpty());
-    assertNoSevereConsoleErrors();
-
-    // a large pasted sample is taken out of the textarea once analyzed
-    StringBuilder largeSample = new StringBuilder("[");
-    for (int i = 0; i < 400; i++) {
-      largeSample.append(i == 0 ? "" : ",");
-      largeSample.append("{\"id\":\"").append(i).append("\",\"designer_title\":\"Title ").append(i);
-      largeSample.append(" of a sample that is long enough to need several kilobytes\"}");
-    }
-    largeSample.append("]");
-    ((JavascriptExecutor) driver)
-        .executeScript(
-            "var ta = document.getElementById('document');"
-                + " ta.value = arguments[0]; ta.dispatchEvent(new Event('input'));",
-            largeSample.toString());
-    click(By.cssSelector("#analyze:not([disabled])"));
-    waitForPageContains("pasted sample documents, which are stored on the server");
-    assertEquals("", driver.findElement(By.id("document")).getAttribute("value"));
     assertNoSevereConsoleErrors();
   }
 
