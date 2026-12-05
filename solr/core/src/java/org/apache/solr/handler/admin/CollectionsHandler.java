@@ -1115,7 +1115,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
 
     int replicaFailCount;
     if (createCollResponse.getResponse().get("failure") != null) {
-      replicaFailCount = ((NamedList) createCollResponse.getResponse().get("failure")).size();
+      replicaFailCount = ((Map<?, ?>) createCollResponse.getResponse().get("failure")).size();
     } else {
       replicaFailCount = 0;
     }
