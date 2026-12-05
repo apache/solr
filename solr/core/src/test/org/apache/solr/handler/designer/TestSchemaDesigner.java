@@ -1298,6 +1298,8 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     SchemaDesignerSchemaDiffResponse diff = schemaDesigner.getSchemaDiff(configSet);
     Map<?, ?> overlayDiff = (Map<?, ?>) diff.configDiff.get("configoverlay.json");
     assertTrue(((Map<?, ?>) overlayDiff.get("added")).containsKey("updateProcessor/" + date));
+    assertTrue(
+        ((Map<?, ?>) overlayDiff.get("added")).containsKey("userProps/update.autoCreateFields"));
     Map<?, ?> paramsDiff = (Map<?, ?>) diff.configDiff.get("params.json");
     assertTrue(((Map<?, ?>) paramsDiff.get("added")).containsKey("params/_UPDATE"));
     assertTrue(response.files.containsAll(List.of("configoverlay.json", "params.json")));

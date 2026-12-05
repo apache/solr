@@ -68,9 +68,9 @@ public class AdminUiSchemaDesignerTest extends AdminUiTestBase {
 
     // the date-only value needs a parse processor, which Show Changes lists
     click(By.cssSelector("button.diff-button"));
-    assertTrue(
-        waitForTextContains(By.id("config-diff"), "updateProcessor/schema-designer-parse-date")
-            .contains("configoverlay.json"));
+    String configChanges =
+        waitForTextContains(By.id("config-diff"), "updateProcessor/schema-designer-parse-date");
+    assertTrue(configChanges.contains("Field guessing (update.autoCreateFields)"));
     click(By.xpath("//div[@id='show-diff-dialog']//button[@ng-click='toggleDiff()']"));
 
     click(By.cssSelector("#schemaJsTree > ul > li > .jstree-anchor"));

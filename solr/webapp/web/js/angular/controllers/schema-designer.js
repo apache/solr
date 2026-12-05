@@ -787,18 +787,35 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     return list.sort();
   }
 
+  // friendlier names and values for config changes that come from designer settings
+  var CONFIG_CHANGE_LABELS = {
+    "userProps/update.autoCreateFields": {
+      label: "Field guessing (update.autoCreateFields)",
+      format: function (value) { return value === true || value === "true" ? "on" : "off"; }
+    }
+  };
+
   // one row per change in configoverlay.json and params.json
   function toConfigChanges(configDiff) {
     var changes = [];
+    var addChange = function (file, change, path, oldValue, newValue) {
+      var known = CONFIG_CHANGE_LABELS[path];
+      var row = {file: file, change: change, path: known ? known.label : path, oldValue: oldValue, newValue: newValue};
+      if (known) {
+        row.oldText = oldValue !== undefined ? known.format(oldValue) : undefined;
+        row.newText = newValue !== undefined ? known.format(newValue) : undefined;
+      }
+      changes.push(row);
+    };
     angular.forEach(configDiff || {}, function (fileDiff, file) {
       angular.forEach(fileDiff.added || {}, function (value, path) {
-        changes.push({file: file, change: "Added", path: path, newValue: value});
+        addChange(file, "Added", path, undefined, value);
       });
       angular.forEach(fileDiff.removed || {}, function (value, path) {
-        changes.push({file: file, change: "Removed", path: path, oldValue: value});
+        addChange(file, "Removed", path, value, undefined);
       });
       angular.forEach(fileDiff.updated || {}, function (values, path) {
-        changes.push({file: file, change: "Updated", path: path, oldValue: values[0], newValue: values[1]});
+        addChange(file, "Updated", path, values[0], values[1]);
       });
     });
     return changes;

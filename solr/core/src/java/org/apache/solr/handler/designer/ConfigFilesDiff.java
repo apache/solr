@@ -41,6 +41,8 @@ final class ConfigFilesDiff {
 
   static final List<String> FILES = List.of(CONFIGOVERLAY_JSON, RequestParams.RESOURCE);
 
+  private static final String USER_PROPS = "userProps";
+
   private ConfigFilesDiff() {}
 
   /** The differences in each file from {@code sourceConfigSet} to {@code configSet}. */
@@ -88,10 +90,10 @@ final class ConfigFilesDiff {
       String keyPath = path.isEmpty() ? String.valueOf(key) : path + "/" + key;
       Object oldValue = before.get(key);
       Object newValue = after.get(key);
-      // report each entry of a group of named entries, such as updateProcessor, on its own
-      if (oldValue == null && isNamedEntries(newValue)) {
+      // report each entry of a group, such as updateProcessor or userProps, on its own
+      if (oldValue == null && isGroup(keyPath, newValue)) {
         collect(keyPath, Map.of(), (Map<?, ?>) newValue, added, removed, updated);
-      } else if (newValue == null && isNamedEntries(oldValue)) {
+      } else if (newValue == null && isGroup(keyPath, oldValue)) {
         collect(keyPath, (Map<?, ?>) oldValue, Map.of(), added, removed, updated);
       } else if (oldValue == null) {
         added.put(keyPath, newValue);
@@ -105,10 +107,11 @@ final class ConfigFilesDiff {
     }
   }
 
-  private static boolean isNamedEntries(Object value) {
+  /** Whether value groups independent entries: named plugins, or user properties. */
+  private static boolean isGroup(String path, Object value) {
     return value instanceof Map<?, ?> map
         && !map.isEmpty()
-        && map.values().stream().allMatch(v -> v instanceof Map);
+        && (USER_PROPS.equals(path) || map.values().stream().allMatch(v -> v instanceof Map));
   }
 
   @SuppressWarnings("unchecked")
@@ -120,10 +123,10 @@ final class ConfigFilesDiff {
     }
     Map<String, Object> json = Utils.getDeepCopy((Map<String, Object>) Utils.fromJSON(data), 5);
     // the designer's own settings and each param set's version aren't configuration changes
-    if (json.get("userProps") instanceof Map<?, ?> userProps) {
+    if (json.get(USER_PROPS) instanceof Map<?, ?> userProps) {
       userProps.keySet().removeIf(key -> String.valueOf(key).startsWith(DESIGNER_KEY));
       if (userProps.isEmpty()) {
-        json.remove("userProps");
+        json.remove(USER_PROPS);
       }
     }
     if (json.get(RequestParams.NAME) instanceof Map<?, ?> paramSets) {
