@@ -1093,7 +1093,7 @@ public class ExtendedDismaxQParser extends QParser {
     @Override
     protected Query getPrefixQuery(String field, String val) throws SyntaxError {
       if (val.isEmpty() && field.equals("*")) {
-        return new MatchAllDocsQuery();
+        return MatchAllDocsQuery.INSTANCE;
       }
       this.type = QType.PREFIX;
       this.field = field;
@@ -1152,7 +1152,7 @@ public class ExtendedDismaxQParser extends QParser {
     protected Query getWildcardQuery(String field, String val) throws SyntaxError {
       if (val.equals("*")) {
         if (field.equals("*") || getExplicitField() == null) {
-          return new MatchAllDocsQuery();
+          return MatchAllDocsQuery.INSTANCE;
         } else {
           return getPrefixQuery(field, "");
         }

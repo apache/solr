@@ -175,7 +175,7 @@ public class RealTimeGetComponent extends SearchComponent {
               log.debug(
                   "{} min count to sync to (from most recent searcher view) {}",
                   req.getCoreContainer().getZkController().getNodeName(),
-                  searcher.count(new MatchAllDocsQuery()));
+                  searcher.count(MatchAllDocsQuery.INSTANCE));
             }
           } finally {
             searchHolder.decref();

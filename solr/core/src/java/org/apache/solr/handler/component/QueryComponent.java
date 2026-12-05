@@ -191,7 +191,7 @@ public class QueryComponent extends SearchComponent {
       Query q = parser.getQuery();
       if (q == null) {
         // normalize a null query to a query that matches nothing
-        q = new MatchNoDocsQuery();
+        q = MatchNoDocsQuery.INSTANCE;
       }
 
       rb.setQuery(q);

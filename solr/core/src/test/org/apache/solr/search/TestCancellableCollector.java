@@ -130,7 +130,7 @@ public class TestCancellableCollector extends SolrTestCase {
 
     executeSearchTest(searcher, query, cancellableCollector, 50);
 
-    query = new MatchAllDocsQuery();
+    query = MatchAllDocsQuery.INSTANCE;
 
     cancellableCollector = buildCancellableCollector(100, false, false);
 
@@ -138,7 +138,7 @@ public class TestCancellableCollector extends SolrTestCase {
   }
 
   public void testSearchWithCancellationBeforeActualDocumentCollection() {
-    Query query = new MatchAllDocsQuery();
+    Query query = MatchAllDocsQuery.INSTANCE;
 
     CancellableCollector cancellableCollector = buildCancellableCollector(5000, true, false);
 
@@ -153,7 +153,7 @@ public class TestCancellableCollector extends SolrTestCase {
   }
 
   public void testSearchWithCancellationBetweenActualDocumentCollection() {
-    Query query = new MatchAllDocsQuery();
+    Query query = MatchAllDocsQuery.INSTANCE;
 
     CancellableCollector cancellableCollector = buildCancellableCollector(5000, false, true);
 
