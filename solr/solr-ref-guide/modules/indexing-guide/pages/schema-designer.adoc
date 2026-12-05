@@ -175,13 +175,9 @@ image::schema-designer/field-filters.png[image,width=500]
 
 [NOTE]
 ====
-Fields in your sample documents that match a dynamic field aren't added to the schema; the dynamic field handles them.
-They're listed in the tree with the pattern they match, such as `genre_s (*_s)`, and you can query, facet, and analyze them like any other field.
-Updating one adds it to the schema as an explicit field, and deleting that explicit field hands it back to the dynamic field.
-There are two exceptions.
-A field with several values that matches a single-valued dynamic field is added as an explicit multi-valued field.
-A catch-all `*` dynamic field, or one that neither indexes nor stores values, doesn't count as a match, so field guessing adds explicit fields as usual.
-If you disable dynamic fields, the next analysis adds explicit fields for them instead.
+Fields that match a dynamic field are shown in the tree with their pattern, such as `genre_s (*_s)`.
+Updating one adds it to the schema as an explicit field.
+A field with several values that matches a single-valued dynamic field, or one matched only by a catch-all `*` dynamic field, is added as an explicit field.
 ====
 
 To edit a field, click on the name of the field in the tree to load the field information in the main editor panel to the right of the tree.
