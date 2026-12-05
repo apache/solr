@@ -257,6 +257,9 @@ public class ClusterFileStore extends JerseyResource implements ClusterFileStore
       return entryMetadata;
     }
 
+    // Read metadata before the file's attributes: deletion removes the file before its metadata,
+    // so a concurrent delete is then detected below.
+    final var metaData = details.getMetaData();
     long size = details.size();
     if (size < 0) {
       // File was deleted concurrently between listing and reading its attributes.
@@ -269,8 +272,8 @@ public class ClusterFileStore extends JerseyResource implements ClusterFileStore
     }
     entryMetadata.size = size;
     entryMetadata.timestamp = timestamp;
-    if (details.getMetaData() != null) {
-      Utils.convertToMap(details.getMetaData(), entryMetadata.unknownProperties());
+    if (metaData != null) {
+      Utils.convertToMap(metaData, entryMetadata.unknownProperties());
     }
 
     return entryMetadata;
