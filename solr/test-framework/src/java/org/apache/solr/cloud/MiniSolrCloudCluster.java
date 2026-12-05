@@ -92,9 +92,9 @@ public class MiniSolrCloudCluster implements SolrBackend {
 
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
   private static final URL PRE_GENERATED_PRIVATE_KEY_URL =
-      MiniSolrCloudCluster.class.getClassLoader().getResource("cryptokeys/priv_key512_pkcs8.pem");
+      MiniSolrCloudCluster.class.getClassLoader().getResource("cryptokeys/priv_key2048_pkcs8.pem");
   private static final URL PRE_GENERATED_PUBLIC_KEY_URL =
-      MiniSolrCloudCluster.class.getClassLoader().getResource("cryptokeys/pub_key512.der");
+      MiniSolrCloudCluster.class.getClassLoader().getResource("cryptokeys/pub_key2048.der");
 
   public static final String TEST_URL_ALLOW_LIST = SolrTestCaseJ4.TEST_URL_ALLOW_LIST;
 

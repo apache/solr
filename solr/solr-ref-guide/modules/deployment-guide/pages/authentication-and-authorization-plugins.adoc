@@ -212,6 +212,7 @@ The `PKIAuthenticationPlugin` provides a built-in authentication mechanism where
 Each Authentication plugin may choose to delegate all or some inter-node traffic to the PKI plugin.
 
 For each outgoing request `PKIAuthenticationPlugin` adds a `SolrAuthV2` header which contains: the source node name, user principal, request timestamp, and a base64-encoded RSA signature.
+It can also add a `SolrAuthV3` header, which names the <<PKI Signature Profiles,signature profile>> used.
 When a node receives a request with this header, it will verify the message using the corresponding source node's public key.
 Message validation is only attempted for incoming traffic from other Solr nodes registered in ZooKeeper.
 If the request passes PKI validation and the timestamp is within the configured `pkiauth.ttl` time-to-live window, then the request will be trusted.
@@ -223,3 +224,35 @@ Note: Because the PKI Authentication Plugin relies on relatively short timestamp
 
 The timeout is configurable through a system property called `pkiauth.ttl`.
 For example, if you wish to increase the time-to-live to 10 seconds (10,000 milliseconds), start each node with a property `'-Dpkiauth.ttl=10000'`.
+
+==== PKI Signature Profiles
+
+A signature profile names the algorithm used to sign and verify the header.
+
+[cols="1,2,2",options="header"]
+|===
+|Profile |Header |Signature
+|`v2` |`SolrAuthV2` |RSA with SHA-256
+|`rsa-sha384` |`SolrAuthV3` |RSA with SHA-384
+|===
+
+Two system properties select the profiles, each a comma-separated list:
+
+`solr.security.pki.profiles.send`::
+The profiles a node signs outgoing requests with.
+One header is sent per profile.
+Default `v2`.
+
+`solr.security.pki.profiles.accept`::
+The profiles a node accepts on incoming requests.
+A `SolrAuthV3` header with an accepted profile is preferred over `SolrAuthV2`.
+Default `v2,rsa-sha384`.
+
+To stop using SHA-256, once all nodes run Solr 10.2 or later:
+
+. Restart each node with `solr.security.pki.profiles.send=rsa-sha384`.
+. Optionally restart each node with `solr.security.pki.profiles.accept=rsa-sha384` to reject `v2`.
+
+The node key that Solr generates at startup is RSA with 2048 bits; set the system property `solr.security.pki.rsa.key.size` to generate a larger one, e.g., `3072`.
+Profiles do not enforce a key size.
+A send profile that the node key is too short to sign with is skipped with a warning.

@@ -45,6 +45,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.common.util.EnvUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -164,13 +165,19 @@ public final class CryptoKeys {
 
   public static boolean verifySha256(byte[] data, byte[] sig, PublicKey key)
       throws SignatureException, InvalidKeyException {
+    return verify("SHA256withRSA", data, sig, key);
+  }
+
+  /** Verifies a signature made with the given JCA signature algorithm. */
+  public static boolean verify(String algorithm, byte[] data, byte[] sig, PublicKey key)
+      throws SignatureException, InvalidKeyException {
     try {
-      Signature signature = Signature.getInstance("SHA256withRSA");
+      Signature signature = Signature.getInstance(algorithm);
       signature.initVerify(key);
       signature.update(data);
       return signature.verify(sig);
     } catch (NoSuchAlgorithmException e) {
-      throw new InternalError("SHA256withRSA must be supported by the JVM.");
+      throw new InternalError(algorithm + " must be supported by the JVM.");
     }
   }
 
@@ -228,6 +235,9 @@ public final class CryptoKeys {
     // into security.json. Also see SOLR-12103.
     private static final int DEFAULT_KEYPAIR_LENGTH = 2048;
 
+    /** Size in bits of a generated key. */
+    public static final String KEY_SIZE_PROP = "solr.security.pki.rsa.key.size";
+
     /** Create an RSA key pair with newly generated keys. */
     public RSAKeyPair() {
       KeyPairGenerator keyGen;
@@ -236,7 +246,7 @@ public final class CryptoKeys {
       } catch (NoSuchAlgorithmException e) {
         throw new AssertionError("JVM spec is required to support RSA", e);
       }
-      keyGen.initialize(DEFAULT_KEYPAIR_LENGTH);
+      keyGen.initialize(EnvUtils.getPropertyAsInteger(KEY_SIZE_PROP, DEFAULT_KEYPAIR_LENGTH));
       KeyPair keyPair = keyGen.genKeyPair();
       privateKey = keyPair.getPrivate();
       publicKey = keyPair.getPublic();
@@ -282,11 +292,16 @@ public final class CryptoKeys {
     }
 
     public byte[] signSha256(byte[] bytes) {
+      return sign("SHA256withRSA", bytes);
+    }
+
+    /** Signs with the given JCA signature algorithm. */
+    public byte[] sign(String algorithm, byte[] bytes) {
       Signature dsa = null;
       try {
-        dsa = Signature.getInstance("SHA256withRSA");
+        dsa = Signature.getInstance(algorithm);
       } catch (NoSuchAlgorithmException e) {
-        throw new InternalError("SHA256withRSA is required to be supported by the JVM.", e);
+        throw new InternalError(algorithm + " is required to be supported by the JVM.", e);
       }
       try {
         dsa.initSign(privateKey);
