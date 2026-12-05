@@ -700,7 +700,7 @@ public abstract class CloudSolrClient extends SolrClient {
         // responses
         resp.remove(resp.size() - 1);
         for (Map.Entry<?, ?> e : invalidStates.entrySet()) {
-          getDocCollection((String) e.getKey(), ((Number) e.getValue()).intValue());
+          getDocCollection((String) e.getKey(), (Integer) e.getValue());
         }
       }
     } catch (Exception exc) {
