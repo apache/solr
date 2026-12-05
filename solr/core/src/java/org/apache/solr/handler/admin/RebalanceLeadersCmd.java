@@ -23,7 +23,6 @@ import static org.apache.solr.common.cloud.ZkStateReader.LEADER_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.REJOIN_AT_HEAD_PROP;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.REBALANCELEADERS;
 
-import com.google.common.annotations.VisibleForTesting;
 import java.lang.invoke.MethodHandles;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -95,7 +94,7 @@ import org.slf4j.LoggerFactory;
  * <p>All this of course assuming the preferedLeader is alive and well and is assigned for any given
  * shard.
  */
-public class RebalanceLeaders {
+public class RebalanceLeadersCmd {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
   final CollectionsHandler collectionsHandler;
@@ -112,7 +111,7 @@ public class RebalanceLeaders {
   final Map<String, String> pendingOps = new HashMap<>();
   private final String collectionName;
 
-  public RebalanceLeaders(
+  public RebalanceLeadersCmd(
       String collectionName,
       int maxAtOnce,
       int maxWaitSeconds,
@@ -124,21 +123,6 @@ public class RebalanceLeaders {
     this.callingLockId = callingLockId;
     this.collectionsHandler = collectionsHandler;
     coreContainer = collectionsHandler.getCoreContainer();
-  }
-
-  @VisibleForTesting
-  public int getMaxAtOnce() {
-    return maxAtOnce;
-  }
-
-  @VisibleForTesting
-  public int getMaxWaitSeconds() {
-    return maxWaitSeconds;
-  }
-
-  @VisibleForTesting
-  public String getCallingLockId() {
-    return callingLockId;
   }
 
   public NamedList<Object> execute() throws Exception {

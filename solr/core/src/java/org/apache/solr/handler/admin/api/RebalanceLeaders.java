@@ -18,8 +18,6 @@
 package org.apache.solr.handler.admin.api;
 
 import static org.apache.solr.common.cloud.ZkStateReader.COLLECTION_PROP;
-import static org.apache.solr.common.cloud.ZkStateReader.MAX_AT_ONCE_PROP;
-import static org.apache.solr.common.cloud.ZkStateReader.MAX_WAIT_SECONDS_PROP;
 import static org.apache.solr.security.PermissionNameProvider.Name.COLL_EDIT_PERM;
 
 import jakarta.inject.Inject;
@@ -27,9 +25,8 @@ import java.util.Map;
 import org.apache.solr.client.api.endpoint.RebalanceLeadersApi;
 import org.apache.solr.client.api.model.RebalanceLeadersRequestBody;
 import org.apache.solr.client.api.model.RebalanceLeadersResponse;
-import org.apache.solr.common.params.SolrParams;
-import org.apache.solr.common.util.NamedList;
 import org.apache.solr.core.CoreContainer;
+import org.apache.solr.handler.admin.RebalanceLeadersCmd;
 import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
@@ -63,16 +60,14 @@ public class RebalanceLeaders extends AdminAPIBase implements RebalanceLeadersAp
       requestBody = new RebalanceLeadersRequestBody();
     }
 
-    int maxAtOnce = maxAtOnce(requestBody, solrQueryRequest.getParams());
-    int maxWaitSeconds = maxWaitSeconds(requestBody, solrQueryRequest.getParams());
     final Map<String, Object> results =
-        executeRebalance(
-                new org.apache.solr.handler.admin.RebalanceLeaders(
-                    collectionName,
-                    maxAtOnce,
-                    maxWaitSeconds,
-                    callingLockId,
-                    coreContainer.getCollectionsHandler()))
+        new RebalanceLeadersCmd(
+                collectionName,
+                requestBody.maxAtOnce != null ? requestBody.maxAtOnce : Integer.MAX_VALUE,
+                requestBody.maxWaitSeconds != null ? requestBody.maxWaitSeconds : 60,
+                callingLockId,
+                coreContainer.getCollectionsHandler())
+            .execute()
             .asMap(Integer.MAX_VALUE);
     response.summary = (Map<String, String>) results.get("Summary");
     response.successes = (Map<String, Map<String, String>>) results.get("successes");
@@ -81,22 +76,5 @@ public class RebalanceLeaders extends AdminAPIBase implements RebalanceLeadersAp
     response.inactivePreferreds =
         (Map<String, Map<String, String>>) results.get("inactivePreferreds");
     return response;
-  }
-
-  NamedList<Object> executeRebalance(org.apache.solr.handler.admin.RebalanceLeaders operation)
-      throws Exception {
-    return operation.execute();
-  }
-
-  static int maxAtOnce(RebalanceLeadersRequestBody body, SolrParams params) {
-    return body.maxAtOnce != null
-        ? body.maxAtOnce
-        : params.getInt(MAX_AT_ONCE_PROP, Integer.MAX_VALUE);
-  }
-
-  static int maxWaitSeconds(RebalanceLeadersRequestBody body, SolrParams params) {
-    return body.maxWaitSeconds != null
-        ? body.maxWaitSeconds
-        : params.getInt(MAX_WAIT_SECONDS_PROP, 60);
   }
 }

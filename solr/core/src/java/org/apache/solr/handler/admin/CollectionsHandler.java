@@ -196,6 +196,7 @@ import org.apache.solr.handler.admin.api.MigrateDocs;
 import org.apache.solr.handler.admin.api.MigrateReplicas;
 import org.apache.solr.handler.admin.api.ModifyCollectionAPI;
 import org.apache.solr.handler.admin.api.MoveReplicaAPI;
+import org.apache.solr.handler.admin.api.RebalanceLeaders;
 import org.apache.solr.handler.admin.api.ReloadCollectionAPI;
 import org.apache.solr.handler.admin.api.RenameCollection;
 import org.apache.solr.handler.admin.api.ReplaceNode;
@@ -685,10 +686,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
           DeleteReplica.invokeWithV1Params(h.coreContainer, req, rsp);
           return null;
         }),
-    /**
-     * V2 equivalent: {@link org.apache.solr.handler.admin.api.MigrateDocs} ({@code POST
-     * /collections/{collection}/migrate}).
-     */
+    /** V2 equivalent: {@link MigrateDocs} ({@code POST /collections/{collection}/migrate}). */
     MIGRATE_OP(
         MIGRATE,
         (req, rsp, h) -> {
@@ -840,7 +838,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
           return null;
         }),
     /**
-     * V2 equivalent: {@link org.apache.solr.handler.admin.api.RebalanceLeaders} ({@code POST
+     * V2 equivalent: {@link RebalanceLeaders} ({@code POST
      * /collections/{collection}/rebalance-leaders}).
      */
     REBALANCELEADERS_OP(
@@ -849,7 +847,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
           req.getParams().required().check(COLLECTION_PROP);
           rsp.getValues()
               .addAll(
-                  new RebalanceLeaders(
+                  new RebalanceLeadersCmd(
                           req.getParams().get(COLLECTION_PROP),
                           req.getParams().getInt(MAX_AT_ONCE_PROP, Integer.MAX_VALUE),
                           req.getParams().getInt(MAX_WAIT_SECONDS_PROP, 60),
@@ -1231,7 +1229,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
         BalanceReplicas.class,
         RestoreCollection.class,
         SplitShard.class,
-        org.apache.solr.handler.admin.api.RebalanceLeaders.class,
+        RebalanceLeaders.class,
         MigrateDocs.class,
         SyncShard.class,
         CollectionProperty.class,
@@ -1248,7 +1246,6 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
   @Override
   public Collection<Api> getApis() {
     final List<Api> apis = new ArrayList<>();
-
     apis.addAll(AnnotatedApi.getApis(new ModifyCollectionAPI(this)));
     apis.addAll(AnnotatedApi.getApis(new MoveReplicaAPI(this)));
     return apis;

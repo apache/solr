@@ -17,9 +17,19 @@
 package org.apache.solr.client.api.model;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 
+/** Request body for the v2 rebalance-leaders API. */
 public class RebalanceLeadersRequestBody {
-  @JsonProperty public Integer maxAtOnce;
+  @JsonProperty
+  @Schema(
+      description =
+          "The maximum number of leader reassignments to have in progress at once. Defaults to no limit.")
+  public Integer maxAtOnce;
 
-  @JsonProperty public Integer maxWaitSeconds = 60;
+  @JsonProperty
+  @Schema(
+      description =
+          "How long to wait, in seconds, for leadership changes to complete. Defaults to 60.")
+  public Integer maxWaitSeconds;
 }
