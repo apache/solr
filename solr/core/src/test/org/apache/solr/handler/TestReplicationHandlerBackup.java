@@ -224,7 +224,8 @@ public class TestReplicationHandlerBackup extends SolrTestCaseJ4 {
     for (int i = 0; i < 2; i++) {
       final Path p = Path.of(leader.getDataDir(), "snapshot." + backupNames[i]);
       assertTrue("WTF: Backup doesn't exist: " + p, Files.exists(p));
-      if (random().nextBoolean()) {
+      // Delete one backup via the v1 API and the other via the v2 API
+      if (i == 0) {
         runBackupCommand(
             leaderJetty, ReplicationHandler.CMD_DELETE_BACKUP, "&name=" + backupNames[i]);
       } else {

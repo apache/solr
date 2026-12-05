@@ -97,13 +97,12 @@ public class TestRestoreCore extends SolrTestCaseJ4 {
         new BackupStatusChecker(leaderClient, "/" + DEFAULT_TEST_CORENAME + "/replication");
     final String oldBackupDir = backupStatus.checkBackupSuccess();
     String snapshotName = null;
-    String location = null;
     String params = "";
     String baseUrl = leaderJetty.getBaseUrl().toString();
 
-    // Use the default backup location or an externally provided location.
-    if (random().nextBoolean()) {
-      location = createTempDir().toString();
+    // Use the default backup location (null) or an externally provided location.
+    final String location = random().nextBoolean() ? createTempDir().toString() : null;
+    if (location != null) {
       leaderJetty
           .getCoreContainer()
           .getAllowPaths()
