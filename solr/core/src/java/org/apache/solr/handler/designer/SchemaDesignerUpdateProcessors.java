@@ -76,10 +76,7 @@ class SchemaDesignerUpdateProcessors {
 
   /** A parse processor and the field types whose string values it converts. */
   enum Parser {
-    DATE(
-        ParseDateFieldUpdateProcessorFactory.class,
-        DateValueFieldType.class,
-        Map.of("format", DefaultSchemaSuggester.DEFAULT_DATE_TIME_PATTERNS)),
+    DATE(ParseDateFieldUpdateProcessorFactory.class, DateValueFieldType.class),
     INT(ParseIntFieldUpdateProcessorFactory.class, IntValueFieldType.class),
     LONG(ParseLongFieldUpdateProcessorFactory.class, LongValueFieldType.class),
     FLOAT(ParseFloatFieldUpdateProcessorFactory.class, FloatValueFieldType.class),
@@ -88,19 +85,10 @@ class SchemaDesignerUpdateProcessors {
     final String processorName = NAME_PREFIX + "parse-" + name().toLowerCase(Locale.ROOT);
     private final Class<? extends UpdateRequestProcessorFactory> factory;
     private final Class<?> fieldType;
-    private final Map<String, Object> args;
 
     Parser(Class<? extends UpdateRequestProcessorFactory> factory, Class<?> fieldType) {
-      this(factory, fieldType, Map.of());
-    }
-
-    Parser(
-        Class<? extends UpdateRequestProcessorFactory> factory,
-        Class<?> fieldType,
-        Map<String, Object> args) {
       this.factory = factory;
       this.fieldType = fieldType;
-      this.args = args;
     }
 
     /** The processor's definition, as the Config API's {@code add-updateprocessor} takes it. */
@@ -108,7 +96,10 @@ class SchemaDesignerUpdateProcessors {
       Map<String, Object> definition = new LinkedHashMap<>();
       definition.put("name", processorName);
       definition.put("class", "solr." + factory.getSimpleName());
-      definition.putAll(args);
+      if (this == DATE) {
+        // parse what the suggester guesses as dates
+        definition.put("format", DefaultSchemaSuggester.DEFAULT_DATE_TIME_PATTERNS);
+      }
       return definition;
     }
   }
@@ -176,18 +167,21 @@ class SchemaDesignerUpdateProcessors {
     ConfigOverlay overlay = SolrConfig.getConfigOverlay(loader);
     Map<String, Map<String, Object>> installed = overlay.getNamedPlugins(UPDATE_PROCESSOR);
     ConfigOverlay updated = overlay;
+    boolean changed = false;
     for (Parser parser : Parser.values()) {
       Map<String, Object> current = installed.get(parser.processorName);
       if (needed.contains(parser)) {
         Map<String, Object> definition = parser.definition();
         if (!definition.equals(current)) {
           updated = updated.addNamedPlugin(definition, UPDATE_PROCESSOR);
+          changed = true;
         }
       } else if (current != null) {
         updated = updated.deleteNamedPlugin(parser.processorName, UPDATE_PROCESSOR);
+        changed = true;
       }
     }
-    if (updated == overlay) {
+    if (!changed) {
       return false;
     }
     ZkController.persistConfigResourceToZooKeeper(
@@ -200,14 +194,17 @@ class SchemaDesignerUpdateProcessors {
     RequestParams params = RequestParams.getFreshRequestParams(loader, null);
     List<String> neededNames = needed.stream().map(parser -> parser.processorName).toList();
     RequestParams updated = params;
+    boolean changed = false;
     for (String paramSetName : UPDATE_PARAM_SETS) {
       RequestParams.ParamSet paramSet = updated.getParams(paramSetName);
-      RequestParams.ParamSet updatedSet = withProcessors(paramSet, neededNames);
-      if (updatedSet != paramSet) {
-        updated = updated.setParams(paramSetName, updatedSet);
+      Object current = paramSet == null ? null : paramSet.get().get(PROCESSOR_PARAM);
+      String processorParam = processorParam(current, neededNames);
+      if (!Objects.equals(processorParam, current)) {
+        updated = updated.setParams(paramSetName, withProcessorParam(paramSet, processorParam));
+        changed = true;
       }
     }
-    if (updated == params) {
+    if (!changed) {
       return false;
     }
     ZkController.persistConfigResourceToZooKeeper(
@@ -215,17 +212,8 @@ class SchemaDesignerUpdateProcessors {
     return true;
   }
 
-  /**
-   * The param set with the designer's processors replaced by {@code neededNames}, the same param
-   * set if that's no change, or null if nothing is left in it.
-   */
-  private static RequestParams.ParamSet withProcessors(
-      RequestParams.ParamSet paramSet, List<String> neededNames) {
-    Map<String, Object> values =
-        paramSet == null
-            ? new LinkedHashMap<>()
-            : Utils.convertToMap(paramSet, new LinkedHashMap<>());
-    Object current = values.get(PROCESSOR_PARAM);
+  /** The processor param with the designer's processors replaced by {@code neededNames}. */
+  private static String processorParam(Object current, List<String> neededNames) {
     List<String> processors = new ArrayList<>(neededNames);
     if (current != null) {
       StrUtils.splitSmart(current.toString(), ',').stream()
@@ -233,10 +221,16 @@ class SchemaDesignerUpdateProcessors {
           .filter(name -> !name.isEmpty() && !name.startsWith(NAME_PREFIX))
           .forEach(processors::add);
     }
-    String processorParam = processors.isEmpty() ? null : String.join(",", processors);
-    if (Objects.equals(processorParam, current)) {
-      return paramSet;
-    }
+    return processors.isEmpty() ? null : String.join(",", processors);
+  }
+
+  /** The param set with the processor param set to {@code processorParam}, or null if empty. */
+  private static RequestParams.ParamSet withProcessorParam(
+      RequestParams.ParamSet paramSet, String processorParam) {
+    Map<String, Object> values =
+        paramSet == null
+            ? new LinkedHashMap<>()
+            : Utils.convertToMap(paramSet, new LinkedHashMap<>());
     if (processorParam == null) {
       values.remove(PROCESSOR_PARAM);
     } else {
