@@ -35,7 +35,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.solr.client.api.model.FlexibleSolrJerseyResponse;
 import org.apache.solr.client.api.model.ListCollectionsResponse;
@@ -58,6 +60,7 @@ import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.SimpleOrderedMap;
+import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.handler.TestSampleDocumentsLoader;
 import org.apache.solr.jersey.SolrJacksonMapper;
@@ -695,7 +698,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     assertDesignerSettings(expSettings, response);
 
     List<String> filesInResp = response.files;
-    assertEquals(6, filesInResp.size());
+    assertEquals(7, filesInResp.size());
     assertTrue(filesInResp.contains("lang/stopwords_en.txt"));
 
     schemaVersion = response.schemaVersion;
@@ -715,7 +718,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     assertDesignerSettings(expSettings, response);
 
     filesInResp = response.files;
-    assertEquals(8, filesInResp.size());
+    assertEquals(9, filesInResp.size());
     assertTrue(filesInResp.contains("lang/stopwords_fr.txt"));
 
     schemaVersion = response.schemaVersion;
@@ -735,7 +738,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     assertDesignerSettings(expSettings, response);
 
     filesInResp = response.files;
-    assertEquals(44, filesInResp.size());
+    assertEquals(45, filesInResp.size());
     assertTrue(filesInResp.contains("lang/stopwords_fr.txt"));
     assertTrue(filesInResp.contains("lang/stopwords_en.txt"));
     assertTrue(filesInResp.contains("lang/stopwords_it.txt"));
@@ -1263,6 +1266,118 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     response = schemaDesigner.deleteField(configSet, "title", response.schemaVersion);
     assertNull(response.updateError);
     assertTrue(names(response.fields).contains("title"));
+  }
+
+  @Test
+  public void testParseProcessorsFollowSampleValues() throws Exception {
+    String techproducts = "parseProcessorsTechproducts";
+    cluster.uploadConfigSet(ExternalPaths.TECHPRODUCTS_CONFIGSET, techproducts);
+    String configSet = "parseProcessors";
+    // techproducts has no parse processors, so these only index if the designer adds them
+    String json =
+        """
+        [{"id":"1","released":"2004-02-20","views":"1,234","price":"2,345.5"},
+         {"id":"2","released":"2005-03-21","views":"2,000","price":"10.25"}]
+        """;
+    when(mockReq.getContentStreams())
+        .thenReturn(List.of(new ContentStreamBase.StringStream(json, JSON_MIME)));
+    SchemaDesignerResponse response =
+        schemaDesigner.analyze(configSet, null, techproducts, null, null, true, true, false);
+    assertNull(response.updateError);
+    assertEquals(2L, countSampleDocs(configSet));
+
+    String date = SchemaDesignerUpdateProcessors.Parser.DATE.processorName;
+    String integer = SchemaDesignerUpdateProcessors.Parser.INT.processorName;
+    String fl = SchemaDesignerUpdateProcessors.Parser.FLOAT.processorName;
+    assertEquals(Set.of(date, integer, fl), installedProcessors(configSet));
+    for (String paramSet : SchemaDesignerUpdateProcessors.UPDATE_PARAM_SETS) {
+      assertEquals(date + "," + integer + "," + fl, processorParam(configSet, paramSet));
+    }
+
+    // the diff shows the config changes, and the files are listed but read-only
+    SchemaDesignerSchemaDiffResponse diff = schemaDesigner.getSchemaDiff(configSet);
+    Map<?, ?> overlayDiff = (Map<?, ?>) diff.configDiff.get("configoverlay.json");
+    assertTrue(((Map<?, ?>) overlayDiff.get("added")).containsKey("updateProcessor/" + date));
+    Map<?, ?> paramsDiff = (Map<?, ?>) diff.configDiff.get("params.json");
+    assertTrue(((Map<?, ?>) paramsDiff.get("added")).containsKey("params/_UPDATE"));
+    assertTrue(response.files.containsAll(List.of("configoverlay.json", "params.json")));
+    SolrException readOnly =
+        expectThrows(
+            SolrException.class,
+            () ->
+                schemaDesigner.updateFileContents(
+                    configSet,
+                    "configoverlay.json",
+                    new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8))));
+    assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, readOnly.code());
+
+    // once no field needs a parser, the designer removes it
+    SchemaDesignerUpdateRequestBody toString = new SchemaDesignerUpdateRequestBody();
+    response.fields.stream()
+        .filter(f -> "released".equals(f.get("name")))
+        .findFirst()
+        .orElseThrow()
+        .forEach(toString::setAdditionalProperty);
+    toString.name = "released";
+    toString.setAdditionalProperty("type", "string");
+    response = schemaDesigner.updateSchemaObject(configSet, response.schemaVersion, toString);
+    assertNull(response.updateError);
+    assertEquals(Set.of(integer, fl), installedProcessors(configSet));
+    assertEquals(integer + "," + fl, processorParam(configSet, "_UPDATE"));
+  }
+
+  @Test
+  public void testNoParseProcessorsForValuesFieldTypesRead() throws Exception {
+    String configSet = "noParseProcessors";
+    String json =
+        """
+        [{"id":"1","released":"2004-02-20T00:00:00Z","views":1234}]
+        """;
+    when(mockReq.getContentStreams())
+        .thenReturn(List.of(new ContentStreamBase.StringStream(json, JSON_MIME)));
+    SchemaDesignerResponse response =
+        schemaDesigner.analyze(configSet, null, null, null, null, true, true, false);
+    assertNull(response.updateError);
+    assertEquals(Set.of(), installedProcessors(configSet));
+    assertNull(processorParam(configSet, "_UPDATE"));
+    assertNull(schemaDesigner.getSchemaDiff(configSet).configDiff.get("params.json"));
+  }
+
+  private long countSampleDocs(String configSet) throws Exception {
+    return cluster
+        .getSolrClient()
+        .query(getMutableId(configSet), new SolrQuery("*:*"))
+        .getResults()
+        .getNumFound();
+  }
+
+  @SuppressWarnings("unchecked")
+  private Map<String, Object> readConfigJson(String configSet, String file) throws Exception {
+    byte[] data =
+        cluster
+            .getJettySolrRunner(0)
+            .getCoreContainer()
+            .getConfigSetService()
+            .downloadFileFromConfig(getMutableId(configSet), file);
+    return data == null || data.length == 0 ? Map.of() : (Map<String, Object>) Utils.fromJSON(data);
+  }
+
+  private Set<String> installedProcessors(String configSet) throws Exception {
+    Map<?, ?> processors =
+        (Map<?, ?>) readConfigJson(configSet, "configoverlay.json").get("updateProcessor");
+    if (processors == null) {
+      return Set.of();
+    }
+    return processors.keySet().stream()
+        .map(String::valueOf)
+        .filter(name -> name.startsWith(SchemaDesignerUpdateProcessors.NAME_PREFIX))
+        .collect(Collectors.toSet());
+  }
+
+  private String processorParam(String configSet, String paramSet) throws Exception {
+    Map<?, ?> paramSets = (Map<?, ?>) readConfigJson(configSet, "params.json").get("params");
+    Map<?, ?> params = paramSets == null ? null : (Map<?, ?>) paramSets.get(paramSet);
+    return params == null ? null : (String) params.get("processor");
   }
 
   private static List<Object> names(List<Map<String, Object>> objects) {

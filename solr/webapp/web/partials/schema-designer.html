@@ -379,6 +379,26 @@ limitations under the License.
           </table>
         </div>
 
+        <div id="config-diff" ng-show="schemaDiff.configChanges.length > 0">
+          <p class="clearfix diff-text">Config Changes</p>
+          <table class="diff">
+            <tr>
+              <th>File</th>
+              <th>Change</th>
+              <th>Path</th>
+              <th>Old</th>
+              <th>New</th>
+            </tr>
+            <tr ng-repeat="c in schemaDiff.configChanges">
+              <td>{{c.file}}</td>
+              <td>{{c.change}}</td>
+              <td>{{c.path}}</td>
+              <td><p class="old-value" ng-show="c.oldValue !== undefined">{{c.oldValue | json}}</p></td>
+              <td><p class="new-value" ng-show="c.newValue !== undefined">{{c.newValue | json}}</p></td>
+            </tr>
+          </table>
+        </div>
+
         <div class="clearfix diff-buttons">
           <button type="reset" class="reset" ng-click="toggleDiff()"><span>Close</span></button>
         </div>
@@ -604,8 +624,9 @@ limitations under the License.
             </div>
           </div>
           <div id="file-node" ng-show="selectedFile">
-            <textarea name="file-node-text" id="file-node-text" ng-model="fileNodeText" rows="24" cols="62"></textarea>
-            <div id="save-file-buttons" class="clearfix">
+            <p id="read-only-file-note" class="clearfix note" ng-show="isReadOnlyFile()"><span>This file is maintained by the Schema Designer and Solr's Config API, so it can't be edited here.</span></p>
+            <textarea name="file-node-text" id="file-node-text" ng-model="fileNodeText" ng-readonly="isReadOnlyFile()" rows="24" cols="62"></textarea>
+            <div id="save-file-buttons" class="clearfix" ng-hide="isReadOnlyFile()">
               <button id="save-file" type="submit" class="submit" ng-click="updateFile()"><span>Save</span></button>
             </div>
             <p class="clearfix note error" ng-show="updateFileError"><span>{{updateFileError}}</span></p>

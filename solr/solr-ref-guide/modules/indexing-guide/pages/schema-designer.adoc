@@ -161,6 +161,15 @@ When you click on the root node of the Schema Editor tree, you can refine top-le
 Only make changes to these top-level schema properties when you fully understand how they impact the behavior of your search application.
 When first starting out, you can leave the default settings and focus your attention on the fields and field types in the schema.
 
+=== Parsing Sample Values
+
+Some sample values need converting before a field can index them, such as the date `2004-02-20` for a date field, or the number `1,234` for an integer field.
+When your sample documents have such values, the Schema Designer adds update processors that parse them, such as `schema-designer-parse-date`, and removes them once no field needs them.
+They're defined in `configoverlay.json` and run for every update request through the `processor` parameter of the update handlers' parameter sets in `params.json`, so they keep working after you publish, including if you turn off field guessing.
+For more information, see xref:configuration-guide:config-api.adoc[] and xref:configuration-guide:request-parameters-api.adoc[].
+
+The Schema Designer lists `configoverlay.json` and `params.json` under Files, but you can't edit them there.
+
 === Schema Fields
 
 Click on the *Fields* node in the editor tree to see an overview of the fields in your schema,
@@ -245,6 +254,7 @@ Similarly, the tester form lists all fields that you can compute facets for; if 
 
 Click on the btn:[Show Changes] button to view a report of the changes made to the schema during the current editing session.
 The un-published changes are compared to either the original schema you copied from (such as `_default`) or the published schema.
+Changes to `configoverlay.json` and `params.json`, such as added update processors, are listed under Config Changes.
 
 image::schema-designer/show-changes.png[image,width=600]
 

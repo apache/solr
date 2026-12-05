@@ -21,6 +21,7 @@ import java.util.List;
 import org.apache.solr.client.solrj.request.SchemaDesignerApi;
 import org.junit.Test;
 import org.openqa.selenium.By;
+import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.WebElement;
 
 /**
@@ -50,11 +51,27 @@ public class AdminUiSchemaDesignerTest extends AdminUiTestBase {
     // paste a sample document and analyze it
     WebElement sampleDocs = waitFor(By.cssSelector("#sample-docs textarea#document"));
     sampleDocs.clear();
-    sampleDocs.sendKeys("[{\"id\":\"1\",\"designer_title\":\"Hello Designer\"}]");
+    sampleDocs.sendKeys(
+        "[{\"id\":\"1\",\"designer_title\":\"Hello Designer\",\"designer_released\":\"2004-02-20\"}]");
     click(By.cssSelector("#analyze:not([disabled])"));
 
     waitForPageContains("designer_title");
     assertNoSevereConsoleErrors();
+
+    // configoverlay.json is listed under Files, but can't be edited
+    ((JavascriptExecutor) driver)
+        .executeScript("$('#schemaJsTree').jstree(true).open_node('files');");
+    click(By.id("files/configoverlay.json_anchor"));
+    assertTrue(waitFor(By.id("read-only-file-note")).isDisplayed());
+    assertNotNull(driver.findElement(By.id("file-node-text")).getAttribute("readonly"));
+    assertFalse(driver.findElement(By.id("save-file")).isDisplayed());
+
+    // the date-only value needs a parse processor, which Show Changes lists
+    click(By.cssSelector("button.diff-button"));
+    assertTrue(
+        waitForTextContains(By.id("config-diff"), "updateProcessor/schema-designer-parse-date")
+            .contains("configoverlay.json"));
+    click(By.xpath("//div[@id='show-diff-dialog']//button[@ng-click='toggleDiff()']"));
 
     click(By.cssSelector("#schemaJsTree > ul > li > .jstree-anchor"));
     var languages = waitFor(By.id("languages"));

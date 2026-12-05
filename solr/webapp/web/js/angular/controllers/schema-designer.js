@@ -787,6 +787,23 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     return list.sort();
   }
 
+  // one row per change in configoverlay.json and params.json
+  function toConfigChanges(configDiff) {
+    var changes = [];
+    angular.forEach(configDiff || {}, function (fileDiff, file) {
+      angular.forEach(fileDiff.added || {}, function (value, path) {
+        changes.push({file: file, change: "Added", path: path, newValue: value});
+      });
+      angular.forEach(fileDiff.removed || {}, function (value, path) {
+        changes.push({file: file, change: "Removed", path: path, oldValue: value});
+      });
+      angular.forEach(fileDiff.updated || {}, function (values, path) {
+        changes.push({file: file, change: "Updated", path: path, oldValue: values[0], newValue: values[1]});
+      });
+    });
+    return changes;
+  }
+
   function toSortedFieldList(fields) {
     var list = [];
     var keys = Object.keys(fields);
@@ -844,7 +861,10 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
           $scope.schemaDiff.removedTypes = toSortedNameAndTypeList(diff.fieldTypes.removed, "class");
         }
 
-        $scope.schemaDiffExists = !(diff.fields == null && diff.fieldTypes == null && dynamicFields == null && diff.copyFields == null);
+        $scope.schemaDiff.configChanges = toConfigChanges(data.configDiff);
+
+        $scope.schemaDiffExists = !(diff.fields == null && diff.fieldTypes == null && dynamicFields == null && diff.copyFields == null)
+            || $scope.schemaDiff.configChanges.length > 0;
         $scope.showDiff = true;
       });
     });
@@ -1010,6 +1030,13 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
         }
       });
     });
+  };
+
+  // maintained through the Config and Request Parameters APIs, which the designer uses too
+  var READ_ONLY_FILES = ["configoverlay.json", "params.json"];
+
+  $scope.isReadOnlyFile = function () {
+    return READ_ONLY_FILES.includes($scope.selectedFile);
   };
 
   $scope.onSelectFileNode = function (id, doSelectOnTree) {
@@ -1215,11 +1242,6 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     if (files) {
       var dirs = []; // lookup for known dirs by path since nodes don't keep a ref to their parent node
       for (var i in files) {
-        // hide the configoverlay.json from the UI
-        if (files[i] === "configoverlay.json") {
-          continue;
-        }
-
         addFileNode(dirs, filesNode, files[i]);
       }
       delete dirs;

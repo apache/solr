@@ -113,6 +113,7 @@ public class SchemaDesigner extends JerseyResource
   private final SchemaSuggester schemaSuggester;
   private final SampleDocumentsLoader sampleDocLoader;
   private final SchemaDesignerSettingsDAO settingsDAO;
+  private final SchemaDesignerUpdateProcessors updateProcessors;
   private final SchemaDesignerConfigSetHelper configSetHelper;
 
   private final SolrQueryRequest solrQueryRequest;
@@ -138,6 +139,7 @@ public class SchemaDesigner extends JerseyResource
     this.configSetHelper =
         new SchemaDesignerConfigSetHelper(this.coreContainer, this.schemaSuggester);
     this.settingsDAO = new SchemaDesignerSettingsDAO(coreContainer, configSetHelper);
+    this.updateProcessors = new SchemaDesignerUpdateProcessors(configSetHelper, settingsDAO);
   }
 
   public static SchemaSuggester newSchemaSuggester() {
@@ -283,6 +285,13 @@ public class SchemaDesigner extends JerseyResource
       String configSet, String file, InputStream fileContents) throws Exception {
     requireNotEmpty(CONFIG_SET_PARAM, configSet);
     requireNotEmpty("file", file);
+    if (ConfigFilesDiff.FILES.contains(file)) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST,
+          "'"
+              + file
+              + "' is maintained by the Schema Designer and Solr's Config API, so it can't be edited here.");
+    }
     if (fileContents == null) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST, "Request body with file contents is required!");
@@ -1115,6 +1124,9 @@ public class SchemaDesigner extends JerseyResource
     String sourceSchema = configExists(configSet) ? configSet : settings.getCopyFrom();
     final var response = instantiateJerseyResponse(SchemaDesignerSchemaDiffResponse.class);
     response.diff = ManagedSchemaDiff.diff(loadLatestSchema(sourceSchema), settings.getSchema());
+    response.configDiff =
+        ConfigFilesDiff.diff(
+            coreContainer.getConfigSetService(), sourceSchema, getMutableId(configSet));
     response.diffSource = sourceSchema;
     addSettingsToResponse(settings, response);
     return response;
@@ -1314,6 +1326,14 @@ public class SchemaDesigner extends JerseyResource
       boolean asBatch,
       String[] analysisErrorHolder)
       throws IOException, SolrServerException {
+    // the sample docs may have values the schema's field types can't read without parsing
+    Set<SchemaDesignerUpdateProcessors.Parser> parsers =
+        SchemaDesignerUpdateProcessors.needed(
+            schemaSuggester.transposeDocs(docs), loadLatestSchema(collectionName));
+    if (updateProcessors.sync(collectionName, parsers)) {
+      configSetHelper.reloadTempCollection(collectionName, false);
+    }
+
     Map<Object, Throwable> results;
     try {
       results = indexSampleDocs(idField, docs, collectionName, asBatch);
@@ -1500,7 +1520,6 @@ public class SchemaDesigner extends JerseyResource
             .collect(Collectors.toSet());
     stripPrefix.remove(schema.getResourceName());
     stripPrefix.remove("lang");
-    stripPrefix.remove(CONFIGOVERLAY_JSON); // treat this file as private
     stripPrefix.remove(INDEXED_VERSION_ZNODE); // treat this file as private
 
     List<String> sortedFiles = new ArrayList<>(stripPrefix);

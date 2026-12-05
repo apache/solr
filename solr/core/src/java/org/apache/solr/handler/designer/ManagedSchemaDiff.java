@@ -37,9 +37,9 @@ import org.apache.solr.schema.SchemaField;
 /** Utility methods for comparing managed index schemas */
 public class ManagedSchemaDiff {
 
-  private static final String UPDATED_KEY_STRING = "updated";
-  private static final String ADDED_KEY_STRING = "added";
-  private static final String REMOVED_KEY_STRING = "removed";
+  static final String UPDATED_KEY_STRING = "updated";
+  static final String ADDED_KEY_STRING = "added";
+  static final String REMOVED_KEY_STRING = "removed";
 
   private static final String FIELDS_KEY_STRING = "fields";
   private static final String FIELD_TYPES_KEY_STRING = "fieldTypes";
