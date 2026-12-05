@@ -542,14 +542,22 @@ public class AddSchemaFieldsUpdateProcessorFactory extends UpdateRequestProcesso
         // older SolrJ versions can send null values causing an NPE
         assert fieldName != null;
         if (fieldName != null) {
-          if (selector.shouldMutate(fieldName)) {
+          SolrInputField field = doc.getField(fieldName);
+          if (field.getFirstValue() instanceof SolrInputDocument) {
+            // labeled child documents: look for unknown fields inside them instead
+            for (Object childDoc : field.getValues()) {
+              if (childDoc instanceof SolrInputDocument child) {
+                getUnknownFields(selector, child, unknownFields);
+              }
+            }
+          } else if (selector.shouldMutate(fieldName)) {
             // returns false if the field already exists in the current schema
             List<SolrInputField> solrInputFields = unknownFields.get(fieldName);
             if (null == solrInputFields) {
               solrInputFields = new ArrayList<>();
               unknownFields.put(fieldName, solrInputFields);
             }
-            solrInputFields.add(doc.getField(fieldName));
+            solrInputFields.add(field);
           }
         }
       }

@@ -49,6 +49,7 @@ public interface CoreSnapshotApi {
 
   @GET
   @Operation(
+      operationId = "coreSnapshots_listSnapshots",
       summary = "List existing snapshots for the specified core.",
       tags = {"core-snapshots"})
   ListCoreSnapshotsResponse listSnapshots(
