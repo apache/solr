@@ -1124,8 +1124,8 @@ public class SolrIndexSearcher extends IndexSearcher implements Closeable, SolrI
       liveDocsNaiveCacheHitCount.increment();
     } else {
       docs = populateLiveDocs(this::computeLiveDocs);
-      // assert DocSetUtil.equals(docs, DocSetUtil.createDocSetGeneric(this,
-      // MatchAllDocsQuery.INSTANCE));
+      // assert DocSetUtil.equals(
+      //     docs, DocSetUtil.createDocSetGeneric(this, MatchAllDocsQuery.INSTANCE));
     }
     assert docs.size() == numDocs();
     return docs;

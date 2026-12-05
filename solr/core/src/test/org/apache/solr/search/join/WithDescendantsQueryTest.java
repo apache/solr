@@ -215,7 +215,7 @@ public class WithDescendantsQueryTest extends SolrTestCase {
       try (IndexReader reader = DirectoryReader.open(dir)) {
         IndexSearcher searcher = newSearcher(reader);
         assertTrue(
-            searcher.rewrite(new WithDescendantsQuery(new MatchNoDocsQuery(), ROOTS))
+            searcher.rewrite(new WithDescendantsQuery(MatchNoDocsQuery.INSTANCE, ROOTS))
                 instanceof MatchNoDocsQuery);
         assertTrue(
             searcher.rewrite(new WithDescendantsQuery(MatchAllDocsQuery.INSTANCE, ROOTS))
