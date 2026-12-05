@@ -248,13 +248,11 @@ public class DistribFileStore implements FileStore {
 
     @SuppressWarnings("unchecked")
     MetaData readMetaData() throws IOException {
-      Path file = getRealPath(getMetaPath());
-      if (Files.exists(file)) {
-        try (InputStream fis = Files.newInputStream(file)) {
-          return new MetaData((Map<String, Object>) Utils.fromJSON(fis));
-        }
+      try (InputStream fis = Files.newInputStream(getRealPath(getMetaPath()))) {
+        return new MetaData((Map<String, Object>) Utils.fromJSON(fis));
+      } catch (NoSuchFileException e) {
+        return null;
       }
-      return null;
     }
 
     public FileDetails getDetails() {
