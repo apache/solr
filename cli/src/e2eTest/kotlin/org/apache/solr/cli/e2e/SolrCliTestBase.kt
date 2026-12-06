@@ -23,6 +23,7 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.file.Files
+import java.util.concurrent.TimeUnit
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeAll
@@ -134,6 +135,27 @@ abstract class SolrCliTestBase {
         val file = File(path).let { if (it.isAbsolute) it else File(testDir, path) }
         file.parentFile?.mkdirs()
         file.writeText(text)
+    }
+
+    /**
+     * Runs the generated launcher script in a separate process, as a user would. Arguments may
+     * contain `${VARIABLES}`.
+     */
+    fun launcher(vararg args: String): CliResult = launcherAt(Distribution.launcherDir, emptySet(), *args)
+
+    /** Like [launcher] for the launcher installed in [dir], without the environment variables [without]. */
+    fun launcherAt(dir: File, without: Set<String>, vararg args: String): CliResult {
+        val windows = System.getProperty("os.name").startsWith("Windows")
+        val script = File(dir, "bin/" + if (windows) "solr.bat" else "solr")
+        val process = ProcessBuilder(listOf(script.path) + args.map(cli::expand))
+            .directory(testDir)
+            .redirectErrorStream(true)
+            .also { builder -> builder.environment().putAll(env.filterKeys { it !in without }).also { builder.environment().keys.removeAll(without) } }
+            .start()
+        process.outputStream.close()
+        val output = process.inputStream.bufferedReader().readText()
+        check(process.waitFor(2, TimeUnit.MINUTES)) { "Launcher did not finish: ${args.joinToString(" ")}" }
+        return CliResult(process.exitValue(), CliSession.stripAnsi(output), cli::expand)
     }
 
     /** Asks the node on `${SOLR_PORT}` whether the collection exists. */

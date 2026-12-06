@@ -29,6 +29,8 @@ plugins {
 
 description = 'Solr distribution packaging'
 
+apply from: "$rootDir/gradle/solr/solr-cli.gradle"
+
 ext {
   distDir = file("$buildDir/solr-${version}")
   slimDistDir = file("$buildDir/solr-${version}-slim")
@@ -107,6 +109,13 @@ distributions {
 
       from('static/lib', {
         into 'lib'
+      })
+
+      from(buildCli, {
+        into 'cli'
+        filesMatching("bin/solr") {copy ->
+          copy.permissions { unix("0755") }
+        }
       })
 
       from(configurations.server, {

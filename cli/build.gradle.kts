@@ -102,11 +102,31 @@ tasks.withType<Test>().configureEach {
 val jvmMainCompilation = kotlin.jvm().compilations.getByName("main")
 val runtimeFiles = files(tasks.named("jvmJar"), jvmMainCompilation.runtimeDependencyFiles)
 
+// Gradle offers no way to refer to the application home in default JVM options; the generated
+// scripts are patched instead.
+val APP_HOME_PLACEHOLDER = "__APP_HOME__"
+
 val startScripts = tasks.register<CreateStartScripts>("startScripts") {
     applicationName = "solr"
     mainClass.set("org.apache.solr.cli.MainKt")
     outputDir = layout.buildDirectory.dir("scripts").get().asFile
     classpath = runtimeFiles
+    // The launcher sits in <distribution>/cli, so the Solr installation is its parent directory.
+    defaultJvmOpts = listOf("-Dsolr.cli.install-dir=$APP_HOME_PLACEHOLDER/..")
+    doLast {
+        // The class path is the lib directory: listing every jar overruns the 8191 characters of a
+        // Windows command line in deeply nested installation directories.
+        unixScript.writeText(
+            unixScript.readText()
+                .replace(APP_HOME_PLACEHOLDER, "'\"\$APP_HOME\"'")
+                .replace(Regex("(?m)^CLASSPATH=[^\r\n]*"), Regex.escapeReplacement("CLASSPATH=\$APP_HOME/lib/*")),
+        )
+        windowsScript.writeText(
+            windowsScript.readText()
+                .replace(APP_HOME_PLACEHOLDER, "%APP_HOME%")
+                .replace(Regex("(?m)^set CLASSPATH=[^\r\n]*"), Regex.escapeReplacement("set CLASSPATH=%APP_HOME%\\lib\\*")),
+        )
+    }
 }
 
 tasks.register<Sync>("installDist") {
@@ -125,6 +145,8 @@ tasks.register<Test>("e2eTest") {
     val e2e = kotlin.jvm().compilations.getByName("e2eTest")
     classpath = files(e2e.output.allOutputs, e2e.runtimeDependencyFiles)
     testClassesDirs = e2e.output.classesDirs
+    dependsOn("installDist")
+    systemProperty("solr.cli.launcher", layout.buildDirectory.dir("install/solr").get().asFile.path)
     (findProperty("solr.dist") as String?)?.let { systemProperty("solr.cli.dist", it) }
     systemProperty("solr.cli.e2e.ports", layout.buildDirectory.dir("e2e-ports").get().asFile.path)
     testLogging { events("failed", "skipped") }

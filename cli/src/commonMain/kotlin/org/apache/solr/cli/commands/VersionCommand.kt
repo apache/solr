@@ -18,10 +18,22 @@
 package org.apache.solr.cli.commands
 
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
+import com.github.ajalt.clikt.parameters.groups.provideDelegate
+import kotlinx.io.files.Path
+import org.apache.solr.cli.instance.InstanceOptions
+import org.apache.solr.cli.instance.SolrVersion
+import org.apache.solr.cli.platform.platform
+import org.apache.solr.cli.settings.settings
 
-// TODO Consider removing this
-class VersionCommand : SuspendingCliktCommand(name = "version") {
+/** Prints the version of the Solr installation the CLI belongs to. */
+internal class VersionCommand : SuspendingCliktCommand(name = "version") {
+
+    private val instance by InstanceOptions(
+        settings = { settings() },
+        defaultInstallDir = { platform().defaultInstallDir?.let(::Path) },
+    )
+
     override suspend fun run() {
-        TODO("Not yet implemented")
+        echo(SolrVersion.require(instance.context().installDir))
     }
 }

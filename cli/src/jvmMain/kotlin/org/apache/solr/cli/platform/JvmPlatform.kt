@@ -20,6 +20,7 @@ package org.apache.solr.cli.platform
 import com.sun.security.auth.module.UnixSystem
 import java.io.File
 import java.lang.ProcessBuilder.Redirect
+import java.nio.file.Path
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.apache.solr.cli.domain.UserLimits
@@ -31,7 +32,8 @@ object JvmPlatformServices : PlatformServices {
     override val limits: UserLimitsReader = JvmUserLimits()
     override val privileges: Privileges = JvmPrivileges()
     override val executables: ExecutableFinder = JvmExecutableFinder()
-    override val defaultInstallDir: String? get() = System.getProperty("solr.cli.install-dir")
+    override val defaultInstallDir: String? get() =
+        System.getProperty("solr.cli.install-dir")?.let { Path.of(it).normalize().toString() }
 }
 
 /** [ProcessManager] on top of [ProcessHandle] and [ProcessBuilder]. */
