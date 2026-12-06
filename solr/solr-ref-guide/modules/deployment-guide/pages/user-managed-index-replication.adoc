@@ -629,8 +629,27 @@ There are several optional parameters:
 `backup`::
 Create a backup on leader if there are committed index data in the server; otherwise, does nothing.
 +
+[tabs#backup-request]
+======
+V1 API::
++
+====
 [source,bash]
+----
 http://{leaderHost}:{port}/solr/{coreName}/replication?command=backup
+----
+====
+
+V2 API::
++
+====
+[source,bash]
+----
+curl -X POST -H 'Content-Type: application/json' -d '{"name": "backup_name"}' \
+http://{leaderHost}:{port}/api/cores/{coreName}/replication/backups
+----
+====
+======
 +
 This command is useful for making periodic backups.
 There are several supported request parameters:
@@ -652,10 +671,32 @@ For file system repository, location defaults to the core's dataDir (data direct
 `restore`::
 Restore a backup from a backup repository.
 +
+[tabs#restore-request]
+======
+V1 API::
++
+====
 [source,bash]
+----
 http://{leaderHost}:{port}/solr/{coreName}/replication?command=restore
+----
+====
+
+V2 API::
++
+====
+[source,bash]
+----
+curl -X POST -H 'Content-Type: application/json' -d '{"name": "backup_name"}' \
+http://{leaderHost}:{port}/api/cores/{coreName}/replication/restore
+----
+====
+======
 +
 This command is used to restore a backup.
+The restore runs in the background and does not take an `async` request ID.
+Use `restorestatus` to track the status of the most recent restore.
+The V2 API's response also includes a `snapshotName` identifying the backup being restored, and returns a 404 error if a `name` is given and no such backup exists.
 There are several supported request parameters:
 
 `name`::: (optional) Backup name.
@@ -697,19 +738,38 @@ http://{leaderHost}:{port}/api/cores/{coreName}/replication/restore/status
 This command is used to check the status of a restore operation.
 This command takes no parameters.
 +
-The status value can be "In Progress", "success", or "failed".
+The status value can be "In Progress", "success", or "failed", or "No restore actions in progress" if no restore has been run.
 If it failed then an "exception" will also be sent in the response.
 
 `deletebackup`::
 Delete any backup created using the `backup` command.
 +
-[source,bash]
-http://{leaderHost}:{port} /solr/{coreName}/replication?command=deletebackup
+[tabs#deletebackup-request]
+======
+V1 API::
 +
-There are two supported parameters:
+====
+[source,bash]
+----
+http://{leaderHost}:{port}/solr/{coreName}/replication?command=deletebackup&name={backupName}
+----
+====
+
+V2 API::
++
+====
+[source,bash]
+----
+curl -X DELETE http://{leaderHost}:{port}/api/cores/{coreName}/replication/backups/{backupName}
+----
+====
+======
++
+The deletion happens asynchronously.
+There are three supported parameters:
 
 `name`::: The name of the snapshot.
-A snapshot with the name `snapshot._name_` must exist or an error will be returned.
+A snapshot with the name `snapshot._name_` must exist or an error will be returned (400 from the V1 API, 404 from the V2 API).
 
 `repository`::: The name of the backup repository to use.
  When not specified, it defaults to local file system.

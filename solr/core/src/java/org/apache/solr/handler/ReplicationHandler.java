@@ -17,6 +17,9 @@
 package org.apache.solr.handler;
 
 import static org.apache.solr.common.params.CommonParams.NAME;
+import static org.apache.solr.common.params.CoreAdminParams.BACKUP_LOCATION;
+import static org.apache.solr.common.params.CoreAdminParams.BACKUP_REPOSITORY;
+import static org.apache.solr.common.params.CoreAdminParams.COMMIT_NAME;
 import static org.apache.solr.handler.admin.api.ReplicationAPIBase.CHECKSUM;
 import static org.apache.solr.handler.admin.api.ReplicationAPIBase.COMPRESSION;
 import static org.apache.solr.handler.admin.api.ReplicationAPIBase.CONF_FILE_SHORT;
@@ -84,13 +87,9 @@ import org.apache.solr.client.api.model.ReplicationDetailsResponse.FollowerDetai
 import org.apache.solr.client.api.model.ReplicationDetailsResponse.LeaderDetails;
 import org.apache.solr.client.api.model.ReplicationDetailsResponse.ReplicationDetails;
 import org.apache.solr.client.api.model.ReplicationPollingRequestBody;
-import org.apache.solr.client.api.model.RestoreStatusResponse;
-import org.apache.solr.client.api.model.RestoreStatusResponse.RestoreState;
-import org.apache.solr.client.api.model.RestoreStatusResponse.RestoreStatus;
 import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrException.ErrorCode;
-import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.ExecutorUtil;
@@ -328,21 +327,12 @@ public class ReplicationHandler extends RequestHandlerBase
     } else if (command.equalsIgnoreCase(CMD_BACKUP)) {
       doSnapShoot(new ModifiableSolrParams(solrParams), rsp, req);
     } else if (command.equalsIgnoreCase(CMD_RESTORE)) {
-      restore(new ModifiableSolrParams(solrParams), rsp, req);
+      SnapshotBackupAPI.invokeRestoreWithV1Params(core, replicationHandlerConfig, solrParams, rsp);
     } else if (command.equalsIgnoreCase(CMD_RESTORE_STATUS)) {
-      final CoreReplication coreReplicationAPI = new CoreReplication(core, req, rsp);
-      final RestoreStatusResponse restoreStatus = coreReplicationAPI.fetchRestoreStatus();
-      V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, restoreStatus);
-      if (restoreStatus.restoreStatus.exception != null) {
-        // V1 reports a failed restore as an error response
-        rsp.getValues().remove(STATUS);
-        reportErrorOnResponse(
-            rsp,
-            "Unable to read restorestatus",
-            new Exception(restoreStatus.restoreStatus.exception));
-      }
+      SnapshotBackupAPI.invokeFetchRestoreStatusWithV1Params(core, replicationHandlerConfig, rsp);
     } else if (command.equalsIgnoreCase(CMD_DELETE_BACKUP)) {
-      deleteSnapshot(new ModifiableSolrParams(solrParams), rsp);
+      SnapshotBackupAPI.invokeDeleteBackupWithV1Params(
+          core, replicationHandlerConfig, solrParams, rsp);
     } else if (command.equalsIgnoreCase(CMD_FETCH_INDEX)) {
       fetchIndex(solrParams, rsp);
     } else if (command.equalsIgnoreCase(CMD_DISABLE_POLL)) {
@@ -436,46 +426,6 @@ public class ReplicationHandler extends RequestHandlerBase
     } else {
       return false;
     }
-  }
-
-  @SuppressWarnings("deprecation")
-  private void deleteSnapshot(ModifiableSolrParams params, SolrQueryResponse rsp) {
-    params.required().get(NAME);
-
-    String repoName = params.get(CoreAdminParams.BACKUP_REPOSITORY);
-    String location = params.get(CoreAdminParams.BACKUP_LOCATION);
-
-    // commitName is not documented in ref guide for the backup option.
-    // copying to here, an dit may be that both are just null?
-    String commitName = params.get(CoreAdminParams.COMMIT_NAME);
-
-    CoreContainer cc = core.getCoreContainer();
-    BackupRepository repo = null;
-    if (repoName != null) {
-      repo = cc.newBackupRepository(repoName);
-      location = repo.getBackupLocation(location);
-      if (location == null) {
-        throw new IllegalArgumentException("location is required");
-      }
-    } else {
-      repo = new LocalFileSystemRepository();
-      if (location == null) {
-        location = core.getDataDir();
-      } else {
-        location =
-            core.getCoreDescriptor().getInstanceDir().resolve(location).normalize().toString();
-      }
-    }
-    if ("file".equals(repo.createURI("x").getScheme())) {
-      core.getCoreContainer().assertPathAllowed(Path.of(location));
-    }
-
-    URI locationUri = repo.createDirectoryURI(location);
-    SnapShooter snapShooter =
-        new SnapShooter(repo, core, locationUri, params.get(NAME), commitName);
-    snapShooter.validateDeleteSnapshot();
-    snapShooter.deleteSnapAsync(this);
-    rsp.add(STATUS, OK_STATUS);
   }
 
   private void fetchIndex(SolrParams solrParams, SolrQueryResponse rsp)
@@ -605,70 +555,23 @@ public class ReplicationHandler extends RequestHandlerBase
     return indexFetchLock.isLocked();
   }
 
-  private void restore(SolrParams params, SolrQueryResponse rsp, SolrQueryRequest req)
-      throws IOException {
-    if (restoreFuture != null && !restoreFuture.isDone()) {
-      throw new SolrException(
-          ErrorCode.BAD_REQUEST,
-          "Restore in progress. Cannot run multiple restore operations" + "for the same core");
-    }
-    String name = params.get(NAME);
-    String location = params.get(CoreAdminParams.BACKUP_LOCATION);
-    String repoName = params.get(CoreAdminParams.BACKUP_REPOSITORY);
-    CoreContainer cc = core.getCoreContainer();
-    BackupRepository repo = null;
-    if (repoName != null) {
-      repo = cc.newBackupRepository(repoName);
-      location = repo.getBackupLocation(location);
-      if (location == null) {
-        throw new IllegalArgumentException("location is required");
-      }
-    } else {
-      repo = new LocalFileSystemRepository();
-      // If location is not provided then assume that the restore index is present inside the data
-      // directory.
-      if (location == null) {
-        location = core.getDataDir();
-      }
-    }
-    if ("file".equals(repo.createURI("x").getScheme())) {
-      core.getCoreContainer().assertPathAllowed(Path.of(location));
-    }
+  /** Whether the most recently started restore is still running. */
+  public boolean isRestoreInProgress() {
+    final Future<Boolean> future = restoreFuture;
+    return future != null && !future.isDone();
+  }
 
-    URI locationUri = repo.createDirectoryURI(location);
-
-    // If name is not provided then look for the last unnamed( the ones with the snapshot.timestamp
-    // format) snapshot folder since we allow snapshots to be taken without providing a name. Pick
-    // the latest timestamp.
-    if (name == null) {
-      String[] filePaths = repo.listAll(locationUri);
-      List<OldBackupDirectory> dirs = new ArrayList<>();
-      for (String f : filePaths) {
-        OldBackupDirectory obd = new OldBackupDirectory(locationUri, f);
-        if (obd.getTimestamp().isPresent()) {
-          dirs.add(obd);
-        }
-      }
-      Collections.sort(dirs);
-      if (dirs.size() == 0) {
-        throw new SolrException(
-            ErrorCode.BAD_REQUEST,
-            "No backup name specified and none found in " + core.getDataDir());
-      }
-      name = dirs.get(0).getDirName();
-    } else {
-      // "snapshot." is prefixed by snapshooter
-      name = "snapshot." + name;
-    }
-
-    RestoreCore restoreCore = RestoreCore.create(repo, core, locationUri, name);
+  /**
+   * Runs {@code restoreCore} in the background as this core's current restore, whose progress is
+   * reported by {@link #getRestoreFuture()} and {@link #getCurrentRestoreName()}.
+   */
+  public void submitRestore(RestoreCore restoreCore, String backupName, String location) {
     try {
       MDC.put("RestoreCore.core", core.getName());
       MDC.put("RestoreCore.backupLocation", location);
-      MDC.put("RestoreCore.backupName", name);
+      MDC.put("RestoreCore.backupName", backupName);
       restoreFuture = restoreExecutor.submit(restoreCore);
-      currentRestoreName = name;
-      rsp.add(STATUS, OK_STATUS);
+      currentRestoreName = backupName;
     } finally {
       MDC.remove("RestoreCore.core");
       MDC.remove("RestoreCore.backupLocation");
@@ -676,28 +579,14 @@ public class ReplicationHandler extends RequestHandlerBase
     }
   }
 
-  public RestoreStatusResponse getRestoreStatusResponse() {
-    RestoreStatusResponse response = new RestoreStatusResponse();
-    response.restoreStatus = new RestoreStatus();
-    response.status = OK_STATUS;
-    Future<Boolean> future = restoreFuture;
-    if (future == null) {
-      response.restoreStatus.status = RestoreState.NOT_STARTED;
-      return response;
-    }
+  /** The most recently started restore, or null if none has been started. */
+  public Future<Boolean> getRestoreFuture() {
+    return restoreFuture;
+  }
 
-    response.restoreStatus.snapshotName = currentRestoreName;
-    if (future.isDone()) {
-      try {
-        response.restoreStatus.status = future.get() ? RestoreState.SUCCESS : RestoreState.FAILED;
-      } catch (Exception e) {
-        response.restoreStatus.status = RestoreState.FAILED;
-        response.restoreStatus.exception = e.getMessage() != null ? e.getMessage() : e.toString();
-      }
-    } else {
-      response.restoreStatus.status = RestoreState.IN_PROGRESS;
-    }
-    return response;
+  /** The directory name of the backup the most recently started restore reads from. */
+  public String getCurrentRestoreName() {
+    return currentRestoreName;
   }
 
   public CommitsResponse getCommitsResponse() {
@@ -710,9 +599,9 @@ public class ReplicationHandler extends RequestHandlerBase
   private void doSnapShoot(SolrParams params, SolrQueryResponse rsp, SolrQueryRequest req) {
     try {
       int numberToKeep = params.getInt(NUMBER_BACKUPS_TO_KEEP_REQUEST_PARAM, 0);
-      String location = params.get(CoreAdminParams.BACKUP_LOCATION);
-      String repoName = params.get(CoreAdminParams.BACKUP_REPOSITORY);
-      String commitName = params.get(CoreAdminParams.COMMIT_NAME);
+      String location = params.get(BACKUP_LOCATION);
+      String repoName = params.get(BACKUP_REPOSITORY);
+      String commitName = params.get(COMMIT_NAME);
       String name = params.get(NAME);
       doSnapShoot(
           numberToKeep,
@@ -731,6 +620,14 @@ public class ReplicationHandler extends RequestHandlerBase
       reportErrorOnResponse(
           rsp, "Error encountered while creating a snapshot: " + e.getMessage(), e);
     }
+  }
+
+  /**
+   * Records the status of the most recent backup, which the replication details API reports under
+   * "backup".
+   */
+  public void setSnapShootDetails(NamedList<?> details) {
+    snapShootDetails = details;
   }
 
   public static void doSnapShoot(

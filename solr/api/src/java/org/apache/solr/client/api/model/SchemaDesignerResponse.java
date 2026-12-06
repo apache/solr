@@ -59,6 +59,14 @@ public class SchemaDesignerResponse extends SchemaDesignerSettingsResponse {
   @JsonProperty("dynamicFields")
   public List<Map<String, Object>> dynamicFields;
 
+  /**
+   * Fields in the sample documents that have no explicit definition but match a dynamic field. Each
+   * entry has the field's properties plus {@code dynamicBase}, the pattern of the matching dynamic
+   * field.
+   */
+  @JsonProperty("dynamicFieldMatches")
+  public List<Map<String, Object>> dynamicFieldMatches;
+
   @JsonProperty("fieldTypes")
   public List<Map<String, Object>> fieldTypes;
 
