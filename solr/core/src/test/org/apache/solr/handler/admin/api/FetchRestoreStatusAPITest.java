@@ -20,7 +20,7 @@ import static org.apache.solr.core.CoreContainer.ALLOW_PATHS_SYSPROP;
 
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.client.api.model.RestoreStatusResponse;
-import org.apache.solr.client.solrj.request.ReplicationApi;
+import org.apache.solr.client.solrj.request.ReplicationBackupsApi;
 import org.apache.solr.util.ExternalPaths;
 import org.apache.solr.util.SolrJettyTestRule;
 import org.junit.BeforeClass;
@@ -46,7 +46,7 @@ public class FetchRestoreStatusAPITest extends SolrTestCase {
 
   @Test
   public void testFetchRestoreStatus() throws Exception {
-    var request = new ReplicationApi.FetchRestoreStatus(CORE_NAME);
+    var request = new ReplicationBackupsApi.FetchRestoreStatus(CORE_NAME);
     var response = request.process(solrTestRule.getSolrClient(CORE_NAME));
 
     assertNotNull(response);
