@@ -21,6 +21,8 @@ import com.github.ajalt.clikt.command.main
 import com.github.ajalt.clikt.core.context
 import com.github.ajalt.clikt.core.subcommands
 import kotlin.system.exitProcess
+import org.apache.solr.cli.platform.PlatformServices
+import org.apache.solr.cli.platform.platformServices
 import org.apache.solr.cli.settings.CliSettings
 import org.apache.solr.cli.commands.ApiCommand
 import org.apache.solr.cli.commands.AssertCommand
@@ -102,6 +104,7 @@ fun solrCommand(): SolrCommand = SolrCommand()
  * @param env environment variables visible to the CLI
  * @param out receives regular output, [err] receives errors
  * @param root the command tree to run
+ * @param platform the operating system services commands use
  */
 suspend fun runCli(
     args: List<String>,
@@ -109,6 +112,7 @@ suspend fun runCli(
     out: (String) -> Unit = { print(it) },
     err: (String) -> Unit = { System.err.print(it) },
     root: SolrCommand = solrCommand(),
+    platform: PlatformServices = platformServices(),
 ): Int {
     var exitCode = 0
     val cliSettings = CliSettings(env)
@@ -116,6 +120,7 @@ suspend fun runCli(
         readEnvvar = { key -> env[key]?.takeIf { it.isNotEmpty() } }
         valueSource = cliSettings
         data[CliSettings.CONTEXT_KEY] = cliSettings
+        data[PlatformServices.CONTEXT_KEY] = platform
         echoMessage = { _, message, trailingNewline, isError ->
             val text = if (trailingNewline) "$message\n" else message.toString()
             if (isError) err(text) else out(text)

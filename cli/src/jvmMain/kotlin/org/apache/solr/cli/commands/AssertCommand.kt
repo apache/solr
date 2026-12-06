@@ -37,7 +37,7 @@ import org.apache.solr.cli.EchoUtils.err
 import org.apache.solr.cli.domain.SolrState
 import org.apache.solr.cli.options.CommonOptions.credentialsOption
 import org.apache.solr.cli.options.CommonOptions.verboseOption
-import org.apache.solr.cli.services.PrivilegeChecker
+import org.apache.solr.cli.platform.platform
 import org.apache.solr.cli.services.SolrStateAnalyzer
 
 class AssertCommand : SuspendingCliktCommand(name = "assert") {
@@ -111,7 +111,7 @@ class AssertCommand : SuspendingCliktCommand(name = "assert") {
     private suspend fun runAssertions(): Result<Int> = try {
         var failures = 0
         rootAssertion?.let { shouldRoot ->
-            val isRoot = PrivilegeChecker.isRootUser().getOrThrow()
+            val isRoot = platform().privileges.isElevated()
             if (shouldRoot && !isRoot) failures += incOrFail("Must run as root user")
             else if (!shouldRoot && isRoot) failures += incOrFail("Not allowed to run as root user")
         }

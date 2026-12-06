@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-package org.apache.solr.cli.domain
+package org.apache.solr.cli.platform
 
 internal enum class OperatingSystem {
 
