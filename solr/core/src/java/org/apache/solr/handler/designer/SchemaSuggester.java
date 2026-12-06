@@ -29,6 +29,12 @@ import org.apache.solr.schema.SchemaField;
 import org.apache.solr.util.plugin.NamedListInitializedPlugin;
 
 public interface SchemaSuggester extends NamedListInitializedPlugin {
+  /**
+   * Suggests a new explicit field for a field found in the sample documents. The Schema Designer
+   * doesn't call this for fields that a dynamic field already handles.
+   *
+   * @return the field to add, or empty if none should be added
+   */
   Optional<SchemaField> suggestField(
       String fieldName, List<Object> sampleValues, IndexSchema schema, List<String> langs);
 
