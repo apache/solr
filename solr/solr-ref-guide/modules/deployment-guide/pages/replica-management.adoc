@@ -410,7 +410,8 @@ If `replica` is specified, this parameter is ignored.
 |Optional |Default: none
 |===
 +
-The name of the replica to move.
+The name of the replica to move, e.g., `core_node1`, not its core name.
+See xref:getting-started:solr-glossary.adoc#replica[Replica].
 This parameter is required unless `shard` and `sourceNode` are specified, however this parameter has precedence over those two parameters.
 
 `timeout`::
@@ -532,7 +533,8 @@ Provided as a query parameter or a path parameter in v1 and v2 requests, respect
 |Optional |Default: none
 |===
 +
-The name of the replica to remove.
+The name of the replica to remove, e.g., `core_node1`, not its core name.
+See xref:getting-started:solr-glossary.adoc#replica[Replica].
 Provided as a query parameter or a path parameter in v1 and v2 requests, respectively.
 +
 If `count` is used instead, this parameter is not required.
@@ -672,7 +674,8 @@ The name of the shard the replica belongs to.
 s|Required |Default: none
 |===
 +
-The replica, e.g., `core_node1`.
+The name of the replica, e.g., `core_node1`, not its core name.
+See xref:getting-started:solr-glossary.adoc#replica[Replica].
 
 `property`::
 +
@@ -802,7 +805,8 @@ The name of the shard the replica belongs to.
 s|Required |Default: none
 |===
 +
-The replica, e.g., `core_node1`.
+The name of the replica, e.g., `core_node1`, not its core name.
+See xref:getting-started:solr-glossary.adoc#replica[Replica].
 
 `property`::
 +
