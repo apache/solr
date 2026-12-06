@@ -39,7 +39,7 @@ class RemoveCommand : SuspendingCliktCommand(name = "rm") {
 
     private val recursive by recursiveOption
 
-    private val connection by ConnectionOptions()
+    private val connection by ConnectionOptions(this)
 
     private val verbose by verboseOption
 

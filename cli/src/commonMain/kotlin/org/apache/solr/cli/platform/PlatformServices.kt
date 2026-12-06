@@ -17,6 +17,7 @@
 
 package org.apache.solr.cli.platform
 
+import io.ktor.client.engine.HttpClientEngine
 import org.apache.solr.cli.domain.UserLimits
 
 /** Reads the resource limits of the current user, where the OS has such a concept. */
@@ -44,6 +45,9 @@ interface PlatformServices {
     val limits: UserLimitsReader
     val privileges: Privileges
     val executables: ExecutableFinder
+
+    /** A new engine for HTTP requests; the client that uses it closes it. */
+    fun httpEngine(): HttpClientEngine
 
     /** Install directory of the distribution the launcher belongs to, if the launcher says so. */
     val defaultInstallDir: String? get() = null

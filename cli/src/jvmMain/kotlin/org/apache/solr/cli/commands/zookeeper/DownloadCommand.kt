@@ -45,7 +45,7 @@ class DownloadCommand : SuspendingCliktCommand(name = "download") {
         .path()
         .default(Path("."))
 
-    private val connection by ConnectionOptions()
+    private val connection by ConnectionOptions(this)
 
     private val verbose by verboseOption
 

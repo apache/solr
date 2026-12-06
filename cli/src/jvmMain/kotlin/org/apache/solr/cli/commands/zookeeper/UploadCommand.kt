@@ -42,7 +42,7 @@ class UploadCommand : SuspendingCliktCommand(name = "upload") {
             """.trimMargin()
         }.path()
 
-    private val connection by ConnectionOptions()
+    private val connection by ConnectionOptions(this)
 
     private val verbose by verboseOption
 

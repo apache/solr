@@ -81,7 +81,7 @@ class CopyCommand : SuspendingCliktCommand(name = "cp") {
         .path()
         .required()
 
-    private val connection by ConnectionOptions()
+    private val connection by ConnectionOptions(this)
 
     private val recursive by recursiveOption
 

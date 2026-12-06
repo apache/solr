@@ -49,7 +49,7 @@ class MakeRootCommand : SuspendingCliktCommand(name = "mkroot") {
         .help("Ignores errors if ZNode / path already exists.")
         .flag()
 
-    private val connection by ConnectionOptions()
+    private val connection by ConnectionOptions(this)
 
     private val verbose by verboseOption
 
