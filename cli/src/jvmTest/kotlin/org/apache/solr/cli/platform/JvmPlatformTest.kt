@@ -124,6 +124,21 @@ class JvmProcessManagerTest {
     }
 }
 
+class ProcessOwnershipTest {
+    @Test
+    fun onlyAKnownIdenticalOwnerCounts() {
+        assertTrue(isOwnedBy(me = "alice", owner = "alice"))
+        assertFalse(isOwnedBy(me = "alice", owner = "bob"))
+    }
+
+    @Test
+    fun anUnreadableOwnerOrUnknownCurrentUserNeverCounts() {
+        assertFalse(isOwnedBy(me = "alice", owner = null))
+        assertFalse(isOwnedBy(me = null, owner = "alice"))
+        assertFalse(isOwnedBy(me = null, owner = null))
+    }
+}
+
 class JvmPrivilegesTest {
     @Test
     fun elevationCheckDoesNotThrow() {

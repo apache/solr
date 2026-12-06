@@ -35,9 +35,13 @@ import org.apache.solr.cli.domain.SolrState
 import org.apache.solr.cli.options.CommonOptions.credentialsOption
 import org.apache.solr.cli.options.CommonOptions.solrUrlOption
 import org.apache.solr.cli.options.CommonOptions.verboseOption
-import org.apache.solr.cli.options.SolrContextOptions
+import org.apache.solr.cli.instance.InstanceDiscovery
+import org.apache.solr.cli.instance.InstanceOptions
+import org.apache.solr.cli.instance.PidFiles
 import org.apache.solr.cli.platform.platform
-import org.apache.solr.cli.utils.Utils
+import org.apache.solr.cli.settings.settings
+import kotlinx.io.files.Path
+import com.github.ajalt.clikt.parameters.groups.provideDelegate
 import org.apache.solr.cli.services.SolrStateAnalyzer
 
 class StatusCommand : SuspendingCliktCommand(name = "status") {
@@ -54,8 +58,10 @@ class StatusCommand : SuspendingCliktCommand(name = "status") {
 
     private val credentials by credentialsOption
 
-    private val solrContext by SolrContextOptions(
-        help = "Context options relevant for getting Solr status from local processes."
+    private val instance by InstanceOptions(
+        settings = { settings() },
+        defaultInstallDir = { platform().defaultInstallDir?.let(::Path) },
+        help = "Options relevant for getting Solr status from local processes.",
     )
 
     private val verbose by verboseOption
@@ -86,13 +92,14 @@ class StatusCommand : SuspendingCliktCommand(name = "status") {
     }
 
     private suspend fun checkLocalProcesses() = coroutineScope {
-        val processes = Utils.getProcessesByPidFiles(platform().processes, solrContext.pidDirectory)
+        val pidFiles = instance.context().pidDir?.let(::PidFiles)
+        val processes = InstanceDiscovery(platform().processes, pidFiles).findAll()
         if (processes.isNotEmpty()) {
             val results = processes.map { process ->
                 async { checkSingleUrl(process.localUrl) }
             }
             val running = results.awaitAll().sum()
-            info("$running/$processes Solr processes running.")
+            info("$running/${processes.size} Solr processes running.")
         } else if (!isCompact) info(message = "No Solr nodes are running.")
     }
 }

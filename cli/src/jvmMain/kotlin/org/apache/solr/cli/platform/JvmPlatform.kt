@@ -32,6 +32,7 @@ object JvmPlatformServices : PlatformServices {
     override val limits: UserLimitsReader = JvmUserLimits()
     override val privileges: Privileges = JvmPrivileges()
     override val executables: ExecutableFinder = JvmExecutableFinder()
+    override val defaultInstallDir: String? get() = System.getProperty("solr.cli.install-dir")
 }
 
 /** [ProcessManager] on top of [ProcessHandle] and [ProcessBuilder]. */
@@ -49,12 +50,10 @@ class JvmProcessManager : ProcessManager {
     override suspend fun findJavaProcesses(vararg arguments: String): List<Long> =
         withContext(Dispatchers.IO) {
             val me = ProcessHandle.current().info().user().orElse(null)
+            if (me == null) return@withContext emptyList()
             ProcessHandle.allProcesses()
                 .filter { it.isAlive }
-                .filter { handle ->
-                    val owner = handle.info().user().orElse(null)
-                    me == null || owner == null || owner == me
-                }
+                .filter { isOwnedBy(me, it.info().user().orElse(null)) }
                 .map { it.toInfo() }
                 .filter { it.isJavaProcessWith(*arguments) }
                 .map { it.pid }
@@ -90,6 +89,9 @@ class JvmProcessManager : ProcessManager {
         )
     }
 }
+
+/** Owner checks fail closed: a process whose owner cannot be read is not ours. */
+internal fun isOwnedBy(me: String?, owner: String?): Boolean = me != null && owner != null && owner == me
 
 /** Reads limits from `/proc/self/limits`, which only exists on Linux. */
 class JvmUserLimits : UserLimitsReader {
