@@ -30,7 +30,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
-import org.apache.solr.cli.Environment.SOLR_PORT
+import org.apache.solr.cli.Constants.DEFAULT_SOLR_PORT as SOLR_PORT
 import org.apache.solr.cli.StatusCode
 import org.apache.solr.cli.TestTimeouts.deltaTime
 import org.apache.solr.cli.TestTimeouts.responseTime

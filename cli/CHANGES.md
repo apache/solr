@@ -44,3 +44,36 @@
   - Setting `SOLR_HEAP_DUMP_DIR` will not add additional properties if heap dump not enabled
 - System property `solr.httpclient.builder.factory` is now `solr.auth.client.builder`
   - value is still mapped on start via CLI to old property for compatibility
+
+## Setting names
+
+Every setting has one canonical key (`solr.ssl.key-store`). Its environment variable is the key
+upper-cased with `.` and `-` replaced by `_` (`SOLR_SSL_KEY_STORE`); boolean settings end in
+`.enabled`/`_ENABLED`. Values resolve in the order flag, environment variable, config file
+(YAML), default. The key registry is `SettingKeys`; all keys are listed there.
+
+Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of this module:
+
+- `ZK_HOST` is now `SOLR_ZK_HOST`
+- `ZK_CLIENT_TIMEOUT` is now `SOLR_ZK_CLIENT_TIMEOUT`
+- `SOLR_ZK_CREATE_CHROOT` is now `SOLR_ZK_CREATE_CHROOT_ENABLED`
+- `SOLR_WAIT_FOR_ZK` is now `SOLR_ZK_WAIT`
+- `SOLR_DELETE_UNKNOWN_CORES` is now `SOLR_CORES_DELETE_UNKNOWN_ENABLED`
+- `SOLR_SOLRXML_REQUIRED` is now `SOLR_SOLR_XML_REQUIRED_ENABLED`
+- `SOLR_JETTY_HOST` / `SOLR_HOST_BIND` are now `SOLR_BIND_HOST`
+- `SOLR_PORT_ADVERTISE` is now `SOLR_ADVERTISE_PORT`; `SOLR_HOST_ADVERTISE` is now `SOLR_ADVERTISE_HOST`
+- `SOLR_SSL_RELOAD` is now `SOLR_SSL_RELOAD_ENABLED`
+- `SOLR_SSL_CHECK_PEER_NAME` is now `SOLR_SSL_CHECK_PEER_NAME_ENABLED`
+- `SOLR_SSL_CLIENT_NEED_AUTH` is now `SOLR_SSL_CLIENT_NEED_AUTH_ENABLED` (legacy `SOLR_SSL_NEED_CLIENT_AUTH`)
+- `SOLR_SSL_CLIENT_WANT_AUTH` is now `SOLR_SSL_CLIENT_WANT_AUTH_ENABLED`
+- `SOLR_SSL_CLIENT_HOSTNAME_VERIFICATION` is now `SOLR_SSL_CLIENT_HOSTNAME_VERIFICATION_ENABLED`
+- `SOLR_PLUGIN_PLACEMENT_ENABLED` is now `SOLR_PLUGINS_PLACEMENT_ENABLED`
+- `SOLR_FEATURE_REMOTESTREAMING_ENABLED` is now `SOLR_FEATURES_REMOTE_STREAMING_ENABLED`
+- `SOLR_FEATURE_STREAMBODY_ENABLED` is now `SOLR_FEATURES_STREAM_BODY_ENABLED`
+- `SOLR_ACL_ALLOW_LIST` / `SOLR_ACL_DENY_LIST` are now `SOLR_SECURITY_ACLS_ALLOW` / `SOLR_SECURITY_ACLS_DENY`
+- `SOLR_JAVA_MEM` is now `SOLR_JAVA_MEMORY`
+- `SOLR_STOP_WAIT` and `SOLR_START_WAIT` are seconds (the draft used milliseconds)
+- `LOG4J_PROPS` is now `SOLR_LOG4J_PROPS`
+- `solr.port` stays `SOLR_PORT` (the instance the CLI operates on); the JVM system property
+  `solr.port.bind` is derived from it when starting Solr
+- The config file accepts camelCase keys and normalizes them to kebab-case

@@ -15,11 +15,22 @@
  * limitations under the License.
  */
 
-package org.apache.solr.cli
+package org.apache.solr.cli.settings
 
-object SolrProperties {
+/** Thrown when a setting without default is read but no source defines it. */
+class MissingSettingException(key: SettingKey<*>) :
+    IllegalStateException("Setting ${key.key} is required: set it via its option, ${key.envName}, or the config file")
 
-    private val properties = System.getProperties()
+/** Resolves settings from [sources], in order of precedence, falling back to the key's default. */
+class Settings(private val sources: List<SettingsSource>) {
 
-    val solrHost = properties.getProperty("solr.host", Environment.SOLR_HOST)
+    fun <T> getOrNull(key: SettingKey<T>): T? {
+        for (source in sources) {
+            val raw = source.get(key.key) ?: continue
+            return key.parse(raw)
+        }
+        return key.default
+    }
+
+    operator fun <T> get(key: SettingKey<T>): T = getOrNull(key) ?: throw MissingSettingException(key)
 }

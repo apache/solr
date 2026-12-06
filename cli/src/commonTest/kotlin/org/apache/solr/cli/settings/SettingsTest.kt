@@ -1,0 +1,99 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.apache.solr.cli.settings
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+
+class SettingsTest {
+
+    private val port = SettingKey.int("solr.port", default = 8983)
+    private val keyStore = SettingKey.string("solr.ssl.key-store")
+    private val gcOptions = SettingKey.list("solr.java.gc.options", default = emptyList())
+
+    @Test
+    fun envNameIsDerivedFromKey() {
+        assertEquals("SOLR_SSL_KEY_STORE", envNameOf("solr.ssl.key-store"))
+        assertEquals("SOLR_PORT", envNameOf("solr.port"))
+        assertEquals("SOLR_ZK_CLIENT_TIMEOUT", port.let { envNameOf("solr.zk.client-timeout") })
+    }
+
+    @Test
+    fun keysWithoutSolrPrefixAreRejected() {
+        assertFailsWith<IllegalArgumentException> { SettingKey.string("port") }
+    }
+
+    @Test
+    fun flagBeatsEnvBeatsYamlBeatsDefault() {
+        val flags = MapSource(mapOf("solr.port" to "1"))
+        val env = EnvSource(mapOf("SOLR_PORT" to "2"))
+        val yaml = YamlSource("solr:\n  port: 3\n")
+
+        assertEquals(1, Settings(listOf(flags, env, yaml))[port])
+        assertEquals(2, Settings(listOf(env, yaml))[port])
+        assertEquals(3, Settings(listOf(yaml))[port])
+        assertEquals(8983, Settings(emptyList())[port])
+    }
+
+    @Test
+    fun yamlNestedKeysAreFlattened() {
+        val yaml = YamlSource("solr:\n  ssl:\n    key-store: /etc/ks.p12\n")
+        assertEquals("/etc/ks.p12", Settings(listOf(yaml))[keyStore])
+    }
+
+    @Test
+    fun yamlCamelCaseKeysAreNormalizedToKebabCase() {
+        val yaml = YamlSource("solr:\n  ssl:\n    keyStore: /etc/ks.p12\n")
+        assertEquals("/etc/ks.p12", Settings(listOf(yaml))[keyStore])
+    }
+
+    @Test
+    fun yamlListsAreSplitIntoList() {
+        val yaml = YamlSource("solr:\n  java:\n    gc:\n      options:\n        - -XX:A\n        - -XX:B\n")
+        assertEquals(listOf("-XX:A", "-XX:B"), Settings(listOf(yaml))[gcOptions])
+    }
+
+    @Test
+    fun blankEnvironmentValueIsTreatedAsUnset() {
+        val env = EnvSource(mapOf("SOLR_PORT" to ""))
+        assertEquals(8983, Settings(listOf(env))[port])
+    }
+
+    @Test
+    fun envSourceIgnoresUnrelatedVariables() {
+        val env = EnvSource(mapOf("PATH" to "/bin"))
+        assertNull(Settings(listOf(env)).getOrNull(keyStore))
+    }
+
+    @Test
+    fun missingSettingWithoutDefaultThrowsAndGetOrNullReturnsNull() {
+        val settings = Settings(emptyList())
+        assertNull(settings.getOrNull(keyStore))
+        assertFailsWith<MissingSettingException> { settings[keyStore] }
+    }
+
+    @Test
+    fun unparsableValueNamesTheKeyAndTheEnvironmentVariable() {
+        val error = assertFailsWith<IllegalArgumentException> {
+            Settings(listOf(MapSource(mapOf("solr.port" to "abc"))))[port]
+        }
+        assertEquals(true, "solr.port" in error.message.orEmpty() && "SOLR_PORT" in error.message.orEmpty())
+    }
+}

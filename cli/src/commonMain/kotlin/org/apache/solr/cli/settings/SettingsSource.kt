@@ -15,14 +15,24 @@
  * limitations under the License.
  */
 
-package org.apache.solr.cli
+package org.apache.solr.cli.settings
+
+/** A place settings can be read from, addressed by canonical key. */
+interface SettingsSource {
+
+    /** Returns the raw value of [key], or `null` if this source does not define it. */
+    fun get(key: String): String?
+}
+
+/** Values keyed by canonical key, for example the command line flags that were given. */
+class MapSource(private val values: Map<String, String>) : SettingsSource {
+    override fun get(key: String): String? = values[key]
+}
 
 /**
- * Object that holds all properties of the CLI.
- *
- * Properties stored in this object only affect the behavior of the CLI and are not passed
- * to the Solr instance.
+ * Environment variables. Looks up the derived name ([envNameOf]) of a key; empty values count
+ * as unset, which is how containers usually pass "no value".
  */
-object CLIProperties {
-    // TODO Add CLI properties
+class EnvSource(private val env: Map<String, String>) : SettingsSource {
+    override fun get(key: String): String? = env[envNameOf(key)]?.takeIf { it.isNotEmpty() }
 }
