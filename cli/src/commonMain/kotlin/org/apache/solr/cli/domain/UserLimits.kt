@@ -26,7 +26,7 @@ package org.apache.solr.cli.domain
  * @property virtualMemory The maximum amount of virtual memory available to the process. Equivalent to `ulimit -v`.
  * @property maxMemory The maximum resident set size. Equivalent to `ulimit -m`.
  */
-internal data class UserLimits(
+data class UserLimits(
     val openFiles: Long = -1,
     val maxProcesses: Long = -1,
     val virtualMemory: Long = -1,

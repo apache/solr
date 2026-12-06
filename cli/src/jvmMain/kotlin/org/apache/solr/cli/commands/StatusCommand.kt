@@ -36,7 +36,8 @@ import org.apache.solr.cli.options.CommonOptions.credentialsOption
 import org.apache.solr.cli.options.CommonOptions.solrUrlOption
 import org.apache.solr.cli.options.CommonOptions.verboseOption
 import org.apache.solr.cli.options.SolrContextOptions
-import org.apache.solr.cli.services.ProcessAnalyzer
+import org.apache.solr.cli.platform.platform
+import org.apache.solr.cli.utils.Utils
 import org.apache.solr.cli.services.SolrStateAnalyzer
 
 class StatusCommand : SuspendingCliktCommand(name = "status") {
@@ -85,7 +86,7 @@ class StatusCommand : SuspendingCliktCommand(name = "status") {
     }
 
     private suspend fun checkLocalProcesses() = coroutineScope {
-        val processes = ProcessAnalyzer.getProcessesByPidFiles(solrContext.pidDirectory)
+        val processes = Utils.getProcessesByPidFiles(platform().processes, solrContext.pidDirectory)
         if (processes.isNotEmpty()) {
             val results = processes.map { process ->
                 async { checkSingleUrl(process.localUrl) }

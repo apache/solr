@@ -26,7 +26,11 @@ import io.ktor.serialization.kotlinx.json.json
 import org.apache.solr.cli.Constants
 import org.apache.solr.cli.domain.SolrProcess
 import org.apache.solr.cli.domain.UrlScheme
-import org.apache.solr.cli.services.ProcessAnalyzer
+import org.apache.solr.cli.domain.FileExtensions
+import org.apache.solr.cli.domain.FileExtensions.glob
+import org.apache.solr.cli.platform.ProcessManager
+import java.nio.file.Path
+import kotlin.io.path.listDirectoryEntries
 
 object Utils {
 
@@ -42,41 +46,48 @@ object Utils {
     /**
      * Searches for a locally running Solr instance and returns the PID if found.
      *
+     * @param processes Process manager used to look up the process.
      * @param port The port the Solr instance is running on.
      * @return Process ID (PID) of the running Solr instance, or null if no process is running on
      * the specified [port].
      */
-    suspend fun findSolrPIDByPort(port: Int): Long? {
-        val solrProcesses = ProcessAnalyzer.findProcesses(
-            "java", "start.jar", "jetty.port=$port"
-        ).getOrNull()
-
+    suspend fun findSolrPIDByPort(processes: ProcessManager, port: Int): Long? =
         // there can be mostly one process running on a specified port
-        return solrProcesses?.firstOrNull()
-    }
+        processes.findByCommandLine("java", "start.jar", "jetty.port=$port").firstOrNull()
 
     /**
      * Retrieves the Jetty port (jetty.port) from a running Solr instance via process arguments.
      *
      * @param pid The process ID of the Solr instance to get the port for.
      * @return The Jetty port (value of `-Djetty.port`) iff it could be determined by the arguments.
-     * @see ProcessAnalyzer.getProcessArguments
      */
-    suspend fun getJettyPort(pid: Long): Int? {
-        val result = ProcessAnalyzer.getProcessArguments(pid)
-        val arguments = result.getOrNull() ?: return null
+    suspend fun getJettyPort(processes: ProcessManager, pid: Long): Int? {
+        val arguments = processes.info(pid)?.arguments ?: return null
         return getPortFromArguments(arguments)
     }
 
-    internal suspend fun getSolrProcessByPid(pid: Long): SolrProcess? {
-        val result = ProcessAnalyzer.getProcessArguments(pid)
-        val arguments = result.getOrNull() ?: return null
+    internal suspend fun getSolrProcessByPid(processes: ProcessManager, pid: Long): SolrProcess? {
+        val arguments = processes.info(pid)?.arguments ?: return null
 
         val port = getPortFromArguments(arguments) ?: Constants.DEFAULT_SOLR_PORT
         val scheme = getSchemeFromArguments(arguments)
 
         return SolrProcess(pid, port, scheme)
     }
+
+    /**
+     * Scans the given [directory] for PID files and returns a [SolrProcess] for each PID file
+     * whose process is running.
+     */
+    internal suspend fun getProcessesByPidFiles(
+        processes: ProcessManager,
+        directory: Path,
+    ): Collection<SolrProcess> =
+        directory.listDirectoryEntries(FileExtensions.PID.glob).mapNotNull { pidFile ->
+            val pid = pidFile.toFile().readLines().firstOrNull()?.trim()?.toLongOrNull()
+                ?: return@mapNotNull null
+            getSolrProcessByPid(processes, pid)
+        }
 
     private fun getPortFromArguments(arguments: List<String>): Int? {
         // Get the jetty.port value from the arguments returned

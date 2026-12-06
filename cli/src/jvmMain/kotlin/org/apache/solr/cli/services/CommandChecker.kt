@@ -17,11 +17,10 @@
 
 package org.apache.solr.cli.services
 
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.apache.solr.cli.domain.OperatingSystem
+import org.apache.solr.cli.platform.ExecutableFinder
+import org.apache.solr.cli.platform.platformServices
 
 /**
  * Checker that holds functions for checking The existence of commands in various ways.
@@ -35,60 +34,25 @@ object CommandChecker {
      * @return Whether the command exists or not. Result fails with error if checking fails
      * with an error.
      */
-    suspend fun commandExists(command: String): Result<Boolean> = withContext(Dispatchers.IO) {
-        if (command.isBlank()) return@withContext Result.failure(
-            IllegalArgumentException("Command $command cannot be empty."),
-        )
-
-        try {
-            // Run 'command -v' or 'which' with the command you want to check
-            val processBuilder = ProcessBuilder(*getCommandCheckArgs(command))
-            val process = processBuilder.start()
-
-            BufferedReader(InputStreamReader(process.inputStream)).use {
-                val line = it.readLine()
-                // If there’s output, the command exists; otherwise, it doesn’t
-                return@withContext Result.success(line != null && line.isNotEmpty())
-            }
-        } catch (exception: Exception) {
-            return@withContext Result.failure(exception)
-        }
-    }
+    suspend fun commandExists(
+        command: String,
+        finder: ExecutableFinder = platformServices().executables,
+    ): Result<Boolean> = getCommandPath(command, finder).map { it != null }
 
     /**
      * Fetches a [command]'s full path.
      *
      * @param command The command to retrieve the path.
      * @return The full path of the command or null if the command was not found. Result is failure
-     * if execution fails to lookup the command path.
+     * if the command is blank.
      */
-    suspend fun getCommandPath(command: String): Result<String?> = withContext(Dispatchers.IO) {
+    suspend fun getCommandPath(
+        command: String,
+        finder: ExecutableFinder = platformServices().executables,
+    ): Result<String?> = withContext(Dispatchers.IO) {
         if (command.isBlank()) return@withContext Result.failure(
             IllegalArgumentException("Command $command cannot be empty."),
         )
-
-        try {
-            // Run 'command -v' or 'which' with the command you want to check
-            val processBuilder = ProcessBuilder(*getCommandCheckArgs(command))
-            val process = processBuilder.start()
-
-            BufferedReader(InputStreamReader(process.inputStream)).use {
-                val line = it.readLine()
-                // If there’s output, the command exists; otherwise, it doesn’t
-                return@withContext Result.success(
-                    if (line != null && line.isNotBlank()) line
-                    else null
-                )
-            }
-        } catch (exception: Exception) {
-            return@withContext Result.failure(exception)
-        }
-    }
-
-    private fun getCommandCheckArgs(command: String): Array<String> {
-        return when (OperatingSystem.current) {
-            OperatingSystem.Windows -> arrayOf("where", command)
-            else -> arrayOf("which", command)
-        }
+        runCatching { finder.find(command) }
     }
 }

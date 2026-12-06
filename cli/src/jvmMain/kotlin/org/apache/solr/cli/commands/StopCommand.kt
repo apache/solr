@@ -41,8 +41,7 @@ import org.apache.solr.cli.options.SolrContextOptions
 import org.apache.solr.cli.options.StopOptions
 import org.apache.solr.cli.services.CommandChecker
 import org.apache.solr.cli.services.CommandExecutor
-import org.apache.solr.cli.services.ProcessAnalyzer
-import org.apache.solr.cli.services.ProcessKiller
+import org.apache.solr.cli.platform.platform
 import org.apache.solr.cli.utils.Utils
 
 // TODO Consider stop command for remote server as well?
@@ -99,21 +98,20 @@ internal class StopCommand : SuspendingCliktCommand(name = "stop") {
 
     override suspend fun run() {
         if (all) {
-            val solrProcesses = ProcessAnalyzer.findProcesses("java", "start.jar")
-                .getOrNull()
-            if (solrProcesses.isNullOrEmpty()) {
+            val solrProcesses = platform().processes.findByCommandLine("java", "start.jar")
+            if (solrProcesses.isEmpty()) {
                 info("No Solr processes found.")
                 currentContext.exitProcess(0)
                 return
             }
             solrProcesses.forEach { pid ->
-                val jettyPort = Utils.getJettyPort(pid)
+                val jettyPort = Utils.getJettyPort(platform().processes, pid)
                 debug(verbose) { "Solr process found with port $jettyPort" }
 
                 stopSolrInstance(pid)
             }
         } else {
-            val pid = Utils.findSolrPIDByPort(port) ?: run {
+            val pid = Utils.findSolrPIDByPort(platform().processes, port) ?: run {
                 info("No Solr process for port $port found.")
                 currentContext.exitProcess(0)
                 return
@@ -205,9 +203,9 @@ internal class StopCommand : SuspendingCliktCommand(name = "stop") {
     private suspend fun killSolrProcess(pid: Long) {
         warn(message = "Solr process $pid is still running; forcefully killing it now.")
 
-        val result = ProcessKiller.killProcess(pid)
+        val killed = platform().processes.terminate(pid, force = true)
 
-        if (result.isSuccess) warn(message = "Killed process with PID $pid.")
+        if (killed) warn(message = "Killed process with PID $pid.")
         else err(message = "Failed to kill process with PID $pid.")
     }
 
@@ -221,12 +219,12 @@ internal class StopCommand : SuspendingCliktCommand(name = "stop") {
         val hasStopped = withTimeoutOrNull(waitMs) {
             do {
                 delay(500)
-            } while (ProcessAnalyzer.getProcessState(pid).getOrNull()?.isRunning != true)
+            } while (platform().processes.isRunning(pid))
             return@withTimeoutOrNull true
         } ?: false
 
         // Check one last time, in case waitMs is negative, it will be checked exactly once
-        if (!hasStopped) return ProcessAnalyzer.getProcessState(pid).getOrNull()?.isRunning == true
+        if (!hasStopped) return !platform().processes.isRunning(pid)
         return true
     }
 

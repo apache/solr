@@ -54,7 +54,7 @@ import org.apache.solr.cli.options.SolrContextOptions
 import org.apache.solr.cli.options.StartConnectionOptions
 import org.apache.solr.cli.services.CommandChecker
 import org.apache.solr.cli.services.CommandExecutor
-import org.apache.solr.cli.services.PrivilegeChecker
+import org.apache.solr.cli.platform.platform
 import org.apache.solr.cli.services.UserLimitsChecker.checkUserLimits
 import org.apache.solr.cli.utils.ReservedPaths
 
@@ -345,15 +345,12 @@ internal class StartCommand : SuspendingCliktCommand(name = "start") {
         if (isUserLimitChecksEnabled) checkUserLimits(UserLimits()) // TODO pass user limit defaults in UserLimits
 
         // Check current user if not force
-        if (!force) PrivilegeChecker.isRootUser()
-            .onSuccess { isRoot ->
-                if (isRoot) {
-                    // Exit if root and not --force used
-                    err(message = "Starting Solr as the root user is a security risk and not considered best practice.")
-                    err(message = "Exiting.")
-                    currentContext.exitProcess(1)
-                }
-            }
+        if (!force && platform().privileges.isElevated()) {
+            // Exit if root and not --force used
+            err(message = "Starting Solr as the root user is a security risk and not considered best practice.")
+            err(message = "Exiting.")
+            currentContext.exitProcess(1)
+        }
 
         // TODO Make sure port is not used
         checkCommands()

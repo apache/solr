@@ -1,0 +1,73 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.apache.solr.cli.platform
+
+import org.apache.solr.cli.domain.UserLimits
+
+/** Reads the resource limits of the current user, where the OS has such a concept. */
+interface UserLimitsReader {
+
+    /** Returns `null` if the limits cannot be determined on this OS. */
+    fun read(): UserLimits?
+}
+
+/** Whether the CLI runs as root / administrator. */
+interface Privileges {
+    fun isElevated(): Boolean
+}
+
+/** Locates executables on the `PATH`. */
+interface ExecutableFinder {
+
+    /** Returns the full path of the executable [name], or `null`; [name] must not be blank. */
+    fun find(name: String): String?
+}
+
+/** Everything that differs between operating systems. */
+interface PlatformServices {
+    val processes: ProcessManager
+    val limits: UserLimitsReader
+    val privileges: Privileges
+    val executables: ExecutableFinder
+
+    companion object {
+        /** Key in the Clikt context data. */
+        const val CONTEXT_KEY = "solr.cli.platform"
+    }
+}
+
+/** The services of the operating system the CLI runs on. */
+expect fun platformServices(): PlatformServices
+
+/**
+ * Parses the content of Linux' `/proc/self/limits`. Missing and `unlimited` entries are -1.
+ */
+fun parseProcLimits(text: String): UserLimits {
+    fun soft(label: String): Long {
+        val line = text.lineSequence().firstOrNull { it.trimStart().startsWith(label, ignoreCase = true) }
+            ?: return -1
+        val value = line.trim().substring(label.length).trim().split(Regex("""\s+""")).firstOrNull()
+        return value?.toLongOrNull() ?: -1
+    }
+    return UserLimits(
+        openFiles = soft("Max open files"),
+        maxProcesses = soft("Max processes"),
+        virtualMemory = soft("Max address space"),
+        maxMemory = soft("Max resident set"),
+    )
+}

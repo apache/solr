@@ -24,24 +24,17 @@ import kotlinx.coroutines.withContext
 import kotlinx.io.files.FileNotFoundException
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
-import org.apache.solr.cli.domain.OperatingSystem
+import org.apache.solr.cli.platform.JvmExecutableFinder
 
 object JavaVersionChecker {
-
-    /**
-     * Java executable with file extension in case of Windows OS.
-     */
-    private val javaExec = when (OperatingSystem.current) {
-        OperatingSystem.Windows -> "java.exe"
-        else -> "java"
-    }
 
     /**
      * Path to the current java executable that is operating this CLI. This is used as fallback
      * if the user does not specify a java executable.
      */
     private val javaExecutable
-        get() = Path(System.getProperty("java.home"), "bin", javaExec).toString()
+        get() = JvmExecutableFinder(path = Path(System.getProperty("java.home"), "bin").toString())
+            .find("java") ?: Path(System.getProperty("java.home"), "bin", "java").toString()
 
     /**
      * Returns Java's major version.
