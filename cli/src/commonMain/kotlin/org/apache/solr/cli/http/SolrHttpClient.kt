@@ -57,6 +57,8 @@ class SolrHttpClient(engine: HttpClientEngine, private val settings: Settings) :
 
     private val client = HttpClient(engine) {
         expectSuccess = false
+        // A redirect could carry the credentials to another host.
+        followRedirects = false
         install(HttpTimeout) {
             val timeout = settings[SettingKeys.HTTP_TIMEOUT_MS].toLong()
             requestTimeoutMillis = timeout

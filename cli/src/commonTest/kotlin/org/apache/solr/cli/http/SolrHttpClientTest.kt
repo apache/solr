@@ -151,6 +151,18 @@ class SolrHttpClientTest {
     }
 
     @Test
+    fun redirectsAreNotFollowedSoCredentialsStayWithTheConfiguredHost() = runTest {
+        val engine = MockEngine {
+            respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "http://evil.example.org/steal"))
+        }
+        val e = assertFailsWith<SolrApiException> {
+            SolrHttpClient(engine, settings("solr.credentials" to "u:p")).use { it.get("http://h/solr/x") }
+        }
+        assertEquals(302, assertIs<SolrApiError.Http>(e.error).code)
+        assertEquals(1, engine.requestHistory.size)
+    }
+
+    @Test
     fun selfSignedCertGivesTlsErrorNotStackTrace() = runTest {
         val engine = MockEngine { throw SSLHandshakeException("PKIX path building failed") }
         val e = assertFailsWith<SolrApiException> {
