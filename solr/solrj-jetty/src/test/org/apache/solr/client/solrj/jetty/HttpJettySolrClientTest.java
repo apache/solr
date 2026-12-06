@@ -966,6 +966,7 @@ public class HttpJettySolrClientTest extends HttpSolrClientTestBase {
   }
 
   @Test
+  @SuppressWarnings("ReferenceEquality")
   public void testConnectionReplacedAfterMaxDuration() throws Exception {
     for (boolean useHttp1_1 : new boolean[] {false, true}) {
       try (var client =
