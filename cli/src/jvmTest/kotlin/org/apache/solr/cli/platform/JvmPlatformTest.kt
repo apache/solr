@@ -110,11 +110,14 @@ class JvmProcessManagerTest {
     }
 
     @Test
-    fun findByCommandLineFindsProcessWhereArgumentsAreAvailable() = runBlocking {
-        val pid = processes.launch(LaunchSpec(child(), tmp.path, emptyMap(), logFile = null))
+    fun findJavaProcessesMatchesArgumentsExactly() = runBlocking {
+        val pid = processes.launch(LaunchSpec(child("-Dtest.port=89831"), tmp.path, emptyMap(), logFile = null))
         try {
             assumeTrue(processes.info(pid)?.arguments != null, "OS does not expose arguments")
-            assertContains(processes.findByCommandLine("ChildMain"), pid)
+            assertContains(processes.findJavaProcesses("org.apache.solr.cli.platform.ChildMain"), pid)
+            assertContains(processes.findJavaProcesses("-Dtest.port=89831"), pid)
+            assertFalse(pid in processes.findJavaProcesses("-Dtest.port=8983"))
+            assertFalse(pid in processes.findJavaProcesses("ChildMain"))
         } finally {
             processes.terminate(pid, force = true)
         }

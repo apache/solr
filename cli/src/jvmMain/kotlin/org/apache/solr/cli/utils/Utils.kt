@@ -53,7 +53,7 @@ object Utils {
      */
     suspend fun findSolrPIDByPort(processes: ProcessManager, port: Int): Long? =
         // there can be mostly one process running on a specified port
-        processes.findByCommandLine("java", "start.jar", "jetty.port=$port").firstOrNull()
+        processes.findJavaProcesses("start.jar", "-Djetty.port=$port").firstOrNull()
 
     /**
      * Retrieves the Jetty port (jetty.port) from a running Solr instance via process arguments.

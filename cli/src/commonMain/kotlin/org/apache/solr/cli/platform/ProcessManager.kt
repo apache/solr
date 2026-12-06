@@ -43,6 +43,16 @@ data class ProcessInfo(
     val startTimeMillis: Long?,
 )
 
+/**
+ * Whether this is a `java`/`javaw` process whose arguments include each of [required] as a whole
+ * argument. Substrings do not match, so `-Djetty.port=8983` never matches `-Djetty.port=89831`.
+ */
+fun ProcessInfo.isJavaProcessWith(vararg required: String): Boolean {
+    val executable = command.orEmpty().substringAfterLast('/').substringAfterLast('\\').lowercase().removeSuffix(".exe")
+    val actual = arguments ?: return false
+    return (executable == "java" || executable == "javaw") && required.all { it in actual }
+}
+
 /** Starts, inspects and stops operating system processes without going through a shell. */
 interface ProcessManager {
 
@@ -54,8 +64,11 @@ interface ProcessManager {
     /** Asks the process to end ([force]: kill it). Returns whether the request was delivered. */
     suspend fun terminate(pid: Long, force: Boolean): Boolean
 
-    /** PIDs of running processes whose command or arguments contain every one of [keywords]. */
-    suspend fun findByCommandLine(vararg keywords: String): List<Long>
+    /**
+     * PIDs of running Java processes of the current user that were started with every one of the
+     * given [arguments], each compared as a whole argument (see [isJavaProcessWith]).
+     */
+    suspend fun findJavaProcesses(vararg arguments: String): List<Long>
 
     /** Starts a process and returns its PID. */
     suspend fun launch(spec: LaunchSpec): Long
