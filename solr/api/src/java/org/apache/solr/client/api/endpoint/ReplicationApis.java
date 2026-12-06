@@ -89,6 +89,7 @@ public interface ReplicationApis {
   @GET
   @CoreApiParameters
   @Operation(
+      operationId = "replication_fetchFile",
       summary = "Get a stream of a specific file path of a core",
       tags = {"replication"},
       extensions = {

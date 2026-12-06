@@ -43,4 +43,5 @@ public interface SchemaDesignerConstants {
 
   String DESIGNER_PREFIX = "._designer_";
   int MAX_SAMPLE_DOCS = 1000;
+  String MULTILINGUAL_CONFIGSET_NAME = "_multilingual";
 }

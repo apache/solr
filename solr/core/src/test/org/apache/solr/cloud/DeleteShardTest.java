@@ -16,12 +16,14 @@
  */
 package org.apache.solr.cloud;
 
+import java.util.Map;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.common.cloud.DocCollection;
 import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.cloud.Slice;
 import org.apache.solr.common.cloud.Slice.State;
 import org.apache.solr.common.cloud.ZkStateReader;
+import org.apache.solr.common.util.NamedList;
 import org.apache.solr.util.FileUtils;
 import org.junit.After;
 import org.junit.Before;
@@ -75,6 +77,34 @@ public class DeleteShardTest extends SolrCloudTestCase {
     CollectionAdminRequest.deleteShard(collection, "shard2").process(cluster.getSolrClient());
     waitForState("Expected 'shard2' to be removed", collection, c -> c.getSlice("shard2") == null);
     assertShardMetadata(collection, "shard2", false);
+  }
+
+  @Test
+  public void deleteShardReportsEachReplicaOnce() throws Exception {
+    final String collection = "deleteShardTwoReplicas";
+    CollectionAdminRequest.createCollection(collection, "conf", 1, 2)
+        .process(cluster.getSolrClient());
+    cluster.waitForActiveCollection(collection, 1, 2);
+    setSliceState(collection, "shard1", Slice.State.INACTIVE);
+
+    NamedList<Object> response =
+        CollectionAdminRequest.deleteShard(collection, "shard1")
+            .process(cluster.getSolrClient())
+            .getResponse();
+    waitForState("Expected 'shard1' to be removed", collection, c -> c.getSlice("shard1") == null);
+
+    assertNull("unexpected failure in " + response, response.get("failure"));
+    assertEquals("one success entry in " + response, 1, countEntries(response, "success"));
+    NamedList<?> success = (NamedList<?>) response.get("success");
+    assertEquals("one entry per deleted replica in " + success, 2, success.size());
+  }
+
+  private static int countEntries(NamedList<?> list, String key) {
+    int count = 0;
+    for (Map.Entry<String, ?> entry : list) {
+      if (key.equals(entry.getKey())) count++;
+    }
+    return count;
   }
 
   @Test

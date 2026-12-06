@@ -52,6 +52,7 @@ public interface CoreSnapshotApi {
   // SolrJ class is named CoreSnapshotsApi.ListSnapshots1. Renaming it changes that public class.
   @GET
   @Operation(
+      operationId = "coreSnapshots_listSnapshots",
       summary = "List existing snapshots for the specified core.",
       tags = {"core-snapshots"})
   ListCoreSnapshotsResponse listSnapshots(

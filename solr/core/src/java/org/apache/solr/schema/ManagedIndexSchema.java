@@ -18,7 +18,6 @@ package org.apache.solr.schema;
 
 import java.io.IOException;
 import java.io.StringWriter;
-import java.io.Writer;
 import java.lang.invoke.MethodHandles;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -128,13 +127,17 @@ public final class ManagedIndexSchema extends IndexSchema {
     if (loader instanceof ZkSolrResourceLoader) {
       return persistManagedSchemaToZooKeeper(createOnly);
     }
-    // Persist locally
+    // Persist locally. Serialize first, so that a failure leaves the existing file untouched.
     Path managedSchemaFile = loader.getConfigPath().resolve(managedSchemaResourceName);
+    StringWriter schemaXml = new StringWriter();
+    try {
+      persist(schemaXml);
+    } catch (IOException e) {
+      throw new SolrException(ErrorCode.SERVER_ERROR, "Error serializing managed schema", e);
+    }
     try {
       Files.createDirectories(managedSchemaFile.getParent());
-      try (Writer out = Files.newBufferedWriter(managedSchemaFile, StandardCharsets.UTF_8)) {
-        persist(out);
-      }
+      Files.writeString(managedSchemaFile, schemaXml.toString(), StandardCharsets.UTF_8);
       log.info("Upgraded to managed schema at {}", managedSchemaFile);
     } catch (IOException e) {
       final String msg = "Error persisting managed schema " + managedSchemaFile;
@@ -169,6 +172,8 @@ public final class ManagedIndexSchema extends IndexSchema {
         zkLoader.getConfigSetZkPath() + "/" + managedSchemaResourceName;
     boolean success = true;
     boolean schemaChangedInZk = false;
+    // outside the try below, so that the client gets this 400 and not a generic 500
+    SchemaMetadata.validateTotalSize(this);
     try {
       // Persist the managed schema
       StringWriter writer = new StringWriter();
@@ -892,8 +897,14 @@ public final class ManagedIndexSchema extends IndexSchema {
   }
 
   @Override
-  @SuppressWarnings({"unchecked"})
   public ManagedIndexSchema deleteCopyFields(Map<String, Collection<String>> copyFields) {
+    return deleteCopyFields(copyFields, ErrorCode.BAD_REQUEST);
+  }
+
+  /** Deletes copy-field rules, using the supplied error code when a rule is absent. */
+  @SuppressWarnings({"unchecked"})
+  public ManagedIndexSchema deleteCopyFields(
+      Map<String, Collection<String>> copyFields, ErrorCode missingRuleErrorCode) {
     ManagedIndexSchema newSchema;
     if (isMutable) {
       newSchema = shallowCopy(true);
@@ -909,7 +920,7 @@ public final class ManagedIndexSchema extends IndexSchema {
       for (Map.Entry<String, Collection<String>> entry : copyFields.entrySet()) {
         // Key is the source, values are the destinations
         for (String destination : entry.getValue()) {
-          newSchema.deleteCopyField(entry.getKey(), destination);
+          newSchema.deleteCopyField(entry.getKey(), destination, missingRuleErrorCode);
         }
       }
       newSchema.postReadInform();
@@ -922,7 +933,7 @@ public final class ManagedIndexSchema extends IndexSchema {
     return newSchema;
   }
 
-  private void deleteCopyField(String source, String dest) {
+  private void deleteCopyField(String source, String dest, ErrorCode missingRuleErrorCode) {
     // Assumption: a copy field directive will exist only if the source & destination (dynamic)
     // fields exist
     SchemaField destSchemaField = fields.get(dest);
@@ -986,7 +997,7 @@ public final class ManagedIndexSchema extends IndexSchema {
     }
     if (!found) {
       throw new SolrException(
-          ErrorCode.BAD_REQUEST,
+          missingRuleErrorCode,
           "Copy field directive not found: '" + source + "' -> '" + dest + "'");
     }
   }
@@ -1197,7 +1208,8 @@ public final class ManagedIndexSchema extends IndexSchema {
 
           // Add the replacement field
           SchemaField replacementField =
-              SchemaField.create(fieldName, replacementFieldType, oldField.getArgs());
+              SchemaField.create(
+                  fieldName, replacementFieldType, oldField.getArgs(), oldField.getMetadata());
           // Save the new field to be added after iteration is finished
           replacementFields.add(replacementField);
           if (null != replacementField.getDefaultValue()) {
@@ -1248,7 +1260,10 @@ public final class ManagedIndexSchema extends IndexSchema {
           newSchema.dynamicFields[i] =
               new DynamicField(
                   SchemaField.create(
-                      prototype.getName(), replacementFieldType, prototype.getArgs()));
+                      prototype.getName(),
+                      replacementFieldType,
+                      prototype.getArgs(),
+                      prototype.getMetadata()));
         }
       }
       // Find dynamic copy fields where the destination field's type is being replaced
@@ -1426,6 +1441,7 @@ public final class ManagedIndexSchema extends IndexSchema {
 
     newSchema.name = name;
     newSchema.version = version;
+    newSchema.metadata = metadata;
     newSchema.similarity = similarity;
     newSchema.similarityFactory = similarityFactory;
     newSchema.isExplicitSimilarity = isExplicitSimilarity;

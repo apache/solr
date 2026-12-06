@@ -68,6 +68,38 @@ public class TestCustomDocTransformer extends SolrTestCaseJ4 {
         "//str[.='xx#title_3#']");
   }
 
+  @Test
+  public void testCustomTransformerWithExcludedSourceField() throws Exception {
+    for (int i = 0; i < 3; i++) {
+      SolrInputDocument sdoc = new SolrInputDocument();
+      sdoc.addField("id", i);
+      sdoc.addField("subject", "xx");
+      sdoc.addField("title", "title_" + i);
+      updateJ(jsonAdd(sdoc), null);
+    }
+    assertU(commit());
+
+    // The transformer reads fields that the exclusions remove from the response. It must still
+    // see them, and the excluded fields must not be returned.
+    for (String fl :
+        new String[] {
+          "-subject,-title,out:[custom extra=subject,title]",
+          "*,-subject,-title,out:[custom extra=subject,title]",
+          "out:[custom extra=subject,title],*,-subject,-title"
+        }) {
+      assertQ(
+          fl,
+          req("q", "*:*", "fl", fl),
+          "//*[@numFound='3']",
+          "//str[@name='out'][.='xx#title_0#']",
+          "//str[@name='out'][.='xx#title_1#']",
+          "//str[@name='out'][.='xx#title_2#']",
+          "count(//str[@name='id'])=3",
+          "count(//str[@name='subject'])=0",
+          "count(//str[@name='title'])=0");
+    }
+  }
+
   public static class CustomTransformerFactory extends TransformerFactory {
     @Override
     public DocTransformer create(String field, SolrParams params, SolrQueryRequest req) {

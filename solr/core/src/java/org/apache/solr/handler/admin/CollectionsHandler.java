@@ -151,6 +151,7 @@ import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.RequiredSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.CloudConfig;
@@ -366,7 +367,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
       m = m.plus(additionalProps);
       if (adminCmdContext.getAsyncId() != null) {
         String asyncId = adminCmdContext.getAsyncId();
-        NamedList<Object> r = new NamedList<>();
+        NamedList<Object> r = new SimpleOrderedMap<>();
 
         if (zkController.claimAsyncId(asyncId)) {
           boolean success = false;
