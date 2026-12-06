@@ -201,7 +201,7 @@ public class RestoreAndDeleteBackupAPITest extends SolrTestCase {
   }
 
   private static void createBackup(String name, Path location) throws Exception {
-    final var request = new ReplicationBackupsApi.CreateReplicationBackup(CORE_NAME);
+    final var request = new ReplicationBackupsApi.CreateBackup(CORE_NAME);
     request.setName(name);
     if (location != null) {
       request.setLocation(location.toString());
