@@ -500,4 +500,20 @@ public class DocumentBuilder {
     }
     return out;
   }
+
+  /**
+   * Removes the sub-fields of the fields in {@code doc} ({@link FieldType#getSubFieldNames}), for a
+   * document that is read back from the index to be indexed again. Indexing regenerates them from
+   * their field's value; keeping the old values would add them twice.
+   */
+  public static void removeSubFields(SolrInputDocument doc, IndexSchema schema) {
+    List<String> subFields = new ArrayList<>();
+    for (SolrInputField field : doc) {
+      SchemaField sf = schema.getFieldOrNull(field.getName());
+      if (sf != null && sf.isPolyField() && field.getValueCount() > 0) {
+        subFields.addAll(sf.getType().getSubFieldNames(sf));
+      }
+    }
+    subFields.forEach(doc::removeField);
+  }
 }

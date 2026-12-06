@@ -80,13 +80,6 @@ You must specify parameters `amountLongSuffix` and `codeStrSuffix`, correspondin
 In the above example, the raw amount field will use the `"*_l_ns"` dynamic field, which must exist in the schema and use a long field type, i.e., one that extends `LongValueFieldType`.
 The currency code field will use the `"*_s_ns"` dynamic field, which must exist in the schema and use a string field type, i.e., one that is or extends `StrField`.
 
-.Atomic Updates won't work if dynamic sub-fields are stored
-[NOTE]
-====
-As noted in xref:partial-document-updates.adoc#field-storage[Atomic Update Field Storage], stored dynamic sub-fields will cause indexing to fail when you use Atomic Updates.
-To avoid this problem, specify `stored="false"` on those dynamic fields.
-====
-
 == Exchange Rates
 
 You configure exchange rates by specifying a provider.

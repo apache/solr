@@ -1,0 +1,11 @@
+title: >
+  Atomic updates and UPGRADEINDEX now work on documents with BBoxField, PointType or CurrencyFieldType
+  fields whose sub-fields are stored or have docValues; they failed because the old sub-field values
+  were indexed again next to the regenerated ones.
+type: fixed
+authors:
+  - name: Adrian Antal
+    nick: aadrian
+links:
+  - name: SOLR-17449
+    url: https://issues.apache.org/jira/browse/SOLR-17449

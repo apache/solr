@@ -128,6 +128,17 @@ public class BBoxField extends AbstractSpatialFieldType<BBoxStrategy> implements
   }
 
   @Override
+  public List<String> getSubFieldNames(SchemaField field) {
+    String name = field.getName();
+    return List.of(
+        name + BBoxStrategy.SUFFIX_MINX,
+        name + BBoxStrategy.SUFFIX_MAXX,
+        name + BBoxStrategy.SUFFIX_MINY,
+        name + BBoxStrategy.SUFFIX_MAXY,
+        name + BBoxStrategy.SUFFIX_XDL);
+  }
+
+  @Override
   protected BBoxStrategy newSpatialStrategy(String fieldName) {
     // if it's a dynamic field, we register the sub-fields now.
     FieldType numberType = schema.getFieldTypeByName(numberTypeName);

@@ -1727,4 +1727,87 @@ public class AtomicUpdatesTest extends SolrTestCaseJ4 {
         "//result[@numFound = '1']",
         "//doc/arr[@name='cat']/str[.='new_value']");
   }
+
+  /** SOLR-17449: sub-fields with docValues used as stored */
+  @Test
+  public void testBBoxSubFields() {
+    assertSubFieldsRegenerated(
+        "geo_bbox",
+        "ENVELOPE(-10, 20, 15, 10)",
+        "{!field f=geo_bbox}Intersects(ENVELOPE(0, 1, 12, 11))",
+        "ENVELOPE(30, 40, 15, 10)",
+        "{!field f=geo_bbox}Intersects(ENVELOPE(35, 36, 12, 11))",
+        "geo_bbox__minX:[* TO *]");
+  }
+
+  /** SOLR-17449: stored sub-fields */
+  @Test
+  public void testPointTypeSubFields() {
+    assertSubFieldsRegenerated(
+        "homed",
+        "1.5,2.5",
+        "{!field f=homed}1.5,2.5",
+        "3.5,4.5",
+        "{!field f=homed}3.5,4.5",
+        "homed_0_d1:[* TO *]");
+  }
+
+  /** SOLR-17449: stored currency code sub-field */
+  @Test
+  public void testCurrencySubFields() {
+    assertSubFieldsRegenerated(
+        "amount",
+        "5.00,USD",
+        "amount:[4.00,USD TO 6.00,USD]",
+        "8.00,USD",
+        "amount:[7.00,USD TO 9.00,USD]",
+        "amount____s1:*");
+  }
+
+  /**
+   * Atomic updates of a doc with a poly field: of another field, of the poly field, removing it.
+   */
+  private void assertSubFieldsRegenerated(
+      String field, String value, String query, String newValue, String newQuery, String subQuery) {
+    SolrInputDocument doc = new SolrInputDocument();
+    doc.setField("id", "1");
+    doc.setField("cat", "aaa");
+    doc.setField(field, value);
+    assertU(adoc(doc));
+    assertU(commit());
+
+    doc = new SolrInputDocument();
+    doc.setField("id", "1");
+    doc.setField("cat", Map.of("set", "bbb"));
+    assertU(adoc(doc));
+    assertU(commit());
+
+    assertQ(
+        req("q", "cat:bbb", "fl", field),
+        "//result[@numFound = '1']",
+        "//doc/str[@name='" + field + "'][.='" + value + "']");
+    assertNumFound(query, 1);
+
+    doc = new SolrInputDocument();
+    doc.setField("id", "1");
+    doc.setField(field, Map.of("set", newValue));
+    assertU(adoc(doc));
+    assertU(commit());
+
+    assertNumFound(query, 0);
+    assertNumFound(newQuery, 1);
+
+    doc = new SolrInputDocument();
+    doc.setField("id", "1");
+    doc.setField(field, map("set", null));
+    assertU(adoc(doc));
+    assertU(commit());
+
+    assertNumFound("cat:bbb", 1);
+    assertNumFound(subQuery, 0);
+  }
+
+  private void assertNumFound(String q, int numFound) {
+    assertQ(q, req("q", q), "//result[@numFound = '" + numFound + "']");
+  }
 }

@@ -142,6 +142,18 @@ public abstract class FieldType extends FieldProperties {
     return false;
   }
 
+  /**
+   * Returns the names of the separate fields that {@link #createFields(SchemaField, Object)} adds
+   * for {@code field} besides the field itself, such as the sub-fields of a {@link #isPolyField()
+   * polyField}. Solr regenerates them from the value of {@code field} when it reindexes a document
+   * (atomic updates, index upgrades), so it must not carry their old values over.
+   *
+   * @return the sub-field names; empty by default
+   */
+  public List<String> getSubFieldNames(SchemaField field) {
+    return List.of();
+  }
+
   public boolean isPointField() {
     return false;
   }

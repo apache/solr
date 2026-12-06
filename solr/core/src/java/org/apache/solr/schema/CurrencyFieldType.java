@@ -164,6 +164,13 @@ public class CurrencyFieldType extends FieldType implements SchemaAware, Resourc
   }
 
   @Override
+  public List<String> getSubFieldNames(SchemaField field) {
+    return List.of(
+        field.getName() + POLY_FIELD_SEPARATOR + fieldSuffixAmountRaw,
+        field.getName() + POLY_FIELD_SEPARATOR + fieldSuffixCurrency);
+  }
+
+  @Override
   public void checkSchemaField(final SchemaField field) throws SolrException {
     super.checkSchemaField(field);
     if (field.multiValued()) {
