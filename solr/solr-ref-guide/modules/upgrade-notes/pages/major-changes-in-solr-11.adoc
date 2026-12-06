@@ -38,16 +38,6 @@ The v2 snapshot APIs return HTTP 404 for missing collections, and v2 snapshot de
 The v1 response formats and error codes are unchanged.
 See xref:deployment-guide:collection-management.adoc#createsnapshot[collection snapshots] for examples.
 
-=== V2 rebalance-leaders and migrate-docs endpoints
-
-The v2 `rebalance-leaders` and `migrate-docs` commands are no longer sent as a command object to `POST /api/collections/{collection}`.
-Use `POST /api/collections/{collection}/rebalance-leaders` and `POST /api/collections/{collection}/migrate` instead, with the parameters at the top level of the JSON body.
-Both endpoints return HTTP 404 for a missing collection.
-The v1 `REBALANCELEADERS` and `MIGRATE` commands are unchanged.
-See xref:deployment-guide:collection-management.adoc#rebalanceleaders[REBALANCELEADERS] and xref:deployment-guide:collection-management.adoc#migrate[MIGRATE] for examples.
-
-The SolrJ classes `RebalanceLeadersPayload` and `MigrateDocsPayload` have been removed; use the generated `CollectionsApi.RebalanceLeaders` and `CollectionsApi.MigrateDocs` requests instead.
-
 === Collections API: one `success` and one `failure` entry per response
 
 Commands that act on several replicas reported the outcome of each replica under its own `success` or `failure` key, so the response could contain the same key several times.
