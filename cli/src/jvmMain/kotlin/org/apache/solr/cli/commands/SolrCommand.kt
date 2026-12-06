@@ -19,14 +19,23 @@ package org.apache.solr.cli.commands
 
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
 import com.github.ajalt.clikt.core.Context
+import com.github.ajalt.clikt.parameters.options.help
 import io.github.oshai.kotlinlogging.KLogger
 import io.github.oshai.kotlinlogging.KotlinLogging
+import org.apache.solr.cli.settings.SettingKeys
+import org.apache.solr.cli.settings.cliSettings
+import org.apache.solr.cli.settings.settingOption
 
 class SolrCommand: SuspendingCliktCommand(name = "solr") {
 
     val log: KLogger = KotlinLogging.logger {}
 
+    private val config by settingOption("--config", key = SettingKeys.CONFIG, metavar = "file")
+        .help("YAML file with settings; flags and environment variables take precedence.")
+
     override suspend fun run() {
+        // Subcommand options are parsed after this, so they see the config file.
+        cliSettings().configPath = config
         // TODO Verify java min version requirement
     }
 
