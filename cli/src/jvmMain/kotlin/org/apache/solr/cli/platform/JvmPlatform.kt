@@ -46,15 +46,17 @@ class JvmProcessManager : ProcessManager {
     override suspend fun terminate(pid: Long, force: Boolean): Boolean =
         ProcessHandle.of(pid).map { if (force) it.destroyForcibly() else it.destroy() }.orElse(false)
 
-    override suspend fun findByCommandLine(vararg keywords: String): List<Long> =
+    override suspend fun findJavaProcesses(vararg arguments: String): List<Long> =
         withContext(Dispatchers.IO) {
+            val me = ProcessHandle.current().info().user().orElse(null)
             ProcessHandle.allProcesses()
                 .filter { it.isAlive }
-                .map { it.toInfo() }
-                .filter { info ->
-                    val text = listOfNotNull(info.command) + info.arguments.orEmpty()
-                    keywords.all { keyword -> text.any { it.contains(keyword) } }
+                .filter { handle ->
+                    val owner = handle.info().user().orElse(null)
+                    me == null || owner == null || owner == me
                 }
+                .map { it.toInfo() }
+                .filter { it.isJavaProcessWith(*arguments) }
                 .map { it.pid }
                 .toList()
         }
@@ -79,7 +81,7 @@ class JvmProcessManager : ProcessManager {
     private fun ProcessHandle.toInfo(): ProcessInfo {
         val info = info()
         val arguments = info.arguments().map { it.toList() }.orElse(null)
-            ?: info.commandLine().map { listOf(it) }.orElse(null)
+            ?: info.commandLine().map { line -> line.split(Regex("""\s+""")).filter { it.isNotEmpty() } }.orElse(null)
         return ProcessInfo(
             pid = pid(),
             command = info.command().orElse(null),

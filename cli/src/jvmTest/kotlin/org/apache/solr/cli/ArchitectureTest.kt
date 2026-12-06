@@ -51,6 +51,54 @@ class ArchitectureTest {
     }
 
     @Test
+    fun commonMainHasNoJvmApis() {
+        val root = generateSequence(File("").absoluteFile) { it.parentFile }
+            .first { File(it, "settings.gradle.kts").exists() && File(it, "src").isDirectory }
+        val offenders = File(root, "src/commonMain").walkTopDown()
+            .filter { it.extension == "kt" }
+            .flatMap { file ->
+                file.readLines().mapIndexedNotNull { i, line ->
+                    val jvmApi = Regex("""^import (java|javax|kotlin\.io\.path|kotlin\.jvm|kotlin\.system|com\.sun)\.|System\.(getenv|getProperty|exit)""")
+                    if (jvmApi.containsMatchIn(line.trim())) "${file.name}:${i + 1}: ${line.trim()}" else null
+                }
+            }.toList()
+        assertEquals(emptyList(), offenders)
+    }
+
+    /**
+     * commonMain is compiled together with jvmMain in a single-target build, so the compiler does
+     * not notice common code that uses declarations of jvmMain. Detect them by name.
+     */
+    @Test
+    fun commonMainDoesNotUseJvmMainDeclarations() {
+        val root = generateSequence(File("").absoluteFile) { it.parentFile }
+            .first { File(it, "settings.gradle.kts").exists() && File(it, "src").isDirectory }
+        fun sources(set: String) = File(root, "src/$set").walkTopDown().filter { it.extension == "kt" }.toList()
+        val declaration = Regex("""^(?:[a-z ]*)(?:class|object|interface|typealias|fun(?:\s+<[^>]*>)?(?:\s+[\w.<>?]+\.)?|val|var)\s+(\w+)""")
+        fun pkg(file: File) = file.readLines().first { it.startsWith("package ") }.removePrefix("package ").trim()
+        val jvmDeclarations: Map<String, Set<String>> = sources("jvmMain")
+            .groupBy({ pkg(it) }) { file ->
+                file.readLines()
+                    .filterNot { it.trimStart().startsWith("actual ") }
+                    .mapNotNull { declaration.find(it)?.groupValues?.get(1) }
+            }.mapValues { (_, lists) -> lists.flatten().toSet() }
+        val offenders = sources("commonMain").flatMap { file ->
+            val text = file.readText()
+            val code = text.lines().filterNot { it.trimStart().startsWith("import ") || it.trimStart().startsWith("package ") }.joinToString("\n")
+            val imports = text.lines().filter { it.startsWith("import ") }.map { it.removePrefix("import ").trim() }
+            val importedFromJvm = imports.filter { import ->
+                val name = import.substringAfterLast('.')
+                jvmDeclarations[import.substringBeforeLast('.')]?.contains(name) == true
+            }
+            val samePackage = jvmDeclarations[pkg(file)].orEmpty()
+                .filter { name -> Regex("\b" + name + "\b").containsMatchIn(code) }
+                .filter { name -> imports.none { it.endsWith(".$name") } }
+            (importedFromJvm + samePackage).map { "${file.name} uses jvmMain declaration $it" }
+        }
+        assertEquals(emptyList(), offenders)
+    }
+
+    @Test
     fun osChecksStayInsidePlatformPackage() {
         assertEquals(
             emptyList(),

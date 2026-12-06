@@ -17,22 +17,10 @@
 
 package org.apache.solr.cli
 
-import java.io.File
-import java.nio.file.Paths
-
 /**
  * Collection of constant values for Solr.
  */
 object Constants {
-
-    // TODO Consider removing this value
-    private val SOLR_SCRIPT = Paths.get("").toAbsolutePath().toString()
-
-    // TODO Consider removing this value
-    private val SOLR_TIP = File(SOLR_SCRIPT).parent
-
-    // TODO Consider removing this value
-    private val DEFAULT_SOLR_SERVER_DIR = File(SOLR_TIP, "server").absolutePath
 
     /**
      * Default number of nodes to create when starting Solr in cloud mode.
@@ -136,34 +124,10 @@ object Constants {
     const val DEFAULT_SOLR_CLUSTERING_ENABLED = false
 
     /**
-     * TODO Add documentation
-     */
-    val DEFAULT_SOLR_PID_DIR = File(SOLR_TIP, "bin").absolutePath
-
-    // TODO Consider removing this value
-    val DEFAULT_SOLR_HOME = File(DEFAULT_SOLR_SERVER_DIR, "solr").absolutePath
-
-    // TODO See if this is the correct path
-    // TODO Consider removing this value
-    val DEFAULT_SOLR_DATA_HOME = File(DEFAULT_SOLR_SERVER_DIR, "data").absolutePath
-
-    /**
-     * Default path to the log4j XML configuration file.
-     *
-     */
-    val DEFAULT_LOG4J_PROPS = File(DEFAULT_SOLR_SERVER_DIR, "resources")
-
-    /**
      * Default log level to use in Solr.
      *
      */
     const val DEFAULT_SOLR_LOG_LEVEL = "INFO"
-
-    /**
-     * TODO Consider removing this value
-     *
-     */
-    val DEFAULT_SOLR_LOGS_DIR = File(DEFAULT_SOLR_SERVER_DIR, "logs").absolutePath
 
     /**
      * Default value for whether to enable jetty request log for all requests.

@@ -98,7 +98,7 @@ internal class StopCommand : SuspendingCliktCommand(name = "stop") {
 
     override suspend fun run() {
         if (all) {
-            val solrProcesses = platform().processes.findByCommandLine("java", "start.jar")
+            val solrProcesses = platform().processes.findJavaProcesses("start.jar")
             if (solrProcesses.isEmpty()) {
                 info("No Solr processes found.")
                 currentContext.exitProcess(0)
