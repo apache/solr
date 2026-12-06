@@ -60,8 +60,9 @@ object SettingKeys {
     val ADVERTISE_PORT = reg(SettingKey.int("solr.advertise.port"))
     val ADMIN_ENABLED = reg(SettingKey.boolean("solr.admin.enabled", true))
     val NEW_UI_ENABLED = reg(SettingKey.boolean("solr.features.experimental.new-ui.enabled", true))
+    val JETTY_GRACEFUL_ENABLED = reg(SettingKey.boolean("solr.jetty.graceful.enabled", false))
     val GZIP_ENABLED = reg(SettingKey.boolean("solr.gzip.enabled", true))
-    val REQUESTLOG_ENABLED = reg(SettingKey.boolean("solr.requestlog.enabled", false))
+    val REQUESTLOG_ENABLED = reg(SettingKey.boolean("solr.requestlog.enabled", true))
     // endregion
 
     // region Lifecycle
@@ -118,7 +119,7 @@ object SettingKeys {
     val AUTH_CLIENT_BUILDER = reg(SettingKey.string("solr.auth.client.builder"))
     val ACLS_ALLOW = reg(SettingKey.list("solr.security.acls.allow"))
     val ACLS_DENY = reg(SettingKey.list("solr.security.acls.deny"))
-    val SECURITY_MANAGER_ENABLED = reg(SettingKey.boolean("solr.security.manager.enabled", false))
+    val SECURITY_MANAGER_ENABLED = reg(SettingKey.boolean("solr.security.manager.enabled"))
     // endregion
 
     // region SSL
