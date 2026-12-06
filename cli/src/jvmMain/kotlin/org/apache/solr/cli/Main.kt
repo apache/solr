@@ -20,6 +20,7 @@ package org.apache.solr.cli
 import com.github.ajalt.clikt.command.main
 import com.github.ajalt.clikt.core.context
 import com.github.ajalt.clikt.core.subcommands
+import io.github.oshai.kotlinlogging.KotlinLoggingConfiguration
 import kotlin.system.exitProcess
 import org.apache.solr.cli.instance.STOP_SIGNAL_KEY
 import org.apache.solr.cli.instance.StopSignal
@@ -137,5 +138,7 @@ suspend fun runCli(
 }
 
 suspend fun main(args: Array<String>) {
+    // the banner would end up in the output of every command
+    KotlinLoggingConfiguration.logStartupMessage = false
     exitProcess(runCli(args.toList()))
 }

@@ -24,6 +24,13 @@ object Distribution {
 
     val dir: File by lazy { locate() }
 
+    /** The installed launcher (`bin/solr`, `bin/solr.bat`, `lib`), built by the `installDist` task. */
+    val launcherDir: File by lazy {
+        val path = System.getProperty("solr.cli.launcher")
+        checkNotNull(path) { "solr.cli.launcher is not set; run the tests through Gradle's e2eTest task" }
+        File(path).also { check(File(it, "bin").isDirectory) { "No launcher in $path; run installDist first" } }
+    }
+
     private fun locate(): File {
         System.getProperty("solr.cli.dist")?.takeIf { it.isNotBlank() }?.let { path ->
             return File(path).also { check(isDistribution(it)) { "-Psolr.dist=$path is not a Solr distribution (no server/start.jar)" } }

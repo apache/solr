@@ -19,10 +19,17 @@ package org.apache.solr.cli.commands
 
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
 import com.github.ajalt.clikt.core.Context
+import com.github.ajalt.clikt.core.PrintMessage
+import com.github.ajalt.clikt.parameters.options.eagerOption
 import com.github.ajalt.clikt.parameters.options.help
 import io.github.oshai.kotlinlogging.KLogger
 import io.github.oshai.kotlinlogging.KotlinLogging
+import kotlinx.io.files.Path
+import org.apache.solr.cli.instance.InstanceResolver
+import org.apache.solr.cli.instance.SolrVersion
+import org.apache.solr.cli.platform.platform
 import org.apache.solr.cli.settings.SettingKeys
+import org.apache.solr.cli.settings.settings
 import org.apache.solr.cli.settings.cliSettings
 import org.apache.solr.cli.settings.settingOption
 
@@ -32,6 +39,13 @@ class SolrCommand: SuspendingCliktCommand(name = "solr") {
 
     private val config by settingOption("--config", key = SettingKeys.CONFIG, metavar = "file")
         .help("YAML file with settings; flags and environment variables take precedence.")
+
+    init {
+        eagerOption("--version", help = "Print the version of the Solr installation and exit.") {
+            val installDir = InstanceResolver(settings(), platform().defaultInstallDir?.let(::Path)).local().installDir
+            throw PrintMessage(SolrVersion.require(installDir))
+        }
+    }
 
     override suspend fun run() {
         // Subcommand options are parsed after this, so they see the config file.
