@@ -48,8 +48,8 @@ internal object EchoUtils {
         trailingNewline: Boolean = true,
         err: Boolean = true,
     ) {
-        if (error != null) {
-            echo(Theme.Default.danger(message.toString()), trailingNewline, err)
+        if (message != null) echo(Theme.Default.danger(message.toString()), trailingNewline, err)
+        if (error != null && message !== error && error.message != null) {
             echo(Theme.Default.danger(error.message.toString()), trailingNewline, err)
         }
     }

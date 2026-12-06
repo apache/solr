@@ -45,6 +45,9 @@ interface PlatformServices {
     val privileges: Privileges
     val executables: ExecutableFinder
 
+    /** Install directory of the distribution the launcher belongs to, if the launcher says so. */
+    val defaultInstallDir: String? get() = null
+
     companion object {
         /** Key in the Clikt context data. */
         const val CONTEXT_KEY = "solr.cli.platform"

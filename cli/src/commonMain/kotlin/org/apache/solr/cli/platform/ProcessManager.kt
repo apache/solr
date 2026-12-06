@@ -43,14 +43,19 @@ data class ProcessInfo(
     val startTimeMillis: Long?,
 )
 
+/** Whether the executable of this process is `java` or `javaw`. */
+fun ProcessInfo.isJavaProcess(): Boolean {
+    val executable = command.orEmpty().substringAfterLast('/').substringAfterLast('\\').lowercase().removeSuffix(".exe")
+    return executable == "java" || executable == "javaw"
+}
+
 /**
  * Whether this is a `java`/`javaw` process whose arguments include each of [required] as a whole
  * argument. Substrings do not match, so `-Djetty.port=8983` never matches `-Djetty.port=89831`.
  */
 fun ProcessInfo.isJavaProcessWith(vararg required: String): Boolean {
-    val executable = command.orEmpty().substringAfterLast('/').substringAfterLast('\\').lowercase().removeSuffix(".exe")
     val actual = arguments ?: return false
-    return (executable == "java" || executable == "javaw") && required.all { it in actual }
+    return isJavaProcess() && required.all { it in actual }
 }
 
 /** Starts, inspects and stops operating system processes without going through a shell. */

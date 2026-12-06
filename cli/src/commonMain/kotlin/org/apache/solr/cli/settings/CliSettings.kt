@@ -103,7 +103,8 @@ fun ParameterHolder.settingOption(
     vararg names: String,
     key: SettingKey<*>,
     metavar: String? = null,
-): RawOption = option(*names, metavar = metavar, envvar = key.envName, valueSourceKey = key.key)
+    hidden: Boolean = false,
+): RawOption = option(*names, metavar = metavar, hidden = hidden, envvar = key.envName, valueSourceKey = key.key)
 
 internal fun readTextFile(path: String): String =
     SystemFileSystem.source(Path(path)).buffered().use { it.readString() }

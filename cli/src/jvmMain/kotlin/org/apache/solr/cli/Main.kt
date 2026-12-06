@@ -21,6 +21,8 @@ import com.github.ajalt.clikt.command.main
 import com.github.ajalt.clikt.core.context
 import com.github.ajalt.clikt.core.subcommands
 import kotlin.system.exitProcess
+import org.apache.solr.cli.instance.STOP_SIGNAL_KEY
+import org.apache.solr.cli.instance.StopSignal
 import org.apache.solr.cli.platform.PlatformServices
 import org.apache.solr.cli.platform.platformServices
 import org.apache.solr.cli.settings.CliSettings
@@ -105,6 +107,7 @@ fun solrCommand(): SolrCommand = SolrCommand()
  * @param out receives regular output, [err] receives errors
  * @param root the command tree to run
  * @param platform the operating system services commands use
+ * @param stopSignal how commands ask a running Solr to stop
  */
 suspend fun runCli(
     args: List<String>,
@@ -113,6 +116,7 @@ suspend fun runCli(
     err: (String) -> Unit = { System.err.print(it) },
     root: SolrCommand = solrCommand(),
     platform: PlatformServices = platformServices(),
+    stopSignal: StopSignal = StopSignal(),
 ): Int {
     var exitCode = 0
     val cliSettings = CliSettings(env)
@@ -121,6 +125,7 @@ suspend fun runCli(
         valueSource = cliSettings
         data[CliSettings.CONTEXT_KEY] = cliSettings
         data[PlatformServices.CONTEXT_KEY] = platform
+        data[STOP_SIGNAL_KEY] = stopSignal
         echoMessage = { _, message, trailingNewline, isError ->
             val text = if (trailingNewline) "$message\n" else message.toString()
             if (isError) err(text) else out(text)

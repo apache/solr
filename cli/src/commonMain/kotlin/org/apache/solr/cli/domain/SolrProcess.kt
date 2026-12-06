@@ -26,5 +26,5 @@ internal data class SolrProcess(
     val scheme: UrlScheme,
 ) {
     val localUrl: String
-        get() = "${scheme}127.0.0.1:$port"
+        get() = "${scheme.name}://127.0.0.1:$port"
 }

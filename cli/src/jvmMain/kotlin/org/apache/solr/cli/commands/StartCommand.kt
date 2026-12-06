@@ -50,7 +50,13 @@ import org.apache.solr.cli.options.AuthOptions
 import org.apache.solr.cli.options.JavaOptions
 import org.apache.solr.cli.options.SecurityManagerOptions
 import org.apache.solr.cli.options.SecurityOptions
-import org.apache.solr.cli.options.SolrContextOptions
+import org.apache.solr.cli.instance.InstanceOptions
+import org.apache.solr.cli.instance.PidFiles
+import org.apache.solr.cli.options.JavaPaths
+import org.apache.solr.cli.platform.LaunchSpec
+import org.apache.solr.cli.settings.SettingKeys
+import org.apache.solr.cli.settings.settings
+import kotlinx.io.files.Path as KxPath
 import org.apache.solr.cli.options.StartConnectionOptions
 import org.apache.solr.cli.services.CommandChecker
 import org.apache.solr.cli.services.CommandExecutor
@@ -66,7 +72,15 @@ internal class StartCommand : SuspendingCliktCommand(name = "start") {
 
     private val connectionOptions by StartConnectionOptions()
 
-    private val solrContextOptions by SolrContextOptions()
+    private val instanceOptions by InstanceOptions(
+        settings = { settings() },
+        defaultInstallDir = { platform().defaultInstallDir?.let(::KxPath) },
+    )
+
+    private val solrContextOptions: JavaPaths
+        get() = JavaPaths(
+            instanceOptions.context(mapOf(SettingKeys.PORT.key to connectionOptions.port.toString())),
+        )
 
     private val solrMode by option()
         .switch(
@@ -255,7 +269,7 @@ internal class StartCommand : SuspendingCliktCommand(name = "start") {
         valueSourceKey = "solr.java.gc.log.options.value",
         hidden = true,
     ).defaultLazy {
-        """-Xlog:gc*:file=${solrContextOptions.logsDirectory.absolutePathString()}\solr_gc.log:time,level,tags:filecount=9,filesize=20M"""
+        """-Xlog:gc*:file=${solrContextOptions.logsDirectory.absolutePathString()}/solr_gc.log:time,level,tags:filecount=9,filesize=20M"""
     } // TODO May require multiple() instead of string
 
     // TODO Consider merging plugin properties into a data class
@@ -440,7 +454,9 @@ internal class StartCommand : SuspendingCliktCommand(name = "start") {
             *composeNetworkArguments(),
             "-Xss${javaStackSize}",
             "-DwaitForZk=$zkWait",
-            "-Dsolr.data.home=${solrContextOptions.dataHome.absolutePathString()}", // TODO Is there a change data-home to be not set?
+            *listOfNotNull(
+                solrContextOptions.dataHome?.let { "-Dsolr.data.home=${it.absolutePathString()}" },
+            ).toTypedArray(),
             "-Dsolr.deleteUnknownCores=$deleteUnknownCores",
             *securityOptions.composeSecurityArguments(),
             "--add-modules",
@@ -477,13 +493,18 @@ internal class StartCommand : SuspendingCliktCommand(name = "start") {
             command = command,
             workingDir = solrContextOptions.serverDirectory,
         ) else {
-            CommandExecutor.executeInBackground(
-                command = command,
-                workingDir = solrContextOptions.serverDirectory,
-                logsDir = solrContextOptions.logsDirectory,
-                pidDir = solrContextOptions.pidDirectory,
-                identifier = connectionOptions.port.toString(),
+            val port = connectionOptions.port
+            val processes = platform().processes
+            val pid = processes.launch(
+                LaunchSpec(
+                    command = command.toList(),
+                    workDir = solrContextOptions.serverDirectory.absolutePathString(),
+                    env = emptyMap(),
+                    logFile = solrContextOptions.logsDirectory.resolve("solr-$port-console.log").absolutePathString(),
+                ),
             )
+            PidFiles(KxPath(solrContextOptions.pidDirectory.absolutePathString()))
+                .write(port, pid, processes.info(pid)?.startTimeMillis)
 
             // TODO Linux: Check for low entropy
             // TODO Wait for Solr to come online

@@ -33,4 +33,7 @@ class Settings(private val sources: List<SettingsSource>) {
     }
 
     operator fun <T> get(key: SettingKey<T>): T = getOrNull(key) ?: throw MissingSettingException(key)
+
+    /** These settings, with [values] (canonical key to raw value) taking precedence over every source. */
+    fun withOverrides(values: Map<String, String>): Settings = Settings(listOf(MapSource(values)) + sources)
 }
