@@ -35,7 +35,7 @@ class UpdateAclsCommand : SuspendingCliktCommand(name = "updateacls") {
         .help("Path to the updated ACLs.")
         .path(mustExist = true)
 
-    private val connection by ConnectionOptions()
+    private val connection by ConnectionOptions(this)
 
     private val verbose by verboseOption
 

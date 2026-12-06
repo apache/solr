@@ -18,6 +18,8 @@
 package org.apache.solr.cli.platform
 
 import com.sun.security.auth.module.UnixSystem
+import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.engine.cio.CIO
 import java.io.File
 import java.lang.ProcessBuilder.Redirect
 import java.nio.file.Path
@@ -32,6 +34,7 @@ object JvmPlatformServices : PlatformServices {
     override val limits: UserLimitsReader = JvmUserLimits()
     override val privileges: Privileges = JvmPrivileges()
     override val executables: ExecutableFinder = JvmExecutableFinder()
+    override fun httpEngine(): HttpClientEngine = CIO.create()
     override val defaultInstallDir: String? get() =
         System.getProperty("solr.cli.install-dir")?.let { Path.of(it).normalize().toString() }
 }

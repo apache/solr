@@ -37,6 +37,7 @@ object SettingKeys {
     val CONFIG = reg(SettingKey.string("solr.config"))
     val URL = reg(SettingKey.string("solr.url"))
     val CREDENTIALS = reg(SettingKey.string("solr.credentials"))
+    val HTTP_TIMEOUT_MS = reg(SettingKey.int("solr.http.timeout", 30_000))
     // endregion
 
     // region Installation, directories

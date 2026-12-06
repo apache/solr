@@ -43,7 +43,7 @@ class MoveCommand : SuspendingCliktCommand(name = "mv") {
     private val destination by argument()
         .help("The destination file or directory.")
 
-    private val connection by ConnectionOptions()
+    private val connection by ConnectionOptions(this)
 
     private val verbose by verboseOption
 

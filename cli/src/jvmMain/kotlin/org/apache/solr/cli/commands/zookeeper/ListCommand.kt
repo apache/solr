@@ -38,7 +38,7 @@ class ListCommand : SuspendingCliktCommand(name = "ls") {
 
     private val recursive by recursiveOption
 
-    private val connection by ConnectionOptions()
+    private val connection by ConnectionOptions(this)
 
     private val verbose by verboseOption
 

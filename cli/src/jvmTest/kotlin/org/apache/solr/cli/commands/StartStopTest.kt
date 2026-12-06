@@ -19,6 +19,9 @@ package org.apache.solr.cli.commands
 
 import kotlin.random.Random
 import kotlin.test.AfterTest
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respondError
+import io.ktor.http.HttpStatusCode
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -74,6 +77,7 @@ class StartStopTest {
         override val executables = object : ExecutableFinder {
             override fun find(name: String): String? = null
         }
+        override fun httpEngine() = MockEngine { respondError(HttpStatusCode.ServiceUnavailable) }
     }
 
     @AfterTest
