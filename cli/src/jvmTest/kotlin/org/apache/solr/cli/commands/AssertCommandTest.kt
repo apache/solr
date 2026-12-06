@@ -138,6 +138,7 @@ class AssertCommandTest {
     }
 
     @Test
+    @Ignore("Needs a Solr distribution; superseded by the e2e AssertE2ETest (Tasks A8/B3)")
     fun testAssertionsInCloudMode() = runTest(timeout = testTimeout) {
         val startResult = startCommand.test(
             argv = emptyList(),

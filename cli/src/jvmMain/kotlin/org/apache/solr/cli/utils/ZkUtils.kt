@@ -23,14 +23,11 @@ import io.ktor.client.request.get
 import io.ktor.http.URLBuilder
 import io.ktor.http.path
 import java.nio.file.Path
-import java.util.Properties
 import java.util.concurrent.TimeUnit
 import org.apache.solr.cli.data.SystemData
 import org.apache.solr.common.cloud.SolrZkClient
 import org.apache.solr.common.util.Compressor
 import org.apache.solr.common.util.ZLibCompressor
-import org.apache.solr.core.NodeConfig
-import org.apache.solr.core.SolrXmlConfig
 
 internal object ZkUtils {
 
@@ -57,25 +54,10 @@ internal object ZkUtils {
             .build()
     }
 
-    // TODO Find alternative approach
-    @Deprecated(
-        "This implementation tries to get the compressor information from a local solr " +
-                "home directory and therefore requires a local installation in order to not " +
-                "fallback to defaults. This behavior is bad and does not take into account the " +
-                "actual nodes the command is talking to."
-    )
-    private fun getCompressor(zkHost: String, solrHome: Path): Compressor {
-        val properties = Properties()
-        properties[SolrXmlConfig.ZK_HOST] = zkHost
-        val nodeConfig = NodeConfig.loadNodeConfig(solrHome, properties)
-        val stateCompressorClass: String? = nodeConfig.cloudConfig.stateCompressorClass
-
-        return if (!stateCompressorClass.isNullOrBlank()) {
-            Class.forName(stateCompressorClass)
-                .asSubclass(Compressor::class.java)
-                .getDeclaredConstructor().newInstance()
-        } else ZLibCompressor()
-    }
+    // TODO(B2): read the configured state compressor from solr.xml via SolrXmlReader; until then
+    //  the default compressor is used, since solr-core (NodeConfig) is no longer a dependency.
+    @Suppress("UNUSED_PARAMETER")
+    private fun getCompressor(zkHost: String, solrHome: Path): Compressor = ZLibCompressor()
 
     @Deprecated(
         "Zookeeper host url and Solr URL should not be distinguished and therefore" +
