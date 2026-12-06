@@ -142,9 +142,6 @@ The v2 snapshot APIs return HTTP 404 for missing collections, and v2 snapshot de
 The v1 response formats and error codes are unchanged.
 See xref:deployment-guide:collection-management.adoc#createsnapshot[collection snapshots] for examples.
 
-The SolrJ request for creating a replication-handler backup (`+POST /api/cores/{coreName}/replication/backups+`) is renamed from `ReplicationBackupsApi.CreateBackup1` to `ReplicationBackupsApi.CreateReplicationBackup`.
-Update any SolrJ code that uses the old class name.
-
 === Delete-by-Query Deletes Nested Descendants
 
 When the schema has the `\_nest_path_` field, a delete-by-query now also deletes all nested descendants of the documents it matches, at any depth.
