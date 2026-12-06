@@ -17,6 +17,7 @@
 package org.apache.solr.client.api.model;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 public class MigrateDocsRequestBody {
   @JsonProperty(required = true)
@@ -25,7 +26,11 @@ public class MigrateDocsRequestBody {
   @JsonProperty(required = true)
   public String splitKey;
 
-  @JsonProperty public Integer forwardTimeout = 60;
+  @JsonProperty
+  @Schema(
+      description =
+          "Seconds to keep forwarding writes for the split key from the source to the target collection. Defaults to 600.")
+  public Integer forwardTimeout;
 
   @JsonProperty public Boolean followAliases;
 

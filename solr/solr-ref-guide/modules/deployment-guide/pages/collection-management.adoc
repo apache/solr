@@ -1085,7 +1085,7 @@ For example, if the uniqueKey of a document is "a!123", then you would use `spli
 +
 [%autowidth,frame=none]
 |===
-|Optional |Default: `60` seconds
+|Optional |Default: `600` seconds
 |===
 +
 The timeout, in seconds, until which write requests made to the source collection for the given `split.key` will be forwarded to the target shard.

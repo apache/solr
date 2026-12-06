@@ -81,28 +81,9 @@ public class MigrateDocsAPITest extends MockV2APITest {
         CollectionParams.CollectionAction.MIGRATE,
         message ->
             assertEquals(
-                Map.of(
-                    "collection", "source",
-                    "target.collection", "target",
-                    "split.key", "a!",
-                    "forward.timeout", 60),
-                message));
-    assertNull(response.requestId);
-  }
-
-  @Test
-  public void testNullOptionalPropertiesAreOmitted() throws Exception {
-    final var body = requestBody();
-    body.forwardTimeout = null;
-
-    api.migrateDocs("source", body);
-
-    validateRunCommand(
-        CollectionParams.CollectionAction.MIGRATE,
-        message ->
-            assertEquals(
                 Map.of("collection", "source", "target.collection", "target", "split.key", "a!"),
                 message));
+    assertNull(response.requestId);
   }
 
   @Test
