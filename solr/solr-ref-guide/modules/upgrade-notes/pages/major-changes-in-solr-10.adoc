@@ -133,6 +133,8 @@ A request with no other parameters returns every collection.
 
 The v1 `CLUSTERSTATUS` command is unchanged, and `includeAll` still defaults to true.
 
+The SolrJ request for creating a replication-handler backup (`+POST /api/cores/{coreName}/replication/backups+`) is renamed from `ReplicationBackupsApi.CreateBackup1` to `ReplicationBackupsApi.CreateReplicationBackup`.
+Update any SolrJ code that uses the old class name.
 === Delete-by-Query Deletes Nested Descendants
 
 When the schema has the `\_nest_path_` field, a delete-by-query now also deletes all nested descendants of the documents it matches, at any depth.

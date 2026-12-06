@@ -133,7 +133,7 @@ public class SnapShooter {
       }
       if (dirFound == false) {
         throw new SolrException(
-            SolrException.ErrorCode.BAD_REQUEST,
+            SolrException.ErrorCode.NOT_FOUND,
             "Snapshot " + snapshotName + " cannot be found in directory: " + baseSnapDirPath);
       }
     } catch (IOException e) {
@@ -144,7 +144,7 @@ public class SnapShooter {
     }
   }
 
-  protected void deleteSnapAsync(final ReplicationHandler replicationHandler) {
+  public void deleteSnapAsync(final ReplicationHandler replicationHandler) {
     new Thread(() -> deleteNamedSnapshot(replicationHandler), "DeleteNamedSnapshot").start();
   }
 
