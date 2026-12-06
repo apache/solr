@@ -1765,7 +1765,11 @@ public class AtomicUpdatesTest extends SolrTestCaseJ4 {
   }
 
   /**
-   * Atomic updates of a doc with a poly field: of another field, of the poly field, removing it.
+   * Partial updates of a doc with a poly field: of another field, of the poly field, removing it.
+   *
+   * @param field a poly field (BBoxField, PointType, CurrencyFieldType in {@code schema.xml}) whose
+   *     sub-fields are stored or have docValues used as stored
+   * @param subQuery matches docs that have a value in one of the sub-fields of {@code field}
    */
   private void assertSubFieldsRegenerated(
       String field, String value, String query, String newValue, String newQuery, String subQuery) {

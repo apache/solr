@@ -507,13 +507,12 @@ public class DocumentBuilder {
    * their field's value; keeping the old values would add them twice.
    */
   public static void removeSubFields(SolrInputDocument doc, IndexSchema schema) {
-    List<String> subFields = new ArrayList<>();
-    for (SolrInputField field : doc) {
-      SchemaField sf = schema.getFieldOrNull(field.getName());
-      if (sf != null && sf.isPolyField() && field.getValueCount() > 0) {
-        subFields.addAll(sf.getType().getSubFieldNames(sf));
+    for (String name : new ArrayList<>(doc.getFieldNames())) {
+      SchemaField sf = schema.getFieldOrNull(name);
+      SolrInputField field = doc.getField(name);
+      if (sf != null && sf.isPolyField() && field != null && field.getValueCount() > 0) {
+        sf.getType().getSubFieldNames(sf).forEach(doc::removeField);
       }
     }
-    subFields.forEach(doc::removeField);
   }
 }

@@ -1,5 +1,5 @@
 title: >
-  Atomic updates and UPGRADEINDEX now work on documents with BBoxField, PointType or CurrencyFieldType
+  Partial updates and UPGRADEINDEX now work on documents with BBoxField, PointType or CurrencyFieldType
   fields whose sub-fields are stored or have docValues; they failed because the old sub-field values
   were indexed again next to the regenerated ones.
 type: fixed
