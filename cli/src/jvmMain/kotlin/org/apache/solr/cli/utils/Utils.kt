@@ -28,7 +28,7 @@ object Utils {
 
     private val httpClient = HttpClient {
         install(ContentNegotiation) {
-            json()
+            json(SolrJson)
         }
         defaultRequest {
             contentType(ContentType.Application.Json)
@@ -49,7 +49,7 @@ object Utils {
      */
     fun createHttpClient(credentials: String?) = HttpClient {
         install(ContentNegotiation) {
-            json()
+            json(SolrJson)
         }
         defaultRequest {
             contentType(ContentType.Application.Json)

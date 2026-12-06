@@ -31,6 +31,7 @@ import org.apache.solr.cli.EchoUtils.debug
 import org.apache.solr.cli.EchoUtils.err
 import org.apache.solr.cli.EchoUtils.info
 import org.apache.solr.cli.EchoUtils.success
+import org.apache.solr.cli.EchoUtils.warn
 import org.apache.solr.cli.domain.SolrState
 import org.apache.solr.cli.options.CommonOptions.credentialsOption
 import org.apache.solr.cli.options.CommonOptions.solrUrlOption
@@ -95,10 +96,18 @@ class StatusCommand : SuspendingCliktCommand(name = "status") {
         val pidFiles = instance.context().pidDir?.let(::PidFiles)
         val processes = InstanceDiscovery(platform().processes, pidFiles).findAll()
         if (processes.isNotEmpty()) {
-            val results = processes.map { process ->
-                async { checkSingleUrl(process.localUrl) }
+            val states = processes.map { process ->
+                async { process to SolrStateAnalyzer.getSolrState(process.localUrl, credentials) }
+            }.awaitAll()
+            states.forEach { (process, state) ->
+                val where = "port ${process.port} (pid ${process.pid}) at ${process.localUrl}"
+                when (state) {
+                    is SolrState.Online -> success("Solr running on $where in ${state.mode} mode.")
+                    is SolrState.AuthRequired -> info("Solr running on $where; authentication is required.")
+                    else -> warn("Solr process on $where does not respond.")
+                }
             }
-            val running = results.awaitAll().sum()
+            val running = states.count { it.second.isOnline }
             info("$running/${processes.size} Solr processes running.")
         } else if (!isCompact) info(message = "No Solr nodes are running.")
     }

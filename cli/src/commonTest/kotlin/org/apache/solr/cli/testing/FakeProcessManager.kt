@@ -17,6 +17,7 @@
 
 package org.apache.solr.cli.testing
 
+import org.apache.solr.cli.instance.SolrArguments
 import org.apache.solr.cli.platform.LaunchSpec
 import org.apache.solr.cli.platform.ProcessInfo
 import org.apache.solr.cli.platform.ProcessManager
@@ -37,7 +38,7 @@ class FakeProcessManager : ProcessManager {
         processes[pid] = ProcessInfo(
             pid = pid,
             command = "/usr/bin/java",
-            arguments = listOf("-Djetty.port=$port", "-jar", "start.jar"),
+            arguments = listOf(SolrArguments.portArgument(port), "-jar", "start.jar"),
             startTimeMillis = startTimeMillis,
         )
     }

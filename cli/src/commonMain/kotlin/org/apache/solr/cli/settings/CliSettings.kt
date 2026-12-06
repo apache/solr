@@ -87,10 +87,12 @@ class CliSettings(
 }
 
 /** The [CliSettings] of the running command tree. */
+/**
+ * The settings of the running command tree. Commands that run outside of `runCli` (for example in
+ * unit tests) see no environment variables and no config file, only the defaults.
+ */
 fun BaseCliktCommand<*>.cliSettings(): CliSettings =
-    checkNotNull(currentContext.data[CliSettings.CONTEXT_KEY] as? CliSettings) {
-        "Settings are not available: run the command through runCli"
-    }
+    currentContext.data.getOrPut(CliSettings.CONTEXT_KEY) { CliSettings(emptyMap()) } as CliSettings
 
 /** All settings, see [CliSettings.settings]. */
 fun BaseCliktCommand<*>.settings(): Settings = cliSettings().settings

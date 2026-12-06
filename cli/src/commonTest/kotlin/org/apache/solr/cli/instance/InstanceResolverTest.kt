@@ -41,7 +41,7 @@ class InstanceResolverTest {
         assertNull(context.dataHome)
         assertEquals(8983, context.port)
         assertEquals(UrlScheme.http, context.scheme)
-        assertEquals("http://127.0.0.1:8983", context.solrUrl)
+        assertEquals("http://127.0.0.1:8983/solr", context.solrUrl)
     }
 
     @Test
@@ -64,7 +64,7 @@ class InstanceResolverTest {
         assertNull(context.serverDir)
         assertNull(context.logsDir)
         assertNull(context.pidDir)
-        assertEquals("http://127.0.0.1:8984", context.solrUrl)
+        assertEquals("http://127.0.0.1:8984/solr", context.solrUrl)
     }
 
     @Test
@@ -88,7 +88,7 @@ class InstanceResolverTest {
     fun sslSwitchesSchemeAndUrlToHttps() {
         val context = resolver("solr.ssl.enabled" to "true", "solr.host" to "localhost").local()
         assertEquals(UrlScheme.https, context.scheme)
-        assertEquals("https://localhost:8983", context.solrUrl)
+        assertEquals("https://localhost:8983/solr", context.solrUrl)
     }
 
     @Test

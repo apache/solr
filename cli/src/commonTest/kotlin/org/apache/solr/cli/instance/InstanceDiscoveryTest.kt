@@ -60,6 +60,13 @@ class InstanceDiscoveryTest {
     }
 
     @Test
+    fun theStartCommandLineOfSolrNamesThePortWithSolrPortListen() {
+        assertEquals("-Dsolr.port.listen=8983", SolrArguments.portArgument(8983))
+        assertEquals(8984, SolrArguments.port(listOf("-server", "-Dsolr.port.listen=8984", "-jar", "start.jar")))
+        assertEquals(8983, SolrArguments.port(listOf("-Djetty.port=9999")), "the old name is not used by Solr any more")
+    }
+
+    @Test
     fun findDoesNotConfuseAPortWithOneThatStartsTheSame() = runTest {
         processes.solr(12, 89831)
         assertNull(discovery.find(8983))
@@ -89,7 +96,7 @@ class InstanceDiscoveryTest {
     @Test
     fun theSchemeFollowsTheJettyModule() = runTest {
         processes.processes[10] = ProcessInfo(
-            10, "/usr/bin/java", listOf("-Djetty.port=8983", "-jar", "start.jar", "--module=https"), 1_000,
+            10, "/usr/bin/java", listOf("-Dsolr.port.listen=8983", "-jar", "start.jar", "--module=https"), 1_000,
         )
         assertEquals(UrlScheme.https, discovery.find(8983)?.scheme)
     }
@@ -102,7 +109,7 @@ class InstanceDiscoveryTest {
 
     @Test
     fun localUrlIsAWellFormedUrlOfTheScheme() {
-        assertEquals("http://127.0.0.1:8983", SolrProcess(1, 8983, UrlScheme.http).localUrl)
-        assertEquals("https://127.0.0.1:8984", SolrProcess(1, 8984, UrlScheme.https).localUrl)
+        assertEquals("http://127.0.0.1:8983/solr", SolrProcess(1, 8983, UrlScheme.http).localUrl)
+        assertEquals("https://127.0.0.1:8984/solr", SolrProcess(1, 8984, UrlScheme.https).localUrl)
     }
 }

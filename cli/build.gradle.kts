@@ -1,4 +1,4 @@
-﻿/*
+/*
  * Licensed to the Apache Software Foundation (ASF) under one or more
  * contributor license agreements.  See the NOTICE file distributed with
  * this work for additional information regarding copyright ownership.
@@ -37,7 +37,23 @@ spotless {
 kotlin {
     jvmToolchain(21)
 
-    jvm()
+    jvm {
+        // End-to-end tests run the CLI in-process against an unpacked Solr distribution.
+        val main = compilations.getByName("main")
+        compilations.create("e2eTest") {
+            associateWith(main)
+            defaultSourceSet {
+                kotlin.srcDir("src/e2eTest/kotlin")
+                dependencies {
+                    implementation(kotlin("test-junit5"))
+                    implementation(libs.kotlinx.coroutines.core)
+                    implementation(project.dependencies.platform(libs.junit.bom))
+                    implementation(libs.junit.jupiter)
+                    runtimeOnly(libs.junit.platform.launcher)
+                }
+            }
+        }
+    }
 
     sourceSets {
         commonMain.dependencies {
@@ -100,4 +116,17 @@ tasks.register<Sync>("installDist") {
         filePermissions { unix("0755") }
     }
     into("lib") { from(runtimeFiles) }
+}
+
+// Needs a Solr distribution: `./gradlew -p solr/packaging dev`, or pass -Psolr.dist=<directory>.
+tasks.register<Test>("e2eTest") {
+    group = "verification"
+    description = "Runs the end-to-end tests against a Solr distribution."
+    val e2e = kotlin.jvm().compilations.getByName("e2eTest")
+    classpath = files(e2e.output.allOutputs, e2e.runtimeDependencyFiles)
+    testClassesDirs = e2e.output.classesDirs
+    (findProperty("solr.dist") as String?)?.let { systemProperty("solr.cli.dist", it) }
+    systemProperty("solr.cli.e2e.ports", layout.buildDirectory.dir("e2e-ports").get().asFile.path)
+    testLogging { events("failed", "skipped") }
+    outputs.upToDateWhen { false }
 }

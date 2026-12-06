@@ -33,7 +33,7 @@ internal class InstanceDiscovery(
     /** The Solr listening on [port], if any. */
     suspend fun find(port: Int): SolrProcess? {
         val pid = pidFiles?.verifiedPid(port, processes)
-            ?: processes.findJavaProcesses("start.jar", "-Djetty.port=$port").firstOrNull()
+            ?: processes.findJavaProcesses("start.jar", SolrArguments.portArgument(port)).firstOrNull()
             ?: return null
         return SolrProcess(pid, port, SolrArguments.scheme(processes.info(pid)?.arguments))
     }

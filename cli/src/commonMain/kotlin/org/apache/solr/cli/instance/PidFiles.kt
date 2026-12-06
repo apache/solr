@@ -78,7 +78,7 @@ internal class PidFiles(private val dir: Path) {
             abs(started - record.startTimeMillis) <= START_TIME_TOLERANCE_MILLIS
         val startConflicts = started != null && record.startTimeMillis != null && !startMatches
         val isSolr = if (info.arguments != null) {
-            info.isJavaProcessWith("start.jar", "-Djetty.port=$port") && !startConflicts
+            info.isJavaProcessWith("start.jar", SolrArguments.portArgument(port)) && !startConflicts
         } else {
             info.isJavaProcess() && startMatches
         }
