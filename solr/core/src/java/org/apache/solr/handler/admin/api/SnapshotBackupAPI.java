@@ -24,21 +24,18 @@ import static org.apache.solr.handler.ReplicationHandler.EXCEPTION;
 import static org.apache.solr.handler.ReplicationHandler.MESSAGE;
 import static org.apache.solr.handler.ReplicationHandler.OK_STATUS;
 import static org.apache.solr.handler.admin.api.ReplicationAPIBase.STATUS;
-
 import static org.apache.solr.security.PermissionNameProvider.Name.CORE_EDIT_PERM;
 import static org.apache.solr.security.PermissionNameProvider.Name.CORE_READ_PERM;
 
 import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import jakarta.inject.Inject;
 import java.io.IOException;
-import java.lang.invoke.MethodHandles;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Future;
-
 import java.util.function.Consumer;
 import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.api.endpoint.ReplicationBackupApis;
@@ -66,9 +63,6 @@ import org.apache.solr.handler.SnapShooter;
 import org.apache.solr.handler.api.V2ApiUtils;
 import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.response.SolrQueryResponse;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 
 /**
  * v2 API implementation for replication-handler based backup creation, restore, and deletion.
