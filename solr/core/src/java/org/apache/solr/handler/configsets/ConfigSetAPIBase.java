@@ -35,7 +35,6 @@ import org.apache.solr.cloud.api.collections.DistributedCollectionConfigSetComma
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.ZkNodeProps;
 import org.apache.solr.common.params.ConfigSetParams;
-import org.apache.solr.common.util.ContentStream;
 import org.apache.solr.common.util.EnvUtils;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.Utils;
@@ -43,6 +42,7 @@ import org.apache.solr.core.ConfigSetService;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
+import org.apache.solr.util.ContentStream;
 import org.apache.zookeeper.KeeperException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -134,12 +134,12 @@ public class ConfigSetAPIBase extends JerseyResource {
       SimpleOrderedMap<?> exp = (SimpleOrderedMap<?>) response.getResponse().get("exception");
       if (exp != null) {
         Integer code = (Integer) exp.get("rspCode");
-        rsp.setException(
-            new SolrException(
-                code != null && code != -1
-                    ? SolrException.ErrorCode.getErrorCode(code)
-                    : SolrException.ErrorCode.SERVER_ERROR,
-                (String) exp.get("msg")));
+        // throw rather than rsp.setException(): v2 APIs return their own response and ignore rsp
+        throw new SolrException(
+            code != null && code != -1
+                ? SolrException.ErrorCode.getErrorCode(code)
+                : SolrException.ErrorCode.SERVER_ERROR,
+            (String) exp.get("msg"));
       }
     } else {
       if (System.nanoTime() - time

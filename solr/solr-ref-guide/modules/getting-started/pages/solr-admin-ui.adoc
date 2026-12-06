@@ -23,14 +23,16 @@ Solr features a Web interface that provides online access to many Solr configura
 
 === Dashboard
 
-Accessing the URL `\http://hostname:8983/solr/` will show the main dashboard, which is divided into two parts.
+Accessing the URL `\http://hostname:8983/solr/` opens the Cluster Nodes page in SolrCloud, or the Dashboard in standalone. The Dashboard is divided into two parts.
 
 .Solr Dashboard
 image::solr-admin-ui/dashboard.png[image,height=400]
 
 The left-side of the screen is a menu under the Solr logo that provides the navigation through the screens of the UI.
 
-The first set of links are for system-level information and configuration and provide access to xref:deployment-guide:configuring-logging.adoc#logging-screen[Logging Screen], xref:deployment-guide:collections-core-admin.adoc[], and xref:deployment-guide:jvm-settings.adoc#java-properties-screen[Java Properties Screen], among other things.
+The first set of links is split into Cluster (SolrCloud) and Node sections.
+On SolrCloud, the Node Selector starts empty like the Collection Selector; pick a live node to show Dashboard, Logging, Java Properties, Thread Dump, and Cores for that node.
+Logging → Level stays cluster-wide.
 
 At the end of this information is at least one pulldown listing Solr cores configured for this instance.
 On xref:cluster-types.adoc#solrcloud-clusters[SolrCloud] nodes, an additional pulldown list shows all collections in this cluster.
@@ -179,7 +181,6 @@ Here are sections throughout the Guide describing each screen of the Admin UI:
 // tag::ui-core-tools[]
 [cols="1,1",frame=none,grid=none,stripes=none]
 |===
-| xref:deployment-guide:ping.adoc[]: Ping a named core to determine whether it is active.
 | xref:deployment-guide:plugins-stats-screen.adoc[]: Statistics for request handlers, search components, plugins, and other installed components.
 | xref:deployment-guide:user-managed-index-replication.adoc#replication-screen[Replication Screen]: Enable replication for a core and view current replication status.
 | xref:configuration-guide:index-segments-merging.adoc#segments-info-screen[Segments Info Screen]: Visualization of the underlying Lucene index segments.

@@ -36,7 +36,6 @@ import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
-import org.apache.solr.common.util.ContentStreamBase;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.StrUtils;
@@ -49,6 +48,7 @@ import org.apache.solr.response.RawResponseWriter;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.security.AuthorizationContext;
 import org.apache.solr.security.PermissionNameProvider;
+import org.apache.solr.util.ContentStreamBase;
 import org.apache.zookeeper.KeeperException;
 import org.eclipse.jetty.http.MimeTypes;
 import org.slf4j.Logger;
@@ -137,7 +137,10 @@ public class ShowFileRequestHandler extends RequestHandlerBase implements Permis
       throws InterruptedException, KeeperException, IOException {
 
     CoreContainer coreContainer = req.getCoreContainer();
-    if (coreContainer.isZooKeeperAware()) {
+    // TODO use ConfigSetService API instead of coding two implementations here.
+    //  Albeit ConfigSetService doesn't support cores with an instanceDir local config.
+    //  Maybe we drop support for that here, or we add such support.
+    if (req.getCore().getResourceLoader() instanceof ZkSolrResourceLoader) {
       showFromZooKeeper(req, rsp, coreContainer);
     } else {
       showFromFileSystem(req, rsp);
@@ -172,12 +175,8 @@ public class ShowFileRequestHandler extends RequestHandlerBase implements Permis
         List<String> fchildren = zkClient.getChildren(adminFile + "/" + f, null);
         if (fchildren.size() > 0) {
           fileInfo.add("directory", true);
-        } else {
-          // TODO? content type
-          fileInfo.add("size", f.length());
         }
-        // TODO: ?
-        // fileInfo.add( "modified", new Date( f.lastModified() ) );
+        // TODO: "size" (of file)?  "modified" (timestamp)?
       }
       rsp.add("files", files);
     } else {

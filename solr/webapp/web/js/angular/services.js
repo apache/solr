@@ -21,6 +21,13 @@ var solrAdminServices = angular.module('solrAdminServices', ['ngResource']);
 // ApiClient.instance is shared across every *V2 factory below.
 solrApi.ApiClient.instance.cache = false;
 
+/** Returns a new instance of the named generated v2 API (e.g. 'CollectionsApi'). */
+function newV2Api(apiName) {
+  solrApi.ApiClient.instance.basePath = '/api';
+  delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
+  return new solrApi[apiName]();
+}
+
 solrAdminServices.factory('Metrics',
   ['$resource', 'PrometheusParser', function($resource, PrometheusParser) {
     return $resource('admin/metrics', {"wt":"prometheus", "node": "@node", "_":Date.now()}, {
@@ -92,84 +99,171 @@ solrAdminServices.factory('Metrics',
       }
       return {handle: handle};
     }])
-.factory('CollectionsV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.CollectionsApi();
-    })
-.factory('CoresV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.CoresApi();
-    })
-.factory('LoggingV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.LoggingApi();
-    })
-.factory('SystemV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.SystemApi();
-    })
-.factory('AliasesV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.AliasesApi();
-    })
-.factory('ShardsV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.ShardsApi();
-    })
-.factory('ReplicasV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.ReplicasApi();
-    })
-.factory('ConfigSetsV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.ConfigsetsApi();
-    })
-.factory('ClusterV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.ClusterApi();
-    })
-.factory('SegmentsV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.SegmentsApi();
-    })
-.factory('SchemaDesignerV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.SchemaDesignerApi();
-    })
-.factory('SchemaV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.SchemaApi();
-    })
-.factory('ConfigV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.ConfigApi();
-    })
+.factory('NodeTarget',
+    ['$rootScope', function($rootScope) {
+      var STORAGE_KEY = 'adminui.selectedNode';
+      var state = {
+        localNode: null,
+        selectedNode: sessionStorage.getItem(STORAGE_KEY) || null,
+        liveNodes: [],
+        ready: false
+      };
+
+      function isRemote() {
+        return !!(state.selectedNode && state.localNode && state.selectedNode !== state.localNode);
+      }
+
+      function persistSelected() {
+        if (state.selectedNode) {
+          sessionStorage.setItem(STORAGE_KEY, state.selectedNode);
+        } else {
+          sessionStorage.removeItem(STORAGE_KEY);
+        }
+      }
+
+      function isNodeScopedUrl(url) {
+        url = url || '';
+        return /\/api\/node\/(system|threads|properties|logging\/messages)(?:\?|$)/.test(url)
+            || /\/api\/cores(?:\?|$)/.test(url);
+      }
+
+      var pendingTarget = null;
+
+      function withNodes(opts) {
+        opts = opts || {};
+        if (isRemote()) {
+          pendingTarget = state.selectedNode;
+        }
+        return opts;
+      }
+
+      function unwrap(data, response) {
+        if (!isRemote()) {
+          return data;
+        }
+        var body = (response && response.body) || data || {};
+        if (state.selectedNode && body[state.selectedNode]) {
+          return body[state.selectedNode];
+        }
+        return data;
+      }
+
+      function needsSelection() {
+        return state.liveNodes.length > 1 && !state.selectedNode;
+      }
+
+      function publish() {
+        $rootScope.localNode = state.localNode;
+        $rootScope.selectedNode = state.selectedNode;
+        $rootScope.liveNodes = state.liveNodes;
+        $rootScope.viewingRemoteNode = isRemote();
+        $rootScope.needsNodeSelection = needsSelection();
+      }
+
+      function markReady() {
+        if (!state.ready) {
+          state.ready = true;
+          publish();
+        }
+      }
+
+      function whenReady(fn, scope) {
+        if (state.ready) {
+          fn();
+          return angular.noop;
+        }
+        var unwatch = $rootScope.$watch(function() { return state.ready; }, function(ready) {
+          if (!ready) {
+            return;
+          }
+          unwatch();
+          fn();
+        });
+        if (scope) {
+          scope.$on('$destroy', unwatch);
+        }
+        return unwatch;
+      }
+
+      function setLocalNode(nodeName) {
+        state.localNode = nodeName;
+        publish();
+      }
+
+      function setLiveNodes(nodes) {
+        state.liveNodes = (nodes || []).slice().sort();
+        if (state.liveNodes.length <= 1) {
+          state.selectedNode = state.localNode || state.liveNodes[0] || null;
+          persistSelected();
+        } else if (state.selectedNode && state.liveNodes.indexOf(state.selectedNode) === -1) {
+          state.selectedNode = null;
+          persistSelected();
+        }
+        publish();
+        markReady();
+      }
+
+      function selectNode(nodeName) {
+        if (!nodeName || nodeName === state.selectedNode) {
+          return false;
+        }
+        state.selectedNode = nodeName;
+        persistSelected();
+        publish();
+        return true;
+      }
+
+      function clear() {
+        state.localNode = null;
+        state.selectedNode = null;
+        state.liveNodes = [];
+        persistSelected();
+        publish();
+        markReady();
+      }
+
+      var plugins = solrApi.ApiClient.instance.plugins || [];
+      plugins.push(function(request) {
+        var target = pendingTarget;
+        pendingTarget = null;
+        if (!target) {
+          return request;
+        }
+        var method = (request.method || 'GET').toUpperCase();
+        if (method === 'GET' && isNodeScopedUrl(request.url)) {
+          request.set('X-Solr-targetNode', target);
+        }
+        return request;
+      });
+      solrApi.ApiClient.instance.plugins = plugins;
+
+      return {
+        state: state,
+        isRemote: isRemote,
+        needsSelection: needsSelection,
+        withNodes: withNodes,
+        unwrap: unwrap,
+        setLocalNode: setLocalNode,
+        setLiveNodes: setLiveNodes,
+        selectNode: selectNode,
+        clear: clear,
+        markReady: markReady,
+        whenReady: whenReady
+      };
+    }])
+.factory('CollectionsV2', function() { return newV2Api('CollectionsApi'); })
+.factory('CoresV2', function() { return newV2Api('CoresApi'); })
+.factory('LoggingV2', function() { return newV2Api('LoggingApi'); })
+.factory('SystemV2', function() { return newV2Api('SystemApi'); })
+.factory('AliasesV2', function() { return newV2Api('AliasesApi'); })
+.factory('ShardsV2', function() { return newV2Api('ShardsApi'); })
+.factory('ReplicasV2', function() { return newV2Api('ReplicasApi'); })
+.factory('ConfigSetsV2', function() { return newV2Api('ConfigsetsApi'); })
+.factory('ClusterV2', function() { return newV2Api('ClusterApi'); })
+.factory('SegmentsV2', function() { return newV2Api('SegmentsApi'); })
+.factory('SchemaDesignerV2', function() { return newV2Api('SchemaDesignerApi'); })
+.factory('SchemaV2', function() { return newV2Api('SchemaApi'); })
+.factory('ConfigV2', function() { return newV2Api('ConfigApi'); })
 .factory('ConfigSetFiles',
  ['$http', function ($http) {
     // Fetches a single file from a configset via V2 /api/configsets/{name}/files/{path}.
@@ -227,18 +321,8 @@ solrAdminServices.factory('Metrics',
       }
     };
   }])
-.factory('NodeV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.NodeApi();
-    })
-.factory('ReplicationV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.ReplicationApi();
-    })
+.factory('NodeV2', function() { return newV2Api('NodeApi'); })
+.factory('ReplicationV2', function() { return newV2Api('ReplicationApi'); })
 .factory('Replication',
   ['$resource', function($resource) {
     return $resource(':core/replication', {'wt':'json', core: "@core", '_':Date.now()}, {
@@ -260,12 +344,7 @@ solrAdminServices.factory('Metrics',
       "postCsv": {headers: {'Content-type': 'application/csv'}, method: "POST", params: {handler: '@handler'}}
     });
   }])
-.factory('ParamSetsV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.ParamSetsApi();
-    })
+.factory('ParamSetsV2', function() { return newV2Api('ParamSetsApi'); })
 .factory('ParamSet',
   ['$resource', function($resource) {
     // Creating, updating and deleting paramsets is still on ModifyParamSetAPI (/config/params) --
@@ -334,15 +413,6 @@ solrAdminServices.factory('Metrics',
     return $resource(':core/analysis/field', {core: '@core', wt:'json', _:Date.now()}, {
       "field": {params: {"analysis.showmatch": true}}
     });
-  }])
-.factory('Ping',
-  ['$resource', function($resource) {
-    return $resource(':core/admin/ping', {wt:'json', core: '@core', ts:Date.now(), _:Date.now()}, {
-     "ping": {},
-     "enable": {params:{action:"enable"}, headers: {doNotIntercept: "true"}},
-     "disable": {params:{action:"disable"}, headers: {doNotIntercept: "true"}},
-     "status": {params:{action:"status"}, headers: {doNotIntercept: "true"}
-    }});
   }])
 .factory('Files',
   ['$resource', function($resource) {

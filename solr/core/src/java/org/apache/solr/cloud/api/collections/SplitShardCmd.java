@@ -342,7 +342,7 @@ public class SplitShardCmd implements CollApiCmds.CollectionApiCommand {
                           .subRequestContext(DELETESHARD, null)
                           .withClusterState(clusterState),
                       m,
-                      new NamedList<>());
+                      new SimpleOrderedMap<>());
             } catch (Exception e) {
               throw new SolrException(
                   SolrException.ErrorCode.SERVER_ERROR,
@@ -992,7 +992,7 @@ public class SplitShardCmd implements CollApiCmds.CollectionApiCommand {
             .call(
                 adminCmdContext.subRequestContext(DELETESHARD, null).withClusterState(clusterState),
                 m,
-                new NamedList<>());
+                new SimpleOrderedMap<>());
       } catch (Exception e) {
         log.warn(
             "Cleanup failed after failed split of {}/{} : (deleting existing sub shard{})",
