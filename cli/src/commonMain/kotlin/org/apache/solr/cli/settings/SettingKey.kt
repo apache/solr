@@ -1,0 +1,81 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.apache.solr.cli.settings
+
+/**
+ * Returns the environment variable that belongs to the canonical setting [key].
+ *
+ * The name is derived mechanically: `solr.ssl.key-store` becomes `SOLR_SSL_KEY_STORE`.
+ */
+fun envNameOf(key: String): String {
+    require(key.startsWith("solr.")) { "Setting key '$key' must start with 'solr.'" }
+    return key.uppercase().replace('.', '_').replace('-', '_')
+}
+
+/**
+ * Definition of a single setting: its canonical [key] (lower-case, dot separated, kebab-case words),
+ * the optional [default] and how a raw string value is parsed.
+ *
+ * Settings resolve in the order flag, environment variable, config file, default (see [Settings]).
+ */
+class SettingKey<T> private constructor(
+    val key: String,
+    val default: T?,
+    val isBoolean: Boolean,
+    private val parser: (String) -> T,
+) {
+
+    /** Environment variable that carries this setting. */
+    val envName: String = envNameOf(key)
+
+    /** Parses [raw], naming the key and environment variable if the value is invalid. */
+    fun parse(raw: String): T = try {
+        parser(raw.trim())
+    } catch (e: IllegalArgumentException) {
+        throw IllegalArgumentException(
+            "Invalid value '$raw' for setting $key (environment variable $envName)",
+            e,
+        )
+    }
+
+    override fun toString(): String = key
+
+    companion object {
+        fun string(key: String, default: String? = null) =
+            SettingKey(key, default, false) { it }
+
+        fun int(key: String, default: Int? = null) =
+            SettingKey(key, default, false) { it.toInt() }
+
+        fun long(key: String, default: Long? = null) =
+            SettingKey(key, default, false) { it.toLong() }
+
+        fun boolean(key: String, default: Boolean? = null) =
+            SettingKey(key, default, true) {
+                when (it.lowercase()) {
+                    "true" -> true
+                    "false" -> false
+                    else -> throw IllegalArgumentException("Expected true or false")
+                }
+            }
+
+        /** A whitespace separated list (also how list values of the config file are represented). */
+        fun list(key: String, default: List<String>? = null) =
+            SettingKey(key, default, false) { raw -> raw.split(Regex("""\s+""")).filter { it.isNotEmpty() } }
+    }
+}

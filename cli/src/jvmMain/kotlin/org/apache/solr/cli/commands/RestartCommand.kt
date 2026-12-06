@@ -27,7 +27,7 @@ import com.github.ajalt.clikt.parameters.options.required
 import com.github.ajalt.clikt.parameters.types.file
 import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.restrictTo
-import org.apache.solr.cli.Environment
+import org.apache.solr.cli.Constants
 import org.apache.solr.cli.domain.UserLimits
 import org.apache.solr.cli.services.UserLimitsChecker.checkUserLimits
 
@@ -41,13 +41,13 @@ class RestartCommand : SuspendingCliktCommand(name = "restart") {
         .int()
         .restrictTo(0..UShort.MAX_VALUE.toInt())
         .default(
-            value = Environment.SOLR_PORT,
+            value = Constants.DEFAULT_SOLR_PORT,
             defaultForHelp = "Uses environment variable SOLR_PORT if present and falls back to 8983."
         )
 
     private val zkHost by option("-z", "--zk-host")
         .help("Zookeeper connection string; unnecessary if ZK_HOST is defined in solr.in.sh")
-        .default(Environment.ZK_HOST)
+        .default(Constants.DEFAULT_ZK_HOST)
 
     private val solrHome by option("--solr-home")
         .help {
