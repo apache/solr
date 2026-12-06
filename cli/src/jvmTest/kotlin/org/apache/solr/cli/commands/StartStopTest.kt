@@ -31,6 +31,7 @@ import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.files.SystemTemporaryDirectory
 import org.apache.solr.cli.domain.UserLimits
 import org.apache.solr.cli.instance.PidFiles
+import org.apache.solr.cli.instance.SolrArguments
 import org.apache.solr.cli.instance.StopSignal
 import org.apache.solr.cli.platform.ExecutableFinder
 import org.apache.solr.cli.platform.PlatformServices
@@ -55,7 +56,7 @@ class StartStopTest {
             // a Solr that gets the signal ends by itself
             if (signalDelivered) {
                 processes.processes.values
-                    .filter { "-Djetty.port=${port + 1000}" in it.arguments.orEmpty() }
+                    .filter { SolrArguments.portArgument(port + 1000) in it.arguments.orEmpty() }
                     .forEach { processes.processes.remove(it.pid) }
             }
             return signalDelivered

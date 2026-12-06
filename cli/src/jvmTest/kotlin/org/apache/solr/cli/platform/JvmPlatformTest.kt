@@ -120,6 +120,7 @@ class JvmProcessManagerTest {
             assertFalse(pid in processes.findJavaProcesses("ChildMain"))
         } finally {
             processes.terminate(pid, force = true)
+            awaitStopped(pid) // the temporary directory cannot be deleted while the child runs in it
         }
     }
 }
@@ -143,6 +144,12 @@ class JvmPrivilegesTest {
     @Test
     fun elevationCheckDoesNotThrow() {
         JvmPrivileges().isElevated()
+    }
+
+    @Test
+    fun windowsIsNeverElevatedByGroupMembershipAlone() {
+        // an administrator's filtered token still lists the Administrators group
+        assertFalse(JvmPrivileges(windows = true).isElevated())
     }
 }
 

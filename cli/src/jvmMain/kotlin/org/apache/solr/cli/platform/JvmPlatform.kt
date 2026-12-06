@@ -17,7 +17,6 @@
 
 package org.apache.solr.cli.platform
 
-import com.sun.security.auth.module.NTSystem
 import com.sun.security.auth.module.UnixSystem
 import java.io.File
 import java.lang.ProcessBuilder.Redirect
@@ -106,14 +105,16 @@ class JvmUserLimits : UserLimitsReader {
     }
 }
 
-/** Root on Unix, member of the Administrators group on Windows. */
-class JvmPrivileges : Privileges {
-    override fun isElevated(): Boolean = try {
-        if (OperatingSystem.current == OperatingSystem.Windows) {
-            NTSystem().groupIDs.orEmpty().contains("S-1-5-32-544")
-        } else {
-            UnixSystem().uid == 0L
-        }
+/**
+ * Root on Unix. Windows has no counterpart that the JVM can see: the filtered token of an
+ * administrator still lists the Administrators group, so group membership says nothing about
+ * elevation, and Solr is routinely run by administrators there.
+ */
+class JvmPrivileges(
+    private val windows: Boolean = OperatingSystem.current == OperatingSystem.Windows,
+) : Privileges {
+    override fun isElevated(): Boolean = !windows && try {
+        UnixSystem().uid == 0L
     } catch (_: Exception) {
         false
     } catch (_: LinkageError) {

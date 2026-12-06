@@ -41,6 +41,14 @@ import kotlin.io.path.absolutePathString
 import kotlin.io.path.createDirectories
 import org.apache.solr.cli.EchoUtils.debug
 import org.apache.solr.cli.EchoUtils.err
+import org.apache.solr.cli.EchoUtils.info
+import org.apache.solr.cli.EchoUtils.success
+import org.apache.solr.cli.services.SolrStateAnalyzer
+import org.apache.solr.cli.settings.settingOption
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import org.apache.solr.cli.StatusCode
 import org.apache.solr.cli.domain.MemoryAllocation
 import org.apache.solr.cli.domain.PlacementPluginMode
@@ -52,6 +60,7 @@ import org.apache.solr.cli.options.SecurityManagerOptions
 import org.apache.solr.cli.options.SecurityOptions
 import org.apache.solr.cli.instance.InstanceOptions
 import org.apache.solr.cli.instance.PidFiles
+import org.apache.solr.cli.instance.SolrArguments
 import org.apache.solr.cli.options.JavaPaths
 import org.apache.solr.cli.platform.LaunchSpec
 import org.apache.solr.cli.settings.SettingKeys
@@ -130,6 +139,10 @@ internal class StartCommand : SuspendingCliktCommand(name = "start") {
         }
         .flag()
 
+    private val startWaitSeconds by settingOption("--wait", key = SettingKeys.START_WAIT_SECONDS, metavar = "seconds")
+        .int()
+        .help("Seconds to wait for Solr to answer after it was started.")
+
     private val force by option("-f", "--force")
         .help("Force option in case Solr is run as root.")
         .flag()
@@ -193,15 +206,6 @@ internal class StartCommand : SuspendingCliktCommand(name = "start") {
         hidden = true,
     ).long()
         .default(30000)
-
-    // TODO See if this is identical with zk client timeout
-    private val zkWait by option(
-        envvar = "SOLR_WAIT_FOR_ZK",
-        valueSourceKey = "solr.zk.wait",
-        hidden = true,
-    ).help("Time in seconds Solr will try to connect to Zookeeper before throwing a timeout.")
-        .long()
-        .default(30) // TODO Default value not set by CLI
 
     private val zkCreateChRoot by option(
         envvar = "SOLR_ZK_CREATE_CHROOT",
@@ -438,8 +442,8 @@ internal class StartCommand : SuspendingCliktCommand(name = "start") {
             *composeAclsArguments(),
             *composeJmxArguments(),
             *composeSolrModeArguments(),
-            "-Dsolr.log.dir=${solrContextOptions.logsDirectory.absolutePathString()}",
-            "-Djetty.port=${connectionOptions.port}",
+            "-Dsolr.logs.dir=${solrContextOptions.logsDirectory.absolutePathString()}",
+            SolrArguments.portArgument(connectionOptions.port),
             "-DSTOP.PORT=$stopPort", // TODO Update STOP.PORT to solr.stop.port globally
             "-DSTOP.KEY=$stopKey", // TODO Update STOP.KEY to solr.stop.key globally
             *connectionOptions.composeHostArguments(),
@@ -448,19 +452,22 @@ internal class StartCommand : SuspendingCliktCommand(name = "start") {
             "-XX:+CrashOnOutOfMemoryError", // ensures that Solr crashes whenever OOME is thrown
             "-XX:ErrorFile=${errorFile.absolutePathString()}",
             "-Djetty.home=${solrContextOptions.serverDirectory.absolutePathString()}",
+            "-Dsolr.solr.home=${solrContextOptions.solrHome.absolutePathString()}",
+            "-Dsolr.install.dir=${solrContextOptions.installDirectory.absolutePathString()}",
+            "-Djava.io.tmpdir=${Path.of(System.getProperty("java.io.tmpdir")).toRealPath()}",
             *composeLog4JArguments(),
             *composePluginArguments(),
             *composeFeatureArguments(),
             *composeNetworkArguments(),
             "-Xss${javaStackSize}",
-            "-DwaitForZk=$zkWait",
             *listOfNotNull(
                 solrContextOptions.dataHome?.let { "-Dsolr.data.home=${it.absolutePathString()}" },
             ).toTypedArray(),
-            "-Dsolr.deleteUnknownCores=$deleteUnknownCores",
+            *(if (deleteUnknownCores) arrayOf("-Dsolr.cloud.startup.delete.unknown.cores.enabled=true") else emptyArray()),
             *securityOptions.composeSecurityArguments(),
             "--add-modules",
             "jdk.incubator.vector",
+            "--enable-native-access=ALL-UNNAMED",
             *authOptions.composeAuthArguments(),
             *internalOptions.toTypedArray(),
             *composeHeapDumpArguments(),
@@ -489,26 +496,66 @@ internal class StartCommand : SuspendingCliktCommand(name = "start") {
             // TODO 1>"$SOLR_LOGS_DIR/solr-$SOLR_PORT-console.log" 2>&1 & echo $! > "$SOLR_PID_DIR/solr-$SOLR_PORT.pid"
         )
 
+        debug(verbose) { "Starting Solr with: " + command.joinToString(" ") { redacted(it) } }
+
         if (foreground) CommandExecutor.executeInForeground(
             command = command,
             workingDir = solrContextOptions.serverDirectory,
         ) else {
             val port = connectionOptions.port
             val processes = platform().processes
+            val logFile = solrContextOptions.logsDirectory.resolve("solr-$port-console.log").absolutePathString()
             val pid = processes.launch(
                 LaunchSpec(
                     command = command.toList(),
                     workDir = solrContextOptions.serverDirectory.absolutePathString(),
                     env = emptyMap(),
-                    logFile = solrContextOptions.logsDirectory.resolve("solr-$port-console.log").absolutePathString(),
+                    logFile = logFile,
                 ),
             )
             PidFiles(KxPath(solrContextOptions.pidDirectory.absolutePathString()))
                 .write(port, pid, processes.info(pid)?.startTimeMillis)
 
+            awaitStarted(pid, port, logFile)
+
             // TODO Linux: Check for low entropy
             // TODO Wait for Solr to come online
             debug(verbose) { "Solr server started." }
+        }
+    }
+
+    /** Hides the value of arguments that carry secrets, so that they never end up in output. */
+    private fun redacted(argument: String): String =
+        if (SECRET_ARGUMENT.containsMatchIn(argument)) argument.substringBefore('=') + "=***" else argument
+
+    /** Waits until Solr answers, or reports that it did not and exits with an error. */
+    private suspend fun awaitStarted(pid: Long, port: Int, logFile: String) {
+        val wait = (startWaitSeconds ?: settings()[SettingKeys.START_WAIT_SECONDS]).seconds
+        val scheme = instanceOptions.context(mapOf(SettingKeys.PORT.key to port.toString())).scheme
+        val url = "${scheme.name}://127.0.0.1:$port/solr"
+        info("Waiting up to ${wait.inWholeSeconds} seconds to see Solr running on port $port ...")
+        val processes = platform().processes
+        val started = withTimeoutOrNull(wait) {
+            while (processes.isRunning(pid)) {
+                try {
+                    val state = SolrStateAnalyzer.getSolrState(url)
+                    debug(verbose) { "Solr state at $url: $state" }
+                    if (state.isOnline) return@withTimeoutOrNull true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    debug(verbose) { "Solr not answering yet at $url: $e" }
+                }
+                delay(1.seconds)
+            }
+            false
+        } ?: false
+        if (started) {
+            success("Started Solr server on port $port (pid $pid). Happy searching!")
+        } else {
+            val reason = if (processes.isRunning(pid)) "did not come online in time" else "stopped right after it was started"
+            err(message = "Solr on port $port $reason. See $logFile for details.")
+            currentContext.exitProcess(StatusCode.GENERAL_ERROR)
         }
     }
 
@@ -548,7 +595,7 @@ internal class StartCommand : SuspendingCliktCommand(name = "start") {
         if (solrMode.isUserManaged) return emptyArray()
 
         val arguments = mutableListOf<String>()
-        arguments.add("-DzkClientTimeout=$zkClientTimeout")
+        arguments.add("-Dsolr.zookeeper.client.timeout=$zkClientTimeout")
         connectionOptions.zkHost?.let { arguments.add("-DzkHost=$it") } ?: run {
             if (connectionOptions.port > UShort.MAX_VALUE.toInt() - 1000) {
                 err(
@@ -560,21 +607,11 @@ internal class StartCommand : SuspendingCliktCommand(name = "start") {
                 currentContext.exitProcess(StatusCode.GENERAL_ERROR)
             }
 
-            debug(verbose) { "Configuring SolrCloud to launch an embedded Zookeeper using -DzkRun" }
-            arguments.add("-DzkRun")
+            debug(verbose) { "Configuring SolrCloud to launch an embedded Zookeeper" }
+            arguments.add("-Dsolr.zookeeper.server.enabled=true")
         }
 
         if (zkCreateChRoot) arguments.add("-DcreateZkChroot=true")
-
-        val bootstrapCollection =
-            Path(solrContextOptions.solrHome.absolutePathString(), "collection1", "core.properties")
-                .toFile()
-                .exists()
-        if (bootstrapCollection) {
-            arguments.add("-Dbootstrap_confdir=./solr/collection1/conf")
-            arguments.add("-Dcollection.configName=myconf")
-            arguments.add("-DnumShards=1")
-        }
 
         if (isSolrXmlRequired) arguments.add("-Dsolr.solrxml.required=true")
 
@@ -635,5 +672,9 @@ internal class StartCommand : SuspendingCliktCommand(name = "start") {
             "-XX:+HeapDumpOnOutOfMemoryError",
             "-XX:HeapDumpPath=${heapDumpDir.absolutePathString() + File.pathSeparator}solr-$(date +%s)-pid$$.hprof",
         )
+    }
+
+    private companion object {
+        val SECRET_ARGUMENT = Regex("(?i)(pass(word)?|secret|credentials?|token)[^=]*=")
     }
 }

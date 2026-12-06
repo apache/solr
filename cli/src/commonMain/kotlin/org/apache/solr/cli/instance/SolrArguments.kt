@@ -23,10 +23,15 @@ import org.apache.solr.cli.domain.UrlScheme
 /** Reads what the Jetty start command line of a running Solr says about its endpoint. */
 internal object SolrArguments {
 
-    /** The value of `-Djetty.port`, or the default port if the arguments do not set it. */
+    private const val PORT_PROPERTY = "-Dsolr.port.listen="
+
+    /** The argument that makes Solr listen on [port]. */
+    fun portArgument(port: Int): String = "$PORT_PROPERTY$port"
+
+    /** The value of `-Dsolr.port.listen`, or the default port if the arguments do not set it. */
     fun port(arguments: List<String>?): Int =
         arguments.orEmpty().firstNotNullOfOrNull { argument ->
-            argument.removePrefixOrNull("-Djetty.port=")?.toIntOrNull()
+            argument.removePrefixOrNull(PORT_PROPERTY)?.toIntOrNull()
         } ?: Constants.DEFAULT_SOLR_PORT
 
     /** HTTPS if the `--module` argument lists the `https` module, else HTTP. */

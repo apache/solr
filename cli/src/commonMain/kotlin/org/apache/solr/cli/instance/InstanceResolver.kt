@@ -51,7 +51,7 @@ internal class InstanceResolver(
             pidDir = settings.getOrNull(SettingKeys.PID_DIR)?.let(::Path) ?: installDir?.let { Path(it, "bin") },
             port = port,
             scheme = scheme,
-            solrUrl = "${scheme.name}://${settings[SettingKeys.HOST]}:$port",
+            solrUrl = "${scheme.name}://${settings[SettingKeys.HOST]}:$port/solr",
         )
     }
 
