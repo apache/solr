@@ -17,10 +17,8 @@
  limitations under the License.
 -->
 
-<!-- A copy of solrconfig-minimal.xml plus the "parse-selected-nested-date"
-     update processor chain, kept in its own file for
-     TestNestedUpdateProcessor so that solrconfig-minimal.xml stays
-     minimal.
+<!-- A minimal configuration plus the "parse-selected-nested-date"
+     update processor chain.
   -->
 
 <config>
@@ -66,4 +64,3 @@
   </updateRequestProcessorChain>
 
 </config>
-
