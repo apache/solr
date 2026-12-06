@@ -18,7 +18,10 @@
 package org.apache.solr.cli
 
 import com.github.ajalt.clikt.command.main
+import com.github.ajalt.clikt.core.context
 import com.github.ajalt.clikt.core.subcommands
+import kotlin.system.exitProcess
+import org.apache.solr.cli.settings.CliSettings
 import org.apache.solr.cli.commands.ApiCommand
 import org.apache.solr.cli.commands.AssertCommand
 import org.apache.solr.cli.commands.ClusterCommand
@@ -51,7 +54,8 @@ import org.apache.solr.cli.commands.snapshot.DescribeCommand as SnapshotDescribe
 import org.apache.solr.cli.commands.snapshot.ExportCommand as SnapshotExportCommand
 import org.apache.solr.cli.commands.snapshot.ListCommand as SnapshotListCommand
 
-suspend fun main(args: Array<String>) = SolrCommand()
+/** The complete command tree. A fresh tree is needed for every run, commands hold parsed state. */
+fun solrCommand(): SolrCommand = SolrCommand()
     .subcommands(
         VersionCommand(), // TODO Validate usage of version command
         StartCommand()
@@ -90,4 +94,38 @@ suspend fun main(args: Array<String>) = SolrCommand()
         ExportCommand(),
         PackageCommand(),
     )
-    .main(args)
+
+/**
+ * Runs the CLI and returns the exit code instead of exiting the process, which allows tests to
+ * run commands in-process.
+ *
+ * @param env environment variables visible to the CLI
+ * @param out receives regular output, [err] receives errors
+ * @param root the command tree to run
+ */
+suspend fun runCli(
+    args: List<String>,
+    env: Map<String, String> = System.getenv(),
+    out: (String) -> Unit = { print(it) },
+    err: (String) -> Unit = { System.err.print(it) },
+    root: SolrCommand = solrCommand(),
+): Int {
+    var exitCode = 0
+    val cliSettings = CliSettings(env)
+    root.context {
+        readEnvvar = { key -> env[key]?.takeIf { it.isNotEmpty() } }
+        valueSource = cliSettings
+        data[CliSettings.CONTEXT_KEY] = cliSettings
+        echoMessage = { _, message, trailingNewline, isError ->
+            val text = if (trailingNewline) "$message\n" else message.toString()
+            if (isError) err(text) else out(text)
+        }
+        exitProcess = { exitCode = it }
+    }
+    root.main(args)
+    return exitCode
+}
+
+suspend fun main(args: Array<String>) {
+    exitProcess(runCli(args.toList()))
+}
