@@ -20,34 +20,49 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.apache.commons.io.file.PathUtils;
+import org.apache.solr.SolrTestCase;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.client.api.model.SchemaChange;
 import org.apache.solr.client.api.model.SetSchemaMetaOperation;
 import org.apache.solr.client.api.model.UpsertDynamicFieldOperation;
 import org.apache.solr.client.api.model.UpsertFieldOperation;
 import org.apache.solr.client.api.model.UpsertFieldTypeOperation;
+import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.schema.SchemaMetadataValidator;
 import org.apache.solr.common.util.CommandOperation;
+import org.apache.solr.core.SolrCore;
 import org.apache.solr.request.SolrQueryRequest;
-import org.junit.After;
+import org.apache.solr.request.SolrQueryRequestBase;
+import org.apache.solr.util.EmbeddedSolrServerTestRule;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 
 /**
  * What {@link SchemaManager} does with metadata on replace operations: it keeps the existing
  * metadata unless the request carries some, and it reports when a batch changes nothing else.
  */
-public class TestSchemaManagerMetadata extends SolrTestCaseJ4 {
+public class TestSchemaManagerMetadata extends SolrTestCase {
 
   private static final String META = SchemaMetadata.META;
+  private static final String CORE = "collection1";
+
+  @Rule public final EmbeddedSolrServerTestRule solrRule = new EmbeddedSolrServerTestRule();
 
   @Before
   public void startCore() throws Exception {
     Path tmpSolrHome = createTempDir();
-    PathUtils.copyDirectory(TEST_HOME(), tmpSolrHome);
+    PathUtils.copyDirectory(SolrTestCaseJ4.TEST_HOME(), tmpSolrHome);
     System.setProperty("managed.schema.mutable", "true");
     System.setProperty("solr.index.updatelog.enabled", "false");
-    initCore("solrconfig-managed-schema.xml", "schema-rest.xml", tmpSolrHome);
+    SolrTestCaseJ4.newRandomConfig();
+    solrRule.startSolr(tmpSolrHome);
+    solrRule
+        .newCollection(CORE)
+        .withConfigSet(tmpSolrHome.resolve(CORE).resolve("conf"))
+        .withConfigFile("solrconfig-managed-schema.xml")
+        .withSchemaFile("schema-rest.xml")
+        .create();
 
     // a type, a field and a dynamic field, each with metadata
     List<Map<String, Object>> errors =
@@ -56,11 +71,6 @@ public class TestSchemaManagerMetadata extends SolrTestCaseJ4 {
             field("add-field", "md_field", Map.of("stored", true), meta("field")),
             dynamicField("add-dynamic-field", "*_md", Map.of("stored", true), meta("dynamic")));
     assertTrue(errors.toString(), errors.isEmpty());
-  }
-
-  @After
-  public void stopCore() {
-    deleteCore();
   }
 
   private static Map<String, Object> meta(String description) {
@@ -119,7 +129,8 @@ public class TestSchemaManagerMetadata extends SolrTestCaseJ4 {
   private Boolean reindexRequired;
 
   private List<Map<String, Object>> run(SchemaChange... operations) throws Exception {
-    try (SolrQueryRequest req = req()) {
+    try (SolrCore core = solrRule.getCoreContainer().getCore(CORE);
+        SolrQueryRequest req = new SolrQueryRequestBase(core, new ModifiableSolrParams())) {
       SchemaManager manager = new SchemaManager(req);
       List<Map<String, Object>> errors = manager.performOperations(List.of(operations));
       reindexRequired = manager.getReindexRequired();
@@ -133,7 +144,9 @@ public class TestSchemaManagerMetadata extends SolrTestCaseJ4 {
   }
 
   private IndexSchema schema() {
-    return h.getCore().getLatestSchema();
+    try (SolrCore core = solrRule.getCoreContainer().getCore(CORE)) {
+      return core.getLatestSchema();
+    }
   }
 
   private Object fieldMeta() {

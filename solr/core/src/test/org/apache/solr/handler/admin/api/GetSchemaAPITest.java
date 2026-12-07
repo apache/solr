@@ -27,7 +27,6 @@ import java.util.Map;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.client.api.model.SchemaNameResponse;
 import org.apache.solr.client.solrj.response.schema.SchemaResponse;
-import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.core.SolrCore;
@@ -35,7 +34,6 @@ import org.apache.solr.handler.SchemaHandler;
 import org.apache.solr.handler.api.V2ApiUtils;
 import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.schema.SchemaField;
-import org.apache.solr.schema.SchemaMetadata;
 import org.apache.solr.schema.SimilarityFactory;
 import org.apache.solr.schema.StrField;
 import org.junit.Before;
@@ -56,7 +54,7 @@ public class GetSchemaAPITest extends SolrTestCaseJ4 {
     mockCore = mock(SolrCore.class);
     mockSchema = mock(IndexSchema.class);
     when(mockCore.getLatestSchema()).thenReturn(mockSchema);
-    api = new GetSchema(mockCore, mockSchema, new ModifiableSolrParams());
+    api = new GetSchema(mockCore, mockSchema);
   }
 
   @Test
@@ -64,7 +62,7 @@ public class GetSchemaAPITest extends SolrTestCaseJ4 {
     when(mockSchema.getNamedPropertyValues(anyBoolean()))
         .thenReturn(Map.of("flagKey", "flagValue"));
 
-    final var response = api.getSchemaInfo();
+    final var response = api.getSchemaInfo(null);
 
     assertNotNull(response);
     assertNotNull(response.schema);
@@ -73,18 +71,12 @@ public class GetSchemaAPITest extends SolrTestCaseJ4 {
   }
 
   @Test
-  public void testPassesOnlyIncludeMetadataWhenFetchingWholeSchema() {
+  public void testPassesIncludeMetadataWhenFetchingWholeSchema() {
     when(mockSchema.getNamedPropertyValues(anyBoolean())).thenReturn(Map.of());
     final var captor = ArgumentCaptor.forClass(Boolean.class);
 
-    // other read parameters never apply to the whole schema
-    for (String requested : new String[] {null, "true", "false"}) {
-      final var requestParams =
-          new ModifiableSolrParams().set("showDefaults", true).set("fl", "id");
-      if (requested != null) {
-        requestParams.set(SchemaMetadata.INCLUDE_METADATA, requested);
-      }
-      new GetSchema(mockCore, mockSchema, requestParams).getSchemaInfo();
+    for (Boolean requested : new Boolean[] {null, true, false}) {
+      api.getSchemaInfo(requested);
     }
 
     verify(mockSchema, times(3)).getNamedPropertyValues(captor.capture());

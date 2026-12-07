@@ -366,6 +366,17 @@ public class TestBulkSchemaAPI extends RestTestBase {
       assertEquals(include, hasMetaIn(schema, "fieldTypes", "metaType"));
     }
 
+    // the schema.xml format reproduces the schema, so it has metadata unless told otherwise
+    assertTrue(restTestHarness.query("/schema?wt=schema.xml").contains("field description"));
+    assertTrue(
+        restTestHarness
+            .query("/schema?wt=schema.xml&includeMetadata=true")
+            .contains("field description"));
+    assertFalse(
+        restTestHarness
+            .query("/schema?wt=schema.xml&includeMetadata=false")
+            .contains("field description"));
+
     // with includeDynamic, dynamic field instances follow the parameter too
     Map withDynamic =
         getAsMap("/schema/fields?includeDynamic=true&includeMetadata=false", restTestHarness);

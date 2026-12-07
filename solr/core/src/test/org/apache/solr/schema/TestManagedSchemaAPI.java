@@ -223,6 +223,58 @@ public class TestManagedSchemaAPI extends SolrCloudTestCase {
   }
 
   @Test
+  public void testV2PutReplacesDynamicFieldAndFieldType() throws Exception {
+    String collection = "v2_put_replace";
+    CloudSolrClient client = cluster.getSolrClient();
+    CollectionAdminRequest.createCollection(collection, "conf1", 1, 2).process(client);
+    cluster.waitForActiveCollection(collection, 1, 2);
+
+    // the name comes from the path, and a second PUT replaces what the first added
+    String dynamicPath = "/schema/dynamicfields/*_put";
+    V2Response rsp =
+        v2Put(
+            collection,
+            dynamicPath,
+            Map.of("type", "string", "meta", Map.of("dc:description", "first")));
+    assertNull(rsp.getResponseHeader().get("reindexRequired"));
+    rsp =
+        v2Put(
+            collection,
+            dynamicPath,
+            Map.of("type", "string", "meta", Map.of("dc:description", "second")));
+    assertEquals(Boolean.FALSE, rsp.getResponseHeader().get("reindexRequired"));
+    rsp = v2Put(collection, dynamicPath, Map.of("type", "string"));
+    assertEquals(Boolean.FALSE, rsp.getResponseHeader().get("reindexRequired"));
+    assertEveryReplicaLatestSchema(collection, s -> "second".equals(metaOf(s)));
+
+    String typePath = "/schema/fieldtypes/put_type";
+    v2Put(
+        collection,
+        typePath,
+        Map.of("class", "solr.StrField", "meta", Map.of("dc:description", "first")));
+    rsp =
+        v2Put(
+            collection,
+            typePath,
+            Map.of("class", "solr.StrField", "meta", Map.of("dc:description", "second")));
+    assertEquals(Boolean.FALSE, rsp.getResponseHeader().get("reindexRequired"));
+    rsp = v2Put(collection, typePath, Map.of("class", "solr.StrField"));
+    assertEquals(Boolean.FALSE, rsp.getResponseHeader().get("reindexRequired"));
+    assertEveryReplicaLatestSchema(
+        collection,
+        s -> "second".equals(s.getFieldTypeByName("put_type").getMetadata().get("dc:description")));
+  }
+
+  private static Object metaOf(IndexSchema schema) {
+    for (IndexSchema.DynamicField df : schema.getDynamicFields()) {
+      if (df.getRegex().equals("*_put")) {
+        return df.getPrototype().getMetadata().get("dc:description");
+      }
+    }
+    return null;
+  }
+
+  @Test
   public void testV2BulkMetadataOnlyChangeIsReported() throws Exception {
     String collection = "v2_bulk_meta_only";
     CloudSolrClient client = cluster.getSolrClient();
@@ -436,8 +488,13 @@ public class TestManagedSchemaAPI extends SolrCloudTestCase {
 
   private V2Response v2AddField(String collection, String fieldName, Map<String, Object> body)
       throws IOException, SolrServerException {
+    return v2Put(collection, "/schema/fields/" + fieldName, body);
+  }
+
+  private V2Response v2Put(String collection, String path, Map<String, Object> body)
+      throws IOException, SolrServerException {
     V2Response rsp =
-        new V2Request.Builder("/collections/" + collection + "/schema/fields/" + fieldName)
+        new V2Request.Builder("/collections/" + collection + path)
             .PUT()
             .withPayload(body)
             .build()

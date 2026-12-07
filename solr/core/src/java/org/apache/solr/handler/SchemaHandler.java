@@ -38,6 +38,7 @@ import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.common.SolrErrorWrappingException;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.MapSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.CommandOperation;
@@ -54,6 +55,7 @@ import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.rest.RestManager;
 import org.apache.solr.schema.SchemaManager;
 import org.apache.solr.schema.SchemaManagerUtils;
+import org.apache.solr.schema.SchemaMetadata;
 import org.apache.solr.security.AuthorizationContext;
 import org.apache.solr.security.PermissionNameProvider;
 import org.apache.solr.util.plugin.SolrCoreAware;
@@ -155,46 +157,46 @@ public class SchemaHandler extends RequestHandlerBase
       switch (path) {
         case "/schema":
           {
+            // the schema.xml format is meant to reproduce the schema, so it includes metadata
+            final var params = req.getParams();
+            final boolean includeMetadata =
+                params.getBool(
+                    SchemaMetadata.INCLUDE_METADATA,
+                    "schema.xml".equals(params.get(CommonParams.WT))
+                        || SchemaMetadata.INCLUDE_METADATA_DEFAULT);
             V2ApiUtils.squashIntoSolrResponseWithoutHeader(
-                rsp,
-                new GetSchema(req.getCore(), req.getSchema(), req.getParams()).getSchemaInfo());
+                rsp, new GetSchema(req.getCore(), req.getSchema()).getSchemaInfo(includeMetadata));
             break;
           }
         case "/schema/version":
           {
             V2ApiUtils.squashIntoSolrResponseWithoutHeader(
-                rsp,
-                new GetSchema(req.getCore(), req.getSchema(), req.getParams()).getSchemaVersion());
+                rsp, new GetSchema(req.getCore(), req.getSchema()).getSchemaVersion());
             break;
           }
         case "/schema/uniquekey":
           {
             V2ApiUtils.squashIntoSolrResponseWithoutHeader(
-                rsp,
-                new GetSchema(req.getCore(), req.getSchema(), req.getParams())
-                    .getSchemaUniqueKey());
+                rsp, new GetSchema(req.getCore(), req.getSchema()).getSchemaUniqueKey());
             break;
           }
         case "/schema/similarity":
           {
             V2ApiUtils.squashIntoSolrResponseWithoutHeader(
-                rsp,
-                new GetSchema(req.getCore(), req.getSchema(), req.getParams())
-                    .getSchemaSimilarity());
+                rsp, new GetSchema(req.getCore(), req.getSchema()).getSchemaSimilarity());
             break;
           }
         case "/schema/name":
           {
             V2ApiUtils.squashIntoSolrResponseWithoutHeader(
-                rsp,
-                new GetSchema(req.getCore(), req.getSchema(), req.getParams()).getSchemaName());
+                rsp, new GetSchema(req.getCore(), req.getSchema()).getSchemaName());
             break;
           }
         case "/schema/zkversion":
           {
             V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                 rsp,
-                new GetSchema(req.getCore(), req.getSchema(), req.getParams())
+                new GetSchema(req.getCore(), req.getSchema())
                     .getSchemaZkVersion(req.getParams().getInt("refreshIfBelowVersion", -1)));
             break;
           }

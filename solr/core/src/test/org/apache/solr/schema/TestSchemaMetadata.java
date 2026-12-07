@@ -593,26 +593,23 @@ public class TestSchemaMetadata extends SolrTestCase {
   }
 
   @Test
-  public void testSerializeWithoutMetadata() throws IOException {
+  public void testPropertiesWithoutMetadata() throws IOException {
     IndexSchema schema = load(SCHEMA);
-    String bare = schema.serializeWithoutMetadata();
-    assertFalse(bare, bare.contains("<meta"));
-    assertFalse(bare, bare.contains("Product catalog"));
     assertTrue(persist(schema).contains("<meta>"));
 
     // the same as the schema without metadata in the first place
     String noMeta = SCHEMA.replaceAll("(?s)\\s*<meta>.*?</meta>", "");
     assertFalse(noMeta.contains("<meta"));
-    assertEquals(load(noMeta).serializeWithoutMetadata(), bare);
-    assertEquals(persist(load(noMeta)), bare);
+    assertEquals(load(noMeta).getNamedPropertyValues(false), schema.getNamedPropertyValues(false));
+    assertFalse(persist(load(noMeta)).contains("<meta"));
 
     // anything but metadata shows
     assertNotEquals(
-        bare,
+        schema.getNamedPropertyValues(false),
         load(SCHEMA.replace(
                 "<field name=\"name\" type=\"string\"",
                 "<field name=\"name\" type=\"string\" docValues=\"false\""))
-            .serializeWithoutMetadata());
+            .getNamedPropertyValues(false));
   }
 
   private static List<?> elements(Map<String, Object> props, String key) {
@@ -732,7 +729,8 @@ public class TestSchemaMetadata extends SolrTestCase {
 
     // a change to the argument is a change to the schema, not to metadata
     String other = pluginSchema("").replace("meta=\"legacy\"", "meta=\"other\"");
-    assertNotEquals(schema.serializeWithoutMetadata(), load(other).serializeWithoutMetadata());
+    assertNotEquals(
+        schema.getNamedPropertyValues(false), load(other).getNamedPropertyValues(false));
   }
 
   @Test

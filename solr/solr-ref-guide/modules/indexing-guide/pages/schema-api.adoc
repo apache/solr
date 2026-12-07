@@ -897,6 +897,7 @@ The options are `json`, `xml` or `schema.xml`.
 +
 If `true`, the `meta` object of the schema and of each field, dynamic field and field type that has metadata is included in the response.
 If `false`, metadata is left out.
+On the v1 API, with `wt=schema.xml` the default is `true`, so that the output reproduces the schema.
 See xref:fields.adoc#field-metadata[Field Metadata].
 
 ==== Retrieve Schema Response

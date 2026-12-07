@@ -31,6 +31,7 @@ import java.lang.invoke.MethodHandles;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
@@ -54,6 +55,7 @@ import org.apache.solr.cloud.ZkSolrResourceLoader;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.util.CommandOperation;
+import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.core.CoreDescriptor;
 import org.apache.solr.core.SolrCore;
@@ -61,12 +63,10 @@ import org.apache.solr.core.SolrResourceLoader;
 import org.apache.solr.handler.SolrConfigHandler;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.rest.BaseSolrResource;
-import org.apache.solr.util.SafeXMLParsing;
 import org.apache.solr.util.TimeOut;
 import org.apache.zookeeper.KeeperException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xml.sax.SAXException;
 
 /**
  * A utility class to manipulate schema using the bulk mode. This class takes in all the commands
@@ -149,9 +149,9 @@ public class SchemaManager {
         boolean additiveOnly = canApplyWithoutReload(operations, managedIndexSchema);
         reindexRequired = null;
         // a batch that only adds elements cannot be metadata-only
-        String schemaBefore =
+        Object schemaBefore =
             !additiveOnly && canChangeOnlyMetadata(operations)
-                ? managedIndexSchema.serializeWithoutMetadata()
+                ? withoutMetadata(managedIndexSchema)
                 : null;
         for (SchemaChange op : operations) {
           OpType opType = OpType.get(op.operationType);
@@ -167,7 +167,7 @@ public class SchemaManager {
           }
         }
         if (!errors.isEmpty()) break;
-        if (schemaBefore != null && differsOnlyInMetadata(schemaBefore, managedIndexSchema)) {
+        if (schemaBefore != null && schemaBefore.equals(withoutMetadata(managedIndexSchema))) {
           reindexRequired = Boolean.FALSE;
         }
         if (additiveOnly) {
@@ -251,7 +251,11 @@ public class SchemaManager {
     return errors;
   }
 
-  private static final Set<OpType> REPLACING_OPERATIONS =
+  /**
+   * Operations that can leave the schema unchanged except for metadata: those that replace an
+   * element, and {@code set-schema-meta}, which changes nothing else.
+   */
+  private static final Set<OpType> METADATA_ONLY_CANDIDATES =
       EnumSet.of(
           OpType.REPLACE_FIELD,
           OpType.REPLACE_DYNAMIC_FIELD,
@@ -261,33 +265,42 @@ public class SchemaManager {
           OpType.UPSERT_FIELD_TYPE,
           OpType.SET_SCHEMA_META);
 
-  /**
-   * Whether the batch holds only operations that replace elements, so that it may change just
-   * metadata.
-   */
+  /** Whether every operation in the batch is one of {@link #METADATA_ONLY_CANDIDATES}. */
   private static boolean canChangeOnlyMetadata(List<SchemaChange> operations) {
     return operations.stream()
-        .allMatch(op -> REPLACING_OPERATIONS.contains(OpType.get(op.operationType)));
+        .allMatch(op -> METADATA_ONLY_CANDIDATES.contains(OpType.get(op.operationType)));
   }
 
   /**
-   * Whether the schema, serialized without metadata, is the same as {@code before}. Identical
-   * strings are the common case and need no parsing. Otherwise compare as DOM trees, which ignores
-   * the order of attributes but not of child elements, so a reordered analyzer chain is a change.
+   * The schema properties except metadata, as a copy that compares with {@code equals}. The order
+   * of properties within an element is not significant, but that of lists is, so a reordered
+   * analyzer chain is a change.
    */
-  private static boolean differsOnlyInMetadata(String before, ManagedIndexSchema after)
-      throws IOException {
-    String afterXml = after.serializeWithoutMetadata();
-    if (before.equals(afterXml)) {
-      return true;
+  private static Object withoutMetadata(IndexSchema schema) {
+    return comparable(schema.getNamedPropertyValues(false));
+  }
+
+  private static Object comparable(Object value) {
+    if (value instanceof NamedList<?> list) {
+      Map<String, List<Object>> byName = new HashMap<>();
+      list.forEach(
+          e ->
+              byName
+                  .computeIfAbsent(e.getKey(), k -> new ArrayList<>())
+                  .add(comparable(e.getValue())));
+      return byName;
     }
-    try {
-      return SafeXMLParsing.parseUntrustedXML(log, before)
-          .isEqualNode(SafeXMLParsing.parseUntrustedXML(log, afterXml));
-    } catch (SAXException e) {
-      throw new SolrException(
-          SolrException.ErrorCode.SERVER_ERROR, "unable to compare the schema before and after", e);
+    if (value instanceof Map<?, ?> map) {
+      Map<String, List<Object>> byName = new HashMap<>();
+      map.forEach(
+          (k, v) ->
+              byName.computeIfAbsent(String.valueOf(k), n -> new ArrayList<>()).add(comparable(v)));
+      return byName;
     }
+    if (value instanceof Collection<?> collection) {
+      return collection.stream().map(SchemaManager::comparable).toList();
+    }
+    return value;
   }
 
   /**
@@ -307,6 +320,12 @@ public class SchemaManager {
                 ? OpType.REPLACE_FIELD
                 : OpType.ADD_FIELD;
       }
+      if (opType == OpType.UPSERT_DYNAMIC_FIELD) {
+        opType =
+            hasDynamicField(schema, ((UpsertDynamicFieldOperation) op).name)
+                ? OpType.REPLACE_DYNAMIC_FIELD
+                : OpType.ADD_DYNAMIC_FIELD;
+      }
       if (opType != OpType.ADD_FIELD
           && opType != OpType.ADD_DYNAMIC_FIELD
           && opType != OpType.ADD_COPY_FIELD) {
@@ -314,6 +333,10 @@ public class SchemaManager {
       }
     }
     return true;
+  }
+
+  private static boolean hasDynamicField(IndexSchema schema, String regex) {
+    return Arrays.stream(schema.dynamicFields).anyMatch(df -> df.getRegex().equals(regex));
   }
 
   /**
@@ -540,10 +563,7 @@ public class SchemaManager {
         final var addDynFieldOp = (UpsertDynamicFieldOperation) op;
         String name = ensureNotNull("name", addDynFieldOp.name);
 
-        final boolean fieldExists =
-            Arrays.stream(mgr.managedIndexSchema.dynamicFields)
-                .anyMatch(df -> df.getRegex().equals(name));
-        if (fieldExists) {
+        if (hasDynamicField(mgr.managedIndexSchema, name)) {
           return OpType.REPLACE_DYNAMIC_FIELD.perform(op, mgr);
         } else {
           return OpType.ADD_DYNAMIC_FIELD.perform(op, mgr);

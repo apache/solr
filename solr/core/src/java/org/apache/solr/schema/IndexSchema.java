@@ -21,7 +21,6 @@ import static java.util.Arrays.asList;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import java.io.IOException;
-import java.io.StringWriter;
 import java.io.Writer;
 import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
@@ -454,28 +453,8 @@ public class IndexSchema {
   /** Writes the schema in schema.xml format to the given writer */
   void persist(Writer writer) throws IOException {
     SchemaMetadata.validateTotalSize(this);
-    write(writer, getNamedPropertyValues(true));
-  }
-
-  /** Get a map of property name -&gt; value for the whole schema. */
-  public Map<String, Object> getNamedPropertyValues(boolean includeMetadata) {
-    return getNamedPropertyValues(
-        null, SolrParams.of(SchemaMetadata.INCLUDE_METADATA, String.valueOf(includeMetadata)));
-  }
-
-  /**
-   * The schema in {@link #persist(Writer)} format, without any metadata: the part of the schema
-   * that decides how documents are indexed and queried.
-   */
-  String serializeWithoutMetadata() throws IOException {
-    StringWriter writer = new StringWriter();
-    write(writer, getNamedPropertyValues(false));
-    return writer.toString();
-  }
-
-  private void write(Writer writer, Map<String, Object> schemaProperties) throws IOException {
     final SolrQueryResponse response = new SolrQueryResponse();
-    response.add(IndexSchema.SCHEMA, schemaProperties);
+    response.add(IndexSchema.SCHEMA, getNamedPropertyValues(true));
     final SolrParams args = (new ModifiableSolrParams()).set("indent", "on");
     final SolrQueryRequestBase req = new SolrQueryRequestBase(null, args);
     final SchemaXmlWriter schemaXmlWriter = new SchemaXmlWriter(writer, req, response);
@@ -1584,6 +1563,22 @@ public class IndexSchema {
    */
   public boolean isCopyFieldTarget(SchemaField f) {
     return copyFieldTargetCounts.containsKey(f);
+  }
+
+  /**
+   * Get a map of property name -&gt; value for the whole schema, without metadata.
+   *
+   * @deprecated use {@link #getNamedPropertyValues(boolean)}
+   */
+  @Deprecated
+  public Map<String, Object> getNamedPropertyValues() {
+    return getNamedPropertyValues(false);
+  }
+
+  /** Get a map of property name -&gt; value for the whole schema. */
+  public Map<String, Object> getNamedPropertyValues(boolean includeMetadata) {
+    return getNamedPropertyValues(
+        null, SolrParams.of(SchemaMetadata.INCLUDE_METADATA, String.valueOf(includeMetadata)));
   }
 
   public static class SchemaProps implements MapWriter {

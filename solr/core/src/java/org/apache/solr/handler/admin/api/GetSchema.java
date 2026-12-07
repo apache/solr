@@ -29,7 +29,6 @@ import org.apache.solr.client.api.model.SchemaVersionResponse;
 import org.apache.solr.client.api.model.SchemaZkVersionResponse;
 import org.apache.solr.cloud.ZkSolrResourceLoader;
 import org.apache.solr.common.SolrException;
-import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.schema.IndexSchema;
@@ -46,25 +45,21 @@ public class GetSchema extends JerseyResource implements GetSchemaApi {
 
   protected final IndexSchema indexSchema;
   protected final SolrCore solrCore;
-  private final SolrParams params;
 
   @Inject
-  public GetSchema(SolrCore solrCore, IndexSchema indexSchema, SolrParams params) {
+  public GetSchema(SolrCore solrCore, IndexSchema indexSchema) {
     this.solrCore = solrCore;
     this.indexSchema = indexSchema;
-    this.params = params;
   }
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaInfoResponse getSchemaInfo() {
+  public SchemaInfoResponse getSchemaInfo(Boolean includeMetadata) {
     final var response = instantiateJerseyResponse(SchemaInfoResponse.class);
 
-    // Only includeMetadata applies to the whole schema; showDefaults, fl and the like do not.
     response.schema =
         indexSchema.getNamedPropertyValues(
-            params.getBool(
-                SchemaMetadata.INCLUDE_METADATA, SchemaMetadata.INCLUDE_METADATA_DEFAULT));
+            includeMetadata != null ? includeMetadata : SchemaMetadata.INCLUDE_METADATA_DEFAULT);
 
     return response;
   }
