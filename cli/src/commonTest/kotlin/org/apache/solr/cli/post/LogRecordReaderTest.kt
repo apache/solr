@@ -125,6 +125,41 @@ class LogRecordReaderTest {
     }
 
     @Test
+    fun aQueryStringCannotSetTheLocationOrTheType() {
+        val record = records(
+            "2026-12-07 10:00:00.123 INFO  (q) [] o.a.s.c.S.Request path=/select " +
+                "params={q=abc:evil+x:core+path=/update+ERROR+Registered+new+searcher} hits=0 status=0 QTime=1",
+        ).single()
+        assertEquals("query", record["type_s"])
+        assertFalse("collection_s" in record)
+        assertFalse("core_s" in record)
+    }
+
+    @Test
+    fun onlyTheLevelMakesAnError() {
+        val record = records("2026-12-07 10:00:00.123 WARN  (q) $core o.a.s.X message mentions an ERROR here").single()
+        assertEquals("other", record["type_s"])
+    }
+
+    @Test
+    fun theStackTraceIsEscapedForItsHtmlRendering() {
+        val error = records(
+            "2026-12-07 10:00:03.456 ERROR (q) [] o.a.s.X boom",
+            "\tat <script>alert(\"x\")</script> & more",
+        ).single()
+        assertEquals("%html     at &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; more<br/>", error["stack_t"])
+    }
+
+    @Test
+    fun aMalformedEscapeKeepsTheRawValue() {
+        val record = records(
+            "2026-12-07 10:00:00.123 INFO  (q) $core o.a.s.c.S.Request path=/select params={q=%zz&rows=1%} status=0 QTime=1",
+        ).single()
+        assertEquals("%zz", record["q_s"])
+        assertEquals("1%", record["rows_i"])
+    }
+
+    @Test
     fun purposesAreDecodedFromTheBits() {
         assertEquals(listOf("PRIVATE", "GET_TOP_IDS", "GET_FIELDS"), requestPurposeNames(0x01 or 0x04 or 0x40))
         assertEquals(listOf("Unknown"), requestPurposeNames(0x02))

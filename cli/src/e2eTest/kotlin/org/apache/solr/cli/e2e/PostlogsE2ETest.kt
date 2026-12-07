@@ -37,8 +37,10 @@ class PostlogsE2ETest : SolrCliTestBase() {
         cli.run(listOf("postlogs", "--solr-url", "http://localhost:\${SOLR_PORT}", "-c", "logs", "--root-dir", log.path))
             .assertContains("Sending last batch")
             .assertContains("Committed")
-        val numFound = Regex("\"numFound\":(\\d+)").find(http("/solr/logs/select?q=*:*"))?.groupValues?.get(1)?.toInt()
-        assertTrue((numFound ?: 0) > 0, "numFound: $numFound")
+        fun numFound(query: String) = Regex("\"numFound\":(\\d+)").find(http("/solr/logs/select?q=$query"))?.groupValues?.get(1)?.toInt()
+        assertTrue((numFound("*:*") ?: 0) > 0, "numFound: ${numFound("*:*")}")
+        // the log lines of creating the collection name it in their MDC block
+        assertTrue((numFound("collection_s:logs") ?: 0) > 0, "no record has collection_s:logs")
     }
 
     @Test

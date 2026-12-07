@@ -61,10 +61,28 @@ private fun after(line: String, marker: String, vararg stops: Char): String? =
 private fun afterOnly(line: String, marker: String, vararg stops: Char): String? =
     split(line, marker).takeIf { it.size == 2 }?.let { readUntil(it[1], *stops) }
 
+/** [text] with the characters that HTML gives a meaning escaped. */
+private fun escapeHtml(text: String) =
+    text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+/** The level after the timestamp of [line], such as `ERROR`; `null` without a timestamp. */
+private fun level(line: String): String? =
+    DATE.find(line)?.let { line.substring(it.range.last + 1).trimStart().substringBefore(' ') }
+
+/** The tokens of the bracketed MDC block of [line], such as `c:films`, the first `[...]` in it. */
+private fun mdc(line: String): List<String> {
+    val start = line.indexOf('[')
+    val end = line.indexOf(']', start + 1)
+    if (start < 0 || end < 0) return emptyList()
+    return line.substring(start + 1, end).split(' ').filter { it.isNotEmpty() }
+}
+
 /**
  * Reads the records of a Solr log in the out-of-the-box format from [readLine], one document per
  * record, as `postlogs` indexes them. A line starting with a timestamp starts a record; the lines
  * after an `ERROR` line without one are its stack trace. Fields without a value are left out.
+ * Collection, shard, replica and core come only from the line's MDC block and the type only from
+ * the parts Solr writes, as logged request parameters are URL-encoded and contain no spaces.
  */
 internal class LogRecordReader(private val readLine: () -> String?) {
 
@@ -84,12 +102,12 @@ internal class LogRecordReader(private val readLine: () -> String?) {
         record["type_s"] = "other"
         when {
             "Registered new searcher" in line -> parseNewSearcher(record, line)
-            "path=/update" in line -> parseUpdate(record, line)
-            " ERROR " in line -> {
+            " path=/update" in line -> parseUpdate(record, line)
+            level(line) == "ERROR" -> {
                 cause = null
                 parseError(record, line, readTrace())
             }
-            "QTime=" in line -> parseQuery(record, line)
+            " QTime=" in line -> parseQuery(record, line)
         }
         return record
     }
@@ -106,7 +124,7 @@ internal class LogRecordReader(private val readLine: () -> String?) {
                 pushedBack = line
                 return trace.toString()
             }
-            trace.append(line.replace("\t", "    ")).append("<br/>")
+            trace.append(escapeHtml(line.replace("\t", "    "))).append("<br/>")
             if (line.startsWith("Caused by:")) cause = line
         }
     }
@@ -154,10 +172,12 @@ internal class LogRecordReader(private val readLine: () -> String?) {
     }
 
     private fun putLocation(record: MutableMap<String, Any>, line: String) {
-        record.putIfValue("collection_s", after(line, "c:", ' ', ']', ','))
-        record.putIfValue("core_s", after(line, "x:", ' ', ']', '}', ','))
-        record.putIfValue("shard_s", after(line, "s:", ' ', ']', '}', ','))
-        record.putIfValue("replica_s", after(line, "r:", ' ', ']', '}', ','))
+        val tokens = mdc(line)
+        fun value(prefix: String) = tokens.firstOrNull { it.startsWith(prefix) }?.let { readUntil(it.removePrefix(prefix), ',', '}') }
+        record.putIfValue("collection_s", value("c:"))
+        record.putIfValue("core_s", value("x:"))
+        record.putIfValue("shard_s", value("s:"))
+        record.putIfValue("replica_s", value("r:"))
     }
 
     private fun addParams(record: MutableMap<String, Any>, params: String) {
@@ -165,7 +185,7 @@ internal class LogRecordReader(private val readLine: () -> String?) {
             val parts = split(pair, "=")
             val name = parts.firstOrNull() ?: continue
             val value = parts.getOrNull(1)
-            fun decoded() = value?.decodeURLQueryComponent(plusIsSpace = true)
+            fun decoded() = value?.let { runCatching { it.decodeURLQueryComponent(plusIsSpace = true) }.getOrDefault(it) }
             when (name) {
                 "q" -> if (parts.size == 2) {
                     record.putIfAbsentValue("q_s", decoded())
