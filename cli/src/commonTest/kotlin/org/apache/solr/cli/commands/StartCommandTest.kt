@@ -102,6 +102,29 @@ class StartCommandTest {
     }
 
     @Test
+    fun aMissingStartJarLeavesNoLogsDirectory() = runBlocking {
+        SystemFileSystem.createDirectories(Path(server, "solr"))
+        val result = start("--user-managed")
+
+        assertEquals(1, result.code, result.err)
+        assertContains(result.err, "start.jar not found")
+        assertFalse(SystemFileSystem.exists(Path(server, "logs")), "logs directory created for a failed start")
+        assertEquals(emptyList(), processes.launched)
+    }
+
+    @Test
+    fun withoutAnInstallationNothingIsWrittenBelowTheWorkingDirectory() = runBlocking {
+        val before = SystemFileSystem.exists(Path("server"))
+        val err = StringBuilder()
+        val code = runCli(args = listOf("start", "--user-managed"), env = emptyMap(), out = {}, err = { err.append(it) }, platform = platform)
+
+        assertEquals(1, code, err.toString())
+        assertContains(err.toString(), "No Solr installation found")
+        assertEquals(before, SystemFileSystem.exists(Path("server")))
+        assertEquals(emptyList(), processes.launched)
+    }
+
+    @Test
     fun startWritesThePidFileOfTheLaunchedProcess() = runBlocking {
         installSolr()
         start("--user-managed", "--port", "8984", env = mapOf("SOLR_PID_DIR" to install.toString()))
