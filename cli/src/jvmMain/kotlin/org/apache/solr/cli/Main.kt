@@ -51,6 +51,7 @@ import org.apache.solr.cli.commands.packages.UninstallCommand
 import org.apache.solr.cli.commands.PostCommand
 import org.apache.solr.cli.commands.PostLogsCommand
 import org.apache.solr.cli.commands.RestartCommand
+import org.apache.solr.cli.commands.ServiceCommand
 import org.apache.solr.cli.commands.SnapshotCommand
 import org.apache.solr.cli.commands.SolrCommand
 import org.apache.solr.cli.commands.StartCommand
@@ -68,14 +69,19 @@ import org.apache.solr.cli.commands.zookeeper.MoveCommand
 import org.apache.solr.cli.commands.zookeeper.RemoveCommand
 import org.apache.solr.cli.commands.zookeeper.UpdateAclsCommand
 import org.apache.solr.cli.commands.zookeeper.UploadCommand
+import org.apache.solr.cli.commands.service.InstallCommand as ServiceInstallCommand
+import org.apache.solr.cli.commands.service.UninstallCommand as ServiceUninstallCommand
 import org.apache.solr.cli.commands.snapshot.CreateCommand as SnapshotCreateCommand
 import org.apache.solr.cli.commands.snapshot.DeleteCommand as SnapshotDeleteCommand
 import org.apache.solr.cli.commands.snapshot.DescribeCommand as SnapshotDescribeCommand
 import org.apache.solr.cli.commands.snapshot.ExportCommand as SnapshotExportCommand
 import org.apache.solr.cli.commands.snapshot.ListCommand as SnapshotListCommand
 
-/** The complete command tree. A fresh tree is needed for every run, commands hold parsed state. */
-fun solrCommand(): SolrCommand = SolrCommand()
+/**
+ * The complete command tree; `service` only where [platform] has systemd. A fresh tree is needed
+ * for every run, commands hold parsed state.
+ */
+fun solrCommand(platform: PlatformServices = platformServices()): SolrCommand = SolrCommand()
     .subcommands(
         VersionCommand(), // TODO Validate usage of version command
         StartCommand()
@@ -132,7 +138,9 @@ fun solrCommand(): SolrCommand = SolrCommand()
                 EnableCommand(),
                 DisableCommand(),
             ),
-    )
+    ).apply {
+        if (platform.serviceHost != null) subcommands(ServiceCommand().subcommands(ServiceInstallCommand(), ServiceUninstallCommand()))
+    }
 
 /**
  * Runs the CLI and returns the exit code instead of exiting the process, which allows tests to
@@ -140,7 +148,7 @@ fun solrCommand(): SolrCommand = SolrCommand()
  *
  * @param env environment variables visible to the CLI
  * @param out receives regular output, [err] receives errors
- * @param root the command tree to run
+ * @param root the command tree to run; the complete one for [platform] by default
  * @param platform the operating system services commands use
  * @param stopSignal how commands ask a running Solr to stop
  */
@@ -149,13 +157,14 @@ suspend fun runCli(
     env: Map<String, String> = System.getenv(),
     out: (String) -> Unit = { print(it) },
     err: (String) -> Unit = { System.err.print(it) },
-    root: SolrCommand = solrCommand(),
+    root: SolrCommand? = null,
     platform: PlatformServices = platformServices(),
     stopSignal: StopSignal = StopSignal(),
 ): Int {
+    val tree = root ?: solrCommand(platform)
     var exitCode = 0
     val cliSettings = CliSettings(env)
-    root.context {
+    tree.context {
         readEnvvar = { key -> env[key]?.takeIf { it.isNotEmpty() } }
         valueSource = cliSettings
         data[CliSettings.CONTEXT_KEY] = cliSettings
@@ -167,7 +176,7 @@ suspend fun runCli(
         }
         exitProcess = { exitCode = it }
     }
-    root.main(args)
+    tree.main(args)
     return exitCode
 }
 

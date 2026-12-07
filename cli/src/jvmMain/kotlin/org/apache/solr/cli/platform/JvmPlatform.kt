@@ -24,11 +24,13 @@ import java.io.File
 import java.lang.ProcessBuilder.Redirect
 import java.nio.file.Files
 import java.nio.file.Path
-import kotlinx.coroutines.Dispatchers
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import org.apache.solr.cli.domain.UserLimits
+import org.apache.solr.cli.service.JvmServiceHost
+import org.apache.solr.cli.service.ServiceHost
 import org.apache.solr.cli.stream.SolrJStreamEngine
 import org.apache.solr.cli.stream.StreamEngine
 import org.apache.solr.cli.zk.SolrJZkClient
@@ -41,6 +43,10 @@ object JvmPlatformServices : PlatformServices {
     override val limits: UserLimitsReader = JvmUserLimits()
     override val privileges: Privileges = JvmPrivileges()
     override val executables: ExecutableFinder = JvmExecutableFinder()
+    override val serviceHost: ServiceHost? by lazy {
+        // as sd_booted(3) tells
+        if (Files.isDirectory(Path.of("/run/systemd/system"))) JvmServiceHost() else null
+    }
     override fun httpEngine(): HttpClientEngine = CIO.create()
     override val tempDir: String get() = Path.of(System.getProperty("java.io.tmpdir")).toRealPath().toString()
     override fun absolutePath(path: String): String = Path.of(path).toAbsolutePath().normalize().toString()

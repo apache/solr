@@ -248,3 +248,22 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
   `solr.auth.basic.user-as-password.enabled` (`SOLR_AUTH_BASIC_USER_AS_PASSWORD_ENABLED`) is true,
   which `start` passes to the node as `solr.security.auth.basicauth.allowuseraspassword`; a failed
   `auth enable` or `auth disable` exits with 1
+
+## `service`
+
+- `install_solr_service.sh <archive> [options]` is now `solr service install <archive>`, offered on
+  Linux hosts with systemd only; `-d`, `-i`, `-s`, `-u`, `-f` and `-n` are `--var-dir`,
+  `--extract-dir`, `--service-name`, `--user`, `--upgrade` and `--no-start` (short flags are reserved
+  for `-c -p -z -s -h`); `-p` stays, with `--port`
+- The service reads `/etc/default/<service-name>.yaml` (`SOLR_CONFIG` in the unit) instead of
+  `/etc/default/<service-name>.in.sh`; the installer writes `solr.pid.dir`, `solr.home`,
+  `solr.log4j.props`, `solr.logs.dir` and `solr.port` into it. An existing `<var-dir>/solr.in.sh` is
+  not moved there, and `bin/solr.in.sh`/`bin/solr.in.cmd` are not renamed to `.orig`
+- The user is created with `useradd --system --user-group` on every distribution, instead of an
+  `adduser` variant chosen by detecting the distribution
+- Service and user names, `--var-dir` and `--extract-dir` are checked, so that nothing else reaches
+  the unit file; `--var-dir /` is refused
+- The CLI extracts the archive itself; entries that would land outside `--extract-dir`, links and
+  special files are refused
+- New `solr service uninstall [--service-name <name>]` stops and disables the service and removes its
+  unit and symlink; the installation, its config file and its data stay
