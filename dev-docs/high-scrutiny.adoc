@@ -33,10 +33,11 @@ this change the flag is the `high-scrutiny` label in
 
 == Keeping the list honest
 
-The list is generated, never edited by hand. CI runs the script with
-`--verify`, which fails when the committed list disagrees with the
-markers in the tree, so the list cannot drift as files are renamed,
-added, or unmarked. To add a file, add its marker; to remove one, remove
+The list is generated, never edited by hand. The script's `--verify`
+mode fails when the committed list disagrees with the markers in the
+tree, or when the `high-scrutiny` globs in `.github/labeler.yml`
+disagree with the list; it is the check CI should run, so the list
+cannot drift as files are renamed, added, or unmarked. To add a file, add its marker; to remove one, remove
 the marker; then re-run the script and commit the regenerated list with
 the change. The script skips the files that document the format itself
 (this note, the script, and AGENTS.md), so quoting the marker format
