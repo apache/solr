@@ -36,6 +36,7 @@ import org.apache.solr.cli.commands.ExampleCommand
 import org.apache.solr.cli.commands.ExportCommand
 import org.apache.solr.cli.commands.HealthCheckCommand
 import org.apache.solr.cli.commands.PackageCommand
+import org.apache.solr.cli.commands.PostCommand
 import org.apache.solr.cli.commands.RestartCommand
 import org.apache.solr.cli.commands.SnapshotCommand
 import org.apache.solr.cli.commands.SolrCommand
@@ -97,6 +98,7 @@ fun solrCommand(): SolrCommand = SolrCommand()
             ),
         AssertCommand(),
         ExportCommand(),
+        PostCommand(),
         PackageCommand(),
     )
 

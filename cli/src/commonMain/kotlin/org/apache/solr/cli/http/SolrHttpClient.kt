@@ -81,6 +81,8 @@ class SolrHttpClient(engine: HttpClientEngine, private val settings: Settings) :
     suspend fun post(url: String, body: String, contentType: ContentType = ContentType.Application.Json): HttpResponseData =
         send(HttpMethod.Post, url, TextContent(body, contentType))
 
+    suspend fun post(url: String, body: OutgoingContent): HttpResponseData = send(HttpMethod.Post, url, body)
+
     suspend fun put(url: String, body: ByteArray, contentType: ContentType = ContentType.Application.OctetStream): HttpResponseData =
         send(HttpMethod.Put, url, ByteArrayContent(body, contentType))
 
