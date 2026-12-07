@@ -17,8 +17,10 @@
 
 package org.apache.solr.cli.platform
 
+import com.github.ajalt.clikt.core.CliktError
 import io.ktor.client.engine.HttpClientEngine
 import org.apache.solr.cli.domain.UserLimits
+import org.apache.solr.cli.stream.StreamEngine
 import org.apache.solr.cli.zk.ZkClient
 import org.apache.solr.cli.zk.ZkException
 
@@ -84,6 +86,13 @@ interface PlatformServices {
 
     /** Everything on standard input, read to its end. */
     suspend fun readStdin(): ByteArray = ByteArray(0)
+
+    /**
+     * An engine that runs streaming expressions in the CLI's own process against [connection], a
+     * ZooKeeper connection string or a Solr URL, sending [credentials] to Solr; the caller closes it.
+     */
+    fun localStreams(connection: String, credentials: String?): StreamEngine =
+        throw CliktError("--execution local is not supported on this platform.")
 
     companion object {
         /** Key in the Clikt context data. */

@@ -29,6 +29,8 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import org.apache.solr.cli.domain.UserLimits
+import org.apache.solr.cli.stream.SolrJStreamEngine
+import org.apache.solr.cli.stream.StreamEngine
 import org.apache.solr.cli.zk.SolrJZkClient
 import org.apache.solr.cli.zk.ZkClient
 
@@ -43,6 +45,8 @@ object JvmPlatformServices : PlatformServices {
     override val tempDir: String get() = Path.of(System.getProperty("java.io.tmpdir")).toRealPath().toString()
     override fun absolutePath(path: String): String = Path.of(path).toAbsolutePath().normalize().toString()
     override suspend fun readStdin(): ByteArray = runInterruptible(Dispatchers.IO) { System.`in`.readBytes() }
+
+    override fun localStreams(connection: String, credentials: String?): StreamEngine = SolrJStreamEngine(connection, credentials)
     override suspend fun javaMajorVersion(javaExecutable: String): Int? = withContext(Dispatchers.IO) {
         try {
             val process = ProcessBuilder(javaExecutable, "-version").redirectErrorStream(true).start()
