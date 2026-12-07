@@ -316,6 +316,12 @@ class JvmArgsBuilderTest {
         assertContains(plan("SOLR_LOG4J_PROPS" to "/etc/solr/log4j2.xml").javaArgs, "-Dlog4j.configurationFile=/etc/solr/log4j2.xml")
     }
 
+    @Test
+    fun logLevelIsOnlyPassedWhenItDiffersFromTheDefault() {
+        assertFalse(plan().javaArgs.any { it.startsWith("-Dsolr.log.level") })
+        assertContains(plan("SOLR_LOG_LEVEL" to "WARN").javaArgs, "-Dsolr.log.level=WARN")
+    }
+
     // region jetty modules
 
     @Test

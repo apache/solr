@@ -78,6 +78,9 @@ class StartStopTest {
             override fun find(name: String): String? = null
         }
         override fun httpEngine() = MockEngine { respondError(HttpStatusCode.ServiceUnavailable) }
+        override val tempDir = "/tmp"
+        override fun absolutePath(path: String) = path
+        override suspend fun javaMajorVersion(javaExecutable: String): Int? = 21
     }
 
     @AfterTest

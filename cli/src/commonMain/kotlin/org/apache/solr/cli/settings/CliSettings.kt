@@ -39,7 +39,7 @@ import kotlinx.io.readString
  * [configPath] is set from the root command's `run`.
  */
 class CliSettings(
-    private val env: Map<String, String>,
+    val env: Map<String, String>,
     private val readFile: (String) -> String = ::readTextFile,
 ) : ValueSource {
 

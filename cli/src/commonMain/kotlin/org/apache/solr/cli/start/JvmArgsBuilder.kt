@@ -180,6 +180,7 @@ internal class JvmArgsBuilder(
         bindHost?.let { add("-Dsolr.host.bind=$it") }
         add("-Xss${settings[SettingKeys.JAVA_STACK_SIZE]}")
         context.dataHome?.let { add("-Dsolr.data.home=$it") }
+        settings[SettingKeys.LOG_LEVEL].takeIf { it != "INFO" }?.let { add("-Dsolr.log.level=$it") }
         if (!settings[SettingKeys.ADMIN_ENABLED]) add("-DdisableAdminUI=true")
         if (settings[SettingKeys.REMOTE_STREAMING_ENABLED]) add("-Dsolr.enableRemoteStreaming=true")
         if (settings[SettingKeys.STREAM_BODY_ENABLED]) add("-Dsolr.enableStreamBody=true")

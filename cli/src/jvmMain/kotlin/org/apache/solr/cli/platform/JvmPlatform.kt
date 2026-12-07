@@ -24,6 +24,8 @@ import java.io.File
 import java.lang.ProcessBuilder.Redirect
 import java.nio.file.Path
 import kotlinx.coroutines.Dispatchers
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import org.apache.solr.cli.domain.UserLimits
 
@@ -35,8 +37,31 @@ object JvmPlatformServices : PlatformServices {
     override val privileges: Privileges = JvmPrivileges()
     override val executables: ExecutableFinder = JvmExecutableFinder()
     override fun httpEngine(): HttpClientEngine = CIO.create()
+    override val tempDir: String get() = Path.of(System.getProperty("java.io.tmpdir")).toRealPath().toString()
+    override fun absolutePath(path: String): String = Path.of(path).toAbsolutePath().normalize().toString()
+    override suspend fun javaMajorVersion(javaExecutable: String): Int? = withContext(Dispatchers.IO) {
+        try {
+            val process = ProcessBuilder(javaExecutable, "-version").redirectErrorStream(true).start()
+            process.outputStream.close()
+            // the first line is like: openjdk version "21.0.5" 2024-10-15 LTS
+            val line = process.inputStream.bufferedReader().use { it.readLine() }
+            process.waitFor()
+            parseJavaMajorVersion(line)
+        } catch (_: java.io.IOException) {
+            null
+        }
+    }
     override val defaultInstallDir: String? get() =
         System.getProperty("solr.cli.install-dir")?.let { Path.of(it).normalize().toString() }
+}
+
+private const val FOREGROUND_GRACE_SECONDS = 30L
+
+/** The major version in the first line of `java -version`, `null` if there is none. */
+internal fun parseJavaMajorVersion(line: String?): Int? {
+    val match = Regex(""""(\d+)(?:\.(\d+))?""").find(line.orEmpty()) ?: return null
+    val major = match.groupValues[1].toInt()
+    return if (major == 1) match.groupValues[2].toIntOrNull() else major
 }
 
 /** [ProcessManager] on top of [ProcessHandle] and [ProcessBuilder]. */
@@ -63,6 +88,20 @@ class JvmProcessManager : ProcessManager {
                 .map { it.pid }
                 .toList()
         }
+
+    override suspend fun runForeground(spec: LaunchSpec): Int = withContext(Dispatchers.IO) {
+        val process = ProcessBuilder(spec.command).directory(File(spec.workDir)).inheritIO().apply {
+            environment().putAll(spec.env)
+        }.start()
+        try {
+            runInterruptible { process.waitFor() }
+        } finally {
+            if (process.isAlive) {
+                process.destroy()
+                if (!process.waitFor(FOREGROUND_GRACE_SECONDS, TimeUnit.SECONDS)) process.destroyForcibly()
+            }
+        }
+    }
 
     override suspend fun launch(spec: LaunchSpec): Long = withContext(Dispatchers.IO) {
         val builder = ProcessBuilder(spec.command).directory(File(spec.workDir))

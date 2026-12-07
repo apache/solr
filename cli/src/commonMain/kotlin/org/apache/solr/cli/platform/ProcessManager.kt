@@ -77,4 +77,11 @@ interface ProcessManager {
 
     /** Starts a process and returns its PID. */
     suspend fun launch(spec: LaunchSpec): Long
+
+    /**
+     * Runs a process with the console of the CLI as its own and waits for it to end, returning its
+     * exit code. If the calling coroutine is cancelled, for example by Ctrl+C, the process is asked
+     * to end first.
+     */
+    suspend fun runForeground(spec: LaunchSpec): Int
 }

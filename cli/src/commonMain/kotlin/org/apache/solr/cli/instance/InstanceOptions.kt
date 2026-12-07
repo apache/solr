@@ -54,8 +54,8 @@ internal class InstanceOptions(
 
     private val pidDir by settingOption("--pid-dir", key = SettingKeys.PID_DIR, metavar = "dir", hidden = true)
 
-    /** Resolves the instance; [extra] (canonical key to value) wins over the options and settings. */
-    fun context(extra: Map<String, String> = emptyMap()): InstanceContext {
+    /** The settings with the options that were given applied; [extra] (canonical key to value) wins. */
+    fun effectiveSettings(extra: Map<String, String> = emptyMap()): Settings {
         val explicit = mapOf(
             SettingKeys.INSTALL_DIR.key to installDir,
             SettingKeys.SERVER_DIR.key to serverDir,
@@ -64,6 +64,10 @@ internal class InstanceOptions(
             SettingKeys.LOGS_DIR.key to logsDir,
             SettingKeys.PID_DIR.key to pidDir,
         ).mapNotNull { (key, value) -> value?.let { key to it } }.toMap() + extra
-        return InstanceResolver(settings().withOverrides(explicit), defaultInstallDir()).local()
+        return settings().withOverrides(explicit)
     }
+
+    /** Resolves the instance; [extra] (canonical key to value) wins over the options and settings. */
+    fun context(extra: Map<String, String> = emptyMap()): InstanceContext =
+        InstanceResolver(effectiveSettings(extra), defaultInstallDir()).local()
 }
