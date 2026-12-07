@@ -18,12 +18,44 @@
 package org.apache.solr.cli.commands
 
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
+import com.github.ajalt.clikt.core.CliktError
 import com.github.ajalt.clikt.core.Context
+import com.github.ajalt.clikt.parameters.options.help
+import com.github.ajalt.clikt.parameters.options.option
+import com.github.ajalt.clikt.parameters.options.required
+import kotlinx.serialization.json.JsonObject
+import org.apache.solr.cli.http.SolrHttpClient
+import org.apache.solr.cli.http.normalizeSolrUrl
+import org.apache.solr.cli.platform.platform
+import org.apache.solr.cli.services.CollectionHealth
+import org.apache.solr.cli.services.SolrProbe
+import org.apache.solr.cli.settings.SettingKeys
+import org.apache.solr.cli.settings.settingOption
+import org.apache.solr.cli.settings.settings
+import org.apache.solr.cli.utils.toPrettyString
 
-class HealthCheckCommand : SuspendingCliktCommand(name = "healthcheck") {
+/** Prints the health of a SolrCloud collection, its shards and replicas as JSON. */
+internal class HealthCheckCommand : SuspendingCliktCommand(name = "healthcheck") {
 
     override fun help(context: Context) = "Check the health of a SolrCloud collection."
+
+    private val collection by option("-c", "--name", metavar = "collection")
+        .help("Name of the collection to check.")
+        .required()
+
+    private val solrUrl by settingOption("-s", "--solr-url", key = SettingKeys.URL, metavar = "url")
+        .help("Base URL of a Solr node of the cluster. Defaults to the local Solr on solr.port.")
+
+    private val credentials by settingOption("-u", "--credentials", key = SettingKeys.CREDENTIALS, metavar = "user:password")
+        .help("Credentials in the format username:password.")
+
     override suspend fun run() {
-        TODO("Not yet implemented")
+        val settings = settings().withOverrides(listOfNotNull(credentials?.let { SettingKeys.CREDENTIALS.key to it }).toMap())
+        val baseUrl = solrUrl?.let(::normalizeSolrUrl) ?: assumeLocalSolrUrl(settings)
+        val report = SolrHttpClient(platform().httpEngine(), settings).use { client ->
+            if (!SolrProbe(client).mode(baseUrl).isCloud) throw CliktError("Healthcheck tool only works in Solr Cloud mode.")
+            CollectionHealth(client).report(baseUrl, collection)
+        }
+        echo(report.toPrettyString<JsonObject>())
     }
 }
