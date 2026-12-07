@@ -37,7 +37,9 @@ import org.apache.solr.cli.EchoUtils.debug
 import org.apache.solr.cli.auth.TEMPLATE_USERS
 import org.apache.solr.cli.auth.disableAuthInConfig
 import org.apache.solr.cli.auth.enableAuthInConfig
+import org.apache.solr.cli.auth.restrictToOwner
 import org.apache.solr.cli.auth.securityJson
+import org.apache.solr.cli.auth.unrewritableAuthSettings
 import org.apache.solr.cli.options.CommonOptions.verboseOption
 import org.apache.solr.cli.options.ConnectionOptions
 import org.apache.solr.cli.platform.platform
@@ -69,6 +71,19 @@ internal abstract class AuthSubcommand(name: String) : SuspendingCliktCommand(na
         }
     }
 
+    /** The config file, if it exists; fails before anything changes if its auth settings cannot be rewritten. */
+    protected fun rewritableConfigFile(): Path? {
+        val config = configFile?.takeIf { SystemFileSystem.exists(it) } ?: return null
+        val nested = unrewritableAuthSettings(read(config))
+        if (nested.isNotEmpty()) {
+            throw CliktError(
+                "The config file $config sets ${nested.joinToString()} nested below another key, which 'solr auth' cannot rewrite." +
+                    " Write them as top-level keys, such as solr.auth.type: basic, or remove them, and run the command again.",
+            )
+        }
+        return config
+    }
+
     protected fun read(path: Path): String = SystemFileSystem.source(path).buffered().use { it.readString() }
 
     protected fun write(path: Path, text: String) = SystemFileSystem.sink(path).buffered().use { it.writeString(text) }
@@ -97,6 +112,7 @@ internal class EnableCommand : AuthSubcommand(name = "enable") {
         allowUserAsPassword = settings[SettingKeys.AUTH_BASIC_USER_AS_PASSWORD_ENABLED]
         if (!prompt && given == null) throw UsageError("Option --credentials or --prompt is required with enable.")
         if (!prompt && ':' !in given!!) throw UsageError("Option --credentials must be in the form user:password.")
+        val config = rewritableConfigFile()
         if (!configOnly) {
             writeSecurityJson { existing ->
                 if (existing != null && existing.trim().let { it.isNotEmpty() && it != "{}" }) {
@@ -107,7 +123,7 @@ internal class EnableCommand : AuthSubcommand(name = "enable") {
             }
         }
         val (user, password) = credentials(given)
-        updateConfig(user, password)
+        updateConfig(config, user, password)
         echo("Successfully enabled basic auth with username [$user] assigned to all roles (superadmin, admin, index, search).")
         if (!configOnly) {
             echo("\nIMPORTANT: The following template users have been created with NO password set and cannot log in until passwords are assigned:")
@@ -124,6 +140,7 @@ internal class EnableCommand : AuthSubcommand(name = "enable") {
     private fun credentials(given: String?): Pair<String, String> {
         asked?.let { return it }
         val result = if (prompt) ask() else given!!.substringBefore(':') to given.substringAfter(':')
+        if (result.first.isEmpty() || result.second.isEmpty()) throw UsageError("The username and password must not be empty.")
         if (result.first == result.second && !allowUserAsPassword) {
             throw CliktError("The username and password must not be identical. This credential would never authenticate.")
         }
@@ -145,11 +162,10 @@ internal class EnableCommand : AuthSubcommand(name = "enable") {
         return user to password
     }
 
-    private fun updateConfig(user: String, password: String) {
-        val config = configFile
-        if (config == null || !SystemFileSystem.exists(config)) {
+    private fun updateConfig(config: Path?, user: String, password: String) {
+        if (config == null) {
             echo(
-                (config?.let { "The config file $it does not exist, so it was not updated." } ?: "No config file is in use (--config or SOLR_CONFIG).") +
+                (configFile?.let { "The config file $it does not exist, so it was not updated." } ?: "No config file is in use (--config or SOLR_CONFIG).") +
                     " For bin/solr and the Solr nodes it starts to authenticate, set in it:\n" +
                     "  solr.auth.type: basic\n" +
                     "  solr.auth.options: \"-Dsolr.httpclient.config=<file with httpBasicAuthUser=$user and httpBasicAuthPassword=<password>>\"\n" +
@@ -159,6 +175,9 @@ internal class EnableCommand : AuthSubcommand(name = "enable") {
         }
         val dir = authConfDir?.let { Path(platform().absolutePath(it)) } ?: config.parent ?: Path(".")
         val credentialsFile = Path(dir, "basicAuth.conf")
+        // restricted before the password is in it
+        write(credentialsFile, "")
+        restrictToOwner(credentialsFile.toString())
         write(credentialsFile, "httpBasicAuthUser=$user\nhttpBasicAuthPassword=$password")
         debug(verbose) { "Written out credentials file: $credentialsFile" }
         val values = linkedMapOf(
@@ -176,10 +195,10 @@ internal class DisableCommand : AuthSubcommand(name = "disable") {
     override fun help(context: Context) = "Disable authentication: empty security.json and comment out the auth settings of the config file."
 
     override suspend fun run() {
+        val config = rewritableConfigFile()
         if (!configOnly) writeSecurityJson { "{}" }
         echo("Security has been disabled.")
-        val config = configFile
-        if (config == null || !SystemFileSystem.exists(config)) {
+        if (config == null) {
             echo("Remove any solr.auth.type, solr.auth.options and solr.credentials settings from your config file and environment.")
             return
         }

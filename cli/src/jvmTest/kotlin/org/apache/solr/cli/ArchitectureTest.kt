@@ -79,7 +79,7 @@ class ArchitectureTest {
         val jvmDeclarations: Map<String, Set<String>> = sources("jvmMain")
             .groupBy({ pkg(it) }) { file ->
                 file.readLines()
-                    .filterNot { it.trimStart().startsWith("actual ") }
+                    .filterNot { Regex("""^\s*(?:[a-z]+\s+)*actual\s""").containsMatchIn(it) }
                     .mapNotNull { declaration.find(it)?.groupValues?.get(1) }
             }.mapValues { (_, lists) -> lists.flatten().toSet() }
         val offenders = sources("commonMain").flatMap { file ->

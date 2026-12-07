@@ -130,6 +130,30 @@ class AuthCommandTest {
     }
 
     @Test
+    fun anEmptyUsernameOrPasswordIsRefused() {
+        assertContains(auth("enable", "-u", ":$password", "-z", "zk1:2181").err, "must not be empty")
+        assertContains(auth("enable", "-u", "name:", "-z", "zk1:2181").err, "must not be empty")
+        assertNull(zk.nodes["/security.json"])
+    }
+
+    @Test
+    fun nestedAuthSettingsAreRefusedBeforeAnythingChanges() {
+        val text = "solr:\n  credentials: \"name:old\"\n"
+        val config = configFile(text)
+        zk.nodes["/security.json"] = """{"authentication":{}}"""
+        val env = mapOf("SOLR_CONFIG" to config.toString())
+        val disable = auth("disable", "-z", "zk1:2181", env = env)
+        assertEquals(1, disable.code, disable.all)
+        assertContains(disable.err, "solr.credentials")
+        zk.nodes.remove("/security.json")
+        val enable = auth("enable", "-u", "name:$password", "-z", "zk1:2181", env = env)
+        assertEquals(1, enable.code, enable.all)
+        assertContains(enable.err, "solr.credentials")
+        assertFalse(zk.operations.any { it.startsWith("write") })
+        assertEquals(text, read(config))
+    }
+
+    @Test
     fun identicalUsernameAndPasswordWhenSolrAllowsThem() {
         val result = auth("enable", "-u", "same:same", "-z", "zk1:2181", env = mapOf("SOLR_AUTH_BASIC_USER_AS_PASSWORD_ENABLED" to "true"))
         assertEquals(0, result.code, result.all)
