@@ -183,3 +183,17 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
   no longer matches text inside the logged request parameters
 - The lines of `stack_t` are HTML-escaped, as the field is rendered as HTML
 - A parameter with a malformed `%` escape keeps its raw value instead of stopping the run
+
+## `export`
+
+- `export` takes the shared connection options, `-z` and `--solr-connection` included
+- `export` ends with exit code 1 when a shard cannot be read, and removes the partial file; the Java
+  tool removed it but exited 0
+- `export --limit` stops reading the shards once enough documents are written; `0` and values below
+  `-1` are refused
+- The JSON formats leave out `_root_` as well as `_version_`, as JavaBin always did
+- JavaBin holds JSON integers as longs and other numbers as doubles, and dates as strings; Solr
+  converts them to the types of their fields when the file is posted back
+- A replica whose `base_url` is not on its node is not asked, as the request carries the credentials
+- The output file has a format's ending only when its name ends with one, optionally before `.gz`,
+  rather than when the ending occurs anywhere in it
