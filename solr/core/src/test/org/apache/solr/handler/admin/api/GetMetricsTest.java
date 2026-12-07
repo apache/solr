@@ -199,6 +199,19 @@ public class GetMetricsTest extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void testGetMetricsRejectsUnsupportedAcceptHeader() throws Exception {
+    final ContentResponse response =
+        jettyHttpClient
+            .newRequest(metricsV2Url)
+            .timeout(TIMEOUT, TimeUnit.MILLISECONDS)
+            .method(HttpMethod.GET)
+            .headers(h -> h.add(HttpHeader.ACCEPT, "application/json"))
+            .send();
+
+    Assert.assertEquals(406, response.getStatus());
+  }
+
+  @Test
   public void testGetMetricsBodyMatchesWeightedAcceptHeader() throws Exception {
     final String openMetrics = "application/openmetrics-text;version=1.0.0";
     final String prometheus = "text/plain;version=0.0.4";
