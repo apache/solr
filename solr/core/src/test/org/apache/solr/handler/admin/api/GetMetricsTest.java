@@ -198,6 +198,37 @@ public class GetMetricsTest extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void testGetMetricsWithWeightedAcceptHeader() throws Exception {
+    final ContentResponse response =
+        jettyHttpClient
+            .newRequest(metricsV2Url)
+            .timeout(TIMEOUT, TimeUnit.MILLISECONDS)
+            .method(HttpMethod.GET)
+            .headers(
+                h ->
+                    h.add(
+                        HttpHeader.ACCEPT,
+                        "application/openmetrics-text;version=1.0.0,text/plain;version=0.0.4;q=0.5"))
+            .send();
+
+    Assert.assertEquals(200, response.getStatus());
+    Assert.assertEquals("application/openmetrics-text", response.getMediaType());
+  }
+
+  @Test
+  public void testGetMetricsWithoutAcceptHeaderDefaultsToPrometheus() throws Exception {
+    final ContentResponse response =
+        jettyHttpClient
+            .newRequest(metricsV2Url)
+            .timeout(TIMEOUT, TimeUnit.MILLISECONDS)
+            .method(HttpMethod.GET)
+            .send();
+
+    Assert.assertEquals(200, response.getStatus());
+    Assert.assertEquals("text/plain", response.getMediaType());
+  }
+
+  @Test
   public void testGetMetricsCategoryParams() throws IOException {
     String expected =
         """

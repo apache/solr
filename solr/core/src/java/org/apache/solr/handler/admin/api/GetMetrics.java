@@ -31,9 +31,7 @@ import java.util.Set;
 import java.util.SortedMap;
 import org.apache.solr.client.api.endpoint.MetricsApi;
 import org.apache.solr.common.SolrException;
-import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
-import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.handler.admin.MetricsHandler;
 import org.apache.solr.jersey.PermissionName;
@@ -97,7 +95,7 @@ public class GetMetrics extends AdminAPIBase implements MetricsApi {
 
     solrQueryRequest.setParams(params);
 
-    validateRequest(acceptHeader);
+    validateRequest();
 
     if (proxyToNodes()) {
       return null;
@@ -110,7 +108,7 @@ public class GetMetrics extends AdminAPIBase implements MetricsApi {
     return doGetMetrics(metricNames, labelFilters);
   }
 
-  private void validateRequest(String acceptHeader) {
+  private void validateRequest() {
     if (!enabled) {
       throw new SolrException(
           SolrException.ErrorCode.INVALID_STATE, "Metrics collection is disabled");
@@ -119,20 +117,6 @@ public class GetMetrics extends AdminAPIBase implements MetricsApi {
     if (metricManager == null) {
       throw new SolrException(
           SolrException.ErrorCode.INVALID_STATE, "SolrMetricManager instance not initialized");
-    }
-
-    // Should handle 'Accept' header only, but a lot of code still expects 'wt'.
-    if (acceptHeader == null) {
-      solrQueryRequest.setParams(
-          SolrParams.wrapDefaults(
-              solrQueryRequest.getParams(),
-              SolrParams.of(CommonParams.WT, MetricUtils.PROMETHEUS_METRICS_WT)));
-    } else if (!PrometheusResponseWriter.CONTENT_TYPE_PROMETHEUS.equals(acceptHeader)
-        && !PrometheusResponseWriter.CONTENT_TYPE_OPEN_METRICS.equals(acceptHeader)) {
-      throw new SolrException(
-          SolrException.ErrorCode.BAD_REQUEST,
-          "Only Prometheus and OpenMetrics metric formats supported. Unsupported format requested: "
-              + acceptHeader);
     }
   }
 

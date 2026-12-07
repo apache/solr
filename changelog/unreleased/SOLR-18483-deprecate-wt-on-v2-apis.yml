@@ -1,0 +1,11 @@
+title: >
+  The 'wt' request parameter on v2 APIs is deprecated; select the response format with the HTTP
+  'Accept' header instead. SolrJ's HTTP clients now send an 'Accept' header matching the response
+  parser in use, and v2 error responses honor 'Accept'.
+type: deprecated
+authors:
+  - name: Eric Pugh
+    nick: epugh
+links:
+  - name: SOLR-18483
+    url: https://issues.apache.org/jira/browse/SOLR-18483
