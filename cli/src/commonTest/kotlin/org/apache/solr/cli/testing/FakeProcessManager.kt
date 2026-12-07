@@ -57,5 +57,28 @@ class FakeProcessManager : ProcessManager {
     override suspend fun findJavaProcesses(vararg arguments: String): List<Long> =
         processes.values.filter { it.isJavaProcessWith(*arguments) }.map { it.pid }
 
-    override suspend fun launch(spec: LaunchSpec): Long = error("not needed by these tests")
+    /** Every [launch] and [runForeground] call. */
+    val launched = mutableListOf<LaunchSpec>()
+
+    /** The exit code of [runForeground]. */
+    var foregroundExitCode = 0
+
+    private var nextPid = 4_000L
+
+    /** [launch] starts a Solr process, as the real thing would, unless this is `false`. */
+    var launchedProcessKeepsRunning = true
+
+    override suspend fun launch(spec: LaunchSpec): Long {
+        launched += spec
+        val pid = nextPid++
+        if (launchedProcessKeepsRunning) {
+            processes[pid] = ProcessInfo(pid, "/usr/bin/java", spec.command.drop(1), startTimeMillis = 1_000L)
+        }
+        return pid
+    }
+
+    override suspend fun runForeground(spec: LaunchSpec): Int {
+        launched += spec
+        return foregroundExitCode
+    }
 }

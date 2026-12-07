@@ -1,0 +1,64 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.apache.solr.cli.testing
+
+import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.respondError
+import io.ktor.http.HttpStatusCode
+import org.apache.solr.cli.domain.UserLimits
+import org.apache.solr.cli.platform.ExecutableFinder
+import org.apache.solr.cli.platform.PlatformServices
+import org.apache.solr.cli.platform.Privileges
+import org.apache.solr.cli.platform.UserLimitsReader
+
+/** A configurable [PlatformServices] for command tests. */
+class FakePlatformServices(
+    override val processes: FakeProcessManager = FakeProcessManager(),
+) : PlatformServices {
+
+    var elevated = false
+    var userLimits: UserLimits? = null
+    var javaVersion: Int? = 21
+
+    /** Status code of `/admin/info/system`; 200 means Solr is up. */
+    var solrStatus: HttpStatusCode = HttpStatusCode.OK
+
+    /** Requested URLs of the HTTP client. */
+    val requests = mutableListOf<String>()
+
+    override val limits = object : UserLimitsReader {
+        override fun read(): UserLimits? = userLimits
+    }
+    override val privileges = object : Privileges {
+        override fun isElevated() = elevated
+    }
+    override val executables = object : ExecutableFinder {
+        override fun find(name: String): String? = "/usr/bin/$name"
+    }
+
+    override fun httpEngine(): HttpClientEngine = MockEngine { request ->
+        requests += request.url.toString()
+        if (solrStatus.value < 300) respond("""{"mode":"solrcloud"}""", solrStatus) else respondError(solrStatus)
+    }
+
+    override val tempDir = "/tmp"
+    override fun absolutePath(path: String) = path
+    override suspend fun javaMajorVersion(javaExecutable: String): Int? = javaVersion
+}

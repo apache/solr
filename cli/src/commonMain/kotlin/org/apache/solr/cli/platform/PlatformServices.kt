@@ -49,6 +49,18 @@ interface PlatformServices {
     /** A new engine for HTTP requests; the client that uses it closes it. */
     fun httpEngine(): HttpClientEngine
 
+    /** The directory for temporary files, resolved to the real path. */
+    val tempDir: String
+
+    /** [path] as an absolute, normalized path; relative paths are resolved against the working directory. */
+    fun absolutePath(path: String): String
+
+    /**
+     * Major version of the Java at [javaExecutable] (`8` for `1.8`), or `null` if it cannot be
+     * run or its output cannot be read.
+     */
+    suspend fun javaMajorVersion(javaExecutable: String): Int?
+
     /** Install directory of the distribution the launcher belongs to, if the launcher says so. */
     val defaultInstallDir: String? get() = null
 
