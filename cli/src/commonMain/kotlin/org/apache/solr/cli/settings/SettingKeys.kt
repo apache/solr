@@ -120,6 +120,9 @@ object SettingKeys {
     val ACLS_ALLOW = reg(SettingKey.list("solr.security.acls.allow"))
     val ACLS_DENY = reg(SettingKey.list("solr.security.acls.deny"))
     val SECURITY_MANAGER_ENABLED = reg(SettingKey.boolean("solr.security.manager.enabled"))
+
+    /** Whether a basic-auth user may have their username as password; Solr's `solr.security.auth.basicauth.allowuseraspassword`. */
+    val AUTH_BASIC_USER_AS_PASSWORD_ENABLED = reg(SettingKey.boolean("solr.auth.basic.user-as-password.enabled", false))
     // endregion
 
     // region SSL

@@ -18,17 +18,13 @@
 package org.apache.solr.cli.commands
 
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
+import com.github.ajalt.clikt.core.Context
 
+/** The `auth` group: enable or disable basic authentication. */
 class AuthCommand : SuspendingCliktCommand(name = "auth") {
 
-    override suspend fun run() {
-        configureAuth()
+    override fun help(context: Context) =
+        "Enable or disable basic authentication in SolrCloud, and record the credentials in the CLI's config file."
 
-        TODO("Not yet implemented")
-    }
-
-    private fun configureAuth() {
-        TODO("Not yet implemented")
-        // TODO See configure authentication in bin/solr
-    }
+    override suspend fun run() = Unit
 }

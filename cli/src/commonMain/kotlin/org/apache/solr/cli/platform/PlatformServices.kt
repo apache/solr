@@ -90,6 +90,9 @@ interface PlatformServices {
     /** The next line the user types, `null` at the end of input. */
     fun readLine(): String? = readlnOrNull()
 
+    /** A password the user types after [prompt], without showing it; `null` without a terminal. */
+    fun readPassword(prompt: String): String? = null
+
     /**
      * An engine that runs streaming expressions in the CLI's own process against [connection], a
      * ZooKeeper connection string or a Solr URL, sending [credentials] to Solr; the caller closes it.
