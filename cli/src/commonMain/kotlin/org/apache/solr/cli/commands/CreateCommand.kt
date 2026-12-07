@@ -18,8 +18,11 @@
 package org.apache.solr.cli.commands
 
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
+import com.github.ajalt.clikt.core.Context
 
 class CreateCommand : SuspendingCliktCommand(name = "create") {
+
+    override fun help(context: Context) = "Create a collection or core."
     override suspend fun run() {
         TODO("Not yet implemented")
     }

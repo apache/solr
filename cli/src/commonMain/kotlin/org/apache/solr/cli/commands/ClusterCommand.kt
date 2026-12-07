@@ -18,8 +18,11 @@
 package org.apache.solr.cli.commands
 
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
+import com.github.ajalt.clikt.core.Context
 
 class ClusterCommand : SuspendingCliktCommand(name = "cluster") {
+
+    override fun help(context: Context) = "Set or show cluster properties."
     override suspend fun run() {
         TODO("Not yet implemented")
     }

@@ -18,8 +18,11 @@
 package org.apache.solr.cli.commands
 
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
+import com.github.ajalt.clikt.core.Context
 
 class HealthCheckCommand : SuspendingCliktCommand(name = "healthcheck") {
+
+    override fun help(context: Context) = "Check the health of a SolrCloud collection."
     override suspend fun run() {
         TODO("Not yet implemented")
     }

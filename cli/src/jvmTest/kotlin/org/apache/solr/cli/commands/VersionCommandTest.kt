@@ -29,6 +29,7 @@ import kotlinx.io.files.SystemTemporaryDirectory
 import kotlinx.io.writeString
 import kotlinx.io.buffered
 import org.apache.solr.cli.runCli
+import org.apache.solr.cli.testing.FakePlatformServices
 
 class VersionCommandTest {
 
@@ -53,6 +54,10 @@ class VersionCommandTest {
         SystemFileSystem.sink(Path(libDir, "solr-solrj-9.9.9.jar")).buffered().use { it.writeString("x") }
     }
 
+    private val platform = FakePlatformServices().apply {
+        answer = { """{"lucene":{"solr-impl-version":"11.0.1"}}""" }
+    }
+
     private suspend fun run(vararg args: String): Triple<Int, String, String> {
         val out = StringBuilder()
         val err = StringBuilder()
@@ -61,6 +66,7 @@ class VersionCommandTest {
             env = mapOf("SOLR_INSTALL_DIR" to installDir.toString()),
             out = { out.append(it) },
             err = { err.append(it) },
+            platform = platform,
         )
         return Triple(code, out.toString(), err.toString())
     }
@@ -70,13 +76,13 @@ class VersionCommandTest {
         installWithCore("solr-core-11.2.3.jar")
         val (code, out, err) = run("--version")
         assertEquals(0, code, err)
-        assertEquals("11.2.3", out.trim())
+        assertEquals("Client version: 11.2.3", out.trim())
     }
 
     @Test
     fun snapshotVersionsAreKept() = runTest {
         installWithCore("solr-core-11.0.0-SNAPSHOT.jar")
-        assertEquals("11.0.0-SNAPSHOT", run("--version").second.trim())
+        assertEquals("Client version: 11.0.0-SNAPSHOT", run("--version").second.trim())
     }
 
     @Test
@@ -84,7 +90,16 @@ class VersionCommandTest {
         installWithCore("solr-core-11.2.3.jar")
         val (code, out, err) = run("version")
         assertEquals(0, code, err)
-        assertEquals("11.2.3", out.trim())
+        assertEquals("Client version: 11.2.3", out.trim())
+    }
+
+    @Test
+    fun withASolrUrlTheServerVersionFollows() = runTest {
+        installWithCore("solr-core-11.2.3.jar")
+        val (code, out, err) = run("version", "--solr-url", "http://h:8983")
+        assertEquals(0, code, err)
+        assertEquals(listOf("Client version: 11.2.3", "Server version: 11.0.1"), out.trim().lines())
+        assertEquals(listOf("http://h:8983/solr/admin/info/system"), platform.requests)
     }
 
     @Test

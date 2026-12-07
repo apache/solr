@@ -48,6 +48,8 @@ import org.apache.solr.cli.settings.settings
 // TODO Consider stop command for remote server as well?
 internal class StopCommand : SuspendingCliktCommand(name = "stop") {
 
+    override fun help(context: Context) = "Stop Solr nodes running on this machine."
+
     private val instance by InstanceOptions(
         settings = { settings() },
         defaultInstallDir = { platform().defaultInstallDir?.let(::Path) },

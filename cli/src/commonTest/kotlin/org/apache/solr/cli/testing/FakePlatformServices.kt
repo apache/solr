@@ -57,6 +57,9 @@ class FakePlatformServices(
     /** Requests for which the host does not answer at all, as if nothing listened there. */
     var unreachable: (Call) -> Boolean = { false }
 
+    /** Owners of files by path; the CLI runs as `solr`. */
+    val owners = mutableMapOf<String, String>()
+
     /** Ports that [isPortInUse] reports as taken. */
     val portsInUse = mutableSetOf<Int>()
 
@@ -65,6 +68,8 @@ class FakePlatformServices(
     }
     override val privileges = object : Privileges {
         override fun isElevated() = elevated
+        override fun currentUser() = "solr"
+        override fun ownerOf(path: String) = owners[path]
     }
     override val executables = object : ExecutableFinder {
         override fun find(name: String): String? = "/usr/bin/$name"
