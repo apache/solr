@@ -63,7 +63,7 @@ private fun afterOnly(line: String, marker: String, vararg stops: Char): String?
 
 /** [text] with the characters that HTML gives a meaning escaped. */
 private fun escapeHtml(text: String) =
-    text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+    text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
 
 /** The level after the timestamp of [line], such as `ERROR`; `null` without a timestamp. */
 private fun level(line: String): String? =

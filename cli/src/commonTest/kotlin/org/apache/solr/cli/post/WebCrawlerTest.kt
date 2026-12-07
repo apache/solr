@@ -51,6 +51,7 @@ class WebCrawlerTest {
         url: String,
         timeoutMillis: Long = 5_000,
         maxPageBytes: Long = WebCrawler.MAX_PAGE_BYTES,
+        robots: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = { respond("User-agent: *\nDisallow: /private") },
         web: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData?,
     ): Int = runBlocking {
         val engine = MockEngine { request ->
@@ -58,7 +59,7 @@ class WebCrawlerTest {
             requested += target
             when {
                 target.startsWith("http://solr") -> respond("""{"responseHeader":{"status":0}}""")
-                target.endsWith("/robots.txt") -> respond("User-agent: *\nDisallow: /private")
+                request.url.encodedPath.startsWith("/robots") -> robots(request)
                 else -> web(request) ?: respond("", HttpStatusCode.NotFound)
             }
         }
@@ -92,6 +93,38 @@ class WebCrawlerTest {
         assertEquals(0, pages)
         assertFalse(requested.any { "/private/" in it }, requested.toString())
         assertContains(err, "The URL http://web/private/x is disallowed by robots.txt and will not be crawled.")
+    }
+
+    @Test
+    fun aRedirectFromHttpsToHttpIsNotFollowed() {
+        val pages = crawl("https://web/a") { request -> if (request.url.encodedPath == "/a") redirect("http://web/b") else page() }
+        assertEquals(0, pages)
+        assertFalse(requested.any { it.startsWith("http://web/b") }, requested.toString())
+        assertContains(err, "The URL https://web/a redirects from https to http://web/b, which is not crawled.")
+    }
+
+    @Test
+    fun robotsTxtBehindARedirectOnTheSameHostIsRead() {
+        val pages = crawl(
+            "http://web/private/a",
+            robots = { request -> if (request.url.encodedPath == "/robots.txt") redirect("/robots-moved.txt") else respond("Disallow: /private") },
+        ) { page() }
+        assertEquals(0, pages)
+        assertFalse(requested.any { "/private/a" in it }, requested.toString())
+    }
+
+    @Test
+    fun robotsTxtThatFailsWithAServerErrorDisallowsEverything() {
+        val pages = crawl("http://web/a", robots = { respond("", HttpStatusCode.ServiceUnavailable) }) { page() }
+        assertEquals(0, pages)
+        assertFalse(requested.any { it == "http://web/a" }, requested.toString())
+        assertContains(err, "The URL http://web/a is disallowed by robots.txt and will not be crawled.")
+    }
+
+    @Test
+    fun robotsTxtThatIsMissingAllowsEverything() {
+        val pages = crawl("http://web/a", robots = { respond("", HttpStatusCode.NotFound) }) { page() }
+        assertEquals(1, pages, err.toString())
     }
 
     @Test
