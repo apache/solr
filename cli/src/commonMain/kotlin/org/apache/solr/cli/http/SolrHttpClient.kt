@@ -84,6 +84,8 @@ class SolrHttpClient(engine: HttpClientEngine, private val settings: Settings) :
     suspend fun put(url: String, body: ByteArray, contentType: ContentType = ContentType.Application.OctetStream): HttpResponseData =
         send(HttpMethod.Put, url, ByteArrayContent(body, contentType))
 
+    suspend fun delete(url: String): HttpResponseData = send(HttpMethod.Delete, url, null)
+
     suspend fun <T> getJson(url: String, serializer: KSerializer<T>): T =
         SolrJson.decodeFromString(serializer, get(url).body)
 

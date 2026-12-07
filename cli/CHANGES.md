@@ -107,3 +107,15 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - `config -a` is only `config --action` (short flags are reserved for `-c -p -z -s -h`)
 - `config --zk-host` and `--solr-connection` are not available yet
 - Errors start with `Error:` instead of `ERROR:`
+
+## `create` and `delete`
+
+- `create -sh`, `-rf`, `-d` and `-n` are only `--shards`, `--replication-factor`, `--conf-dir` and
+  `--conf-name` (short flags are reserved for `-c -p -z -s -h`)
+- `create` refuses names that Solr would refuse (anything but letters, digits, `.`, `_`, `-`, or a
+  leading `-`) before it copies any configuration
+- `create` checks that a collection does not exist before it uploads the configset, so a failed
+  `create` no longer overwrites the configset of an existing collection
+- `delete -f`/`--force`, a no-op since 11.0, is gone
+- `delete` of a core says `Deleted core '<name>'` when done
+- `create --zk-host`, `delete --zk-host` and `--solr-connection` are not available yet

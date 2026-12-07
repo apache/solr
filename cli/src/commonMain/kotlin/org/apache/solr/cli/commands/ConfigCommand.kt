@@ -39,10 +39,8 @@ import org.apache.solr.cli.http.SolrApiError
 import org.apache.solr.cli.http.SolrApiException
 import org.apache.solr.cli.http.SolrHttpClient
 import org.apache.solr.cli.http.normalizeSolrUrl
-import org.apache.solr.cli.instance.InstanceResolver
 import org.apache.solr.cli.platform.platform
 import org.apache.solr.cli.settings.SettingKeys
-import org.apache.solr.cli.settings.Settings
 import org.apache.solr.cli.settings.settingOption
 import org.apache.solr.cli.settings.settings
 import org.apache.solr.cli.utils.SolrJson
@@ -80,7 +78,7 @@ internal class ConfigCommand : SuspendingCliktCommand(name = "config") {
         if ("unset-" !in action && value == null) throw UsageError("'value' is a required option.")
 
         val settings = settings().withOverrides(listOfNotNull(credentials?.let { SettingKeys.CREDENTIALS.key to it }).toMap())
-        val baseUrl = solrUrl?.let(::normalizeSolrUrl) ?: localSolrUrl(settings)
+        val baseUrl = solrUrl?.let(::normalizeSolrUrl) ?: assumeLocalSolrUrl(settings)
         val body = buildJsonObject {
             if (value != null) putJsonObject(action) { put(property, value) } else put(action, property)
         }.toString()
@@ -100,11 +98,5 @@ internal class ConfigCommand : SuspendingCliktCommand(name = "config") {
         }
         if (status.first != 0) throw CliktError("Failed to $action property due to:\n${status.second}")
         success(if (value != null) "Successfully $action $property to $value" else "Successfully $action $property")
-    }
-
-    private fun localSolrUrl(settings: Settings): String {
-        val url = InstanceResolver(settings, null).local().solrUrl
-        echo("Neither --solr-url nor SOLR_URL given, so assuming solr url is ${url.removeSuffix("/solr")}.", err = true)
-        return url
     }
 }

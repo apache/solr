@@ -40,16 +40,16 @@ import org.apache.solr.cli.utils.SolrJson
 /** Asks a Solr, by its base URL such as `http://host:8983/solr`, whether and how it runs. */
 internal class SolrProbe(private val client: SolrHttpClient) {
 
+    /** The mode of the Solr at [baseUrl]; a failed request ends the command with its error. */
+    suspend fun mode(baseUrl: String): SolrMode = when (systemInfo(baseUrl)["mode"]?.jsonPrimitive?.contentOrNull) {
+        "solrcloud" -> SolrMode.Cloud
+        "std" -> SolrMode.UserManaged
+        else -> SolrMode.Unknown
+    }
+
     /** The state of the Solr right now, from one request. */
     suspend fun state(baseUrl: String): SolrState = try {
-        val info = systemInfo(baseUrl)
-        SolrState.Online(
-            when (info["mode"]?.jsonPrimitive?.contentOrNull) {
-                "solrcloud" -> SolrMode.Cloud
-                "std" -> SolrMode.UserManaged
-                else -> SolrMode.Unknown
-            },
-        )
+        SolrState.Online(mode(baseUrl))
     } catch (e: SolrApiException) {
         when (e.error) {
             is SolrApiError.Unauthorized, is SolrApiError.Forbidden -> SolrState.AuthRequired

@@ -42,6 +42,7 @@ import org.apache.solr.cli.EchoUtils.warn
 import org.apache.solr.cli.collections.Collections
 import org.apache.solr.cli.collections.Configsets
 import org.apache.solr.cli.collections.Cores
+import org.apache.solr.cli.collections.configsetDir
 import org.apache.solr.cli.collections.Documents
 import org.apache.solr.cli.domain.SolrMode
 import org.apache.solr.cli.example.FilmsSchema
@@ -443,12 +444,7 @@ internal class ExampleCommand : SuspendingCliktCommand(name = "example") {
         info("Created new core '$name'")
     }
 
-    /** The directory with `solrconfig.xml` for [config]: a path, or the name of a bundled configset. */
-    private fun configsetDir(config: String): Path? = listOf(
-        Path(config),
-        Path(config, "conf"),
-        Path(serverDir, "solr", "configsets", config, "conf"),
-    ).firstOrNull { SystemFileSystem.exists(Path(it, "solrconfig.xml")) }
+    private fun configsetDir(config: String): Path? = configsetDir(config, serverDir)
 
     private fun absolute(path: Path) = Path(platform.absolutePath(path.toString()))
 

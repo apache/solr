@@ -54,6 +54,13 @@ internal fun copyDirectory(source: Path, target: Path) {
     }
 }
 
+/** Deletes [path] and, if it is a directory, everything below it; a missing path is no error. */
+internal fun deleteRecursively(path: Path) {
+    if (!SystemFileSystem.exists(path)) return
+    if (SystemFileSystem.metadataOrNull(path)?.isDirectory == true) SystemFileSystem.list(path).forEach(::deleteRecursively)
+    SystemFileSystem.delete(path)
+}
+
 /** A ZIP archive (entries stored, not compressed) of the files below [dir], with their paths relative to it. */
 internal fun zipDirectory(dir: Path): ByteArray {
     val out = Buffer()
