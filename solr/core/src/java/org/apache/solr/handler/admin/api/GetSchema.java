@@ -61,13 +61,10 @@ public class GetSchema extends JerseyResource implements GetSchemaApi {
     final var response = instantiateJerseyResponse(SchemaInfoResponse.class);
 
     // Only includeMetadata applies to the whole schema; showDefaults, fl and the like do not.
-    final var schemaParams =
-        SolrParams.of(
-            SchemaMetadata.INCLUDE_METADATA,
-            String.valueOf(
-                params.getBool(
-                    SchemaMetadata.INCLUDE_METADATA, SchemaMetadata.INCLUDE_METADATA_DEFAULT)));
-    response.schema = indexSchema.getNamedPropertyValues(null, schemaParams);
+    response.schema =
+        indexSchema.getNamedPropertyValues(
+            params.getBool(
+                SchemaMetadata.INCLUDE_METADATA, SchemaMetadata.INCLUDE_METADATA_DEFAULT));
 
     return response;
   }

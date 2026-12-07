@@ -54,7 +54,7 @@ public final class SchemaMetadata {
    */
   public static final String INCLUDE_METADATA = "includeMetadata";
 
-  /** Reads leave metadata out unless asked, so existing clients see the same responses. */
+  /** Whether Schema API reads include metadata when the request does not say. */
   public static final boolean INCLUDE_METADATA_DEFAULT = false;
 
   /** Attribute names that suggest metadata was meant; errors about them point to {@code <meta>}. */

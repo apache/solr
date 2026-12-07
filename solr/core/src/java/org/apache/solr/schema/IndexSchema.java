@@ -454,10 +454,11 @@ public class IndexSchema {
   /** Writes the schema in schema.xml format to the given writer */
   void persist(Writer writer) throws IOException {
     SchemaMetadata.validateTotalSize(this);
-    write(writer, wholeSchemaProperties(true));
+    write(writer, getNamedPropertyValues(true));
   }
 
-  private Map<String, Object> wholeSchemaProperties(boolean includeMetadata) {
+  /** Get a map of property name -&gt; value for the whole schema. */
+  public Map<String, Object> getNamedPropertyValues(boolean includeMetadata) {
     return getNamedPropertyValues(
         null, SolrParams.of(SchemaMetadata.INCLUDE_METADATA, String.valueOf(includeMetadata)));
   }
@@ -468,7 +469,7 @@ public class IndexSchema {
    */
   String serializeWithoutMetadata() throws IOException {
     StringWriter writer = new StringWriter();
-    write(writer, wholeSchemaProperties(false));
+    write(writer, getNamedPropertyValues(false));
     return writer.toString();
   }
 
@@ -1705,20 +1706,11 @@ public class IndexSchema {
     }
 
     SimpleOrderedMap<Object> getProperties(FieldType ft) {
-      return maybeWithoutMetadata(ft.getNamedPropertyValues(showDefaults));
-    }
-
-    private SimpleOrderedMap<Object> maybeWithoutMetadata(SimpleOrderedMap<Object> properties) {
-      // metadata is a map, unlike a field type's own "meta" argument
-      if (!includeMetadata && properties.get(SchemaMetadata.META) instanceof Map) {
-        properties.remove(SchemaMetadata.META);
-      }
-      return properties;
+      return ft.getNamedPropertyValues(showDefaults, includeMetadata);
     }
 
     SimpleOrderedMap<Object> getProperties(SchemaField sf) {
-      SimpleOrderedMap<Object> result =
-          maybeWithoutMetadata(sf.getNamedPropertyValues(showDefaults));
+      SimpleOrderedMap<Object> result = sf.getNamedPropertyValues(showDefaults, includeMetadata);
       if (schema.isDynamicField(sf.name)) {
         String dynamicBase = schema.getDynamicPattern(sf.getName());
         // Add dynamicBase property if it's different from the field name.
