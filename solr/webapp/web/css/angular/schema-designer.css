@@ -638,6 +638,7 @@ limitations under the License.
 #content #designer #updateSelected span { background-image: url( ../../img/ico/tick.png ); }
 #content #designer #deleteSelected { margin-right: 0px; }
 #content #designer #deleteSelected span { background-image: url( ../../img/ico/cross-button.png ); }
+#content #designer #schemaJsTree .dynamic-field-match > a { font-style: italic; }
 #content #designer #confirmDeleteSelected { float: right; margin-top: 5px; }
 #content #designer #confirmDeleteSelected p { display: inline; margin-right: 10px; }
 
