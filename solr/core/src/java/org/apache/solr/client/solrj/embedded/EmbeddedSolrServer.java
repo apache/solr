@@ -22,12 +22,18 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Properties;
 import java.util.function.Supplier;
+import org.apache.lucene.index.DirectoryReader;
 import org.apache.lucene.search.TotalHits.Relation;
+import org.apache.lucene.store.Directory;
+import org.apache.lucene.store.FSDirectory;
+import org.apache.lucene.util.IOUtils;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrServerException;
@@ -42,6 +48,7 @@ import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.SolrDocumentList;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.params.CommonParams;
+import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.JavaBinCodec;
 import org.apache.solr.common.util.NamedList;
@@ -50,6 +57,7 @@ import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.NodeConfig;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.request.SolrQueryRequest;
+import org.apache.solr.request.SolrQueryRequestBase;
 import org.apache.solr.request.SolrRequestHandler;
 import org.apache.solr.request.SolrRequestInfo;
 import org.apache.solr.response.DocsStreamer;
@@ -58,6 +66,8 @@ import org.apache.solr.response.ResultContext;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.servlet.SolrRequestParsers;
+import org.apache.solr.update.MergeIndexesCommand;
+import org.apache.solr.update.processor.UpdateRequestProcessor;
 import org.apache.solr.util.ContentStream;
 import org.apache.solr.util.ContentStreamBase;
 
@@ -427,5 +437,86 @@ public class EmbeddedSolrServer extends SolrClient {
    */
   public CoreContainer getCoreContainer() {
     return coreContainer;
+  }
+
+  /**
+   * Merges Lucene indexes into this server's default core, then commits. The indexes are added with
+   * the core's own index writer, so its index sort and merge policy apply.
+   *
+   * <p>Documents are added as they are: copies of a document that is in more than one index, or
+   * already in the core, are not removed. The directories are only read, and must not be open for
+   * writing while they are merged.
+   *
+   * @param indexDirs the index directories to merge, e.g. the {@code data/index} directories of
+   *     other cores
+   * @return the number of documents in the core after the merge
+   */
+  public int mergeIndexes(Collection<Path> indexDirs) throws IOException, SolrServerException {
+    if (indexDirs == null || indexDirs.isEmpty()) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST, "At least one index directory is required");
+    }
+    for (Path indexDir : indexDirs) {
+      if (!Files.isDirectory(indexDir)) {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST, "Not an index directory: " + indexDir);
+      }
+    }
+    try (SolrCore core = getDefaultCore()) {
+      final Path ownIndexDir = Path.of(core.getIndexDir()).toAbsolutePath().normalize();
+      for (Path indexDir : indexDirs) {
+        if (indexDir.toAbsolutePath().normalize().equals(ownIndexDir)) {
+          throw new SolrException(
+              SolrException.ErrorCode.BAD_REQUEST,
+              "Can't merge the core's own index directory into it: " + indexDir);
+        }
+      }
+      final List<Directory> directories = new ArrayList<>();
+      final List<DirectoryReader> readers = new ArrayList<>();
+      try {
+        for (Path indexDir : indexDirs) {
+          final Directory directory = FSDirectory.open(indexDir);
+          directories.add(directory);
+          readers.add(DirectoryReader.open(directory));
+        }
+        // Through the update chain, as the MERGEINDEXES core admin command does
+        final SolrQueryRequest req = new SolrQueryRequestBase(core, new ModifiableSolrParams());
+        final SolrQueryResponse rsp = new SolrQueryResponse();
+        SolrRequestInfo.setRequestInfo(new SolrRequestInfo(req, rsp));
+        try {
+          final UpdateRequestProcessor processor =
+              core.getUpdateProcessingChain(null).createProcessor(req, rsp);
+          try {
+            processor.processMergeIndexes(new MergeIndexesCommand(readers, req));
+            processor.finish();
+          } finally {
+            processor.close();
+          }
+        } finally {
+          SolrRequestInfo.clearRequestInfo();
+          req.close();
+        }
+      } finally {
+        // Without hiding a failure of the merge itself
+        IOUtils.closeWhileHandlingException(readers);
+        IOUtils.closeWhileHandlingException(directories);
+      }
+    }
+    commit();
+    try (SolrCore core = getDefaultCore()) {
+      return core.withSearcher(searcher -> searcher.getIndexReader().numDocs());
+    }
+  }
+
+  private SolrCore getDefaultCore() {
+    if (defaultCollection == null) {
+      throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "No default core");
+    }
+    final SolrCore core = coreContainer.getCore(defaultCollection);
+    if (core == null) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST, "No such core: " + defaultCollection);
+    }
+    return core;
   }
 }

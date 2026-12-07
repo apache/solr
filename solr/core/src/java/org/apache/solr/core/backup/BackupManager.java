@@ -80,7 +80,8 @@ public class BackupManager {
       BackupId backupId) {
     this.repository = Objects.requireNonNull(repository);
     this.backupPath = backupPath;
-    this.zkStateReader = Objects.requireNonNull(zkStateReader);
+    // null only for an offline backup, see forOfflineBackup
+    this.zkStateReader = zkStateReader;
     this.existingPropsFile = existingPropsFile;
     this.backupId = backupId;
   }
@@ -100,6 +101,15 @@ public class BackupManager {
         stateReader,
         lastBackupId.map(id -> BackupFilePaths.getBackupPropsName(id)).orElse(null),
         lastBackupId.map(BackupId::nextBackupId).orElse(BackupId.zero()));
+  }
+
+  /**
+   * A manager for writing a backup point without a SolrCloud cluster, e.g. from an {@code
+   * EmbeddedSolrServer}. Methods that read from or write to ZooKeeper must not be called on it.
+   */
+  public static BackupManager forOfflineBackup(
+      BackupRepository repository, URI backupPath, BackupId backupId) {
+    return new BackupManager(Objects.requireNonNull(repository), backupPath, null, null, backupId);
   }
 
   public static BackupManager forRestore(
