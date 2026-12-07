@@ -37,9 +37,9 @@ import org.apache.solr.cli.EchoUtils.debug
 import org.apache.solr.cli.auth.TEMPLATE_USERS
 import org.apache.solr.cli.auth.disableAuthInConfig
 import org.apache.solr.cli.auth.enableAuthInConfig
-import org.apache.solr.cli.auth.restrictToOwner
 import org.apache.solr.cli.auth.securityJson
 import org.apache.solr.cli.auth.unrewritableAuthSettings
+import org.apache.solr.cli.auth.writeOwnerOnly
 import org.apache.solr.cli.options.CommonOptions.verboseOption
 import org.apache.solr.cli.options.ConnectionOptions
 import org.apache.solr.cli.platform.platform
@@ -175,10 +175,7 @@ internal class EnableCommand : AuthSubcommand(name = "enable") {
         }
         val dir = authConfDir?.let { Path(platform().absolutePath(it)) } ?: config.parent ?: Path(".")
         val credentialsFile = Path(dir, "basicAuth.conf")
-        // restricted before the password is in it
-        write(credentialsFile, "")
-        restrictToOwner(credentialsFile.toString())
-        write(credentialsFile, "httpBasicAuthUser=$user\nhttpBasicAuthPassword=$password")
+        writeOwnerOnly(credentialsFile.toString(), "httpBasicAuthUser=$user\nhttpBasicAuthPassword=$password")
         debug(verbose) { "Written out credentials file: $credentialsFile" }
         val values = linkedMapOf(
             "solr.auth.type" to "basic",

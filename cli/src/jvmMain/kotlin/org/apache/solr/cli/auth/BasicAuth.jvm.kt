@@ -17,13 +17,16 @@
 
 package org.apache.solr.cli.auth
 
+import com.github.ajalt.clikt.core.CliktError
+import java.nio.ByteBuffer
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.AclEntry
 import java.nio.file.attribute.AclEntryPermission
 import java.nio.file.attribute.AclEntryType
 import java.nio.file.attribute.AclFileAttributeView
-import java.nio.file.attribute.PosixFileAttributeView
 import java.nio.file.attribute.PosixFilePermissions
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -34,19 +37,30 @@ private val random = SecureRandom()
 
 internal actual fun secureRandomBytes(size: Int): ByteArray = ByteArray(size).also(random::nextBytes)
 
-internal actual fun restrictToOwner(path: String) {
+internal actual fun writeOwnerOnly(path: String, text: String) {
     val file = Path.of(path)
-    val posix = Files.getFileAttributeView(file, PosixFileAttributeView::class.java)
-    if (posix != null) {
-        posix.setPermissions(PosixFilePermissions.fromString("rw-------"))
-        return
+    if (Files.isSymbolicLink(file)) throw CliktError("$path is a symbolic link; not writing credentials through it.")
+    // a link is not followed by delete, and CREATE_NEW fails on anything put there meanwhile
+    Files.deleteIfExists(file)
+    val views = file.fileSystem.supportedFileAttributeViews()
+    when {
+        "posix" in views -> Files.newByteChannel(
+            file,
+            setOf(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE),
+            PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")),
+        ).use { it.write(ByteBuffer.wrap(text.encodeToByteArray())) }
+        "acl" in views -> {
+            Files.newByteChannel(file, setOf(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)).close()
+            val acl = Files.getFileAttributeView(file, AclFileAttributeView::class.java, LinkOption.NOFOLLOW_LINKS)
+            acl.acl = listOf(
+                AclEntry.newBuilder()
+                    .setType(AclEntryType.ALLOW)
+                    .setPrincipal(acl.owner)
+                    .setPermissions(AclEntryPermission.entries.toSet())
+                    .build(),
+            )
+            Files.write(file, text.encodeToByteArray(), StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS)
+        }
+        else -> throw CliktError("Cannot restrict $path to its owner on this file system; not writing credentials into it.")
     }
-    val acl = Files.getFileAttributeView(file, AclFileAttributeView::class.java) ?: return
-    acl.acl = listOf(
-        AclEntry.newBuilder()
-            .setType(AclEntryType.ALLOW)
-            .setPrincipal(acl.owner)
-            .setPermissions(AclEntryPermission.entries.toSet())
-            .build(),
-    )
 }
