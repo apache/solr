@@ -91,13 +91,14 @@ public class V2ApiIntegrationTest extends SolrCloudTestCase {
   @Test
   public void testException() {
     String notFoundPath = "/c/" + COLL_NAME + "/abccdef";
-    String incorrectPayload = "{rebalance-leaders: {maxAtOnce: abc, maxWaitSeconds: xyz}}";
-    testException(new XMLResponseParser(), 404, notFoundPath, incorrectPayload);
-    testException(new JsonMapResponseParser(), 404, notFoundPath, incorrectPayload);
-    testException(new JavaBinResponseParser(), 404, notFoundPath, incorrectPayload);
-    testException(new XMLResponseParser(), 400, "/c/" + COLL_NAME, incorrectPayload);
-    testException(new JavaBinResponseParser(), 400, "/c/" + COLL_NAME, incorrectPayload);
-    testException(new JsonMapResponseParser(), 400, "/c/" + COLL_NAME, incorrectPayload);
+    String payload = "{\"target\": \"someTarget\"}";
+    String badRequestPath = "/collections/" + COLL_NAME + "/migrate";
+    testException(new XMLResponseParser(), 404, notFoundPath, payload);
+    testException(new JsonMapResponseParser(), 404, notFoundPath, payload);
+    testException(new JavaBinResponseParser(), 404, notFoundPath, payload);
+    testException(new XMLResponseParser(), 400, badRequestPath, payload);
+    testException(new JavaBinResponseParser(), 400, badRequestPath, payload);
+    testException(new JsonMapResponseParser(), 400, badRequestPath, payload);
   }
 
   @Test

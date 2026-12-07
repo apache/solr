@@ -14,13 +14,25 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.apache.solr.client.solrj.request.beans;
+package org.apache.solr.client.api.model;
 
-import org.apache.solr.common.annotation.JsonProperty;
-import org.apache.solr.common.util.ReflectMapWriter;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 
-public class RebalanceLeadersPayload implements ReflectMapWriter {
-  @JsonProperty public Integer maxAtOnce;
+public class MigrateDocsRequestBody {
+  @JsonProperty(required = true)
+  public String target;
 
-  @JsonProperty public Integer maxWaitSeconds = 60;
+  @JsonProperty(required = true)
+  public String splitKey;
+
+  @JsonProperty
+  @Schema(
+      description =
+          "Seconds to keep forwarding writes for the split key from the source to the target collection. Defaults to 600.")
+  public Integer forwardTimeout;
+
+  @JsonProperty public Boolean followAliases;
+
+  @JsonProperty public String async;
 }
