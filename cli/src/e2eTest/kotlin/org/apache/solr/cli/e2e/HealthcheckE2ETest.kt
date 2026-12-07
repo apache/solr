@@ -19,10 +19,7 @@ package org.apache.solr.cli.e2e
 
 import kotlin.test.Test
 
-/**
- * Port of the CATS `HealthcheckTest`. The remote case uses `--solr-url`; `--solr-connection` comes
- * with the connection options of the `zk` group (B6).
- */
+/** Port of the CATS `HealthcheckTest`. */
 class HealthcheckE2ETest : SolrCliTestBase() {
 
     @Test
@@ -37,6 +34,11 @@ class HealthcheckE2ETest : SolrCliTestBase() {
         cli.run("healthcheck -c healthcheck_test --solr-url http://localhost:\${SOLR_PORT}/solr")
             .assertContains("\"collection\": \"healthcheck_test\"")
             .assertNotContains("error")
+        cli.run("healthcheck -c healthcheck_test --solr-connection http://localhost:\${SOLR_PORT}/solr")
+            .assertContains("\"collection\": \"healthcheck_test\"")
+            .assertNotContains("error")
+        cli.run("healthcheck -c healthcheck_test -z localhost:\${ZK_PORT}")
+            .assertContains("\"status\": \"healthy\"")
 
         // The class shares one Solr home, so the collection goes before the user-managed test.
         cli.run("delete -c healthcheck_test")

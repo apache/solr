@@ -29,6 +29,7 @@ import org.apache.solr.cli.platform.ExecutableFinder
 import org.apache.solr.cli.platform.PlatformServices
 import org.apache.solr.cli.platform.Privileges
 import org.apache.solr.cli.platform.UserLimitsReader
+import org.apache.solr.cli.zk.ZkClient
 
 /** A configurable [PlatformServices] for command tests. */
 class FakePlatformServices(
@@ -88,6 +89,17 @@ class FakePlatformServices(
     }
 
     override suspend fun isPortInUse(port: Int): Boolean = port in portsInUse
+
+    /** The ZooKeeper every [zkClient] call returns. */
+    val zk = FakeZkClient()
+
+    /** Connection strings [zkClient] was called with. */
+    val zkConnections = mutableListOf<String>()
+
+    override suspend fun zkClient(connectionString: String, timeoutMs: Int, compressionMinBytes: Int): ZkClient {
+        zkConnections += connectionString
+        return zk
+    }
 
     override val tempDir = "/tmp"
     override fun absolutePath(path: String) = path

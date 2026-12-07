@@ -22,7 +22,7 @@ import org.junit.jupiter.api.BeforeAll
 
 /**
  * Port of the CATS `ConfigTest`, against one node for the class. Collections are created over
- * HTTP until `create` is ported (B4); the ZooKeeper connection cases come with the `zk` group (B6).
+ * HTTP, so that these tests depend on `config` alone.
  */
 class ConfigE2ETest : SolrCliTestBase() {
 
@@ -63,5 +63,9 @@ class ConfigE2ETest : SolrCliTestBase() {
         val done = "Successfully set-property updateHandler.autoCommit.maxDocs to 100"
         cli.run("$set -s http://localhost:\${SOLR_PORT}").assertContains(done)
         cli.run("$set --solr-url http://localhost:\${SOLR_PORT}/solr").assertContains(done)
+        cli.run("$set -z localhost:\${ZK_PORT}").assertContains(done)
+        cli.run("$set --zk-host localhost:\${ZK_PORT}").assertContains(done)
+        cli.run("$set --solr-connection http://localhost:\${SOLR_PORT}/solr").assertContains(done)
+        cli.run("$set --solr-connection localhost:\${ZK_PORT}").assertContains(done)
     }
 }

@@ -15,6 +15,7 @@
 
 [versions]
 ajalt-clikt = "5.1.0"
+dropwizard-metrics = "4.2.39"
 junit-bom = "5.13.4"
 kaml = "0.104.0"
 kotlin = "2.4.20"
@@ -26,6 +27,7 @@ ktor = "3.6.0"
 oshai-logging = "8.0.4"
 # Released SolrJ the CLI is built against (never a project dependency)
 solr = "10.1.0"
+xerial-snappy = "1.1.10.8"
 
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
@@ -33,6 +35,7 @@ kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", versi
 
 [libraries]
 ajalt-clikt = { module = "com.github.ajalt.clikt:clikt", version.ref = "ajalt-clikt" }
+dropwizard-metrics-core = { module = "io.dropwizard.metrics:metrics-core", version.ref = "dropwizard-metrics" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit-bom" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
@@ -54,3 +57,4 @@ oshai-logging = { module = "io.github.oshai:kotlin-logging", version.ref = "osha
 solr-solrj = { module = "org.apache.solr:solr-solrj", version.ref = "solr" }
 solr-solrj-streaming = { module = "org.apache.solr:solr-solrj-streaming", version.ref = "solr" }
 solr-solrj-zookeeper = { module = "org.apache.solr:solr-solrj-zookeeper", version.ref = "solr" }
+xerial-snappy-java = { module = "org.xerial.snappy:snappy-java", version.ref = "xerial-snappy" }

@@ -20,6 +20,7 @@ package org.apache.solr.cli.commands
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
 import com.github.ajalt.clikt.core.CliktError
 import com.github.ajalt.clikt.core.Context
+import com.github.ajalt.clikt.parameters.groups.provideDelegate
 import com.github.ajalt.clikt.core.UsageError
 import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.flag
@@ -38,11 +39,8 @@ import org.apache.solr.cli.EchoUtils.success
 import org.apache.solr.cli.http.SolrApiError
 import org.apache.solr.cli.http.SolrApiException
 import org.apache.solr.cli.http.SolrHttpClient
-import org.apache.solr.cli.http.normalizeSolrUrl
+import org.apache.solr.cli.options.ConnectionOptions
 import org.apache.solr.cli.platform.platform
-import org.apache.solr.cli.settings.SettingKeys
-import org.apache.solr.cli.settings.settingOption
-import org.apache.solr.cli.settings.settings
 import org.apache.solr.cli.utils.SolrJson
 
 /** Sets or unsets a property of a collection's configuration through the Config API. */
@@ -65,11 +63,7 @@ internal class ConfigCommand : SuspendingCliktCommand(name = "config") {
     private val value by option("--value", metavar = "value")
         .help("Value of the property; not needed for the unset actions.")
 
-    private val solrUrl by settingOption("-s", "--solr-url", key = SettingKeys.URL, metavar = "url")
-        .help("Base Solr URL. Defaults to the local Solr on solr.port.")
-
-    private val credentials by settingOption("-u", "--credentials", key = SettingKeys.CREDENTIALS, metavar = "user:password")
-        .help("Credentials in the format username:password.")
+    private val connection by ConnectionOptions(this)
 
     private val verbose by option("-v", "--verbose").help("Print the request body.").flag()
 
@@ -77,8 +71,8 @@ internal class ConfigCommand : SuspendingCliktCommand(name = "config") {
         val value = value
         if ("unset-" !in action && value == null) throw UsageError("'value' is a required option.")
 
-        val settings = settings().withOverrides(listOfNotNull(credentials?.let { SettingKeys.CREDENTIALS.key to it }).toMap())
-        val baseUrl = solrUrl?.let(::normalizeSolrUrl) ?: assumeLocalSolrUrl(settings)
+        val settings = connection.effectiveSettings()
+        val baseUrl = connection.solrUrl()
         val body = buildJsonObject {
             if (value != null) putJsonObject(action) { put(property, value) } else put(action, property)
         }.toString()

@@ -29,7 +29,6 @@ import org.apache.solr.cli.platform.platformServices
 import org.apache.solr.cli.settings.CliSettings
 import org.apache.solr.cli.commands.ApiCommand
 import org.apache.solr.cli.commands.AssertCommand
-import org.apache.solr.cli.commands.ClusterCommand
 import org.apache.solr.cli.commands.ConfigCommand
 import org.apache.solr.cli.commands.CreateCommand
 import org.apache.solr.cli.commands.DeleteCommand
@@ -45,6 +44,7 @@ import org.apache.solr.cli.commands.StatusCommand
 import org.apache.solr.cli.commands.StopCommand
 import org.apache.solr.cli.commands.VersionCommand
 import org.apache.solr.cli.commands.ZookeeperCommand
+import org.apache.solr.cli.commands.zookeeper.ClusterCommand
 import org.apache.solr.cli.commands.zookeeper.CopyCommand
 import org.apache.solr.cli.commands.zookeeper.DownloadCommand
 import org.apache.solr.cli.commands.zookeeper.ListCommand
@@ -75,7 +75,6 @@ fun solrCommand(): SolrCommand = SolrCommand()
         CreateCommand(),
         DeleteCommand(),
         ConfigCommand(),
-        ClusterCommand(),
         ZookeeperCommand()
             .subcommands(
                 UploadCommand(),
@@ -86,6 +85,7 @@ fun solrCommand(): SolrCommand = SolrCommand()
                 ListCommand(),
                 MakeRootCommand(),
                 UpdateAclsCommand(),
+                ClusterCommand(),
             ),
         SnapshotCommand()
             .subcommands(

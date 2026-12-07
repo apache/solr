@@ -21,8 +21,7 @@ import kotlin.test.Test
 
 /**
  * Port of the CATS `CreateTest`. The user-managed test deletes its core again: the class shares one
- * Solr home, and a core directory left behind fails to load in the cloud-mode node. The case of
- * `--solr-url` together with `-z` comes with the `zk` group (B6).
+ * Solr home, and a core directory left behind fails to load in the cloud-mode node.
  */
 class CreateE2ETest : SolrCliTestBase() {
 
@@ -37,5 +36,11 @@ class CreateE2ETest : SolrCliTestBase() {
     fun createForCloudMode() {
         cli.run("start")
         cli.run("create -c coll_cloud").assertContains("Created collection 'coll_cloud'")
+    }
+
+    @Test
+    fun multipleConnectionOptionsArePrevented() {
+        cli.runFail("create -c COLL_NAME2 --solr-url http://localhost:\${SOLR_PORT} -z localhost:\${ZK_PORT}")
+            .assertMatches("(mutually exclusive|already been selected).*(--solr-url|--zk-host|-z|-s)")
     }
 }

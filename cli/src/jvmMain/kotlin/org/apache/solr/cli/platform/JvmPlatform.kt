@@ -29,6 +29,8 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import org.apache.solr.cli.domain.UserLimits
+import org.apache.solr.cli.zk.SolrJZkClient
+import org.apache.solr.cli.zk.ZkClient
 
 actual fun platformServices(): PlatformServices = JvmPlatformServices
 
@@ -54,6 +56,8 @@ object JvmPlatformServices : PlatformServices {
     }
     override val defaultInstallDir: String? get() =
         System.getProperty("solr.cli.install-dir")?.let { Path.of(it).normalize().toString() }
+    override suspend fun zkClient(connectionString: String, timeoutMs: Int, compressionMinBytes: Int): ZkClient =
+        withContext(Dispatchers.IO) { SolrJZkClient.connect(connectionString, timeoutMs, compressionMinBytes) }
 }
 
 private const val FOREGROUND_GRACE_SECONDS = 30L
