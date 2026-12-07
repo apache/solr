@@ -20,13 +20,12 @@ package org.apache.solr.cli.auth
 import com.github.ajalt.clikt.core.CliktError
 import java.nio.ByteBuffer
 import java.nio.file.Files
-import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.AclEntry
 import java.nio.file.attribute.AclEntryPermission
 import java.nio.file.attribute.AclEntryType
-import java.nio.file.attribute.AclFileAttributeView
+import java.nio.file.attribute.FileAttribute
 import java.nio.file.attribute.PosixFilePermissions
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -50,16 +49,18 @@ internal actual fun writeOwnerOnly(path: String, text: String) {
             PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")),
         ).use { it.write(ByteBuffer.wrap(text.encodeToByteArray())) }
         "acl" in views -> {
-            Files.newByteChannel(file, setOf(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)).close()
-            val acl = Files.getFileAttributeView(file, AclFileAttributeView::class.java, LinkOption.NOFOLLOW_LINKS)
-            acl.acl = listOf(
-                AclEntry.newBuilder()
-                    .setType(AclEntryType.ALLOW)
-                    .setPrincipal(acl.owner)
-                    .setPermissions(AclEntryPermission.entries.toSet())
-                    .build(),
-            )
-            Files.write(file, text.encodeToByteArray(), StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS)
+            val me = file.fileSystem.userPrincipalLookupService.lookupPrincipalByName(System.getProperty("user.name"))
+            val ownerOnly = AclEntry.newBuilder()
+                .setType(AclEntryType.ALLOW)
+                .setPrincipal(me)
+                .setPermissions(AclEntryPermission.entries.toSet())
+                .build()
+            val attribute = object : FileAttribute<List<AclEntry>> {
+                override fun name() = "acl:acl"
+                override fun value() = listOf(ownerOnly)
+            }
+            Files.newByteChannel(file, setOf(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE), attribute)
+                .use { it.write(ByteBuffer.wrap(text.encodeToByteArray())) }
         }
         else -> throw CliktError("Cannot restrict $path to its owner on this file system; not writing credentials into it.")
     }
