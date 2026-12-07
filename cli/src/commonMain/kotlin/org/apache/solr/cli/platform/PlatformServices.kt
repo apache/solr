@@ -19,6 +19,8 @@ package org.apache.solr.cli.platform
 
 import io.ktor.client.engine.HttpClientEngine
 import org.apache.solr.cli.domain.UserLimits
+import org.apache.solr.cli.zk.ZkClient
+import org.apache.solr.cli.zk.ZkException
 
 /** Reads the resource limits of the current user, where the OS has such a concept. */
 interface UserLimitsReader {
@@ -72,6 +74,13 @@ interface PlatformServices {
 
     /** Install directory of the distribution the launcher belongs to, if the launcher says so. */
     val defaultInstallDir: String? get() = null
+
+    /**
+     * A client of the ZooKeeper at [connectionString], connected within [timeoutMs]; state files
+     * above [compressionMinBytes] are compressed, -1 leaves them uncompressed. The caller closes it.
+     */
+    suspend fun zkClient(connectionString: String, timeoutMs: Int, compressionMinBytes: Int = -1): ZkClient =
+        throw ZkException("ZooKeeper is not supported on this platform.")
 
     companion object {
         /** Key in the Clikt context data. */

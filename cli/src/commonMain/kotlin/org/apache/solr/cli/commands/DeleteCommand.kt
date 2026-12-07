@@ -20,6 +20,7 @@ package org.apache.solr.cli.commands
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
 import com.github.ajalt.clikt.core.CliktError
 import com.github.ajalt.clikt.core.Context
+import com.github.ajalt.clikt.parameters.groups.provideDelegate
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.help
 import com.github.ajalt.clikt.parameters.options.option
@@ -33,12 +34,9 @@ import org.apache.solr.cli.collections.Cores
 import org.apache.solr.cli.http.SolrApiError
 import org.apache.solr.cli.http.SolrApiException
 import org.apache.solr.cli.http.SolrHttpClient
-import org.apache.solr.cli.http.normalizeSolrUrl
+import org.apache.solr.cli.options.ConnectionOptions
 import org.apache.solr.cli.platform.platform
 import org.apache.solr.cli.services.SolrProbe
-import org.apache.solr.cli.settings.SettingKeys
-import org.apache.solr.cli.settings.settingOption
-import org.apache.solr.cli.settings.settings
 
 /** Deletes a collection of a SolrCloud cluster or a core of a user-managed node, with its data. */
 internal class DeleteCommand : SuspendingCliktCommand(name = "delete") {
@@ -53,17 +51,13 @@ internal class DeleteCommand : SuspendingCliktCommand(name = "delete") {
         .help("Also delete the collection's configset, unless another collection still uses it.")
         .flag()
 
-    private val solrUrl by settingOption("-s", "--solr-url", key = SettingKeys.URL, metavar = "url")
-        .help("Base Solr URL. Defaults to the local Solr on solr.port.")
-
-    private val credentials by settingOption("-u", "--credentials", key = SettingKeys.CREDENTIALS, metavar = "user:password")
-        .help("Credentials in the format username:password.")
+    private val connection by ConnectionOptions(this)
 
     private val verbose by option("-v", "--verbose").help("Print the requests made.").flag()
 
     override suspend fun run() {
-        val settings = settings().withOverrides(listOfNotNull(credentials?.let { SettingKeys.CREDENTIALS.key to it }).toMap())
-        val baseUrl = solrUrl?.let(::normalizeSolrUrl) ?: assumeLocalSolrUrl(settings)
+        val settings = connection.effectiveSettings()
+        val baseUrl = connection.solrUrl()
         SolrHttpClient(platform().httpEngine(), settings).use { client ->
             if (SolrProbe(client).mode(baseUrl).isCloud) deleteCollection(client, baseUrl) else deleteCore(client, baseUrl)
         }

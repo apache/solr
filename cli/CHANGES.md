@@ -105,7 +105,6 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
   deprecation warning
 - Local URLs, as printed by `status --short` or assumed by `config`, use `127.0.0.1`
 - `config -a` is only `config --action` (short flags are reserved for `-c -p -z -s -h`)
-- `config --zk-host` and `--solr-connection` are not available yet
 - Errors start with `Error:` instead of `ERROR:`
 
 ## `create` and `delete`
@@ -118,10 +117,22 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
   `create` no longer overwrites the configset of an existing collection
 - `delete -f`/`--force`, a no-op since 11.0, is gone
 - `delete` of a core says `Deleted core '<name>'` when done
-- `create --zk-host`, `delete --zk-host` and `--solr-connection` are not available yet
 
 ## `healthcheck`
 
 - The report has the same fields as before; it is indented with a space after each colon
 - Without `--solr-url` the local Solr is assumed, and said so on stderr as for `create` and `config`
-- `healthcheck --zk-host` and `--solr-connection` are not available yet
+
+## `zk` and the connection options
+
+- `zk upconfig` and `zk downconfig` are now `zk upload` and `zk download`; their `-n` and `-d` are
+  only `--conf-name` and `--conf-dir` (short flags are reserved for `-c -p -z -s -h`)
+- `zk updateacls` takes the znode to update, as `zk updateacls /configs`
+- `cluster` is now `zk cluster`, and like the other `zk` commands it finds ZooKeeper through
+  `--solr-url` or the local Solr when `--zk-host` is not given
+- `create`, `delete`, `config`, `healthcheck` and every `zk` command take the same connection
+  options: `-z`/`--zk-host`, `-s`/`--solr-url` or `--solr-connection` (a Solr URL or a ZooKeeper
+  connection string); giving more than one is a usage error
+- Without connection options, `solr.zk.host` (`SOLR_ZK_HOST`) is used, then `solr.url`
+  (`SOLR_URL`), then the local Solr; given a ZooKeeper, the HTTP commands talk to a live node of it
+- An unreachable ZooKeeper ends the command with an error after `--timeout` instead of retrying

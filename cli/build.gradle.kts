@@ -89,6 +89,9 @@ kotlin {
             implementation(project.dependencies.platform(libs.junit.bom))
             implementation(libs.junit.jupiter)
             runtimeOnly(libs.junit.platform.launcher)
+            // ZooKeeper's server, used by the ZooKeeper client tests, needs these at runtime
+            runtimeOnly(libs.dropwizard.metrics.core)
+            runtimeOnly(libs.xerial.snappy.java)
         }
     }
 }

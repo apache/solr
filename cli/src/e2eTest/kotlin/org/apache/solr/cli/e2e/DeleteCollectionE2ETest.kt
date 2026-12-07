@@ -23,8 +23,7 @@ import kotlin.test.assertTrue
 import org.junit.jupiter.api.BeforeAll
 
 /**
- * Port of the CATS `DeleteCollectionTest`, against one node for the class. The `--solr-connection`
- * case comes with the connection options of the `zk` group (B6).
+ * Port of the CATS `DeleteCollectionTest`, against one node for the class.
  */
 class DeleteCollectionE2ETest : SolrCliTestBase() {
 
@@ -49,6 +48,15 @@ class DeleteCollectionE2ETest : SolrCliTestBase() {
         cli.run("delete -c COLL_SOLR_URL --solr-url http://localhost:\${SOLR_PORT}")
         assertFalse(collectionExists("COLL_SOLR_URL"))
         assertTrue(configExists("COLL_SOLR_URL"))
+    }
+
+    @Test
+    fun canDeleteCollectionsWithSolrConnection() {
+        cli.run("create -c COLL_SOLR_CONNECTION")
+        assertTrue(collectionExists("COLL_SOLR_CONNECTION"))
+        cli.run("delete -c COLL_SOLR_CONNECTION --solr-connection http://localhost:\${SOLR_PORT}/solr")
+        assertFalse(collectionExists("COLL_SOLR_CONNECTION"))
+        assertTrue(configExists("COLL_SOLR_CONNECTION"))
     }
 
     @Test

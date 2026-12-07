@@ -23,8 +23,8 @@ import kotlin.test.assertTrue
 import org.junit.jupiter.api.BeforeAll
 
 /**
- * Port of the CATS `CreateCollectionTest`, against one node for the class. The ZooKeeper case comes
- * with the `zk` group (B6); a URL with the context root is accepted without a warning.
+ * Port of the CATS `CreateCollectionTest`, against one node for the class. A URL with the context
+ * root is accepted without a warning.
  */
 class CreateCollectionE2ETest : SolrCliTestBase() {
 
@@ -51,6 +51,13 @@ class CreateCollectionE2ETest : SolrCliTestBase() {
     fun createCollectionUsingLegacySolrUrl() {
         cli.run("create -c coll_legacy_solr_url --solr-url http://localhost:\${SOLR_PORT}/solr")
             .assertContains("Created collection 'coll_legacy_solr_url'")
+            .assertNotContains("assuming solr url")
+    }
+
+    @Test
+    fun createCollectionUsingZookeeper() {
+        cli.run("create -c coll_zk -z localhost:\${ZK_PORT}")
+            .assertContains("Created collection 'coll_zk'")
             .assertNotContains("assuming solr url")
     }
 

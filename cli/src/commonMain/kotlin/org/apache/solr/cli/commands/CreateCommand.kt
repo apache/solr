@@ -20,6 +20,7 @@ package org.apache.solr.cli.commands
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
 import com.github.ajalt.clikt.core.CliktError
 import com.github.ajalt.clikt.core.Context
+import com.github.ajalt.clikt.parameters.groups.provideDelegate
 import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.help
@@ -38,13 +39,10 @@ import org.apache.solr.cli.collections.Configsets
 import org.apache.solr.cli.collections.Cores
 import org.apache.solr.cli.collections.configsetDir
 import org.apache.solr.cli.http.SolrHttpClient
-import org.apache.solr.cli.http.normalizeSolrUrl
+import org.apache.solr.cli.options.ConnectionOptions
 import org.apache.solr.cli.instance.InstanceResolver
 import org.apache.solr.cli.platform.platform
 import org.apache.solr.cli.services.SolrProbe
-import org.apache.solr.cli.settings.SettingKeys
-import org.apache.solr.cli.settings.settingOption
-import org.apache.solr.cli.settings.settings
 import org.apache.solr.cli.utils.copyDirectory
 import org.apache.solr.cli.utils.deleteRecursively
 import org.apache.solr.cli.utils.zipDirectory
@@ -77,11 +75,7 @@ internal class CreateCommand : SuspendingCliktCommand(name = "create") {
     private val confName by option("--conf-name", metavar = "name")
         .help("Name of the configset of a collection; an existing one is reused. Defaults to the collection name.")
 
-    private val solrUrl by settingOption("-s", "--solr-url", key = SettingKeys.URL, metavar = "url")
-        .help("Base Solr URL. Defaults to the local Solr on solr.port.")
-
-    private val credentials by settingOption("-u", "--credentials", key = SettingKeys.CREDENTIALS, metavar = "user:password")
-        .help("Credentials in the format username:password.")
+    private val connection by ConnectionOptions(this)
 
     private val verbose by option("-v", "--verbose").help("Print the requests made.").flag()
 
@@ -92,10 +86,10 @@ internal class CreateCommand : SuspendingCliktCommand(name = "create") {
                     "and alphanumerics, and must not start with a hyphen.",
             )
         }
-        val settings = settings().withOverrides(listOfNotNull(credentials?.let { SettingKeys.CREDENTIALS.key to it }).toMap())
+        val settings = connection.effectiveSettings()
         val serverDir = InstanceResolver(settings, platform().defaultInstallDir?.let(::Path)).local().serverDir
         val dir = configsetDir(confDir, serverDir) ?: throw CliktError("Specified configuration directory $confDir not found!")
-        val baseUrl = solrUrl?.let(::normalizeSolrUrl) ?: assumeLocalSolrUrl(settings)
+        val baseUrl = connection.solrUrl()
 
         SolrHttpClient(platform().httpEngine(), settings).use { client ->
             val mode = SolrProbe(client).mode(baseUrl)
