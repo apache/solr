@@ -84,7 +84,6 @@ import org.apache.solr.filestore.ClusterFileStore;
 import org.apache.solr.filestore.FileStore;
 import org.apache.solr.filestore.FileStoreAPI;
 import org.apache.solr.handler.admin.CollectionsHandler;
-import org.apache.solr.schema.CopyField;
 import org.apache.solr.schema.FieldType;
 import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.schema.ManagedIndexSchema;
@@ -111,7 +110,7 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
   }
 
   private static final Set<String> removeFieldProps =
-      new HashSet<>(Arrays.asList("href", "id", "copyDest"));
+      new HashSet<>(Arrays.asList("href", "id", "copyDest", "dynamicBase"));
   private static final List<String> includeLangIds = Arrays.asList("ws", "general", "rev", "sort");
   private static final String ZNODE_PATH_DELIM = "/";
   private static final String MULTIVALUED = "multiValued";
@@ -294,7 +293,7 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
     String updateError = null;
 
     if (updateJson.get("type") != null) {
-      updateType = schemaBeforeUpdate.isDynamicField(name) ? "dynamicField" : "field";
+      updateType = isDynamicFieldPattern(schemaBeforeUpdate, name) ? "dynamicField" : "field";
       try {
         needsRebuild = updateField(configSet, updateJson, schemaBeforeUpdate);
       } catch (SolrException exc) {
@@ -385,7 +384,9 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
     boolean needsRebuild = false;
 
     SchemaField schemaField = schemaBeforeUpdate.getField(name);
-    boolean isDynamic = schemaBeforeUpdate.isDynamicField(name);
+    boolean isDynamic = isDynamicFieldPattern(schemaBeforeUpdate, name);
+    // a field only a dynamic field defines becomes an explicit field once edited
+    boolean isNewExplicit = !isDynamic && !schemaBeforeUpdate.getFields().containsKey(name);
     String currentType = schemaField.getType().getTypeName();
 
     SimpleOrderedMap<Object> fromTypeProps;
@@ -491,10 +492,16 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
 
     log.info("For {}, replacing field {} with attributes: {}", configSet, name, diff);
     final FieldType fieldType = schemaBeforeUpdate.getFieldTypeByName(type);
-    ManagedIndexSchema updatedSchema =
-        isDynamic
-            ? schemaBeforeUpdate.replaceDynamicField(name, fieldType, diff)
-            : schemaBeforeUpdate.replaceField(name, fieldType, diff);
+    ManagedIndexSchema updatedSchema;
+    if (isDynamic) {
+      updatedSchema = schemaBeforeUpdate.replaceDynamicField(name, fieldType, diff);
+    } else if (isNewExplicit) {
+      updatedSchema =
+          schemaBeforeUpdate.addFields(
+              List.of(schemaBeforeUpdate.newField(name, type, diff)), Map.of(), false);
+    } else {
+      updatedSchema = schemaBeforeUpdate.replaceField(name, fieldType, diff);
+    }
 
     // persist the change before applying the copy-field updates
     updatedSchema.persistManagedSchema(false);
@@ -504,6 +511,11 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
     }
 
     return needsRebuild;
+  }
+
+  /** Whether {@code name} is the pattern of a dynamic field, e.g. {@code *_s}. */
+  static boolean isDynamicFieldPattern(IndexSchema schema, String name) {
+    return schema.hasExplicitField(name) && !schema.getFields().containsKey(name);
   }
 
   protected void validateMultiValuedChange(String configSet, SchemaField field, Boolean multiValued)
@@ -797,14 +809,10 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
 
     if (copyDest == null || copyDest.trim().isEmpty()) {
       // delete all the copy field directives for this field
-      List<CopyField> copyFieldsList = schema.getCopyFieldsList(fieldName);
-      if (!copyFieldsList.isEmpty()) {
-        List<String> dests =
-            copyFieldsList.stream()
-                .map(cf -> cf.getDestination().getName())
-                .collect(Collectors.toList());
+      Set<String> dests = explicitCopyDests(schema, fieldName);
+      if (!dests.isEmpty()) {
         SchemaRequest.DeleteCopyField delAction =
-            new SchemaRequest.DeleteCopyField(fieldName, dests);
+            new SchemaRequest.DeleteCopyField(fieldName, new ArrayList<>(dests));
         SchemaResponse.UpdateResponse schemaResponse = delAction.process(cloudClient(), mutableId);
         if (schemaResponse.getStatus() != 0) {
           throw new SolrException(
@@ -837,13 +845,14 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
               "Skipping copy-field dest {} for {} because it doesn't exist!", toAdd, fieldName);
         }
       }
-      Set<String> existing =
+      // includes copy fields with a dynamic source pattern, which already apply
+      Set<String> applied =
           schema.getCopyFieldsList(fieldName).stream()
               .map(cf -> cf.getDestination().getName())
               .collect(Collectors.toSet());
       Set<String> add =
           desired.stream()
-              .filter(e -> !existing.contains(e))
+              .filter(e -> !applied.contains(e))
               .collect(Collectors.toUnmodifiableSet());
       if (!add.isEmpty()) {
         SchemaRequest.AddCopyField addAction =
@@ -856,8 +865,9 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
         updated = true;
       } // no additions ...
 
+      // only explicit copy fields from this field can be deleted
       Set<String> del =
-          existing.stream()
+          explicitCopyDests(schema, fieldName).stream()
               .filter(e -> !desired.contains(e))
               .collect(Collectors.toUnmodifiableSet());
       if (!del.isEmpty()) {
@@ -873,6 +883,13 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
     }
 
     return updated;
+  }
+
+  /** Destinations of the copy fields whose source is exactly {@code fieldName}. */
+  private static Set<String> explicitCopyDests(IndexSchema schema, String fieldName) {
+    return schema.getCopyFieldsMap().getOrDefault(fieldName, List.of()).stream()
+        .map(cf -> cf.getDestination().getName())
+        .collect(Collectors.toSet());
   }
 
   protected boolean fieldHasMultiValuedChange(Object multiValued, SchemaField schemaField) {

@@ -22,6 +22,7 @@ import org.apache.solr.client.solrj.request.SchemaDesignerApi;
 import org.junit.Test;
 import org.openqa.selenium.By;
 import org.openqa.selenium.JavascriptExecutor;
+import org.openqa.selenium.StaleElementReferenceException;
 import org.openqa.selenium.WebElement;
 
 /**
@@ -52,11 +53,18 @@ public class AdminUiSchemaDesignerTest extends AdminUiTestBase {
     WebElement sampleDocs = waitFor(By.cssSelector("#sample-docs textarea#document"));
     sampleDocs.clear();
     sampleDocs.sendKeys(
-        "[{\"id\":\"1\",\"designer_title\":\"Hello Designer\",\"designer_released\":\"2004-02-20\"}]");
+        "[{\"id\":\"1\",\"designer_title\":\"Hello Designer\",\"designer_released\":\"2004-02-20\",\"designer_genre_s\":\"drama\"}]");
     click(By.cssSelector("#analyze:not([disabled])"));
 
     waitForPageContains("designer_title");
     assertNoSevereConsoleErrors();
+
+    // a field the *_s dynamic field matches is listed with its pattern and can't be deleted
+    By genreNode = By.id("field/designer_genre_s_anchor");
+    assertTrue(waitFor(genreNode).getText().contains("designer_genre_s (*_s)"));
+    click(genreNode);
+    assertTrue(waitFor(By.id("dynamicFieldMatchNote")).isDisplayed());
+    assertFalse(driver.findElement(By.id("deleteSelected")).isDisplayed());
 
     // configoverlay.json is listed under Files, but can't be edited
     ((JavascriptExecutor) driver)
@@ -146,9 +154,14 @@ public class AdminUiSchemaDesignerTest extends AdminUiTestBase {
       openPage("~schema-designer", By.id("designer"));
       waitUntil(
           "the new schema language appears in the selector",
-          () ->
-              driver.findElements(By.cssSelector("#languages option")).stream()
-                  .anyMatch(option -> label.equals(option.getDomProperty("textContent"))));
+          () -> {
+            try {
+              return driver.findElements(By.cssSelector("#languages option")).stream()
+                  .anyMatch(option -> label.equals(option.getDomProperty("textContent")));
+            } catch (StaleElementReferenceException e) {
+              return false; // the options were re-rendered; look again
+            }
+          });
       assertNoSevereConsoleErrors();
     } finally {
       service.uploadFileToConfig("_multilingual", "managed-schema.xml", original, true);
