@@ -119,3 +119,9 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - `delete -f`/`--force`, a no-op since 11.0, is gone
 - `delete` of a core says `Deleted core '<name>'` when done
 - `create --zk-host`, `delete --zk-host` and `--solr-connection` are not available yet
+
+## `healthcheck`
+
+- The report has the same fields as before; it is indented with a space after each colon
+- Without `--solr-url` the local Solr is assumed, and said so on stderr as for `create` and `config`
+- `healthcheck --zk-host` and `--solr-connection` are not available yet
