@@ -164,3 +164,13 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - `post --mode web` finds the links of a page in the JSON answer of Solr's extracting handler
   (`extractOnly=true&wt=json`)
 
+## `postlogs`
+
+- `postlogs --rootdir` is now `postlogs --root-dir`
+- `postlogs` takes the shared connection options, `-z` and `--solr-connection` included
+- `postlogs` ends with exit code 1 when Solr refused a batch or the commit; the other batches are
+  still sent
+- A record with fields that cannot be read is still indexed with the fields that can, where the Java
+  tool skipped it with "Error reading log record"
+- Log files are read as UTF-8, not in the platform's default charset
+- Files below the root directory are read in name order
