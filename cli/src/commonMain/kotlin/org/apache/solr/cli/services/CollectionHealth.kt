@@ -18,6 +18,8 @@
 package org.apache.solr.cli.services
 
 import com.github.ajalt.clikt.core.CliktError
+import io.ktor.http.Url
+import io.ktor.http.encodeURLParameter
 import kotlin.math.roundToLong
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -72,7 +74,7 @@ internal class CollectionHealth(private val client: SolrHttpClient) {
 
         var error: String? = null
         val numDocs = try {
-            numFound("$baseUrl/$collection/select?q=*:*&rows=0")
+            numFound("$baseUrl/${collection.encodeURLParameter()}/select?q=*:*&rows=0")
         } catch (e: SolrApiException) {
             if (e.error is SolrApiError.Unauthorized || e.error is SolrApiError.Forbidden) throw e
             error = e.message
@@ -102,7 +104,7 @@ internal class CollectionHealth(private val client: SolrHttpClient) {
     }
 
     private suspend fun clusterStatus(baseUrl: String, collection: String): JsonObject = try {
-        getObject("$baseUrl/admin/collections?action=CLUSTERSTATUS&collection=$collection")["cluster"]?.jsonObject
+        getObject("$baseUrl/admin/collections?action=CLUSTERSTATUS&collection=${collection.encodeURLParameter()}")["cluster"]?.jsonObject
             ?: throw notFound(collection)
     } catch (e: SolrApiException) {
         val code = (e.error as? SolrApiError.Http)?.code
@@ -114,7 +116,12 @@ internal class CollectionHealth(private val client: SolrHttpClient) {
         val baseUrl = replica.text("base_url").orEmpty().trimEnd('/')
         val url = "$baseUrl/${replica.text("core")}"
         val leader = replica.text("leader") == "true"
-        if (replica.text("node_name") !in liveNodes) return Replica(name, url, DOWN, -1, leader)
+        val node = replica.text("node_name")
+        if (node !in liveNodes) return Replica(name, url, DOWN, -1, leader)
+        // Requests carry the credentials, so they only go to the live node the replica is on.
+        if (hostPort(baseUrl) != node?.substringBefore('_')) {
+            return Replica(name, url, "error: base_url $baseUrl is not on node $node", -1, leader)
+        }
         return try {
             val numDocs = numFound("$url/select?q=*:*&rows=0&distrib=false")
             val jvm = getObject("$baseUrl/admin/info/system")["jvm"]?.jsonObject
@@ -132,6 +139,12 @@ internal class CollectionHealth(private val client: SolrHttpClient) {
             }
             Replica(name, url, status, -1, leader)
         }
+    }
+
+    private fun hostPort(url: String): String? = try {
+        Url(url).let { "${it.host}:${it.port}" }
+    } catch (_: Exception) {
+        null
     }
 
     private fun shardState(replicas: List<Replica>): ShardState = when {

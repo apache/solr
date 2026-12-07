@@ -36,20 +36,21 @@ class HealthCheckCommandTest {
     private var mode = "solrcloud"
     private val liveNodes = mutableListOf("h1:8983_solr", "h2:8983_solr")
     private var secondReplicaIsLeader = false
+    private var secondBaseUrl: String? = null
 
     private class Result(val code: Int, val out: String, val err: String) {
         val all get() = out + err
     }
 
-    private fun replica(core: String, node: String, leader: Boolean) = """
-        {"core":"$core","node_name":"$node","base_url":"http://${node.substringBefore('_')}/solr",
+    private fun replica(core: String, node: String, leader: Boolean, baseUrl: String? = null) = """
+        {"core":"$core","node_name":"$node","base_url":"${baseUrl ?: "http://${node.substringBefore('_')}/solr"}",
          "state":"active","type":"NRT"${if (leader) ""","leader":"true"""" else ""}}
     """.trimIndent()
 
     private fun clusterStatus() = """
         {"cluster":{"collections":{"films":{"shards":{"shard1":{"state":"active","replicas":{
           "core_node2":${replica("films_shard1_replica_n1", "h1:8983_solr", leader = !secondReplicaIsLeader)},
-          "core_node4":${replica("films_shard1_replica_n3", "h2:8983_solr", leader = secondReplicaIsLeader)}
+          "core_node4":${replica("films_shard1_replica_n3", "h2:8983_solr", leader = secondReplicaIsLeader, baseUrl = secondBaseUrl)}
         }}}}},"live_nodes":[${liveNodes.joinToString(",") { "\"$it\"" }}]}}
     """.trimIndent()
 
@@ -174,6 +175,22 @@ class HealthCheckCommandTest {
         val report = report(healthcheck("-c", "films", "-s", "http://h1:8983"))
         assertEquals("no_leader", report.shard()["status"]!!.jsonPrimitive.content)
         assertEquals("degraded", report["status"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun aReplicaWhoseBaseUrlIsNotOnItsNodeIsNotAsked() {
+        secondBaseUrl = "http://elsewhere:80/solr"
+        val report = report(healthcheck("-c", "films", "-s", "http://h1:8983"))
+        assertEquals(emptyList(), platform.calls.filter { "elsewhere" in it.url }.map { it.url })
+        val status = report.replicas()[1]["status"]!!.jsonPrimitive.content
+        assertContains(status, "error")
+    }
+
+    @Test
+    fun theCollectionNameIsEncoded() {
+        healthcheck("-c", "a&b", "-s", "http://h1:8983")
+        val clusterStatus = platform.calls.single { "/admin/collections?" in it.url }.url
+        assertContains(clusterStatus, "collection=a%26b")
     }
 
     @Test
