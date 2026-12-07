@@ -16,8 +16,6 @@
  */
 package org.apache.solr.handler.admin.api;
 
-import static org.apache.solr.handler.ReplicationHandler.OK_STATUS;
-
 import jakarta.ws.rs.core.StreamingOutput;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -168,10 +166,18 @@ public abstract class ReplicationAPIBase extends JerseyResource {
     return dfs;
   }
 
-  /** A file-list failure that the v1 handler translates into its legacy response format. */
+  /** A file-list failure that the v1 handler reports as {@code status=ERROR} with HTTP 200. */
   public static class FileListException extends SolrException {
-    private FileListException(ErrorCode code, String message, Exception cause) {
+    private final String v1Message;
+
+    private FileListException(ErrorCode code, String message, String v1Message, Exception cause) {
       super(code, message, cause);
+      this.v1Message = v1Message;
+    }
+
+    /** The message v1 has always reported for this failure. */
+    public String v1Message() {
+      return v1Message;
     }
   }
 
@@ -196,7 +202,10 @@ public abstract class ReplicationAPIBase extends JerseyResource {
         if (null == commit) {
           // The gen they asked for either doesn't exist or has already been deleted
           throw new FileListException(
-              SolrException.ErrorCode.CONFLICT, "invalid index generation: " + generation, null);
+              SolrException.ErrorCode.CONFLICT,
+              "invalid index generation: " + generation,
+              "invalid index generation",
+              null);
         }
       }
       assert null != commit;
@@ -245,10 +254,8 @@ public abstract class ReplicationAPIBase extends JerseyResource {
       } catch (IOException e) {
         log.error(
             "Unable to get file names for indexCommit generation: {}", commit.getGeneration(), e);
-        throw new FileListException(
-            SolrException.ErrorCode.SERVER_ERROR,
-            "unable to get file names for given index generation",
-            e);
+        final String message = "unable to get file names for given index generation";
+        throw new FileListException(SolrException.ErrorCode.SERVER_ERROR, message, message, e);
       } finally {
         if (dir != null) {
           try {
@@ -270,8 +277,6 @@ public abstract class ReplicationAPIBase extends JerseyResource {
               replicationHandler.getConfFileInfoFromCache(
                   replicationHandler.getConfFileNameAlias(),
                   replicationHandler.getConfFileInfoCache()));
-      filesResponse.status = OK_STATUS;
-
     } finally {
       if (null != commit) {
         // before releasing the save on our commit point, set a short reserve duration since

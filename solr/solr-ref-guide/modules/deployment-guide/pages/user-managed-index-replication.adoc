@@ -652,6 +652,7 @@ http://{leaderHost}:{port}/api/cores/{coreName}/replication/backups
 ======
 +
 This command is useful for making periodic backups.
+If the backup fails, the v2 API returns HTTP 500 with the message in `error.msg`; the v1 command returns HTTP 200 with `status: ERROR` and a `message` field.
 There are several supported request parameters:
 
 `numberToKeep:`::: This can be used with the backup command unless the `maxNumberOfBackups` initialization parameter has been specified on the handler – in which case `maxNumberOfBackups` is always used and attempts to use the `numberToKeep` request parameter will cause an error.

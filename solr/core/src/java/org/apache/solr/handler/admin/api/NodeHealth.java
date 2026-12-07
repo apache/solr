@@ -17,7 +17,6 @@
 
 package org.apache.solr.handler.admin.api;
 
-import static org.apache.solr.client.api.model.NodeHealthResponse.NodeStatus.FAILURE;
 import static org.apache.solr.client.api.model.NodeHealthResponse.NodeStatus.OK;
 import static org.apache.solr.common.SolrException.ErrorCode.BAD_REQUEST;
 import static org.apache.solr.common.SolrException.ErrorCode.SERVER_ERROR;
@@ -75,18 +74,6 @@ public class NodeHealth extends JerseyResource implements NodeHealthApi {
   @Override
   @PermissionName(HEALTH_PERM)
   public NodeHealthResponse healthcheck(Boolean requireHealthyCores, Integer maxGenerationLag) {
-    final NodeHealthResponse response = checkHealthStatus(requireHealthyCores, maxGenerationLag);
-    if (response.status == FAILURE) {
-      throw new SolrException(
-          maxGenerationLag != null && maxGenerationLag < 0 ? BAD_REQUEST : SERVICE_UNAVAILABLE,
-          response.message);
-    }
-    return response;
-  }
-
-  /** Returns health data, retaining standalone failure results for the v1 adapter. */
-  public NodeHealthResponse checkHealthStatus(
-      Boolean requireHealthyCores, Integer maxGenerationLag) {
     if (coreContainer == null || coreContainer.isShutDown()) {
       throw new SolrException(
           SERVER_ERROR, "CoreContainer is either not initialized or shutting down");
@@ -109,6 +96,13 @@ public class NodeHealth extends JerseyResource implements NodeHealthApi {
     }
 
     return response;
+  }
+
+  /** A user-managed health check failure, which v1 reports as {@code status=FAILURE} with 200. */
+  public static class StandaloneHealthCheckFailure extends SolrException {
+    private StandaloneHealthCheckFailure(ErrorCode code, String message) {
+      super(code, message);
+    }
   }
 
   private void healthCheckCloudMode(NodeHealthResponse response, Boolean requireHealthyCores) {
@@ -158,10 +152,9 @@ public class NodeHealth extends JerseyResource implements NodeHealthApi {
     if (maxGenerationLag != null) {
       if (maxGenerationLag < 0) {
         log.error("Invalid value for maxGenerationLag:[{}]", maxGenerationLag);
-        response.message =
-            String.format(Locale.ROOT, "Invalid value of maxGenerationLag:%s", maxGenerationLag);
-        response.status = FAILURE;
-        return;
+        throw new StandaloneHealthCheckFailure(
+            BAD_REQUEST,
+            String.format(Locale.ROOT, "Invalid value of maxGenerationLag:%s", maxGenerationLag));
       }
 
       AtomicBoolean allCoresAreInSync = new AtomicBoolean(true);
@@ -186,13 +179,13 @@ public class NodeHealth extends JerseyResource implements NodeHealthApi {
                 maxGenerationLag);
         response.status = OK;
       } else {
-        response.message =
+        throw new StandaloneHealthCheckFailure(
+            SERVICE_UNAVAILABLE,
             String.format(
                 Locale.ROOT,
                 "Cores violating maxGenerationLag:%d.%n%s",
                 maxGenerationLag,
-                String.join(",\n", laggingCoresInfo));
-        response.status = FAILURE;
+                String.join(",\n", laggingCoresInfo)));
       }
     } else {
       response.message =

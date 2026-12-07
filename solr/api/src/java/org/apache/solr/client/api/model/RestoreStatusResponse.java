@@ -28,10 +28,6 @@ public class RestoreStatusResponse extends SolrJerseyResponse {
   @Schema(description = "State of the most recent restore operation")
   public RestoreStatus restoreStatus;
 
-  @JsonProperty("status")
-  @Schema(description = "Request status, typically OK")
-  public String status;
-
   /** State of a restore operation. */
   public static class RestoreStatus implements ReflectWritable {
     @JsonProperty("snapshotName")

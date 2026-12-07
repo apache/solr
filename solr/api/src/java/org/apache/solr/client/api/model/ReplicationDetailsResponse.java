@@ -24,19 +24,14 @@ import org.apache.solr.client.api.util.ReflectWritable;
 
 public class ReplicationDetailsResponse extends SolrJerseyResponse {
 
-  @JsonProperty("status")
-  @Schema(description = "Request status, typically OK")
-  public String status;
-
   @JsonProperty("details")
   @Schema(description = "Replication configuration and status details")
   public ReplicationDetails details;
 
   public ReplicationDetailsResponse() {}
 
-  public ReplicationDetailsResponse(ReplicationDetails details, String status) {
+  public ReplicationDetailsResponse(ReplicationDetails details) {
     this.details = details;
-    this.status = status;
   }
 
   /** Top-level replication details payload (nested under {@code details} in the response). */

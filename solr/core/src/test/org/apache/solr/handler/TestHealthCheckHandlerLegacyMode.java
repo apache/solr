@@ -16,6 +16,7 @@
  */
 package org.apache.solr.handler;
 
+import static org.apache.solr.client.api.model.NodeHealthResponse.NodeStatus.OK;
 import static org.apache.solr.handler.ReplicationTestHelper.SolrInstance;
 import static org.apache.solr.handler.ReplicationTestHelper.assertVersions;
 import static org.apache.solr.handler.ReplicationTestHelper.createAndStartJetty;
@@ -23,12 +24,15 @@ import static org.apache.solr.handler.ReplicationTestHelper.index;
 import static org.apache.solr.handler.ReplicationTestHelper.invokeReplicationCommand;
 import static org.apache.solr.handler.ReplicationTestHelper.numFound;
 import static org.apache.solr.handler.ReplicationTestHelper.rQuery;
+import static org.hamcrest.Matchers.containsString;
 
 import java.io.IOException;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.SolrTestCaseJ4.SuppressSSL;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.HealthCheckRequest;
+import org.apache.solr.client.solrj.request.NodeApi;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.NamedList;
@@ -177,6 +181,14 @@ public class TestHealthCheckHandlerLegacyMode extends SolrTestCaseJ4 {
             .process(followerClientHealthCheck)
             .getResponse()
             .get(CommonParams.STATUS));
+    // v2 reports the same lag as an HTTP 503 rather than a 200 with status FAILURE
+    final var v2HealthCheckFollower = new NodeApi.Healthcheck();
+    v2HealthCheckFollower.setMaxGenerationLag(2);
+    final var lagError =
+        expectThrows(
+            SolrException.class, () -> v2HealthCheckFollower.process(followerClientHealthCheck));
+    assertEquals(SolrException.ErrorCode.SERVICE_UNAVAILABLE.code, lagError.code());
+    assertThat(lagError.getMessage(), containsString("Cores violating maxGenerationLag:2"));
 
     // enable polling, force replication and ensure that the follower is healthy
     // invokeReplicationCommand(buildUrl(followerJetty.getLocalPort(), context) + "/" +
@@ -191,6 +203,7 @@ public class TestHealthCheckHandlerLegacyMode extends SolrTestCaseJ4 {
             .process(followerClientHealthCheck)
             .getResponse()
             .get(CommonParams.STATUS));
+    assertEquals(OK, v2HealthCheckFollower.process(followerClientHealthCheck).status);
     assertVersions(leaderClient, followerClient);
 
     // index more docs on the leader

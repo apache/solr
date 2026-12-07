@@ -121,7 +121,6 @@ public class SnapshotBackupAPI extends JerseyResource implements ReplicationBack
     final ReplicationHandler replicationHandler = replicationHandler();
     final RestoreStatusResponse response = instantiateJerseyResponse(RestoreStatusResponse.class);
     response.restoreStatus = new RestoreStatus();
-    response.status = OK_STATUS;
     final Future<Boolean> future = replicationHandler.getRestoreFuture();
     if (future == null) {
       response.restoreStatus.status = RestoreState.NOT_STARTED;
@@ -170,8 +169,9 @@ public class SnapshotBackupAPI extends JerseyResource implements ReplicationBack
     final RestoreStatusResponse restoreStatus =
         new SnapshotBackupAPI(core, config).fetchRestoreStatus();
     V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, restoreStatus);
-    if (restoreStatus.restoreStatus.exception != null) {
-      rsp.getValues().remove(STATUS);
+    if (restoreStatus.restoreStatus.exception == null) {
+      rsp.add(STATUS, OK_STATUS);
+    } else {
       rsp.add(STATUS, ERR_STATUS);
       rsp.add(MESSAGE, "Unable to read restorestatus");
       rsp.add(EXCEPTION, new Exception(restoreStatus.restoreStatus.exception));
@@ -343,7 +343,6 @@ public class SnapshotBackupAPI extends JerseyResource implements ReplicationBack
           "Error encountered while creating a snapshot: " + e.getMessage(),
           e);
     }
-    response.status = ReplicationHandler.OK_STATUS;
     return response;
   }
 

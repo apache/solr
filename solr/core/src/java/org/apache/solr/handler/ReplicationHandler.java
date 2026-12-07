@@ -80,6 +80,7 @@ import org.apache.solr.api.Api;
 import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.api.model.CommitsResponse;
 import org.apache.solr.client.api.model.CommitsResponse.CommitDetails;
+import org.apache.solr.client.api.model.FileListResponse;
 import org.apache.solr.client.api.model.FileMetaData;
 import org.apache.solr.client.api.model.IndexVersionResponse;
 import org.apache.solr.client.api.model.ReplicationDetailsResponse;
@@ -87,7 +88,6 @@ import org.apache.solr.client.api.model.ReplicationDetailsResponse.FollowerDetai
 import org.apache.solr.client.api.model.ReplicationDetailsResponse.LeaderDetails;
 import org.apache.solr.client.api.model.ReplicationDetailsResponse.ReplicationDetails;
 import org.apache.solr.client.api.model.ReplicationPollingRequestBody;
-import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrException.ErrorCode;
 import org.apache.solr.common.params.ModifiableSolrParams;
@@ -302,27 +302,22 @@ public class ReplicationHandler extends RequestHandlerBase
     // This command does not give the current index version of the leader
     // It gives the current 'replicateable' index version
     if (command.equals(CMD_INDEX_VERSION)) {
-      final SolrJerseyResponse indexVersionResponse = getIndexVersionResponse();
-      V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, indexVersionResponse);
+      V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, getIndexVersionResponse());
+      rsp.add(STATUS, OK_STATUS);
     } else if (command.equals(CMD_GET_FILE)) {
       getFileStream(solrParams, rsp, req);
     } else if (command.equals(CMD_GET_FILE_LIST)) {
       final CoreReplication coreReplicationAPI = new CoreReplication(core, req, rsp);
       try {
-        V2ApiUtils.squashIntoSolrResponseWithoutHeader(
-            rsp,
-            coreReplicationAPI.fetchFileList(
-                Long.parseLong(solrParams.required().get(GENERATION))));
-      } catch (FileListException e) {
-        rsp.add(STATUS, ERR_STATUS);
-        rsp.add(
-            "message",
-            e.code() == SolrException.ErrorCode.CONFLICT.code
-                ? "invalid index generation"
-                : e.getMessage());
-        if (e.getCause() != null) {
-          rsp.add("exception", e.getCause());
+        final FileListResponse fileList =
+            coreReplicationAPI.fetchFileList(Long.parseLong(solrParams.required().get(GENERATION)));
+        V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, fileList);
+        // v1 has historically reported status=OK only when conf files are included
+        if (fileList.confFiles != null) {
+          rsp.add(STATUS, OK_STATUS);
         }
+      } catch (FileListException e) {
+        reportErrorOnResponse(rsp, e.v1Message(), (Exception) e.getCause());
       }
     } else if (command.equalsIgnoreCase(CMD_BACKUP)) {
       doSnapShoot(new ModifiableSolrParams(solrParams), rsp, req);
@@ -350,6 +345,7 @@ public class ReplicationHandler extends RequestHandlerBase
       rsp.add(STATUS, OK_STATUS);
     } else if (command.equals(CMD_DETAILS)) {
       final CoreReplication coreReplicationAPI = new CoreReplication(core, req, rsp);
+      rsp.add(STATUS, OK_STATUS);
       // stringifyBooleans=true: V1's command=details has always rendered isLeader/isFollower/etc.
       // as Strings, while the v2 API exposes them as proper JSON booleans.
       V2ApiUtils.squashObjectIntoNamedList(
@@ -592,7 +588,6 @@ public class ReplicationHandler extends RequestHandlerBase
   public CommitsResponse getCommitsResponse() {
     CommitsResponse response = new CommitsResponse();
     response.commits = getCommitDetails();
-    response.status = OK_STATUS;
     return response;
   }
 
@@ -709,7 +704,6 @@ public class ReplicationHandler extends RequestHandlerBase
       rsp.indexVersion = 0L;
       rsp.generation = 0L;
     }
-    rsp.status = OK_STATUS;
 
     return rsp;
   }
@@ -1107,7 +1101,7 @@ public class ReplicationHandler extends RequestHandlerBase
     NamedList<?> snapshotStats = snapShootDetails;
     if (snapshotStats != null) details.backup = snapshotStats;
 
-    return new ReplicationDetailsResponse(details, OK_STATUS);
+    return new ReplicationDetailsResponse(details);
   }
 
   @SuppressWarnings("unchecked")
