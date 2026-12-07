@@ -1,5 +1,5 @@
 title: >
-  Optimization: RTG requests to a TLOG leader replica shouldn't use an extra local HTTP hop.
+  Optimization: Realtime Get (RTG) requests to a TLOG leader replica shouldn't use an extra local HTTP hop.
 type: changed
 authors:
   - name: David Smiley

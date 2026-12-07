@@ -172,7 +172,7 @@ class CloudReplicaSource implements ReplicaSource {
               .filter(
                   replica ->
                       !builder.onlyRtg
-                          || (replica.getType() == Replica.Type.NRT || isShardLeader.test(replica)))
+                          || replica.getType().isRtgCapable(isShardLeader.test(replica)))
               .collect(Collectors.toList());
       builder.replicaListTransformer.transform(list);
       List<String> coreUrls = list.stream().map(Replica::getCoreUrl).collect(Collectors.toList());
@@ -292,7 +292,7 @@ class CloudReplicaSource implements ReplicaSource {
       return this;
     }
 
-    /** Replica can serve the most recent data (RealTimeGet capable). */
+    /** Only include replicas that can serve RealTimeGet; see {@link Replica.Type#isRtgCapable}. */
     public Builder onlyRtg(boolean onlyRtg) {
       this.onlyRtg = onlyRtg;
       return this;

@@ -578,8 +578,7 @@ public class HttpShardHandler extends ShardHandler {
     // ourselves and make it a non-distributed request.
     String ourSlice = cloudDescriptor.getShardId();
     String ourCollection = cloudDescriptor.getCollectionName();
-    // Real-time requests may only be fulfilled by an NRT replica or the shard leader (e.g. a TLOG
-    // leader), matching the replica selection in CloudReplicaSource.
+    // RTG requests may only be fulfilled by an RTG-capable replica
     if (slices.length == 1
         && slices[0] != null
         && (slices[0].equals(ourSlice)
@@ -587,8 +586,7 @@ public class HttpShardHandler extends ShardHandler {
                 ourCollection + "_" + ourSlice)) // handle the <collection>_<slice> format
         && cloudDescriptor.getLastPublished() == Replica.State.ACTIVE
         && (!onlyRtgReplicas
-            || cloudDescriptor.getReplicaType() == Replica.Type.NRT
-            || cloudDescriptor.isLeader())) {
+            || cloudDescriptor.getReplicaType().isRtgCapable(cloudDescriptor.isLeader()))) {
       // currently just a debugging parameter to check distrib search on a single node
       boolean shortCircuit = params.getBool("shortCircuit", true);
 

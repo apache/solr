@@ -136,14 +136,15 @@ public class TestDistributedTracing extends SolrCloudTestCase {
   }
 
   /**
-   * A real-time GET against a TLOG collection must be served by the shard leader. When the request
+   * A realtime-get against a TLOG collection must be served by the shard leader. When the request
    * lands on the leader (as here), it is served locally with no self-hop to itself; the gold file
    * therefore has a single span. Were the leader not short-circuited, a child {@code /{core}/get}
    * span would appear.
    */
   @Test
   public void testRealTimeGetTlogLeaderShortCircuit() throws Exception {
-    var verifier = new GoldFileTraceVerifier(getClass(), "testRealTimeGetTlogLeaderShortCircuit");
+    var verifier =
+        new GoldFileTraceVerifier(otelRule, getClass(), "testRealTimeGetTlogLeaderShortCircuit");
     var leaderClient = cluster.getJettySolrRunner(0).getSolrClient();
 
     new UpdateRequest().add(sdoc("id", "1")).commit(leaderClient, TLOG_COLLECTION);
