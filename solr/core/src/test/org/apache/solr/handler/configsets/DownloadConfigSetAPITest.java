@@ -99,17 +99,17 @@ public class DownloadConfigSetAPITest extends SolrTestCase {
   @Test
   public void testZipConfigSetUsesForwardSlashEntryNames() throws Exception {
     Path configDir = configSetBase.resolve("nestedconfig");
-    Files.createDirectories(configDir.resolve("lang"));
+    Files.createDirectories(configDir.resolve("subdir"));
     Files.writeString(configDir.resolve("solrconfig.xml"), "<config/>", StandardCharsets.UTF_8);
     Files.writeString(
-        configDir.resolve("lang").resolve("stopwords_en.txt"), "a\n", StandardCharsets.UTF_8);
+        configDir.resolve("subdir").resolve("file.txt"), "a\n", StandardCharsets.UTF_8);
 
     byte[] zipBytes = DownloadConfigSet.zipConfigSet(configSetService, "nestedconfig");
     assertTrue(zipBytes.length > 0);
 
     boolean foundSolrConfig = false;
-    boolean foundStopWords = false;
-    boolean foundLangDir = false;
+    boolean foundNestedFile = false;
+    boolean foundSubdir = false;
     try (ZipInputStream stream = new ZipInputStream(new ByteArrayInputStream(zipBytes))) {
       ZipEntry entry;
       while ((entry = stream.getNextEntry()) != null) {
@@ -120,15 +120,15 @@ public class DownloadConfigSetAPITest extends SolrTestCase {
         assertFalse("ZIP entry names must use / not \\: " + entryName, entryName.contains("\\"));
         if ("solrconfig.xml".equals(entryName)) {
           foundSolrConfig = true;
-        } else if ("lang/stopwords_en.txt".equals(entryName)) {
-          foundStopWords = true;
-        } else if ("lang/".equals(entryName)) {
-          foundLangDir = true;
+        } else if ("subdir/file.txt".equals(entryName)) {
+          foundNestedFile = true;
+        } else if ("subdir/".equals(entryName)) {
+          foundSubdir = true;
         }
       }
     }
     assertTrue("Did not find solrconfig.xml in downloaded configset", foundSolrConfig);
-    assertTrue("Did not find lang/stopwords_en.txt in downloaded configset", foundStopWords);
-    assertTrue("Did not find lang/ directory entry in downloaded configset", foundLangDir);
+    assertTrue("Did not find subdir/file.txt in downloaded configset", foundNestedFile);
+    assertTrue("Did not find subdir/ directory entry in downloaded configset", foundSubdir);
   }
 }

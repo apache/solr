@@ -315,15 +315,15 @@ public class UploadConfigSetAPITest extends SolrTestCase {
   @Test
   public void testZipUploadNormalizesBackslashEntryNames() throws Exception {
     final String configSetName = "backslashpaths";
-    createExistingConfigSet(configSetName, "lang/stopwords/old.txt", "old", "stale.txt", "stale");
+    createExistingConfigSet(configSetName, "subdir/nested/old.txt", "old", "stale.txt", "stale");
 
     ByteArrayOutputStream baos = new ByteArrayOutputStream();
     try (ZipOutputStream zos = new ZipOutputStream(baos)) {
-      zos.putNextEntry(new ZipEntry("lang\\"));
+      zos.putNextEntry(new ZipEntry("subdir\\"));
       zos.closeEntry();
-      zos.putNextEntry(new ZipEntry("lang\\stopwords\\"));
+      zos.putNextEntry(new ZipEntry("subdir\\nested\\"));
       zos.closeEntry();
-      zos.putNextEntry(new ZipEntry("lang\\stopwords\\en.txt"));
+      zos.putNextEntry(new ZipEntry("subdir\\nested\\file.txt"));
       zos.write("a\nthe".getBytes(StandardCharsets.UTF_8));
       zos.closeEntry();
     }
@@ -333,17 +333,18 @@ public class UploadConfigSetAPITest extends SolrTestCase {
     api.uploadConfigSet(configSetName, true, true, zipStream);
 
     byte[] uploadedData =
-        configSetService.downloadFileFromConfig(configSetName, "lang/stopwords/en.txt");
+        configSetService.downloadFileFromConfig(configSetName, "subdir/nested/file.txt");
     assertEquals("a\nthe", new String(uploadedData, StandardCharsets.UTF_8));
     assertEquals(
-        "lang/stopwords/en.txt", UploadConfigSet.normalizeZipEntryName("lang\\stopwords\\en.txt"));
+        "subdir/nested/file.txt",
+        UploadConfigSet.normalizeZipEntryName("subdir\\nested\\file.txt"));
     List<String> configFiles = configSetService.getAllConfigFiles(configSetName);
-    assertTrue(configFiles.contains("lang/"));
-    assertTrue(configFiles.contains("lang/stopwords/"));
-    assertTrue(configFiles.contains("lang/stopwords/en.txt"));
+    assertTrue(configFiles.contains("subdir/"));
+    assertTrue(configFiles.contains("subdir/nested/"));
+    assertTrue(configFiles.contains("subdir/nested/file.txt"));
     assertTrue(configFiles.stream().noneMatch(path -> path.contains("\\")));
 
-    assertNull(configSetService.downloadFileFromConfig(configSetName, "lang/stopwords/old.txt"));
+    assertNull(configSetService.downloadFileFromConfig(configSetName, "subdir/nested/old.txt"));
     assertNull(configSetService.downloadFileFromConfig(configSetName, "stale.txt"));
   }
 
@@ -467,18 +468,16 @@ public class UploadConfigSetAPITest extends SolrTestCase {
     // marker carries no file, so it is ignored instead of failing the upload, and
     // the legacy file entries land under their normalized names.
     final String configSetName = "legacyexport";
-    InputStream zipStream =
-        createZipStream("/", "", "lang/", "", "lang\\stopwords_en.txt", "a\nthe");
+    InputStream zipStream = createZipStream("/", "", "subdir/", "", "subdir\\file.txt", "a\nthe");
 
     final var api = new UploadConfigSet(mockCoreContainer, null, null);
     final var response = api.uploadConfigSet(configSetName, true, false, zipStream);
 
     assertNotNull(response);
-    byte[] uploadedData =
-        configSetService.downloadFileFromConfig(configSetName, "lang/stopwords_en.txt");
+    byte[] uploadedData = configSetService.downloadFileFromConfig(configSetName, "subdir/file.txt");
     assertEquals("a\nthe", new String(uploadedData, StandardCharsets.UTF_8));
     List<String> configFiles = configSetService.getAllConfigFiles(configSetName);
-    assertTrue(configFiles.contains("lang/stopwords_en.txt"));
+    assertTrue(configFiles.contains("subdir/file.txt"));
     assertTrue(configFiles.stream().noneMatch(path -> path.contains("\\")));
     assertFalse(configFiles.contains("/"));
   }
