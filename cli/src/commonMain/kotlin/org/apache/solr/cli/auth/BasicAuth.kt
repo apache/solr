@@ -109,8 +109,11 @@ private fun yamlString(value: String): String = "\"" + value.replace("\\", "\\\\
 /** SHA-256 of [data]. */
 internal expect fun sha256(data: ByteArray): ByteArray
 
-/** Makes the file at [path] readable and writable by its owner only. */
-internal expect fun restrictToOwner(path: String)
+/**
+ * Writes [text] to a new file at [path] that only its owner can read and write, replacing a
+ * regular file there; refuses a symbolic link, and a file system that cannot restrict access.
+ */
+internal expect fun writeOwnerOnly(path: String, text: String)
 
 /** [size] bytes from a cryptographically strong random source. */
 internal expect fun secureRandomBytes(size: Int): ByteArray

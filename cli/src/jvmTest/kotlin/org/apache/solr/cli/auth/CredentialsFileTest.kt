@@ -28,9 +28,11 @@ import kotlin.io.path.writeText
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.apache.solr.cli.runCli
 import org.apache.solr.cli.testing.FakePlatformServices
+import org.junit.jupiter.api.Assumptions.assumeTrue
 
 /** `auth enable` writes `basicAuth.conf`, which holds the password, readable by its owner only. */
 class CredentialsFileTest {
@@ -42,10 +44,9 @@ class CredentialsFileTest {
         dir.toFile().deleteRecursively()
     }
 
-    @Test
-    fun basicAuthConfIsReadableByItsOwnerOnly() {
+    private fun enable(): Int {
         val config = dir.resolve("solr.yaml").apply { writeText("") }
-        val code = runBlocking {
+        return runBlocking {
             runCli(
                 listOf("auth", "enable", "-u", "name:S3cr3t-Pa55", "-z", "zk1:2181"),
                 env = mapOf("SOLR_CONFIG" to config.toString()),
@@ -54,7 +55,22 @@ class CredentialsFileTest {
                 platform = FakePlatformServices(),
             )
         }
-        assertEquals(0, code)
+    }
+
+    @Test
+    fun aSymlinkInPlaceOfTheCredentialsFileIsRefused() {
+        val target = dir.resolve("elsewhere.txt").apply { writeText("untouched") }
+        val link = dir.resolve("basicAuth.conf")
+        assumeTrue(runCatching { Files.createSymbolicLink(link, target) }.isSuccess, "cannot create symbolic links here")
+        assertEquals(1, enable())
+        assertEquals("untouched", target.readText())
+        assertTrue(Files.isSymbolicLink(link))
+    }
+
+    @Test
+    fun basicAuthConfIsReadableByItsOwnerOnly() {
+        dir.resolve("basicAuth.conf").writeText("an older file")
+        assertEquals(0, enable())
         val file = dir.resolve("basicAuth.conf")
         assertEquals("httpBasicAuthUser=name\nhttpBasicAuthPassword=S3cr3t-Pa55", file.readText())
         val posix = Files.getFileAttributeView(file, PosixFileAttributeView::class.java)
