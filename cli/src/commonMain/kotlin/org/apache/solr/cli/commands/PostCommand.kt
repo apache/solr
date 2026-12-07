@@ -44,6 +44,7 @@ import org.apache.solr.cli.post.PostOptions
 import org.apache.solr.cli.post.Poster
 import org.apache.solr.cli.post.WebCrawler
 import org.apache.solr.cli.post.formatDuration
+import org.apache.solr.cli.settings.SettingKeys
 
 /** Posts files, directories, web pages, arguments or standard input to a collection's update handler. */
 internal class PostCommand : SuspendingCliktCommand(name = "post") {
@@ -119,8 +120,15 @@ internal class PostCommand : SuspendingCliktCommand(name = "post") {
                 "files" -> poster.postFiles(inputs.map(::absolute))
                 "args" -> poster.postArgs(inputs)
                 "stdin" -> poster.postStdin(platform().readStdin())
-                "web" -> WebCrawler(poster, platform().httpEngine(), options, info = { echo(it) }, warn = { echo("WARNING: $it", err = true) }, pause)
-                    .use { it.crawl(inputs) }
+                "web" -> WebCrawler(
+                    poster,
+                    platform().httpEngine(),
+                    options,
+                    info = { echo(it) },
+                    warn = { echo("WARNING: $it", err = true) },
+                    pause,
+                    timeoutMillis = connection.effectiveSettings()[SettingKeys.HTTP_TIMEOUT_MS].toLong(),
+                ).use { it.crawl(inputs) }
             }
             if (!dryRun) {
                 if (optimize) poster.optimize() else if (!skipCommit) poster.commit()

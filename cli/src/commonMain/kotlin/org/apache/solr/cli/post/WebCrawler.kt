@@ -19,18 +19,23 @@ package org.apache.solr.cli.post
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
 import io.ktor.client.request.header
-import io.ktor.client.statement.bodyAsBytes
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
-import io.ktor.client.statement.request
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.URLBuilder
 import io.ktor.http.Url
 import io.ktor.http.content.ByteArrayContent
+import io.ktor.http.contentLength
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLParameter
+import io.ktor.http.takeFrom
+import io.ktor.utils.io.readRemaining
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.io.readByteArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.apache.solr.cli.utils.SolrJson
@@ -90,7 +95,8 @@ private fun decodeEntities(text: String) =
  * A very simple crawler: it posts the pages at the start URLs to Solr's extracting handler and
  * follows their links to pages on the same host, up to the `--recursive` depth. Solr's extracting
  * handler also turns each HTML page into the XHTML the links are read from. Paths that the host's
- * `robots.txt` disallows are skipped.
+ * `robots.txt` disallows are skipped, and so are redirects to other hosts. Every request times out
+ * after [timeoutMillis], and pages over [maxPageBytes] are skipped.
  */
 internal class WebCrawler(
     private val poster: Poster,
@@ -99,9 +105,20 @@ internal class WebCrawler(
     private val info: (String) -> Unit,
     private val warn: (String) -> Unit,
     private val pause: suspend (seconds: Int) -> Unit,
+    private val timeoutMillis: Long,
+    private val maxPageBytes: Long = MAX_PAGE_BYTES,
 ) : AutoCloseable {
 
-    private val http = HttpClient(engine) { expectSuccess = false }
+    private val http = HttpClient(engine) {
+        expectSuccess = false
+        // Redirects are followed by hand, so that each target is checked like a link.
+        followRedirects = false
+        install(HttpTimeout) {
+            requestTimeoutMillis = timeoutMillis
+            connectTimeoutMillis = timeoutMillis
+            socketTimeoutMillis = timeoutMillis
+        }
+    }
     private val extractUrl = "${poster.updateUrl}/extract"
     private val visited = mutableSetOf<String>()
     private val robots = mutableMapOf<String, List<String>>()
@@ -168,26 +185,46 @@ internal class WebCrawler(
     }
 
     private suspend fun fetch(url: String): Page {
-        if (isDisallowedByRobots(url)) {
-            warn("The URL $url is disallowed by robots.txt and will not be crawled.")
-            return Page(FORBIDDEN)
+        var current = url
+        for (hop in 0..MAX_REDIRECTS) {
+            if (isDisallowedByRobots(current)) {
+                warn("The URL $current is disallowed by robots.txt and will not be crawled.")
+                return Page(FORBIDDEN)
+            }
+            val response = http.get(current) { header(HttpHeaders.UserAgent, USER_AGENT) }
+            val status = response.status.value
+            if (status in REDIRECTS) {
+                val location = response.headers[HttpHeaders.Location] ?: return Page(status)
+                val target = URLBuilder(current).takeFrom(location).buildString()
+                if (!isHttpUrl(target) || authority(Url(target)) != authority(Url(current))) {
+                    warn("The URL $url redirects to $target on another host, which is not crawled.")
+                    return Page(FORBIDDEN)
+                }
+                current = target
+                continue
+            }
+            var redirect: String? = null
+            if (normalizeUrlEnding(current) != normalizeUrlEnding(url)) {
+                info("The URL $url caused a redirect to $current")
+                redirect = current
+                visited += normalizeUrlEnding(current)
+            }
+            if (status != OK) return Page(status, redirect = redirect)
+            val type = response.contentType()?.withoutParameters()?.toString().orEmpty()
+            if (options.fileTypes != "*" && !isSupported(type)) {
+                warn("Skipping URL with unsupported type $type")
+                return Page(UNSUPPORTED_MEDIA_TYPE, redirect = redirect)
+            }
+            val length = response.contentLength()
+            val content = if (length != null && length > maxPageBytes) null else response.bodyAsChannel().readRemaining(maxPageBytes + 1).readByteArray()
+            if (content == null || content.size > maxPageBytes) {
+                warn("Skipping $current, which is larger than $maxPageBytes bytes")
+                return Page(PAYLOAD_TOO_LARGE, redirect = redirect)
+            }
+            return Page(status, type, redirect, content)
         }
-        val response = http.get(url) { header(HttpHeaders.UserAgent, USER_AGENT) }
-        val finalUrl = response.request.url.toString()
-        var redirect: String? = null
-        if (normalizeUrlEnding(finalUrl) != normalizeUrlEnding(url)) {
-            info("The URL $url caused a redirect to $finalUrl")
-            redirect = finalUrl
-            visited += normalizeUrlEnding(finalUrl)
-        }
-        val status = response.status.value
-        if (status != OK) return Page(status, redirect = redirect)
-        val type = response.contentType()?.withoutParameters()?.toString().orEmpty()
-        if (options.fileTypes != "*" && !isSupported(type)) {
-            warn("Skipping URL with unsupported type $type")
-            return Page(UNSUPPORTED_MEDIA_TYPE, redirect = redirect)
-        }
-        return Page(status, type, redirect, response.bodyAsBytes())
+        warn("The URL $url redirects more than $MAX_REDIRECTS times")
+        return Page(LOOP_DETECTED)
     }
 
     private fun isSupported(type: String) = MIME_TYPES.any { (ending, mime) -> mime == type && ending in fileTypes }
@@ -236,9 +273,16 @@ internal class WebCrawler(
         /** Seconds between pages unless `--delay` is given. */
         const val DEFAULT_DELAY = 10
         const val MAX_DEPTH = 10
+
+        /** Pages larger than this are skipped. */
+        const val MAX_PAGE_BYTES = 50L * 1024 * 1024
+        private const val MAX_REDIRECTS = 5
+        private val REDIRECTS = setOf(301, 302, 303, 307, 308)
         private const val OK = 200
         private const val FORBIDDEN = 403
+        private const val PAYLOAD_TOO_LARGE = 413
         private const val UNSUPPORTED_MEDIA_TYPE = 415
+        private const val LOOP_DETECTED = 508
         private const val USER_AGENT = "PostTool-crawler (https://solr.apache.org/)"
     }
 }

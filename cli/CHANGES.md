@@ -163,6 +163,9 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
   no longer asks for compressed pages
 - `post --mode web` finds the links of a page in the JSON answer of Solr's extracting handler
   (`extractOnly=true&wt=json`)
+- `post --mode web` follows a redirect only to the same host, at most 5 in a row, and checks its
+  target against `robots.txt`; requests time out after `solr.http.timeout`, and pages over 50 MiB are
+  skipped
 
 ## `postlogs`
 
@@ -174,3 +177,7 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
   tool skipped it with "Error reading log record"
 - Log files are read as UTF-8, not in the platform's default charset
 - Files below the root directory are read in name order
+- Collection, shard, replica and core are read only from a line's MDC block, and the record type
+  no longer matches text inside the logged request parameters
+- The lines of `stack_t` are HTML-escaped, as the field is rendered as HTML
+- A parameter with a malformed `%` escape keeps its raw value instead of stopping the run
