@@ -20,7 +20,7 @@
      For more details about configurations options that may appear in
      this file, see https://solr.apache.org/guide/solr/latest/configuration-guide/configuring-solrconfig-xml.html.
 
-     HIGH-SCRUTINY: the default configset every new collection starts from; changes reach every new user.
+     HIGH-SCRUTINY: shipped default configset used when a collection starts from _default.
 -->
 <config>
   <!-- In all configuration below, a prefix of "solr." for class names

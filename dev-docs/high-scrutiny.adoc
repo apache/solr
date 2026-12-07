@@ -48,4 +48,9 @@ there does not register those files.
 The flag asks for attention; it does not gate the merge on specific
 reviewers and it does not block anything. A label is enough: the goal
 is that a change to one of these files is never reviewed casually by
-accident.
+accident. Two rollout conditions apply: the `high-scrutiny` label must
+exist in the repository (a maintainer creates it; the labeler workflow
+cannot create labels with its current permissions), and because the
+labeler reads its configuration from the target branch, the rule labels
+pull requests only once the configuration has landed there, not the
+pull request that introduces it.

@@ -25,7 +25,7 @@ solr/core/src/java/org/apache/solr/search/CaffeineCache.java
 solr/core/src/test-files/solr/collection1/conf/solrconfig-minimal.xml
     shared minimal test config; MinimalSchemaTest and many tests assume it stays small.
 solr/server/solr/configsets/_default/conf/solrconfig.xml
-    the default configset every new collection starts from; changes reach every new user.
+    shipped default configset used when a collection starts from _default.
 solr/solrj/src/java/org/apache/solr/common/SolrDocument.java
     highly referenced core type; API and back-compat sensitive.
 solr/solrj/src/java/org/apache/solr/common/SolrInputDocument.java

@@ -103,6 +103,8 @@ def scan(root: Path) -> list[tuple[str, str]]:
                         reason = line[idx + len(MARKER):].strip()
                         if reason.endswith("-->"):
                             reason = reason[:-3].strip()
+                        if not reason:
+                            raise SystemExit(f"{rel}: HIGH-SCRUTINY marker with an empty reason")
                         entries.append((rel, reason))
                         break
         except (UnicodeDecodeError, OSError):
@@ -118,6 +120,23 @@ def render(entries: list[tuple[str, str]]) -> str:
     for rel, reason in entries:
         lines.append(f"{rel}\n    {reason}")
     return "\n".join(lines) + "\n"
+
+
+def labeler_operator(root: Path) -> str:
+    """The matching operator of the high-scrutiny rule in .github/labeler.yml."""
+    text = (root / LABELER_PATH).read_text(encoding="utf-8")
+    in_label = False
+    for line in text.splitlines():
+        if line.startswith(LABELER_LABEL + ":"):
+            in_label = True
+            continue
+        if in_label:
+            if line and not line.startswith((" ", "-")) and line.rstrip().endswith(":"):
+                break
+            stripped = line.strip()
+            if "any-glob" in stripped:
+                return stripped.lstrip("- ").rstrip(":")
+    return ""
 
 
 def labeler_globs(root: Path) -> set[str]:
@@ -148,6 +167,13 @@ def main() -> int:
         if current != content:
             print(
                 f"{LIST_PATH} is out of date. Re-run dev-tools/scripts/compileHighScrutinyList.py",
+                file=sys.stderr,
+            )
+            return 1
+        operator = labeler_operator(root)
+        if operator != "any-glob-to-any-file":
+            print(
+                f"{LABELER_PATH} {LABELER_LABEL} rule must use any-glob-to-any-file, found {operator or 'none'}.",
                 file=sys.stderr,
             )
             return 1
