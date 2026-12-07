@@ -46,6 +46,15 @@ These commands now merge all outcomes into a single `success` object and a singl
 Affected: `DELETESHARD`, `DELETEREPLICA` with `count`, `REPLACENODE`, `DELETENODE`, `MIGRATE_REPLICAS`, `BALANCE_REPLICAS`.
 The internal `MAINTAINROUTEDALIAS` command likewise reports the collections it created under one `create` object keyed by collection name.
 
+=== V2 APIs ignore `wt`; use the `Accept` header
+
+V2 APIs no longer use the `wt` parameter to choose the response format; it is ignored.
+Send an HTTP `Accept` header instead, such as `Accept: application/xml`.
+Without one, or with `Accept: \*/*`, responses are JSON, except for endpoints with a fixed format such as file-store downloads and `/api/metrics`.
+Error responses follow `Accept` too, when it names JSON, XML, or javabin.
+SolrJ sends a matching `Accept` header automatically.
+v1 APIs, and the v2 paths that pass through to v1 request handlers such as `select` and `update`, still use `wt`.
+
 == Removed Features
 
 === Ping Request Handler and SolrJ Ping APIs

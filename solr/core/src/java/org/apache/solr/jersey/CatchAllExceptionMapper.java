@@ -39,7 +39,6 @@ import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.handler.RequestHandlerBase;
-import org.apache.solr.handler.api.V2ApiUtils;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.servlet.ResponseUtils;
@@ -127,15 +126,8 @@ public class CatchAllExceptionMapper implements ExceptionMapper<Exception> {
             log,
             shouldHideStackTrace(solrQueryRequest, containerRequestContext));
     response.responseHeader.status = response.error.code;
-    final String wtMediaType =
-        solrQueryRequest == null
-            ? null
-            : V2ApiUtils.getMediaTypeFromWtParam(solrQueryRequest.getParams(), null);
     return Response.status(response.error.code)
-        .type(
-            wtMediaType != null
-                ? MediaType.valueOf(wtMediaType)
-                : resolveErrorMediaType(containerRequestContext))
+        .type(resolveErrorMediaType(containerRequestContext))
         .entity(response)
         .build();
   }
