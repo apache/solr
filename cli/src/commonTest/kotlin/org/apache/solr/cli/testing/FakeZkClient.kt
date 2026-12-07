@@ -51,6 +51,11 @@ class FakeZkClient : ZkClient {
 
     override suspend fun data(path: String): ByteArray? = nodes[path]?.encodeToByteArray()
 
+    override suspend fun write(path: String, data: ByteArray) {
+        record("write $path")
+        nodes[path] = data.decodeToString()
+    }
+
     override suspend fun uploadConfig(dir: String, name: String) = record("upload $dir as $name")
 
     override suspend fun downloadConfig(name: String, dir: String) = record("download $name to $dir")

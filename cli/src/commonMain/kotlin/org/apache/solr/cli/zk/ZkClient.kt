@@ -34,6 +34,9 @@ interface ZkClient : AutoCloseable {
     /** The data of [path], `null` if it does not exist. */
     suspend fun data(path: String): ByteArray?
 
+    /** Sets the data of [path], creating it and its parents if they do not exist. */
+    suspend fun write(path: String, data: ByteArray)
+
     /** Uploads the configset in the local directory [dir] as `/configs/<name>`. */
     suspend fun uploadConfig(dir: String, name: String)
 

@@ -36,6 +36,15 @@ import org.apache.solr.cli.commands.ExampleCommand
 import org.apache.solr.cli.commands.ExportCommand
 import org.apache.solr.cli.commands.HealthCheckCommand
 import org.apache.solr.cli.commands.PackageCommand
+import org.apache.solr.cli.commands.packages.AddKeyCommand
+import org.apache.solr.cli.commands.packages.AddRepoCommand
+import org.apache.solr.cli.commands.packages.DeployCommand
+import org.apache.solr.cli.commands.packages.InstallCommand
+import org.apache.solr.cli.commands.packages.ListAvailableCommand
+import org.apache.solr.cli.commands.packages.ListDeployedCommand
+import org.apache.solr.cli.commands.packages.ListInstalledCommand
+import org.apache.solr.cli.commands.packages.UndeployCommand
+import org.apache.solr.cli.commands.packages.UninstallCommand
 import org.apache.solr.cli.commands.PostCommand
 import org.apache.solr.cli.commands.PostLogsCommand
 import org.apache.solr.cli.commands.RestartCommand
@@ -103,7 +112,18 @@ fun solrCommand(): SolrCommand = SolrCommand()
         PostCommand(),
         PostLogsCommand(),
         StreamCommand(),
-        PackageCommand(),
+        PackageCommand()
+            .subcommands(
+                AddRepoCommand(),
+                AddKeyCommand(),
+                ListAvailableCommand(),
+                ListInstalledCommand(),
+                ListDeployedCommand(),
+                InstallCommand(),
+                DeployCommand(),
+                UndeployCommand(),
+                UninstallCommand(),
+            ),
     )
 
 /**
