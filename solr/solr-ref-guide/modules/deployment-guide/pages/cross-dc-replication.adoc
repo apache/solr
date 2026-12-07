@@ -177,6 +177,8 @@ This can be a comma separated list for the Manager if you would like to consume 
 Optional configuration properties:
 
 `solr.crossdc.consumerProcessingThreads` _<integer>_:: The number of threads used by the manager to concurrently process updates from the Kafka queue.
+Requests for the same collection are always applied in the order they were received, so the threads only add parallelism across collections.
+Default is `5`.
 `port` _<integer>_:: Local port for the API endpoints. Default is `8090`.
 `solr.crossdc.collapseUpdates` _<enum>_:: When set to `all` then all incoming update requests (up to `maxCollapseRecords`) will be collapsed into a single UpdateRequest, as long as their parameters are identical. When set to `partial` (default) then only requests without deletions will be collapsed - requests with any delete ops will be sent individually in order to preserve ordering of updates. When set to `none` the incoming update requests will be sent individually without any collapsing. NOTE: requests of other types than UPDATE are never collapsed.
 `solr.crossdc.maxCollapseRecords` _<integer>_:: Maximum number of incoming update request to collapse into a single outgoing request. Default is `500`.

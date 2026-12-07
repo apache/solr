@@ -1,0 +1,9 @@
+title: >
+  CrossDC Consumer: batches of one collection are now applied in offset order, even with several processing
+  threads. Previously concurrent threads could apply adds, deletes and commits out of order on the target.
+type: fixed
+authors:
+  - name: Andrzej Białecki
+links:
+  - name: SOLR-18720
+    url: https://issues.apache.org/jira/browse/SOLR-18720

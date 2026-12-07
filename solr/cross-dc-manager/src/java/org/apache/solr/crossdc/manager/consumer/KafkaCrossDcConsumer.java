@@ -21,6 +21,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -95,11 +96,16 @@ public class KafkaCrossDcConsumer extends Consumer.CrossDcConsumer {
 
   private final ThreadPoolExecutor executor;
 
+  /** Runs batches of one key (collection) one at a time, in order; other keys run in parallel. */
+  private final KeyedSerialExecutor serialExecutor;
+
   private final ExecutorService offsetCheckExecutor =
       ExecutorUtil.newMDCAwareCachedThreadPool(new SolrNamedThreadFactory("offset-check-thread"));
   private final PartitionManager partitionManager;
 
-  private final BlockingQueue<Runnable> queue = new BlockingQueue<>(10);
+  private static final int QUEUE_CAPACITY = 10;
+
+  private final BlockingQueue<Runnable> queue = new BlockingQueue<>(QUEUE_CAPACITY);
 
   private volatile boolean running = false;
 
@@ -228,6 +234,7 @@ public class KafkaCrossDcConsumer extends Consumer.CrossDcConsumer {
             queue,
             r -> new Thread(r, "KafkaCrossDcConsumerWorker"));
     executor.prestartAllCoreThreads();
+    serialExecutor = new KeyedSerialExecutor(executor, threads + QUEUE_CAPACITY);
 
     solrClientSupplier = createSolrClientSupplier(conf);
 
@@ -377,9 +384,7 @@ public class KafkaCrossDcConsumer extends Consumer.CrossDcConsumer {
       UpdateRequest updateReqBatch = null;
       int currentCollapsed = 0;
 
-      ConsumerRecord<String, MirroredSolrRequest<?>> lastRecord = null;
-      // the last record merged into updateReqBatch - not the same as lastRecord once a
-      // subsequent record has triggered a flush of that batch
+      // the last record merged into updateReqBatch
       ConsumerRecord<String, MirroredSolrRequest<?>> batchLastRecord = null;
 
       for (TopicPartition partition : records.partitions()) {
@@ -404,7 +409,6 @@ public class KafkaCrossDcConsumer extends Consumer.CrossDcConsumer {
             }
 
             metrics.incrementInputMsgCounter();
-            lastRecord = requestRecord;
             final MirroredSolrRequest<?> req = requestRecord.value();
             final SolrRequest<?> solrReq = req.getSolrRequest();
             final MirroredSolrRequest.Type type = req.getType();
@@ -425,26 +429,34 @@ public class KafkaCrossDcConsumer extends Consumer.CrossDcConsumer {
               hasDeletes = hasDeletes(ureq) || hasDeletes(updateReqBatch);
             }
 
-            // it's an update but with different params
-            if (type == MirroredSolrRequest.Type.UPDATE
-                && (
-                // different params
-                (lastUpdateParams != null && !lastUpdateParams.equals(params))
-                    ||
-                    // no collapsing
-                    (collapseUpdates == CrossDcConf.CollapseUpdates.NONE)
-                    ||
-                    // partial collapsing but has deletes
-                    (collapseUpdates == CrossDcConf.CollapseUpdates.PARTIAL && hasDeletes)
-                    ||
-                    // too many collapsed - emit
-                    currentCollapsed >= maxCollapseRecords)) {
+            // a non-update request is sent right away, so the updates that precede it go out first
+            if ((type != MirroredSolrRequest.Type.UPDATE && updateReqBatch != null)
+                // it's an update but with different params
+                || type == MirroredSolrRequest.Type.UPDATE
+                    && (
+                    // different params
+                    (lastUpdateParams != null && !lastUpdateParams.equals(params))
+                        ||
+                        // different record key (collection), each batch is chained under a single
+                        // key
+                        (updateReqBatch != null
+                            && !Objects.equals(batchLastRecord.key(), requestRecord.key()))
+                        ||
+                        // no collapsing
+                        (collapseUpdates == CrossDcConf.CollapseUpdates.NONE)
+                        ||
+                        // partial collapsing but has deletes
+                        (collapseUpdates == CrossDcConf.CollapseUpdates.PARTIAL && hasDeletes)
+                        ||
+                        // too many collapsed - emit
+                        currentCollapsed >= maxCollapseRecords)) {
               if (log.isTraceEnabled()) {
                 log.trace("Starting new UpdateRequest, params={}", params);
               }
               // send previous batch, if any
               if (updateReqBatch != null) {
-                sendBatch(updateReqBatch, type, batchLastRecord, workUnit);
+                sendBatch(
+                    updateReqBatch, MirroredSolrRequest.Type.UPDATE, batchLastRecord, workUnit);
               }
               updateReqBatch = null;
               currentCollapsed = 0;
@@ -508,7 +520,7 @@ public class KafkaCrossDcConsumer extends Consumer.CrossDcConsumer {
               }
             } else {
               // non-update requests should be sent immediately
-              sendBatch(req.getSolrRequest(), type, lastRecord, workUnit);
+              sendBatch(req.getSolrRequest(), type, requestRecord, workUnit);
             }
           }
 
@@ -581,8 +593,10 @@ public class KafkaCrossDcConsumer extends Consumer.CrossDcConsumer {
       ConsumerRecord<String, MirroredSolrRequest<?>> lastRecord,
       PartitionManager.WorkUnit workUnit) {
     // Kafka client is not thread-safe !!!
+    // records of a collection share a key (hence a partition) and must be applied in offset order
     Future<?> future =
-        executor.submit(
+        serialExecutor.submit(
+            lastRecord.key(),
             () -> {
               try {
                 final var mirroredSolrRequest =
