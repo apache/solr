@@ -17,10 +17,18 @@
 
 package org.apache.solr.cli.commands.snapshot
 
-import com.github.ajalt.clikt.command.SuspendingCliktCommand
+import com.github.ajalt.clikt.core.Context
+import org.apache.solr.cli.EchoUtils.success
 
-class DeleteCommand : SuspendingCliktCommand(name = "delete") {
+/** Deletes a named snapshot of a collection. */
+internal class DeleteCommand : SnapshotSubcommand(name = "delete") {
+
+    override fun help(context: Context) = "Delete a snapshot of a collection."
+
+    private val snapshot by snapshotNameOption()
+
     override suspend fun run() {
-        TODO("Not yet implemented")
+        withSnapshots("Failed to delete a snapshot with name $snapshot for collection $collection") { it.delete(collection, snapshot) }
+        success("Successfully deleted snapshot with name $snapshot for collection $collection")
     }
 }
