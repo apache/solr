@@ -68,8 +68,8 @@ HEADER = """\
 # entries by hand; edit the marker in the file and re-run the script.
 # Run the script with --verify in CI so the list cannot drift.
 #
-# PR automation flags any change touching a path below, quoting the
-# reason, so reviewers see why the file is on the list.
+# PR automation flags any change touching a path below with the
+# high-scrutiny label; the reason recorded here is what reviewers check.
 """
 
 

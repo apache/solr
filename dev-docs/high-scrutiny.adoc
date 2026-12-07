@@ -26,8 +26,8 @@ machine-readable list that PR automation reads. The list also carries
 path rules for directories where every file deserves scrutiny (the
 shipped configsets, the shared collection1 test configuration, the
 security package). PR
-automation flags any change touching a listed path and quotes the
-reason, so committers see the flag and the reason on the PR itself. In
+automation flags any change touching a listed path with the label,
+and the reason sits in the list for reviewers to see. In
 this change the flag is the `high-scrutiny` label in
 `.github/labeler.yml`, whose globs mirror the compiled list.
 
@@ -46,6 +46,6 @@ there does not register those files.
 == Scope of the flag
 
 The flag asks for attention; it does not gate the merge on specific
-reviewers and it does not block anything. A label plus a comment quoting
-the reason is enough: the goal is that a change to one of these files is
-never reviewed casually by accident.
+reviewers and it does not block anything. A label is enough: the goal
+is that a change to one of these files is never reviewed casually by
+accident.
