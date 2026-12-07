@@ -310,6 +310,58 @@ class StartCommandTest {
     }
 
     @Test
+    fun startRefusesAPortThatSomethingListensOn() = runBlocking {
+        installSolr()
+        platform.portsInUse += 8983
+        val result = start("--user-managed")
+
+        assertEquals(1, result.code)
+        assertContains(result.err, "Port 8983 is already being used")
+        assertEquals(emptyList(), processes.launched)
+    }
+
+    @Test
+    fun theEnvironmentOfTheCliReachesSolr() = runBlocking {
+        installSolr()
+        start("--user-managed", env = mapOf("SOLR_MODULES" to "sql"))
+        assertEquals("sql", launched.env["SOLR_MODULES"])
+    }
+
+    @Test
+    fun systemPropertiesPassThroughDashD() = runBlocking {
+        installSolr()
+        start("--user-managed", "-Dsolr.modules=sql", "-Dsolr.ui.headers.csp.connect-src.urls=http://a/b,https://c/d")
+        val command = launched.command
+        assertContains(command, "-Dsolr.modules=sql")
+        assertContains(command, "-Dsolr.ui.headers.csp.connect-src.urls=http://a/b,https://c/d")
+        assertTrue(command.indexOf("-Dsolr.modules=sql") > command.indexOf("-Xss256k"))
+    }
+
+    @Test
+    fun solrHomeInsideTheExampleDirectoryLogsNextToItWithTheServerLog4jConfig() = runBlocking {
+        installSolr()
+        val home = Path(install, "example", "cloud", "node1", "solr")
+        SystemFileSystem.createDirectories(home)
+        start("--user-managed", "--solr-home", home.toString(), env = mapOf("SOLR_LOGS_DIR" to "/elsewhere"))
+
+        val logs = Path(install, "example", "cloud", "node1", "solr", "..", "logs").toString()
+        assertContains(launched.command, "-Dsolr.logs.dir=$logs")
+        assertContains(launched.command, "-Dlog4j.configurationFile=" + Path(server, "resources", "log4j2.xml"))
+        assertEquals(Path(logs, "solr-8983-console.log").toString(), launched.logFile)
+    }
+
+    @Test
+    fun solrHomeOutsideTheExampleDirectoryKeepsTheLogsDir() = runBlocking {
+        installSolr()
+        val home = Path(install, "examples-not", "solr")
+        SystemFileSystem.createDirectories(home)
+        start("--user-managed", "--solr-home", home.toString())
+
+        assertContains(launched.command, "-Dsolr.logs.dir=" + Path(server, "logs"))
+        assertFalse(launched.command.any { it.startsWith("-Dlog4j.configurationFile=") })
+    }
+
+    @Test
     fun startWithoutAnyInstallationSaysSo() = runBlocking {
         val out = StringBuilder()
         val err = StringBuilder()

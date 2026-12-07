@@ -17,11 +17,18 @@
 
 package org.apache.solr.cli.e2e
 
+import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+/** Port of the CATS `StartSolrTest`, plus the basics of starting and stopping. */
 class StartSolrE2ETest : SolrCliTestBase() {
+
+    private fun assertCloud(port: Int) = assertContains(http("/solr/admin/info/system", port), "\"mode\":\"solrcloud\"")
+
+    private fun jmxSession() = cli.withEnv("SOLR_JMX_ENABLED" to "true", "SOLR_JMX_RMI_PORT" to port("SOLR_PORT3").toString())
 
     @Test
     fun startsAndStops() {
@@ -34,8 +41,70 @@ class StartSolrE2ETest : SolrCliTestBase() {
     @Test
     fun portsAreFreedAfterStop() {
         classCli.run("start")
-        assertFalse(PortBlocks.isFree(classCli.expand("\${SOLR_PORT}").toInt()))
+        assertFalse(PortBlocks.isFree(port("SOLR_PORT")))
         cli.run("stop")
-        assertTrue(PortBlocks.isFree(classCli.expand("\${SOLR_PORT}").toInt()))
+        assertTrue(PortBlocks.isFree(port("SOLR_PORT")))
+    }
+
+    @Test
+    fun stopCommandForSinglePort() {
+        cli.run("start")
+        cli.run("start -z localhost:\${ZK_PORT} -p \${SOLR_PORT2}")
+        assertCloud(port("SOLR_PORT"))
+        assertCloud(port("SOLR_PORT2"))
+
+        cli.run("stop -p \${SOLR_PORT2}")
+        assertTrue(PortBlocks.isFree(port("SOLR_PORT2")))
+        assertCloud(port("SOLR_PORT"))
+    }
+
+    @Test
+    fun solrStartsWithRemoteJmxEnabled() {
+        jmxSession().run("start")
+        http("/solr/admin/info/system")
+        val consoleLog = File(logsDir, "solr-${port("SOLR_PORT")}-console.log").readText()
+        assertFalse("Exception in thread" in consoleLog, "console log reported a thread exception:\n$consoleLog")
+    }
+
+    @Test
+    fun deprecatedSystemPropertiesConvertedToModernProperties() {
+        cli.run("start -Ddisable.config.edit=true")
+        assertContains(
+            File(logsDir, "solr.log").readText(),
+            "Deprecated system property disable.config.edit has been replaced by solr.api.config.edit.enabled",
+        )
+    }
+
+    @Test
+    fun startWithCustomJettyOptions() {
+        jmxSession().run("start --jetty-config \"--module=server\"")
+        http("/solr/admin/info/system")
+    }
+
+    @Test
+    fun webappIsDeployedAtTheSolrContext() {
+        cli.run("start")
+        request("/solr/admin/info/system").assertStatus(200)
+        request("/not-solr/admin/info/system").assertStatus(404)
+    }
+
+    @Test
+    fun cloudFlagStartsInCloudMode() {
+        cli.run("start --cloud")
+        assertCloud(port("SOLR_PORT"))
+    }
+
+    @Test
+    fun bootstrappingAConfigset() {
+        val confdir = File(Distribution.dir, "server/solr/configsets/sample_techproducts_configs/conf")
+        assertTrue(confdir.isDirectory, "missing configset directory $confdir")
+        cli.run(listOf("start", "-Dbootstrap_confdir=$confdir", "-Dcollection.configName=techproducts"))
+        assertContains(http("/api/configsets"), "\"techproducts\"")
+    }
+
+    @Test
+    fun theSameNodeCannotBeStartedTwice() {
+        cli.run("start")
+        cli.runFail("start").assertContains("already being used")
     }
 }

@@ -33,6 +33,9 @@ class CliSession(
     private val variables: Map<String, String>,
 ) {
 
+    /** A session with the same variables and [extra] environment variables on top. */
+    fun withEnv(vararg extra: Pair<String, String>): CliSession = CliSession(env + extra, variables)
+
     /** Runs [line] and fails unless it exits with 0. */
     fun run(line: String): CliResult = run(tokenize(line))
 

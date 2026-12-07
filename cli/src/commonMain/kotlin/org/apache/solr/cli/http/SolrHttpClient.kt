@@ -29,7 +29,9 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.Url
-import io.ktor.http.contentType
+import io.ktor.http.content.ByteArrayContent
+import io.ktor.http.content.OutgoingContent
+import io.ktor.http.content.TextContent
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.encoding.Base64
 import kotlinx.serialization.KSerializer
@@ -77,7 +79,10 @@ class SolrHttpClient(engine: HttpClientEngine, private val settings: Settings) :
     suspend fun get(url: String): HttpResponseData = send(HttpMethod.Get, url, null)
 
     suspend fun post(url: String, body: String, contentType: ContentType = ContentType.Application.Json): HttpResponseData =
-        send(HttpMethod.Post, url, body, contentType)
+        send(HttpMethod.Post, url, TextContent(body, contentType))
+
+    suspend fun put(url: String, body: ByteArray, contentType: ContentType = ContentType.Application.OctetStream): HttpResponseData =
+        send(HttpMethod.Put, url, ByteArrayContent(body, contentType))
 
     suspend fun <T> getJson(url: String, serializer: KSerializer<T>): T =
         SolrJson.decodeFromString(serializer, get(url).body)
@@ -85,18 +90,14 @@ class SolrHttpClient(engine: HttpClientEngine, private val settings: Settings) :
     private suspend fun send(
         method: HttpMethod,
         url: String,
-        body: String?,
-        type: ContentType = ContentType.Application.Json,
+        body: OutgoingContent?,
     ): HttpResponseData {
         val response = try {
             client.request(url) {
                 this.method = method
                 header(HttpHeaders.Accept, ContentType.Application.Json.toString())
                 authorization?.let { header(HttpHeaders.Authorization, it) }
-                if (body != null) {
-                    contentType(type)
-                    setBody(body)
-                }
+                if (body != null) setBody(body)
             }
         } catch (e: Exception) {
             if (e is HttpRequestTimeoutException) throw SolrApiException(unreachable(url, "timed out"), e)
@@ -116,7 +117,8 @@ class SolrHttpClient(engine: HttpClientEngine, private val settings: Settings) :
     private fun classify(url: String, e: Exception): SolrApiError {
         val reason = e.message?.lineSequence()?.firstOrNull()
         val names = generateSequence<Throwable>(e) { it.cause }.take(8).map { it::class.simpleName.orEmpty() }
-        val tls = names.any { "SSL" in it || "Certificate" in it || "Tls" in it }
+        // SSLException and CertificateException on the JVM, TLSException of Ktor, CertPath errors of the JDK
+        val tls = names.any { name -> TLS_ERROR_NAMES.any { name.contains(it, ignoreCase = true) } }
         return if (tls) SolrApiError.Tls(url, hostPort(url), reason) else unreachable(url, reason)
     }
 
@@ -129,4 +131,8 @@ class SolrHttpClient(engine: HttpClientEngine, private val settings: Settings) :
     }
 
     override fun close() = client.close()
+
+    private companion object {
+        val TLS_ERROR_NAMES = listOf("ssl", "tls", "cert")
+    }
 }

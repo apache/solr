@@ -61,6 +61,9 @@ interface PlatformServices {
      */
     suspend fun javaMajorVersion(javaExecutable: String): Int?
 
+    /** Whether something on this machine accepts connections on [port]. */
+    suspend fun isPortInUse(port: Int): Boolean = acceptsConnections("127.0.0.1", port)
+
     /** Install directory of the distribution the launcher belongs to, if the launcher says so. */
     val defaultInstallDir: String? get() = null
 

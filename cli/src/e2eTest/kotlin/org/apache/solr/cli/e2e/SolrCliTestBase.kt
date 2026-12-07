@@ -17,6 +17,7 @@
 
 package org.apache.solr.cli.e2e
 
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URI
 import java.net.http.HttpClient
@@ -24,6 +25,8 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeAll
@@ -68,7 +71,8 @@ abstract class SolrCliTestBase {
     @RegisterExtension
     val logsOnFailure = object : TestWatcher {
         override fun testFailed(context: ExtensionContext, cause: Throwable?) {
-            File(classDir, "logs").listFiles().orEmpty().sortedBy { it.name }.forEach { log ->
+            val nodeLogs = File(classDir, "home").listFiles().orEmpty().map { File(it, "logs") }
+            (listOf(File(classDir, "logs")) + nodeLogs).flatMap { it.listFiles().orEmpty().sortedBy(File::getName) }.forEach { log ->
                 System.err.println("---- ${log.name} (last 60 lines) ----")
                 System.err.println(log.readLines().takeLast(60).joinToString("\n"))
             }
@@ -103,14 +107,18 @@ abstract class SolrCliTestBase {
         classCli = CliSession(env, variables)
     }
 
+    /** Ports with a node that was started before the running test, for example by `@BeforeAll`. */
+    private var classNodes: Set<Int> = emptySet()
+
     @BeforeEach
     fun startTest(info: TestInfo) {
+        classNodes = solrPorts().filterNot(PortBlocks::isFree).toSet()
         testDir = File(classDir, "test-${info.displayName.filter { it.isLetterOrDigit() }.take(40)}").also { it.mkdirs() }
         cli = CliSession(env, variables + ("TEST_DIR" to testDir.path))
     }
 
     @AfterEach
-    fun stopNodesOfTest() = stopNodes()
+    fun stopNodesOfTest() = stopNodes(except = classNodes)
 
     @AfterAll
     fun endClass() {
@@ -124,8 +132,10 @@ abstract class SolrCliTestBase {
         }
     }
 
-    private fun stopNodes() {
-        listOf(block.solrPort, block.solrPort2, block.solrPort3).forEach { port ->
+    private fun solrPorts() = listOf(block.solrPort, block.solrPort2, block.solrPort3)
+
+    private fun stopNodes(except: Set<Int> = emptySet()) {
+        solrPorts().filterNot { it in except }.forEach { port ->
             if (!PortBlocks.isFree(port)) classCli.tryRun("stop --port $port")
         }
     }
@@ -156,6 +166,63 @@ abstract class SolrCliTestBase {
         val output = process.inputStream.bufferedReader().readText()
         check(process.waitFor(2, TimeUnit.MINUTES)) { "Launcher did not finish: ${args.joinToString(" ")}" }
         return CliResult(process.exitValue(), CliSession.stripAnsi(output), cli::expand)
+    }
+
+    /** The body of a GET of [path] on the node at [port] (`${SOLR_PORT}` by default); fails unless 200. */
+    fun http(path: String, port: Int = block.solrPort): String = request(path, port).assertStatus(200).body
+
+    /** A request to the node at [port] over plain HTTP, for checks and setup the CLI is not tested on. */
+    fun request(
+        path: String,
+        port: Int = block.solrPort,
+        method: String = "GET",
+        body: String? = null,
+        contentType: String = "application/json",
+        headers: Map<String, String> = emptyMap(),
+    ): HttpResult = Http.request("http://127.0.0.1:$port$path", method, body?.encodeToByteArray(), contentType, headers)
+
+    /** The directory Solr nodes started by the tests log to. */
+    val logsDir: File get() = File(classDir, "logs")
+
+    /** The port of `${NAME}`, such as `SOLR_PORT2`. */
+    fun port(name: String): Int = cli.expand("\${$name}").toInt()
+
+    /** Creates a collection with the `_default` configset (or [config]) over the v2 API. */
+    fun createCollection(name: String, shards: Int = 1, config: String = "_default", port: Int = block.solrPort) {
+        request(
+            "/api/collections",
+            port,
+            "POST",
+            """{"name":"$name","config":"$config","numShards":$shards,"replicationFactor":1}""",
+        ).assertStatus(200)
+    }
+
+    /** Uploads the configset in [confDir] (the directory holding `solrconfig.xml`) as [name]. */
+    fun uploadConfigset(name: String, confDir: File, port: Int = block.solrPort) {
+        val zip = ByteArrayOutputStream()
+        ZipOutputStream(zip).use { out ->
+            confDir.walkTopDown().filter { it.isFile }.forEach { file ->
+                out.putNextEntry(ZipEntry(file.relativeTo(confDir).invariantSeparatorsPath))
+                file.inputStream().use { it.copyTo(out) }
+                out.closeEntry()
+            }
+        }
+        Http.request("http://127.0.0.1:$port/api/configsets/$name", "PUT", zip.toByteArray(), "application/octet-stream")
+            .assertStatus(200)
+    }
+
+    /** Deletes a collection over the v2 API. */
+    fun deleteCollection(name: String, port: Int = block.solrPort) {
+        request("/api/collections/$name", port, "DELETE").assertStatus(200)
+    }
+
+    /** Polls [condition] every second for up to [seconds]; fails with [what] if it never holds. */
+    fun awaitTrue(what: String, seconds: Int = 60, condition: () -> Boolean) {
+        repeat(seconds) {
+            if (runCatching(condition).getOrDefault(false)) return
+            Thread.sleep(1_000)
+        }
+        check(runCatching(condition).getOrDefault(false)) { "Timed out waiting for $what" }
     }
 
     /** Asks the node on `${SOLR_PORT}` whether the collection exists. */
