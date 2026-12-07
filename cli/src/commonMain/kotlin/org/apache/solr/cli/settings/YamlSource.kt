@@ -17,6 +17,7 @@
 
 package org.apache.solr.cli.settings
 
+import com.charleskorn.kaml.EmptyYamlDocumentException
 import com.charleskorn.kaml.Yaml
 import com.charleskorn.kaml.YamlList
 import com.charleskorn.kaml.YamlMap
@@ -30,8 +31,12 @@ import com.charleskorn.kaml.YamlScalar
  */
 class YamlSource(text: String) : SettingsSource {
 
-    private val values: Map<String, String> =
-        if (text.isBlank()) emptyMap() else buildMap { flatten("", Yaml.default.parseToYamlNode(text)) }
+    private val values: Map<String, String> = try {
+        buildMap { flatten("", Yaml.default.parseToYamlNode(text)) }
+    } catch (_: EmptyYamlDocumentException) {
+        // blank, or only comments
+        emptyMap()
+    }
 
     override fun get(key: String): String? = values[key]
 

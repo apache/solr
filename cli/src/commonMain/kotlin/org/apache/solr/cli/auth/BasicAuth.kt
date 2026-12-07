@@ -23,6 +23,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import org.apache.solr.cli.settings.YamlSource
 import org.apache.solr.cli.utils.SolrJson
 
 /** Roles the user `auth enable` creates gets. */
@@ -94,10 +95,22 @@ internal fun disableAuthInConfig(text: String): String? {
     return if (updated == lines) null else updated.joinToString("\n")
 }
 
+/**
+ * Auth settings of the YAML config [text] that [enableAuthInConfig] and [disableAuthInConfig]
+ * cannot comment out, as they are not top-level dotted keys (`solr:` / `  credentials: ...`).
+ */
+internal fun unrewritableAuthSettings(text: String): List<String> {
+    val rest = YamlSource(commentOutAuthSettings(text.split("\n")).joinToString("\n"))
+    return AUTH_CONFIG_KEYS.filter { rest.get(it) != null }
+}
+
 private fun yamlString(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 /** SHA-256 of [data]. */
 internal expect fun sha256(data: ByteArray): ByteArray
+
+/** Makes the file at [path] readable and writable by its owner only. */
+internal expect fun restrictToOwner(path: String)
 
 /** [size] bytes from a cryptographically strong random source. */
 internal expect fun secureRandomBytes(size: Int): ByteArray

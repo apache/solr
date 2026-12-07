@@ -238,10 +238,13 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
   takes the place of `solr.in.sh`/`solr.in.cmd`, and gets `solr.auth.type`, `solr.auth.options`
   and `solr.credentials`, with earlier values commented out. Without a config file, `auth enable`
   prints what to set
-- `basicAuth.conf` is written next to the config file, or into `--auth-conf-dir`
+- `basicAuth.conf` is written next to the config file, or into `--auth-conf-dir`, readable and
+  writable by its owner only
+- Auth settings nested in the config file (`solr:` / `  credentials: ...`) cannot be commented out,
+  so `auth enable` and `auth disable` refuse such a file before they change anything
 - The credentials and the password are never printed, also not with `--verbose`; when security is
   already enabled, the existing `security.json` is not shown
-- `auth enable` refuses a username equal to the password unless
+- `auth enable` refuses an empty username or password, and a username equal to the password unless
   `solr.auth.basic.user-as-password.enabled` (`SOLR_AUTH_BASIC_USER_AS_PASSWORD_ENABLED`) is true,
   which `start` passes to the node as `solr.security.auth.basicauth.allowuseraspassword`; a failed
   `auth enable` or `auth disable` exits with 1

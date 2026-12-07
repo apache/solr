@@ -53,6 +53,11 @@ class SettingsTest {
     }
 
     @Test
+    fun aYamlFileOfOnlyCommentsHasNoSettings() {
+        assertNull(YamlSource("# solr.port: 3\n\n# another comment\n").get("solr.port"))
+    }
+
+    @Test
     fun yamlNestedKeysAreFlattened() {
         val yaml = YamlSource("solr:\n  ssl:\n    key-store: /etc/ks.p12\n")
         assertEquals("/etc/ks.p12", Settings(listOf(yaml))[keyStore])
