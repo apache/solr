@@ -20,6 +20,7 @@ package org.apache.solr.cli.platform
 import com.github.ajalt.clikt.core.CliktError
 import io.ktor.client.engine.HttpClientEngine
 import org.apache.solr.cli.domain.UserLimits
+import org.apache.solr.cli.service.ServiceHost
 import org.apache.solr.cli.stream.StreamEngine
 import org.apache.solr.cli.zk.ZkClient
 import org.apache.solr.cli.zk.ZkException
@@ -86,6 +87,9 @@ interface PlatformServices {
 
     /** Everything on standard input, read to its end. */
     suspend fun readStdin(): ByteArray = ByteArray(0)
+
+    /** The host's systemd, for `service`; `null` where there is none. */
+    val serviceHost: ServiceHost? get() = null
 
     /** The next line the user types, `null` at the end of input. */
     fun readLine(): String? = readlnOrNull()

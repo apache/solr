@@ -31,6 +31,7 @@ import org.apache.solr.cli.platform.ExecutableFinder
 import org.apache.solr.cli.platform.PlatformServices
 import org.apache.solr.cli.platform.Privileges
 import org.apache.solr.cli.platform.UserLimitsReader
+import org.apache.solr.cli.service.ServiceHost
 import org.apache.solr.cli.stream.StreamEngine
 import org.apache.solr.cli.zk.ZkClient
 
@@ -84,8 +85,14 @@ class FakePlatformServices(
         override fun currentUser() = "solr"
         override fun ownerOf(path: String) = owners[path]
     }
+    /** Executables [executables] does not find. */
+    val missingExecutables = mutableSetOf<String>()
+
+    /** The systemd host of `service`; `null` means the platform has no systemd. */
+    override var serviceHost: ServiceHost? = null
+
     override val executables = object : ExecutableFinder {
-        override fun find(name: String): String? = "/usr/bin/$name"
+        override fun find(name: String): String? = "/usr/bin/$name".takeIf { name !in missingExecutables }
     }
 
     override fun httpEngine(): HttpClientEngine = MockEngine { request ->
