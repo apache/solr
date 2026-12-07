@@ -163,9 +163,11 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
   no longer asks for compressed pages
 - `post --mode web` finds the links of a page in the JSON answer of Solr's extracting handler
   (`extractOnly=true&wt=json`)
-- `post --mode web` follows a redirect only to the same host, at most 5 in a row, and checks its
-  target against `robots.txt`; requests time out after `solr.http.timeout`, and pages over 50 MiB are
-  skipped
+- `post --mode web` follows a redirect only to the same host, never from https to http, at most 5
+  in a row, and checks its target against `robots.txt`; requests time out after `solr.http.timeout`,
+  and pages over 50 MiB are skipped
+- `post --mode web` reads `robots.txt` as RFC 9309 does: it follows redirects on the same host, a
+  missing file allows everything, and a server error or an unreachable host disallows everything
 
 ## `postlogs`
 

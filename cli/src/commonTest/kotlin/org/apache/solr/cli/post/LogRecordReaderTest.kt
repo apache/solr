@@ -145,9 +145,9 @@ class LogRecordReaderTest {
     fun theStackTraceIsEscapedForItsHtmlRendering() {
         val error = records(
             "2026-12-07 10:00:03.456 ERROR (q) [] o.a.s.X boom",
-            "\tat <script>alert(\"x\")</script> & more",
+            "\tat <script>alert(\"x\", 'y')</script> & more",
         ).single()
-        assertEquals("%html     at &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; more<br/>", error["stack_t"])
+        assertEquals("%html     at &lt;script&gt;alert(&quot;x&quot;, &#39;y&#39;)&lt;/script&gt; &amp; more<br/>", error["stack_t"])
     }
 
     @Test

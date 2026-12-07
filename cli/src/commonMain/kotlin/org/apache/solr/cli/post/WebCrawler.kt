@@ -196,8 +196,12 @@ internal class WebCrawler(
             if (status in REDIRECTS) {
                 val location = response.headers[HttpHeaders.Location] ?: return Page(status)
                 val target = URLBuilder(current).takeFrom(location).buildString()
-                if (!isHttpUrl(target) || authority(Url(target)) != authority(Url(current))) {
+                if (!isSameHost(current, target)) {
                     warn("The URL $url redirects to $target on another host, which is not crawled.")
+                    return Page(FORBIDDEN)
+                }
+                if (isDowngrade(current, target)) {
+                    warn("The URL $url redirects from https to $target, which is not crawled.")
                     return Page(FORBIDDEN)
                 }
                 current = target
@@ -232,19 +236,45 @@ internal class WebCrawler(
     private suspend fun isDisallowedByRobots(url: String): Boolean {
         val parsed = Url(url)
         val origin = "${parsed.protocol.name}://${authority(parsed)}"
-        val disallows = robots.getOrPut(origin) {
-            try {
-                val response = http.get("$origin/robots.txt") { header(HttpHeaders.UserAgent, USER_AGENT) }
-                if (response.status.value == OK) parseRobotsTxt(response.bodyAsText()) else emptyList()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                emptyList()
-            }
-        }
+        val disallows = robots.getOrPut(origin) { robotsRules(origin) }
         val file = parsed.encodedPathAndQuery
         return disallows.any { it == "/" || file.startsWith(it) }
     }
+
+    /**
+     * The disallowed paths of the `robots.txt` of [origin], as RFC 9309 reads it: redirects on the
+     * same host and scheme are followed, a missing file (4xx) allows everything, and a server error,
+     * an unreachable host or a redirect elsewhere disallows everything.
+     */
+    private suspend fun robotsRules(origin: String): List<String> {
+        var url = "$origin/robots.txt"
+        for (hop in 0..MAX_REDIRECTS) {
+            val response = try {
+                http.get(url) { header(HttpHeaders.UserAgent, USER_AGENT) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return DISALLOW_ALL
+            }
+            val status = response.status.value
+            when {
+                status in 200..299 -> return parseRobotsTxt(response.bodyAsText())
+                status in REDIRECTS -> {
+                    val location = response.headers[HttpHeaders.Location] ?: return DISALLOW_ALL
+                    val target = URLBuilder(url).takeFrom(location).buildString()
+                    if (!isSameHost(url, target) || isDowngrade(url, target)) return DISALLOW_ALL
+                    url = target
+                }
+                status in 400..499 -> return emptyList()
+                else -> return DISALLOW_ALL
+            }
+        }
+        return DISALLOW_ALL
+    }
+
+    private fun isSameHost(from: String, to: String) = isHttpUrl(to) && authority(Url(to)) == authority(Url(from))
+
+    private fun isDowngrade(from: String, to: String) = from.startsWith("https:", ignoreCase = true) && !to.startsWith("https:", ignoreCase = true)
 
     /** Links on the same host as [pageUrl], read from the XHTML Solr's extracting handler makes of the page. */
     private suspend fun links(pageUrl: String, page: Page, postUrl: String): Set<String> {
@@ -277,6 +307,7 @@ internal class WebCrawler(
         /** Pages larger than this are skipped. */
         const val MAX_PAGE_BYTES = 50L * 1024 * 1024
         private const val MAX_REDIRECTS = 5
+        private val DISALLOW_ALL = listOf("/")
         private val REDIRECTS = setOf(301, 302, 303, 307, 308)
         private const val OK = 200
         private const val FORBIDDEN = 403
