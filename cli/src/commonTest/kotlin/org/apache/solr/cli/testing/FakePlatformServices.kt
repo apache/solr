@@ -50,7 +50,7 @@ class FakePlatformServices(
     val requests = mutableListOf<String>()
 
     /** One request of the HTTP client. */
-    class Call(val method: String, val url: String, val body: String)
+    class Call(val method: String, val url: String, val body: String, val authorization: String? = null)
 
     /** Every request of the HTTP client, with method and body. */
     val calls = mutableListOf<Call>()
@@ -90,7 +90,7 @@ class FakePlatformServices(
 
     override fun httpEngine(): HttpClientEngine = MockEngine { request ->
         requests += request.url.toString()
-        val call = Call(request.method.value, request.url.toString(), request.body.toByteArray().decodeToString())
+        val call = Call(request.method.value, request.url.toString(), request.body.toByteArray().decodeToString(), request.headers[HttpHeaders.Authorization])
         calls += call
         if (unreachable(call)) throw IOException("Connection refused: ${request.url.host}")
         failWith(call)?.let { return@MockEngine respondError(it) }
@@ -114,6 +114,11 @@ class FakePlatformServices(
     override val tempDir = "/tmp"
     override fun absolutePath(path: String) = path
     override suspend fun readStdin(): ByteArray = stdin
+
+    /** Lines the user types, in order; none left is the end of input. */
+    val lines = ArrayDeque<String>()
+
+    override fun readLine(): String? = lines.removeFirstOrNull()
 
     /** Tuples every expression run by [localStreams] emits. */
     var localTuples: List<Map<String, Any?>> = emptyList()

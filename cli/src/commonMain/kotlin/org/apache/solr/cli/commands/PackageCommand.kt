@@ -20,10 +20,11 @@ package org.apache.solr.cli.commands
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
 import com.github.ajalt.clikt.core.Context
 
+/** The `package` group: install, deploy and manage Solr packages in SolrCloud. */
 class PackageCommand : SuspendingCliktCommand(name = "package") {
 
-    override fun help(context: Context) = "Manage Solr packages."
-    override suspend fun run() {
-        TODO("Not yet implemented")
-    }
+    override fun help(context: Context) =
+        "Install, deploy and manage Solr packages in SolrCloud. All Solr nodes must run with -Dsolr.packages.enabled=true."
+
+    override suspend fun run() = Unit
 }

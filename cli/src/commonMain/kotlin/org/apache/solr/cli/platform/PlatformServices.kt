@@ -87,6 +87,9 @@ interface PlatformServices {
     /** Everything on standard input, read to its end. */
     suspend fun readStdin(): ByteArray = ByteArray(0)
 
+    /** The next line the user types, `null` at the end of input. */
+    fun readLine(): String? = readlnOrNull()
+
     /**
      * An engine that runs streaming expressions in the CLI's own process against [connection], a
      * ZooKeeper connection string or a Solr URL, sending [credentials] to Solr; the caller closes it.

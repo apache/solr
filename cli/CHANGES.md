@@ -207,3 +207,24 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
   ZooKeeper; without SolrCloud, or without a reachable Solr, it runs against the Solr URL
 - Local `cat()` and `stdin()` are the CLI's own; `cat()` reads `.gz` files decompressed and skips
   symbolic links, as Solr's does
+
+## `package`
+
+- Each `package` subcommand takes the shared connection options (`-s`, `-z`, `--solr-connection`)
+- `-y` is no longer a short form of `--no-prompt` (short flags are reserved for `-c -p -z -s -h`);
+  without `--no-prompt` only `y` or `yes` runs a setup command, and no answer (end of input) skips it
+- `deploy`, `undeploy`, `install` and `uninstall` exit with 1 when they fail, also when nothing was
+  deployed or undeployed (the Java tool printed the error and exited with 0)
+- `list-installed` and `list-deployed` print `name:version` instead of each package's JSON
+- Repositories are read over HTTP(S) only (no `ftp`), without the cluster's credentials; redirects
+  from https to http are not followed; a repository file over 100 MiB is refused
+- `add-repo` refuses a repository name that is taken or is not a plain file name (it becomes the key
+  file `<name>.der`); `add-key` refuses such key file names too
+- Package names and versions are letters, digits, `.`, `_` and `-`; plugin setup, uninstall and
+  verify paths must start with `/`, so they stay on the Solr node
+- Deploying keeps the other packages' versions in the collection's `PKG_VERSIONS` paramset, and
+  undeploying sets only this package's to `null` (the Java tool replaced the whole paramset)
+- The `version-constraint` of a manifest is checked against the version of the Solr connected to,
+  as npm-style ranges (`>=9.0.0`, `9.x`, `~`, `^`, `1.0 - 2.0`, `||`)
+- Verify conditions are JSON paths of names and indexes (`$['config'].['requestHandler']...`,
+  `$.a.b[0]`); filters and deep scans are refused

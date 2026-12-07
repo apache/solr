@@ -41,6 +41,11 @@ internal class SolrJZkClient private constructor(private val client: SolrZkClien
         if (client.exists(path)) client.getData(path, null, null) ?: ByteArray(0) else null
     }
 
+    override suspend fun write(path: String, data: ByteArray) = call {
+        if (client.exists(path)) client.setData(path, data, -1) else client.makePath(path, data, true)
+        Unit
+    }
+
     override suspend fun uploadConfig(dir: String, name: String) = call { client.upConfig(Path.of(dir), name) }
 
     override suspend fun downloadConfig(name: String, dir: String) = call {
