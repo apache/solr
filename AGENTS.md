@@ -60,6 +60,7 @@ Internals:
 - `dev-docs/distributed-update-internals.adoc` — SolrCloud update path: routing, `_version_`/optimistic concurrency, tlog durability, replication acks, shard terms (user-facing consistency model: ref-guide page `solrcloud-update-consistency.adoc`)
 - `dev-docs/plugins-modules-packages.adoc` — plugin/module/package concepts
 - `dev-docs/apis.adoc`, `dev-docs/apis-v2-conventions.adoc` — API design and v2 conventions
+- `dev-docs/high-scrutiny.adoc` — flagging files as HIGH-SCRUTINY: in-file markers, the compiled list, and the CI check
 - `dev-docs/ui/` — new Admin UI architecture, component development, testing
 
 Process & tooling:
