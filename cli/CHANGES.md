@@ -146,3 +146,21 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - `snapshot describe` prints the time of creation in the RFC 1123 format, such as
   `Sun, 7 Dec 2025 10:00:00 GMT`, in English rather than the default locale
 - `snapshot export --snapshot-name` is still refused, as since 11.0, and is no longer listed in the help
+
+## `post`
+
+- `post -o`, `-d`, `-t` and `-ft` are only `--optimize`, `--delay`, `--type` and `--file-types`
+  (short flags are reserved for `-c -p -z -s -h`); `-r` stays for `--recursive`
+- `post --filetypes` is now `post --file-types`
+- `post` takes the shared connection options, `-z` and `--solr-connection` included
+- `post` ends with exit code 1 when Solr refused any of the posts; the refused files are still
+  reported one by one, and the others are posted
+- A dry run no longer commits
+- Files and directories whose names start with `.` are hidden on every platform; the Windows hidden
+  attribute is not looked at
+- `post --mode web` follows only links to the same host, as its help always said; the Java tool
+  followed the links to other hosts. It reads `robots.txt` from the host and port of the page, and
+  no longer asks for compressed pages
+- `post --mode web` finds the links of a page in the JSON answer of Solr's extracting handler
+  (`extractOnly=true&wt=json`)
+

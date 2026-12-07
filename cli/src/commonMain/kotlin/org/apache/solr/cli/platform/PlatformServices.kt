@@ -82,6 +82,9 @@ interface PlatformServices {
     suspend fun zkClient(connectionString: String, timeoutMs: Int, compressionMinBytes: Int = -1): ZkClient =
         throw ZkException("ZooKeeper is not supported on this platform.")
 
+    /** Everything on standard input, read to its end. */
+    suspend fun readStdin(): ByteArray = ByteArray(0)
+
     companion object {
         /** Key in the Clikt context data. */
         const val CONTEXT_KEY = "solr.cli.platform"

@@ -22,7 +22,9 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
 import io.ktor.client.engine.mock.toByteArray
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
 import kotlinx.io.IOException
 import org.apache.solr.cli.domain.UserLimits
 import org.apache.solr.cli.platform.ExecutableFinder
@@ -58,6 +60,12 @@ class FakePlatformServices(
     /** Status code to fail a request with; `null` answers as usual. */
     var failWith: (Call) -> HttpStatusCode? = { null }
 
+    /** Content type of the answer to a call; none if `null`. */
+    var contentTypeOf: (Call) -> String? = { null }
+
+    /** What [readStdin] returns. */
+    var stdin: ByteArray = ByteArray(0)
+
     /** Requests for which the host does not answer at all, as if nothing listened there. */
     var unreachable: (Call) -> Boolean = { false }
 
@@ -85,7 +93,8 @@ class FakePlatformServices(
         calls += call
         if (unreachable(call)) throw IOException("Connection refused: ${request.url.host}")
         failWith(call)?.let { return@MockEngine respondError(it) }
-        if (solrStatus.value < 300) respond(answer(call) ?: """{"mode":"solrcloud"}""", solrStatus) else respondError(solrStatus)
+        val headers = contentTypeOf(call)?.let { headersOf(HttpHeaders.ContentType, it) } ?: headersOf()
+        if (solrStatus.value < 300) respond(answer(call) ?: """{"mode":"solrcloud"}""", solrStatus, headers) else respondError(solrStatus)
     }
 
     override suspend fun isPortInUse(port: Int): Boolean = port in portsInUse
@@ -103,5 +112,6 @@ class FakePlatformServices(
 
     override val tempDir = "/tmp"
     override fun absolutePath(path: String) = path
+    override suspend fun readStdin(): ByteArray = stdin
     override suspend fun javaMajorVersion(javaExecutable: String): Int? = javaVersion
 }

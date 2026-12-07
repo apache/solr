@@ -18,6 +18,8 @@
 package org.apache.solr.cli.e2e
 
 import kotlinx.coroutines.runBlocking
+import org.apache.solr.cli.platform.PlatformServices
+import org.apache.solr.cli.platform.platformServices
 import org.apache.solr.cli.runCli
 
 /**
@@ -51,11 +53,21 @@ class CliSession(
     /** Runs [line] and returns the result whatever the exit code is. */
     fun tryRun(line: String): CliResult = tryRun(tokenize(line))
 
-    fun tryRun(args: List<String>): CliResult {
+    fun tryRun(args: List<String>): CliResult = tryRun(args, platformServices())
+
+    /** Runs [line] with [stdin] as its standard input and fails unless it exits with 0. */
+    fun runWithStdin(stdin: String, line: String): CliResult {
+        val platform = object : PlatformServices by platformServices() {
+            override suspend fun readStdin(): ByteArray = stdin.encodeToByteArray()
+        }
+        return tryRun(tokenize(line), platform).also { check(it.exitCode == 0) { "'$line' failed with $it" } }
+    }
+
+    private fun tryRun(args: List<String>, platform: PlatformServices): CliResult {
         val expanded = args.map(::expand)
         val output = StringBuilder()
         val write = { text: String -> synchronized(output) { output.append(text); Unit } }
-        val code = runBlocking { runCli(expanded, env, out = write, err = write) }
+        val code = runBlocking { runCli(expanded, env, out = write, err = write, platform = platform) }
         return CliResult(code, stripAnsi(output.toString()), ::expand)
     }
 

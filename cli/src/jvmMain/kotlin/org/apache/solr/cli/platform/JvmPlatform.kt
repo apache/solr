@@ -42,6 +42,7 @@ object JvmPlatformServices : PlatformServices {
     override fun httpEngine(): HttpClientEngine = CIO.create()
     override val tempDir: String get() = Path.of(System.getProperty("java.io.tmpdir")).toRealPath().toString()
     override fun absolutePath(path: String): String = Path.of(path).toAbsolutePath().normalize().toString()
+    override suspend fun readStdin(): ByteArray = runInterruptible(Dispatchers.IO) { System.`in`.readBytes() }
     override suspend fun javaMajorVersion(javaExecutable: String): Int? = withContext(Dispatchers.IO) {
         try {
             val process = ProcessBuilder(javaExecutable, "-version").redirectErrorStream(true).start()
