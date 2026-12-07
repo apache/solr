@@ -18,8 +18,11 @@
 package org.apache.solr.cli.commands
 
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
+import com.github.ajalt.clikt.core.Context
 
 class ExportCommand : SuspendingCliktCommand(name = "export") {
+
+    override fun help(context: Context) = "Export the documents of a collection to a file."
     override suspend fun run() {
         TODO("Not yet implemented")
     }

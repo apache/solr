@@ -37,5 +37,17 @@ class CliResult(
         return this
     }
 
+    /** Fails unless [pattern] (with `${VARIABLES}` expanded) matches somewhere in the output. */
+    fun assertMatches(pattern: String): CliResult {
+        val regex = Regex(expand(pattern))
+        check(regex.containsMatchIn(output)) { "Expected the output to match '$regex' but it was:\n$output" }
+        return this
+    }
+
+    fun assertExitCode(expected: Int): CliResult {
+        check(exitCode == expected) { "Expected exit code $expected but got $this" }
+        return this
+    }
+
     override fun toString() = "exit code $exitCode, output:\n$output"
 }

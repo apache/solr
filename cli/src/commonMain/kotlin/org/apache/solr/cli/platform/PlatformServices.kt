@@ -30,6 +30,12 @@ interface UserLimitsReader {
 /** Whether the CLI runs as root / administrator. */
 interface Privileges {
     fun isElevated(): Boolean
+
+    /** Name of the user the CLI runs as, if known. */
+    fun currentUser(): String? = null
+
+    /** Name of the owner of the file or directory at [path], if known. */
+    fun ownerOf(path: String): String? = null
 }
 
 /** Locates executables on the `PATH`. */

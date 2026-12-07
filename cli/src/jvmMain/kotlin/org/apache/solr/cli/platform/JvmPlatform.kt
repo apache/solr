@@ -22,6 +22,7 @@ import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.cio.CIO
 import java.io.File
 import java.lang.ProcessBuilder.Redirect
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlinx.coroutines.Dispatchers
 import java.util.concurrent.TimeUnit
@@ -163,6 +164,14 @@ class JvmPrivileges(
         false
     } catch (_: LinkageError) {
         false
+    }
+
+    override fun currentUser(): String? = System.getProperty("user.name")
+
+    override fun ownerOf(path: String): String? = try {
+        Files.getOwner(Path.of(path)).name.substringAfterLast('\\') // DOMAIN\user on Windows
+    } catch (_: Exception) {
+        null
     }
 }
 

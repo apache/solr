@@ -97,3 +97,13 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
   nodes on one machine never share a `solr.log`
 - The examples do not check user limits (ulimit), as before
 - The `secure` example is not available yet
+
+## `status`, `assert`, `config`, `api`, `version`
+
+- `assert --exitcode` is now `assert --exit-code`
+- URLs with or without the `/solr` context root are accepted everywhere, without the legacy
+  deprecation warning
+- Local URLs, as printed by `status --short` or assumed by `config`, use `127.0.0.1`
+- `config -a` is only `config --action` (short flags are reserved for `-c -p -z -s -h`)
+- `config --zk-host` and `--solr-connection` are not available yet
+- Errors start with `Error:` instead of `ERROR:`

@@ -18,8 +18,11 @@
 package org.apache.solr.cli.commands
 
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
+import com.github.ajalt.clikt.core.Context
 
 class PackageCommand : SuspendingCliktCommand(name = "package") {
+
+    override fun help(context: Context) = "Manage Solr packages."
     override suspend fun run() {
         TODO("Not yet implemented")
     }

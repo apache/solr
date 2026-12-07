@@ -1,0 +1,135 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.apache.solr.cli.commands
+
+import com.github.ajalt.clikt.command.SuspendingCliktCommand
+import com.github.ajalt.clikt.core.Context
+import com.github.ajalt.clikt.core.ProgramResult
+import com.github.ajalt.clikt.core.UsageError
+import com.github.ajalt.clikt.parameters.groups.provideDelegate
+import com.github.ajalt.clikt.parameters.options.flag
+import com.github.ajalt.clikt.parameters.options.help
+import com.github.ajalt.clikt.parameters.options.option
+import com.github.ajalt.clikt.parameters.types.int
+import kotlinx.io.files.Path
+import org.apache.solr.cli.EchoUtils.err
+import org.apache.solr.cli.EchoUtils.info
+import org.apache.solr.cli.domain.SolrProcess
+import org.apache.solr.cli.http.SolrApiException
+import org.apache.solr.cli.http.SolrHttpClient
+import org.apache.solr.cli.http.normalizeSolrUrl
+import org.apache.solr.cli.instance.InstanceDiscovery
+import org.apache.solr.cli.instance.InstanceOptions
+import org.apache.solr.cli.instance.PidFiles
+import org.apache.solr.cli.platform.platform
+import org.apache.solr.cli.services.SolrProbe
+import org.apache.solr.cli.settings.SettingKeys
+import org.apache.solr.cli.settings.settingOption
+import org.apache.solr.cli.settings.settings
+import org.apache.solr.cli.utils.toPrettyString
+
+/**
+ * Shows the Solr nodes running on this machine, one of them by `--port`, or any Solr by
+ * `--solr-url`, with the status Solr reports.
+ */
+internal class StatusCommand : SuspendingCliktCommand(name = "status") {
+
+    override fun help(context: Context) =
+        "Show the status of the Solr nodes on this machine, or of the Solr at a URL."
+
+    private val port by option("-p", "--port", metavar = "port")
+        .help("Show only the node on this port.")
+        .int()
+
+    private val solrUrl by option("-s", "--solr-url", metavar = "url")
+        .help("Show the status of the Solr at this URL, which may be remote.")
+
+    private val credentials by settingOption("-u", "--credentials", key = SettingKeys.CREDENTIALS, metavar = "user:password")
+        .help("Credentials in the format username:password.")
+
+    private val shortFormat by option("--short").help("Print only the URLs of the nodes.").flag()
+
+    private val instance by InstanceOptions(
+        settings = { settings() },
+        defaultInstallDir = { platform().defaultInstallDir?.let(::Path) },
+    )
+
+    override suspend fun run() {
+        if (port != null && solrUrl != null) throw UsageError("--solr-url and --port are mutually exclusive.")
+        val settings = settings().withOverrides(listOfNotNull(credentials?.let { SettingKeys.CREDENTIALS.key to it }).toMap())
+        SolrHttpClient(platform().httpEngine(), settings).use { client ->
+            val probe = SolrProbe(client)
+            val url = solrUrl
+            when {
+                url != null -> statusOfUrl(probe, url)
+                port != null -> statusOfPort(probe, port!!)
+                else -> statusOfAll(probe)
+            }
+        }
+    }
+
+    private suspend fun statusOfUrl(probe: SolrProbe, url: String) {
+        if (shortFormat) {
+            echo(normalizeSolrUrl(url))
+            return
+        }
+        if (!printStatus(probe, normalizeSolrUrl(url), url.trimEnd('/'))) throw ProgramResult(1)
+    }
+
+    private suspend fun statusOfPort(probe: SolrProbe, port: Int) {
+        val process = discovery().find(port)
+        if (process == null) {
+            err(message = "Could not find a running Solr on port $port")
+            throw ProgramResult(1)
+        }
+        printProcess(probe, process)
+    }
+
+    private suspend fun statusOfAll(probe: SolrProbe) {
+        val processes = discovery().findAll().sortedBy { it.port }
+        if (processes.isEmpty()) {
+            if (!shortFormat) info("No Solr nodes are running.")
+            return
+        }
+        processes.forEach { printProcess(probe, it) }
+    }
+
+    private suspend fun printProcess(probe: SolrProbe, process: SolrProcess) {
+        if (shortFormat) {
+            echo(process.localUrl)
+            return
+        }
+        info("Solr process ${process.pid} running on port ${process.port}")
+        printStatus(probe, process.localUrl, process.localUrl)
+        echo()
+    }
+
+    /** Prints the status JSON, or that the Solr is not online; returns whether it is. */
+    private suspend fun printStatus(probe: SolrProbe, baseUrl: String, shownUrl: String): Boolean = try {
+        echo(probe.status(baseUrl).toPrettyString())
+        true
+    } catch (_: SolrApiException) {
+        err(message = "Solr at $shownUrl not online.")
+        false
+    }
+
+    private fun discovery(): InstanceDiscovery {
+        val pidDir = instance.context().pidDir
+        return InstanceDiscovery(platform().processes, pidDir?.let(::PidFiles))
+    }
+}

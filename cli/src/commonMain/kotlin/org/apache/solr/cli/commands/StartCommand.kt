@@ -18,6 +18,7 @@
 package org.apache.solr.cli.commands
 
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
+import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.parameters.groups.provideDelegate
 import kotlinx.io.files.Path
 import org.apache.solr.cli.instance.InstanceOptions
@@ -30,6 +31,8 @@ import org.apache.solr.cli.start.StartOptions
 
 /** Starts a Solr node of the local installation, in the background unless asked otherwise. */
 internal class StartCommand : SuspendingCliktCommand(name = "start") {
+
+    override fun help(context: Context) = "Start a Solr node, or one of the examples."
 
     override val invokeWithoutSubcommand = true
 
