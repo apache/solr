@@ -209,10 +209,7 @@ public class UploadConfigSet extends ConfigSetAPIBase
     if (!fixedSingleFilePath.isEmpty() && fixedSingleFilePath.charAt(0) == '/') {
       fixedSingleFilePath = fixedSingleFilePath.substring(1);
     }
-    // Apply the same normalization and safety check as for zip entry paths, so a single
-    // file upload cannot use backslash separators or "." and ".." segments to reach
-    // outside of the configset on either backend. The path is validated before the
-    // body is read, so an invalid path fails without allocating the payload.
+    // Validate before reading the body so an invalid path fails without allocating the payload.
     fixedSingleFilePath = normalizeZipEntryName(fixedSingleFilePath);
     if (fixedSingleFilePath.isEmpty() || !isSafeZipEntryPath(fixedSingleFilePath)) {
       throw new SolrException(
