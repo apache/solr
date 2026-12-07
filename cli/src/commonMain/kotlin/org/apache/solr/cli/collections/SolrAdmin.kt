@@ -18,6 +18,7 @@
 package org.apache.solr.cli.collections
 
 import io.ktor.http.ContentType
+import io.ktor.http.encodeURLParameter
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.serialization.json.JsonObject
@@ -47,6 +48,9 @@ internal fun configsetDir(config: String, serverDir: Path?): Path? = listOfNotNu
     serverDir?.let { Path(it, "solr", "configsets", config, "conf") },
 ).firstOrNull { SystemFileSystem.exists(Path(it, "solrconfig.xml")) }
 
+/** [name] as one URL path segment: `/` and every other reserved character is percent-encoded. */
+private fun segment(name: String): String = name.encodeURLParameter()
+
 private suspend fun SolrHttpClient.getObject(url: String): JsonObject = SolrJson.parseToJsonElement(get(url).body).jsonObject
 
 private fun JsonObject.strings(name: String): List<String> =
@@ -72,12 +76,12 @@ internal class Collections(private val client: SolrHttpClient, solrUrl: String) 
     }
 
     suspend fun delete(name: String) {
-        client.delete("$api/collections/$name")
+        client.delete("$api/collections/${segment(name)}")
     }
 
     /** The configset that collection [name] uses, `null` if its status names none. */
     suspend fun configName(name: String): String? =
-        client.getObject("$api/collections/$name")["properties"]?.jsonObject?.get("configName")?.jsonPrimitive?.content
+        client.getObject("$api/collections/${segment(name)}")["properties"]?.jsonObject?.get("configName")?.jsonPrimitive?.content
 
     /** Names of the live nodes, such as `127.0.0.1:8983_solr`. */
     suspend fun liveNodes(): Set<String> = client.getObject("$api/cluster/nodes").strings("nodes").toSet()
@@ -92,11 +96,11 @@ internal class Configsets(private val client: SolrHttpClient, solrUrl: String) {
 
     /** Uploads [zip], a ZIP archive with `solrconfig.xml` at its root, as configset [name]. */
     suspend fun upload(name: String, zip: ByteArray) {
-        client.put("$api/configsets/$name", zip)
+        client.put("$api/configsets/${segment(name)}", zip)
     }
 
     suspend fun delete(name: String) {
-        client.delete("$api/configsets/$name")
+        client.delete("$api/configsets/${segment(name)}")
     }
 }
 
@@ -106,7 +110,7 @@ internal class Cores(private val client: SolrHttpClient, private val solrUrl: St
     private val api = v2Url(solrUrl)
 
     suspend fun exists(name: String): Boolean {
-        val status = client.getObject("$api/cores/$name")["status"]?.jsonObject ?: return false
+        val status = client.getObject("$api/cores/${segment(name)}")["status"]?.jsonObject ?: return false
         return status[name]?.jsonObject?.isNotEmpty() == true
     }
 
@@ -126,7 +130,7 @@ internal class Cores(private val client: SolrHttpClient, private val solrUrl: St
             put("deleteDataDir", true)
             put("deleteInstanceDir", true)
         }
-        client.post("$api/cores/$name/unload", body.toString())
+        client.post("$api/cores/${segment(name)}/unload", body.toString())
     }
 
     /** The directory the node creates cores in, usually its Solr home. */
@@ -141,10 +145,10 @@ internal class Documents(private val client: SolrHttpClient, solrUrl: String) {
     private val base = normalizeSolrUrl(solrUrl)
 
     suspend fun post(collection: String, body: String, contentType: String) {
-        client.post("$base/$collection/update", body, ContentType.parse(contentType))
+        client.post("$base/${segment(collection)}/update", body, ContentType.parse(contentType))
     }
 
     suspend fun commit(collection: String) {
-        client.post("$base/$collection/update?commit=true", "[]")
+        client.post("$base/${segment(collection)}/update?commit=true", "[]")
     }
 }

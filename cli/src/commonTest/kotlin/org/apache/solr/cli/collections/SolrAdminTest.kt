@@ -143,6 +143,23 @@ class SolrAdminTest {
     }
 
     @Test
+    fun namesAreEncodedAsOnePathSegment() = runBlocking {
+        client().use { http ->
+            Collections(http, "http://h:8983/solr").delete("../a b")
+            Configsets(http, "http://h:8983/solr").delete("x/y")
+            Cores(http, "http://h:8983/solr").unload("c/d")
+        }
+        assertEquals(
+            listOf(
+                "http://h:8983/api/collections/..%2Fa%20b",
+                "http://h:8983/api/configsets/x%2Fy",
+                "http://h:8983/api/cores/c%2Fd/unload",
+            ),
+            calls.map { it.url },
+        )
+    }
+
+    @Test
     fun configNameOfACollectionComesFromItsStatus() = runBlocking {
         val name = client { """{"name":"films","properties":{"configName":"films_conf"}}""" }.use {
             Collections(it, "http://h:8983/solr").configName("films")
