@@ -748,15 +748,17 @@ public class SolrDocumentFetcher {
     return allStored;
   }
 
+  /** Returns an unmodifiable set of all non-stored docValues field names. */
+  public Set<String> getNonStoredDVs() {
+    return allNonStoredDVs;
+  }
+
   /**
-   * Returns an unmodifiable set of non-stored docValues field names.
-   *
-   * @param onlyUseDocValuesAsStored If false, returns all non-stored docValues. If true, returns
-   *     only those non-stored docValues which have the {@link SchemaField#useDocValuesAsStored()}
-   *     flag true.
+   * Returns an unmodifiable set of the non-stored docValues field names that have the {@link
+   * SchemaField#useDocValuesAsStored()} flag true.
    */
-  public Set<String> getNonStoredDVs(boolean onlyUseDocValuesAsStored) {
-    return onlyUseDocValuesAsStored ? nonStoredDVsUsedAsStored : allNonStoredDVs;
+  public Set<String> getNonStoredDVsUsedAsStored() {
+    return nonStoredDVsUsedAsStored;
   }
 
   /**
@@ -786,11 +788,11 @@ public class SolrDocumentFetcher {
     private final DocValuesIteratorCache reuseDvIters;
 
     RetrieveFieldsOptimizer(SolrReturnFields solrReturnFields) {
-      this.storedFields = calcStoredFieldsForReturn(solrReturnFields);
+      this.storedFields = getStoredFieldsToLoad(solrReturnFields);
       this.dvFields = calcDocValueFieldsForReturn(solrReturnFields);
       this.solrReturnFields = solrReturnFields;
 
-      if (storedFields != null && dvsCanSubstituteStored.containsAll(storedFields)) {
+      if (canSubstituteStoredFields(storedFields)) {
         dvFields.addAll(storedFields);
         storedFields.clear();
       }
@@ -824,59 +826,26 @@ public class SolrDocumentFetcher {
       return solrReturnFields;
     }
 
-    private Set<String> calcStoredFieldsForReturn(ReturnFields returnFields) {
-      final Set<String> storedFields = new HashSet<>();
-      Set<String> fnames = returnFields.getLuceneFieldNames();
-      if (returnFields.wantsAllFields()) {
-        return null;
-      } else if (returnFields.hasPatternMatching()) {
-        for (String s : getAllStored()) {
-          if (returnFields.wantsField(s)) {
-            storedFields.add(s);
-          }
-        }
-      } else if (fnames != null) {
-        storedFields.addAll(fnames);
-        storedFields.removeIf(
-            (String name) -> {
-              SchemaField schemaField = searcher.getSchema().getFieldOrNull(name);
-              if (schemaField == null) {
-                // Get it from the stored fields if, for some reason, we can't get the schema.
-                return false;
-              }
-              if (schemaField.stored() && schemaField.multiValued()) {
-                // must return multivalued fields from stored data if possible.
-                return false;
-              }
-              if (schemaField.stored() == false) {
-                // if it's not stored, no choice but to return from DV.
-                return true;
-              }
-              return false;
-            });
-      }
-      storedFields.remove(SolrReturnFields.SCORE);
-      return storedFields;
-    }
-
     private Set<String> calcDocValueFieldsForReturn(ReturnFields returnFields) {
       // always return not null
       final Set<String> result = new HashSet<>();
-      if (returnFields.wantsAllFields()) {
-        result.addAll(getNonStoredDVs(true));
+      if (returnFields.returnsAllFields()) {
+        result.addAll(getNonStoredDVsUsedAsStored());
         // check whether there are no additional fields
         Set<String> fieldNames = returnFields.getLuceneFieldNames(true);
         if (fieldNames != null) {
           // add all requested fields that may be useDocValuesAsStored=false
           for (String fl : fieldNames) {
-            if (getNonStoredDVs(false).contains(fl)) {
+            if (getNonStoredDVs().contains(fl)) {
               result.add(fl);
             }
           }
         }
       } else if (returnFields.hasPatternMatching()) {
-        for (String s : getNonStoredDVs(true)) {
-          if (returnFields.wantsField(s)) {
+        for (String s : getNonStoredDVs()) {
+          // a glob only matches useDocValuesAsStored fields, unlike naming the field explicitly
+          if (returnFields.loadsFieldExplicitly(s)
+              || (getNonStoredDVsUsedAsStored().contains(s) && returnFields.loadsField(s))) {
             result.add(s);
           }
         }
@@ -887,7 +856,7 @@ public class SolrDocumentFetcher {
           // here we get all non-stored dv fields because even if a user has set
           // useDocValuesAsStored=false in schema, he may have requested a field
           // explicitly using the fl parameter
-          result.retainAll(getNonStoredDVs(false));
+          result.retainAll(getNonStoredDVs());
         }
       }
       return result;
@@ -926,5 +895,62 @@ public class SolrDocumentFetcher {
       }
       return sdoc;
     }
+  }
+
+  /**
+   * Returns the stored fields selected by the response and its transformers, before DocValues
+   * substitution. A null result means all stored fields; otherwise the returned set is mutable.
+   */
+  public Set<String> getStoredFieldsToLoad(ReturnFields returnFields) {
+    if (returnFields.loadsAllFields()) {
+      return null;
+    }
+    final Set<String> storedFields = new HashSet<>();
+    Set<String> fnames = returnFields.getLuceneFieldNames();
+    if (returnFields.hasPatternMatching()) {
+      for (String s : getAllStored()) {
+        if (returnFields.loadsField(s)) {
+          storedFields.add(s);
+        }
+      }
+    } else if (fnames != null) {
+      storedFields.addAll(fnames);
+      storedFields.removeIf(
+          (String name) -> {
+            SchemaField schemaField = searcher.getSchema().getFieldOrNull(name);
+            if (schemaField == null) {
+              // Get it from the stored fields if, for some reason, we can't get the schema.
+              return false;
+            }
+            if (schemaField.stored() && schemaField.multiValued()) {
+              // must return multivalued fields from stored data if possible.
+              return false;
+            }
+            if (schemaField.stored() == false) {
+              // if it's not stored, no choice but to return from DV.
+              return true;
+            }
+            return false;
+          });
+    }
+    storedFields.remove(SolrReturnFields.SCORE);
+    return storedFields;
+  }
+
+  /**
+   * Returns a mutable field filter for prefetch, or null to skip prefetch. The filter holds the
+   * stored fields the selection needs loaded, cleared when DocValues can substitute for every one
+   * of them. An empty filter can still gain fields from highlighting.
+   */
+  public Set<String> getStoredFieldsToPrefetch(ReturnFields returnFields) {
+    Set<String> storedFields = getStoredFieldsToLoad(returnFields);
+    if (canSubstituteStoredFields(storedFields)) {
+      storedFields.clear();
+    }
+    return storedFields;
+  }
+
+  private boolean canSubstituteStoredFields(Set<String> storedFields) {
+    return storedFields != null && dvsCanSubstituteStored.containsAll(storedFields);
   }
 }

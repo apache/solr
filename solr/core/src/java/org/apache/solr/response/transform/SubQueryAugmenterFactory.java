@@ -175,7 +175,7 @@ class SubQueryAugmenter extends DocTransformer {
 
     @Override
     public boolean wantsScores() {
-      return justWantAllFields.wantsScore();
+      return justWantAllFields.returnsScore();
     }
 
     @Override
@@ -338,6 +338,12 @@ class SubQueryAugmenter extends DocTransformer {
   @Override
   public boolean needsSolrIndexSearcher() {
     return false;
+  }
+
+  @Override
+  public String[] getExtraRequestFields() {
+    // Subrequest parameter resolution can read arbitrary fields from the parent row.
+    return ALL_FIELDS;
   }
 
   @Override

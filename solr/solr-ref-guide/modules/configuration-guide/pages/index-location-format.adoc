@@ -39,18 +39,22 @@ element `<solrDataHome>` then the location of data directory will be `<SOLR_DATA
 
 == Specifying the DirectoryFactory For Your Index
 
-The default {solr-javadocs}/core/org/apache/solr/core/NRTCachingDirectoryFactory.html[`solr.NRTCachingDirectoryFactory`] is filesystem based, and tries to pick the best implementation for the current JVM and platform.
-You can force a particular implementation and/or configuration options by specifying {solr-javadocs}/core/org/apache/solr/core/MMapDirectoryFactory.html[`solr.MMapDirectoryFactory`] or {solr-javadocs}/core/org/apache/solr/core/NIOFSDirectoryFactory.html[`solr.NIOFSDirectoryFactory`].
+The default {solr-core-javadocs}/org/apache/solr/core/NRTCachingDirectoryFactory.html[`solr.NRTCachingDirectoryFactory`] is filesystem based, and tries to pick the best implementation for the current JVM and platform.
+You can force a particular implementation and/or configuration options by specifying {solr-core-javadocs}/org/apache/solr/core/MMapDirectoryFactory.html[`solr.MMapDirectoryFactory`] or {solr-core-javadocs}/org/apache/solr/core/NIOFSDirectoryFactory.html[`solr.NIOFSDirectoryFactory`].
 
 [source,xml]
 ----
 <directoryFactory name="DirectoryFactory"
                   class="solr.MMapDirectoryFactory">
   <bool name="preload">true</bool>
+  <bool name="adviseByContext">true</bool>
 </directoryFactory>
 ----
 
-The {solr-javadocs}/core/org/apache/solr/core/RAMDirectoryFactory.html[`solr.RAMDirectoryFactory`] is memory based, not persistent, and does not work with replication.
+`adviseByContext` (default `false`) is an {solr-core-javadocs}/org/apache/solr/core/MMapDirectoryFactory.html[`solr.MMapDirectoryFactory`] option.
+When enabled, Solr calls Lucene's {lucene-javadocs}/core/org/apache/lucene/store/MMapDirectory.html#setReadAdvice(java.util.function.BiFunction)[`MMapDirectory.setReadAdvice`] with {lucene-javadocs}/core/org/apache/lucene/store/MMapDirectory.html#ADVISE_BY_CONTEXT[`ADVISE_BY_CONTEXT`] so merge/flush and {lucene-javadocs}/core/org/apache/lucene/store/DataAccessHint.html[`DataAccessHint`] values drive OS `madvise`.
+
+The {solr-core-javadocs}/org/apache/solr/core/RAMDirectoryFactory.html[`solr.RAMDirectoryFactory`] is memory based, not persistent, and does not work with replication.
 Use this DirectoryFactory to store your index in RAM.
 
 [source,xml]

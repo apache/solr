@@ -70,6 +70,15 @@ public interface GetSchemaApi {
     SchemaListCopyFieldsResponse listCopyFields();
 
     @GET
+    @Path("/copyfields/{sourceField}")
+    @StoreApiParameters
+    @Operation(
+        summary = "List the copy-field rules copying from the specified source field",
+        tags = {"schema"})
+    SchemaListCopyFieldsResponse listCopyFieldsBySource(
+        @PathParam("sourceField") String sourceField);
+
+    @GET
     @Path("/dynamicfields")
     @StoreApiParameters
     @Operation(
@@ -78,12 +87,13 @@ public interface GetSchemaApi {
     SchemaListDynamicFieldsResponse listDynamicFields();
 
     @GET
-    @Path("/dynamicfields/{fieldName}")
+    @Path("/dynamicfields/{dynamicFieldName}")
     @StoreApiParameters
     @Operation(
         summary = "Get detailed info about a single dynamic field",
         tags = {"schema"})
-    SchemaGetDynamicFieldInfoResponse getDynamicFieldInfo(@PathParam("fieldName") String fieldName);
+    SchemaGetDynamicFieldInfoResponse getDynamicFieldInfo(
+        @PathParam("dynamicFieldName") String dynamicFieldName);
 
     @GET
     @Path("/fieldtypes")

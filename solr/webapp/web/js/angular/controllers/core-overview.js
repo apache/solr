@@ -15,8 +15,15 @@
  limitations under the License.
 */
 
+// follower.leaderDetails comes from an internal v1 call to the leader, so its booleans are
+// always the stringified "true"/"false" form, even though the rest of this response is v2.
+// TODO: drop this once that internal leader fetch is v2-native too.
+var isTruthy = function(value) {
+    return value === true || value === 'true';
+};
+
 solrAdminApp.controller('CoreOverviewController',
-function($scope, $rootScope, $routeParams, Luke, CoreInfo, Update, Replication, Ping, Constants) {
+function($scope, $rootScope, $routeParams, $timeout, Luke, CoreInfo, Update, ReplicationV2, Constants, ApiErrorHandler) {
   $scope.resetMenu("overview", Constants.IS_CORE_PAGE);
   $scope.refreshIndex = function() {
     Luke.index({core: $routeParams.core},
@@ -31,15 +38,24 @@ function($scope, $rootScope, $routeParams, Luke, CoreInfo, Update, Replication, 
   };
 
   $scope.refreshReplication = function() {
-    Replication.details({core: $routeParams.core},
-      function(data) {
-        $scope.isFollower = data.details.isFollower == "true";
-        $scope.isLeader = data.details.isLeader == "true";
+    ReplicationV2.fetchReplicationDetails($routeParams.core, {}, function(error, data, response) {
+      $timeout(function() {
+        if (error) {
+          // An auth failure isn't about replication being unconfigured, so route it through the
+          // shared login-redirect/permission-banner handling instead of this message.
+          if (response && (response.status === 401 || response.status === 403)) {
+            $scope.replicationMessage = null;
+            ApiErrorHandler.handle(response);
+          } else {
+            $scope.replicationMessage = "Replication is not configured";
+          }
+          return;
+        }
+        $scope.isFollower = isTruthy(data.details.isFollower);
+        $scope.isLeader = isTruthy(data.details.isLeader);
         $scope.replication = data.details;
-      },
-      function(error) {
-        $scope.replicationMessage = "Replication is not configured";
       });
+    });
   };
 
   $scope.refreshInfo = function() {
@@ -54,40 +70,10 @@ function($scope, $rootScope, $routeParams, Luke, CoreInfo, Update, Replication, 
     );
   };
 
-  $scope.refreshPing = function() {
-    Ping.status({core: $routeParams.core}, function(data) {
-      if (data.error) {
-        $scope.healthcheckStatus = false;
-        if (data.error.code == 503) {
-          $scope.healthcheckMessage = 'Ping request handler is not configured with a healthcheck file.';
-        }
-      } else {
-        $scope.healthcheckStatus = data.status == "enabled";
-      }
-    });
-  };
-
-  $scope.toggleHealthcheck = function() {
-    if ($scope.healthcheckStatus) {
-      Ping.disable(
-        {core: $routeParams.core},
-        function(data) {$scope.healthcheckStatus = false},
-        function(error) {$scope.healthcheckMessage = error}
-      );
-    } else {
-      Ping.enable(
-        {core: $routeParams.core},
-        function(data) {$scope.healthcheckStatus = true},
-        function(error) {$scope.healthcheckMessage = error}
-      );
-    }
-  };
-
   $scope.refresh = function() {
     $scope.refreshIndex();
     $scope.refreshReplication();
     $scope.refreshInfo();
-    $scope.refreshPing();
   };
 
   $scope.refresh();

@@ -62,11 +62,29 @@ The `backup` API requires sending a command to the `/replication` handler to bac
 
 You can trigger a back-up with an HTTP command like this (replace "gettingstarted" with the name of the core you are working with):
 
-.Backup API Example
-[source,text]
+[tabs#replication-backup]
+======
+V1 API::
++
+====
+[source,bash]
 ----
-http://localhost:8983/solr/gettingstarted/replication?command=backup
+curl 'http://localhost:8983/solr/gettingstarted/replication?command=backup'
 ----
+====
+
+V2 API::
++
+====
+With the v2 API, the parameters below are sent as a JSON request body.
+
+[source,bash]
+----
+curl -X POST -H 'Content-Type: application/json' -d '{"name": "backup_name"}' \
+  'http://localhost:8983/api/cores/gettingstarted/replication/backups'
+----
+====
+======
 
 The `backup` command is an asynchronous call, and it will represent data from the latest index commit point.
 All indexing and search operations will continue to be executed against the index as usual.
@@ -190,14 +208,35 @@ Restoring the backup requires sending the `restore` command to the `/replication
 
 You can restore from a backup with a command like this:
 
-.Example Usage
-[source,text]
+[tabs#replication-restore]
+======
+V1 API::
++
+====
+[source,bash]
 ----
-http://localhost:8983/solr/gettingstarted/replication?command=restore&name=backup_name
+curl 'http://localhost:8983/solr/gettingstarted/replication?command=restore&name=backup_name'
 ----
+====
+
+V2 API::
++
+====
+With the v2 API, the parameters below are sent as a JSON request body.
+
+[source,bash]
+----
+curl -X POST -H 'Content-Type: application/json' -d '{"name": "backup_name"}' \
+  'http://localhost:8983/api/cores/gettingstarted/replication/restore'
+----
+====
+======
 
 This will restore the named index snapshot into the current core.
 Searches will start reflecting the snapshot data once the restore is complete.
+
+The v2 API's response includes a `snapshotName` identifying the backup being restored.
+If a `name` is given and no such backup exists, the v2 API returns a 404 error, while the v1 API accepts the request and reports the failure through the restore status.
 
 The `restore` request can take these additional parameters:
 
@@ -242,13 +281,28 @@ While an ongoing restore operation is happening subsequent calls for restoring w
 
 You can also check the status of a `restore` operation by sending the `restorestatus` command to the `/replication` handler, as in this example:
 
-.Status API Example
-[source,text]
+[tabs#replication-restore-status]
+======
+V1 API::
++
+====
+[source,bash]
 ----
-http://localhost:8983/solr/gettingstarted/replication?command=restorestatus&wt=xml
+curl 'http://localhost:8983/solr/gettingstarted/replication?command=restorestatus&wt=xml'
 ----
+====
 
-.Status API Output
+V2 API::
++
+====
+[source,bash]
+----
+curl 'http://localhost:8983/api/cores/gettingstarted/replication/restore/status'
+----
+====
+======
+
+.Status API Output (V1, XML)
 [source,xml]
 ----
 <response>
@@ -263,16 +317,76 @@ http://localhost:8983/solr/gettingstarted/replication?command=restorestatus&wt=x
 </response>
 ----
 
-The status value can be "In Progress", "success" or "failed".
+The status value can be "In Progress", "success" or "failed", or "No restore actions in progress" if no restore has been run.
 If it failed then an "exception" will also be sent in the response.
 
+=== Delete Backup API
+
+A backup created with the `backup` command can be deleted by sending the `deletebackup` command to the `/replication` handler.
+The deletion happens asynchronously.
+
+[tabs#replication-delete-backup]
+======
+V1 API::
++
+====
+[source,bash]
+----
+curl 'http://localhost:8983/solr/gettingstarted/replication?command=deletebackup&name=backup_name'
+----
+====
+
+V2 API::
++
+====
+With the v2 API, the backup name is part of the path, and `location` and `repository` are query parameters.
+
+[source,bash]
+----
+curl -X DELETE 'http://localhost:8983/api/cores/gettingstarted/replication/backups/backup_name'
+----
+====
+======
+
+The `deletebackup` request takes these parameters:
+
+`name`::
++
+[%autowidth,frame=none]
+|===
+s|Required |Default: none
+|===
++
+The name of the backup to delete.
+A backup in a directory called `snapshot.<name>` must exist, or the v1 API returns a 400 error and the v2 API a 404 error.
+
+`location`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: none
+|===
++
+The location of the backup.
+If not specified, it looks for the backup in Solr's data directory.
+
+`repository`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: none
+|===
++
+The name of the repository holding the backup.
+If no repository is specified then the local filesystem repository will be used automatically.
+
 [[create-snapshot-api]]
-== CREATE: Create a Snapshot
+== CREATESNAPSHOT: Create a Snapshot
 
 The snapshot functionality is different from the backup functionality as the index files aren't copied anywhere.
 The index files are snapshotted in the same index directory and can be referenced while taking backups.
 
-You can trigger a snapshot command with an HTTP command like this (replace "techproducts" with the name of the core you are working with):
+You can trigger a CREATESNAPSHOT command with an HTTP request like this (replace "techproducts" with the name of the core you are working with):
 
 [tabs#createsnapshot]
 ======
@@ -281,7 +395,7 @@ V1 API::
 ====
 [source,bash]
 ----
-curl -X POST http://localhost:8983/solr/admin/cores?action=CREATESNAPSHOT&core=techproducts&commitName=commit1
+curl -X POST 'http://localhost:8983/solr/admin/cores?action=CREATESNAPSHOT&core=techproducts&commitName=commit1'
 
 ----
 ====
@@ -293,14 +407,32 @@ With the v2 API, the core and snapshot names are part of the path instead of que
 
 [source,bash]
 ----
-curl -X POST http://localhost:8983/api/cores/techproducts/snapshots/commit1
+curl -X POST 'http://localhost:8983/api/cores/techproducts/snapshots/commit1'
 ----
 ====
 ======
 
-=== CREATE Parameters
+=== CREATESNAPSHOT Parameters
 
-The CREATE action allows the following parameters:
+The CREATESNAPSHOT action allows the following parameters:
+
+`core`::
++
+[%autowidth,frame=none]
+|===
+s|Required |Default: none
+|===
++
+The name of the core to perform the snapshot on.
+
+`commitName`::
++
+[%autowidth,frame=none]
+|===
+s|Required |Default: none
+|===
++
+The name to store the snapshot as.
 
 `async`::
 +
@@ -311,15 +443,15 @@ The CREATE action allows the following parameters:
 +
 Request ID to track this action which will be processed asynchronously.
 
-=== CREATE Response
+=== CREATESNAPSHOT Response
 
 The response will include the status of the request, the core name, snapshot name, index directory path, snapshot generation, and a list of file names.
 If the status is anything other than "success", an error message will explain why the request failed.
 
 [[list-snapshot-api]]
-== List: List All Snapshots for a Particular Core
+== LISTSNAPSHOTS: List All Snapshots for a Particular Core
 
-You can trigger a list snapshot command with an HTTP command like this (replace "techproducts" with the name of the core you are working with):
+You can trigger a LISTSNAPSHOTS command with an HTTP request like this (replace "techproducts" with the name of the core you are working with):
 
 [tabs#listsnapshots]
 ======
@@ -328,7 +460,7 @@ V1 API::
 ====
 [source,bash]
 ----
-curl http://localhost:8983/solr/admin/cores?action=LISTSNAPSHOTS&core=techproducts&commitName=commit1
+curl 'http://localhost:8983/solr/admin/cores?action=LISTSNAPSHOTS&core=techproducts&commitName=commit1'
 
 ----
 ====
@@ -340,14 +472,23 @@ With the v2 API the core name appears in the path, instead of as a query paramet
 
 [source,bash]
 ----
-curl http://localhost:8983/api/cores/techproducts/snapshots
+curl 'http://localhost:8983/api/cores/techproducts/snapshots'
 ----
 ====
 ======
 
-=== LIST Parameters
+=== LISTSNAPSHOTS Parameters
 
-The LIST action allows the following parameters:
+The LISTSNAPSHOTS action allows the following parameters:
+
+`core`::
++
+[%autowidth,frame=none]
+|===
+s|Required |Default: none
+|===
++
+The name of the core to whose snapshots we want to list.
 
 `async`::
 +
@@ -358,15 +499,15 @@ The LIST action allows the following parameters:
 +
 Request ID to track this action which will be processed asynchronously.
 
-=== LIST Response
+=== LISTSNAPSHOTS Response
 
 The response will include the status of the request and all existing snapshots for the core.
 If the status is anything other than "success", an error message will explain why the request failed.
 
 [[delete-snapshot-api]]
-== DELETE: Delete a Snapshot
+== DELETESNAPSHOT: Delete a Snapshot
 
-You can trigger a delete snapshot with an HTTP command like this (replace "techproducts" with the name of the core you are working with):
+You can trigger a DELETESNAPSHOT command with an HTTP request like this (replace "techproducts" with the name of the core you are working with):
 
 [tabs#deletesnapshot]
 ======
@@ -375,7 +516,7 @@ V1 API::
 ====
 [source,bash]
 ----
-curl http://localhost:8983/solr/admin/cores?action=DELETESNAPSHOT&core=techproducts&commitName=commit1
+curl 'http://localhost:8983/solr/admin/cores?action=DELETESNAPSHOT&core=techproducts&commitName=commit1'
 
 ----
 ====
@@ -387,14 +528,32 @@ With the v2 API, the core and snapshot names are part of the path instead of que
 
 [source,bash]
 ----
-curl -X DELETE http://localhost:8983/api/cores/techproducts/snapshots/commit1
+curl -X DELETE 'http://localhost:8983/api/cores/techproducts/snapshots/commit1'
 ----
 ====
 ======
 
-=== DELETE Parameters
+=== DELETESNAPSHOT Parameters
 
-The DELETE action allows the following parameters:
+The DELETESNAPSHOT action allows the following parameters:
+
+`commitName`::
++
+[%autowidth,frame=none]
+|===
+s|Required |Default: none
+|===
++
+The commit name to be deleted.
+
+`core`::
++
+[%autowidth,frame=none]
+|===
+s|Required |Default: none
+|===
++
+The name of the core whose snapshot we want to delete.
 
 `async`::
 +
@@ -405,7 +564,7 @@ The DELETE action allows the following parameters:
 +
 Request ID to track this action which will be processed asynchronously.
 
-=== DELETE Response
+=== DELETESNAPSHOT Response
 
 The response will include the status of the request, the core name, and the name of the snapshot that was deleted.
 If the status is anything other than "success", an error message will explain why the request failed.
@@ -456,6 +615,32 @@ TIP: These are two independent thread pools — one for backup uploads and one f
 Increasing either value can significantly improve throughput when using cloud storage (S3, GCS), but too high a value will increase IOPS and bandwidth pressure on your cluster.
 Start small and increase based on observed throughput and available resources.
 The configured limit applies across all concurrent backup or restore operations on the node.
+
+=== Retrying Failed File Copies
+
+When copying a single index file to or from a repository fails with a transient error, Solr retries that file before failing the whole operation.
+This applies to every repository and is controlled via system properties or environment variables:
+
+`solr.backup.maxcopyretries`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `2`
+|===
++
+Number of times a failed copy of a single index file is retried during backup, restore and install-shard operations, when the failure looks transient (e.g. a read timeout).
+Set to `0` to disable retries.
+Can also be set via the `SOLR_BACKUP_MAXCOPYRETRIES` environment variable.
+
+`solr.backup.copyretrybackoffms`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `1000`
+|===
++
+Delay in milliseconds before the first retry of a failed file copy, doubled for each further retry.
+Can also be set via the `SOLR_BACKUP_COPYRETRYBACKOFFMS` environment variable.
 
 === Checksum Verification
 
@@ -727,14 +912,18 @@ When using the Backup & Restore Collections API Calls, the **`location`** option
 +
 All the above options will resolve to the same directory in your S3 Bucket: `dir/in/bucket`.
 
-Pre-Creation::
-The location must already exist within your S3 bucket before you can perform any backup operations with that location.
-+
-**Please note that the directory you create in S3 cannot begin with a `/`, as `locations` are stripped of any `/` prefix (shown in `Location Format`).**
+Location Creation::
+The location doesn't need to exist prior to backup; it is created automatically when the first file is written.
+However, restoring, listing, or deleting backups requires an existing location with at least one object.
 
 Empty Location::
 If you do not want to use a sub-directory within your bucket to store your backup, you can use any of the following location options: `/`, `s3:/`, `s3://`.
 However the location option is mandatory and you will receive an error when trying to perform backup operations without it.
+
+Directory Markers::
+Backups can be copied between buckets or locations with standard S3 tools, such as `aws s3 sync`, and still be restored.
+This works because Solr treats a directory as nothing more than the common key prefix of the files stored under it, rather than writing a zero-byte "directory marker" object for it.
+Backups made by older Solr versions, which do contain marker objects, remain fully restorable and deletable.
 ====
 
 An example configuration to enable S3 backups and restore can be seen below:

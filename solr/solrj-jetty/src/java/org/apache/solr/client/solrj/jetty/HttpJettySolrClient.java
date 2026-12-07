@@ -26,8 +26,11 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Phaser;
@@ -84,6 +87,7 @@ import org.eclipse.jetty.http2.client.transport.HttpClientTransportOverHTTP2;
 import org.eclipse.jetty.io.ClientConnector;
 import org.eclipse.jetty.util.ssl.KeyStoreScanner;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
+import org.eclipse.jetty.util.thread.Scheduler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -119,6 +123,8 @@ public class HttpJettySolrClient extends HttpSolrClient {
 
   private final List<HttpListenerFactory> listenerFactory;
   protected AsyncTracker asyncTracker = new AsyncTracker();
+  // null unless built withAbortableRequests(true)
+  protected AbortTracker abortTracker;
 
   private final boolean closeClient;
   private ExecutorService executor;
@@ -130,6 +136,7 @@ public class HttpJettySolrClient extends HttpSolrClient {
 
   protected HttpJettySolrClient(String serverBaseUrl, Builder builder) {
     super(serverBaseUrl, builder);
+    this.abortTracker = builder.abortableRequests ? new AbortTracker() : null;
 
     if (builder.httpClient != null) {
       // Validate that no conflicting options are provided when using an existing HttpClient
@@ -205,7 +212,11 @@ public class HttpJettySolrClient extends HttpSolrClient {
     }
   }
 
-  /** internal use only */
+  /**
+   * FOR INTERNAL USE: The underlying Jetty HttpClient. Warning: a request created directly from it
+   * doesn't have some settings applied that {@link #decorateRequest(Request, SolrRequest, boolean)}
+   * will do. Call {@link #applyListeners} to apply the listeners.
+   */
   public HttpClient getHttpClient() {
     return httpClient;
   }
@@ -389,6 +400,7 @@ public class HttpJettySolrClient extends HttpSolrClient {
       future.completeExceptionally(e);
       return future;
     }
+    AtomicBoolean responded = new AtomicBoolean();
     mrrv.request.send(
         new InputStreamResponseListener() {
           // MDC snapshot from requestAsync's thread
@@ -396,6 +408,7 @@ public class HttpJettySolrClient extends HttpSolrClient {
 
           @Override
           public void onHeaders(Response response) {
+            responded.set(true);
             super.onHeaders(response);
             InputStreamResponseListener listener = this;
             executor.execute(
@@ -426,6 +439,7 @@ public class HttpJettySolrClient extends HttpSolrClient {
 
           @Override
           public void onFailure(Response response, Throwable failure) {
+            responded.set(true);
             super.onFailure(response, failure);
             // Dispatch off the IO thread to avoid blocking semaphore.acquire() on retry.
             // Fall back to IO thread if executor rejects (shutdown/overloaded).
@@ -454,6 +468,25 @@ public class HttpJettySolrClient extends HttpSolrClient {
       } catch (IOException ioe) {
         future.completeExceptionally(ioe);
       }
+    }
+
+    // Like the sync path, bound the wait for response headers by the idle timeout. Jetty's
+    // per-request idle timeout doesn't cover this on HTTP/2 until the stream is established.
+    if (!responded.get()) {
+      Scheduler.Task headersTimeout =
+          httpClient
+              .getScheduler()
+              .schedule(
+                  () -> {
+                    if (!responded.get()) {
+                      mrrv.request.abort(
+                          new TimeoutException(
+                              "Timeout occurred while waiting response from server at: " + url));
+                    }
+                  },
+                  idleTimeoutMillis,
+                  TimeUnit.MILLISECONDS);
+      future.whenComplete((r, e) -> headersTimeout.cancel());
     }
     return future;
   }
@@ -631,6 +664,19 @@ public class HttpJettySolrClient extends HttpSolrClient {
     }
   }
 
+  /**
+   * FOR INTERNAL USE: Applies this client's request listeners (e.g. internode authentication and
+   * tracing) to a request created directly from {@link #getHttpClient()}.
+   */
+  public void applyListeners(Request req) {
+    for (HttpListenerFactory factory : listenerFactory) {
+      HttpListenerFactory.RequestResponseListener listener = factory.get();
+      listener.onQueued(req);
+      req.onRequestBegin(listener);
+      req.onComplete(listener);
+    }
+  }
+
   protected void decorateRequest(Request req, SolrRequest<?> solrRequest, boolean isAsync) {
     req.headers(h -> h.remove(HttpHeader.ACCEPT_ENCODING));
     Map<String, String> customHeaders = solrRequest.getHeaders();
@@ -653,16 +699,34 @@ public class HttpJettySolrClient extends HttpSolrClient {
     }
 
     setBasicAuthHeader(solrRequest, req);
-    for (HttpListenerFactory factory : listenerFactory) {
-      HttpListenerFactory.RequestResponseListener listener = factory.get();
-      listener.onQueued(req);
-      req.onRequestBegin(listener);
-      req.onComplete(listener);
-    }
+    applyListeners(req);
 
-    if (isAsync) {
-      req.onRequestQueued(asyncTracker.queuedListener);
-      req.onComplete(asyncTracker.completeListener);
+    AsyncTracker asyncTracker = isAsync ? this.asyncTracker : null;
+    AbortTracker abortTracker = this.abortTracker;
+    if (asyncTracker != null || abortTracker != null) {
+      // One listener each, so this order doesn't depend on how Jetty orders separate listeners.
+      // The async tracker must take its permit before the request can be aborted: aborting a
+      // queued request completes it synchronously, and a permit taken after that is never
+      // released. Requests still waiting for a permit get one as aborted in-flight requests
+      // complete, and are then aborted here.
+      req.onRequestQueued(
+          request -> {
+            if (asyncTracker != null) {
+              asyncTracker.queuedListener.onQueued(request);
+            }
+            if (abortTracker != null) {
+              abortTracker.track(request);
+            }
+          });
+      req.onComplete(
+          result -> {
+            if (asyncTracker != null) {
+              asyncTracker.completeListener.onComplete(result);
+            }
+            if (abortTracker != null) {
+              abortTracker.untrack(result.getRequest());
+            }
+          });
     }
   }
 
@@ -839,6 +903,7 @@ public class HttpJettySolrClient extends HttpSolrClient {
       super(baseUrl, new HttpJettySolrClient.Builder(baseUrl).withHttpClient(parentClient));
 
       this.asyncTracker = parentClient.asyncTracker;
+      this.abortTracker = parentClient.abortTracker;
     }
 
     @Override
@@ -931,6 +996,68 @@ public class HttpJettySolrClient extends HttpSolrClient {
     }
   }
 
+  /**
+   * Tracks a client's requests, synchronous and asynchronous, from queued to complete, so that
+   * {@link #abort(Throwable)} can reach them.
+   */
+  private static class AbortTracker {
+    // requests queued and not yet complete
+    private final Set<Request> outstanding = ConcurrentHashMap.newKeySet();
+    // non-null once abort() has been called; fails any request queued afterwards
+    private volatile Throwable abortCause;
+
+    void track(Request request) {
+      // Pairs with abort(): add-then-check here and set-then-scan there, so a request queued
+      // concurrently with abort() is aborted by at least one of the two.
+      outstanding.add(request);
+      Throwable cause = abortCause;
+      if (cause != null) {
+        request.abort(cause);
+      }
+    }
+
+    void untrack(Request request) {
+      outstanding.remove(request);
+    }
+
+    void abort(Throwable cause) {
+      abortCause = Objects.requireNonNull(cause);
+      outstanding.forEach(request -> request.abort(cause));
+    }
+
+    boolean isAborted() {
+      return abortCause != null;
+    }
+  }
+
+  /**
+   * Aborts every request in flight on this client, and fails any request made afterwards. Unlike
+   * {@link #close()}, this does not wait: each aborted request completes exceptionally straight
+   * away, so a subsequent {@link #close()} returns promptly.
+   *
+   * <p>Scoped to this client instance and to the clients derived from it by {@link
+   * #requestWithBaseUrl}, which share its tracking. Other clients wrapping the same Jetty {@link
+   * HttpClient} are unaffected, so a lightweight copy made with {@link
+   * Builder#withHttpClient(HttpJettySolrClient)} can be aborted without disturbing anyone else.
+   *
+   * @param cause reported as the failure of each aborted request, and rethrown as-is to anyone
+   *     reading a streamed response body, so pass an {@link IOException} to keep {@link
+   *     InputStream} callers on their usual error path; must not be null
+   * @throws IllegalStateException if the client was not built with {@link
+   *     Builder#withAbortableRequests(boolean)}
+   */
+  public void abort(Throwable cause) {
+    if (abortTracker == null) {
+      throw new IllegalStateException("Client was not built with withAbortableRequests(true)");
+    }
+    abortTracker.abort(cause);
+  }
+
+  /** Whether {@link #abort(Throwable)} has been called on this client. */
+  public boolean isAborted() {
+    return abortTracker != null && abortTracker.isAborted();
+  }
+
   /** Returns the configured maximum number of outstanding async requests. */
   public int asyncTrackerMaxPermits() {
     return asyncTracker.maxPermits();
@@ -952,6 +1079,8 @@ public class HttpJettySolrClient extends HttpSolrClient {
     protected Long keyStoreReloadIntervalSecs;
 
     private List<HttpListenerFactory> listenerFactories;
+
+    private boolean abortableRequests;
 
     public Builder() {
       super();
@@ -1041,6 +1170,19 @@ public class HttpJettySolrClient extends HttpSolrClient {
 
     protected <B extends HttpSolrClient> B build(Class<B> type) {
       return type.cast(build());
+    }
+
+    /**
+     * Tracks every request, so that {@link HttpJettySolrClient#abort(Throwable)} can fail them. Off
+     * by default, since it adds bookkeeping to every request. Can be combined with {@link
+     * #withHttpClient(HttpJettySolrClient)}; it is not inherited from the client passed there.
+     *
+     * @param abortableRequests whether this client's requests can be aborted
+     * @return This Builder
+     */
+    public Builder withAbortableRequests(boolean abortableRequests) {
+      this.abortableRequests = abortableRequests;
+      return this;
     }
 
     @Override
