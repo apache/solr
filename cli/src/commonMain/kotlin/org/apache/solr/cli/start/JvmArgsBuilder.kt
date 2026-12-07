@@ -222,7 +222,9 @@ internal class JvmArgsBuilder(
                 "Value '$type' of ${SettingKeys.AUTH_TYPE.key} is invalid, the supported type is basic",
             )
         }
-        return listOfNotNull(builder?.let { "-Dsolr.solrj.http.jetty.customizer=$it" }) +
+        val userAsPassword = "-Dsolr.security.auth.basicauth.allowuseraspassword=true"
+            .takeIf { settings[SettingKeys.AUTH_BASIC_USER_AS_PASSWORD_ENABLED] }
+        return listOfNotNull(builder?.let { "-Dsolr.solrj.http.jetty.customizer=$it" }, userAsPassword) +
             settings.getOrNull(SettingKeys.AUTH_OPTIONS)?.split(Regex("""\s+"""))?.filter { it.isNotEmpty() }.orEmpty()
     }
 

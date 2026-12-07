@@ -228,3 +228,20 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
   as npm-style ranges (`>=9.0.0`, `9.x`, `~`, `^`, `1.0 - 2.0`, `||`)
 - Verify conditions are JSON paths of names and indexes (`$['config'].['requestHandler']...`,
   `$.a.b[0]`); filters and deep scans are refused
+
+## `auth`
+
+- `auth enable --type basicAuth` is now `--type basic`, the default; `--prompt` is a flag instead of
+  taking `true` or `false`, and `--block-unknown` must be `true` or `false`
+- `auth enable --update-include-file-only` and `auth disable --update-include-file-only` are now
+  `--config-only`; `--solr-include-file` is gone: the CLI's config file (`--config`, `SOLR_CONFIG`)
+  takes the place of `solr.in.sh`/`solr.in.cmd`, and gets `solr.auth.type`, `solr.auth.options`
+  and `solr.credentials`, with earlier values commented out. Without a config file, `auth enable`
+  prints what to set
+- `basicAuth.conf` is written next to the config file, or into `--auth-conf-dir`
+- The credentials and the password are never printed, also not with `--verbose`; when security is
+  already enabled, the existing `security.json` is not shown
+- `auth enable` refuses a username equal to the password unless
+  `solr.auth.basic.user-as-password.enabled` (`SOLR_AUTH_BASIC_USER_AS_PASSWORD_ENABLED`) is true,
+  which `start` passes to the node as `solr.security.auth.basicauth.allowuseraspassword`; a failed
+  `auth enable` or `auth disable` exits with 1

@@ -471,6 +471,13 @@ class JvmArgsBuilderTest {
     }
 
     @Test
+    fun userAsPasswordIsPassedOnUnderSolrsName() {
+        val property = "-Dsolr.security.auth.basicauth.allowuseraspassword=true"
+        assertContains(plan("SOLR_AUTH_BASIC_USER_AS_PASSWORD_ENABLED" to "true").javaArgs, property)
+        assertFalse(property in plan().javaArgs)
+    }
+
+    @Test
     fun authOptionsArePassedThrough() {
         assertContains(plan("SOLR_AUTH_OPTIONS" to "-Dbasicauth=solr:SolrRocks").javaArgs, "-Dbasicauth=solr:SolrRocks")
     }

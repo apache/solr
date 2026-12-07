@@ -29,6 +29,7 @@ import org.apache.solr.cli.platform.platformServices
 import org.apache.solr.cli.settings.CliSettings
 import org.apache.solr.cli.commands.ApiCommand
 import org.apache.solr.cli.commands.AssertCommand
+import org.apache.solr.cli.commands.AuthCommand
 import org.apache.solr.cli.commands.ConfigCommand
 import org.apache.solr.cli.commands.CreateCommand
 import org.apache.solr.cli.commands.DeleteCommand
@@ -36,6 +37,8 @@ import org.apache.solr.cli.commands.ExampleCommand
 import org.apache.solr.cli.commands.ExportCommand
 import org.apache.solr.cli.commands.HealthCheckCommand
 import org.apache.solr.cli.commands.PackageCommand
+import org.apache.solr.cli.commands.auth.DisableCommand
+import org.apache.solr.cli.commands.auth.EnableCommand
 import org.apache.solr.cli.commands.packages.AddKeyCommand
 import org.apache.solr.cli.commands.packages.AddRepoCommand
 import org.apache.solr.cli.commands.packages.DeployCommand
@@ -123,6 +126,11 @@ fun solrCommand(): SolrCommand = SolrCommand()
                 DeployCommand(),
                 UndeployCommand(),
                 UninstallCommand(),
+            ),
+        AuthCommand()
+            .subcommands(
+                EnableCommand(),
+                DisableCommand(),
             ),
     )
 

@@ -120,6 +120,11 @@ class FakePlatformServices(
 
     override fun readLine(): String? = lines.removeFirstOrNull()
 
+    /** Passwords the user types, in order. */
+    val passwords = ArrayDeque<String>()
+
+    override fun readPassword(prompt: String): String? = passwords.removeFirstOrNull()
+
     /** Tuples every expression run by [localStreams] emits. */
     var localTuples: List<Map<String, Any?>> = emptyList()
 

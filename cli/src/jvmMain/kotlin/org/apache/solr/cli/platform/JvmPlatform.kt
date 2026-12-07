@@ -46,6 +46,8 @@ object JvmPlatformServices : PlatformServices {
     override fun absolutePath(path: String): String = Path.of(path).toAbsolutePath().normalize().toString()
     override suspend fun readStdin(): ByteArray = runInterruptible(Dispatchers.IO) { System.`in`.readBytes() }
 
+    override fun readPassword(prompt: String): String? = System.console()?.readPassword("%s", prompt)?.let(::String)
+
     override fun localStreams(connection: String, credentials: String?): StreamEngine = SolrJStreamEngine(connection, credentials)
     override suspend fun javaMajorVersion(javaExecutable: String): Int? = withContext(Dispatchers.IO) {
         try {
