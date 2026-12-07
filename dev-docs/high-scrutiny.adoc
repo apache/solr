@@ -37,9 +37,14 @@ The list is generated, never edited by hand. The script's `--verify`
 mode fails when the committed list disagrees with the markers in the
 tree, or when the `high-scrutiny` globs in `.github/labeler.yml`
 disagree with the list; it is the check CI should run, so the list
-cannot drift as files are renamed, added, or unmarked. To add a file, add its marker; to remove one, remove
-the marker; then re-run the script and commit the regenerated list with
-the change. The script skips the files that document the format itself
+cannot drift as files are renamed, added, or unmarked. To add a file,
+add its marker; to remove one, remove the marker; then re-run the
+script, update the `high-scrutiny` globs in `.github/labeler.yml` to
+match the regenerated list, run the script with `--verify`, and commit
+both files with the change. A path rule whose files are all unmarked
+is removed by deleting its entry from the script's path rules and its
+glob from the labeler block, then re-running the script. The script skips
+the files that document the format itself
 (this note, the script, and AGENTS.md), so quoting the marker format
 there does not register those files.
 
