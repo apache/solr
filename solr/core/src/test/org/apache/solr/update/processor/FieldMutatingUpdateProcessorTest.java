@@ -20,7 +20,10 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.TreeSet;
+import java.util.function.Function;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.SolrInputField;
@@ -1084,6 +1087,91 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
     assertEquals(0, d.getFieldValue("category_count"));
     assertEquals(List.of("Anonymous"), List.copyOf(d.getFieldValues("editors")));
     assertEquals(1000, d.getFieldValue("list_price"));
+  }
+
+  public void testAtomicOperandsOptOut() throws Exception {
+    Function<SolrInputField, SolrInputField> upperCaseValues =
+        src -> {
+          SolrInputField result = new SolrInputField(src.getName());
+          List<Object> values = new ArrayList<>();
+          for (Object value : src.getValues()) {
+            values.add(value instanceof String ? ((String) value).toUpperCase(Locale.ROOT) : value);
+          }
+          result.setValue(values.size() == 1 ? values.get(0) : values);
+          return result;
+        };
+
+    UpdateRequestProcessor optOut =
+        FieldMutatingUpdateProcessor.mutator(fieldName -> true, null, upperCaseValues, false);
+
+    SolrInputDocument d;
+    for (Map<String, ?> ops :
+        List.of(
+            Map.of("add", "aaa"), Map.of("remove", "aaa"), Map.of("set", List.of("aaa", "bbb")))) {
+      d = runProcessor(optOut, doc(f("id", "1111"), f("ops", ops)));
+      assertEquals(ops, d.getFieldValue("ops"));
+    }
+
+    // plain values are still mutated as a whole field
+    d = runProcessor(optOut, doc(f("id", "1111"), f("name", "aaa", "bbb")));
+    assertEquals(List.of("AAA", "BBB"), List.copyOf(d.getFieldValues("name")));
+
+    // with the opt-in, the same function mutates the operands instead
+    UpdateRequestProcessor optIn =
+        FieldMutatingUpdateProcessor.mutator(fieldName -> true, null, upperCaseValues, true);
+    d = runProcessor(optIn, doc(f("id", "1111"), f("ops", Map.of("add", "aaa"))));
+    assertEquals(Map.of("add", "AAA"), d.getFieldValue("ops"));
+  }
+
+  public void testAtomicSetOfBlankClearsField() throws Exception {
+    SolrInputDocument d =
+        processAdd(
+            "remove-all-blanks",
+            doc(
+                f("id", "1111"),
+                f("empty_list", Map.of("set", List.of())),
+                f("blank_string", Map.of("set", "")),
+                f("blank_add", Map.of("add", "")),
+                f("mixed", Map.of("add", List.of("", "x")))));
+    for (String field : List.of("empty_list", "blank_string")) {
+      Map<?, ?> ops = (Map<?, ?>) d.getFieldValue(field);
+      assertTrue(field + " should keep its set operation", ops.containsKey("set"));
+      assertNull(field + " should be cleared", ops.get("set"));
+    }
+    assertNull("an add with nothing left is dropped", d.getField("blank_add"));
+    assertEquals(Map.of("add", "x"), d.getFieldValue("mixed"));
+  }
+
+  public void testAtomicOperandsOfChildDocumentNotMutated() throws Exception {
+    SolrInputDocument child = doc(f("id", "2222"), f("set", ""), f("add", "x"));
+    SolrInputDocument d = processAdd("remove-all-blanks", doc(f("id", "1111"), f("review", child)));
+    assertSame(child, d.getFieldValue("review"));
+  }
+
+  public void testAtomicOperandsOfWholeFieldProcessorsNotMutated() throws Exception {
+    Map<String, List<String>> remove = Map.of("remove", List.of("aaa", "bbb"));
+    Map<String, String> fieldByChain =
+        Map.of("first-value", "foo_s", "last-value", "foo_s", "concat-defaults", "foo_s1");
+    for (Map.Entry<String, String> chainAndField : fieldByChain.entrySet()) {
+      String field = chainAndField.getValue();
+      SolrInputDocument d =
+          processAdd(chainAndField.getKey(), doc(f("id", "1111"), f(field, remove)));
+      assertEquals(chainAndField.getKey(), remove, d.getFieldValue(field));
+    }
+
+    SolrInputDocument d =
+        processAdd(
+            "ignore-not-in-schema",
+            doc(f("id", "1111"), f("not_in_schema", Map.of("add", "x", "removeregex", "y.*"))));
+    assertNull(d.getField("not_in_schema"));
+  }
+
+  private static SolrInputDocument runProcessor(
+      UpdateRequestProcessor processor, SolrInputDocument doc) throws Exception {
+    AddUpdateCommand cmd = new AddUpdateCommand(null);
+    cmd.solrDoc = doc;
+    processor.processAdd(cmd);
+    return doc;
   }
 
   public void testConcatDefaults() throws Exception {
