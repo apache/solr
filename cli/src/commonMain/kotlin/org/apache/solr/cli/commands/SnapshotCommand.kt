@@ -23,7 +23,5 @@ import com.github.ajalt.clikt.core.Context
 class SnapshotCommand : SuspendingCliktCommand(name = "snapshot") {
 
     override fun help(context: Context) = "Create, list, describe, export and delete collection snapshots."
-    override suspend fun run() {
-        TODO("Not yet implemented")
-    }
+    override suspend fun run() = Unit
 }

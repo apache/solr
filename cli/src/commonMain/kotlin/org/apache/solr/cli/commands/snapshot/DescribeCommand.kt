@@ -17,10 +17,38 @@
 
 package org.apache.solr.cli.commands.snapshot
 
-import com.github.ajalt.clikt.command.SuspendingCliktCommand
+import com.github.ajalt.clikt.core.CliktError
+import com.github.ajalt.clikt.core.Context
+import kotlin.time.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.UtcOffset
+import kotlinx.datetime.format.DateTimeComponents
+import kotlinx.datetime.format.format
+import kotlinx.datetime.offsetAt
 
-class DescribeCommand : SuspendingCliktCommand(name = "describe") {
+/** Prints a snapshot of a collection and the cores that hold it. */
+internal class DescribeCommand : SnapshotSubcommand(name = "describe") {
+
+    override fun help(context: Context) = "Describe a snapshot of a collection."
+
+    private val snapshot by snapshotNameOption()
+
     override suspend fun run() {
-        TODO("Not yet implemented")
+        val found = withSnapshots("Failed to fetch snapshot details") { it.list(collection) }
+            .firstOrNull { it.name == snapshot }
+            ?: throw CliktError("No snapshot named $snapshot for collection $collection")
+        echo("Name: ${found.name}")
+        echo("Status: ${found.status}")
+        val created = found.creationDate
+        echo("Time of creation: " + if (created == null) "unknown" else formatCreationTime(created, TimeZone.currentSystemDefault().offsetAt(created)))
+        echo("Total number of cores with snapshot: ${found.replicas.size}")
+        echo("-----------------------------------")
+        found.replicas.forEach {
+            echo("Core [name=${it.core}, leader=${it.leader}, generation=${it.generation}, indexDirPath=${it.indexDirPath}]")
+        }
     }
 }
+
+/** [time] at [offset] as `Sun, 7 Dec 2025 10:00:00 GMT`, the format the Java tool printed. */
+internal fun formatCreationTime(time: Instant, offset: UtcOffset): String =
+    DateTimeComponents.Formats.RFC_1123.format { setDateTimeOffset(time, offset) }

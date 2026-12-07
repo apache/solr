@@ -17,10 +17,18 @@
 
 package org.apache.solr.cli.commands.snapshot
 
-import com.github.ajalt.clikt.command.SuspendingCliktCommand
+import com.github.ajalt.clikt.core.Context
+import org.apache.solr.cli.EchoUtils.success
 
-class CreateCommand : SuspendingCliktCommand(name = "create") {
+/** Creates a named snapshot of a collection's current index. */
+internal class CreateCommand : SnapshotSubcommand(name = "create") {
+
+    override fun help(context: Context) = "Create a snapshot of a collection."
+
+    private val snapshot by snapshotNameOption()
+
     override suspend fun run() {
-        TODO("Not yet implemented")
+        withSnapshots("Failed to create a snapshot with name $snapshot for collection $collection") { it.create(collection, snapshot) }
+        success("Successfully created snapshot with name $snapshot for collection $collection")
     }
 }
