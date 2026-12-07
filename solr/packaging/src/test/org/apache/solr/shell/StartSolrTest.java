@@ -79,6 +79,26 @@ public class StartSolrTest extends SolrCatsTestCase {
     run("solr assert --started http://localhost:${SOLR_PORT} --timeout 5000");
   }
 
+  @Test
+  public void solr9714EachNodeIsStoppedOnItsOwnStopPort() {
+    env("STOP_PORT", Integer.toString(ports().stop()));
+    run("solr start");
+    env("STOP_PORT", Integer.toString(ports().stop2()));
+    run("solr start -z localhost:${ZK_PORT} -p ${SOLR2_PORT}");
+    run("solr assert --started http://localhost:${SOLR_PORT} --timeout 5000");
+    run("solr assert --started http://localhost:${SOLR2_PORT} --timeout 5000");
+
+    // Neither node listens on the derived port, so a graceful stop needs each node's own stop port
+    unset("STOP_PORT");
+    env("SOLR_STOP_WAIT", "20");
+    run("solr stop -p ${SOLR2_PORT}").assertNotContains("forcefully killing");
+    run("solr assert --not-started http://localhost:${SOLR2_PORT} --timeout 5000");
+    run("solr assert --started http://localhost:${SOLR_PORT} --timeout 5000");
+
+    run("solr stop --all").assertNotContains("forcefully killing");
+    run("solr assert --not-started http://localhost:${SOLR_PORT} --timeout 5000");
+  }
+
   // For start/stop/restart we parse the args separate from picking the command, which means you
   // don't get an error message for passing a start arg, like --jvm-opts, to a stop command. Make
   // sure that passing a non flag option (i.e. --jvm-opts "blah") doesn't hang the stop command:
