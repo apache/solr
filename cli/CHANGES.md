@@ -197,3 +197,13 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - A replica whose `base_url` is not on its node is not asked, as the request carries the credentials
 - The output file has a format's ending only when its name ends with one, optionally before `.gz`,
   rather than when the ending occurs anywhere in it
+
+## `stream`
+
+- `stream` takes the shared connection options; remote execution posts the expression to the
+  collection's `/stream` handler and reads the whole answer before printing it
+- Expression files are read as UTF-8, not in the platform's default charset
+- `stream --execution local` stops when Solr refuses the credentials, instead of going on without
+  ZooKeeper; without SolrCloud, or without a reachable Solr, it runs against the Solr URL
+- Local `cat()` and `stdin()` are the CLI's own; `cat()` reads `.gz` files decompressed and skips
+  symbolic links, as Solr's does

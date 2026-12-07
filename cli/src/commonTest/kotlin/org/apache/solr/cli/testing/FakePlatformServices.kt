@@ -31,6 +31,7 @@ import org.apache.solr.cli.platform.ExecutableFinder
 import org.apache.solr.cli.platform.PlatformServices
 import org.apache.solr.cli.platform.Privileges
 import org.apache.solr.cli.platform.UserLimitsReader
+import org.apache.solr.cli.stream.StreamEngine
 import org.apache.solr.cli.zk.ZkClient
 
 /** A configurable [PlatformServices] for command tests. */
@@ -113,5 +114,18 @@ class FakePlatformServices(
     override val tempDir = "/tmp"
     override fun absolutePath(path: String) = path
     override suspend fun readStdin(): ByteArray = stdin
+
+    /** Tuples every expression run by [localStreams] emits. */
+    var localTuples: List<Map<String, Any?>> = emptyList()
+
+    /** Expression, connection and credentials of every local run. */
+    val localRuns = mutableListOf<Triple<String, String, String?>>()
+
+    override fun localStreams(connection: String, credentials: String?): StreamEngine = object : StreamEngine {
+        override suspend fun run(expression: String, emit: (Map<String, Any?>) -> Unit) {
+            localRuns += Triple(expression, connection, credentials)
+            localTuples.forEach(emit)
+        }
+    }
     override suspend fun javaMajorVersion(javaExecutable: String): Int? = javaVersion
 }

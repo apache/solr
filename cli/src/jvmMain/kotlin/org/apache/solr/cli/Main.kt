@@ -44,6 +44,7 @@ import org.apache.solr.cli.commands.SolrCommand
 import org.apache.solr.cli.commands.StartCommand
 import org.apache.solr.cli.commands.StatusCommand
 import org.apache.solr.cli.commands.StopCommand
+import org.apache.solr.cli.commands.StreamCommand
 import org.apache.solr.cli.commands.VersionCommand
 import org.apache.solr.cli.commands.ZookeeperCommand
 import org.apache.solr.cli.commands.zookeeper.ClusterCommand
@@ -101,6 +102,7 @@ fun solrCommand(): SolrCommand = SolrCommand()
         ExportCommand(),
         PostCommand(),
         PostLogsCommand(),
+        StreamCommand(),
         PackageCommand(),
     )
 
