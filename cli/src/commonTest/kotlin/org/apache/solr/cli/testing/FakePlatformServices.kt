@@ -21,7 +21,9 @@ import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpStatusCode
+import kotlinx.io.IOException
 import org.apache.solr.cli.domain.UserLimits
 import org.apache.solr.cli.platform.ExecutableFinder
 import org.apache.solr.cli.platform.PlatformServices
@@ -43,6 +45,21 @@ class FakePlatformServices(
     /** Requested URLs of the HTTP client. */
     val requests = mutableListOf<String>()
 
+    /** One request of the HTTP client. */
+    class Call(val method: String, val url: String, val body: String)
+
+    /** Every request of the HTTP client, with method and body. */
+    val calls = mutableListOf<Call>()
+
+    /** The body of the answer to a request; `null` gives the default answer. */
+    var answer: (Call) -> String? = { null }
+
+    /** Requests for which the host does not answer at all, as if nothing listened there. */
+    var unreachable: (Call) -> Boolean = { false }
+
+    /** Ports that [isPortInUse] reports as taken. */
+    val portsInUse = mutableSetOf<Int>()
+
     override val limits = object : UserLimitsReader {
         override fun read(): UserLimits? = userLimits
     }
@@ -55,8 +72,13 @@ class FakePlatformServices(
 
     override fun httpEngine(): HttpClientEngine = MockEngine { request ->
         requests += request.url.toString()
-        if (solrStatus.value < 300) respond("""{"mode":"solrcloud"}""", solrStatus) else respondError(solrStatus)
+        val call = Call(request.method.value, request.url.toString(), request.body.toByteArray().decodeToString())
+        calls += call
+        if (unreachable(call)) throw IOException("Connection refused: ${request.url.host}")
+        if (solrStatus.value < 300) respond(answer(call) ?: """{"mode":"solrcloud"}""", solrStatus) else respondError(solrStatus)
     }
+
+    override suspend fun isPortInUse(port: Int): Boolean = port in portsInUse
 
     override val tempDir = "/tmp"
     override fun absolutePath(path: String) = path

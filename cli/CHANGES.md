@@ -77,3 +77,23 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - `solr.port` stays `SOLR_PORT` (the instance the CLI operates on); the JVM system property
   `solr.port.bind` is derived from it when starting Solr
 - The config file accepts camelCase keys and normalizes them to kebab-case
+
+## `start` and `restart`
+
+- `-D<name>=<value>` passes a system property to Solr, as `bin/solr` did (an exception to the
+  reserved short flags)
+- Solr gets the environment of the CLI, so variables such as `SOLR_MODULES` reach the node
+- `start` refuses a port that anything listens on, not only another Solr
+- `restart` stops the node on the port and starts it again with the options of `start`
+
+## `start example`
+
+- `bin/solr start -e <name>` is now `bin/solr start example <name>`; the options of `start` (`-p`, `-m`,
+  `--jvm-opts`, `--solr-home`, `-z`, `--user-managed`, ...) follow the example name
+- `-y` is no longer a short form of `--no-prompt` (short flags are reserved for `-c -p -z -s -h`)
+- `--url-scheme` is gone: the scheme follows `solr.ssl.enabled`
+- `--script` is gone: nodes are started by the CLI itself, not through `bin/solr`
+- Each node of the cloud example logs to `<node>/logs`, also when `SOLR_LOGS_DIR` is set, so that
+  nodes on one machine never share a `solr.log`
+- The examples do not check user limits (ulimit), as before
+- The `secure` example is not available yet

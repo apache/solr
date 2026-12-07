@@ -18,6 +18,7 @@
 package org.apache.solr.cli.commands
 
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
+import com.github.ajalt.clikt.core.BaseCliktCommand
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.parameters.groups.provideDelegate
 import com.github.ajalt.clikt.parameters.options.flag
@@ -117,24 +118,24 @@ internal class StopCommand : SuspendingCliktCommand(name = "stop") {
                 stopKey = stopKey ?: settings[SettingKeys.STOP_KEY],
                 wait = (waitSeconds ?: settings[SettingKeys.STOP_WAIT_SECONDS]).seconds,
             )
-            if (!report(target, result)) failed = true
+            if (!reportStop(target, result)) failed = true
             if (result != StopResult.Failed) pidFiles?.delete(target.port)
         }
         if (failed) currentContext.exitProcess(1)
     }
 
-    /** Tells the user how stopping [target] went; returns whether Solr is gone. */
-    private fun report(target: SolrProcess, result: StopResult): Boolean {
-        when (result) {
-            StopResult.Graceful -> success("Solr process ${target.pid} on port ${target.port} stopped.")
-            StopResult.NotRunning -> info("Solr process ${target.pid} on port ${target.port} was not running.")
-            StopResult.Terminated -> warn("Solr process ${target.pid} did not stop on its own and was terminated.")
-            StopResult.Killed -> warn("Solr process ${target.pid} ignored the request to terminate and was killed.")
-            StopResult.Failed -> err(message = "Failed to stop Solr process ${target.pid} on port ${target.port}.")
-        }
-        return result != StopResult.Failed
-    }
-
     override fun helpEpilog(context: Context): String =
         "NOTE: To see if any Solr servers are running, do: solr status"
+}
+
+/** Tells the user how stopping [target] went; returns whether Solr is gone. */
+internal fun BaseCliktCommand<*>.reportStop(target: SolrProcess, result: StopResult): Boolean {
+    when (result) {
+        StopResult.Graceful -> success("Solr process ${target.pid} on port ${target.port} stopped.")
+        StopResult.NotRunning -> info("Solr process ${target.pid} on port ${target.port} was not running.")
+        StopResult.Terminated -> warn("Solr process ${target.pid} did not stop on its own and was terminated.")
+        StopResult.Killed -> warn("Solr process ${target.pid} ignored the request to terminate and was killed.")
+        StopResult.Failed -> err(message = "Failed to stop Solr process ${target.pid} on port ${target.port}.")
+    }
+    return result != StopResult.Failed
 }
