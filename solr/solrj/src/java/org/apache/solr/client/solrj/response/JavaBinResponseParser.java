@@ -18,9 +18,6 @@ package org.apache.solr.client.solrj.response;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.Collections;
-import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Set;
 import org.apache.solr.common.util.JavaBinCodec;
 import org.apache.solr.common.util.NamedList;
@@ -54,13 +51,16 @@ public class JavaBinResponseParser extends ResponseParser {
     return new JavaBinCodec(null, stringCache);
   }
 
-  // Ordered, since it becomes SolrJ's 'Accept' header: the Solr-specific type is preferred.
   private static final Set<String> CONTENT_TYPES =
-      Collections.unmodifiableSet(
-          new LinkedHashSet<>(List.of(JAVABIN_CONTENT_TYPE_V2, JAVABIN_CONTENT_TYPE)));
+      Set.of(JAVABIN_CONTENT_TYPE, JAVABIN_CONTENT_TYPE_V2);
 
   @Override
   public Set<String> getContentTypes() {
     return CONTENT_TYPES;
+  }
+
+  @Override
+  public String getPreferredContentType() {
+    return JAVABIN_CONTENT_TYPE_V2;
   }
 }

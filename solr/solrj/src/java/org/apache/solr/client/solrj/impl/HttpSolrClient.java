@@ -25,8 +25,10 @@ import java.lang.reflect.Constructor;
 import java.net.MalformedURLException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -175,8 +177,22 @@ public abstract class HttpSolrClient extends SolrClient {
     if (headers != null && headers.keySet().stream().anyMatch("Accept"::equalsIgnoreCase)) {
       return null;
     }
-    final Collection<String> contentTypes = responseParser(solrRequest).getContentTypes();
-    return contentTypes.isEmpty() ? null : String.join(", ", contentTypes);
+    return acceptHeaderFor(responseParser(solrRequest));
+  }
+
+  /** The parser's MIME types, its preferred one first, or {@code null} if it accepts anything. */
+  static String acceptHeaderFor(ResponseParser parser) {
+    final Set<String> contentTypes = parser.getContentTypes();
+    if (contentTypes.isEmpty()) {
+      return null;
+    }
+    final String preferred = parser.getPreferredContentType();
+    final List<String> ordered = new ArrayList<>(contentTypes.size());
+    if (preferred != null) {
+      ordered.add(preferred);
+    }
+    contentTypes.stream().filter(ct -> !ct.equals(preferred)).forEach(ordered::add);
+    return String.join(", ", ordered);
   }
 
   protected boolean isMultipart(RequestWriter.ContentWriter contentWriter) {

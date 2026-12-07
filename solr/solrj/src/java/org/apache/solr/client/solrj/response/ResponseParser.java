@@ -82,4 +82,15 @@ public abstract class ResponseParser {
    * @return the MIME types that this parser is capable of parsing. Never null.
    */
   public abstract Set<String> getContentTypes();
+
+  /**
+   * The MIME type, from {@link #getContentTypes()}, that this parser prefers. SolrJ lists it first
+   * in the 'Accept' header it sends.
+   *
+   * @return the preferred MIME type; by default the only one if there is exactly one, else null
+   */
+  public String getPreferredContentType() {
+    final Set<String> contentTypes = getContentTypes();
+    return contentTypes.size() == 1 ? contentTypes.iterator().next() : null;
+  }
 }
