@@ -24,9 +24,12 @@ front of them.
 markers into `dev-docs/high-scrutiny-files.txt`, the single
 machine-readable list that PR automation reads. The list also carries
 path rules for directories where every file deserves scrutiny (the
-shipped configsets, the shared collection1 test configuration). PR
+shipped configsets, the shared collection1 test configuration, the
+security package). PR
 automation flags any change touching a listed path and quotes the
-reason, so committers see the flag and the reason on the PR itself.
+reason, so committers see the flag and the reason on the PR itself. In
+this change the flag is the `high-scrutiny` label in
+`.github/labeler.yml`, whose globs mirror the compiled list.
 
 == Keeping the list honest
 
@@ -35,7 +38,9 @@ The list is generated, never edited by hand. CI runs the script with
 markers in the tree, so the list cannot drift as files are renamed,
 added, or unmarked. To add a file, add its marker; to remove one, remove
 the marker; then re-run the script and commit the regenerated list with
-the change.
+the change. The script skips the files that document the format itself
+(this note, the script, and AGENTS.md), so quoting the marker format
+there does not register those files.
 
 == Scope of the flag
 

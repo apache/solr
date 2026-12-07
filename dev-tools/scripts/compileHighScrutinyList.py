@@ -39,12 +39,22 @@ MARKER = "HIGH-SCRUTINY:"
 SCAN_LINES = 100
 LIST_PATH = Path("dev-docs/high-scrutiny-files.txt")
 
+# Files that document the marker format quote it, so the scanner would
+# mistake the quotation for a marker. Skip them: they are the mechanism,
+# not files under scrutiny.
+EXCLUDED = {
+    "AGENTS.md",
+    "dev-docs/high-scrutiny.adoc",
+    "dev-tools/scripts/compileHighScrutinyList.py",
+}
+
 # Path rules live here rather than in per-file markers: a whole directory
 # can deserve scrutiny even though no single file in it stands out.
 # Each entry is (glob, reason).
 PATH_RULES = [
     ("solr/server/solr/configsets/**", "shipped configsets; changes reach every user who starts from them"),
     ("solr/core/src/test-files/solr/collection1/conf/**", "shared test configuration for the collection1 core"),
+    ("solr/core/src/java/org/apache/solr/security/**", "security package; authentication, authorization, and audit code"),
 ]
 
 HEADER = """\
@@ -77,6 +87,8 @@ def tracked_files(root: Path) -> list[str]:
 def scan(root: Path) -> list[tuple[str, str]]:
     entries = []
     for rel in tracked_files(root):
+        if rel in EXCLUDED:
+            continue
         path = root / rel
         try:
             with open(path, encoding="utf-8", errors="strict") as f:

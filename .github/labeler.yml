@@ -236,3 +236,20 @@ cat:security:
   - changed-files:
       - any-glob-to-any-file:
           - '**/org/apache/solr/security/**'
+
+# Add 'high-scrutiny' label to any PR touching a file or path on the
+# HIGH-SCRUTINY list (dev-docs/high-scrutiny-files.txt). Keep these globs
+# in step with that list; it is the source of truth for what is flagged
+# and why.
+high-scrutiny:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "solr/server/solr/configsets/**"
+          - "solr/core/src/test-files/solr/collection1/conf/**"
+          - "solr/core/src/java/org/apache/solr/security/**"
+          - "solr/core/src/java/org/apache/solr/search/CaffeineCache.java"
+          - "solr/core/src/test-files/solr/collection1/conf/solrconfig-minimal.xml"
+          - "solr/server/solr/configsets/_default/conf/solrconfig.xml"
+          - "solr/solrj/src/java/org/apache/solr/common/SolrDocument.java"
+          - "solr/solrj/src/java/org/apache/solr/common/SolrInputDocument.java"
+          - "solr/solrj/src/java/org/apache/solr/common/util/NamedList.java"
