@@ -54,6 +54,9 @@ class FakePlatformServices(
     /** The body of the answer to a request; `null` gives the default answer. */
     var answer: (Call) -> String? = { null }
 
+    /** Status code to fail a request with; `null` answers as usual. */
+    var failWith: (Call) -> HttpStatusCode? = { null }
+
     /** Requests for which the host does not answer at all, as if nothing listened there. */
     var unreachable: (Call) -> Boolean = { false }
 
@@ -80,6 +83,7 @@ class FakePlatformServices(
         val call = Call(request.method.value, request.url.toString(), request.body.toByteArray().decodeToString())
         calls += call
         if (unreachable(call)) throw IOException("Connection refused: ${request.url.host}")
+        failWith(call)?.let { return@MockEngine respondError(it) }
         if (solrStatus.value < 300) respond(answer(call) ?: """{"mode":"solrcloud"}""", solrStatus) else respondError(solrStatus)
     }
 

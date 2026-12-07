@@ -135,6 +135,43 @@ class SolrAdminTest {
     }
 
     @Test
+    fun collectionIsDeletedWithDelete() = runBlocking {
+        client().use { Collections(it, "http://h:8983/solr").delete("films") }
+        val delete = calls.single()
+        assertEquals(HttpMethod.Delete, delete.method)
+        assertEquals("http://h:8983/api/collections/films", delete.url)
+    }
+
+    @Test
+    fun configNameOfACollectionComesFromItsStatus() = runBlocking {
+        val name = client { """{"name":"films","properties":{"configName":"films_conf"}}""" }.use {
+            Collections(it, "http://h:8983/solr").configName("films")
+        }
+        assertEquals("films_conf", name)
+        assertEquals("http://h:8983/api/collections/films", calls.single().url)
+    }
+
+    @Test
+    fun configsetIsDeletedWithDelete() = runBlocking {
+        client().use { Configsets(it, "http://h:8983/solr").delete("films") }
+        val delete = calls.single()
+        assertEquals(HttpMethod.Delete, delete.method)
+        assertEquals("http://h:8983/api/configsets/films", delete.url)
+    }
+
+    @Test
+    fun coreIsUnloadedWithItsIndexAndDirectories() = runBlocking {
+        client().use { Cores(it, "http://h:8983/solr").unload("films") }
+        val unload = calls.single()
+        assertEquals(HttpMethod.Post, unload.method)
+        assertEquals("http://h:8983/api/cores/films/unload", unload.url)
+        val body = json(unload)
+        listOf("deleteIndex", "deleteDataDir", "deleteInstanceDir").forEach {
+            assertEquals("true", body[it]!!.jsonPrimitive.content, it)
+        }
+    }
+
+    @Test
     fun documentsArePostedToTheUpdateHandlerAndCommitted() = runBlocking {
         client().use { http ->
             val documents = Documents(http, "http://h:8983/solr")

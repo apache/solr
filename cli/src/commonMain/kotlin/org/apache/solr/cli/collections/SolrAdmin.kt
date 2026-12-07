@@ -18,6 +18,8 @@
 package org.apache.solr.cli.collections
 
 import io.ktor.http.ContentType
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -34,6 +36,16 @@ internal fun v2Url(solrUrl: String): String {
     val pathStart = url.indexOf('/', url.indexOf("://") + 3)
     return url.substring(0, pathStart) + "/api"
 }
+
+/**
+ * The directory with `solrconfig.xml` for [config]: a configset directory, its `conf` directory, or
+ * the name of a configset bundled in [serverDir]; `null` if there is none.
+ */
+internal fun configsetDir(config: String, serverDir: Path?): Path? = listOfNotNull(
+    Path(config),
+    Path(config, "conf"),
+    serverDir?.let { Path(it, "solr", "configsets", config, "conf") },
+).firstOrNull { SystemFileSystem.exists(Path(it, "solrconfig.xml")) }
 
 private suspend fun SolrHttpClient.getObject(url: String): JsonObject = SolrJson.parseToJsonElement(get(url).body).jsonObject
 
@@ -59,6 +71,14 @@ internal class Collections(private val client: SolrHttpClient, solrUrl: String) 
         client.post("$api/collections", body.toString())
     }
 
+    suspend fun delete(name: String) {
+        client.delete("$api/collections/$name")
+    }
+
+    /** The configset that collection [name] uses, `null` if its status names none. */
+    suspend fun configName(name: String): String? =
+        client.getObject("$api/collections/$name")["properties"]?.jsonObject?.get("configName")?.jsonPrimitive?.content
+
     /** Names of the live nodes, such as `127.0.0.1:8983_solr`. */
     suspend fun liveNodes(): Set<String> = client.getObject("$api/cluster/nodes").strings("nodes").toSet()
 }
@@ -73,6 +93,10 @@ internal class Configsets(private val client: SolrHttpClient, solrUrl: String) {
     /** Uploads [zip], a ZIP archive with `solrconfig.xml` at its root, as configset [name]. */
     suspend fun upload(name: String, zip: ByteArray) {
         client.put("$api/configsets/$name", zip)
+    }
+
+    suspend fun delete(name: String) {
+        client.delete("$api/configsets/$name")
     }
 }
 
@@ -93,6 +117,16 @@ internal class Cores(private val client: SolrHttpClient, private val solrUrl: St
             put("instanceDir", instanceDir)
         }
         client.post("$api/cores", body.toString())
+    }
+
+    /** Unloads core [name] and deletes its index, data and instance directories. */
+    suspend fun unload(name: String) {
+        val body = buildJsonObject {
+            put("deleteIndex", true)
+            put("deleteDataDir", true)
+            put("deleteInstanceDir", true)
+        }
+        client.post("$api/cores/$name/unload", body.toString())
     }
 
     /** The directory the node creates cores in, usually its Solr home. */

@@ -231,4 +231,8 @@ abstract class SolrCliTestBase {
         val response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString())
         return Regex("\"" + Regex.escape(name) + "\"").containsMatchIn(response.body())
     }
+
+    /** Asks the node on `${SOLR_PORT}` whether the configset exists. */
+    fun configExists(name: String): Boolean =
+        Regex("\"" + Regex.escape(name) + "\"").containsMatchIn(http("/api/configsets"))
 }
