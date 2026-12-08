@@ -91,7 +91,7 @@ internal class CreateCommand : SuspendingCliktCommand(name = "create") {
         val dir = configsetDir(confDir, serverDir) ?: throw CliktError("Specified configuration directory $confDir not found!")
         val baseUrl = connection.solrUrl()
 
-        SolrHttpClient(platform().httpEngine(), settings).use { client ->
+        SolrHttpClient(platform().httpEngine(settings), settings).use { client ->
             val mode = SolrProbe(client).mode(baseUrl)
             warnAboutDefaultConfigset(baseUrl)
             if (mode.isCloud) createCollection(client, baseUrl, dir) else createCore(client, baseUrl, dir)

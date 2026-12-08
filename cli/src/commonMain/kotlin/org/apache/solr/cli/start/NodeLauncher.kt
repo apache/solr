@@ -214,7 +214,7 @@ internal class NodeLauncher(
         val wait = settings[SettingKeys.START_WAIT_SECONDS]
         val port = context.port
         command.info("Waiting up to $wait seconds to see Solr running on port $port ...")
-        val ready = SolrHttpClient(platform.httpEngine(), settings).use { client ->
+        val ready = SolrHttpClient(platform.httpEngine(settings), settings).use { client ->
             waitUntilReady(
                 client = client,
                 baseUrl = "${context.scheme.name}://127.0.0.1:$port/solr",

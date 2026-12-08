@@ -81,7 +81,7 @@ internal class ConfigCommand : SuspendingCliktCommand(name = "config") {
         debug(verbose) { body }
 
         val status = try {
-            SolrHttpClient(platform().httpEngine(), settings).use { client ->
+            SolrHttpClient(platform().httpEngine(settings), settings).use { client ->
                 val answer = SolrJson.parseToJsonElement(client.post(url, body).body).jsonObject
                 answer["responseHeader"]?.jsonObject?.get("status")?.jsonPrimitive?.intOrNull to answer.toString()
             }

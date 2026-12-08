@@ -45,7 +45,7 @@ internal class ApiCommand : SuspendingCliktCommand(name = "api") {
 
     override suspend fun run() {
         val settings = settings().withOverrides(listOfNotNull(credentials?.let { SettingKeys.CREDENTIALS.key to it }).toMap())
-        val body = SolrHttpClient(platform().httpEngine(), settings).use { it.get(solrUrl).body }
+        val body = SolrHttpClient(platform().httpEngine(settings), settings).use { it.get(solrUrl).body }
         val json = try {
             SolrJson.parseToJsonElement(body)
         } catch (_: SerializationException) {

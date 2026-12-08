@@ -46,7 +46,7 @@ internal class HealthCheckCommand : SuspendingCliktCommand(name = "healthcheck")
     override suspend fun run() {
         val settings = connection.effectiveSettings()
         val baseUrl = connection.solrUrl()
-        val report = SolrHttpClient(platform().httpEngine(), settings).use { client ->
+        val report = SolrHttpClient(platform().httpEngine(settings), settings).use { client ->
             if (!SolrProbe(client).mode(baseUrl).isCloud) throw CliktError("Healthcheck tool only works in Solr Cloud mode.")
             CollectionHealth(client).report(baseUrl, collection)
         }

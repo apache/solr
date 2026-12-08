@@ -17,20 +17,30 @@
 
 package org.apache.solr.cli.platform
 
+import com.github.ajalt.clikt.core.CliktError
 import com.sun.security.auth.module.UnixSystem
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.cio.CIO
+import io.ktor.network.tls.addKeyStore
 import java.io.File
+import java.io.IOException
 import java.lang.ProcessBuilder.Redirect
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.GeneralSecurityException
+import java.security.KeyStore
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import org.apache.solr.cli.domain.UserLimits
 import org.apache.solr.cli.service.JvmServiceHost
 import org.apache.solr.cli.service.ServiceHost
+import org.apache.solr.cli.settings.SettingKey
+import org.apache.solr.cli.settings.SettingKeys
+import org.apache.solr.cli.settings.Settings
 import org.apache.solr.cli.stream.SolrJStreamEngine
 import org.apache.solr.cli.stream.StreamEngine
 import org.apache.solr.cli.zk.SolrJZkClient
@@ -48,6 +58,22 @@ object JvmPlatformServices : PlatformServices {
         if (Files.isDirectory(Path.of("/run/systemd/system"))) JvmServiceHost() else null
     }
     override fun httpEngine(): HttpClientEngine = CIO.create()
+
+    override fun httpEngine(settings: Settings): HttpClientEngine {
+        val trustStore = settings.store(CLIENT_TRUST_STORE, NODE_TRUST_STORE)
+        val keyStore = settings.store(CLIENT_KEY_STORE, NODE_KEY_STORE)
+        if (trustStore == null && keyStore == null) return httpEngine()
+        return CIO.create {
+            https {
+                if (trustStore != null) {
+                    val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+                    factory.init(trustStore.first)
+                    trustManager = factory.trustManagers.first { it is X509TrustManager }
+                }
+                if (keyStore != null) addKeyStore(keyStore.first, keyStore.second)
+            }
+        }
+    }
     override val tempDir: String get() = Path.of(System.getProperty("java.io.tmpdir")).toRealPath().toString()
     override fun absolutePath(path: String): String = Path.of(path).toAbsolutePath().normalize().toString()
     override suspend fun readStdin(): ByteArray = runInterruptible(Dispatchers.IO) { System.`in`.readBytes() }
@@ -62,7 +88,7 @@ object JvmPlatformServices : PlatformServices {
             val output = process.inputStream.bufferedReader().use { it.readText() }
             process.waitFor()
             parseJavaMajorVersion(output)
-        } catch (_: java.io.IOException) {
+        } catch (_: IOException) {
             null
         }
     }
@@ -73,6 +99,38 @@ object JvmPlatformServices : PlatformServices {
 }
 
 private const val FOREGROUND_GRACE_SECONDS = 30L
+
+/** The settings of a key or trust store. */
+private class StoreKeys(val path: SettingKey<String>, val password: SettingKey<String>, val type: SettingKey<String>)
+
+private val CLIENT_TRUST_STORE = StoreKeys(
+    SettingKeys.SSL_CLIENT_TRUST_STORE, SettingKeys.SSL_CLIENT_TRUST_STORE_PASSWORD, SettingKeys.SSL_CLIENT_TRUST_STORE_TYPE,
+)
+private val NODE_TRUST_STORE = StoreKeys(
+    SettingKeys.SSL_TRUST_STORE, SettingKeys.SSL_TRUST_STORE_PASSWORD, SettingKeys.SSL_TRUST_STORE_TYPE,
+)
+private val CLIENT_KEY_STORE = StoreKeys(
+    SettingKeys.SSL_CLIENT_KEY_STORE, SettingKeys.SSL_CLIENT_KEY_STORE_PASSWORD, SettingKeys.SSL_CLIENT_KEY_STORE_TYPE,
+)
+private val NODE_KEY_STORE = StoreKeys(SettingKeys.SSL_KEY_STORE, SettingKeys.SSL_KEY_STORE_PASSWORD, SettingKeys.SSL_KEY_STORE_TYPE)
+
+/**
+ * The [client] store with its password, else the [node] store the nodes use, as the CLI of
+ * bin/solr did; `null` if neither is set.
+ */
+private fun Settings.store(client: StoreKeys, node: StoreKeys): Pair<KeyStore, CharArray?>? {
+    val keys = if (getOrNull(client.path) != null) client else node
+    val path = getOrNull(keys.path) ?: return null
+    val password = getOrNull(keys.password)?.toCharArray()
+    val type = getOrNull(keys.type) ?: getOrNull(node.type) ?: "PKCS12"
+    return try {
+        KeyStore.getInstance(type).apply { File(path).inputStream().use { load(it, password) } } to password
+    } catch (e: IOException) {
+        throw CliktError("Cannot read the store $path of ${keys.path.key}: ${e.message}")
+    } catch (e: GeneralSecurityException) {
+        throw CliktError("Cannot read the store $path of ${keys.path.key}: ${e.message}")
+    }
+}
 
 /**
  * The major version in the output of `java -version`, `null` if there is none. The version line is

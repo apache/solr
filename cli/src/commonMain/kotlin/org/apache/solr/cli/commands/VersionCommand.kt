@@ -57,7 +57,7 @@ internal class VersionCommand : SuspendingCliktCommand(name = "version") {
         echo(clientVersionLine(instance.context().installDir))
         val url = solrUrl ?: return
         val settings = settings().withOverrides(listOfNotNull(credentials?.let { SettingKeys.CREDENTIALS.key to it }).toMap())
-        val info = SolrHttpClient(platform().httpEngine(), settings).use {
+        val info = SolrHttpClient(platform().httpEngine(settings), settings).use {
             SolrJson.parseToJsonElement(it.get("${normalizeSolrUrl(url)}/admin/info/system").body) as JsonObject
         }
         val version = ((info["lucene"] as? JsonObject)?.get("solr-impl-version") as? JsonPrimitive)?.content
