@@ -22,8 +22,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrResponse;
@@ -33,7 +35,9 @@ import org.apache.solr.client.solrj.request.RequestWriter;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.client.solrj.response.CollectionAdminResponse;
 import org.apache.solr.client.solrj.response.ConfigSetAdminResponse;
+import org.apache.solr.common.params.CollectionAdminParams;
 import org.apache.solr.common.params.CollectionParams;
+import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.ContentStream;
@@ -63,11 +67,39 @@ public class MirroredSolrRequest<T extends SolrResponse> {
   }
 
   public static class MirroredAdminRequest extends CollectionAdminRequest<CollectionAdminResponse> {
+    /** Actions that name their collection with {@code name} rather than {@code collection}. */
+    private static final Set<CollectionParams.CollectionAction> NAME_PARAM_ACTIONS =
+        EnumSet.of(
+            CollectionParams.CollectionAction.CREATE,
+            CollectionParams.CollectionAction.DELETE,
+            CollectionParams.CollectionAction.RELOAD,
+            CollectionParams.CollectionAction.RENAME,
+            CollectionParams.CollectionAction.COLLECTIONPROP);
+
     private SolrParams params;
 
     public MirroredAdminRequest(CollectionParams.CollectionAction action, SolrParams params) {
       super(action);
       this.params = params;
+    }
+
+    /**
+     * Returns the collection a Collections API request acts on, or null if it names none.
+     *
+     * @param action the request action
+     * @param params the request parameters
+     */
+    public static String targetCollection(
+        CollectionParams.CollectionAction action, SolrParams params) {
+      return params.get(
+          NAME_PARAM_ACTIONS.contains(action)
+              ? CommonParams.NAME
+              : CollectionAdminParams.COLLECTION);
+    }
+
+    /** Returns the collection this request acts on, or null if it names none. */
+    public String getTargetCollection() {
+      return targetCollection(action, getParams());
     }
 
     @Override
