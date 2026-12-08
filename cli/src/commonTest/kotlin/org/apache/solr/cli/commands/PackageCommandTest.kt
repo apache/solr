@@ -533,9 +533,10 @@ class PackageCommandTest {
         assertEquals(1, platform.calls.count { it.method == "DELETE" && it.url == "$api/cluster/packages/question-answer/versions/1.0.0" })
         val files = listOf("/package/question-answer/1.0.0/question-answer-1.0.0.jar", "/package/question-answer/1.0.0/manifest.json")
         files.forEach { file ->
-            assertTrue("rm /packagestore$file recursive=false" in zk.operations, zk.operations.toString())
             assertTrue(platform.calls.any { it.method == "DELETE" && it.url == "$api/cluster/filestore/files$file" })
         }
+        // the file store removes its own ZooKeeper entries (SOLR-17733)
+        assertTrue(zk.operations.none { it.startsWith("rm /packagestore") }, zk.operations.toString())
         assertContains(result.out, "Package uninstalled: question-answer:1.0.0")
     }
 
