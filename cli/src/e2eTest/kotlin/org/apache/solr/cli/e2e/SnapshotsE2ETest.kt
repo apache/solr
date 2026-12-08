@@ -53,6 +53,14 @@ class SnapshotsE2ETest : SolrCliTestBase() {
     }
 
     @Test
+    fun deletingASnapshotThatDoesNotExistChangesNothing() {
+        cli.run("snapshot delete -c films --snapshot-name never_created")
+            .assertContains("Snapshot with name never_created does not exist for collection films; nothing to delete.")
+        cli.runFail("snapshot delete -c no_such_collection --snapshot-name never_created")
+            .assertContains("Failed to delete a snapshot with name never_created for collection no_such_collection")
+    }
+
+    @Test
     fun creatingAnExistingSnapshotFails() {
         cli.run("snapshot create -c films --snapshot-name snapshot2")
         cli.runFail("snapshot create -c films --snapshot-name snapshot2")

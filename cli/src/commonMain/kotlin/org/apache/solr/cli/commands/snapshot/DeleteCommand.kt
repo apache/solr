@@ -28,7 +28,11 @@ internal class DeleteCommand : SnapshotSubcommand(name = "delete") {
     private val snapshot by snapshotNameOption()
 
     override suspend fun run() {
-        withSnapshots("Failed to delete a snapshot with name $snapshot for collection $collection") { it.delete(collection, snapshot) }
-        success("Successfully deleted snapshot with name $snapshot for collection $collection")
+        val deleted = withSnapshots("Failed to delete a snapshot with name $snapshot for collection $collection") { it.delete(collection, snapshot) }
+        if (deleted) {
+            success("Successfully deleted snapshot with name $snapshot for collection $collection")
+        } else {
+            echo("Snapshot with name $snapshot does not exist for collection $collection; nothing to delete.")
+        }
     }
 }

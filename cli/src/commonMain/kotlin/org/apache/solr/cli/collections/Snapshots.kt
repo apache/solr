@@ -31,8 +31,9 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import org.apache.solr.cli.http.SolrApiError
+import org.apache.solr.cli.http.SolrApiException
 import org.apache.solr.cli.http.SolrHttpClient
-import org.apache.solr.cli.http.normalizeSolrUrl
 import org.apache.solr.cli.utils.SolrJson
 
 /** A snapshot of a collection, as the snapshots API lists it. */
@@ -63,20 +64,28 @@ internal class Snapshots(private val client: SolrHttpClient, solrUrl: String) {
 
     private val api = v2Url(solrUrl)
 
-    private val solr = normalizeSolrUrl(solrUrl)
-
     private fun snapshotsOf(collection: String) = "$api/collections/${collection.encodeURLParameter()}/snapshots"
 
-    /** Through the v1 API: Solr's v2 create answers 405, as JAX-RS routes it to the delete endpoint. */
     suspend fun create(collection: String, name: String) {
-        client.get(
-            "$solr/admin/collections?action=CREATESNAPSHOT&collection=${collection.encodeURLParameter()}" +
-                "&commitName=${name.encodeURLParameter()}",
-        )
+        client.post("${snapshotsOf(collection)}/${name.encodeURLParameter()}", "{}")
     }
 
-    suspend fun delete(collection: String, name: String) {
-        client.delete("${snapshotsOf(collection)}/${name.encodeURLParameter()}")
+    /** Deletes the snapshot [name] of [collection]; `false` if the collection has no such snapshot. */
+    suspend fun delete(collection: String, name: String): Boolean {
+        try {
+            client.delete("${snapshotsOf(collection)}/${name.encodeURLParameter()}")
+            return true
+        } catch (e: SolrApiException) {
+            // Solr answers 404 for a missing collection too, so the listing tells the two apart
+            if ((e.error as? SolrApiError.Http)?.code != 404) throw e
+            val listed = try {
+                list(collection)
+            } catch (_: SolrApiException) {
+                throw e
+            }
+            if (listed.any { it.name == name }) throw e
+            return false
+        }
     }
 
     suspend fun list(collection: String): List<Snapshot> {
