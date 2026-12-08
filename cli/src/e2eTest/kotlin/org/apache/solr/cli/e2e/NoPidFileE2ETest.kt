@@ -21,7 +21,6 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeFalse
-import org.junit.jupiter.api.BeforeEach
 
 /**
  * Port of the CATS `NoPidFileTest`: a node whose PID file is gone, as with a foreground start in a
@@ -29,8 +28,7 @@ import org.junit.jupiter.api.BeforeEach
  */
 class NoPidFileE2ETest : SolrCliTestBase() {
 
-    @BeforeEach
-    fun needsVisibleArguments() {
+    private fun needsVisibleArguments() {
         // ProcessHandle does not show the arguments of other processes on Windows
         assumeFalse(System.getProperty("os.name").startsWith("Windows"), "process arguments are not visible on Windows")
     }
@@ -44,10 +42,12 @@ class NoPidFileE2ETest : SolrCliTestBase() {
 
     @Test
     fun statusFindsARunningNodeThatHasNoPidFile() {
+        needsVisibleArguments()
         startSolrWithoutPidFile()
         cli.run("status").assertContains("running on port \${SOLR_PORT}")
     }
 
+    /** Where the process cannot be seen, as on Windows, the stop port of the node on the port still works. */
     @Test
     fun stopByPortWorksWithoutAPidFile() {
         startSolrWithoutPidFile()
