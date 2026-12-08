@@ -46,7 +46,8 @@ class YamlSource(text: String) : SettingsSource {
                 val part = name.content.toKebabCase()
                 flatten(if (prefix.isEmpty()) part else "$prefix.$part", child)
             }
-            is YamlList -> put(prefix, node.items.joinToString(LIST_SEPARATOR) { (it as? YamlScalar)?.content.orEmpty() })
+            // ends with the separator, so one item with spaces stays one item
+            is YamlList -> put(prefix, node.items.joinToString(LIST_SEPARATOR, postfix = LIST_SEPARATOR) { (it as? YamlScalar)?.content.orEmpty() })
             is YamlScalar -> put(prefix, node.content)
             is YamlNull -> Unit
             else -> Unit

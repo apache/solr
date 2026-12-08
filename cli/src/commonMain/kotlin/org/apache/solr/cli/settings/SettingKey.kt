@@ -37,6 +37,8 @@ class SettingKey<T> private constructor(
     val key: String,
     val default: T?,
     val isBoolean: Boolean,
+    // a list's separators may be whitespace that trimming would lose; its parser drops blank items
+    private val trimmed: Boolean = true,
     private val parser: (String) -> T,
 ) {
 
@@ -45,7 +47,7 @@ class SettingKey<T> private constructor(
 
     /** Parses [raw], naming the key and environment variable if the value is invalid. */
     fun parse(raw: String): T = try {
-        parser(raw.trim())
+        parser(if (trimmed) raw.trim() else raw)
     } catch (e: IllegalArgumentException) {
         throw IllegalArgumentException(
             "Invalid value '$raw' for setting $key (environment variable $envName)",
@@ -75,7 +77,7 @@ class SettingKey<T> private constructor(
             }
 
         /** A whitespace separated list; a list of the config file keeps its items, spaces and all. */
-        fun list(key: String, default: List<String>? = null) = SettingKey(key, default, false, ::listItems)
+        fun list(key: String, default: List<String>? = null) = SettingKey(key, default, false, trimmed = false, parser = ::listItems)
     }
 }
 
