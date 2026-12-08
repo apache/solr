@@ -23,6 +23,7 @@ import org.gradle.tooling.GradleConnector
 
 def cliDir = file("$rootDir/cli")
 def cliInstallDir = file("$cliDir/build/install/solr")
+def cliRuntimeArtifacts = file("$cliDir/build/runtime-artifacts.txt")
 
 tasks.register('buildCli') {
   group = 'build'
@@ -32,9 +33,10 @@ tasks.register('buildCli') {
   inputs.files(file("$cliDir/build.gradle.kts"), file("$cliDir/settings.gradle.kts"), file("$cliDir/gradle/libs.versions.toml"))
   inputs.file(file("$rootDir/gradle/libs.versions.toml"))
   outputs.dir(cliInstallDir)
+  outputs.file(cliRuntimeArtifacts)
 
   doLast {
-    runCliBuild(['installDist'], [])
+    runCliBuild(['installDist', 'runtimeArtifacts'], [])
   }
 }
 
@@ -57,3 +59,5 @@ ext.runCliBuild = { List<String> tasks, List<String> arguments ->
 }
 
 ext.cliInstallDir = cliInstallDir
+// The external jars of lib/cli, as group:name:version and file name, one per line
+ext.cliRuntimeArtifacts = cliRuntimeArtifacts

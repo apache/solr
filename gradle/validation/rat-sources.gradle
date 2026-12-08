@@ -187,8 +187,6 @@ allprojects {
           // solr/ui is a registered subproject with its own rat task, but it may be disabled
           exclude "ui"
 
-          // cli is an independent build with its own license checks
-          exclude "cli"
 
           break
 

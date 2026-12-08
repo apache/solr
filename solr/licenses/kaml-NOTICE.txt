@@ -1,0 +1,3 @@
+This product includes kaml, a YAML library for kotlinx.serialization
+https://github.com/charleskorn/kaml
+Copyright 2018-2023 Charles Korn

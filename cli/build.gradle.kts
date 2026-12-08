@@ -16,6 +16,7 @@
  */
 
 import com.diffplug.gradle.spotless.SpotlessExtension
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -142,6 +143,23 @@ tasks.register<Sync>("installDist") {
     }
     // lib/ of a distribution is Solr's shared library directory: the CLI's jars stay apart from it
     into("lib/cli") { from(runtimeFiles) }
+}
+
+// The external jars of lib/cli, one `group:name:version file` line each, for the license and
+// checksum checks of the Solr build (gradle/validation/jar-checks.gradle).
+tasks.register("runtimeArtifacts") {
+    val artifacts = configurations.named(requireNotNull(jvmMainCompilation.runtimeDependencyConfigurationName))
+        .flatMap { it.incoming.artifacts.resolvedArtifacts }
+    val output = layout.buildDirectory.file("runtime-artifacts.txt")
+    inputs.files(runtimeFiles)
+    outputs.file(output)
+    doLast {
+        val lines = artifacts.get().mapNotNull { artifact ->
+            val id = artifact.id.componentIdentifier as? ModuleComponentIdentifier ?: return@mapNotNull null
+            "${id.group}:${id.module}:${id.version} ${artifact.file.name}"
+        }
+        output.get().asFile.writeText(lines.sorted().joinToString("\n", postfix = "\n"))
+    }
 }
 
 // Needs a Solr distribution: `./gradlew -p solr/packaging dev`, or pass -Psolr.dist=<directory>.
