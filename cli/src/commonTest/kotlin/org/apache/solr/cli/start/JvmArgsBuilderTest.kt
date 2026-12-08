@@ -478,6 +478,12 @@ class JvmArgsBuilderTest {
     }
 
     @Test
+    fun theClientConfigIsOneArgumentWhateverItsPath() {
+        val path = "C:/Program Files/Zoë Solr/basicAuth.conf"
+        assertContains(plan("SOLR_AUTH_CLIENT_CONFIG" to path).javaArgs, "-Dsolr.httpclient.config=$path")
+    }
+
+    @Test
     fun authOptionsArePassedThrough() {
         assertContains(plan("SOLR_AUTH_OPTIONS" to "-Dbasicauth=solr:SolrRocks").javaArgs, "-Dbasicauth=solr:SolrRocks")
     }

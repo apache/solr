@@ -74,8 +74,14 @@ class SettingKey<T> private constructor(
                 }
             }
 
-        /** A whitespace separated list (also how list values of the config file are represented). */
-        fun list(key: String, default: List<String>? = null) =
-            SettingKey(key, default, false) { raw -> raw.split(Regex("""\s+""")).filter { it.isNotEmpty() } }
+        /** A whitespace separated list; a list of the config file keeps its items, spaces and all. */
+        fun list(key: String, default: List<String>? = null) = SettingKey(key, default, false, ::listItems)
     }
 }
+
+/** What separates the items of a config file list in its raw value. */
+internal const val LIST_SEPARATOR = "\n"
+
+/** The items of a raw list value: its lines if it has several, else its whitespace separated words. */
+internal fun listItems(raw: String): List<String> =
+    (if (LIST_SEPARATOR in raw) raw.split(LIST_SEPARATOR) else raw.split(Regex("""\s+"""))).filter { it.isNotBlank() }

@@ -20,6 +20,7 @@ package org.apache.solr.cli.e2e
 import java.io.File
 import java.util.Base64
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.AfterEach
 
@@ -65,9 +66,10 @@ class AuthE2ETest : SolrCliTestBase() {
             headers = basic,
         ).assertStatus(200).assertContains("\"status\":0")
 
-        // finds ZooKeeper through the local Solr, with the credentials of the config file
+        assertFalse("password" in config.readText(), "the password belongs in basicAuth.conf only")
+        // finds ZooKeeper through the local Solr, with the credentials of the basicAuth.conf the config file names
         session.run("auth disable").assertContains("Security has been disabled.")
-        assertTrue("# solr.credentials:" in config.readText(), config.readText())
+        assertTrue("# solr.auth.client-config:" in config.readText(), config.readText())
         awaitTrue("unauthenticated requests are accepted") { request("/solr/test/select?q=*:*").status == 200 }
         assertTrue("\"numFound\":0" in http("/solr/test/select?q=*:*"))
     }

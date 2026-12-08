@@ -83,6 +83,8 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - `solr.port` stays `SOLR_PORT` (the instance the CLI operates on); the JVM system property
   `solr.port.bind` is derived from it when starting Solr
 - The config file accepts camelCase keys and normalizes them to kebab-case
+- An item of a list in the config file stays one value, spaces and all; in an environment variable a
+  list is separated by whitespace
 
 ## `start` and `restart`
 
@@ -245,9 +247,15 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
   taking `true` or `false`, and `--block-unknown` must be `true` or `false`
 - `auth enable --update-include-file-only` and `auth disable --update-include-file-only` are now
   `--config-only`; `--solr-include-file` is gone: the CLI's config file (`--config`, `SOLR_CONFIG`)
-  takes the place of `solr.in.sh`/`solr.in.cmd`, and gets `solr.auth.type`, `solr.auth.options`
-  and `solr.credentials`, with earlier values commented out. Without a config file, `auth enable`
-  prints what to set
+  takes the place of `solr.in.sh`/`solr.in.cmd`, and gets `solr.auth.type` and
+  `solr.auth.client-config`, with earlier auth values, `solr.credentials` included, commented out.
+  Without a config file, `auth enable` prints what to set
+- `solr.auth.client-config` (`SOLR_AUTH_CLIENT_CONFIG`) names the file with the credentials, which
+  the nodes get as `-Dsolr.httpclient.config`, whatever spaces its path has
+- As `bin/solr` did with `SOLR_AUTHENTICATION_OPTS`, the CLI sends the credentials of the
+  `solr.auth.client-config` file, else of the file `-Dsolr.httpclient.config` names in
+  `solr.auth.options`, when none are given with `--credentials`, `SOLR_CREDENTIALS` or
+  `solr.credentials`; the password stays in that owner-only file
 - `basicAuth.conf` is written next to the config file, or into `--auth-conf-dir`, readable and
   writable by its owner only
 - Auth settings nested in the config file (`solr:` / `  credentials: ...`) cannot be commented out,

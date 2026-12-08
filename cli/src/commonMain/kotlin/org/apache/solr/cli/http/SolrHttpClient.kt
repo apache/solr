@@ -19,8 +19,8 @@ package org.apache.solr.cli.http
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
-import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
@@ -35,6 +35,7 @@ import io.ktor.http.content.TextContent
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.encoding.Base64
 import kotlinx.serialization.KSerializer
+import org.apache.solr.cli.auth.clientCredentials
 import org.apache.solr.cli.settings.SettingKeys
 import org.apache.solr.cli.settings.Settings
 import org.apache.solr.cli.utils.SolrJson
@@ -50,7 +51,7 @@ data class HttpResponseData(val status: Int, val body: String)
  */
 class SolrHttpClient(engine: HttpClientEngine, private val settings: Settings) : AutoCloseable {
 
-    private val credentials: String? = settings.getOrNull(SettingKeys.CREDENTIALS)
+    private val credentials: String? = settings.clientCredentials()
 
     private val authorization: String? = credentials?.let {
         require(':' in it) { "Credentials must have the format username:password" }

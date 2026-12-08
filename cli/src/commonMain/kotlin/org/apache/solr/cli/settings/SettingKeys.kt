@@ -115,6 +115,9 @@ object SettingKeys {
     // region Security
     val AUTH_TYPE = reg(SettingKey.string("solr.auth.type"))
     val AUTH_OPTIONS = reg(SettingKey.string("solr.auth.options"))
+
+    /** The properties file with the credentials the nodes and the CLI send: `httpBasicAuthUser` and `httpBasicAuthPassword`. */
+    val AUTH_CLIENT_CONFIG = reg(SettingKey.string("solr.auth.client-config"))
     val AUTH_CLIENT_BUILDER = reg(SettingKey.string("solr.auth.client.builder"))
     val ACLS_ALLOW = reg(SettingKey.list("solr.security.acls.allow"))
     val ACLS_DENY = reg(SettingKey.list("solr.security.acls.deny"))

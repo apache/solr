@@ -18,19 +18,54 @@
 package org.apache.solr.cli.auth
 
 import kotlin.io.encoding.Base64
+import kotlinx.io.buffered
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
+import kotlinx.io.readString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import org.apache.solr.cli.settings.SettingKeys
+import org.apache.solr.cli.settings.Settings
 import org.apache.solr.cli.settings.YamlSource
 import org.apache.solr.cli.utils.SolrJson
+
+/** The node option naming the file with the credentials Solr's own HTTP clients send. */
+private val HTTP_CLIENT_CONFIG = Regex("""-Dsolr\.httpclient\.config=(\S+)""")
+
+/**
+ * The credentials the CLI sends, as `user:password`: `solr.credentials`, else those of the file
+ * `solr.auth.client-config` names, which `auth enable` writes and the nodes read as well, else
+ * those of the file `-Dsolr.httpclient.config` names in `solr.auth.options`.
+ */
+fun Settings.clientCredentials(): String? =
+    getOrNull(SettingKeys.CREDENTIALS)
+        ?: getOrNull(SettingKeys.AUTH_CLIENT_CONFIG)?.let { clientConfigCredentials(Path(it)) }
+        ?: getOrNull(SettingKeys.AUTH_OPTIONS)?.let(::httpClientConfigCredentials)
+
+/** `user:password` from the properties file [authOptions] names; `null` without file or credentials. */
+internal fun httpClientConfigCredentials(authOptions: String): String? =
+    HTTP_CLIENT_CONFIG.find(authOptions)?.groupValues?.get(1)?.let { clientConfigCredentials(Path(it)) }
+
+/** `user:password` from the properties [file]; `null` without file or credentials. */
+private fun clientConfigCredentials(file: Path): String? {
+    if (!SystemFileSystem.exists(file)) return null
+    val properties = SystemFileSystem.source(file).buffered().use { it.readString() }.lines()
+        .map { it.trimStart() }
+        .filter { it.isNotEmpty() && !it.startsWith("#") && !it.startsWith("!") && '=' in it }
+        .associate { it.substringBefore('=').trim() to it.substringAfter('=').trimStart() }
+    val user = properties["httpBasicAuthUser"] ?: return null
+    val password = properties["httpBasicAuthPassword"] ?: return null
+    return "$user:$password"
+}
 
 /** Roles the user `auth enable` creates gets. */
 internal val ALL_ROLES = listOf("superadmin", "admin", "search", "index")
 
 /** Settings `auth enable` and `auth disable` manage in the config file. */
-internal val AUTH_CONFIG_KEYS = listOf("solr.auth.type", "solr.auth.options", "solr.auth.client.builder", "solr.credentials")
+internal val AUTH_CONFIG_KEYS = listOf("solr.auth.type", "solr.auth.client-config", "solr.auth.options", "solr.auth.client.builder", "solr.credentials")
 
 /** Users of the security.json template, which `auth enable` creates without a password. */
 internal val TEMPLATE_USERS = linkedMapOf("admin" to "admin, index, search", "index" to "index, search", "search" to "search")
