@@ -70,7 +70,8 @@ class SecureExampleTest {
         assertEquals("pw", read[SettingKeys.SSL_TRUST_STORE_PASSWORD])
         assertEquals(Path(home, "tls", "basicAuth.conf").toString(), read[SettingKeys.AUTH_CLIENT_CONFIG])
         assertEquals("127.0.0.1", read[SettingKeys.ADVERTISE_HOST])
-        assertEquals(listOf("-Dsolr.security.allow.paths=$home"), read[SettingKeys.OPTS])
+        // the node directories, not tls with the keys and passwords
+        assertEquals(listOf("-Dsolr.security.allow.paths=${Path(home, "node1")},${Path(home, "node2")}"), read[SettingKeys.OPTS])
         assertEquals(
             listOf(
                 "-DzkCredentialsInjector=org.apache.solr.common.cloud.VMParamsZkCredentialsInjector",

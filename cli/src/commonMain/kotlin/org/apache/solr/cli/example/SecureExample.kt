@@ -115,7 +115,8 @@ internal object SecureExample {
             SettingKeys.AUTH_TYPE.key to "basic",
             SettingKeys.AUTH_CLIENT_CONFIG.key to Path(tls, CLIENT_CONFIG).toString(),
             // a list of one item still needs the separator, or a path with spaces is split
-            SettingKeys.OPTS.key to "-Dsolr.security.allow.paths=$home" + LIST_SEPARATOR,
+            // the nodes' directories, and not tls, which holds the keys and passwords
+            SettingKeys.OPTS.key to "-Dsolr.security.allow.paths=${Path(home, "node1")},${Path(home, "node2")}" + LIST_SEPARATOR,
             SettingKeys.ZK_CREDS_AND_ACLS.key to listOf(
                 "-DzkCredentialsInjector=org.apache.solr.common.cloud.VMParamsZkCredentialsInjector",
                 "-DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider",
