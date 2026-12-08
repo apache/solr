@@ -54,12 +54,19 @@ internal fun copyDirectory(source: Path, target: Path) {
     }
 }
 
-/** Deletes [path] and, if it is a directory, everything below it; a missing path is no error. */
+/**
+ * Deletes [path] and, if it is a directory, everything below it; a missing path is no error. A
+ * link is deleted itself: what it points to stays.
+ */
 internal fun deleteRecursively(path: Path) {
-    if (!SystemFileSystem.exists(path)) return
-    if (SystemFileSystem.metadataOrNull(path)?.isDirectory == true) SystemFileSystem.list(path).forEach(::deleteRecursively)
+    val link = isLink(path)
+    if (!link && !SystemFileSystem.exists(path)) return
+    if (!link && SystemFileSystem.metadataOrNull(path)?.isDirectory == true) SystemFileSystem.list(path).forEach(::deleteRecursively)
     SystemFileSystem.delete(path)
 }
+
+/** Whether [path] is a symbolic link, or another kind of link such as a Windows junction, even a dangling one. */
+internal expect fun isLink(path: Path): Boolean
 
 /** A ZIP archive (entries stored, not compressed) of the files below [dir], with their paths relative to it. */
 internal fun zipDirectory(dir: Path): ByteArray {

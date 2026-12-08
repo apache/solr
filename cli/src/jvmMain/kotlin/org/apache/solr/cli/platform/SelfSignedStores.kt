@@ -21,6 +21,11 @@ import com.github.ajalt.clikt.core.CliktError
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.AclEntry
+import java.nio.file.attribute.AclEntryFlag
+import java.nio.file.attribute.AclEntryPermission
+import java.nio.file.attribute.AclEntryType
+import java.nio.file.attribute.AclFileAttributeView
 import java.nio.file.attribute.PosixFilePermissions
 import java.security.KeyStore
 import java.security.cert.X509Certificate
@@ -39,9 +44,7 @@ private const val KEYTOOL_TIMEOUT_MINUTES = 2L
  */
 internal fun createSelfSignedStores(dir: Path, password: String): String {
     Files.createDirectories(dir)
-    if ("posix" in dir.fileSystem.supportedFileAttributeViews()) {
-        Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"))
-    }
+    restrictToOwner(dir)
     val keyStore = dir.resolve("solr-ssl.keystore.p12")
     val keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString()
     val process = ProcessBuilder(
@@ -72,4 +75,27 @@ internal fun createSelfSignedStores(dir: Path, password: String): String {
         "\n-----END CERTIFICATE-----\n"
     writeOwnerOnly(dir.resolve("cert.pem").toString(), pem)
     return "subject=${certificate.subjectX500Principal.name}\nnotBefore=${certificate.notBefore}\nnotAfter=${certificate.notAfter}"
+}
+
+/**
+ * Lets only the owner into [dir] before anything secret is written there: what keytool creates in
+ * it starts out with the directory's permissions, or on Windows its inheritable ACL.
+ */
+private fun restrictToOwner(dir: Path) {
+    val views = dir.fileSystem.supportedFileAttributeViews()
+    when {
+        "posix" in views -> Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"))
+        "acl" in views -> {
+            val me = dir.fileSystem.userPrincipalLookupService.lookupPrincipalByName(System.getProperty("user.name"))
+            Files.getFileAttributeView(dir, AclFileAttributeView::class.java).acl = listOf(
+                AclEntry.newBuilder()
+                    .setType(AclEntryType.ALLOW)
+                    .setPrincipal(me)
+                    .setPermissions(AclEntryPermission.entries.toSet())
+                    .setFlags(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT)
+                    .build(),
+            )
+        }
+        else -> throw CliktError("Cannot restrict $dir to its owner on this file system; not creating keys in it.")
+    }
 }

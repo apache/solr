@@ -64,6 +64,12 @@ class SelfSignedStoresTest {
             assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(dir)))
         } else {
             val owner = Files.getOwner(dir)
+            // keytool writes the key store with what the directory hands down: the owner alone
+            assertEquals(
+                listOf(owner),
+                Files.getFileAttributeView(dir, AclFileAttributeView::class.java).acl
+                    .filter { it.type() == AclEntryType.ALLOW }.map { it.principal() }.distinct(),
+            )
             files.forEach { file ->
                 val allowed = Files.getFileAttributeView(file, AclFileAttributeView::class.java).acl
                     .filter { it.type() == AclEntryType.ALLOW }.map { it.principal() }
