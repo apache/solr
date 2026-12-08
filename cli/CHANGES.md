@@ -116,6 +116,8 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - Local URLs, as printed by `status --short` or assumed by `config`, use `127.0.0.1`
 - `config -a` is only `config --action` (short flags are reserved for `-c -p -z -s -h`)
 - Errors start with `Error:` instead of `ERROR:`
+- `status` reports a node that wants credentials, refuses the user or fails the TLS handshake as
+  such, instead of as not running
 
 ## `create` and `delete`
 
