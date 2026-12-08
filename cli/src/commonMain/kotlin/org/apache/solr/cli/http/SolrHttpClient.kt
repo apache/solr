@@ -47,11 +47,16 @@ data class HttpResponseData(val status: Int, val body: String)
  * The one way commands talk to Solr over HTTP. Authentication, timeouts and error reporting follow
  * the settings, so commands only deal with answers and [SolrApiException]s.
  *
- * Closing the client closes the [engine]'s resources.
+ * Closing the client closes the [engine]'s resources. An [anonymous] client sends no credentials,
+ * for a server not known to be Solr yet.
  */
-class SolrHttpClient(engine: HttpClientEngine, private val settings: Settings) : AutoCloseable {
+class SolrHttpClient(
+    engine: HttpClientEngine,
+    private val settings: Settings,
+    anonymous: Boolean = false,
+) : AutoCloseable {
 
-    private val credentials: String? = settings.clientCredentials()
+    private val credentials: String? = if (anonymous) null else settings.clientCredentials()
 
     private val authorization: String? = credentials?.let {
         require(':' in it) { "Credentials must have the format username:password" }

@@ -172,11 +172,14 @@ internal class StopCommand : SuspendingCliktCommand(name = "stop") {
         }
     }
 
-    /** Whether [port] answers the system info request as Solr, or wants credentials for it as a secured Solr does. */
+    /**
+     * Whether [port] answers the system info request as Solr, or wants credentials for it as a
+     * secured Solr does; asked without credentials, since the port is not known to be Solr yet.
+     */
     private suspend fun answersAsSolr(port: Int, settings: Settings): Boolean {
         val scheme = if (settings[SettingKeys.SSL_ENABLED]) "https" else "http"
         return try {
-            SolrHttpClient(platform().httpEngine(settings), settings).use { client ->
+            SolrHttpClient(platform().httpEngine(settings), settings, anonymous = true).use { client ->
                 val info = SolrJson.parseToJsonElement(client.get("$scheme://127.0.0.1:$port/solr/admin/info/system").body)
                 (info as? JsonObject)?.containsKey("lucene") == true
             }
