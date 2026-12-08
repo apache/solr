@@ -21,6 +21,7 @@ import com.github.ajalt.clikt.core.CliktError
 import io.ktor.client.engine.HttpClientEngine
 import org.apache.solr.cli.domain.UserLimits
 import org.apache.solr.cli.service.ServiceHost
+import org.apache.solr.cli.settings.Settings
 import org.apache.solr.cli.stream.StreamEngine
 import org.apache.solr.cli.zk.ZkClient
 import org.apache.solr.cli.zk.ZkException
@@ -59,6 +60,9 @@ interface PlatformServices {
 
     /** A new engine for HTTP requests; the client that uses it closes it. */
     fun httpEngine(): HttpClientEngine
+
+    /** Like [httpEngine], for Solr: HTTPS trusts the certificates and presents the one the TLS [settings] name. */
+    fun httpEngine(settings: Settings): HttpClientEngine = httpEngine()
 
     /** The directory for temporary files, resolved to the real path. */
     val tempDir: String

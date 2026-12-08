@@ -84,7 +84,7 @@ internal class StatusCommand : SuspendingCliktCommand(name = "status") {
     override suspend fun run() {
         if (port != null && solrUrl != null) throw UsageError("--solr-url and --port are mutually exclusive.")
         val settings = settings().withOverrides(listOfNotNull(credentials?.let { SettingKeys.CREDENTIALS.key to it }).toMap())
-        SolrHttpClient(platform().httpEngine(), settings).use { client ->
+        SolrHttpClient(platform().httpEngine(settings), settings).use { client ->
             val probe = SolrProbe(client)
             val url = solrUrl
             when {

@@ -94,7 +94,7 @@ internal class AssertCommand : SuspendingCliktCommand(name = "assert") {
         sameUser?.let { checkSameUser(it) }
         if (listOfNotNull(started, notStarted, cloud, notCloud).isNotEmpty()) {
             val settings = settings().withOverrides(listOfNotNull(credentials?.let { SettingKeys.CREDENTIALS.key to it }).toMap())
-            SolrHttpClient(platform().httpEngine(), settings).use { client ->
+            SolrHttpClient(platform().httpEngine(settings), settings).use { client ->
                 val probe = SolrProbe(client)
                 started?.let { assertStarted(probe, normalizeSolrUrl(it)) }
                 notStarted?.let { assertNotStarted(probe, normalizeSolrUrl(it)) }

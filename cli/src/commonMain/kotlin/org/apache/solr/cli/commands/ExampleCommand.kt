@@ -153,7 +153,7 @@ internal class ExampleCommand : SuspendingCliktCommand(name = "example") {
         return home
     }
 
-    private fun client() = SolrHttpClient(platform.httpEngine(), instance.effectiveSettings(options.overrides()))
+    private fun client() = instance.effectiveSettings(options.overrides()).let { SolrHttpClient(platform.httpEngine(it), it) }
 
     private fun nodeUrl(port: Int): String {
         val scheme = if (instance.effectiveSettings(options.overrides())[SettingKeys.SSL_ENABLED]) "https" else "http"

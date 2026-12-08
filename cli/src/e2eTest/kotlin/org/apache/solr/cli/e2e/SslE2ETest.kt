@@ -52,7 +52,7 @@ class SslE2ETest : SolrCliTestBase() {
     @Test
     fun startSolrWithSsl() {
         val keystore = createKeystore("solr-ssl", "localhost", "127.0.0.1")
-        cli.withEnv(
+        val secured = cli.withEnv(
             "SOLR_SSL_ENABLED" to "true",
             "SOLR_SSL_KEY_STORE" to keystore.path,
             "SOLR_SSL_KEY_STORE_PASSWORD" to SECRET,
@@ -61,7 +61,12 @@ class SslE2ETest : SolrCliTestBase() {
             "SOLR_SSL_NEED_CLIENT_AUTH" to "false",
             "SOLR_SSL_WANT_CLIENT_AUTH" to "false",
             "SOLR_HOST_ADVERTISE" to "localhost",
-        ).run("start").assertContains("Started Solr server on port \${SOLR_PORT}")
+        )
+        secured.run("start").assertContains("Started Solr server on port \${SOLR_PORT}")
+
+        // the CLI trusts the node through the trust store of the nodes
+        secured.run("create -c made_by_cli -s https://localhost:\${SOLR_PORT}/solr")
+        https("/solr/made_by_cli/select?q=*:*", keystore).assertContains("\"numFound\":0")
 
         val create = Http.request(
             "https://localhost:${port("SOLR_PORT")}/api/collections",

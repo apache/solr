@@ -58,7 +58,7 @@ internal class DeleteCommand : SuspendingCliktCommand(name = "delete") {
     override suspend fun run() {
         val settings = connection.effectiveSettings()
         val baseUrl = connection.solrUrl()
-        SolrHttpClient(platform().httpEngine(), settings).use { client ->
+        SolrHttpClient(platform().httpEngine(settings), settings).use { client ->
             if (SolrProbe(client).mode(baseUrl).isCloud) deleteCollection(client, baseUrl) else deleteCore(client, baseUrl)
         }
     }

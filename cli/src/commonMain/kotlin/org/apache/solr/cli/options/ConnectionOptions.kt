@@ -90,7 +90,7 @@ internal class ConnectionOptions(
         command.settings().withOverrides(listOfNotNull(credentials?.let { SettingKeys.CREDENTIALS.key to it }).toMap())
 
     /** A client for Solr's HTTP APIs; the caller closes it. */
-    fun httpClient(): SolrHttpClient = SolrHttpClient(command.platform().httpEngine(), effectiveSettings())
+    fun httpClient(): SolrHttpClient = effectiveSettings().let { SolrHttpClient(command.platform().httpEngine(it), it) }
 
     /** Refuses more than one connection flag before the command runs. */
     override fun postValidate(context: Context) {

@@ -85,6 +85,9 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - The config file accepts camelCase keys and normalizes them to kebab-case
 - An item of a list in the config file stays one value, spaces and all; in an environment variable a
   list is separated by whitespace
+- The CLI's HTTPS client trusts the certificates of `SOLR_SSL_CLIENT_TRUST_STORE`, else those of
+  `SOLR_SSL_TRUST_STORE`, and presents the certificate of `SOLR_SSL_CLIENT_KEY_STORE`, else of
+  `SOLR_SSL_KEY_STORE`, with the passwords and types of the store it uses, as `bin/solr` did
 - A setting with an invalid value and a config file that is not valid YAML are reported as
   `Error: ...` with exit code 1, without a stack trace
 
