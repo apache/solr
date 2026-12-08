@@ -84,7 +84,6 @@ object SettingKeys {
     // region ZooKeeper
     val ZK_HOST = reg(SettingKey.string("solr.zk.host"))
     val ZK_CLIENT_TIMEOUT_MS = reg(SettingKey.int("solr.zk.client-timeout", 30_000))
-    val ZK_WAIT_SECONDS = reg(SettingKey.int("solr.zk.wait", 30))
     val ZK_CREATE_CHROOT_ENABLED = reg(SettingKey.boolean("solr.zk.create-chroot.enabled", false))
     val ZK_EMBEDDED_HOST = reg(SettingKey.string("solr.zk.embedded.host", "127.0.0.1"))
     val ZK_EMBEDDED_ENABLED = reg(SettingKey.boolean("solr.zk.embedded.enabled", true))
