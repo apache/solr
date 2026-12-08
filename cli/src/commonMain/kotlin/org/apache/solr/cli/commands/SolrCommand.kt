@@ -52,8 +52,9 @@ class SolrCommand: SuspendingCliktCommand(name = "solr") {
     override suspend fun run() {
         // Subcommand options are parsed after this, so they see the config file.
         cliSettings().configPath = config
-        // as bin/solr: no command prints the help and fails
-        if (currentContext.invokedSubcommand == null) throw PrintHelpMessage(currentContext, error = true, statusCode = 1)
+        if (currentContext.invokedSubcommand == null) {
+            throw PrintHelpMessage(currentContext, error = true, statusCode = INCOMPLETE_COMMAND)
+        }
         // TODO Verify java min version requirement
     }
 
