@@ -123,14 +123,7 @@ public class ChildFieldValueSourceParser extends ValueSourceParser {
       final Type type = childSort.getType();
       final Object missingValue = childSort.getMissingValue();
       return new ToParentBlockJoinSortField(
-          childField.getName(),
-          type,
-          reverse,
-          reverse,
-          null,
-          missingValue,
-          parentFilter,
-          childFilter) {
+          childField.getName(), type, reverse, missingValue, null, parentFilter, childFilter) {
         @SuppressWarnings("unchecked")
         @Override
         public FieldComparator<?> getComparator(int numHits, Pruning pruning) {

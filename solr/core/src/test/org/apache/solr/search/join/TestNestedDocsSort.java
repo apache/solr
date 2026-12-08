@@ -20,6 +20,7 @@ import org.apache.lucene.search.Sort;
 import org.apache.lucene.search.SortField;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.search.SolrCache;
 import org.apache.solr.search.SortSpec;
@@ -94,6 +95,46 @@ public class TestNestedDocsSort extends SolrTestCaseJ4 {
   @Test
   public void testOmitSpaceInFrontOfOrd() {
     parseAssertEq("childfield(name_s1,$q)asc", "childfield(name_s1,$q) asc");
+  }
+
+  public void testMissingValues() {
+    clearIndex();
+    assertU(adoc(block(1, "e")));
+    assertU(adoc(block(2, "z", null)));
+    assertU(adoc(block(3, (String) null)));
+    assertU(adoc(block(4, "h")));
+    assertU(commit());
+
+    // name_s1 is sortMissingLast; nullfirst is sortMissingFirst
+    assertOrder("childfield(name_s1) asc", 1, 4, 2, 3);
+    assertOrder("childfield(name_s1) desc", 2, 4, 1, 3);
+    assertOrder("childfield(nullfirst) asc", 3, 1, 4, 2);
+    assertOrder("childfield(nullfirst) desc", 3, 2, 4, 1);
+  }
+
+  private static SolrInputDocument block(int id, String... childValues) {
+    final SolrInputDocument parent = sdoc("id", id, "type_s1", "parent");
+    for (int i = 0; i < childValues.length; i++) {
+      final SolrInputDocument child = sdoc("id", id * 10 + i, "type_s1", "child");
+      if (childValues[i] != null) {
+        child.addField("name_s1", childValues[i]);
+        child.addField("nullfirst", childValues[i]);
+      }
+      parent.addChildDocument(child);
+    }
+    return parent;
+  }
+
+  private void assertOrder(String sort, int... expectedIds) {
+    final String[] tests = new String[expectedIds.length + 1];
+    tests[0] = "//*[@numFound='" + expectedIds.length + "']";
+    for (int i = 0; i < expectedIds.length; i++) {
+      tests[i + 1] = "//result/doc[" + (i + 1) + "]/*[@name='id'][.='" + expectedIds[i] + "']";
+    }
+    assertQ(
+        sort,
+        req("q", "{!parent which=type_s1:parent}type_s1:child", "fl", "id", "sort", sort),
+        tests);
   }
 
   private void parseAssertEq(String sortField, String sortField2) {
