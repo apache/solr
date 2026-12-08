@@ -18,6 +18,7 @@ package org.apache.solr.search;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Deque;
@@ -54,9 +55,24 @@ public class SolrReturnFields extends ReturnFields {
 
   private final List<String> globs = new ArrayList<>(1);
 
+  // Exclusions requested with a leading '-' (e.g. fl=-title,-attr_*). They only subtract from
+  // fields matched by "*" or by a glob; explicitly named fields are always returned.
+  private final Set<String> excludedFields = new HashSet<>();
+  private final List<String> excludedGlobs = new ArrayList<>(1);
+  private boolean exclusionsRequested = false;
+
+  // True once a real field was named, directly or through an alias. Pseudo-fields (score,
+  // transformers, functions) don't count.
+  private boolean namesRealFields = false;
+
   // The lucene field names to request from the SolrIndexSearcher
   // This *may* include fields that will not be in the final response
   private final Set<String> loadFields = new HashSet<>();
+
+  // True when every stored field is to be loaded, whatever loadFields holds: either the request
+  // returns all fields or a transformer declared it needs the full document
+  // (DocTransformer.ALL_FIELDS). Invariant: true whenever _returnAllFields is true.
+  private boolean loadAllFields = false;
 
   // Field names that are OK to include in the response.
   // This will include pseudo fields, lucene fields, and matching globs
@@ -99,6 +115,7 @@ public class SolrReturnFields extends ReturnFields {
 
   public SolrReturnFields() {
     _returnAllFields = true;
+    loadAllFields = true;
   }
 
   public SolrReturnFields(SolrQueryRequest req) {
@@ -116,6 +133,7 @@ public class SolrReturnFields extends ReturnFields {
         // See ConvertedLegacyTest
         _returnScore = true;
         _returnAllFields = true;
+        loadAllFields = true;
         transformer = new ScoreAugmenter(SCORE);
         scoreDependentFields.put(SCORE, "");
       } else {
@@ -144,14 +162,12 @@ public class SolrReturnFields extends ReturnFields {
       }
     } else {
       _returnAllFields = true;
+      loadAllFields = true;
     }
     if (docTransformer != null) {
       transformer = docTransformer;
       // doc transformer can request extra fields.
-      String[] extraRequestFields = docTransformer.getExtraRequestFields();
-      if (extraRequestFields != null) {
-        Collections.addAll(loadFields, extraRequestFields); // do NOT call addField
-      }
+      addTransformerLoadFields(docTransformer.getExtraRequestFields()); // do NOT call addField
     }
   }
 
@@ -172,6 +188,7 @@ public class SolrReturnFields extends ReturnFields {
     _returnAllFields = false;
     if (fl == null || fl.length == 0 || (fl.length == 1 && fl[0].isEmpty())) {
       _returnAllFields = true;
+      loadAllFields = true;
       return;
     }
 
@@ -180,15 +197,28 @@ public class SolrReturnFields extends ReturnFields {
     for (String fieldList : fl) {
       add(fieldList, deferredRenameAugmenters, augmenters, req);
     }
+    if (exclusionsRequested) {
+      // Exclusions subtract from "all fields" (fl=-a is the same as fl=*,-a). Handle that as a
+      // glob so that everything downstream already knows to load all fields and filter.
+      if (_returnAllFields || (globs.isEmpty() && !namesRealFields)) {
+        _returnAllFields = false;
+        globs.add("*");
+      }
+      // Transformers created so far skipped their source fields because all fields were to be
+      // loaded. Those fields may now be excluded, so they must be loaded explicitly.
+      for (int i = 0; i < augmenters.size(); i++) {
+        String[] extra = augmenters.getTransformer(i).getExtraRequestFields();
+        if (extra != null) {
+          Collections.addAll(loadFields, extra);
+        }
+      }
+    }
     Map<String, String> renamedNotCopied = new HashMap<>();
     for (DeferredRenameEntry e : deferredRenameAugmenters) {
       DocTransformer t = e.create(renamedNotCopied, explicitReturnFields);
       augmenters.addTransformer(t);
       if (!_returnAllFields) {
-        final String[] extraRequestFields = t.getExtraRequestFields();
-        if (extraRequestFields != null) {
-          Collections.addAll(loadFields, extraRequestFields);
-        }
+        addTransformerLoadFields(t.getExtraRequestFields());
       }
     }
     if (!renamedNotCopied.isEmpty()) {
@@ -228,6 +258,27 @@ public class SolrReturnFields extends ReturnFields {
     return null;
   }
 
+  /**
+   * Reads the field name or glob that follows the '-' of an exclusion. Unlike {@link
+   * #getFieldName}, it also accepts the glob characters '*' and '?'. Returns null if there is no
+   * name at the current position.
+   */
+  private static String getExcludedName(StrParser sp) {
+    int begin = sp.pos;
+    char ch = sp.ch();
+    if (ch == '$' || !(Character.isJavaIdentifierStart(ch) || ch == '*' || ch == '?')) {
+      return null;
+    }
+    while (sp.pos < sp.end) {
+      ch = sp.val.charAt(sp.pos);
+      if (!(Character.isJavaIdentifierPart(ch) || ".-*?".indexOf(ch) >= 0)) {
+        break;
+      }
+      sp.pos++;
+    }
+    return sp.val.substring(begin, sp.pos);
+  }
+
   private void add(
       String fl,
       Deque<DeferredRenameEntry> deferred,
@@ -245,6 +296,26 @@ public class SolrReturnFields extends ReturnFields {
         if (sp.pos >= sp.end) break;
 
         int start = sp.pos;
+
+        // exclusion: -field or -glob*
+        if (sp.ch() == '-') {
+          sp.pos++;
+          String excluded = getExcludedName(sp);
+          char next = sp.ch();
+          if (excluded != null && (Character.isWhitespace(next) || next == ',' || next == 0)) {
+            exclusionsRequested = true;
+            // excluding everything ("-*") is meaningless, so it is ignored
+            if (!"*".equals(excluded)) {
+              if (excluded.indexOf('*') >= 0 || excluded.indexOf('?') >= 0) {
+                excludedGlobs.add(excluded);
+              } else {
+                excludedFields.add(excluded);
+              }
+            }
+            continue;
+          }
+          sp.pos = start; // not an exclusion, e.g. a negative number in a function
+        }
 
         // short circuit test for a really simple field name
         String key = null;
@@ -283,6 +354,9 @@ public class SolrReturnFields extends ReturnFields {
             // NOTE: treat as pseudoField below because `fields` will be modified on deferred
             // invocation
             addField(field, key, augmenters, true);
+            if (!SCORE.equals(field)) {
+              namesRealFields = true;
+            }
             continue;
           }
           // an invalid field name... reset the position pointer to retry
@@ -301,6 +375,7 @@ public class SolrReturnFields extends ReturnFields {
             // "*" looks and acts like a glob, but we give it special treatment
             if ("*".equals(field)) {
               _returnAllFields = true;
+              loadAllFields = true;
             } else {
               globs.add(field);
             }
@@ -364,10 +439,7 @@ public class SolrReturnFields extends ReturnFields {
             DocTransformer t = factory.create(disp, augmenterParams, req);
             if (t != null) {
               if (!_returnAllFields) {
-                String[] extra = t.getExtraRequestFields();
-                if (extra != null) {
-                  Collections.addAll(loadFields, extra);
-                }
+                addTransformerLoadFields(t.getExtraRequestFields());
               }
               augmenters.addTransformer(t);
             }
@@ -481,6 +553,9 @@ public class SolrReturnFields extends ReturnFields {
       // loadFields is returned by getLuceneFieldNames(), to be used to select which real fields
       // to load, so pseudo-fields should not be added
       loadFields.add(field);
+      if (!SCORE.equals(field)) {
+        namesRealFields = true;
+      }
     }
 
     returnFields.add(field);
@@ -528,15 +603,53 @@ public class SolrReturnFields extends ReturnFields {
     return !globs.isEmpty();
   }
 
+  /**
+   * Records the fields a transformer asked to have loaded. A return of exactly {@link
+   * DocTransformer#ALL_FIELDS} is not a field name; it declares that the transformer needs the full
+   * document, which {@link #loadsAllFields()} and {@link #loadsField(String)} then honor.
+   */
+  private void addTransformerLoadFields(String[] transformerLoadFields) {
+    if (transformerLoadFields == null) {
+      return;
+    }
+    if (Arrays.equals(transformerLoadFields, DocTransformer.ALL_FIELDS)) {
+      loadAllFields = true;
+    } else {
+      Collections.addAll(loadFields, transformerLoadFields);
+    }
+  }
+
+  @Override
+  public boolean loadsAllFields() {
+    return loadAllFields;
+  }
+
   @Override
   public boolean loadsField(String field) {
-    if (_returnAllFields || loadFields.contains(field)) {
+    if (loadsAllFields() || loadFields.contains(field)) {
       return true;
     }
     if (explicitReturnFields != null && explicitReturnFields.contains(field)) {
       return false; // the name of a pseudo field
     }
+    return matchesGlobs(field);
+  }
+
+  /** True if a glob matches the field name and no exclusion removes it. */
+  private boolean matchesGlobs(String field) {
     for (String s : globs) {
+      if (GlobPatternUtil.matches(s, field)) {
+        return !isExcluded(field);
+      }
+    }
+    return false;
+  }
+
+  private boolean isExcluded(String field) {
+    if (excludedFields.contains(field)) {
+      return true;
+    }
+    for (String s : excludedGlobs) {
       if (GlobPatternUtil.matches(s, field)) {
         return true;
       }
@@ -554,11 +667,9 @@ public class SolrReturnFields extends ReturnFields {
     if (_returnAllFields || returnFields.contains(name)) {
       return true;
     }
-    for (String s : globs) {
-      if (GlobPatternUtil.matches(s, name)) {
-        returnFields.add(name); // Don't calculate it again
-        return true;
-      }
+    if (matchesGlobs(name)) {
+      returnFields.add(name); // Don't calculate it again
+      return true;
     }
     return false;
   }

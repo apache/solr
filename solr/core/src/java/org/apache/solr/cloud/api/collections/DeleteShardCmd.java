@@ -17,7 +17,6 @@
 package org.apache.solr.cloud.api.collections;
 
 import static org.apache.solr.common.cloud.ZkStateReader.COLLECTION_PROP;
-import static org.apache.solr.common.cloud.ZkStateReader.NODE_NAME_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.SHARD_ID_PROP;
 import static org.apache.solr.common.params.CollectionAdminParams.FOLLOW_ALIASES;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.DELETEREPLICA;
@@ -27,7 +26,6 @@ import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -136,7 +134,7 @@ public class DeleteShardCmd implements CollApiCmds.CollectionApiCommand {
               replica.getStr(SHARD_ID_PROP),
               replica.getStr(CoreAdminParams.NODE));
         }
-        NamedList<Object> deleteResult = new NamedList<>();
+        NamedList<Object> deleteResult = new SimpleOrderedMap<>();
         try {
           new DeleteReplicaCmd(ccc)
               .deleteReplica(
@@ -145,25 +143,18 @@ public class DeleteShardCmd implements CollApiCmds.CollectionApiCommand {
                   deleteResult,
                   () -> {
                     cleanupLatch.countDown();
-                    if (deleteResult.get("failure") != null) {
+                    @SuppressWarnings("unchecked")
+                    NamedList<Object> failure = (NamedList<Object>) deleteResult.get("failure");
+                    if (failure != null) {
                       synchronized (results) {
-                        results.add(
-                            "failure",
-                            String.format(
-                                Locale.ROOT,
-                                "Failed to delete replica for collection=%s shard=%s"
-                                    + " on node=%s",
-                                replica.getStr(COLLECTION_PROP),
-                                replica.getStr(SHARD_ID_PROP),
-                                replica.getStr(NODE_NAME_PROP)));
+                        CollectionHandlingUtils.failureMap(results).addAll(failure);
                       }
                     }
                     @SuppressWarnings("unchecked")
-                    SimpleOrderedMap<Object> success =
-                        (SimpleOrderedMap<Object>) deleteResult.get("success");
+                    NamedList<Object> success = (NamedList<Object>) deleteResult.get("success");
                     if (success != null) {
                       synchronized (results) {
-                        results.add("success", success);
+                        CollectionHandlingUtils.successMap(results).addAll(success);
                       }
                     }
                   });

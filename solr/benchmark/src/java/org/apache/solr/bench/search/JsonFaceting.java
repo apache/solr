@@ -192,7 +192,7 @@ public class JsonFaceting {
     final var url = solrBenchState.nodes.get(threadState.random.nextInt(state.nodeCount));
     QueryRequest queryRequest = new QueryRequest(state.params);
     NamedList<Object> result =
-        solrBenchState.client.requestWithBaseUrl(url, queryRequest, state.collection);
+        solrBenchState.client.requestWithBaseUrl(url, queryRequest, BenchState.collection);
 
     // SolrBenchState.log("result: " + result);
 

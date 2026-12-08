@@ -43,8 +43,8 @@ For the author section, the `name` key is the only one required. You may optiona
 
 [source, yaml]
 ----
-title: Fix nasty bug in CoreContainer shutdown
-# added, changed, fixed, deprecated, removed, dependency_update, security, other
+title: >
+  Fix nasty bug in CoreContainer shutdown
 type: fixed
 authors:
   - name: Alex Doe
