@@ -116,20 +116,20 @@ val startScripts = tasks.register<CreateStartScripts>("startScripts") {
     mainClass.set("org.apache.solr.cli.MainKt")
     outputDir = layout.buildDirectory.dir("scripts").get().asFile
     classpath = runtimeFiles
-    // The launcher sits in <distribution>/cli, so the Solr installation is its parent directory.
-    defaultJvmOpts = listOf("-Dsolr.cli.install-dir=$APP_HOME_PLACEHOLDER/..")
+    // The launcher is the distribution's bin/solr, so the Solr installation is the application home.
+    defaultJvmOpts = listOf("-Dsolr.cli.install-dir=$APP_HOME_PLACEHOLDER")
     doLast {
         // The class path is the lib directory: listing every jar overruns the 8191 characters of a
         // Windows command line in deeply nested installation directories.
         unixScript.writeText(
             unixScript.readText()
                 .replace(APP_HOME_PLACEHOLDER, "'\"\$APP_HOME\"'")
-                .replace(Regex("(?m)^CLASSPATH=[^\r\n]*"), Regex.escapeReplacement("CLASSPATH=\$APP_HOME/lib/*")),
+                .replace(Regex("(?m)^CLASSPATH=[^\r\n]*"), Regex.escapeReplacement("CLASSPATH=\$APP_HOME/lib/cli/*")),
         )
         windowsScript.writeText(
             windowsScript.readText()
                 .replace(APP_HOME_PLACEHOLDER, "%APP_HOME%")
-                .replace(Regex("(?m)^set CLASSPATH=[^\r\n]*"), Regex.escapeReplacement("set CLASSPATH=%APP_HOME%\\lib\\*")),
+                .replace(Regex("(?m)^set CLASSPATH=[^\r\n]*"), Regex.escapeReplacement("set CLASSPATH=%APP_HOME%\\lib\\cli\\*")),
         )
     }
 }
@@ -140,7 +140,8 @@ tasks.register<Sync>("installDist") {
         from(startScripts)
         filePermissions { unix("0755") }
     }
-    into("lib") { from(runtimeFiles) }
+    // lib/ of a distribution is Solr's shared library directory: the CLI's jars stay apart from it
+    into("lib/cli") { from(runtimeFiles) }
 }
 
 // Needs a Solr distribution: `./gradlew -p solr/packaging dev`, or pass -Psolr.dist=<directory>.

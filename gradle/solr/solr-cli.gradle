@@ -16,7 +16,7 @@
  */
 
 // The command line client lives in cli/, an independent Gradle build (like ui/). This script
-// builds its launcher distribution (bin/solr, bin/solr.bat, lib/*.jar) and exposes the result to
+// builds its launcher distribution (bin/solr, bin/solr.bat, lib/cli/*.jar) and exposes the result to
 // the projects that bundle it.
 
 import org.gradle.tooling.GradleConnector

@@ -51,13 +51,26 @@ class LauncherSmokeTest : SolrCliTestBase() {
     @Test
     fun launcherFindsTheDistributionItIsBundledWith() {
         val install = File(testDir, "dist")
-        Distribution.launcherDir.copyRecursively(File(install, "cli"))
+        // the distribution's layout: bin/solr, bin/solr.bat and lib/cli
+        Distribution.launcherDir.copyRecursively(install)
         val lib = File(install, "server/solr-webapp/webapp/WEB-INF/lib").apply { mkdirs() }
         File(lib, "solr-core-7.8.9.jar").writeText("x")
 
-        val result = launcherAt(File(install, "cli"), setOf("SOLR_INSTALL_DIR"), "--version")
+        val result = launcherAt(install, setOf("SOLR_INSTALL_DIR"), "--version")
 
         assertEquals("Client version: 7.8.9", result.output.trim(), result.toString())
+    }
+
+    @Test
+    fun theDistributionShipsTheLauncherAsBinSolr() {
+        val coreJar = File(Distribution.dir, "server/solr-webapp/webapp/WEB-INF/lib").listFiles().orEmpty()
+            .single { Regex("""solr-core-\d.*\.jar""").matches(it.name) }
+        val version = coreJar.name.removePrefix("solr-core-").removeSuffix(".jar")
+
+        val result = launcherAt(Distribution.dir, setOf("SOLR_INSTALL_DIR"), "--version")
+
+        assertEquals("Client version: $version", result.output.trim(), result.toString())
+        assertTrue(File(Distribution.dir, "lib/cli").listFiles().orEmpty().any { it.name.startsWith("solr-cli") }, "the jars are in lib/cli")
     }
 
     @Test
