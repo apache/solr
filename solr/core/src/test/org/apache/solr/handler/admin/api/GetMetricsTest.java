@@ -23,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -198,21 +199,43 @@ public class GetMetricsTest extends SolrTestCaseJ4 {
   }
 
   @Test
-  public void testGetMetricsWithWeightedAcceptHeader() throws Exception {
+  public void testGetMetricsRejectsUnsupportedAcceptHeader() throws Exception {
     final ContentResponse response =
         jettyHttpClient
             .newRequest(metricsV2Url)
             .timeout(TIMEOUT, TimeUnit.MILLISECONDS)
             .method(HttpMethod.GET)
-            .headers(
-                h ->
-                    h.add(
-                        HttpHeader.ACCEPT,
-                        "application/openmetrics-text;version=1.0.0,text/plain;version=0.0.4;q=0.5"))
+            .headers(h -> h.add(HttpHeader.ACCEPT, "application/json"))
             .send();
 
-    Assert.assertEquals(200, response.getStatus());
-    Assert.assertEquals("application/openmetrics-text", response.getMediaType());
+    Assert.assertEquals(406, response.getStatus());
+  }
+
+  @Test
+  public void testGetMetricsBodyMatchesWeightedAcceptHeader() throws Exception {
+    final String openMetrics = "application/openmetrics-text;version=1.0.0";
+    final String prometheus = "text/plain;version=0.0.4";
+    final Map<String, String> expectedByAccept =
+        Map.of(
+            openMetrics + "," + prometheus + ";q=0.5", "application/openmetrics-text",
+            prometheus + "," + openMetrics + ";q=0.5", "text/plain");
+    for (var entry : expectedByAccept.entrySet()) {
+      final ContentResponse response =
+          jettyHttpClient
+              .newRequest(metricsV2Url)
+              .timeout(TIMEOUT, TimeUnit.MILLISECONDS)
+              .method(HttpMethod.GET)
+              .headers(h -> h.add(HttpHeader.ACCEPT, entry.getKey()))
+              .send();
+
+      Assert.assertEquals(entry.getKey(), 200, response.getStatus());
+      Assert.assertEquals(entry.getKey(), entry.getValue(), response.getMediaType());
+      // Only the OpenMetrics format ends with an EOF marker.
+      Assert.assertEquals(
+          entry.getKey(),
+          entry.getValue().equals("application/openmetrics-text"),
+          response.getContentAsString().endsWith("# EOF\n"));
+    }
   }
 
   @Test

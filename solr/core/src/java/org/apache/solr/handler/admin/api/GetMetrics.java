@@ -20,7 +20,9 @@ import io.prometheus.metrics.model.snapshots.MetricSnapshot;
 import io.prometheus.metrics.model.snapshots.MetricSnapshots;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.StreamingOutput;
+import jakarta.ws.rs.core.Variant;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.invoke.MethodHandles;
@@ -42,6 +44,7 @@ import org.apache.solr.response.PrometheusResponseWriter;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.security.PermissionNameProvider;
 import org.apache.solr.util.stats.MetricUtils;
+import org.glassfish.jersey.server.ExtendedUriInfo;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -53,6 +56,7 @@ import org.slf4j.LoggerFactory;
 public class GetMetrics extends AdminAPIBase implements MetricsApi {
 
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
+  private static final String OPEN_METRICS_SUBTYPE = "openmetrics-text";
 
   private final SolrMetricManager metricManager;
   private final boolean enabled;
@@ -156,13 +160,30 @@ public class GetMetrics extends AdminAPIBase implements MetricsApi {
   }
 
   private StreamingOutput writeMetricSnapshots(MetricSnapshots snapshots) {
+    final boolean openMetrics = negotiatesOpenMetrics();
     return new StreamingOutput() {
       @Override
       public void write(OutputStream output) throws IOException, WebApplicationException {
         PrometheusResponseWriter writer = new PrometheusResponseWriter();
-        writer.writeMetricSnapshots(output, solrQueryRequest, snapshots);
+        writer.writeMetricSnapshots(output, openMetrics, snapshots);
         output.flush();
       }
     };
+  }
+
+  /**
+   * Negotiates 'Accept' against this endpoint's {@code Produces} types, as Jersey does for the
+   * response content-type, so the body format always matches that header.
+   */
+  private boolean negotiatesOpenMetrics() {
+    if (!(containerRequestContext.getUriInfo() instanceof ExtendedUriInfo uriInfo)) {
+      return false;
+    }
+    final List<Variant> variants =
+        Variant.mediaTypes(
+                uriInfo.getMatchedResourceMethod().getProducedTypes().toArray(new MediaType[0]))
+            .build();
+    final Variant selected = containerRequestContext.getRequest().selectVariant(variants);
+    return selected != null && OPEN_METRICS_SUBTYPE.equals(selected.getMediaType().getSubtype());
   }
 }

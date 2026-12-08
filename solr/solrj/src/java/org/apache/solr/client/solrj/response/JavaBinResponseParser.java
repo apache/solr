@@ -54,7 +54,7 @@ public class JavaBinResponseParser extends ResponseParser {
     return new JavaBinCodec(null, stringCache);
   }
 
-  // Ordered, since it becomes SolrJ's 'Accept' header: the Solr-specific type is preferred.
+  // In preference order: the Solr-specific type first.
   private static final Set<String> CONTENT_TYPES =
       Collections.unmodifiableSet(
           new LinkedHashSet<>(List.of(JAVABIN_CONTENT_TYPE_V2, JAVABIN_CONTENT_TYPE)));

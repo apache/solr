@@ -175,7 +175,12 @@ public abstract class HttpSolrClient extends SolrClient {
     if (headers != null && headers.keySet().stream().anyMatch("Accept"::equalsIgnoreCase)) {
       return null;
     }
-    final Collection<String> contentTypes = responseParser(solrRequest).getContentTypes();
+    return acceptHeaderFor(responseParser(solrRequest));
+  }
+
+  /** The parser's MIME types in its preference order, or {@code null} if it accepts anything. */
+  static String acceptHeaderFor(ResponseParser parser) {
+    final Set<String> contentTypes = parser.getContentTypes();
     return contentTypes.isEmpty() ? null : String.join(", ", contentTypes);
   }
 
