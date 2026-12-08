@@ -135,6 +135,24 @@ class StatusCommandTest {
     }
 
     @Test
+    fun aSolrThatWantsCredentialsSaysSoInsteadOfNotOnline() {
+        platform.failWith = { HttpStatusCode.Unauthorized }
+        val result = status("--solr-url", "http://remote:8983")
+        assertEquals(1, result.code)
+        assertContains(result.err, "HTTP 401")
+        assertContains(result.err, "--credentials")
+        assertFalse("not online" in result.err, result.err)
+    }
+
+    @Test
+    fun aSolrThatRefusesTheUserSaysSo() {
+        platform.failWith = { HttpStatusCode.Forbidden }
+        val result = status("--solr-url", "http://remote:8983")
+        assertEquals(1, result.code)
+        assertContains(result.err, "HTTP 403")
+    }
+
+    @Test
     fun maxWaitSecsWaitsForTheSolrAtTheUrl() {
         var attempts = 0
         platform.unreachable = { attempts++ < 2 }

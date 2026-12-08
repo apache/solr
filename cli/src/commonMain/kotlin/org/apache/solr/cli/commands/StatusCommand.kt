@@ -35,6 +35,7 @@ import kotlinx.io.files.Path
 import org.apache.solr.cli.EchoUtils.err
 import org.apache.solr.cli.EchoUtils.info
 import org.apache.solr.cli.domain.SolrProcess
+import org.apache.solr.cli.http.SolrApiError
 import org.apache.solr.cli.http.SolrApiException
 import org.apache.solr.cli.http.SolrHttpClient
 import org.apache.solr.cli.http.normalizeSolrUrl
@@ -139,11 +140,15 @@ internal class StatusCommand : SuspendingCliktCommand(name = "status") {
         echo()
     }
 
-    /** Prints the status JSON, or that the Solr is not online; returns whether it is. */
+    /**
+     * Prints the status JSON, or that the Solr is not online; returns whether it is. A Solr that
+     * wants credentials, refuses the user or fails the TLS handshake is online: that error ends the command.
+     */
     private suspend fun printStatus(probe: SolrProbe, baseUrl: String, shownUrl: String): Boolean = try {
         echo(probe.status(baseUrl).toPrettyString())
         true
-    } catch (_: SolrApiException) {
+    } catch (e: SolrApiException) {
+        if (e.error is SolrApiError.Unauthorized || e.error is SolrApiError.Forbidden || e.error is SolrApiError.Tls) throw e
         err(message = "Solr at $shownUrl not online.")
         false
     }
