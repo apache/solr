@@ -53,6 +53,12 @@ class StartStopTest {
     private var signalDelivered = true
     private val signalled = mutableListOf<Triple<Int, String, String>>()
 
+    /** Ports something listens on, such as a Solr whose process cannot be found. */
+    private val portsInUse = mutableSetOf<Int>()
+
+    /** Ports in use that close after this many more checks, such as the embedded ZooKeeper of a node shutting down. */
+    private val closingLater = mutableMapOf<Int, Int>()
+
     private val signal = object : StopSignal() {
         override suspend fun send(port: Int, key: String, host: String): Boolean {
             signalled += Triple(port, key, host)
@@ -61,6 +67,7 @@ class StartStopTest {
                 processes.processes.values
                     .filter { SolrArguments.portArgument(port + 1000) in it.arguments.orEmpty() }
                     .forEach { processes.processes.remove(it.pid) }
+                portsInUse -= port + 1000
             }
             return signalDelivered
         }
@@ -81,6 +88,13 @@ class StartStopTest {
         override val tempDir = "/tmp"
         override fun absolutePath(path: String) = path
         override suspend fun javaMajorVersion(javaExecutable: String): Int? = 21
+        override suspend fun isPortInUse(port: Int): Boolean {
+            val left = closingLater[port]
+            if (left != null) {
+                if (left == 0) portsInUse -= port else closingLater[port] = left - 1
+            }
+            return port in portsInUse
+        }
     }
 
     @AfterTest
@@ -159,7 +173,7 @@ class StartStopTest {
 
         val result = run("stop", "--port", "8983")
 
-        assertEquals(0, result.code, result.err)
+        assertEquals(1, result.code, result.err)
         assertEquals(emptyList(), processes.terminated)
         assertEquals(emptyList(), signalled)
         assertContains(result.out, "stale")
@@ -169,10 +183,46 @@ class StartStopTest {
     }
 
     @Test
-    fun stopWithoutAnySolrSaysSoAndSucceeds() = runTest {
+    fun stopWithoutAnySolrSaysSoAndFails() = runTest {
         val result = run("stop", "--port", "8983")
-        assertEquals(0, result.code)
+        assertEquals(1, result.code)
         assertContains(result.out, "No Solr process for port 8983 found")
+    }
+
+    @Test
+    fun stopAllWithoutAnySolrSucceeds() = runTest {
+        val result = run("stop", "--all")
+        assertEquals(0, result.code)
+        assertContains(result.out, "No Solr processes found.")
+    }
+
+    /** A Solr whose process cannot be seen, as on Windows without a PID file: the stop port still works. */
+    @Test
+    fun aSolrOnThePortIsStoppedThroughTheStopPortWithoutItsProcess() = runTest {
+        portsInUse += 8983
+        val result = run("stop", "--port", "8983")
+        assertEquals(0, result.code, result.err)
+        assertEquals(listOf(Triple(7983, "SolrRocks", "127.0.0.1")), signalled)
+        assertContains(result.out, "Solr on port 8983 stopped.")
+    }
+
+    /** The JVM of a node is not gone when its HTTP port closes: its embedded ZooKeeper may still listen. */
+    @Test
+    fun stoppingThroughTheStopPortWaitsForTheEmbeddedZooKeeperToo() = runTest {
+        portsInUse += listOf(8983, 9983)
+        closingLater[9983] = 3
+        val result = run("stop", "--port", "8983")
+        assertEquals(0, result.code, result.err)
+        assertFalse(9983 in portsInUse, "the stop ended while the embedded ZooKeeper still listened")
+    }
+
+    @Test
+    fun aPortThatStaysInUseFailsTheStop() = runTest {
+        portsInUse += 8983
+        signalDelivered = false
+        val result = run("stop", "--port", "8983", "--wait", "1")
+        assertEquals(1, result.code)
+        assertContains(result.err, "8983")
     }
 
     @Test

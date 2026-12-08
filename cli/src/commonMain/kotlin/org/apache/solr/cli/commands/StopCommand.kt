@@ -26,7 +26,10 @@ import com.github.ajalt.clikt.parameters.options.help
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.restrictTo
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
 import kotlinx.io.files.Path
 import org.apache.solr.cli.EchoUtils.debug
 import org.apache.solr.cli.EchoUtils.err
@@ -42,6 +45,7 @@ import org.apache.solr.cli.instance.StopResult
 import org.apache.solr.cli.instance.stopSignal
 import org.apache.solr.cli.platform.platform
 import org.apache.solr.cli.settings.SettingKeys
+import org.apache.solr.cli.settings.Settings
 import org.apache.solr.cli.settings.settingOption
 import org.apache.solr.cli.settings.settings
 
@@ -102,14 +106,21 @@ internal class StopCommand : SuspendingCliktCommand(name = "stop") {
             pidFiles?.delete(stale)
         }
 
+        val settings = settings()
         val targets = if (all) discovery.findAll() else listOfNotNull(discovery.find(context.port))
         if (targets.isEmpty()) {
-            info(if (all) "No Solr processes found." else "No Solr process for port ${context.port} found.")
-            currentContext.exitProcess(0)
+            if (all) {
+                info("No Solr processes found.")
+                currentContext.exitProcess(0)
+            } else if (platform.isPortInUse(context.port)) {
+                // its process cannot be seen (no PID file, and arguments hidden as on Windows): the stop key authenticates
+                stopByPort(context.port, settings)
+            } else {
+                info("No Solr process for port ${context.port} found.")
+                currentContext.exitProcess(1)
+            }
             return
         }
-
-        val settings = settings()
         val stopper = InstanceStopper(platform.processes, stopSignal())
         var failed = false
         for (target in targets) {
@@ -124,6 +135,34 @@ internal class StopCommand : SuspendingCliktCommand(name = "stop") {
             if (result != StopResult.Failed) pidFiles?.delete(target.port)
         }
         if (failed) currentContext.exitProcess(1)
+    }
+
+    /**
+     * Asks whatever listens on [port] to stop through its stop port, and waits for the port to close,
+     * and for the port of an embedded ZooKeeper that was in use, which closes as the JVM ends.
+     */
+    private suspend fun stopByPort(port: Int, settings: Settings) {
+        debug(verbose) { "No Solr process for port $port found, but the port is in use; sending the stop key." }
+        val zkPort = port + EMBEDDED_ZK_OFFSET
+        val embeddedZk = platform().isPortInUse(zkPort)
+        val sent = stopSignal().send(stopPort ?: (port - 1000), stopKey ?: settings[SettingKeys.STOP_KEY])
+        val wait = (waitSeconds ?: settings[SettingKeys.STOP_WAIT_SECONDS]).seconds
+        var waited = Duration.ZERO
+        while (sent && (platform().isPortInUse(port) || embeddedZk && platform().isPortInUse(zkPort)) && waited < wait) {
+            delay(PORT_POLL)
+            waited += PORT_POLL
+        }
+        if (sent && !platform().isPortInUse(port)) {
+            success("Solr on port $port stopped.")
+        } else {
+            err(message = "Port $port is in use, but no Solr process for it was found and it did not stop through its stop port.")
+            currentContext.exitProcess(1)
+        }
+    }
+
+    private companion object {
+        val PORT_POLL = 500.milliseconds
+        const val EMBEDDED_ZK_OFFSET = 1000
     }
 
     override fun helpEpilog(context: Context): String =
