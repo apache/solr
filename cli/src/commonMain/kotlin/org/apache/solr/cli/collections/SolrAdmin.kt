@@ -18,6 +18,7 @@
 package org.apache.solr.cli.collections
 
 import io.ktor.http.ContentType
+import io.ktor.http.content.ByteArrayContent
 import io.ktor.http.encodeURLParameter
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
@@ -146,6 +147,11 @@ internal class Documents(private val client: SolrHttpClient, solrUrl: String) {
 
     suspend fun post(collection: String, body: String, contentType: String) {
         client.post("$base/${segment(collection)}/update", body, ContentType.parse(contentType))
+    }
+
+    /** Posts [body] as it is, so a document keeps the encoding its XML declaration names. */
+    suspend fun post(collection: String, body: ByteArray, contentType: String) {
+        client.post("$base/${segment(collection)}/update", ByteArrayContent(body, ContentType.parse(contentType)))
     }
 
     suspend fun commit(collection: String) {

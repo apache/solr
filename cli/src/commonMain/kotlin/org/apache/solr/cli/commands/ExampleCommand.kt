@@ -39,6 +39,12 @@ import org.apache.solr.cli.EchoUtils.err
 import org.apache.solr.cli.EchoUtils.info
 import org.apache.solr.cli.EchoUtils.success
 import org.apache.solr.cli.EchoUtils.warn
+import org.apache.solr.cli.auth.writeOwnerOnly
+import org.apache.solr.cli.example.SecureExample
+import org.apache.solr.cli.instance.InstanceStopper
+import org.apache.solr.cli.instance.PidFiles
+import org.apache.solr.cli.instance.stopSignal
+import org.apache.solr.cli.utils.deleteRecursively
 import org.apache.solr.cli.collections.Collections
 import org.apache.solr.cli.collections.Configsets
 import org.apache.solr.cli.collections.Cores
@@ -76,7 +82,8 @@ internal class ExampleCommand : SuspendingCliktCommand(name = "example") {
     private val example by argument("name")
         .choice(*EXAMPLES)
         .help(
-            "cloud: SolrCloud cluster on this machine; techproducts: Solr's core features with sample data; " +
+            "cloud: SolrCloud cluster on this machine; secure: two HTTPS nodes with authentication and ZooKeeper ACLs; " +
+                "techproducts: Solr's core features with sample data; " +
                 "schemaless: schema inferred while indexing; films: _default configset with fields added through the API.",
         )
 
@@ -121,10 +128,15 @@ internal class ExampleCommand : SuspendingCliktCommand(name = "example") {
         exampleDir = resolveExampleDir()
         val port = base.port
         if (port !in MIN_PORT..MAX_PORT) throw CliktError("Choose a port between $MIN_PORT and $MAX_PORT.")
+        if (example == "secure") checkSecureOptions()
         val solrHome = resolveSolrHome()
 
         debug(options.verbose) { "Running with server dir $serverDir, example dir $exampleDir, Solr home $solrHome" }
-        if (example == "cloud") runCloudExample(solrHome, port) else runExample(solrHome, port)
+        when (example) {
+            "cloud" -> runCloudExample(solrHome, port)
+            "secure" -> runSecureExample(solrHome, port)
+            else -> runExample(solrHome, port)
+        }
     }
 
     private fun resolveExampleDir(): Path {
@@ -145,18 +157,17 @@ internal class ExampleCommand : SuspendingCliktCommand(name = "example") {
     private fun resolveSolrHome(): Path {
         val given = instance.effectiveSettings(options.overrides()).getOrNull(SettingKeys.HOME)
         val home = when {
-            given != null -> absolute(Path(given))
-            example == "cloud" -> Path(exampleDir, "cloud").also { SystemFileSystem.createDirectories(it) }
+            given != null -> absolute(Path(given)).also { if (example == "secure") SystemFileSystem.createDirectories(it) }
+            example == "cloud" || example == "secure" -> Path(exampleDir, example).also { SystemFileSystem.createDirectories(it) }
             else -> Path(serverDir, "solr")
         }
         if (!isDirectory(home)) throw CliktError("Value of --solr-home option is invalid! $home is not a directory!")
         return home
     }
-
     private fun client() = instance.effectiveSettings(options.overrides()).let { SolrHttpClient(platform.httpEngine(it), it) }
 
-    private fun nodeUrl(port: Int): String {
-        val scheme = if (instance.effectiveSettings(options.overrides())[SettingKeys.SSL_ENABLED]) "https" else "http"
+    private fun nodeUrl(port: Int, extraSettings: Map<String, String> = emptyMap()): String {
+        val scheme = if (instance.effectiveSettings(options.overrides() + extraSettings)[SettingKeys.SSL_ENABLED]) "https" else "http"
         return "$scheme://${options.host ?: "localhost"}:$port/solr"
     }
 
@@ -201,7 +212,7 @@ internal class ExampleCommand : SuspendingCliktCommand(name = "example") {
         info("Indexing tech product example docs from $docs")
         val documents = Documents(client, url)
         val files = SystemFileSystem.list(docs).filter { it.name.endsWith(".xml") }.sortedBy { it.name }
-        files.forEach { documents.post(collection, readBytes(it).decodeToString(), "application/xml") }
+        files.forEach { documents.post(collection, readBytes(it), "application/xml") }
         documents.commit(collection)
         info("${files.size} files indexed.")
     }
@@ -365,6 +376,152 @@ internal class ExampleCommand : SuspendingCliktCommand(name = "example") {
         createCollection(client, url, name, config, shards, replicas)
     }
 
+    // ---- secure
+
+    /** The secure example runs its own nodes in one way only; options that would change that are refused. */
+    private fun checkSecureOptions() {
+        val settings = instance.effectiveSettings(options.overrides())
+        if (!options.mode.isCloud || settings.getOrNull(SettingKeys.ZK_HOST) != null) {
+            throw CliktError("The secure example requires its own embedded ZooKeeper in SolrCloud mode.")
+        }
+        val unsupported = buildList {
+            if (options.host != null) add("--host")
+            if (options.jvmArguments().isNotEmpty()) add("--jvm-opts and -D")
+            if (options.jettyArguments().isNotEmpty()) add("--jetty-config")
+            if (scriptInputs != null) add("--script-inputs")
+            if (settings.getOrNull(SettingKeys.DATA_HOME) != null) add("SOLR_DATA_HOME")
+        }
+        if (unsupported.isNotEmpty()) {
+            throw UsageError(
+                "The secure example does not support ${unsupported.joinToString()}; " +
+                    "it supports --solr-home, -p, --no-prompt, -m and --force.",
+            )
+        }
+    }
+
+    /**
+     * Two HTTPS nodes, the first with the embedded ZooKeeper, with basic authentication and
+     * ZooKeeper digest ACLs from the start, and the techproducts collection with one shard per node:
+     * the end state of the Securing Solr tutorial.
+     */
+    private suspend fun runSecureExample(home: Path, port: Int) {
+        // the example deletes its directory: only what an earlier run leaves there may be in it
+        val foreign = SystemFileSystem.list(home).map { it.name }.filterNot { it in SECURE_HOME_ENTRIES || PID_FILE.matches(it) }
+        if (foreign.isNotEmpty()) {
+            throw CliktError(
+                "$home holds ${foreign.sorted().joinToString()}, which the secure example did not create; it deletes and " +
+                    "recreates its directory. Choose a new or empty directory with --solr-home.",
+            )
+        }
+        val password = SecureExample.password()
+        val tls = Path(home, "tls")
+        val settings = SecureExample.settings(home, password)
+        val zkHost = "localhost:${port + EMBEDDED_ZK_OFFSET}"
+        info("Generated password: $password (used for the key and trust stores and all basic-auth/ZooKeeper demonstration accounts below).")
+        info("ZooKeeper is protected by digest ACLs; its transport remains plaintext on loopback.")
+        if (!noPrompt) {
+            info("Press Enter to delete and recreate $home, or Ctrl-C to cancel: ", trailingNewline = false)
+            platform.readLine()
+        }
+
+        stopSecureNodes(home, port)
+        info("Resetting the secure example in $home")
+        deleteRecursively(home)
+        SystemFileSystem.createDirectories(home)
+        val nodes = listOf("node1", "node2").map { setUpNodeHome(home, it) }
+
+        info("\nGenerating a self-signed certificate and PKCS12 key and trust stores in $tls")
+        SystemFileSystem.createDirectories(tls)
+        info(platform.createSelfSignedStores(tls.toString(), password))
+        writeOwnerOnly(Path(tls, SecureExample.ZK_CREDENTIALS).toString(), SecureExample.zkCredentials(password))
+        writeOwnerOnly(Path(tls, SecureExample.CLIENT_CONFIG).toString(), SecureExample.clientConfig(password))
+        val config = Path(tls, SecureExample.CONFIG)
+        writeOwnerOnly(config.toString(), SecureExample.config(settings))
+
+        val url = "https://localhost:$port/solr"
+        var ready = false
+        try {
+            startNode(Path(nodes[0], "solr"), port, null, SolrMode.Cloud, ownLogs = true, extraSettings = settings)
+            info("\nEnabling basic authentication for the accounts admin, index and search")
+            val zkSettings = instance.effectiveSettings(options.overrides() + settings)
+            platform.zkClient(
+                zkHost,
+                zkSettings[SettingKeys.ZK_CLIENT_TIMEOUT_MS],
+                credsAndAcls = zkSettings.getOrNull(SettingKeys.ZK_CREDS_AND_ACLS).orEmpty(),
+            ).use { zk ->
+                zk.write(SECURITY_JSON, SecureExample.securityJson(password).encodeToByteArray())
+                // the nodes create their znodes with the digest ACLs, but the root predates them
+                zk.updateAcls("/")
+            }
+            // ACLs follow the accounts known to the client: with the admin alone, zk-readonly loses security.json
+            val adminOnly = zkSettings.getOrNull(SettingKeys.ZK_CREDS_AND_ACLS).orEmpty()
+                .filterNot { it.startsWith("-DzkDigestCredentialsFile=") } +
+                listOf("-DzkDigestUsername=zk-admin", "-DzkDigestPassword=$password")
+            platform.zkClient(zkHost, zkSettings[SettingKeys.ZK_CLIENT_TIMEOUT_MS], credsAndAcls = adminOnly)
+                .use { it.updateAcls(SECURITY_JSON) }
+            startNode(Path(nodes[1], "solr"), port + 1, zkHost, SolrMode.Cloud, ownLogs = true, extraSettings = settings)
+
+            secureClient(settings, "admin:$password").use { admin ->
+                waitForLiveNodes(admin, url, 2)
+                createCollection(admin, url, TECHPRODUCTS, "sample_techproducts_configs", shards = 2, replicas = 1)
+            }
+            secureClient(settings, "index:$password").use { indexTechproducts(it, url, TECHPRODUCTS) }
+            secureClient(settings, "search:$password").use { search ->
+                for (nodePort in listOf(port, port + 1)) awaitSearchable(search, "https://localhost:$nodePort")
+            }
+            ready = true
+        } finally {
+            if (!ready) {
+                err(
+                    message = "Setup failed. See solr.log in ${Path(nodes[0], "logs")} and ${Path(nodes[1], "logs")}. " +
+                        "Run the secure example again to reset it and retry.",
+                )
+                stopSecureNodes(home, port)
+            }
+        }
+
+        success("\n\nTwo-node secure example is ready: https://localhost:$port/solr/ and https://localhost:${port + 1}/solr/")
+        info("HTTP accounts: admin (administration), index (indexing/search), search (search only). Password: $password.")
+        info("ZooKeeper accounts: zk-admin (all), zk-readonly (metadata read only). Password: $password.")
+        info("Configuration: $config")
+        info("Check status: SOLR_CONFIG='$config' bin/solr status")
+        info("Stop nodes: SOLR_CONFIG='$config' bin/solr stop --all")
+        info("See the Securing Solr tutorial for the individual commands and inter-node trust exercise.")
+    }
+
+    private fun secureClient(settings: Map<String, String>, credentials: String) =
+        instance.effectiveSettings(options.overrides() + settings + (SettingKeys.CREDENTIALS.key to credentials))
+            .let { SolrHttpClient(platform.httpEngine(it), it) }
+
+    /** Waits until the node at [baseUrl] answers a search of techproducts across both shards. */
+    private suspend fun awaitSearchable(client: SolrHttpClient, baseUrl: String) {
+        val select = "$baseUrl/api/collections/$TECHPRODUCTS/select?q=*:*&rows=0&shards.tolerant=false"
+        var waited = 0
+        while (true) {
+            try {
+                client.get(select)
+                return
+            } catch (e: SolrApiException) {
+                if (waited >= SEARCH_WAIT_SECONDS) throw CliktError("$TECHPRODUCTS does not answer searches at $baseUrl: ${e.message}")
+            }
+            delay(1.seconds)
+            waited++
+        }
+    }
+
+    /** Stops the nodes an earlier run of the secure example left in [home]; nothing else on their ports. */
+    private suspend fun stopSecureNodes(home: Path, port: Int) {
+        val pidFiles = PidFiles(home)
+        val stopper = InstanceStopper(platform.processes, stopSignal())
+        val settings = instance.effectiveSettings(options.overrides())
+        for (nodePort in listOf(port + 1, port)) {
+            val pid = pidFiles.verifiedPid(nodePort, platform.processes) ?: continue
+            info("Stopping the secure example's node on port $nodePort")
+            stopper.stop(pid, nodePort - STOP_PORT_OFFSET, settings[SettingKeys.STOP_KEY], settings[SettingKeys.STOP_WAIT_SECONDS].seconds)
+            pidFiles.delete(nodePort)
+        }
+    }
+
     // ---- shared
 
     /**
@@ -378,11 +535,12 @@ internal class ExampleCommand : SuspendingCliktCommand(name = "example") {
         mode: SolrMode,
         extraJvm: List<String> = emptyList(),
         ownLogs: Boolean = false,
+        extraSettings: Map<String, String> = emptyMap(),
     ): String {
-        val url = nodeUrl(port)
+        val url = nodeUrl(port, extraSettings)
         if (alreadyRunning(url, port, solrHome)) return url
         info("\nStarting up Solr on port $port with Solr home $solrHome")
-        val overrides = options.overrides() - SettingKeys.ZK_HOST.key + buildMap {
+        val overrides = options.overrides() - SettingKeys.ZK_HOST.key + extraSettings + buildMap {
             put(SettingKeys.HOME.key, solrHome.toString())
             put(SettingKeys.PORT.key, port.toString())
             zkHost?.let { put(SettingKeys.ZK_HOST.key, it) }
@@ -451,7 +609,7 @@ internal class ExampleCommand : SuspendingCliktCommand(name = "example") {
     private fun isDirectory(path: Path) = SystemFileSystem.metadataOrNull(path)?.isDirectory == true
 
     private companion object {
-        val EXAMPLES = arrayOf("cloud", "techproducts", "schemaless", "films")
+        val EXAMPLES = arrayOf("cloud", "secure", "techproducts", "schemaless", "films")
         const val DEFAULT_PORT = 8983
         val DEFAULT_CLOUD_PORTS = listOf(8983, 7574, 8984, 7575)
         const val EMBEDDED_ZK_OFFSET = 1000
@@ -460,6 +618,12 @@ internal class ExampleCommand : SuspendingCliktCommand(name = "example") {
         const val MAX_PORT_ATTEMPTS = 3
         const val LIVE_NODES_WAIT_SECONDS = 10
         const val LIVE_NODES_POLL_SECONDS = 2
+        const val SEARCH_WAIT_SECONDS = 30
+        const val STOP_PORT_OFFSET = 1000
+        const val SECURITY_JSON = "/security.json"
+        const val TECHPRODUCTS = "techproducts"
+        val SECURE_HOME_ENTRIES = setOf("tls", "node1", "node2")
+        val PID_FILE = Regex("""solr-\d+\.pid""")
         val TECHPRODUCTS_JVM_OPTS = listOf(
             "-Dsolr.modules=clustering,extraction,langid,ltr,scripting,sql",
             "-Dsolr.ltr.enabled=true",

@@ -139,7 +139,7 @@ internal fun unrewritableAuthSettings(text: String): List<String> {
     return AUTH_CONFIG_KEYS.filter { rest.get(it) != null }
 }
 
-private fun yamlString(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+internal fun yamlString(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 /** SHA-256 of [data]. */
 internal expect fun sha256(data: ByteArray): ByteArray

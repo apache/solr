@@ -51,7 +51,7 @@ class FakePlatformServices(
     val requests = mutableListOf<String>()
 
     /** One request of the HTTP client. */
-    class Call(val method: String, val url: String, val body: String, val authorization: String? = null)
+    class Call(val method: String, val url: String, val body: String, val authorization: String? = null, val bytes: ByteArray = body.encodeToByteArray())
 
     /** Every request of the HTTP client, with method and body. */
     val calls = mutableListOf<Call>()
@@ -97,7 +97,8 @@ class FakePlatformServices(
 
     override fun httpEngine(): HttpClientEngine = MockEngine { request ->
         requests += request.url.toString()
-        val call = Call(request.method.value, request.url.toString(), request.body.toByteArray().decodeToString(), request.headers[HttpHeaders.Authorization])
+        val bytes = request.body.toByteArray()
+        val call = Call(request.method.value, request.url.toString(), bytes.decodeToString(), request.headers[HttpHeaders.Authorization], bytes)
         calls += call
         if (unreachable(call)) throw IOException("Connection refused: ${request.url.host}")
         failWith(call)?.let { return@MockEngine respondError(it) }
@@ -120,6 +121,14 @@ class FakePlatformServices(
         zkConnections += connectionString
         zkCredsAndAcls += credsAndAcls
         return zk
+    }
+
+    /** Directories [createSelfSignedStores] was called for. */
+    val selfSignedStores = mutableListOf<String>()
+
+    override suspend fun createSelfSignedStores(dir: String, password: String): String {
+        selfSignedStores += dir
+        return "subject=CN=localhost"
     }
 
     override val tempDir = "/tmp"

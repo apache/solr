@@ -26,10 +26,12 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlin.io.encoding.Base64
 import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.files.SystemTemporaryDirectory
+import kotlinx.io.readString
 import kotlinx.io.writeString
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -126,11 +128,98 @@ class ExampleCommandTest {
         return Result(code, out.toString(), err.toString())
     }
 
+    private fun read(path: Path) = SystemFileSystem.source(path).buffered().use { it.readString() }
+
+    private fun zkNode(path: String) = platform.zk.nodes[path] ?: error("$path was not written")
+
     private fun LaunchSpec.port() = command.single { it.startsWith("-Dsolr.port.listen=") }.substringAfter('=').toInt()
 
     private fun LaunchSpec.property(name: String) = command.singleOrNull { it.startsWith("-D$name=") }?.substringAfter('=')
 
     private fun posts(suffix: String) = platform.calls.filter { it.method == "POST" && it.url.endsWith(suffix) }
+
+    private fun basic(credentials: String) = "Basic " + Base64.encode(credentials.encodeToByteArray())
+
+    @Test
+    fun secureStartsTwoHttpsNodesWithAuthenticationAndZooKeeperAcls() = runBlocking {
+        installSolr()
+        val home = Path(install, "secure home")
+        val result = run("secure", "--no-prompt", "--solr-home", home.toString())
+
+        assertEquals(0, result.code, result.all)
+        val password = Regex("Generated password: ([A-Za-z0-9]{20})").find(result.out)!!.groupValues[1]
+        val tls = Path(home, "tls")
+        assertEquals(listOf(tls.toString()), platform.selfSignedStores)
+        val (node1, node2) = processes.launched
+        assertEquals(listOf(8983, 8984), listOf(node1.port(), node2.port()))
+        assertEquals("localhost:9983", node2.property("zkHost"))
+        for (node in listOf(node1, node2)) {
+            assertEquals(Path(tls, "solr-ssl.keystore.p12").toString(), node.property("solr.jetty.keystore"))
+            assertEquals("org.apache.solr.common.cloud.DigestZkACLProvider", node.property("zkACLProvider"))
+            assertEquals("127.0.0.1", node.property("solr.host.advertise") ?: node.property("host"))
+            assertFalse(node.command.any { password in it }, "the password stays off the command line")
+        }
+        val security = zkNode("/security.json")
+        assertContains(security, "\"blockUnknown\": true")
+        assertTrue(platform.zkCredsAndAcls.isNotEmpty())
+        assertTrue(platform.zkCredsAndAcls.all { options -> options.any { it.startsWith("-DzkACLProvider=") } })
+        // the root znode exists before any node and needs the ACLs as well
+        assertContains(platform.zk.operations, "updateacls /")
+        // security.json is for the admin account alone: its ACLs are set with no read-only account known
+        assertContains(platform.zk.operations, "updateacls /security.json")
+        val adminOnly = platform.zkCredsAndAcls.last()
+        assertContains(adminOnly, "-DzkDigestUsername=zk-admin")
+        assertFalse(adminOnly.any { "Readonly" in it || "zkDigestCredentialsFile" in it }, adminOnly.toString())
+
+        val create = posts("/api/collections").single()
+        assertTrue(create.url.startsWith("https://localhost:8983/"), create.url)
+        assertEquals(basic("admin:$password"), create.authorization)
+        val updates = platform.calls.filter { "/techproducts/update" in it.url }
+        assertTrue(updates.isNotEmpty())
+        assertTrue(updates.all { it.authorization == basic("index:$password") })
+
+        val config = read(Path(tls, "solr.yaml"))
+        assertContains(config, "solr.auth.client-config:")
+        assertContains(read(Path(tls, "basicAuth.conf")), "httpBasicAuthUser=admin")
+        assertContains(result.out, "Two-node secure example is ready: https://localhost:8983/solr/ and https://localhost:8984/solr/")
+        assertContains(result.out, "SOLR_CONFIG=")
+    }
+
+    @Test
+    fun secureResetsWhatAnEarlierRunLeftInItsHome() = runBlocking {
+        installSolr()
+        val home = Path(install, "secure home")
+        file(Path(home, "node1", "incomplete-file"), "left over")
+        file(Path(home, "solr-8983.pid"), "4711")
+
+        val result = run("secure", "--no-prompt", "--solr-home", home.toString())
+
+        assertEquals(0, result.code, result.all)
+        assertFalse(SystemFileSystem.exists(Path(home, "node1", "incomplete-file")))
+    }
+
+    @Test
+    fun secureLeavesADirectoryThatIsNotItsOwnAlone() = runBlocking {
+        installSolr()
+        val home = Path(install, "my data")
+        file(Path(home, "important.txt"), "keep me")
+
+        val result = run("secure", "--no-prompt", "--solr-home", home.toString())
+
+        assertEquals(1, result.code, result.all)
+        assertContains(result.err, "important.txt")
+        assertEquals("keep me", read(Path(home, "important.txt")))
+        assertEquals(emptyList(), processes.launched)
+    }
+
+    @Test
+    fun secureNeedsItsOwnEmbeddedZooKeeperAndRefusesOtherHosts() = runBlocking {
+        installSolr()
+        assertContains(run("secure", "--no-prompt", "--user-managed").err, "requires its own embedded ZooKeeper")
+        assertContains(run("secure", "--no-prompt", "-z", "zk1:2181").err, "requires its own embedded ZooKeeper")
+        assertContains(run("secure", "--no-prompt", "--host", "other-host").err, "--host")
+        assertEquals(emptyList(), processes.launched)
+    }
 
     @Test
     fun cloudWithoutPromptStartsTwoNodesWithTheirOwnSolrHomes() = runBlocking {
@@ -281,6 +370,21 @@ class ExampleCommandTest {
         assertTrue(updates.all { it.body == "<add><doc/></add>" })
         assertEquals(1, posts("/solr/techproducts/update?commit=true").size)
         assertContains(result.out, "Indexing tech product example docs from " + Path(example, "exampledocs"))
+    }
+
+    @Test
+    fun techproductsPostsADocumentInItsOwnEncodingUnchanged() = runBlocking {
+        installSolr()
+        // 中文 in GB18030, which is no UTF-8
+        val gb18030 = """<?xml version="1.0" encoding="GB18030"?><add><doc><field name="name">""".encodeToByteArray() +
+            byteArrayOf(0xD6.toByte(), 0xD0.toByte(), 0xCE.toByte(), 0xC4.toByte()) +
+            "</field></doc></add>".encodeToByteArray()
+        SystemFileSystem.sink(Path(example, "exampledocs", "gb18030-example.xml")).buffered().use { it.write(gb18030) }
+
+        val result = run("techproducts")
+
+        assertEquals(0, result.code, result.all)
+        assertTrue(posts("/solr/techproducts/update").any { it.bytes.contentEquals(gb18030) }, "the document's bytes reach Solr as they are")
     }
 
     @Test

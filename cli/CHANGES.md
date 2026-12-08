@@ -118,7 +118,13 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - Each node of the cloud example logs to `<node>/logs`, also when `SOLR_LOGS_DIR` is set, so that
   nodes on one machine never share a `solr.log`
 - The examples do not check user limits (ulimit), as before
-- The `secure` example is not available yet
+- The `secure` example sets its nodes up in their final configuration at once: HTTPS, basic
+  authentication and ZooKeeper digest ACLs from the first start, instead of replaying the tutorial
+  with restarts, `curl` and `openssl`. It runs on Windows too, writes its settings to
+  `<solr-home>/tls/solr.yaml` (use it with `SOLR_CONFIG` or `--config`) instead of `solr.in.sh`,
+  keeps the passwords off every command line, and stops only its own earlier nodes, not every Solr
+  of the machine. It refuses to reset a `--solr-home` that holds anything it did not create
+- The techproducts documents are posted as their bytes, so `gb18030-example.xml` keeps its encoding
 
 ## `status`, `assert`, `config`, `api`, `version`
 
@@ -312,7 +318,6 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 Every CATS suite of `solr/packaging/src/test/org/apache/solr/shell` has an end-to-end test in
 `cli/src/e2eTest` (`<Name>Test` → `<Name>E2ETest`), except:
 
-- `SecureExampleTest`: the `secure` example is not available yet (see `start example`)
 - `ExtractionTest`: it needs a Tika server container, and the e2e tests run no containers yet; the
   file and web modes of `post` that it drives are covered by unit tests (`PostCommandTest`,
   `WebCrawlerTest`), without Solr's extracting handler
