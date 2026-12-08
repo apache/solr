@@ -683,6 +683,10 @@ public class HttpJettySolrClient extends HttpSolrClient {
     if (customHeaders != null) {
       req.headers(h -> customHeaders.forEach(h::add));
     }
+    final String acceptHeader = acceptHeaderFor(solrRequest);
+    if (acceptHeader != null) {
+      req.headers(h -> h.add(HttpHeader.ACCEPT, acceptHeader));
+    }
     // note: if subsequent headers already added, the existing values win (first value considered)
     req.headers(
         h -> {
