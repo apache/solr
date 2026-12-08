@@ -40,13 +40,13 @@ ENV SOLR_USER="solr" \
     SOLR_GROUP="solr" \
     SOLR_GID="8983" \
     PATH="/opt/solr/bin:/opt/solr/docker/scripts:/opt/solr/cross-dc-manager/bin:$PATH" \
-    SOLR_INCLUDE=/etc/default/solr.in.sh \
+    SOLR_CONFIG=/etc/default/solr.yaml \
     SOLR_HOME=/var/solr/data \
     SOLR_PID_DIR=/var/solr \
     SOLR_LOGS_DIR=/var/solr/logs \
-    LOG4J_PROPS=/var/solr/log4j2.xml \
-    SOLR_HOST_BIND="0.0.0.0" \
-    SOLR_ZOOKEEPER_EMBEDDED_HOST="0.0.0.0"
+    SOLR_LOG4J_PROPS=/var/solr/log4j2.xml \
+    SOLR_BIND_HOST="0.0.0.0" \
+    SOLR_ZK_EMBEDDED_HOST="0.0.0.0"
 
 RUN set -ex; \
   groupadd -r --gid "$SOLR_GID" "$SOLR_GROUP"; \
@@ -60,10 +60,8 @@ RUN set -ex; \
 
 RUN set -ex; \
   mkdir -p /opt/solr/server/solr/lib /docker-entrypoint-initdb.d; \
-  cp /opt/solr/bin/solr.in.sh /etc/default/solr.in.sh; \
-  mv /opt/solr/bin/solr.in.sh /opt/solr/bin/solr.in.sh.orig; \
-  mv /opt/solr/bin/solr.in.cmd /opt/solr/bin/solr.in.cmd.orig; \
-  chmod 0664 /etc/default/solr.in.sh; \
+  echo '# Settings of bin/solr, such as solr.heap: 2g; see the Solr Reference Guide.' > /etc/default/solr.yaml; \
+  chmod 0664 /etc/default/solr.yaml; \
   mkdir -p -m0770 /var/solr; \
   chown -R "$SOLR_USER:0" /var/solr;
 

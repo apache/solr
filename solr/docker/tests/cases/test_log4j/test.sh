@@ -21,7 +21,7 @@ source "${TEST_DIR}/../../shared.sh"
 
 echo "Running $container_name"
 docker run --name "$container_name" -d -e VERBOSE=yes \
-  -e LOG4J_PROPS=/opt/solr/server/resources/log4j2.xml \
+  -e SOLR_LOG4J_PROPS=/opt/solr/server/resources/log4j2.xml \
   -v "$TEST_DIR/log4j2.xml:/opt/solr/server/resources/log4j2.xml" \
   -v "$TEST_DIR/bogus-log4j2.xml:/var/solr/log4j2.xml" \
   "$tag" solr-precreate gettingstarted
