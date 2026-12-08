@@ -95,6 +95,15 @@ interface PlatformServices {
     ): ZkClient =
         throw ZkException("ZooKeeper is not supported on this platform.")
 
+    /**
+     * Creates, in the directory [dir], a self-signed certificate for localhost and 127.0.0.1 in the
+     * PKCS12 key store `solr-ssl.keystore.p12`, a trust store `solr-ssl.truststore.p12` holding it,
+     * and `cert.pem`, all readable by the owner only and protected by [password]. Returns the
+     * certificate's subject and validity, for display.
+     */
+    suspend fun createSelfSignedStores(dir: String, password: String): String =
+        throw UnsupportedOperationException("Creating certificates is not supported on this platform.")
+
     /** Everything on standard input, read to its end. */
     suspend fun readStdin(): ByteArray = ByteArray(0)
 

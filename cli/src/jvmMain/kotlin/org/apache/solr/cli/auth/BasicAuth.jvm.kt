@@ -38,7 +38,10 @@ private val random = SecureRandom()
 
 internal actual fun secureRandomBytes(size: Int): ByteArray = ByteArray(size).also(random::nextBytes)
 
-internal actual fun writeOwnerOnly(path: String, text: String) {
+internal actual fun writeOwnerOnly(path: String, text: String) = writeOwnerOnlyBytes(path, text.encodeToByteArray())
+
+/** [writeOwnerOnly] for binary content, such as a key store. */
+internal fun writeOwnerOnlyBytes(path: String, bytes: ByteArray) {
     val file = Path.of(path)
     if (Files.isSymbolicLink(file)) throw CliktError("$path is a symbolic link; not writing credentials through it.")
     // a link is not followed by delete, and CREATE_NEW fails on anything put there meanwhile
@@ -49,7 +52,7 @@ internal actual fun writeOwnerOnly(path: String, text: String) {
             file,
             setOf(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE),
             PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")),
-        ).use { it.write(ByteBuffer.wrap(text.encodeToByteArray())) }
+        ).use { it.write(ByteBuffer.wrap(bytes)) }
         "acl" in views -> {
             val me = file.fileSystem.userPrincipalLookupService.lookupPrincipalByName(System.getProperty("user.name"))
             val ownerOnly = AclEntry.newBuilder()
@@ -65,7 +68,7 @@ internal actual fun writeOwnerOnly(path: String, text: String) {
                 // inherited entries would let others in: check what the file got before the password goes in
                 val acl = Files.getFileAttributeView(file, AclFileAttributeView::class.java, LinkOption.NOFOLLOW_LINKS).acl
                 acl.none { it.type() == AclEntryType.ALLOW && it.principal() != me } &&
-                    channel.write(ByteBuffer.wrap(text.encodeToByteArray())) >= 0
+                    channel.write(ByteBuffer.wrap(bytes)) >= 0
             }
             if (!written) {
                 Files.deleteIfExists(file)

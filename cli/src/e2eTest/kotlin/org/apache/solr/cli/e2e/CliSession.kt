@@ -46,8 +46,10 @@ class CliSession(
     }
 
     /** Runs [line] and fails if it exits with 0. */
-    fun runFail(line: String): CliResult = tryRun(tokenize(line)).also {
-        check(it.exitCode != 0) { "'$line' was expected to fail but succeeded with $it" }
+    fun runFail(line: String): CliResult = runFail(tokenize(line))
+
+    fun runFail(args: List<String>): CliResult = tryRun(args).also {
+        check(it.exitCode != 0) { "'${args.joinToString(" ")}' was expected to fail but succeeded with $it" }
     }
 
     /** Runs [line] and returns the result whatever the exit code is. */
