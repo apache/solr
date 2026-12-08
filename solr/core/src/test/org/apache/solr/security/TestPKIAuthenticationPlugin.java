@@ -30,9 +30,14 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletRequest;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
 import java.security.Principal;
 import java.security.PublicKey;
 import java.security.interfaces.RSAKey;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -391,13 +396,20 @@ public class TestPKIAuthenticationPlugin extends SolrTestCaseJ4 {
   }
 
   public void testProfileSkippedWhenKeyTooShort() throws Exception {
-    ClassLoader loader = getClass().getClassLoader();
+    // 1024 bits can sign SHA-384 but is below the profile minimum
+    KeyPairGenerator keyGen = KeyPairGenerator.getInstance("RSA");
+    keyGen.initialize(1024);
+    KeyPair keyPair = keyGen.genKeyPair();
+    Path dir = createTempDir();
+    Path privateKey = dir.resolve("priv.pem");
+    Path publicKey = dir.resolve("pub.der");
+    Files.writeString(
+        privateKey, Base64.getMimeEncoder().encodeToString(keyPair.getPrivate().getEncoded()));
+    Files.write(publicKey, keyPair.getPublic().getEncoded());
     CloudConfig cloudConfig =
         new CloudConfig.CloudConfigBuilder("localhost", 8983)
-            .setPkiHandlerPrivateKeyPath(
-                loader.getResource("cryptokeys/priv_key512_pkcs8.pem").toExternalForm())
-            .setPkiHandlerPublicKeyPath(
-                loader.getResource("cryptokeys/pub_key512.der").toExternalForm())
+            .setPkiHandlerPrivateKeyPath(privateKey.toUri().toString())
+            .setPkiHandlerPublicKeyPath(publicKey.toUri().toString())
             .build();
     PublicKeyHandler shortKey = new PublicKeyHandler(new SolrNodeKeyPair(cloudConfig));
     System.setProperty(PKISignatureProfile.SEND_PROFILES_PROP, "v2,rsa-sha384");
@@ -412,14 +424,15 @@ public class TestPKIAuthenticationPlugin extends SolrTestCaseJ4 {
     } finally {
       System.clearProperty(PKISignatureProfile.SEND_PROFILES_PROP);
     }
+    assertFalse(PKISignatureProfile.RSA_SHA384.supportsKey(keyPair.getPublic()));
+    assertTrue(PKISignatureProfile.V2.supportsKey(keyPair.getPublic()));
   }
 
   public void testGeneratedKeySize() {
     assertEquals(2048, ((RSAKey) mock.myKey).getModulus().bitLength());
     System.setProperty(CryptoKeys.RSAKeyPair.KEY_SIZE_PROP, "1024");
     try {
-      PublicKey key = new CryptoKeys.RSAKeyPair().getPublicKey();
-      assertEquals(1024, ((RSAKey) key).getModulus().bitLength());
+      expectThrows(SolrException.class, CryptoKeys.RSAKeyPair::new);
     } finally {
       System.clearProperty(CryptoKeys.RSAKeyPair.KEY_SIZE_PROP);
     }

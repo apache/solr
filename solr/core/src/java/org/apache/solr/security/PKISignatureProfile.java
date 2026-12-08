@@ -16,6 +16,8 @@
  */
 package org.apache.solr.security;
 
+import java.security.PublicKey;
+import java.security.interfaces.RSAKey;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
@@ -26,9 +28,9 @@ import org.apache.solr.common.util.EnvUtils;
 /** Signature profiles for PKI inter-node authentication, see {@link PKIAuthenticationPlugin}. */
 public enum PKISignatureProfile {
   /** Legacy profile, sent in the {@code SolrAuthV2} header. */
-  V2("v2", "SHA256withRSA"),
-  /** RSA with SHA-384. */
-  RSA_SHA384("rsa-sha384", "SHA384withRSA");
+  V2("v2", "SHA256withRSA", 0),
+  /** RSA with SHA-384, requires a key of at least 2048 bits. */
+  RSA_SHA384("rsa-sha384", "SHA384withRSA", 2048);
 
   public static final String SEND_PROFILES_PROP = "solr.security.pki.profiles.send";
   public static final String ACCEPT_PROFILES_PROP = "solr.security.pki.profiles.accept";
@@ -37,10 +39,12 @@ public enum PKISignatureProfile {
 
   private final String name;
   private final String algorithm;
+  private final int minKeyBits;
 
-  PKISignatureProfile(String name, String algorithm) {
+  PKISignatureProfile(String name, String algorithm, int minKeyBits) {
     this.name = name;
     this.algorithm = algorithm;
+    this.minKeyBits = minKeyBits;
   }
 
   /** The name used in configuration and in the {@code SolrAuthV3} header. */
@@ -51,6 +55,11 @@ public enum PKISignatureProfile {
   /** The JCA signature algorithm. */
   public String getAlgorithm() {
     return algorithm;
+  }
+
+  /** Whether the key is large enough for this profile. */
+  public boolean supportsKey(PublicKey key) {
+    return !(key instanceof RSAKey rsaKey) || rsaKey.getModulus().bitLength() >= minKeyBits;
   }
 
   /** Returns the profile with the given name, or null if there is none. */

@@ -254,5 +254,5 @@ To stop using SHA-256, once all nodes run Solr 10.2 or later:
 . Optionally restart each node with `solr.security.pki.profiles.accept=rsa-sha384` to reject `v2`.
 
 The node key that Solr generates at startup is RSA with 2048 bits; set the system property `solr.security.pki.rsa.key.size` to generate a larger one, e.g., `3072`.
-Profiles do not enforce a key size.
+`rsa-sha384` requires a key of at least 2048 bits, also for a key configured in `solr.xml`.
 A send profile that the node key is too short to sign with is skipped with a warning.

@@ -225,6 +225,12 @@ public class PKIAuthenticationPlugin extends AuthenticationPlugin
   private record PKIHeader(String name, String value) {}
 
   private boolean cannotSign(PKISignatureProfile profile) {
+    if (!profile.supportsKey(publicKeyHandler.getKeyPair().getPublicKey())) {
+      log.warn(
+          "This node's key is too short for PKI signature profile {}, not sending it",
+          profile.getName());
+      return true;
+    }
     try {
       publicKeyHandler.getKeyPair().sign(profile.getAlgorithm(), new byte[0]);
       return false;
@@ -323,6 +329,10 @@ public class PKIAuthenticationPlugin extends AuthenticationPlugin
       boolean isRetry) {
     if (key == null) {
       log.warn("Key is null when attempting to validate signature; skipping...");
+      return null;
+    }
+    if (!profile.supportsKey(key)) {
+      log.warn("Key is too short for PKI signature profile {}", profile.getName());
       return null;
     }
 

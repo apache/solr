@@ -235,7 +235,7 @@ public final class CryptoKeys {
     // into security.json. Also see SOLR-12103.
     private static final int DEFAULT_KEYPAIR_LENGTH = 2048;
 
-    /** Size in bits of a generated key. */
+    /** Size in bits of a generated key, at least 2048. */
     public static final String KEY_SIZE_PROP = "solr.security.pki.rsa.key.size";
 
     /** Create an RSA key pair with newly generated keys. */
@@ -246,7 +246,13 @@ public final class CryptoKeys {
       } catch (NoSuchAlgorithmException e) {
         throw new AssertionError("JVM spec is required to support RSA", e);
       }
-      keyGen.initialize(EnvUtils.getPropertyAsInteger(KEY_SIZE_PROP, DEFAULT_KEYPAIR_LENGTH));
+      int keySize = EnvUtils.getPropertyAsInteger(KEY_SIZE_PROP, DEFAULT_KEYPAIR_LENGTH);
+      if (keySize < DEFAULT_KEYPAIR_LENGTH) {
+        throw new SolrException(
+            SolrException.ErrorCode.SERVER_ERROR,
+            KEY_SIZE_PROP + " must be at least " + DEFAULT_KEYPAIR_LENGTH);
+      }
+      keyGen.initialize(keySize);
       KeyPair keyPair = keyGen.genKeyPair();
       privateKey = keyPair.getPrivate();
       publicKey = keyPair.getPublic();
