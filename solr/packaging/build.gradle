@@ -95,6 +95,8 @@ distributions {
 
       from(project(":solr").projectDir, {
         include "bin/**"
+        // the launchers of the CLI take their place
+        exclude "bin/solr", "bin/solr.cmd"
         include "licenses/**"
         exclude "licenses/README.committers.txt"
       })
@@ -111,8 +113,8 @@ distributions {
         into 'lib'
       })
 
+      // bin/solr, bin/solr.bat and lib/cli
       from(buildCli, {
-        into 'cli'
         filesMatching("bin/solr") {copy ->
           copy.permissions { unix("0755") }
         }
@@ -198,20 +200,27 @@ installDist {
   dependsOn tasks.installSlimDist
 }
 
-task devFull(type: Copy) {
+// Synced, so that files the distribution no longer has go away; what a running Solr writes stays.
+def devPreserve = { preserved ->
+  preserved.include "server/solr/**", "server/logs/**"
+}
+
+task devFull(type: Sync) {
   description "Assemble Full Solr distribution into 'development' folder at ${devDir}"
   group "build"
 
   from installFullDist.outputs
   into devDir
+  preserve devPreserve
 }
 
-task devSlim(type: Copy) {
+task devSlim(type: Sync) {
   description "Assemble Slim Solr distribution into 'development' folder at ${slimDevDir}"
   group "build"
 
   from installSlimDist.outputs
   into slimDevDir
+  preserve devPreserve
 }
 
 task dev {

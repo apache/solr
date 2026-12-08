@@ -2,6 +2,8 @@
 
 ## Changes between Legacy and New CLI
 
+- `bin/solr` and `bin/solr.bat` are generated launchers of the CLI, which runs on its own JVM with
+  its jars in `lib/cli`; `bin/solr.cmd` is gone, Windows uses `bin\solr.bat`
 - `bin/solr snapshot-create` is now `bin/solr snapshot create`
 - `bin/solr snapshot-delete` is now `bin/solr snapshot delete`
 - `bin/solr snapshot-describe` is now `bin/solr snapshot describe`
