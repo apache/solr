@@ -22,6 +22,7 @@ import kotlin.test.AfterTest
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -60,6 +61,7 @@ class StartStopTest {
     /** How the HTTP port answers a request for the system info; `null`: 503, as a node still starting. */
     private var systemInfo: Pair<HttpStatusCode, String>? = null
     private val requested = mutableListOf<String>()
+    private val authorizations = mutableListOf<String?>()
 
     /** Ports in use that close after this many more checks, such as the embedded ZooKeeper of a node shutting down. */
     private val closingLater = mutableMapOf<Int, Int>()
@@ -91,6 +93,7 @@ class StartStopTest {
         }
         override fun httpEngine() = MockEngine { request ->
             requested += request.url.toString()
+            authorizations += request.headers[HttpHeaders.Authorization]
             val answer = systemInfo.takeIf { request.url.encodedPath.endsWith("/admin/info/system") }
             if (answer == null) respondError(HttpStatusCode.ServiceUnavailable) else respond(answer.second, answer.first)
         }
@@ -116,12 +119,12 @@ class StartStopTest {
 
     private class Result(val code: Int, val out: String, val err: String)
 
-    private suspend fun run(vararg args: String): Result {
+    private suspend fun run(vararg args: String, env: Map<String, String> = emptyMap()): Result {
         val out = StringBuilder()
         val err = StringBuilder()
         val code = runCli(
             args = args.toList(),
-            env = mapOf("SOLR_PID_DIR" to dir.toString()),
+            env = mapOf("SOLR_PID_DIR" to dir.toString()) + env,
             out = { out.append(it) },
             err = { err.append(it) },
             platform = platform,
@@ -237,6 +240,15 @@ class StartStopTest {
         assertEquals(emptyList(), signalled)
         assertEquals(listOf("http://127.0.0.1:8983/solr/admin/info/system"), requested)
         assertContains(result.err, "8983")
+    }
+
+    /** Before the port is known to be Solr, it gets no credentials either. */
+    @Test
+    fun theProbeOfThePortCarriesNoCredentials() = runTest {
+        portsInUse += 8983
+        systemInfo = HttpStatusCode.NotFound to ""
+        run("stop", "--port", "8983", env = mapOf("SOLR_CREDENTIALS" to "admin:S3cret"))
+        assertEquals(listOf<String?>(null), authorizations)
     }
 
     @Test
