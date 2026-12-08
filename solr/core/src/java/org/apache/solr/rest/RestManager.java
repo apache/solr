@@ -250,11 +250,51 @@ public class RestManager {
       this.restManager = restManager;
     }
 
-    /** Determines the ManagedResource resourceId from the request path. */
+    /** Determines the ManagedResource resourceId from the servlet path. */
     public static String resolveResourceId(final String path) {
-      String resourceId;
-      resourceId = URLDecoder.decode(path, StandardCharsets.UTF_8);
+      return resolveResourceId(path, null);
+    }
 
+    /** Determines the ManagedResource resourceId from the request. */
+    public static String resolveResourceId(SolrQueryRequest solrRequest) {
+      String rawRequestUri = null;
+      if (solrRequest.getHttpSolrCall() != null && solrRequest.getHttpSolrCall().getReq() != null) {
+        rawRequestUri = solrRequest.getHttpSolrCall().getReq().getRequestURI();
+      }
+      return resolveResourceId(solrRequest.getPath(), rawRequestUri);
+    }
+
+    /**
+     * Resolves the resourceId from the servlet-decoded {@code path}. When {@code rawRequestUri} is
+     * present it is decoded once instead, so {@code %2B} stays {@code +} and a literal {@code +}
+     * still means a space.
+     */
+    public static String resolveResourceId(final String path, final String rawRequestUri) {
+      final String servletResourceId = extractResourceIdPath(path);
+
+      if (rawRequestUri != null) {
+        final String rawResourceId = extractResourceIdPath(rawRequestUri);
+        final String decodedFromRaw;
+        try {
+          decodedFromRaw = URLDecoder.decode(rawResourceId, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+          return servletResourceId;
+        }
+        final String normalizedDecoded =
+            decodedFromRaw.startsWith("/") ? decodedFromRaw : "/" + decodedFromRaw;
+
+        final String servletPlusAsSpace = servletResourceId.replace('+', ' ');
+        if (normalizedDecoded.equals(servletResourceId)
+            || normalizedDecoded.equals(servletPlusAsSpace)) {
+          return normalizedDecoded;
+        }
+      }
+
+      return servletResourceId;
+    }
+
+    private static String extractResourceIdPath(String path) {
+      String resourceId = path;
       int at = resourceId.indexOf("/schema");
       if (at == -1) {
         at = resourceId.indexOf("/config");
@@ -262,10 +302,9 @@ public class RestManager {
       if (at > 0) {
         resourceId = resourceId.substring(at);
       }
-
-      // all resources are registered with the leading slash
-      if (!resourceId.startsWith("/")) resourceId = "/" + resourceId;
-
+      if (!resourceId.startsWith("/")) {
+        resourceId = "/" + resourceId;
+      }
       return resourceId;
     }
 
@@ -281,7 +320,7 @@ public class RestManager {
     public void doInit(SolrQueryRequest solrRequest, SolrQueryResponse solrResponse) {
       super.doInit(solrRequest, solrResponse);
 
-      final String resourceId = resolveResourceId(solrRequest.getPath());
+      final String resourceId = resolveResourceId(solrRequest);
       managedResource = restManager.getManagedResourceOrNull(resourceId);
       if (managedResource == null) {
         int lastSlashAt;
@@ -469,7 +508,7 @@ public class RestManager {
     @Override
     public synchronized void doPut(BaseSolrResource endpoint, Object json) {
       if (json instanceof Map) {
-        String resourceId = ManagedEndpoint.resolveResourceId(endpoint.getSolrRequest().getPath());
+        String resourceId = ManagedEndpoint.resolveResourceId(endpoint.getSolrRequest());
         Map<String, String> info = (Map<String, String>) json;
         info.put("resourceId", resourceId);
         storeManagedData(applyUpdatesToManagedData(json));
@@ -523,7 +562,7 @@ public class RestManager {
     public void doGet(BaseSolrResource endpoint, String childId) {
 
       // filter results by /schema or /config
-      String path = ManagedEndpoint.resolveResourceId(endpoint.getSolrRequest().getPath());
+      String path = ManagedEndpoint.resolveResourceId(endpoint.getSolrRequest());
       Matcher resourceIdMatcher = resourceIdRegex.matcher(path);
       if (!resourceIdMatcher.matches()) {
         // extremely unlikely but didn't want to squelch it either

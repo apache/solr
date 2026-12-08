@@ -16,11 +16,16 @@
  */
 package org.apache.solr.rest.schema.analysis;
 
+import java.net.URI;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.concurrent.TimeUnit;
 import org.apache.commons.io.file.PathUtils;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.util.RestTestBase;
+import org.eclipse.jetty.client.ContentResponse;
+import org.eclipse.jetty.client.HttpClient;
+import org.eclipse.jetty.http.HttpMethod;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -206,5 +211,61 @@ public class TestManagedStopFilterFactory extends RestTestBase {
 
     // and of it is unavailable again
     assertJQ(endpoint + "/schön", "/error/code==404");
+  }
+
+  @Test
+  public void testPlusAndSpaceTermsAreDistinct() throws Exception {
+    String endpoint = "/schema/analysis/stopwords/plus_test";
+
+    assertJPut(
+        endpoint, json("{ 'class':'solr.ManagedWordSetResource' }"), "/responseHeader/status==0");
+
+    assertJPut(
+        endpoint,
+        Utils.toJSONString(Arrays.asList("a+b", "a b", "C++")),
+        "/responseHeader/status==0");
+
+    assertJQ(endpoint, "/wordSet/managedList==['C++','a b','a+b']");
+
+    // URLUtil.buildURI percent-encodes '%', so use URI.create for %2B
+    HttpClient httpClient = restTestHarness.getHttpClient();
+    String base = restTestHarness.getBaseURL();
+
+    ContentResponse getPlus =
+        httpClient
+            .newRequest(URI.create(base + endpoint + "/a%2Bb?wt=json"))
+            .method(HttpMethod.GET)
+            .timeout(30, TimeUnit.SECONDS)
+            .send();
+    assertEquals(200, getPlus.getStatus());
+    assertTrue(getPlus.getContentAsString().contains("\"a+b\""));
+
+    ContentResponse deletePlus =
+        httpClient
+            .newRequest(URI.create(base + endpoint + "/a%2Bb?wt=json"))
+            .method(HttpMethod.DELETE)
+            .timeout(30, TimeUnit.SECONDS)
+            .send();
+    assertEquals(200, deletePlus.getStatus());
+
+    assertJDelete(endpoint + "/a+b", "/responseHeader/status==0");
+
+    ContentResponse deleteCpp =
+        httpClient
+            .newRequest(URI.create(base + endpoint + "/C%2B%2B?wt=json"))
+            .method(HttpMethod.DELETE)
+            .timeout(30, TimeUnit.SECONDS)
+            .send();
+    assertEquals(200, deleteCpp.getStatus());
+
+    assertJQ(endpoint, "/wordSet/managedList==[]");
+
+    ContentResponse deletePlusAgain =
+        httpClient
+            .newRequest(URI.create(base + endpoint + "/a%2Bb?wt=json"))
+            .method(HttpMethod.DELETE)
+            .timeout(30, TimeUnit.SECONDS)
+            .send();
+    assertEquals(404, deletePlusAgain.getStatus());
   }
 }
