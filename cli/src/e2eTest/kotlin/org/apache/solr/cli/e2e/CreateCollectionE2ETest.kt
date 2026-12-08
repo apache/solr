@@ -19,6 +19,8 @@ package org.apache.solr.cli.e2e
 
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertContains
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.BeforeAll
 
@@ -38,6 +40,9 @@ class CreateCollectionE2ETest : SolrCliTestBase() {
         cli.run("create -c coll_default")
             .assertContains("Created collection 'coll_default'")
             .assertContains("assuming solr url is http://127.0.0.1:\${SOLR_PORT}")
+        val types = http("/solr/coll_default/schema/fieldtypes")
+        assertContains(types, "\"name\":\"text_general\"")
+        assertFalse("\"name\":\"text_fr\"" in types, "the _default configset has no language types")
     }
 
     @Test
@@ -71,6 +76,19 @@ class CreateCollectionE2ETest : SolrCliTestBase() {
     fun acceptConfDirWithBuiltinConfig() {
         cli.run("create -c coll_builtin_config --conf-dir sample_techproducts_configs --solr-url http://localhost:\${SOLR_PORT}")
             .assertContains("Created collection 'coll_builtin_config'")
+    }
+
+    /** SOLR-11033. */
+    @Test
+    fun acceptConfDirWithMultilingualConfig() {
+        cli.run("create -c coll_multilingual --conf-dir _multilingual --solr-url http://localhost:\${SOLR_PORT}")
+            .assertContains("Created collection 'coll_multilingual'")
+        val types = http("/solr/coll_multilingual/schema/fieldtypes")
+        assertContains(types, "\"name\":\"text_fr\"")
+        assertContains(types, "\"name\":\"text_en\"")
+        request("/solr/coll_multilingual/update?commit=true", method = "POST", body = """[{"id":"fr-1","title_txt_fr":"Les maisons"}]""")
+            .assertStatus(200)
+        assertContains(http("/solr/coll_multilingual/select?q=title_txt_fr:maison"), "\"numFound\":1")
     }
 
     @Test
