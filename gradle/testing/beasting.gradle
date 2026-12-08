@@ -62,7 +62,6 @@ if (beastingMode) {
       def testTask = tasks.named('test')
       def subtasks = (1..dups).collect {value ->
         return tasks.create(name: "test_${value}", type: Test, {
-          // Gradle 9+ no longer sets these for custom Test tasks.
           testClassesDirs = files({ testTask.get().testClassesDirs })
           classpath = files({ testTask.get().classpath })
           // Projects that disable 'test' (e.g. suites that need a distribution or Docker image)
