@@ -153,14 +153,22 @@ abstract class SolrCliTestBase {
      */
     fun launcher(vararg args: String): CliResult = launcherAt(Distribution.launcherDir, emptySet(), *args)
 
+    /** Like [launcher], with the environment variables [extra] added. */
+    fun launcherWithEnv(extra: Map<String, String>, vararg args: String): CliResult =
+        launcherAt(Distribution.launcherDir, emptySet(), *args, extra = extra)
+
     /** Like [launcher] for the launcher installed in [dir], without the environment variables [without]. */
-    fun launcherAt(dir: File, without: Set<String>, vararg args: String): CliResult {
+    fun launcherAt(dir: File, without: Set<String>, vararg args: String, extra: Map<String, String> = emptyMap()): CliResult {
         val windows = System.getProperty("os.name").startsWith("Windows")
         val script = File(dir, "bin/" + if (windows) "solr.bat" else "solr")
         val process = ProcessBuilder(listOf(script.path) + args.map(cli::expand))
             .directory(testDir)
             .redirectErrorStream(true)
-            .also { builder -> builder.environment().putAll(env.filterKeys { it !in without }).also { builder.environment().keys.removeAll(without) } }
+            .also { builder ->
+                builder.environment().putAll(env.filterKeys { it !in without })
+                builder.environment().keys.removeAll(without)
+                builder.environment().putAll(extra)
+            }
             .start()
         process.outputStream.close()
         val output = process.inputStream.bufferedReader().readText()

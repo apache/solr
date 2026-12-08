@@ -83,6 +83,7 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - `solr.port` stays `SOLR_PORT` (the instance the CLI operates on); the JVM system property
   `solr.port.bind` is derived from it when starting Solr
 - The config file accepts camelCase keys and normalizes them to kebab-case
+- `SOLR_TOOL_OPTS` and `JAVA_OPTS` go to the JVM of the CLI; `SOLR_OPTS` only to the nodes
 - An item of a list in the config file stays one value, spaces and all; in an environment variable a
   list is separated by whitespace
 - The CLI's HTTPS client trusts the certificates of `SOLR_SSL_CLIENT_TRUST_STORE`, else those of
