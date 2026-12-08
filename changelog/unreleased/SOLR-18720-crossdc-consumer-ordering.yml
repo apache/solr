@@ -1,6 +1,8 @@
 title: >
-  CrossDC Consumer: batches of one collection are now applied in offset order, even with several processing
-  threads. Previously concurrent threads could apply adds, deletes and commits out of order on the target.
+  CrossDC: updates and Collections API requests of one collection are now applied in the order they were
+  received, even with several processing threads. Previously concurrent threads could apply adds, deletes and
+  commits out of order on the target, and a mirrored CREATE could be applied after the updates that follow it,
+  which were then dropped.
 type: fixed
 authors:
   - name: Andrzej Białecki

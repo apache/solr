@@ -55,6 +55,9 @@ import org.apache.solr.client.solrj.impl.ClusterStateProvider;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.common.SolrInputDocument;
+import org.apache.solr.common.params.CollectionParams;
+import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.ExecutorUtil;
 import org.apache.solr.common.util.SolrNamedThreadFactory;
 import org.apache.solr.common.util.Utils;
@@ -533,6 +536,67 @@ public class KafkaCrossDcConsumerTest {
     spyConsumer.shutdown();
   }
 
+  /**
+   * Collections API requests and updates of a collection are applied in offset order when their
+   * record keys come from the producer, even though the admin requests name the collection with
+   * {@code name} and the slow requests would otherwise be overtaken.
+   */
+  @Test
+  public void testAdminRequestsAndUpdatesOfOneCollectionAreHandledInOrder() throws Exception {
+    KafkaConsumer<String, MirroredSolrRequest<?>> mockConsumer = mock(KafkaConsumer.class);
+    conf = testCrossDCConf(KafkaCrossDcConf.CONSUMER_PROCESSING_THREADS, "5");
+    KafkaCrossDcConsumer spyConsumer = createCrossDcConsumerSpy(mockConsumer);
+
+    final List<String> handled = Collections.synchronizedList(new ArrayList<>());
+    final CountDownLatch allHandled = new CountDownLatch(4);
+    doAnswer(
+            inv -> {
+              MirroredSolrRequest<?> mirrored = inv.getArgument(0);
+              final String name;
+              if (mirrored.getType() == MirroredSolrRequest.Type.ADMIN) {
+                name = mirrored.getSolrRequest().getParams().get("action");
+              } else {
+                name =
+                    "add:"
+                        + ((UpdateRequest) mirrored.getSolrRequest())
+                            .getDocuments()
+                            .get(0)
+                            .getFieldValue("id");
+              }
+              // the first request of each kind is slow, so that the next one would overtake it
+              if (name.equals("add:0") || name.equals("CREATE")) {
+                Thread.sleep(100);
+              }
+              handled.add(name);
+              allHandled.countDown();
+              return new IQueueHandler.Result<>(IQueueHandler.ResultStatus.HANDLED, null);
+            })
+        .when(messageProcessorMock)
+        .handleItem(any());
+
+    List<MirroredSolrRequest<?>> requests =
+        List.of(
+            mirroredUpdate("coll1", doc("0")),
+            mirroredAdmin(CollectionAdminRequest.deleteCollection("coll1")),
+            mirroredAdmin(CollectionAdminRequest.createCollection("coll1", "conf1", 1, 1)),
+            mirroredUpdate("coll1", doc("1")));
+    List<ConsumerRecord<String, MirroredSolrRequest<?>>> records = new ArrayList<>();
+    for (MirroredSolrRequest<?> request : requests) {
+      records.add(
+          new ConsumerRecord<>(
+              "test-topic", 0, records.size(), KafkaMirroringSink.recordKey(request), request));
+    }
+    ConsumerRecords<String, MirroredSolrRequest<?>> consumerRecords =
+        new ConsumerRecords<>(Map.of(new TopicPartition("test-topic", 0), records), Map.of());
+    when(mockConsumer.poll(any())).thenReturn(consumerRecords).thenThrow(new WakeupException());
+
+    spyConsumer.run();
+
+    assertTrue(allHandled.await(30, TimeUnit.SECONDS));
+    assertEquals(List.of("add:0", "DELETE", "CREATE", "add:1"), new ArrayList<>(handled));
+    spyConsumer.shutdown();
+  }
+
   /** An admin request must not overtake the updates that precede it, including a pending batch. */
   @Test
   public void testPendingUpdatesFlushedBeforeAdminRequest() {
@@ -542,22 +606,15 @@ public class KafkaCrossDcConsumerTest {
         .when(messageProcessorMock)
         .handleItem(any());
 
+    MirroredSolrRequest<?> updateRequest = mirroredUpdate("coll1", doc("1"));
     ConsumerRecord<String, MirroredSolrRequest<?>> update =
         new ConsumerRecord<>(
-            "test-topic",
-            0,
-            0,
-            "coll1",
-            new MirroredSolrRequest<>(new UpdateRequest().add(doc("1"))));
+            "test-topic", 0, 0, KafkaMirroringSink.recordKey(updateRequest), updateRequest);
+    MirroredSolrRequest<?> adminRequest =
+        mirroredAdmin(CollectionAdminRequest.reloadCollection("coll1"));
     ConsumerRecord<String, MirroredSolrRequest<?>> admin =
         new ConsumerRecord<>(
-            "test-topic",
-            0,
-            1,
-            "coll1",
-            new MirroredSolrRequest<>(
-                MirroredSolrRequest.Type.ADMIN,
-                CollectionAdminRequest.createCollection("test", "testConfig", 2, 2)));
+            "test-topic", 0, 1, KafkaMirroringSink.recordKey(adminRequest), adminRequest);
     ConsumerRecords<String, MirroredSolrRequest<?>> records =
         new ConsumerRecords<>(
             Map.of(new TopicPartition("test-topic", 0), List.of(update, admin)), Map.of());
@@ -572,6 +629,25 @@ public class KafkaCrossDcConsumerTest {
     inOrder
         .verify(spyConsumer)
         .sendBatch(any(), eq(MirroredSolrRequest.Type.ADMIN), eq(admin), any());
+  }
+
+  /** An update as the producer mirrors it, with the target collection in its params. */
+  private static MirroredSolrRequest<?> mirroredUpdate(String collection, SolrInputDocument doc) {
+    UpdateRequest update = new UpdateRequest().add(doc);
+    ModifiableSolrParams params = new ModifiableSolrParams();
+    params.set("collection", collection);
+    update.setParams(params);
+    return new MirroredSolrRequest<>(update);
+  }
+
+  /** A Collections API request as the producer mirrors it. */
+  private static MirroredSolrRequest<?> mirroredAdmin(CollectionAdminRequest<?> request) {
+    SolrParams params = request.getParams();
+    return new MirroredSolrRequest<>(
+        MirroredSolrRequest.Type.ADMIN,
+        new MirroredSolrRequest.MirroredAdminRequest(
+            CollectionParams.CollectionAction.get(params.get("action")),
+            ModifiableSolrParams.of(params)));
   }
 
   private static SolrInputDocument doc(String id) {

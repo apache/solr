@@ -432,7 +432,7 @@ public class KafkaCrossDcConsumer extends Consumer.CrossDcConsumer {
             // a non-update request is sent right away, so the updates that precede it go out first
             if ((type != MirroredSolrRequest.Type.UPDATE && updateReqBatch != null)
                 // it's an update but with different params
-                || type == MirroredSolrRequest.Type.UPDATE
+                || (type == MirroredSolrRequest.Type.UPDATE
                     && (
                     // different params
                     (lastUpdateParams != null && !lastUpdateParams.equals(params))
@@ -449,7 +449,7 @@ public class KafkaCrossDcConsumer extends Consumer.CrossDcConsumer {
                         (collapseUpdates == CrossDcConf.CollapseUpdates.PARTIAL && hasDeletes)
                         ||
                         // too many collapsed - emit
-                        currentCollapsed >= maxCollapseRecords)) {
+                        currentCollapsed >= maxCollapseRecords))) {
               if (log.isTraceEnabled()) {
                 log.trace("Starting new UpdateRequest, params={}", params);
               }
