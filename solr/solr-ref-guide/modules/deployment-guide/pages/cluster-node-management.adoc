@@ -536,6 +536,7 @@ Request ID to track this action which will be xref:configuration-guide:collectio
 
 The response will include the status of the request.
 If the status is anything other than "0", an error message will explain why the request failed.
+The outcome for each replica is reported under a single `success` or `failure` object, keyed by node and core.
 
 [IMPORTANT]
 ====
@@ -725,6 +726,7 @@ Request ID to track this action which will be xref:configuration-guide:collectio
 
 The response will include the status of the request.
 If the status is anything other than "0", an error message will explain why the request failed.
+The outcome for each replica is reported under a single `success` or `failure` object, keyed by node and core.
 
 [IMPORTANT]
 ====

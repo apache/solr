@@ -25,7 +25,6 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.StringWriter;
-import java.io.UnsupportedEncodingException;
 import java.io.Writer;
 import java.nio.charset.Charset;
 import java.util.Locale;
@@ -76,10 +75,8 @@ public class ToTextContentHandler extends DefaultHandler {
    *
    * @param stream output stream
    * @param encoding output encoding
-   * @throws UnsupportedEncodingException if the encoding is unsupported
    */
-  public ToTextContentHandler(OutputStream stream, String encoding)
-      throws UnsupportedEncodingException {
+  public ToTextContentHandler(OutputStream stream, Charset encoding) {
     this(new OutputStreamWriter(stream, encoding));
   }
 

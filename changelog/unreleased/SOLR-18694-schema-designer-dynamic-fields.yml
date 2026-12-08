@@ -1,0 +1,10 @@
+title: >
+  The Schema Designer no longer adds sample document fields that match a dynamic field as explicit fields.
+  It lists them in the Admin UI with the dynamic field they match, and adds one as an explicit field only when you edit it.
+type: changed
+authors:
+  - name: Eric Pugh
+    nick: epugh
+links:
+  - name: SOLR-18694
+    url: https://issues.apache.org/jira/browse/SOLR-18694
