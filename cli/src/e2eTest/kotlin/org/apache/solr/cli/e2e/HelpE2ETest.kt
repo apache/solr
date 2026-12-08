@@ -30,11 +30,21 @@ class HelpE2ETest : SolrCliTestBase() {
     @Test
     fun solrHelpFlagPrintsHelp() {
         help("--help", "Usage: solr")
+        help("-h", "Usage: solr")
     }
 
     @Test
     fun solrWithNoFlagsPrintsHelp() {
-        cli.runFail("").assertExitCode(1).assertContains("Usage: solr").assertNotContains("ERROR")
+        cli.runFail("").assertExitCode(2).assertContains("Usage: solr").assertNotContains("ERROR")
+    }
+
+    @Test
+    fun aGroupRequiresASubcommand() {
+        for (group in listOf("zk", "snapshot", "package", "auth")) {
+            cli.runFail(group).assertExitCode(2).assertContains("Usage: solr $group").assertNotContains("ERROR")
+            help("$group --help", "Usage: solr $group")
+            help("$group -h", "Usage: solr $group")
+        }
     }
 
     @Test
