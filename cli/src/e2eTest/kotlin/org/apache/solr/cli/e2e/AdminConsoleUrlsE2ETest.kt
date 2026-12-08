@@ -17,8 +17,10 @@
 
 package org.apache.solr.cli.e2e
 
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertFalse
+import org.junit.jupiter.api.Assumptions.assumeTrue
 
 /** Port of the CATS `AdminConsoleUrlsTest`: the admin console a started node serves. */
 class AdminConsoleUrlsE2ETest : SolrCliTestBase() {
@@ -35,6 +37,8 @@ class AdminConsoleUrlsE2ETest : SolrCliTestBase() {
 
     @Test
     fun assertAdminConsoleStaticAssetsAreRevalidatedAndVersioned() {
+        val bundle = File(Distribution.dir, "server/solr-webapp/webapp/libs/solr/index.js")
+        assumeTrue(bundle.isFile, "the distribution has no js-client bundle, as built with -PdisableJsClient=true")
         cli.run("start")
         request("/solr/libs/solr/index.js").assertStatus(200).assertHeaderContains("Cache-Control", "no-cache")
         val page = request("/solr/").assertStatus(200)
