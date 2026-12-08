@@ -120,10 +120,42 @@ public class KeyedSerialExecutorTest extends SolrTestCase {
       }
     }
     assertFalse(laterRan.get());
+  }
 
-    // the key is usable again after its failed drain
-    serial.submit("c1", () -> laterRan.set(true)).get(30, TimeUnit.SECONDS);
-    assertTrue(laterRan.get());
+  /**
+   * A failed key stays failed after its drain is done, while other keys keep running. Rejected
+   * tasks do not hold on to their permits.
+   */
+  @Test
+  public void testFailedKeyStaysFailed() throws Exception {
+    final KeyedSerialExecutor bounded = new KeyedSerialExecutor(pool, 1);
+    final RuntimeException boom = new RuntimeException("boom");
+    final Future<Void> first =
+        bounded.submit(
+            "c1",
+            () -> {
+              throw boom;
+            });
+    assertFailedWith(boom, first);
+
+    final AtomicBoolean laterRan = new AtomicBoolean();
+    for (int i = 0; i < 3; i++) {
+      assertFailedWith(boom, bounded.submit("c1", () -> laterRan.set(true)));
+    }
+    assertFalse(laterRan.get());
+
+    final AtomicBoolean otherKeyRan = new AtomicBoolean();
+    bounded.submit("c2", () -> otherKeyRan.set(true)).get(30, TimeUnit.SECONDS);
+    assertTrue(otherKeyRan.get());
+  }
+
+  private static void assertFailedWith(Throwable expected, Future<Void> future) throws Exception {
+    try {
+      future.get(30, TimeUnit.SECONDS);
+      fail("expected failure");
+    } catch (ExecutionException e) {
+      assertSame(expected, e.getCause());
+    }
   }
 
   @Test

@@ -31,9 +31,10 @@ import java.util.concurrent.Semaphore;
  * submission order, while tasks with different keys may run concurrently.
  *
  * <p>All pending tasks of a key are drained by a single executor task, which never submits to the
- * executor from a worker thread. Once a task of a key fails, the key's tasks already queued behind
- * it are not run and complete exceptionally with the same failure, so that no later task is applied
- * ahead of a failed earlier one.
+ * executor from a worker thread. Once a task of a key fails, the key stays failed: its queued and
+ * later tasks are not run and complete exceptionally with the same failure, so that no later task
+ * is applied ahead of a failed earlier one. Nothing clears a failed key; the consumer stops on the
+ * failure, and a new consumer with a new executor resumes from the last committed offset.
  *
  * <p>The number of tasks submitted but not yet done, across all keys, is bounded: {@link #submit}
  * blocks the caller (the Kafka poll loop) while the limit is reached, so a slow target slows down
@@ -51,6 +52,8 @@ final class KeyedSerialExecutor {
   private final Semaphore permits;
   // key -> tasks not yet started; a key is present while a drain task is scheduled or running
   private final Map<String, Queue<Task>> pending = new HashMap<>();
+  // key -> first failure of its tasks; guarded by pending
+  private final Map<String, Throwable> failed = new HashMap<>();
 
   /**
    * @param executor runs the tasks
@@ -65,7 +68,7 @@ final class KeyedSerialExecutor {
    * Submit a task to run after all previously submitted tasks of the same key. Blocks while the
    * limit of pending tasks is reached.
    *
-   * @return a future completing when the task is done, exceptionally if it or an earlier task of
+   * @return a future completing when the task is done, exceptionally if it or any earlier task of
    *     the same key failed
    * @throws RejectedExecutionException if interrupted while waiting or if the executor rejects the
    *     task
@@ -80,6 +83,11 @@ final class KeyedSerialExecutor {
     final CompletableFuture<Void> future = new CompletableFuture<>();
     final boolean startDrain;
     synchronized (pending) {
+      final Throwable failure = failed.get(key);
+      if (failure != null) {
+        permits.release();
+        return CompletableFuture.failedFuture(failure);
+      }
       Queue<Task> queue = pending.get(key);
       startDrain = queue == null;
       if (startDrain) {
@@ -100,7 +108,6 @@ final class KeyedSerialExecutor {
   }
 
   private void drain(String key) {
-    Throwable failure = null;
     while (true) {
       final Task task;
       synchronized (pending) {
@@ -110,24 +117,24 @@ final class KeyedSerialExecutor {
           return;
         }
       }
-      if (failure == null) {
-        try {
-          task.runnable.run();
-          task.future.complete(null);
-        } catch (Throwable t) {
-          failure = t;
-          task.future.completeExceptionally(t);
-        }
-      } else {
-        task.future.completeExceptionally(failure);
+      try {
+        task.runnable.run();
+        task.future.complete(null);
+      } catch (Throwable t) {
+        task.future.completeExceptionally(t);
+        permits.release();
+        failAll(key, t);
+        return;
       }
       permits.release();
     }
   }
 
+  /** Marks the key failed and fails its queued tasks. */
   private void failAll(String key, Throwable failure) {
     final Queue<Task> queue;
     synchronized (pending) {
+      failed.putIfAbsent(key, failure);
       queue = pending.remove(key);
     }
     if (queue != null) {

@@ -597,6 +597,74 @@ public class KafkaCrossDcConsumerTest {
     spyConsumer.shutdown();
   }
 
+  /**
+   * After a batch of a collection fails, later batches of that collection are not applied, even
+   * when the failure is not yet noticed because an earlier batch of another collection is still
+   * running.
+   */
+  @Test
+  public void testLaterBatchesOfFailedCollectionAreNotApplied() throws Exception {
+    KafkaConsumer<String, MirroredSolrRequest<?>> mockConsumer = mock(KafkaConsumer.class);
+    conf = testCrossDCConf(KafkaCrossDcConf.CONSUMER_PROCESSING_THREADS, "5");
+    KafkaCrossDcConsumer spyConsumer = createCrossDcConsumerSpy(mockConsumer);
+
+    final CountDownLatch releaseSlow = new CountDownLatch(1);
+    final CountDownLatch failed = new CountDownLatch(1);
+    final List<String> handled = Collections.synchronizedList(new ArrayList<>());
+    doAnswer(
+            inv -> {
+              UpdateRequest ureq =
+                  (UpdateRequest) ((MirroredSolrRequest<?>) inv.getArgument(0)).getSolrRequest();
+              String id = "add:" + ureq.getDocuments().get(0).getFieldValue("id");
+              if (id.equals("add:0")) {
+                assertTrue(releaseSlow.await(30, TimeUnit.SECONDS));
+              } else if (id.equals("add:1")) {
+                failed.countDown();
+                throw new RuntimeException("boom");
+              }
+              handled.add(id);
+              return new IQueueHandler.Result<>(IQueueHandler.ResultStatus.HANDLED, null);
+            })
+        .when(messageProcessorMock)
+        .handleItem(any());
+
+    // coll2 is slow, so the coll1 failure behind it is not noticed by the offset check
+    List<MirroredSolrRequest<?>> requests =
+        List.of(
+            mirroredUpdate("coll2", doc("0")),
+            mirroredUpdate("coll1", doc("1")),
+            mirroredUpdate("coll1", doc("2")));
+    List<ConsumerRecords<String, MirroredSolrRequest<?>>> polls = new ArrayList<>();
+    for (MirroredSolrRequest<?> request : requests) {
+      ConsumerRecord<String, MirroredSolrRequest<?>> record =
+          new ConsumerRecord<>(
+              "test-topic", 0, polls.size(), KafkaMirroringSink.recordKey(request), request);
+      polls.add(
+          new ConsumerRecords<>(
+              Map.of(new TopicPartition("test-topic", 0), List.of(record)), Map.of()));
+    }
+    when(mockConsumer.poll(any()))
+        .thenReturn(polls.get(0))
+        .thenReturn(polls.get(1))
+        .thenAnswer(
+            inv -> {
+              // let the failed drain of coll1 finish, so the next batch would start a new one
+              assertTrue(failed.await(30, TimeUnit.SECONDS));
+              Thread.sleep(100);
+              return polls.get(2);
+            })
+        .thenAnswer(
+            inv -> {
+              releaseSlow.countDown();
+              throw new WakeupException();
+            });
+
+    spyConsumer.run();
+    spyConsumer.shutdown();
+
+    assertEquals(List.of("add:0"), new ArrayList<>(handled));
+  }
+
   /** An admin request must not overtake the updates that precede it, including a pending batch. */
   @Test
   public void testPendingUpdatesFlushedBeforeAdminRequest() {
