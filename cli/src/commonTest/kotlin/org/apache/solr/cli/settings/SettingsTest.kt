@@ -76,6 +76,12 @@ class SettingsTest {
     }
 
     @Test
+    fun aYamlListOfOneItemKeepsTheSpacesOfTheItem() {
+        val yaml = YamlSource("solr:\n  java:\n    gc:\n      options:\n        - \"-Dsome.dir=/opt/my solr\"\n")
+        assertEquals(listOf("-Dsome.dir=/opt/my solr"), Settings(listOf(yaml))[gcOptions])
+    }
+
+    @Test
     fun aYamlListItemWithSpacesStaysOneElement() {
         val yaml = YamlSource("solr:\n  java:\n    gc:\n      options:\n        - \"-Dx=C:/Program Files/y\"\n        - -XX:B\n")
         assertEquals(listOf("-Dx=C:/Program Files/y", "-XX:B"), Settings(listOf(yaml))[gcOptions])
