@@ -60,6 +60,8 @@ if (beastingMode) {
       def subtasks = (1..dups).collect {value ->
         return tasks.create(name: "test_${value}", type: Test, {
           failFast = true
+          // Repeated beasting at the same code state must always re-run.
+          outputs.upToDateWhen {false}
           doFirst {
             // If there is a global root seed, use it (all duplicated tasks will run
             // from the same starting seed). Otherwise pick a sequential derivative.
