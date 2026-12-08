@@ -17,6 +17,7 @@
 
 package org.apache.solr.cli.commands
 
+import io.ktor.http.HttpStatusCode
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -131,6 +132,30 @@ class StatusCommandTest {
         val result = status("--solr-url", "http://invalidhost:8983")
         assertEquals(1, result.code)
         assertContains(result.err, "Solr at http://invalidhost:8983 not online.")
+    }
+
+    @Test
+    fun maxWaitSecsWaitsForTheSolrAtTheUrl() {
+        var attempts = 0
+        platform.unreachable = { attempts++ < 2 }
+        val result = status("--solr-url", "http://remote:8983", "--max-wait-secs", "10")
+        assertEquals(0, result.code, result.all)
+        assertContains(result.out, "Waiting up to 10 seconds to see Solr running on port 8983")
+        assertContains(result.out, "Started Solr server on port 8983. Happy searching!")
+    }
+
+    @Test
+    fun maxWaitSecsCountsANodeThatWantsCredentialsAsUp() {
+        platform.failWith = { HttpStatusCode.Unauthorized }
+        assertEquals(0, status("--solr-url", "http://remote:8983", "--max-wait-secs", "2").code)
+    }
+
+    @Test
+    fun maxWaitSecsFailsWhenSolrStaysAway() {
+        platform.unreachable = { true }
+        val result = status("--solr-url", "http://remote:8983", "--max-wait-secs", "1")
+        assertEquals(1, result.code)
+        assertContains(result.err, "Solr at http://remote:8983 did not come online within 1 seconds!")
     }
 
     @Test

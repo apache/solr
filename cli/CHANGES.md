@@ -8,7 +8,10 @@
 - `bin/solr snapshot-list` is now `bin/solr snapshot list`
 - `bin/solr snapshot-export` is now `bin/solr snapshot export`
 - `bin/solr cluster` is now `bin/solr zk cluster`
-- `bin/solr start -e *` is now `bin/solr start example *`
+- `bin/solr start -e *` (`--example`) is now `bin/solr start example *`
+- `bin/solr -v` and `bin/solr -V` are only `bin/solr --version` (`-v` is `--verbose` on commands)
+- The hidden `zk-tool-help` command with `--print-long-zk-usage` and `--print-zk-subcommand-usage`
+  is gone; `bin/solr zk` and `bin/solr zk <command> --help` print the help
 - `--jettyconfig` is now `--jetty-config`
 - `solr.ulimit.checks` is now `solr.ulimit.checks.enabled`
 - `SOLR_TIP` is now `SOLR_INSTALL_DIR`
@@ -101,6 +104,8 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 ## `status`, `assert`, `config`, `api`, `version`
 
 - `assert --exitcode` is now `assert --exit-code`
+- `status --max-wait-secs` waits for the Solr at `--solr-url` as before, and also for each local node
+  that `status` or `status -p` finds
 - URLs with or without the `/solr` context root are accepted everywhere, without the legacy
   deprecation warning
 - Local URLs, as printed by `status --short` or assumed by `config`, use `127.0.0.1`
@@ -267,3 +272,15 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
   special files are refused
 - New `solr service uninstall [--service-name <name>]` stops and disables the service and removes its
   unit and symlink; the installation, its config file and its data stay
+
+## Tests
+
+Every CATS suite of `solr/packaging/src/test/org/apache/solr/shell` has an end-to-end test in
+`cli/src/e2eTest` (`<Name>Test` → `<Name>E2ETest`), except:
+
+- `SecureExampleTest`: the `secure` example is not available yet (see `start example`)
+- `ExtractionTest`: it needs a Tika server container, and the e2e tests run no containers yet; the
+  file and web modes of `post` that it drives are covered by unit tests (`PostCommandTest`,
+  `WebCrawlerTest`), without Solr's extracting handler
+- `OpenNlpTest`: a nightly test of Solr's `analysis-extras` module that downloads a 160 MB model; of
+  the CLI it uses only `start`, `assert` and `create`, which other e2e tests cover
