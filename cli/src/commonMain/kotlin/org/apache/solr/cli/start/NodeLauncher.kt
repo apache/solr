@@ -26,6 +26,7 @@ import kotlinx.io.files.SystemPathSeparator
 import org.apache.solr.cli.EchoUtils.debug
 import org.apache.solr.cli.EchoUtils.info
 import org.apache.solr.cli.EchoUtils.success
+import org.apache.solr.cli.auth.writeOwnerOnly
 import org.apache.solr.cli.domain.SolrMode
 import org.apache.solr.cli.domain.UserLimits
 import org.apache.solr.cli.http.SolrHttpClient
@@ -117,6 +118,7 @@ internal class NodeLauncher(
         } catch (e: IllegalArgumentException) {
             throw CliktError(e.message ?: "Invalid configuration")
         }
+        plan.files.forEach { (path, text) -> writeOwnerOnly(path, text) }
 
         val commandLine = buildList {
             add(java)

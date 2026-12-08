@@ -31,6 +31,7 @@ import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.files.SystemTemporaryDirectory
+import kotlinx.io.readString
 import kotlinx.io.writeString
 import org.apache.solr.cli.domain.UserLimits
 import org.apache.solr.cli.instance.PidFiles
@@ -99,6 +100,22 @@ class StartCommandTest {
         assertContains(command, "--module=http")
         assertEquals(Path(server, "logs", "solr-8983-console.log").toString(), launched.logFile)
         assertContains(result.out, "Started Solr server on port 8983")
+    }
+
+    @Test
+    fun theZooKeeperDigestAccountsReachTheNodeInAFileNotOnItsCommandLine() = runBlocking {
+        installSolr()
+        val options = "-DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider " +
+            "-DzkDigestUsername=zk-admin -DzkDigestPassword=S3cret"
+        val result = start("-z", "zk1:2181", env = mapOf("SOLR_ZK_CREDS_AND_ACLS" to options))
+
+        assertEquals(0, result.code, result.err)
+        val file = Path(server, "solr", "zk-digest-credentials.properties")
+        assertContains(launched.command, "-DzkDigestCredentialsFile=$file")
+        assertFalse(launched.command.any { "S3cret" in it }, launched.command.toString())
+        val properties = SystemFileSystem.source(file).buffered().use { it.readString() }.lines()
+        assertContains(properties, "zkDigestUsername=zk-admin")
+        assertContains(properties, "zkDigestPassword=S3cret")
     }
 
     @Test

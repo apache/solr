@@ -62,6 +62,7 @@ class JvmArgsBuilderTest {
         javaArgs.map { it.replace('\\', '/') },
         jettyArgs.map { it.replace('\\', '/') },
         env,
+        files.mapKeys { it.key.replace('\\', '/') },
     )
 
     private fun settingsPlan(vararg values: Pair<String, String>, mode: SolrMode = SolrMode.UserManaged) =
@@ -203,6 +204,32 @@ class JvmArgsBuilderTest {
         assertContains(args, "-DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider")
         assertContains(args, "-DzkDigestCredentialsFile=/etc/zk.properties")
         assertFalse(plan("SOLR_ZK_CREDS_AND_ACLS" to options).javaArgs.any { it.startsWith("-DzkACLProvider") })
+    }
+
+    @Test
+    fun theDigestAccountsOfTheOptionsStayOffTheNodeCommandLine() {
+        val options = "-DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider " +
+            "-DzkDigestUsername=zk-admin -DzkDigestPassword=S3cret " +
+            "-DzkDigestReadonlyUsername=zk-reader -DzkDigestReadonlyPassword=R3ad"
+        val plan = plan("SOLR_ZK_CREDS_AND_ACLS" to options, mode = SolrMode.Cloud)
+        val file = "/opt/solr/server/solr/zk-digest-credentials.properties"
+
+        assertFalse(plan.javaArgs.any { "S3cret" in it || "R3ad" in it || it.startsWith("-DzkDigestUsername") }, plan.javaArgs.toString())
+        assertContains(plan.javaArgs, "-DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider")
+        assertContains(plan.javaArgs, "-DzkDigestCredentialsFile=$file")
+        val properties = plan.files.getValue(file).lines()
+        assertContains(properties, "zkDigestUsername=zk-admin")
+        assertContains(properties, "zkDigestPassword=S3cret")
+        assertContains(properties, "zkDigestReadonlyUsername=zk-reader")
+        assertContains(properties, "zkDigestReadonlyPassword=R3ad")
+    }
+
+    @Test
+    fun digestAccountsAndACredentialsFileDoNotMix() {
+        val options = "-DzkDigestCredentialsFile=/etc/zk.properties -DzkDigestPassword=S3cret"
+        val e = assertFailsWith<IllegalArgumentException> { plan("SOLR_ZK_CREDS_AND_ACLS" to options, mode = SolrMode.Cloud) }
+        assertContains(e.message.orEmpty(), "zkDigestCredentialsFile")
+        assertFalse("S3cret" in e.message.orEmpty())
     }
 
     @Test

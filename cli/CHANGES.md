@@ -165,7 +165,8 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - `SOLR_ZK_CREDS_AND_ACLS` (`solr.zk.creds-and-acls`) goes to the CLI's ZooKeeper client, as
   before, and now to SolrCloud nodes too, which needed it added to `SOLR_OPTS`; the CLI reads the
   providers and digest accounts (`zkDigestUsername`, `zkDigestCredentialsFile`, ...) from its value,
-  not from system properties
+  not from system properties. Digest accounts given as options reach a node in an owner-only
+  `zk-digest-credentials.properties` in its Solr home, not on its command line
 
 ## `snapshot`
 
