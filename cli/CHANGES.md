@@ -85,6 +85,8 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - The config file accepts camelCase keys and normalizes them to kebab-case
 - An item of a list in the config file stays one value, spaces and all; in an environment variable a
   list is separated by whitespace
+- A setting with an invalid value and a config file that is not valid YAML are reported as
+  `Error: ...` with exit code 1, without a stack trace
 
 ## `start` and `restart`
 

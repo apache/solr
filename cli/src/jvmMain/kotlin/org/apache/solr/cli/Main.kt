@@ -17,6 +17,7 @@
 
 package org.apache.solr.cli
 
+import com.charleskorn.kaml.YamlException
 import com.github.ajalt.clikt.command.main
 import com.github.ajalt.clikt.core.context
 import com.github.ajalt.clikt.core.subcommands
@@ -176,8 +177,22 @@ suspend fun runCli(
         }
         exitProcess = { exitCode = it }
     }
-    tree.main(args)
+    try {
+        tree.main(args)
+    } catch (e: IllegalArgumentException) {
+        return failed(e, err)
+    } catch (e: IllegalStateException) {
+        return failed(e, err)
+    } catch (e: YamlException) {
+        return failed(e, err)
+    }
     return exitCode
+}
+
+/** A bad setting or config file, reported as Clikt reports its own errors. */
+private fun failed(e: Exception, err: (String) -> Unit): Int {
+    err("Error: ${e.message}\n")
+    return 1
 }
 
 suspend fun main(args: Array<String>) {
