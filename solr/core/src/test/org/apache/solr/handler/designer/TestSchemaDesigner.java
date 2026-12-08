@@ -61,6 +61,7 @@ import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.Utils;
+import org.apache.solr.core.ConfigOverlay;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.RequestParams;
 import org.apache.solr.handler.TestSampleDocumentsLoader;
@@ -1293,7 +1294,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     // the diff shows the config changes, and the files are listed but read-only
     SchemaDesignerSchemaDiffResponse diff = schemaDesigner.getSchemaDiff(configSet);
     Map<?, ?> overlayAdded =
-        configChanges(diff, CONFIGOVERLAY_JSON, ManagedSchemaDiff.ADDED_KEY_STRING);
+        configChanges(diff, ConfigOverlay.RESOURCE_NAME, ManagedSchemaDiff.ADDED_KEY_STRING);
     assertTrue(overlayAdded.containsKey("updateProcessor/" + date));
     assertTrue(overlayAdded.containsKey("userProps/update.autoCreateFields"));
     Map<?, ?> paramsAdded =
@@ -1307,7 +1308,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
             () ->
                 schemaDesigner.updateFileContents(
                     configSet,
-                    CONFIGOVERLAY_JSON,
+                    ConfigOverlay.RESOURCE_NAME,
                     new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8))));
     assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, readOnly.code());
 
@@ -1353,7 +1354,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
   private long countSampleDocs(String configSet) throws Exception {
     return cluster
         .getSolrClient()
-        .query(getMutableId(configSet), new SolrQuery("*: *".replace(" ", "")))
+        .query(getMutableId(configSet), new SolrQuery("*:*"))
         .getResults()
         .getNumFound();
   }
@@ -1366,12 +1367,12 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
             .getCoreContainer()
             .getConfigSetService()
             .downloadFileFromConfig(getMutableId(configSet), file);
-    return data == null || data.length == 0 ? Map.of() : (Map<String, Object>) Utils.fromJSON(data);
+    return (Map<String, Object>) Utils.fromJSON(data);
   }
 
   private Set<String> installedProcessors(String configSet) throws Exception {
     Map<?, ?> processors =
-        (Map<?, ?>) readConfigJson(configSet, CONFIGOVERLAY_JSON).get("updateProcessor");
+        (Map<?, ?>) readConfigJson(configSet, ConfigOverlay.RESOURCE_NAME).get("updateProcessor");
     if (processors == null) {
       return Set.of();
     }

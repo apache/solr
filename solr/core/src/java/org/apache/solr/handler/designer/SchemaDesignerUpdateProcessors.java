@@ -113,11 +113,8 @@ class SchemaDesignerUpdateProcessors {
   /**
    * The parsers needed to index the sample values: one for each field type that has string values
    * the field type can't read as they are.
-   *
-   * @param sampleValues the sample values of each field, as {@link
-   *     SchemaSuggester#transposeDocs(List)} returns them
    */
-  static Set<Parser> needed(Map<String, List<Object>> sampleValues, IndexSchema schema) {
+  private static Set<Parser> needed(Map<String, List<Object>> sampleValues, IndexSchema schema) {
     Set<Parser> needed = EnumSet.noneOf(Parser.class);
     sampleValues.forEach(
         (name, values) -> {
@@ -150,12 +147,16 @@ class SchemaDesignerUpdateProcessors {
   }
 
   /**
-   * Installs the {@code needed} parsers in the configSet and removes the other parsers the designer
-   * installed earlier.
+   * Installs the parsers the sample values need for the schema in the configSet and removes the
+   * other parsers the designer installed earlier.
    *
+   * @param sampleValues the sample values of each field, as {@link
+   *     SchemaSuggester#transposeDocs(List)} returns them
    * @return whether the configSet changed, so the collection using it needs a reload
    */
-  boolean sync(String configSet, Set<Parser> needed) throws IOException {
+  boolean sync(String configSet, Map<String, List<Object>> sampleValues, IndexSchema schema)
+      throws IOException {
+    Set<Parser> needed = needed(sampleValues, schema);
     try (ZkSolrResourceLoader loader = configSetHelper.zkLoaderForConfigSet(configSet)) {
       // non-short-circuit, so both files are synced
       return syncOverlay(loader, needed) | syncParams(loader, needed);

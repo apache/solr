@@ -784,11 +784,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
       var field = fields[keys[f]];
       var type = field[typeAttr];
       var note = noteFor ? noteFor(field) : "";
-      if (type) {
-        list.push(field.name + ": " + type + note);
-      } else {
-        list.push(field.name + note);
-      }
+      list.push(field.name + (type ? ": " + type : "") + note);
     }
     return list.sort();
   }

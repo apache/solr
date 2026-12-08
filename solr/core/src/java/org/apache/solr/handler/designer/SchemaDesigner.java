@@ -913,7 +913,7 @@ public class SchemaDesigner extends JerseyResource
       Map<String, List<Object>> sampleValues = schemaSuggester.transposeDocs(docs);
       schema = analyzeInputDocs(sampleValues, schema, langs);
       // before the reload below, so it picks up the processors
-      syncUpdateProcessors(mutableId, sampleValues, schema);
+      updateProcessors.sync(mutableId, sampleValues, schema);
     }
 
     // persist the updated schema
@@ -1387,7 +1387,7 @@ public class SchemaDesigner extends JerseyResource
       boolean asBatch,
       String[] analysisErrorHolder)
       throws IOException, SolrServerException {
-    if (syncUpdateProcessors(collectionName, schemaSuggester.transposeDocs(docs), schema)) {
+    if (updateProcessors.sync(collectionName, schemaSuggester.transposeDocs(docs), schema)) {
       configSetHelper.reloadTempCollection(collectionName, false);
     }
     String idField = schema.getUniqueKeyField().getName();
@@ -1413,14 +1413,6 @@ public class SchemaDesigner extends JerseyResource
           results);
     }
     return results;
-  }
-
-  /** Installs the parse processors that the sample values need for the schema. */
-  private boolean syncUpdateProcessors(
-      String mutableId, Map<String, List<Object>> sampleValues, ManagedIndexSchema schema)
-      throws IOException {
-    return updateProcessors.sync(
-        mutableId, SchemaDesignerUpdateProcessors.needed(sampleValues, schema));
   }
 
   protected Map<Object, Throwable> indexSampleDocs(

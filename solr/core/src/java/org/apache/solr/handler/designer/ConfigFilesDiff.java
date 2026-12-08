@@ -17,7 +17,6 @@
 
 package org.apache.solr.handler.designer;
 
-import static org.apache.solr.handler.designer.SchemaDesignerConstants.CONFIGOVERLAY_JSON;
 import static org.apache.solr.handler.designer.SchemaDesignerConstants.DESIGNER_KEY;
 
 import java.io.IOException;
@@ -28,6 +27,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import org.apache.solr.common.util.Utils;
+import org.apache.solr.core.ConfigOverlay;
 import org.apache.solr.core.ConfigSetService;
 import org.apache.solr.core.RequestParams;
 
@@ -40,7 +40,7 @@ import org.apache.solr.core.RequestParams;
 final class ConfigFilesDiff {
 
   /** The files, which the designer also keeps read-only since the Config APIs maintain them. */
-  static final List<String> FILES = List.of(CONFIGOVERLAY_JSON, RequestParams.RESOURCE);
+  static final List<String> FILES = List.of(ConfigOverlay.RESOURCE_NAME, RequestParams.RESOURCE);
 
   private ConfigFilesDiff() {}
 
@@ -59,17 +59,30 @@ final class ConfigFilesDiff {
   }
 
   static Map<String, Object> diff(Map<?, ?> before, Map<?, ?> after) {
-    Map<String, Map<String, Object>> diff = new LinkedHashMap<>();
-    diff.put(ManagedSchemaDiff.ADDED_KEY_STRING, new TreeMap<>());
-    diff.put(ManagedSchemaDiff.REMOVED_KEY_STRING, new TreeMap<>());
-    diff.put(ManagedSchemaDiff.UPDATED_KEY_STRING, new TreeMap<>());
-    collect("", before, after, diff);
-    diff.values().removeIf(Map::isEmpty);
-    return new LinkedHashMap<String, Object>(diff);
+    Map<String, Object> added = new TreeMap<>();
+    Map<String, Object> removed = new TreeMap<>();
+    Map<String, Object> updated = new TreeMap<>();
+    collect("", before, after, added, removed, updated);
+    Map<String, Object> diff = new LinkedHashMap<>();
+    if (!added.isEmpty()) {
+      diff.put(ManagedSchemaDiff.ADDED_KEY_STRING, added);
+    }
+    if (!removed.isEmpty()) {
+      diff.put(ManagedSchemaDiff.REMOVED_KEY_STRING, removed);
+    }
+    if (!updated.isEmpty()) {
+      diff.put(ManagedSchemaDiff.UPDATED_KEY_STRING, updated);
+    }
+    return diff;
   }
 
   private static void collect(
-      String path, Map<?, ?> before, Map<?, ?> after, Map<String, Map<String, Object>> diff) {
+      String path,
+      Map<?, ?> before,
+      Map<?, ?> after,
+      Map<String, Object> added,
+      Map<String, Object> removed,
+      Map<String, Object> updated) {
     Set<Object> keys = new LinkedHashSet<>(before.keySet());
     keys.addAll(after.keySet());
     for (Object key : keys) {
@@ -82,13 +95,13 @@ final class ConfigFilesDiff {
         newValue = newValue == null && oldValue instanceof Map ? Map.of() : newValue;
       }
       if (oldValue == null) {
-        diff.get(ManagedSchemaDiff.ADDED_KEY_STRING).put(keyPath, newValue);
+        added.put(keyPath, newValue);
       } else if (newValue == null) {
-        diff.get(ManagedSchemaDiff.REMOVED_KEY_STRING).put(keyPath, oldValue);
+        removed.put(keyPath, oldValue);
       } else if (oldValue instanceof Map<?, ?> oldMap && newValue instanceof Map<?, ?> newMap) {
-        collect(keyPath, oldMap, newMap, diff);
+        collect(keyPath, oldMap, newMap, added, removed, updated);
       } else if (!oldValue.equals(newValue)) {
-        diff.get(ManagedSchemaDiff.UPDATED_KEY_STRING).put(keyPath, List.of(oldValue, newValue));
+        updated.put(keyPath, List.of(oldValue, newValue));
       }
     }
   }
@@ -105,11 +118,8 @@ final class ConfigFilesDiff {
   @SuppressWarnings("unchecked")
   private static Map<String, Object> read(ConfigSetService service, String configSet, String file)
       throws IOException {
-    byte[] data = service.downloadFileFromConfig(configSet, file);
-    if (data == null || data.length == 0) {
-      return Map.of();
-    }
-    Map<String, Object> json = Utils.getDeepCopy((Map<String, Object>) Utils.fromJSON(data), 5);
+    Map<String, Object> json =
+        (Map<String, Object>) Utils.fromJSON(service.downloadFileFromConfig(configSet, file));
     // the designer's own settings and each param set's version aren't configuration changes
     if (json.get("userProps") instanceof Map<?, ?> userProps) {
       userProps.keySet().removeIf(key -> String.valueOf(key).startsWith(DESIGNER_KEY));
