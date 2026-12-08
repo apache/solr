@@ -104,6 +104,12 @@ NOTE: Properties marked with "!" indicate inverted meaning between pre Solr 10 a
 
 |solr.security.auth.plugin|authenticationPlugin||Specifies the authentication plugin to use.
 
+|solr.security.pki.profiles.accept||v2,rsa-sha384|A comma separated list of PKI signature profiles accepted on inter-node requests. See xref:deployment-guide:authentication-and-authorization-plugins.adoc#pki-signature-profiles[PKI Signature Profiles].
+
+|solr.security.pki.profiles.send||v2|A comma separated list of PKI signature profiles used to sign inter-node requests.
+
+|solr.security.pki.rsa.key.size||2048|Size in bits of the RSA key that a node generates at startup for PKI inter-node authentication.
+
 |solr.solrj.cloud.max.stale.retries|cloudSolrClientMaxStaleRetries|5|Sets the maximum number of retries for stale connection attempts in SolrJ cloud client.
 
 |solr.solrj.http.cookies.enabled|!solr.http.disableCookies| false |If Http2SolrClient should support cookies.
