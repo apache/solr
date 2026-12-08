@@ -164,6 +164,10 @@ The appropriateness of a document to the search conducted by the user.
 
 [[replica]]Replica::
 A <<core,Core>> that acts as a physical copy of a <<shard,Shard>> in a <<solrclouddef,SolrCloud>> <<collection,Collection>>.
++
+A replica has two names.
+Its _replica name_ (also called `coreNodeName`), e.g., `core_node3`, identifies it in cluster state and is unique within its collection; this is what the `replica` parameter of the Collections API expects.
+Its _core name_, e.g., `techproducts_shard1_replica_n1`, is the name of its <<core,Core>>, which is unique within its <<node,Node>> and appears in request URLs like `/solr/techproducts_shard1_replica_n1/select`.
 
 [[replication]]xref:deployment-guide:user-managed-index-replication.adoc[Replication]::
 
