@@ -1,0 +1,2 @@
+This product includes Clikt, a command line interface library for Kotlin, by AJ Alt
+https://github.com/ajalt/clikt

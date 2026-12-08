@@ -1,0 +1,12 @@
+This product includes the Kotlin standard library
+https://github.com/JetBrains/kotlin
+Copyright JetBrains s.r.o. and Kotlin Programming Language contributors
+
+The Kotlin standard library includes third-party code (see license/README.md in the Kotlin
+repository):
+- kotlin/collections: derived from GWT, Copyright Google Inc., Apache License 2.0
+- kotlin/util/UnsignedJVM.kt: derived from Guava's UnsignedLongs, Copyright The Guava Authors,
+  Apache License 2.0
+- kotlin/time: derived from ThreeTen backport, Copyright Stephen Colebourne and Michael Nascimento
+  Santos, 3-clause BSD license
+- kotlin/util/MathJVM.kt: derived from Boost special math functions, Boost Software License 1.0

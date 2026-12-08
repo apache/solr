@@ -1,0 +1,3 @@
+This product includes urlencoder, by Erik C. Thauvin
+https://github.com/ethauvin/urlencoder
+Copyright 2001-2024 the original author or authors
