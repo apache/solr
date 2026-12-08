@@ -197,6 +197,15 @@ class JvmArgsBuilderTest {
     }
 
     @Test
+    fun theZooKeeperCredentialsAndAclsGoToACloudNode() {
+        val options = "-DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider -DzkDigestCredentialsFile=/etc/zk.properties"
+        val args = plan("SOLR_ZK_CREDS_AND_ACLS" to options, mode = SolrMode.Cloud).javaArgs
+        assertContains(args, "-DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider")
+        assertContains(args, "-DzkDigestCredentialsFile=/etc/zk.properties")
+        assertFalse(plan("SOLR_ZK_CREDS_AND_ACLS" to options).javaArgs.any { it.startsWith("-DzkACLProvider") })
+    }
+
+    @Test
     fun embeddedZookeeperNeedsAPortBelow64536() {
         val e = assertFailsWith<IllegalArgumentException> {
             plan(mode = SolrMode.Cloud, context = context(port = 64536))

@@ -124,7 +124,12 @@ internal class ConnectionOptions(
 
     /** A client of the ZooKeeper at [host], such as [zkHost] returned; the caller closes it. */
     suspend fun zkClient(host: String, compressionMinBytes: Int = -1): ZkClient =
-        command.platform().zkClient(ZkAddress(host).connectionString, timeout, compressionMinBytes)
+        command.platform().zkClient(
+            ZkAddress(host).connectionString,
+            timeout,
+            compressionMinBytes,
+            effectiveSettings().getOrNull(SettingKeys.ZK_CREDS_AND_ACLS).orEmpty(),
+        )
 
     private suspend fun zkHostOf(solrUrl: String): String = httpClient().use { client ->
         val info = SolrJson.parseToJsonElement(client.get("$solrUrl/admin/info/system").body).jsonObject

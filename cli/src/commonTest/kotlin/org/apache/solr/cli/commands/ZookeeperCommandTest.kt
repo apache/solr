@@ -86,6 +86,17 @@ class ZookeeperCommandTest {
     }
 
     @Test
+    fun theZooKeeperCredentialsAndAclsReachTheConnection() {
+        val options = "-DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider -DzkDigestUsername=zk-admin"
+        val result = solr("zk", "ls", "/", "-z", "h:2181", env = mapOf("SOLR_ZK_CREDS_AND_ACLS" to options))
+        assertEquals(0, result.code, result.all)
+        assertEquals(
+            listOf(listOf("-DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider", "-DzkDigestUsername=zk-admin")),
+            platform.zkCredsAndAcls,
+        )
+    }
+
+    @Test
     fun theZooKeeperOfAGivenSolrIsUsed() {
         val result = solr("zk", "ls", "/", "--recursive", "-s", "http://h:8983")
         assertEquals(0, result.code, result.all)

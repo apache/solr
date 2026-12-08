@@ -84,9 +84,15 @@ interface PlatformServices {
 
     /**
      * A client of the ZooKeeper at [connectionString], connected within [timeoutMs]; state files
-     * above [compressionMinBytes] are compressed, -1 leaves them uncompressed. The caller closes it.
+     * above [compressionMinBytes] are compressed, -1 leaves them uncompressed; [credsAndAcls] are
+     * the `-D` options of `solr.zk.creds-and-acls`. The caller closes it.
      */
-    suspend fun zkClient(connectionString: String, timeoutMs: Int, compressionMinBytes: Int = -1): ZkClient =
+    suspend fun zkClient(
+        connectionString: String,
+        timeoutMs: Int,
+        compressionMinBytes: Int = -1,
+        credsAndAcls: List<String> = emptyList(),
+    ): ZkClient =
         throw ZkException("ZooKeeper is not supported on this platform.")
 
     /** Everything on standard input, read to its end. */

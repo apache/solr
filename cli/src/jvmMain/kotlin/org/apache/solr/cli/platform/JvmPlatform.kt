@@ -94,8 +94,8 @@ object JvmPlatformServices : PlatformServices {
     }
     override val defaultInstallDir: String? get() =
         System.getProperty("solr.cli.install-dir")?.let { Path.of(it).normalize().toString() }
-    override suspend fun zkClient(connectionString: String, timeoutMs: Int, compressionMinBytes: Int): ZkClient =
-        withContext(Dispatchers.IO) { SolrJZkClient.connect(connectionString, timeoutMs, compressionMinBytes) }
+    override suspend fun zkClient(connectionString: String, timeoutMs: Int, compressionMinBytes: Int, credsAndAcls: List<String>): ZkClient =
+        withContext(Dispatchers.IO) { SolrJZkClient.connect(connectionString, timeoutMs, compressionMinBytes, credsAndAcls) }
 }
 
 private const val FOREGROUND_GRACE_SECONDS = 30L

@@ -113,8 +113,12 @@ class FakePlatformServices(
     /** Connection strings [zkClient] was called with. */
     val zkConnections = mutableListOf<String>()
 
-    override suspend fun zkClient(connectionString: String, timeoutMs: Int, compressionMinBytes: Int): ZkClient {
+    /** The ZooKeeper credentials and ACL options [zkClient] was called with. */
+    val zkCredsAndAcls = mutableListOf<List<String>>()
+
+    override suspend fun zkClient(connectionString: String, timeoutMs: Int, compressionMinBytes: Int, credsAndAcls: List<String>): ZkClient {
         zkConnections += connectionString
+        zkCredsAndAcls += credsAndAcls
         return zk
     }
 
