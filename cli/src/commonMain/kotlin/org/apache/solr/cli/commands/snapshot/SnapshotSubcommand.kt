@@ -23,6 +23,7 @@ import com.github.ajalt.clikt.parameters.groups.provideDelegate
 import com.github.ajalt.clikt.parameters.options.help
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.required
+import org.apache.solr.cli.collections.MalformedSnapshotsAnswer
 import org.apache.solr.cli.collections.Snapshots
 import org.apache.solr.cli.http.SolrApiException
 import org.apache.solr.cli.options.ConnectionOptions
@@ -43,6 +44,8 @@ internal abstract class SnapshotSubcommand(name: String) : SuspendingCliktComman
             try {
                 block(Snapshots(client, baseUrl))
             } catch (e: SolrApiException) {
+                throw CliktError("$failure: ${e.message}", e)
+            } catch (e: MalformedSnapshotsAnswer) {
                 throw CliktError("$failure: ${e.message}", e)
             }
         }

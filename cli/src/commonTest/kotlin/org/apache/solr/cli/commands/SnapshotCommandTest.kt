@@ -91,6 +91,23 @@ class SnapshotCommandTest {
     }
 
     @Test
+    fun aDeleteAnsweredNotFoundFailsWhenTheListingHasNoSnapshots() {
+        platform.failWith = { if (it.method == "DELETE") HttpStatusCode.NotFound else null }
+        platform.answer = { "{}" }
+        val result = solr("snapshot", "delete", "-c", "films", "--snapshot-name", "nope", "-s", "http://h:8983")
+        assertEquals(1, result.code, result.all)
+        assertFalse(result.out.contains("nothing to delete"), result.out)
+    }
+
+    @Test
+    fun aListingWithoutSnapshotsIsAnError() {
+        platform.answer = { "{}" }
+        val result = solr("snapshot", "list", "-c", "films", "-s", "http://h:8983")
+        assertEquals(1, result.code, result.all)
+        assertContains(result.err, "Failed to list snapshots for collection films")
+    }
+
+    @Test
     fun deletingFromACollectionThatDoesNotExistFails() {
         platform.failWith = { HttpStatusCode.NotFound }
         val result = solr("snapshot", "delete", "-c", "films", "--snapshot-name", "nope", "-s", "http://h:8983")

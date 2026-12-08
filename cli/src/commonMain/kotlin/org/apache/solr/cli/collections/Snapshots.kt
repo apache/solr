@@ -17,6 +17,7 @@
 
 package org.apache.solr.cli.collections
 
+import com.github.ajalt.clikt.core.CliktError
 import io.ktor.http.encodeURLParameter
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
@@ -59,6 +60,9 @@ internal fun backupName(collection: String, at: Instant): String {
     return "${collection}_${t.year}${two(t.month.ordinal + 1)}${two(t.day)}T${two(t.hour)}${two(t.minute)}${two(t.second)}Z"
 }
 
+/** An answer to a snapshots listing that does not list them; it proves nothing about a snapshot. */
+internal class MalformedSnapshotsAnswer(url: String) : CliktError("The answer from $url lists no snapshots")
+
 /** Snapshots and backups of the collections of a SolrCloud cluster, through the v2 API. */
 internal class Snapshots(private val client: SolrHttpClient, solrUrl: String) {
 
@@ -88,9 +92,13 @@ internal class Snapshots(private val client: SolrHttpClient, solrUrl: String) {
         }
     }
 
+    /** The snapshots of [collection]; an answer without its `snapshots` is a [MalformedSnapshotsAnswer]. */
     suspend fun list(collection: String): List<Snapshot> {
-        val snapshots = SolrJson.parseToJsonElement(client.get(snapshotsOf(collection)).body).jsonObject["snapshots"] as? JsonObject
-        return snapshots.orEmpty().map { (name, value) -> snapshot(name, value.jsonObject) }
+        val url = snapshotsOf(collection)
+        val body = client.get(url).body
+        val answer = runCatching { SolrJson.parseToJsonElement(body) as? JsonObject }.getOrNull()
+        val snapshots = answer?.get("snapshots") as? JsonObject ?: throw MalformedSnapshotsAnswer(url)
+        return snapshots.map { (name, value) -> snapshot(name, value.jsonObject) }
     }
 
     /**
