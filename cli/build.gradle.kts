@@ -111,6 +111,8 @@ val APP_HOME_PLACEHOLDER = "__APP_HOME__"
 
 val startScripts = tasks.register<CreateStartScripts>("startScripts") {
     applicationName = "solr"
+    // SOLR_OPTS, which the name would pick, is for the nodes; the CLI's own JVM takes SOLR_TOOL_OPTS, as with bin/solr
+    optsEnvironmentVar = "SOLR_TOOL_OPTS"
     mainClass.set("org.apache.solr.cli.MainKt")
     outputDir = layout.buildDirectory.dir("scripts").get().asFile
     classpath = runtimeFiles

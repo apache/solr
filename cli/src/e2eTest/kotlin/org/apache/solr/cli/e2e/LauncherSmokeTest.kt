@@ -19,6 +19,7 @@ package org.apache.solr.cli.e2e
 
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -32,6 +33,21 @@ class LauncherSmokeTest : SolrCliTestBase() {
         assertTrue(Regex("""\d+\.\d+\.\d+(-SNAPSHOT)?""").containsMatchIn(result.output), result.toString())
     }
 
+    /** SOLR-18649: a JVM that cannot start fails the command, here even its help. */
+    @Test
+    fun theToolOptionsGoToTheJvmOfTheCli() {
+        val result = launcherWithEnv(mapOf("SOLR_TOOL_OPTS" to "-XX:SolrInvalidOptionForTest"), "--help")
+        assertEquals(1, result.exitCode, result.toString())
+        assertContains(result.output, "Unrecognized VM option")
+    }
+
+    /** SOLR_OPTS are the node's: a debugger port or a large heap in them must not reach every command. */
+    @Test
+    fun theNodeOptionsStayAwayFromTheJvmOfTheCli() {
+        val result = launcherWithEnv(mapOf("SOLR_OPTS" to "-XX:SolrInvalidOptionForTest"), "--help")
+        assertEquals(0, result.exitCode, result.toString())
+    }
+
     @Test
     fun launcherFindsTheDistributionItIsBundledWith() {
         val install = File(testDir, "dist")
@@ -41,7 +57,7 @@ class LauncherSmokeTest : SolrCliTestBase() {
 
         val result = launcherAt(File(install, "cli"), setOf("SOLR_INSTALL_DIR"), "--version")
 
-        assertEquals("7.8.9", result.output.trim(), result.toString())
+        assertEquals("Client version: 7.8.9", result.output.trim(), result.toString())
     }
 
     @Test
