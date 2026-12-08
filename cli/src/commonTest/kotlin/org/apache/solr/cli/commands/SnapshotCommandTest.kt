@@ -64,15 +64,13 @@ class SnapshotCommandTest {
         Result(code, out.toString(), err.toString())
     }
 
-    // v1: Solr's v2 POST /collections/{c}/snapshots/{s} answers 405, as JAX-RS routes the path to
-    // the class of the DELETE endpoint
     @Test
-    fun createUsesTheCollectionsApiAction() {
+    fun createPostsToTheSnapshotsApi() {
         val result = solr("snapshot", "create", "-c", "films", "--snapshot-name", "snapshot1", "-s", "http://h:8983/solr")
         assertEquals(0, result.code, result.all)
         val call = platform.calls.single()
-        assertEquals("GET", call.method)
-        assertEquals("http://h:8983/solr/admin/collections?action=CREATESNAPSHOT&collection=films&commitName=snapshot1", call.url)
+        assertEquals("POST http://h:8983/api/collections/films/snapshots/snapshot1", "${call.method} ${call.url}")
+        assertEquals("{}", call.body)
         assertContains(result.out, "Successfully created snapshot with name snapshot1 for collection films")
     }
 
@@ -85,12 +83,28 @@ class SnapshotCommandTest {
     }
 
     @Test
+    fun deletingASnapshotThatDoesNotExistChangesNothing() {
+        platform.failWith = { if (it.method == "DELETE") HttpStatusCode.NotFound else null }
+        val result = solr("snapshot", "delete", "-c", "films", "--snapshot-name", "nope", "-s", "http://h:8983")
+        assertEquals(0, result.code, result.all)
+        assertContains(result.out, "Snapshot with name nope does not exist for collection films; nothing to delete.")
+    }
+
+    @Test
+    fun deletingFromACollectionThatDoesNotExistFails() {
+        platform.failWith = { HttpStatusCode.NotFound }
+        val result = solr("snapshot", "delete", "-c", "films", "--snapshot-name", "nope", "-s", "http://h:8983")
+        assertEquals(1, result.code)
+        assertContains(result.err, "Failed to delete a snapshot with name nope for collection films")
+    }
+
+    @Test
     fun namesAreEncodedAsOnePathSegment() {
         solr("snapshot", "delete", "-c", "a/b", "--snapshot-name", "s?x", "-s", "http://h:8983")
         assertEquals("http://h:8983/api/collections/a%2Fb/snapshots/s%3Fx", platform.calls.single().url)
         platform.calls.clear()
         solr("snapshot", "create", "-c", "a&b", "--snapshot-name", "s x", "-s", "http://h:8983")
-        assertEquals("http://h:8983/solr/admin/collections?action=CREATESNAPSHOT&collection=a%26b&commitName=s%20x", platform.calls.single().url)
+        assertEquals("http://h:8983/api/collections/a%26b/snapshots/s%20x", platform.calls.single().url)
     }
 
     @Test

@@ -150,6 +150,8 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - A failed `snapshot` command ends with exit code 1 and an `Error:` line, where the Java tools
   printed the failure and exited with 0
 - `snapshot describe` of an unknown snapshot is an error instead of printing nothing
+- `snapshot delete` of a snapshot the collection does not have prints that there is nothing to
+  delete and exits 0, as the Java tool does since SOLR-17731
 - `snapshot describe` prints the time of creation in the RFC 1123 format, such as
   `Sun, 7 Dec 2025 10:00:00 GMT`, in English rather than the default locale
 - `snapshot export --snapshot-name` is still refused, as since 11.0, and is no longer listed in the help
