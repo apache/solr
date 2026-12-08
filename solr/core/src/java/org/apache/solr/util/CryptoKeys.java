@@ -72,7 +72,7 @@ public final class CryptoKeys {
           + MIN_KEY_BITS
           + " bits. Legacy SHA1 signatures are only accepted with -D"
           + SHA1_ENABLED_PROP
-          + "=true";
+          + "=true.";
 
   private static final String SHA512_WITH_RSA = "SHA512withRSA";
   private static final String SHA1_WITH_RSA = "SHA1withRSA";
@@ -153,11 +153,15 @@ public final class CryptoKeys {
             return c.keyName;
           }
         } catch (SignatureException e) {
-          log.debug("NOT verified with key {}", c.keyName, e);
+          if (log.isDebugEnabled()) {
+            log.debug("NOT verified with key {}", c.keyName, e);
+          }
         }
       }
     } catch (IOException | SignatureException | IllegalArgumentException e) {
-      log.debug("NOT verified", e);
+      if (log.isDebugEnabled()) {
+        log.debug("NOT verified", e);
+      }
     }
     return null;
   }
