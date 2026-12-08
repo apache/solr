@@ -20,6 +20,7 @@ package org.apache.solr.cli.commands
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
 import kotlin.test.Test
@@ -56,6 +57,10 @@ class StartStopTest {
     /** Ports something listens on, such as a Solr whose process cannot be found. */
     private val portsInUse = mutableSetOf<Int>()
 
+    /** How the HTTP port answers a request for the system info; `null`: 503, as a node still starting. */
+    private var systemInfo: Pair<HttpStatusCode, String>? = null
+    private val requested = mutableListOf<String>()
+
     /** Ports in use that close after this many more checks, such as the embedded ZooKeeper of a node shutting down. */
     private val closingLater = mutableMapOf<Int, Int>()
 
@@ -84,7 +89,11 @@ class StartStopTest {
         override val executables = object : ExecutableFinder {
             override fun find(name: String): String? = null
         }
-        override fun httpEngine() = MockEngine { respondError(HttpStatusCode.ServiceUnavailable) }
+        override fun httpEngine() = MockEngine { request ->
+            requested += request.url.toString()
+            val answer = systemInfo.takeIf { request.url.encodedPath.endsWith("/admin/info/system") }
+            if (answer == null) respondError(HttpStatusCode.ServiceUnavailable) else respond(answer.second, answer.first)
+        }
         override val tempDir = "/tmp"
         override fun absolutePath(path: String) = path
         override suspend fun javaMajorVersion(javaExecutable: String): Int? = 21
@@ -200,6 +209,7 @@ class StartStopTest {
     @Test
     fun aSolrOnThePortIsStoppedThroughTheStopPortWithoutItsProcess() = runTest {
         portsInUse += 8983
+        systemInfo = HttpStatusCode.OK to SOLR_SYSTEM_INFO
         val result = run("stop", "--port", "8983")
         assertEquals(0, result.code, result.err)
         assertEquals(listOf(Triple(7983, "SolrRocks", "127.0.0.1")), signalled)
@@ -211,14 +221,37 @@ class StartStopTest {
     fun stoppingThroughTheStopPortWaitsForTheEmbeddedZooKeeperToo() = runTest {
         portsInUse += listOf(8983, 9983)
         closingLater[9983] = 3
+        systemInfo = HttpStatusCode.OK to SOLR_SYSTEM_INFO
         val result = run("stop", "--port", "8983")
         assertEquals(0, result.code, result.err)
         assertFalse(9983 in portsInUse, "the stop ended while the embedded ZooKeeper still listened")
     }
 
+    /** The stop key is a secret: it only goes to the stop port of a port that answers as Solr. */
+    @Test
+    fun aPortInUseByAnotherServiceGetsNoStopKey() = runTest {
+        portsInUse += 8983
+        systemInfo = HttpStatusCode.NotFound to "<html>Not Found</html>"
+        val result = run("stop", "--port", "8983")
+        assertEquals(1, result.code)
+        assertEquals(emptyList(), signalled)
+        assertEquals(listOf("http://127.0.0.1:8983/solr/admin/info/system"), requested)
+        assertContains(result.err, "8983")
+    }
+
+    @Test
+    fun aSolrThatWantsCredentialsIsStoppedThroughTheStopPort() = runTest {
+        portsInUse += 8983
+        systemInfo = HttpStatusCode.Unauthorized to ""
+        val result = run("stop", "--port", "8983")
+        assertEquals(0, result.code, result.err)
+        assertEquals(listOf(Triple(7983, "SolrRocks", "127.0.0.1")), signalled)
+    }
+
     @Test
     fun aPortThatStaysInUseFailsTheStop() = runTest {
         portsInUse += 8983
+        systemInfo = HttpStatusCode.OK to SOLR_SYSTEM_INFO
         signalDelivered = false
         val result = run("stop", "--port", "8983", "--wait", "1")
         assertEquals(1, result.code)
@@ -266,5 +299,9 @@ class StartStopTest {
 
         assertContains(result.out, "No Solr nodes are running.")
         assertFalse("99" in result.out.replace("8983", ""), result.out)
+    }
+
+    private companion object {
+        const val SOLR_SYSTEM_INFO = """{"lucene":{"solr-spec-version":"10.0.0"},"solr_home":"/var/solr/data"}"""
     }
 }

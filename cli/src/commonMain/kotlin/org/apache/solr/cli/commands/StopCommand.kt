@@ -31,12 +31,17 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.io.files.Path
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonObject
 import org.apache.solr.cli.EchoUtils.debug
 import org.apache.solr.cli.EchoUtils.err
 import org.apache.solr.cli.EchoUtils.info
 import org.apache.solr.cli.EchoUtils.success
 import org.apache.solr.cli.EchoUtils.warn
 import org.apache.solr.cli.domain.SolrProcess
+import org.apache.solr.cli.http.SolrApiError
+import org.apache.solr.cli.http.SolrApiException
+import org.apache.solr.cli.http.SolrHttpClient
 import org.apache.solr.cli.instance.InstanceDiscovery
 import org.apache.solr.cli.instance.InstanceOptions
 import org.apache.solr.cli.instance.InstanceStopper
@@ -48,6 +53,7 @@ import org.apache.solr.cli.settings.SettingKeys
 import org.apache.solr.cli.settings.Settings
 import org.apache.solr.cli.settings.settingOption
 import org.apache.solr.cli.settings.settings
+import org.apache.solr.cli.utils.SolrJson
 
 // TODO Consider stop command for remote server as well?
 internal class StopCommand : SuspendingCliktCommand(name = "stop") {
@@ -138,11 +144,17 @@ internal class StopCommand : SuspendingCliktCommand(name = "stop") {
     }
 
     /**
-     * Asks whatever listens on [port] to stop through its stop port, and waits for the port to close,
-     * and for the port of an embedded ZooKeeper that was in use, which closes as the JVM ends.
+     * Asks the Solr that answers on [port] to stop through its stop port, and waits for the port to
+     * close, and for the port of an embedded ZooKeeper that was in use, which closes as the JVM ends.
+     * The stop key is a secret: a port that does not answer as Solr gets none.
      */
     private suspend fun stopByPort(port: Int, settings: Settings) {
-        debug(verbose) { "No Solr process for port $port found, but the port is in use; sending the stop key." }
+        if (!answersAsSolr(port, settings)) {
+            err(message = "Port $port is in use, but not by a Solr that answers there; no stop key was sent.")
+            currentContext.exitProcess(1)
+            return
+        }
+        debug(verbose) { "No Solr process for port $port found, but Solr answers on it; sending the stop key." }
         val zkPort = port + EMBEDDED_ZK_OFFSET
         val embeddedZk = platform().isPortInUse(zkPort)
         val sent = stopSignal().send(stopPort ?: (port - 1000), stopKey ?: settings[SettingKeys.STOP_KEY])
@@ -157,6 +169,21 @@ internal class StopCommand : SuspendingCliktCommand(name = "stop") {
         } else {
             err(message = "Port $port is in use, but no Solr process for it was found and it did not stop through its stop port.")
             currentContext.exitProcess(1)
+        }
+    }
+
+    /** Whether [port] answers the system info request as Solr, or wants credentials for it as a secured Solr does. */
+    private suspend fun answersAsSolr(port: Int, settings: Settings): Boolean {
+        val scheme = if (settings[SettingKeys.SSL_ENABLED]) "https" else "http"
+        return try {
+            SolrHttpClient(platform().httpEngine(settings), settings).use { client ->
+                val info = SolrJson.parseToJsonElement(client.get("$scheme://127.0.0.1:$port/solr/admin/info/system").body)
+                (info as? JsonObject)?.containsKey("lucene") == true
+            }
+        } catch (e: SolrApiException) {
+            e.error is SolrApiError.Unauthorized || e.error is SolrApiError.Forbidden
+        } catch (_: SerializationException) {
+            false
         }
     }
 

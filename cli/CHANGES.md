@@ -102,7 +102,8 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - `stop -p` without a node to stop exits with 1, as `bin/solr` did; `stop --all` without any exits
   with 0
 - `stop -p` stops a node whose process it cannot see (no PID file, and the arguments of processes
-  hidden, as on Windows) through its stop port when its port is in use
+  hidden, as on Windows) through its stop port when the port answers as Solr; the stop key goes
+  nowhere else
 - `start` in the foreground stops the node when the CLI is ended by a signal (`SIGTERM`, Ctrl+C)
 - Discovery only takes a process for a Solr node if it names its port with `-Dsolr.port.listen`, so
   `stop --all` leaves other Jetty applications alone
