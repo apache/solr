@@ -491,6 +491,16 @@ final class ShardLeaderElectionContext extends ShardLeaderElectionContextBase {
 
     cancelElection();
 
+    // Replication from the leader is stopped when attempting to become leader. Restart it so that
+    // this replica follows whichever replica wins the election, since the new leader will not
+    // necessarily ask this replica to recover. Replication is stopped again if this replica later
+    // wins the election, and is skipped while the cluster state still lists this replica as leader.
+    Replica.Type replicaType = core.getCoreDescriptor().getCloudDescriptor().getReplicaType();
+    if (replicaType.replicateFromLeader) {
+      zkController.stopReplicationFromLeader(core.getName());
+      zkController.startReplicationFromLeader(core.getName(), replicaType.requireTransactionLog);
+    }
+
     leaderElector.joinElection(this, true);
   }
 }
