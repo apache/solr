@@ -47,7 +47,9 @@ internal class InstanceDiscovery(
         for (pid in processes.findJavaProcesses("start.jar")) {
             if (pid in found) continue
             val arguments = processes.info(pid)?.arguments
-            found[pid] = SolrProcess(pid, SolrArguments.port(arguments), SolrArguments.scheme(arguments))
+            // another Jetty application is started with start.jar too, but not on a Solr port
+            val port = SolrArguments.listenPort(arguments) ?: continue
+            found[pid] = SolrProcess(pid, port, SolrArguments.scheme(arguments))
         }
         return found.values.toList()
     }

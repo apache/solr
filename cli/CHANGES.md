@@ -95,6 +95,8 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - Solr gets the environment of the CLI, so variables such as `SOLR_MODULES` reach the node
 - `start` refuses a port that anything listens on, not only another Solr
 - `restart` stops the node on the port and starts it again with the options of `start`
+- Discovery only takes a process for a Solr node if it names its port with `-Dsolr.port.listen`, so
+  `stop --all` leaves other Jetty applications alone
 
 ## `start example`
 
