@@ -115,13 +115,25 @@ class JvmProcessManager : ProcessManager {
         val process = ProcessBuilder(spec.command).directory(File(spec.workDir)).inheritIO().apply {
             environment().putAll(spec.env)
         }.start()
+        // A signal to the CLI alone (SIGTERM, a CI timeout, Ctrl+C) ends this JVM through its shutdown hooks.
+        val stopOnExit = Thread { stopGracefully(process) }
+        Runtime.getRuntime().addShutdownHook(stopOnExit)
         try {
             runInterruptible { process.waitFor() }
         } finally {
-            if (process.isAlive) {
-                process.destroy()
-                if (!process.waitFor(FOREGROUND_GRACE_SECONDS, TimeUnit.SECONDS)) process.destroyForcibly()
+            stopGracefully(process)
+            try {
+                Runtime.getRuntime().removeShutdownHook(stopOnExit)
+            } catch (_: IllegalStateException) {
+                // the JVM is shutting down, and the hook is running
             }
+        }
+    }
+
+    private fun stopGracefully(process: Process) {
+        if (process.isAlive) {
+            process.destroy()
+            if (!process.waitFor(FOREGROUND_GRACE_SECONDS, TimeUnit.SECONDS)) process.destroyForcibly()
         }
     }
 
