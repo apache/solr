@@ -18,14 +18,19 @@
 package org.apache.solr.cli.commands
 
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
+import com.github.ajalt.clikt.core.CliktError
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.ProgramResult
 import com.github.ajalt.clikt.core.UsageError
 import com.github.ajalt.clikt.parameters.groups.provideDelegate
+import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.help
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.types.int
+import com.github.ajalt.clikt.parameters.types.restrictTo
+import io.ktor.http.Url
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.io.files.Path
 import org.apache.solr.cli.EchoUtils.err
 import org.apache.solr.cli.EchoUtils.info
@@ -64,6 +69,12 @@ internal class StatusCommand : SuspendingCliktCommand(name = "status") {
 
     private val shortFormat by option("--short").help("Print only the URLs of the nodes.").flag()
 
+    private val maxWaitSecs by option("--max-wait-secs", metavar = "seconds")
+        .help("Wait up to this many seconds for the Solr to come online; a node that asks for credentials counts as online.")
+        .int()
+        .restrictTo(min = 0)
+        .default(0)
+
     private val instance by InstanceOptions(
         settings = { settings() },
         defaultInstallDir = { platform().defaultInstallDir?.let(::Path) },
@@ -86,6 +97,10 @@ internal class StatusCommand : SuspendingCliktCommand(name = "status") {
     private suspend fun statusOfUrl(probe: SolrProbe, url: String) {
         if (shortFormat) {
             echo(normalizeSolrUrl(url))
+            return
+        }
+        if (maxWaitSecs > 0) {
+            awaitOnline(probe, normalizeSolrUrl(url), url.trimEnd('/'))
             return
         }
         if (!printStatus(probe, normalizeSolrUrl(url), url.trimEnd('/'))) throw ProgramResult(1)
@@ -114,6 +129,11 @@ internal class StatusCommand : SuspendingCliktCommand(name = "status") {
             echo(process.localUrl)
             return
         }
+        if (maxWaitSecs > 0) {
+            awaitOnline(probe, process.localUrl, process.localUrl)
+            echo()
+            return
+        }
         info("Solr process ${process.pid} running on port ${process.port}")
         printStatus(probe, process.localUrl, process.localUrl)
         echo()
@@ -126,6 +146,16 @@ internal class StatusCommand : SuspendingCliktCommand(name = "status") {
     } catch (_: SolrApiException) {
         err(message = "Solr at $shownUrl not online.")
         false
+    }
+
+    /** Waits up to [maxWaitSecs] for the Solr at [baseUrl] to answer, as `bin/solr.cmd` did after starting a node. */
+    private suspend fun awaitOnline(probe: SolrProbe, baseUrl: String, shownUrl: String) {
+        val port = Url(baseUrl).port
+        echo("Waiting up to $maxWaitSecs seconds to see Solr running on port $port")
+        if (!probe.awaitState(baseUrl, maxWaitSecs.seconds) { it.isOnline }.isOnline) {
+            throw CliktError("Solr at $shownUrl did not come online within $maxWaitSecs seconds!")
+        }
+        echo("Started Solr server on port $port. Happy searching!")
     }
 
     private fun discovery(): InstanceDiscovery {
