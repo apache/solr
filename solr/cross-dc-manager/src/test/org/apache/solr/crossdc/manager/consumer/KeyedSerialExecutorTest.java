@@ -149,13 +149,10 @@ public class KeyedSerialExecutorTest extends SolrTestCase {
     assertTrue(otherKeyRan.get());
   }
 
-  private static void assertFailedWith(Throwable expected, Future<Void> future) throws Exception {
-    try {
-      future.get(30, TimeUnit.SECONDS);
-      fail("expected failure");
-    } catch (ExecutionException e) {
-      assertSame(expected, e.getCause());
-    }
+  private static void assertFailedWith(Throwable expected, Future<Void> future) {
+    ExecutionException e =
+        expectThrows(ExecutionException.class, () -> future.get(30, TimeUnit.SECONDS));
+    assertSame(expected, e.getCause());
   }
 
   @Test

@@ -122,11 +122,11 @@ final class KeyedSerialExecutor {
         task.future.complete(null);
       } catch (Throwable t) {
         task.future.completeExceptionally(t);
-        permits.release();
         failAll(key, t);
         return;
+      } finally {
+        permits.release();
       }
-      permits.release();
     }
   }
 

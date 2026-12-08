@@ -582,13 +582,9 @@ public class KafkaCrossDcConsumerTest {
             mirroredUpdate("coll1", doc("1")));
     List<ConsumerRecord<String, MirroredSolrRequest<?>>> records = new ArrayList<>();
     for (MirroredSolrRequest<?> request : requests) {
-      records.add(
-          new ConsumerRecord<>(
-              "test-topic", 0, records.size(), KafkaMirroringSink.recordKey(request), request));
+      records.add(producedRecord(records.size(), request));
     }
-    ConsumerRecords<String, MirroredSolrRequest<?>> consumerRecords =
-        new ConsumerRecords<>(Map.of(new TopicPartition("test-topic", 0), records), Map.of());
-    when(mockConsumer.poll(any())).thenReturn(consumerRecords).thenThrow(new WakeupException());
+    when(mockConsumer.poll(any())).thenReturn(poll(records)).thenThrow(new WakeupException());
 
     spyConsumer.run();
 
@@ -636,12 +632,7 @@ public class KafkaCrossDcConsumerTest {
             mirroredUpdate("coll1", doc("2")));
     List<ConsumerRecords<String, MirroredSolrRequest<?>>> polls = new ArrayList<>();
     for (MirroredSolrRequest<?> request : requests) {
-      ConsumerRecord<String, MirroredSolrRequest<?>> record =
-          new ConsumerRecord<>(
-              "test-topic", 0, polls.size(), KafkaMirroringSink.recordKey(request), request);
-      polls.add(
-          new ConsumerRecords<>(
-              Map.of(new TopicPartition("test-topic", 0), List.of(record)), Map.of()));
+      polls.add(poll(List.of(producedRecord(polls.size(), request))));
     }
     when(mockConsumer.poll(any()))
         .thenReturn(polls.get(0))
@@ -674,19 +665,13 @@ public class KafkaCrossDcConsumerTest {
         .when(messageProcessorMock)
         .handleItem(any());
 
-    MirroredSolrRequest<?> updateRequest = mirroredUpdate("coll1", doc("1"));
     ConsumerRecord<String, MirroredSolrRequest<?>> update =
-        new ConsumerRecord<>(
-            "test-topic", 0, 0, KafkaMirroringSink.recordKey(updateRequest), updateRequest);
-    MirroredSolrRequest<?> adminRequest =
-        mirroredAdmin(CollectionAdminRequest.reloadCollection("coll1"));
+        producedRecord(0, mirroredUpdate("coll1", doc("1")));
     ConsumerRecord<String, MirroredSolrRequest<?>> admin =
-        new ConsumerRecord<>(
-            "test-topic", 0, 1, KafkaMirroringSink.recordKey(adminRequest), adminRequest);
-    ConsumerRecords<String, MirroredSolrRequest<?>> records =
-        new ConsumerRecords<>(
-            Map.of(new TopicPartition("test-topic", 0), List.of(update, admin)), Map.of());
-    when(mockConsumer.poll(any())).thenReturn(records).thenThrow(new WakeupException());
+        producedRecord(1, mirroredAdmin(CollectionAdminRequest.reloadCollection("coll1")));
+    when(mockConsumer.poll(any()))
+        .thenReturn(poll(List.of(update, admin)))
+        .thenThrow(new WakeupException());
 
     spyConsumer.run();
 
@@ -697,6 +682,18 @@ public class KafkaCrossDcConsumerTest {
     inOrder
         .verify(spyConsumer)
         .sendBatch(any(), eq(MirroredSolrRequest.Type.ADMIN), eq(admin), any());
+  }
+
+  /** A record of partition 0 with the key the producer gives the request. */
+  private static ConsumerRecord<String, MirroredSolrRequest<?>> producedRecord(
+      long offset, MirroredSolrRequest<?> request) {
+    return new ConsumerRecord<>(
+        "test-topic", 0, offset, KafkaMirroringSink.recordKey(request), request);
+  }
+
+  private static ConsumerRecords<String, MirroredSolrRequest<?>> poll(
+      List<ConsumerRecord<String, MirroredSolrRequest<?>>> records) {
+    return new ConsumerRecords<>(Map.of(new TopicPartition("test-topic", 0), records), Map.of());
   }
 
   /** An update as the producer mirrors it, with the target collection in its params. */
