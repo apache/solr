@@ -90,6 +90,18 @@ class JvmForegroundTest {
     }
 
     @Test
+    fun javaMajorVersionSkipsTheLinesBeforeTheVersion() {
+        val output = listOf(
+            """Picked up JAVA_TOOL_OPTIONS: -Dfile.encoding="8" -Xss"2m"""",
+            "OpenJDK 64-Bit Server VM warning: Options -Xverify:none and -noverify were deprecated in JDK 13",
+            """openjdk version "21.0.5" 2024-10-15 LTS""",
+            """OpenJDK Runtime Environment (build 21.0.5+11-LTS)""",
+        ).joinToString("\n")
+        assertEquals(21, parseJavaMajorVersion(output))
+        assertNull(parseJavaMajorVersion("""Picked up _JAVA_OPTIONS: -Dsome.version="17""""))
+    }
+
+    @Test
     fun javaMajorVersionOfTheRunningJavaIsKnown() = runBlocking {
         val version = JvmPlatformServices.javaMajorVersion(java)
         assertTrue((version ?: 0) >= 21, "got $version")
