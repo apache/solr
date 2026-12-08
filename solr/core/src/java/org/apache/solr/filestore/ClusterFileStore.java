@@ -19,7 +19,6 @@ package org.apache.solr.filestore;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.apache.solr.common.SolrException.ErrorCode.BAD_REQUEST;
-import static org.apache.solr.handler.admin.api.ReplicationAPIBase.FILE_STREAM;
 import static org.apache.solr.response.RawResponseWriter.CONTENT;
 
 import jakarta.inject.Inject;
@@ -41,9 +40,6 @@ import org.apache.solr.client.api.model.FileStoreEntryMetadata;
 import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.client.api.model.UploadToFileStoreResponse;
 import org.apache.solr.common.SolrException;
-import org.apache.solr.common.params.CommonParams;
-import org.apache.solr.common.params.ModifiableSolrParams;
-import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.common.util.SuppressForbidden;
 import org.apache.solr.common.util.Utils;
@@ -51,7 +47,6 @@ import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.pkg.PackageStore;
-import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.security.PermissionNameProvider;
 import org.apache.solr.util.CryptoKeys;
@@ -68,18 +63,13 @@ public class ClusterFileStore extends JerseyResource implements ClusterFileStore
   static final String TMP_ZK_NODE = "/fileStoreWriteInProgress";
 
   private final CoreContainer coreContainer;
-  private final SolrQueryRequest req;
   private final SolrQueryResponse rsp;
   private final FileStore fileStore;
 
   @Inject
   public ClusterFileStore(
-      CoreContainer coreContainer,
-      DistribFileStore fileStore,
-      SolrQueryRequest req,
-      SolrQueryResponse rsp) {
+      CoreContainer coreContainer, DistribFileStore fileStore, SolrQueryResponse rsp) {
     this.coreContainer = coreContainer;
-    this.req = req;
     this.rsp = rsp;
     this.fileStore = fileStore;
   }
@@ -171,7 +161,7 @@ public class ClusterFileStore extends JerseyResource implements ClusterFileStore
           "Requested path [" + path + "] is a directory and has no returnable contents");
     }
 
-    attachFileToResponse(path, fileStore, req, rsp);
+    attachFileToResponse(path, fileStore, rsp);
     return response;
   }
 
@@ -185,11 +175,7 @@ public class ClusterFileStore extends JerseyResource implements ClusterFileStore
     return getMetadata(type, path, fileStore);
   }
 
-  public static void attachFileToResponse(
-      String path, FileStore fileStore, SolrQueryRequest req, SolrQueryResponse rsp) {
-    ModifiableSolrParams solrParams = new ModifiableSolrParams();
-    solrParams.add(CommonParams.WT, FILE_STREAM);
-    req.setParams(SolrParams.wrapDefaults(solrParams, req.getParams()));
+  public static void attachFileToResponse(String path, FileStore fileStore, SolrQueryResponse rsp) {
     rsp.add(
         CONTENT,
         (SolrCore.RawWriter)

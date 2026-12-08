@@ -18,6 +18,7 @@
 package org.apache.solr.handler;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -180,7 +181,54 @@ public class V2ApiIntegrationTest extends SolrCloudTestCase {
   }
 
   @Test
-  public void testReloadHonorsWtOnNonHostingNode() throws Exception {
+  public void testSolrJRequestsResponseFormatViaAcceptHeader() throws Exception {
+    final var request = new GenericV2SolrRequest(SolrRequest.METHOD.GET, "/collections");
+    request.setResponseParser(new XMLResponseParser());
+
+    final NamedList<Object> response = cluster.getSolrClient().request(request);
+
+    assertEquals(0, response._get(List.of("responseHeader", "status"), null));
+    assertTrue(((List<?>) response.get("collections")).contains(COLL_NAME));
+  }
+
+  @Test
+  public void testSolrJJavabinClientCanParseV2Errors() {
+    final var request =
+        new GenericV2SolrRequest(SolrRequest.METHOD.DELETE, "/collections/coll-does-not-exist");
+    request.setResponseParser(new JavaBinResponseParser());
+
+    final var ex =
+        expectThrows(RemoteSolrException.class, () -> request.process(cluster.getSolrClient()));
+    assertRSECodeAndMessage(ex, 400, "Could not find collection", "coll-does-not-exist");
+    // A JSON error body also carries the message above, but only inside a mime-type mismatch.
+    assertThat(ex.getMessage(), not(containsString("Expected mime type")));
+  }
+
+  @Test
+  public void testErrorResponseHonorsAcceptPreference() throws Exception {
+    final String url =
+        cluster.getJettySolrRunner(0).getBaseURLV2() + "/collections/coll-does-not-exist";
+    final Map<String, String> expectedByAccept =
+        Map.of(
+            "application/json, application/xml;q=0.5", "application/json",
+            "application/xml, application/json;q=0.5", "application/xml",
+            "*/*, application/xml;q=0.5", "application/json",
+            "text/html", "application/json");
+    for (var entry : expectedByAccept.entrySet()) {
+      final var response =
+          getRawClient()
+              .newRequest(url)
+              .method("DELETE")
+              .headers(h -> h.add("Accept", entry.getKey()))
+              .send();
+
+      assertEquals(400, response.getStatus());
+      assertEquals(entry.getKey(), entry.getValue(), response.getMediaType());
+    }
+  }
+
+  @Test
+  public void testReloadHonorsAcceptOnNonHostingNode() throws Exception {
     final String collection = "reload_one_replica";
     CollectionAdminRequest.createCollection(collection, "conf1", 1, 1)
         .process(cluster.getSolrClient());
@@ -206,7 +254,6 @@ public class V2ApiIntegrationTest extends SolrCloudTestCase {
           final V2Request request =
               new V2Request.Builder("/collections/" + collection + "/reload")
                   .withMethod(SolrRequest.METHOD.POST)
-                  .withParams(params("wt", "javabin"))
                   .withPayload("{}")
                   .build();
           request.setResponseParser(new JavaBinResponseParser());
