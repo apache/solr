@@ -162,6 +162,10 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - Without connection options, `solr.zk.host` (`SOLR_ZK_HOST`) is used, then `solr.url`
   (`SOLR_URL`), then the local Solr; given a ZooKeeper, the HTTP commands talk to a live node of it
 - An unreachable ZooKeeper ends the command with an error after `--timeout` instead of retrying
+- `SOLR_ZK_CREDS_AND_ACLS` (`solr.zk.creds-and-acls`) goes to the CLI's ZooKeeper client, as
+  before, and now to SolrCloud nodes too, which needed it added to `SOLR_OPTS`; the CLI reads the
+  providers and digest accounts (`zkDigestUsername`, `zkDigestCredentialsFile`, ...) from its value,
+  not from system properties
 
 ## `snapshot`
 

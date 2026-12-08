@@ -87,6 +87,12 @@ object SettingKeys {
     val ZK_CREATE_CHROOT_ENABLED = reg(SettingKey.boolean("solr.zk.create-chroot.enabled", false))
     val ZK_EMBEDDED_HOST = reg(SettingKey.string("solr.zk.embedded.host", "127.0.0.1"))
     val ZK_EMBEDDED_ENABLED = reg(SettingKey.boolean("solr.zk.embedded.enabled", true))
+
+    /**
+     * `-D` options naming the ZooKeeper credentials and ACL providers and their accounts, such as
+     * `-DzkACLProvider=...DigestZkACLProvider`; the CLI and SolrCloud nodes both use them.
+     */
+    val ZK_CREDS_AND_ACLS = reg(SettingKey.list("solr.zk.creds-and-acls"))
     // endregion
 
     // region Java

@@ -163,6 +163,7 @@ internal class JvmArgsBuilder(
                 }
                 add("-Dsolr.zookeeper.server.enabled=true")
             }
+            addAll(settings.getOrNull(SettingKeys.ZK_CREDS_AND_ACLS).orEmpty())
             if (settings[SettingKeys.ZK_CREATE_CHROOT_ENABLED]) add("-DcreateZkChroot=true")
             if (settings[SettingKeys.SOLR_XML_REQUIRED_ENABLED]) add("-Dsolr.solrxml.required=true")
         }

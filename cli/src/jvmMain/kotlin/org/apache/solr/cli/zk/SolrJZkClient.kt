@@ -101,13 +101,19 @@ internal class SolrJZkClient private constructor(private val client: SolrZkClien
          * Connects to the ZooKeeper at [connectionString], waiting up to [timeoutMs]. State files
          * above [compressionMinBytes] are compressed; -1 leaves them uncompressed.
          */
-        fun connect(connectionString: String, timeoutMs: Int, compressionMinBytes: Int = -1): SolrJZkClient = try {
+        fun connect(
+            connectionString: String,
+            timeoutMs: Int,
+            compressionMinBytes: Int = -1,
+            credsAndAcls: List<String> = emptyList(),
+        ): SolrJZkClient = try {
             SolrJZkClient(
                 SolrZkClient.Builder()
                     .withUrl(connectionString)
                     .withTimeout(timeoutMs, TimeUnit.MILLISECONDS)
                     .withConnTimeOut(timeoutMs, TimeUnit.MILLISECONDS)
                     .withStateFileCompression(compressionMinBytes, ZLibCompressor())
+                    .let(ZkCredentials(credsAndAcls)::applyTo)
                     .build(),
             )
         } catch (e: Exception) {
