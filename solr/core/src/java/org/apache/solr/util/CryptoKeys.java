@@ -44,8 +44,10 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.util.EnvUtils;
@@ -76,6 +78,7 @@ public final class CryptoKeys {
   private static final String SHA1_WITH_RSA = "SHA1withRSA";
 
   private final Map<String, PublicKey> keys;
+  private final Set<String> weakKeys = new HashSet<>();
   private final boolean sha1Enabled = EnvUtils.getPropertyAsBool(SHA1_ENABLED_PROP, false);
 
   public CryptoKeys(Map<String, byte[]> trustedKeys) throws Exception {
@@ -91,6 +94,9 @@ public final class CryptoKeys {
             MIN_KEY_BITS,
             SHA1_ENABLED_PROP);
         continue;
+      }
+      if (bits < MIN_KEY_BITS) {
+        weakKeys.add(e.getKey());
       }
       m.put(e.getKey(), key);
     }
@@ -134,10 +140,13 @@ public final class CryptoKeys {
       for (Candidate c : candidates) {
         try {
           if (c.signature.verify(sigBytes)) {
-            if (SHA1_WITH_RSA.equals(c.algorithm)) {
+            if (SHA1_WITH_RSA.equals(c.algorithm) || weakKeys.contains(c.keyName)) {
               log.warn(
-                  "Accepted deprecated SHA1 signature for key {}. Re-sign with SHA512; {} will be removed.",
+                  "Accepted deprecated {} signature by key {}{}. Re-sign with SHA512 and a key of at least {} bits; {} will be removed.",
+                  c.algorithm,
                   c.keyName,
+                  weakKeys.contains(c.keyName) ? " (shorter than " + MIN_KEY_BITS + " bits)" : "",
+                  MIN_KEY_BITS,
                   SHA1_ENABLED_PROP);
             }
             return c.keyName;

@@ -45,9 +45,10 @@ The signature is stored with each file in the package store, and earlier version
 . Upgrade and start all nodes with `-Dsolr.packages.sha1.enabled=true`, which keeps existing packages working.
 . Re-sign the artifacts with `openssl dgst -sha512` and a key of at least 2048 bits. Third-party packages must be re-signed by their repository.
 . Add the new public key with `bin/solr package add-key`, or `bin/solr package add-repo` for a repository.
-. Install the re-signed artifacts as a new package version, and move deployments to it with `bin/solr package deploy <package>:<version> --update`.
+Use a new key file name or repository name: reusing the old one overwrites the old key, and packages not yet migrated stop loading.
+. Install the re-signed artifacts as a new package version, and move each deployment to it with `bin/solr package deploy <package>:<version> --update --collections <collections>`, or `--cluster` for cluster-level plugins.
 . Uninstall the old versions with `bin/solr package uninstall`.
-. Restart the nodes without the property.
+. Restart the nodes without the property. Old keys shorter than 2048 bits are then ignored.
 
 The property is deprecated and will be removed in a future release.
 See xref:configuration-guide:package-manager-internals.adoc#upload-your-keys[Package Manager Internals] and xref:configuration-guide:package-manager.adoc#updating-packages[Updating Packages].
