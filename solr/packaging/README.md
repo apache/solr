@@ -17,9 +17,9 @@
 
 # solr/packaging
 
-Assembles the Solr binary distribution, and hosts the tests that need an unpacked one: CATS drives `bin/solr` and `bin\solr.cmd`, and so does anything else that only reproduces against a real installation — a jar missing from the classpath, a Jetty setting, a file in the wrong place.
+Assembles the Solr binary distribution, with the command line client of `cli/` as `bin/solr`, `bin\solr.bat` and `lib/cli/`.
 
-No production Java of its own. `README.txt` in this directory ships *inside* the distribution and is not developer documentation.
+No Java of its own. `README.txt` in this directory ships *inside* the distribution and is not developer documentation.
 
 ## Building a distribution
 
@@ -38,13 +38,11 @@ cd solr/packaging/build/dev-slim && bin/solr start -f
 
 ## Tests
 
-CATS suites in `src/test/org/apache/solr/shell/`. They are not in `check`: they need an unpacked distribution and start real nodes, so ask for them by name — `catsTests` (aliased as `integrationTests`), plus the `catsTestsPicocli`/`catsTestsCommonsCli` variants `gradlew -p solr/packaging tasks` lists. CATS classes are isolated by `SOLR_HOME` and port block and run in parallel; `-Pcats.tests.jvms=N` sets the fork count. Output, per-test transcripts and failure snapshots land under `build/cats-test-output*`, wiped at the start of each run.
+The tests that need an unpacked distribution are the command line client's end-to-end tests in `cli/src/e2eTest/`. `integrationTests` builds `build/solr-<version>` and runs them against it; `./gradlew -p cli e2eTest` runs them against `build/dev`. They are not in `check`, as they start real nodes.
 
-CI runs CATS on pull requests touching `solr/bin`, this module or the CLI (`.github/workflows/cats-test.yml`).
-
-Until SOLR-18645 this module also held the BATS suites in `test/*.bats`; they were ported to CATS and removed.
+CI runs them on Linux and Windows for pull requests touching `cli/`, this module or `solr/server` (`.github/workflows/cli-test.yml`).
 
 ## See also
 
 - [`dev-docs/writing-tests.adoc`](../../dev-docs/writing-tests.adoc) — which kind of test to write, how to run each, what to read when one fails.
-- [`solr/test-framework/README.md`](../test-framework/README.md) — the CATS harness API.
+- [`cli/README.md`](../../cli/README.md) — the command line client and its tests.

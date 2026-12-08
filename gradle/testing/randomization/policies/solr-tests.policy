@@ -153,10 +153,6 @@ grant {
   permission java.io.FilePermission "${java.home}${/}bin${/}java", "execute";
   permission java.io.FilePermission "${java.home}${/}bin${/}java.exe", "execute";
 
-  // needed by the CATS harness: a command with no stdin reads the null device
-  permission java.io.FilePermission "/dev/null", "read";
-  permission java.io.FilePermission "NUL", "read";
-
   // SSL related properties for Solr tests
   permission javax.net.ssl.SSLPermission "setDefaultSSLContext";
 
@@ -194,8 +190,7 @@ grant {
   permission java.net.NetPermission "requestPasswordAuthentication";
 
   // for java.net.http.HttpClient, which checks the URL rather than the socket. Any path:
-  // HttpJdkSolrClientTest and ConcurrentUpdateJdkSolrClientTest use /solr and /noOneThere, and the
-  // stand-in programs the CATS harness tests drive answer wherever they like.
+  // HttpJdkSolrClientTest and ConcurrentUpdateJdkSolrClientTest use /solr and /noOneThere.
   // JDK-8305346: a URLPermission with a numeric IPv4 host cannot be parsed while the policy is
   // bootstrapping, so such a grant is dropped with a warning; the SocketPermissions above are what
   // actually confine these to loopback, so the host is a wildcard here.
@@ -277,17 +272,6 @@ grant codeBase "file:${gradle.lib.dir}${/}-" {
 
 grant codeBase "file:${gradle.worker.jar}" {
   permission java.security.AllPermission;
-};
-
-// The CATS harness in solr/test-framework drives real shells, so its own classes may start any
-// program; so may the library jars beneath them on the stack (JUnit, slf4j). A test in any other
-// module still cannot, because its own frames carry no such grant.
-grant codeBase "file:${common-solr.dir}${/}test-framework${/}build${/}-" {
-  permission java.io.FilePermission "<<ALL FILES>>", "execute";
-};
-
-grant codeBase "file:${gradle.user.home}${/}-" {
-  permission java.io.FilePermission "<<ALL FILES>>", "execute";
 };
 
 grant {

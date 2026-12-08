@@ -175,9 +175,6 @@ tests:
       - any-glob-to-any-file:
           - '**/src/test/**'
           - '**/src/test-files/**'
-          # The CATS harness library is test infrastructure, but ships in src/java.
-          - solr/test-framework/src/java/org/apache/solr/cats/**
-          - solr/test-framework/src/java/org/apache/solr/shell/**
 
 # Add category labels loosely based on java packages
 # Add 'api' label
@@ -192,6 +189,7 @@ cat:api:
 cat:cli:
   - changed-files:
       - any-glob-to-any-file:
+          - 'cli/**'
           - '**/org/apache/solr/cli/**'
 
 cat:cloud:

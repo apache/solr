@@ -28,9 +28,6 @@ import org.junit.Test;
  * Tests for {@link DocumentCategorizerUpdateProcessorFactory}
  *
  * <p>Focused on verifying how DocumentCategorizerUpdateProcessorFactory is set up to run.
- *
- * <p>See {@code org.apache.solr.shell.OpenNlpTest} in solr/packaging for a complete system test of
- * DocumentCategorizerUpdateProcessorFactory.
  */
 public class TestConfiguringDocumentCategorizerUpdateProcessorFactory
     extends UpdateProcessorTestBase {
