@@ -94,6 +94,13 @@ class InstanceDiscoveryTest {
     }
 
     @Test
+    fun anotherJettyApplicationIsNotTakenForSolr() = runTest {
+        processes.processes[20] = ProcessInfo(20, "/usr/bin/java", listOf("-Djetty.home=/opt/app", "-jar", "start.jar"), 1_000)
+        assertEquals(emptyList(), discovery.findAll())
+        assertNull(discovery.find(8983))
+    }
+
+    @Test
     fun theSchemeFollowsTheJettyModule() = runTest {
         processes.processes[10] = ProcessInfo(
             10, "/usr/bin/java", listOf("-Dsolr.port.listen=8983", "-jar", "start.jar", "--module=https"), 1_000,

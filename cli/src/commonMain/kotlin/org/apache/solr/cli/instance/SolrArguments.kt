@@ -29,10 +29,13 @@ internal object SolrArguments {
     fun portArgument(port: Int): String = "$PORT_PROPERTY$port"
 
     /** The value of `-Dsolr.port.listen`, or the default port if the arguments do not set it. */
-    fun port(arguments: List<String>?): Int =
+    fun port(arguments: List<String>?): Int = listenPort(arguments) ?: Constants.DEFAULT_SOLR_PORT
+
+    /** The value of `-Dsolr.port.listen`, `null` if the arguments do not set it. */
+    fun listenPort(arguments: List<String>?): Int? =
         arguments.orEmpty().firstNotNullOfOrNull { argument ->
             argument.removePrefixOrNull(PORT_PROPERTY)?.toIntOrNull()
-        } ?: Constants.DEFAULT_SOLR_PORT
+        }
 
     /** HTTPS if the `--module` argument lists the `https` module, else HTTP. */
     fun scheme(arguments: List<String>?): UrlScheme {
