@@ -82,6 +82,10 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - `SOLR_JAVA_MEM` is now `SOLR_JAVA_MEMORY`
 - `SOLR_STOP_WAIT` and `SOLR_START_WAIT` are seconds (the draft used milliseconds)
 - `LOG4J_PROPS` is now `SOLR_LOG4J_PROPS`
+- `SOLR_ZOOKEEPER_EMBEDDED_HOST` is now `SOLR_ZK_EMBEDDED_HOST`
+- `SOLR_INCLUDE` (a `solr.in.sh`/`solr.in.cmd` script) is replaced by `SOLR_CONFIG` (a YAML file)
+- The Docker image reads `SOLR_PORT` instead of `SOLR_PORT_LISTEN`, and its settings file is
+  `/etc/default/solr.yaml` instead of `/etc/default/solr.in.sh`
 - `solr.port` stays `SOLR_PORT` (the instance the CLI operates on); the JVM system property
   `solr.port.bind` is derived from it when starting Solr
 - The config file accepts camelCase keys and normalizes them to kebab-case
