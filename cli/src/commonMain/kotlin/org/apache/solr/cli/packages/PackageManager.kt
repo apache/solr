@@ -43,7 +43,6 @@ import org.apache.solr.cli.http.SolrApiException
 import org.apache.solr.cli.http.SolrHttpClient
 import org.apache.solr.cli.utils.SolrJson
 import org.apache.solr.cli.zk.ZkClient
-import org.apache.solr.cli.zk.ZkException
 
 /**
  * Installs, deploys and removes packages in a SolrCloud cluster, port of the Java tool's
@@ -550,11 +549,6 @@ internal class PackageManager(
         out("Package version deleted from Package API.")
         out("Executing Package Store API to remove the $name package...")
         for (file in instance.files + "/package/$name/${instance.version}/manifest.json") {
-            try {
-                zk.rm("$PACKAGE_STORE_PATH$file", recursive = false)
-            } catch (_: ZkException) {
-                // the file store keeps no entry for it
-            }
             out("Deleting $file")
             solr.delete("$api/cluster/filestore/files$file")
         }
@@ -567,7 +561,6 @@ internal class PackageManager(
         const val REPOSITORIES_PATH = "/repositories.json"
         const val PACKAGES_PATH = "/packages.json"
         const val CLUSTERPROPS_PATH = "/clusterprops.json"
-        const val PACKAGE_STORE_PATH = "/packagestore"
         const val CLUSTER_PLUGINS_PATH = "/api/cluster/plugin"
         const val KEYS_DIR = "/_trusted_/keys"
     }
