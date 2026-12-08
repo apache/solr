@@ -254,16 +254,11 @@ public class CreateCollectionSnapshotAPITest extends SolrCloudTestCase {
       var listed = list.process(client).getResponse();
       assertEquals(Set.of("responseHeader", "snapshots"), listed.asMap(0).keySet());
       if (parser instanceof JsonMapResponseParser) {
-        var snapshots = (List<?>) listed.get("snapshots");
-        assertEquals(2, snapshots.size());
-        assertEquals(snapshot, snapshots.getFirst());
-        var metadata = (List<?>) snapshots.get(1);
-        assertEquals(snapshot, metadata.get(metadata.indexOf("name") + 1));
-        assertEquals("Successful", metadata.get(metadata.indexOf("status") + 1));
-      } else {
-        assertEquals(snapshot, listed._get("snapshots/" + snapshot + "/name"));
-        assertEquals("Successful", listed._get("snapshots/" + snapshot + "/status"));
+        var snapshots = (Map<?, ?>) listed.get("snapshots");
+        assertEquals(Set.of(snapshot), snapshots.keySet());
       }
+      assertEquals(snapshot, listed._get("snapshots/" + snapshot + "/name"));
+      assertEquals("Successful", listed._get("snapshots/" + snapshot + "/status"));
 
       var delete = new CollectionAdminRequest.DeleteSnapshot(COLLECTION, snapshot);
       delete.setResponseParser(parser);
