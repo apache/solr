@@ -85,9 +85,6 @@ distributions {
       })
 
       from(project(":solr").projectDir, {
-        include "bin/**"
-        // the launchers of the CLI take their place
-        exclude "bin/solr", "bin/solr.cmd"
         include "licenses/**"
         exclude "licenses/README.committers.txt"
       })
@@ -134,7 +131,6 @@ distributions {
       filesMatching([
           "**/*.sh",
           "**/bin/solr",
-          "**/bin/systemd/solr.service",
       ]) {copy ->
         copy.permissions { unix("0755") }
       }

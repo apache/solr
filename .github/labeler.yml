@@ -62,7 +62,8 @@ jetty-server:
 start-scripts:
   - changed-files:
       - any-glob-to-any-file:
-          - solr/bin/**
+          - cli/src/commonMain/kotlin/org/apache/solr/cli/start/**
+          - cli/build.gradle.kts
 
 # Add 'configs' label
 configs:
