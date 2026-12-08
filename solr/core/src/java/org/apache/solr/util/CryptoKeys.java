@@ -142,10 +142,11 @@ public final class CryptoKeys {
           if (c.signature.verify(sigBytes)) {
             if (SHA1_WITH_RSA.equals(c.algorithm) || weakKeys.contains(c.keyName)) {
               log.warn(
-                  "Accepted deprecated {} signature by key {}{}. Re-sign with SHA512 and a key of at least {} bits; {} will be removed.",
+                  "Accepted deprecated {} signature by key {} (key shorter than {} bits: {}). Re-sign with SHA512 and a key of at least {} bits; {} will be removed.",
                   c.algorithm,
                   c.keyName,
-                  weakKeys.contains(c.keyName) ? " (shorter than " + MIN_KEY_BITS + " bits)" : "",
+                  MIN_KEY_BITS,
+                  weakKeys.contains(c.keyName),
                   MIN_KEY_BITS,
                   SHA1_ENABLED_PROP);
             }

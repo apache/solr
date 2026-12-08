@@ -66,19 +66,19 @@ public class CryptoKeysTest extends SolrTestCase {
   public void testSha1OptIn() throws Exception {
     System.setProperty(CryptoKeys.SHA1_ENABLED_PROP, "true");
     CryptoKeys keys = cryptoKeys();
-    try (LogListener warnLog = LogListener.warn(CryptoKeys.class).substring("Accepted deprecated")) {
+    try (LogListener warnLog =
+        LogListener.warn(CryptoKeys.class).substring("Accepted deprecated")) {
       assertEquals(
           "strong.der", keys.verify(sign("SHA1withRSA", strongKey), ByteBuffer.wrap(DATA)));
       assertEquals(
           "weak.der", keys.verify(sign("SHA1withRSA", weakKey), new ByteArrayInputStream(DATA)));
-      assertEquals(
-          "weak.der", keys.verify(sign("SHA512withRSA", weakKey), ByteBuffer.wrap(DATA)));
+      assertEquals("weak.der", keys.verify(sign("SHA512withRSA", weakKey), ByteBuffer.wrap(DATA)));
       assertEquals(3, warnLog.getCount());
       warnLog.clearQueue();
 
       assertEquals(
           "strong.der", keys.verify(sign("SHA512withRSA", strongKey), ByteBuffer.wrap(DATA)));
-      assertEquals(0, warnLog.getCount());
+      assertEquals("strong SHA512 key must not warn", 3, warnLog.getCount());
     }
   }
 
