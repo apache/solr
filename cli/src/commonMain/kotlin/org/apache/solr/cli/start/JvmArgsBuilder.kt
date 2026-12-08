@@ -17,6 +17,7 @@
 
 package org.apache.solr.cli.start
 
+import kotlinx.io.files.Path
 import org.apache.solr.cli.domain.SolrMode
 import org.apache.solr.cli.instance.InstanceContext
 import org.apache.solr.cli.settings.SettingKeys
@@ -37,11 +38,14 @@ internal class JavaEnvironment(
  * @property jettyArgs arguments for Jetty's `start.jar`
  * @property env variables the process needs on top of the CLI's own environment; credentials go
  * here, never into the arguments
+ * @property files contents of files, by path, that are written readable by the owner only before
+ * the launch; for secrets that Solr reads from a file
  */
 internal class SolrLaunchPlan(
     val javaArgs: List<String>,
     val jettyArgs: List<String>,
     val env: Map<String, String>,
+    val files: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -62,6 +66,7 @@ internal class JvmArgsBuilder(
     private val port = context.port
 
     private val env = linkedMapOf<String, String>()
+    private val files = linkedMapOf<String, String>()
 
     /** @param extraJvmOpts options of the command line, which override everything else */
     fun build(extraJvmOpts: List<String> = emptyList()): SolrLaunchPlan {
@@ -96,7 +101,7 @@ internal class JvmArgsBuilder(
             addAll(settings.getOrNull(SettingKeys.OPTS).orEmpty())
             addAll(extraJvmOpts)
         }
-        return SolrLaunchPlan(javaArgs, jettyModules(sslEnabled), env)
+        return SolrLaunchPlan(javaArgs, jettyModules(sslEnabled), env, files)
     }
 
     private fun memory(): List<String> {
@@ -163,9 +168,40 @@ internal class JvmArgsBuilder(
                 }
                 add("-Dsolr.zookeeper.server.enabled=true")
             }
-            addAll(settings.getOrNull(SettingKeys.ZK_CREDS_AND_ACLS).orEmpty())
+            addAll(zkCredsAndAcls())
             if (settings[SettingKeys.ZK_CREATE_CHROOT_ENABLED]) add("-DcreateZkChroot=true")
             if (settings[SettingKeys.SOLR_XML_REQUIRED_ENABLED]) add("-Dsolr.solrxml.required=true")
+        }
+    }
+
+    /**
+     * The ZooKeeper options, with the digest accounts moved into a credentials file: a password on
+     * the command line can be read by every user of the machine.
+     */
+    private fun zkCredsAndAcls(): List<String> {
+        val (accounts, options) = settings.getOrNull(SettingKeys.ZK_CREDS_AND_ACLS).orEmpty()
+            .partition { option -> DIGEST_ACCOUNT_PROPERTIES.any { option.startsWith("-D$it=") } }
+        if (accounts.isEmpty()) return options
+        require(options.none { it.startsWith("-D$DIGEST_CREDENTIALS_FILE=") }) {
+            "Give the ZooKeeper digest accounts either in -D$DIGEST_CREDENTIALS_FILE or as options, not both"
+        }
+        val file = Path(solrHome, DIGEST_CREDENTIALS_FILE_NAME).toString()
+        files[file] = accounts.joinToString("") { option ->
+            val (key, value) = option.removePrefix("-D").split('=', limit = 2)
+            "$key=${escapeProperty(value)}\n"
+        }
+        return options + "-D$DIGEST_CREDENTIALS_FILE=$file"
+    }
+
+    private fun escapeProperty(value: String) = buildString {
+        value.forEachIndexed { i, c ->
+            when (c) {
+                '\\' -> append("\\\\")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                ' ' -> append(if (i == 0) "\\ " else " ")
+                else -> append(c)
+            }
         }
     }
 
@@ -316,6 +352,14 @@ internal class JvmArgsBuilder(
         const val DEFAULT_HEAP = "512m"
         const val MAX_PORT = 65_535
         const val MAX_EMBEDDED_ZK_SOLR_PORT = 64_535
+        const val DIGEST_CREDENTIALS_FILE = "zkDigestCredentialsFile"
+        const val DIGEST_CREDENTIALS_FILE_NAME = "zk-digest-credentials.properties"
+        val DIGEST_ACCOUNT_PROPERTIES = listOf(
+            "zkDigestUsername",
+            "zkDigestPassword",
+            "zkDigestReadonlyUsername",
+            "zkDigestReadonlyPassword",
+        )
         const val NO_SECURITY_MANAGER_FROM_JAVA = 24
         const val LOCALHOST_IP = "127.0.0.1"
         const val BASIC_AUTH_CUSTOMIZER = "org.apache.solr.client.solrj.jetty.PreemptiveBasicAuthClientCustomizer"
