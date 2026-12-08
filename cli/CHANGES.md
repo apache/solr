@@ -12,6 +12,8 @@
 - `bin/solr -v` and `bin/solr -V` are only `bin/solr --version` (`-v` is `--verbose` on commands)
 - The hidden `zk-tool-help` command with `--print-long-zk-usage` and `--print-zk-subcommand-usage`
   is gone; `bin/solr zk` and `bin/solr zk <command> --help` print the help
+- `bin/solr` without a command, and a command group without its subcommand (`zk`, `snapshot`,
+  `package`, `auth`, `service`), print the help and exit 2; `--help` exits 0 (SOLR-18649, SOLR-18654)
 - `--jettyconfig` is now `--jetty-config`
 - `solr.ulimit.checks` is now `solr.ulimit.checks.enabled`
 - `SOLR_TIP` is now `SOLR_INSTALL_DIR`

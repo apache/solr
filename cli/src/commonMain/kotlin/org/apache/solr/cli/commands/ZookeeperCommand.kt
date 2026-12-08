@@ -17,11 +17,9 @@
 
 package org.apache.solr.cli.commands
 
-import com.github.ajalt.clikt.command.SuspendingCliktCommand
 import com.github.ajalt.clikt.core.Context
 
-class ZookeeperCommand : SuspendingCliktCommand(name = "zk") {
+class ZookeeperCommand : CommandGroup(name = "zk") {
 
     override fun help(context: Context) = "Manage files and ACLs in ZooKeeper."
-    override suspend fun run() = Unit
 }

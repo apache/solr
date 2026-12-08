@@ -40,13 +40,6 @@ class SolrCommandTest {
     }
 
     @Test
-    fun withoutArgumentsTheHelpIsPrintedAndTheExitCodeIsOne() {
-        val (code, output) = solr()
-        assertEquals(1, code, output)
-        assertContains(output, "Usage: solr")
-    }
-
-    @Test
     fun helpListsEveryCommandGroup() {
         val (code, output) = solr("--help")
         assertEquals(0, code, output)

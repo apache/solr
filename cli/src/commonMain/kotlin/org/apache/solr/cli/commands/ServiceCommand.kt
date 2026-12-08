@@ -17,13 +17,10 @@
 
 package org.apache.solr.cli.commands
 
-import com.github.ajalt.clikt.command.SuspendingCliktCommand
 import com.github.ajalt.clikt.core.Context
 
 /** The `service` group: install Solr as a systemd service, or remove it. Only on hosts with systemd. */
-class ServiceCommand : SuspendingCliktCommand(name = "service") {
+class ServiceCommand : CommandGroup(name = "service") {
 
     override fun help(context: Context) = "Install Solr as a systemd service on this Linux host, or uninstall it. Must be run as root."
-
-    override suspend fun run() = Unit
 }
