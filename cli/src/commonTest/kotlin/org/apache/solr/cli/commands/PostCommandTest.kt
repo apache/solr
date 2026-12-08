@@ -114,9 +114,20 @@ class PostCommandTest {
             listOf(update, "$update/json/docs", update, "$update/extract?resource.name=$pdf&literal.id=$pdf"),
             posts().map { it.url },
         )
-        assertContains(result.out, "Entering auto mode. File endings considered are xml,json,jsonl,csv,pdf")
+        assertContains(result.out, "Entering auto mode. File endings considered are xml,json,jsonl,ndjson,csv,pdf")
         assertContains(result.out, "POSTing file books.json (application/json) to [base]/json/docs")
         assertContains(result.out, "4 files indexed.")
+    }
+
+    @Test
+    fun jsonLinesGoToTheUpdateHandlerAsNdjson() {
+        write("books.jsonl", "{\"id\":\"b1\"}\n{\"id\":\"b2\"}\n")
+        write("films.ndjson", "{\"id\":\"f1\"}\n")
+        val result = post(file("books.jsonl"), file("films.ndjson"))
+        assertEquals(0, result.code, result.all)
+        assertEquals(listOf(update, update), posts().map { it.url })
+        assertContains(result.out, "POSTing file books.jsonl (application/x-ndjson) to [base]")
+        assertContains(result.out, "POSTing file films.ndjson (application/x-ndjson) to [base]")
     }
 
     @Test
