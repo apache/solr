@@ -107,4 +107,16 @@ class StartSolrE2ETest : SolrCliTestBase() {
         cli.run("start")
         cli.runFail("start").assertContains("already being used")
     }
+
+    /** SOLR-15441. */
+    @Test
+    fun logsDirWithASpace() {
+        val logs = File(testDir, "my logs").apply { mkdirs() }
+        val session = cli.withEnv("SOLR_LOGS_DIR" to logs.path)
+        session.run("start")
+        session.run("assert --started http://localhost:\${SOLR_PORT} --timeout 5000")
+        assertTrue(File(logs, "solr.log").exists(), "no solr.log in $logs")
+        session.run("stop --all")
+        session.run("assert --not-started http://localhost:\${SOLR_PORT} --timeout 5000")
+    }
 }
