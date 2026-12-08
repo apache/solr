@@ -165,9 +165,9 @@ _Setting this to `false` is not recommended in SolrCloud mode._
 |Optional |Default: _see description_
 |===
 +
-Used only in SolrCloud, this is a unique identifier for the node hosting this replica.
-By default a `coreNodeName` is generated automatically, but setting this attribute explicitly allows you to manually assign a new core to replace an existing replica.
-For example, this can be useful when replacing a machine that has had a hardware failure by restoring from backups on a new machine with a new hostname or port.
+Used only in SolrCloud, this is the name of the replica in cluster state that this core represents, e.g., `core_node3`.
+It is distinct from the core's `name`; see xref:getting-started:solr-glossary.adoc#replica[Replica].
+Solr sets it automatically; it must match an existing replica of the core's shard.
 
 `ulogDir`::
 +
