@@ -32,16 +32,20 @@ import org.apache.solr.cli.http.SolrApiException
 import org.apache.solr.cli.http.SolrHttpClient
 
 internal const val DEFAULT_FILE_TYPES =
-    "xml,json,jsonl,csv,pdf,doc,docx,ppt,pptx,xls,xlsx,odt,odp,ods,ott,otp,ots,rtf,htm,html,txt,log"
+    "xml,json,jsonl,ndjson,csv,pdf,doc,docx,ppt,pptx,xls,xlsx,odt,odp,ods,ott,otp,ots,rtf,htm,html,txt,log"
 
 internal const val DEFAULT_CONTENT_TYPE = "application/json"
+
+/** Content type of newline-delimited JSON, which Solr's update handler reads one document per line. */
+internal const val NDJSON_CONTENT_TYPE = "application/x-ndjson"
 
 /** Content types by file ending. */
 internal val MIME_TYPES = mapOf(
     "xml" to "application/xml",
     "csv" to "text/csv",
     "json" to "application/json",
-    "jsonl" to "application/jsonl",
+    "jsonl" to NDJSON_CONTENT_TYPE,
+    "ndjson" to NDJSON_CONTENT_TYPE,
     "pdf" to "application/pdf",
     "rtf" to "text/rtf",
     "html" to "text/html",
@@ -275,7 +279,7 @@ internal class Poster(
 
     private companion object {
         /** Types Solr's update handler reads itself; the others go to the extracting handler. */
-        val SOLR_TYPES = setOf("application/xml", "text/csv", "application/json")
+        val SOLR_TYPES = setOf("application/xml", "text/csv", "application/json", NDJSON_CONTENT_TYPE)
     }
 }
 

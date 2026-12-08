@@ -79,6 +79,15 @@ class ExportE2ETest : SolrCliTestBase() {
             http("/solr/techproducts_copy/select?q=id:SP2514N&fl=id,name,price,inStock&wt=json").substringAfter("\"docs\":"),
         )
 
+        // A jsonl export posts back as NDJSON, one document per line.
+        export("--format", "jsonl", "--fields", "id,name,price,inStock", "--limit", "-1", "--output", File(out, "lines").path)
+        cli.run("create -c techproducts_lines --conf-dir sample_techproducts_configs")
+        cli.run(listOf("post", "-c", "techproducts_lines", File(out, "lines.jsonl").path))
+            .assertContains("POSTing file lines.jsonl (application/x-ndjson) to [base]")
+            .assertContains("1 files indexed.")
+        assertEquals(numFound("techproducts"), numFound("techproducts_lines"))
+
+        cli.run("delete -c techproducts_lines --delete-config")
         cli.run("delete -c techproducts_copy --delete-config")
         cli.run("delete -c techproducts --delete-config")
     }

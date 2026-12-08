@@ -52,7 +52,7 @@ internal class ExportCommand : SuspendingCliktCommand(name = "export") {
     private val output by option("--output", metavar = "path")
         .help("File to write, or a directory to write <collection>.<format> in; <collection>.<format> by default.")
 
-    private val format by option("--format").help("Format of the file.").choice(*EXPORT_FORMATS.toTypedArray()).default("json")
+    private val format by option("--format").help("Format of the file; a jsonl export can be posted back to /update/ndjson.").choice(*EXPORT_FORMATS.toTypedArray()).default("json")
 
     private val compress by option("--compress").help("Compress the file with gzip.").flag()
 
