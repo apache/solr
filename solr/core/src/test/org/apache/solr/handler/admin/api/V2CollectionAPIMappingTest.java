@@ -90,5 +90,4 @@ public class V2CollectionAPIMappingTest extends V2ApiMappingTest<CollectionsHand
     assertEquals("bar", v1Params.get("property.foo"));
     assertEquals(456, v1Params.getPrimitiveInt("property.baz"));
   }
-
 }
