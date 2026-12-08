@@ -21,8 +21,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 /** Options for moving a replica to a different node. */
 public class MoveReplicaRequestBody {
-  @JsonProperty
-  @Schema(description = "The destination Solr node", requiredMode = Schema.RequiredMode.REQUIRED)
+  @JsonProperty(required = true)
+  @Schema(description = "The destination Solr node")
   public String targetNode;
 
   @JsonProperty

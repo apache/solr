@@ -82,6 +82,34 @@ public class MoveReplicaAPITest extends SolrCloudTestCase {
   }
 
   @Test
+  public void testV1MovesReplicaByShardAndSourceNode() throws Exception {
+    final String collection = "v1MoveReplicaByShardAndSource";
+    final Replica replica = createCollectionAndGetReplica(collection, 1);
+    final String targetNode = otherNode(replica);
+    final var request =
+        new CollectionAdminRequest.MoveReplica(
+            collection, "shard1", replica.getNodeName(), targetNode);
+    request.setInPlaceMove(false);
+    final var response = request.process(cluster.getSolrClient());
+
+    assertEquals(0, response.getStatus());
+    assertNotNull(response.getResponse().get("success"));
+    waitForReplicaOnNode(collection, targetNode);
+  }
+
+  @Test
+  public void testRequiresTargetNode() throws Exception {
+    final String collection = "v2MoveReplicaMissingTarget";
+    final Replica replica = createCollectionAndGetReplica(collection, 1);
+    final var request = new ReplicasApi.MoveReplica(collection, "shard1", replica.getName());
+
+    final RemoteSolrException exception =
+        expectThrows(RemoteSolrException.class, () -> request.process(cluster.getSolrClient()));
+    assertEquals(400, exception.code());
+    assertTrue(exception.getMessage(), exception.getMessage().contains("targetNode"));
+  }
+
+  @Test
   public void testRejectsReplicaFromAnotherShard() throws Exception {
     final String collection = "v2MoveReplicaWrongShard";
     final Replica replica = createCollectionAndGetReplica(collection, 2);
