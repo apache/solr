@@ -3,7 +3,7 @@ title: >
   'Accept' header instead. SolrJ's HTTP clients now send an 'Accept' header matching the response
   parser in use, and v2 error responses honor 'Accept'. GET /api/metrics now answers an unsupported
   'Accept' with HTTP 406 rather than 400.
-type: deprecated
+type: changed
 authors:
   - name: Eric Pugh
     nick: epugh

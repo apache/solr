@@ -29,7 +29,7 @@ import org.junit.Test;
 public class HttpSolrClientAcceptHeaderTest extends SolrTestCase {
 
   @Test
-  public void testPreferredContentTypeIsListedFirst() {
+  public void testContentTypesSentInPreferenceOrder() {
     assertEquals(
         JAVABIN_CONTENT_TYPE_V2 + ", " + JAVABIN_CONTENT_TYPE,
         HttpSolrClient.acceptHeaderFor(new JavaBinResponseParser()));

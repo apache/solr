@@ -76,21 +76,12 @@ public abstract class ResponseParser {
    * <ul>
    *   <li>Returns the same instance (same reference on every call).
    *   <li>Use only lowercase MIME types without charset or other parameters (no semicolons)
-   *   <li>
+   *   <li>Iterate in preference order, most preferred first, when there is more than one (for
+   *       example by wrapping a {@code LinkedHashSet}; {@code Set.of} has no defined order). SolrJ
+   *       sends them in this order as its 'Accept' header.
    * </ul>
    *
    * @return the MIME types that this parser is capable of parsing. Never null.
    */
   public abstract Set<String> getContentTypes();
-
-  /**
-   * The MIME type, from {@link #getContentTypes()}, that this parser prefers. SolrJ lists it first
-   * in the 'Accept' header it sends.
-   *
-   * @return the preferred MIME type; by default the only one if there is exactly one, else null
-   */
-  public String getPreferredContentType() {
-    final Set<String> contentTypes = getContentTypes();
-    return contentTypes.size() == 1 ? contentTypes.iterator().next() : null;
-  }
 }
