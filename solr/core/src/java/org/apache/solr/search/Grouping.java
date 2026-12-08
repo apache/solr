@@ -115,16 +115,6 @@ public class Grouping {
    *     maxdoc that is allowed in the cache. When this threshold is met, the cache is not used in
    *     the second pass search.
    */
-  /** Returns the group heads collected by a single collector as a bitset over {@code maxDoc}. */
-  public static FixedBitSet retrieveGroupHeads(AllGroupHeadsCollector<?> collector, int maxDoc) {
-    @SuppressWarnings("unchecked")
-    AllGroupHeadsCollector<Object> typed = (AllGroupHeadsCollector<Object>) collector;
-    // The sort is only consulted when merging heads across several collectors.
-    AllGroupHeadsCollectorManager<Object> manager =
-        new AllGroupHeadsCollectorManager<>(() -> null, Sort.RELEVANCE);
-    return (FixedBitSet) manager.reduce(List.of(typed)).retrieveGroupHeads(maxDoc);
-  }
-
   public Grouping(
       SolrIndexSearcher searcher,
       QueryResult qr,
@@ -138,6 +128,16 @@ public class Grouping {
     this.cacheSecondPassSearch = cacheSecondPassSearch;
     this.maxDocsPercentageToCache = maxDocsPercentageToCache;
     this.main = main;
+  }
+
+  /** Returns the group heads collected by a single collector as a bitset over {@code maxDoc}. */
+  public static FixedBitSet retrieveGroupHeads(AllGroupHeadsCollector<?> collector, int maxDoc) {
+    @SuppressWarnings("unchecked")
+    AllGroupHeadsCollector<Object> typed = (AllGroupHeadsCollector<Object>) collector;
+    // The sort is only consulted when merging heads across several collectors.
+    AllGroupHeadsCollectorManager<Object> manager =
+        new AllGroupHeadsCollectorManager<>(() -> null, Sort.RELEVANCE);
+    return (FixedBitSet) manager.reduce(List.of(typed)).retrieveGroupHeads(maxDoc);
   }
 
   public void add(Grouping.Command<?> groupingCommand) {
