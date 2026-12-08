@@ -752,6 +752,76 @@ public class TestSolrCLIRunExample extends SolrTestCaseJ4 {
         exception.getMessage());
   }
 
+  @Test
+  public void testInitDirsUsesSolrSolrHomeProperty() throws Exception {
+    Path solrServerDir = createTestServerDir();
+    Files.createDirectory(solrServerDir.getParent().resolve("example"));
+    Path requestedHome = createTempDir("requested-home");
+    String previous = System.getProperty("solr.solr.home");
+    System.setProperty("solr.solr.home", requestedHome.toString());
+    try {
+      RunExampleTool tool =
+          new RunExampleTool(null, System.in, new CLITestHelper.TestingRuntime(false));
+      tool.initDirs(solrServerDir.toString(), null, null, null, "cloud");
+      assertEquals(requestedHome.toString(), tool.solrHomeDir.toString());
+    } finally {
+      if (previous == null) {
+        System.clearProperty("solr.solr.home");
+      } else {
+        System.setProperty("solr.solr.home", previous);
+      }
+    }
+  }
+
+  @Test
+  public void testInitDirsSolrHomeArgOverridesProperty() throws Exception {
+    Path solrServerDir = createTestServerDir();
+    Files.createDirectory(solrServerDir.getParent().resolve("example"));
+    Path fromProp = createTempDir("from-prop");
+    Path fromArg = createTempDir("from-arg");
+    String previous = System.getProperty("solr.solr.home");
+    System.setProperty("solr.solr.home", fromProp.toString());
+    try {
+      RunExampleTool tool =
+          new RunExampleTool(null, System.in, new CLITestHelper.TestingRuntime(false));
+      tool.initDirs(solrServerDir.toString(), null, null, fromArg.toString(), "techproducts");
+      assertEquals(fromArg.toString(), tool.solrHomeDir.toString());
+    } finally {
+      if (previous == null) {
+        System.clearProperty("solr.solr.home");
+      } else {
+        System.setProperty("solr.solr.home", previous);
+      }
+    }
+  }
+
+  @Test
+  public void testInitDirsCloudDefaultWithoutSolrHome() throws Exception {
+    Path solrServerDir = createTestServerDir();
+    Path exampleDir = Files.createDirectory(solrServerDir.getParent().resolve("example"));
+    String previous = System.getProperty("solr.solr.home");
+    String previousWrongKey = System.getProperty("solr.home");
+    System.clearProperty("solr.solr.home");
+    System.setProperty("solr.home", createTempDir("wrong-key-home").toString());
+    try {
+      RunExampleTool tool =
+          new RunExampleTool(null, System.in, new CLITestHelper.TestingRuntime(false));
+      tool.initDirs(solrServerDir.toString(), null, null, null, "cloud");
+      assertEquals(exampleDir.resolve("cloud").toString(), tool.solrHomeDir.toString());
+    } finally {
+      if (previous == null) {
+        System.clearProperty("solr.solr.home");
+      } else {
+        System.setProperty("solr.solr.home", previous);
+      }
+      if (previousWrongKey == null) {
+        System.clearProperty("solr.home");
+      } else {
+        System.setProperty("solr.home", previousWrongKey);
+      }
+    }
+  }
+
   private Path createTestServerDir() throws IOException {
     Path installDir = createTempDir();
     Path serverDir = Files.createDirectory(installDir.resolve("server"));

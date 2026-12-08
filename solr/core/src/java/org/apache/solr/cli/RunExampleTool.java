@@ -626,7 +626,7 @@ public class RunExampleTool extends ToolBase {
     if (solrHomeArg != null) {
       solrHomeDir = Path.of(solrHomeArg);
     } else {
-      String solrHomeProp = EnvUtils.getProperty("solr.home");
+      String solrHomeProp = EnvUtils.getProperty("solr.solr.home");
       if (solrHomeProp != null && !solrHomeProp.isEmpty()) {
         solrHomeDir = Path.of(solrHomeProp);
       } else if ("cloud".equals(exampleType) || "secure".equals(exampleType)) {

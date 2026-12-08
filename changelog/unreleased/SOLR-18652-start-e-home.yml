@@ -1,0 +1,9 @@
+title: >
+  solr start -e now honours SOLR_HOME and --solr-home instead of writing the example under the install directory
+type: fixed
+authors:
+  - name: Prithvi S
+    nick: iprithv
+links:
+  - name: SOLR-18652
+    url: https://issues.apache.org/jira/browse/SOLR-18652
