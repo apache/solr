@@ -81,12 +81,6 @@ object Constants {
     const val DEFAULT_ZK_CLIENT_TIMEOUT = 30_000
 
     /**
-     * Default Zookeeper connection timeout in seconds.
-     *
-     */
-    const val DEFAULT_SOLR_WAIT_FOR_ZK = 30
-
-    /**
      * Default value for whether Solr should delete cores that are not registered
      * in Zookeeper at startup.
      *

@@ -54,4 +54,11 @@ class SettingKeysTest {
             assertTrue(keys.none { it.startsWith("$key.") }, "$key is also a parent of another key")
         }
     }
+
+    @Test
+    fun theNodeWaitsForZooKeeperAsLongAsTheClientTimeout() {
+        // SOLR-18630: the startup wait for ZooKeeper is solr.zookeeper.client.timeout, in milliseconds
+        assertEquals(emptyList(), SettingKeys.all.map { it.key }.filter { it == "solr.zk.wait" })
+        assertEquals(30_000, SettingKeys.ZK_CLIENT_TIMEOUT_MS.default)
+    }
 }

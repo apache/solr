@@ -62,7 +62,8 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - `ZK_HOST` is now `SOLR_ZK_HOST`
 - `ZK_CLIENT_TIMEOUT` is now `SOLR_ZK_CLIENT_TIMEOUT`
 - `SOLR_ZK_CREATE_CHROOT` is now `SOLR_ZK_CREATE_CHROOT_ENABLED`
-- `SOLR_WAIT_FOR_ZK` is now `SOLR_ZK_WAIT`
+- `SOLR_WAIT_FOR_ZK` and `SOLR_CLOUD_WAIT_FOR_ZK_SECONDS` are gone: since SOLR-18630 a node waits
+  `SOLR_ZK_CLIENT_TIMEOUT` (`solr.zk.client-timeout`, 30000 ms by default) for ZooKeeper at startup
 - `SOLR_DELETE_UNKNOWN_CORES` is now `SOLR_CORES_DELETE_UNKNOWN_ENABLED`
 - `SOLR_SOLRXML_REQUIRED` is now `SOLR_SOLR_XML_REQUIRED_ENABLED`
 - `SOLR_JETTY_HOST` / `SOLR_HOST_BIND` are now `SOLR_BIND_HOST`
