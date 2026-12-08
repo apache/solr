@@ -177,6 +177,8 @@ This can be a comma separated list for the Manager if you would like to consume 
 Optional configuration properties:
 
 `solr.crossdc.consumerProcessingThreads` _<integer>_:: The number of threads used by the manager to concurrently process updates from the Kafka queue.
+Updates and Collections API requests of the same collection are always applied in the order they were received, so the threads only add parallelism across collections.
+Default is `5`.
 `port` _<integer>_:: Local port for the API endpoints. Default is `8090`.
 `solr.crossdc.collapseUpdates` _<enum>_:: When set to `all` then all incoming update requests (up to `maxCollapseRecords`) will be collapsed into a single UpdateRequest, as long as their parameters are identical. When set to `partial` (default) then only requests without deletions will be collapsed - requests with any delete ops will be sent individually in order to preserve ordering of updates. When set to `none` the incoming update requests will be sent individually without any collapsing. NOTE: requests of other types than UPDATE are never collapsed.
 `solr.crossdc.maxCollapseRecords` _<integer>_:: Maximum number of incoming update request to collapse into a single outgoing request. Default is `500`.
@@ -227,7 +229,7 @@ Documents that were added but not yet made visible by a commit that opens a new 
 To avoid this, commit before sending a Delete-By-Query, or set this property to `none`.
 - When `solr.crossdc.collapseUpdates` is set to `all` then multiple requests containing a mix of add and delete ops will be collapsed into a single outgoing request.
 This will cause the original ordering of add / delete ops to be lost (because Solr processing of an update request always processes all add ops first, and only then the delete ops), which may affect the final outcome when some of the ops refer to the same document ids.
-- When the Kafka topic used for mirroring has multiple partitions the CrossDC Producer and Consumer guarantee strict ordering of updates ONLY within the same collection.
-In other words, when a multi-partition topic is used for mirroring there's no guarantee of a strict global request ordering across
-collections, which normally should not be an issue. However, if a strict global ordering across collections is required then
-the mirroring topic must use a single partition.
+- The CrossDC Producer and Consumer guarantee the order of requests ONLY within the same collection: its updates and the Collections API requests that name it are applied in the order they were received.
+Requests of different collections, Config Sets API requests, and Collections API requests that name no collection, such as `CLUSTERPROP`, are not ordered relative to each other.
+For example, a mirrored `CREATE` can reach the target cluster before the Config Set it uses, and then fail.
+This holds even when the mirroring topic has a single partition, because the Consumer applies requests of different collections in parallel.

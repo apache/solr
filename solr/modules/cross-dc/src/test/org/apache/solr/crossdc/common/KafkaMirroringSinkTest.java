@@ -18,12 +18,15 @@ package org.apache.solr.crossdc.common;
 
 import static org.apache.solr.SolrTestCaseJ4.assumeWorkingMockito;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.HashMap;
@@ -34,7 +37,14 @@ import org.apache.kafka.clients.CommonClientConfigs;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.config.SslConfigs;
+import org.apache.solr.client.solrj.SolrRequest;
+import org.apache.solr.client.solrj.request.CollectionAdminRequest;
+import org.apache.solr.client.solrj.request.UpdateRequest;
+import org.apache.solr.common.params.CollectionParams;
+import org.apache.solr.common.params.MapSolrParams;
+import org.apache.solr.common.params.ModifiableSolrParams;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
@@ -97,5 +107,72 @@ public class KafkaMirroringSinkTest {
         assertEquals("changeit", props.getProperty(SslConfigs.SSL_TRUSTSTORE_PASSWORD_CONFIG));
       }
     }
+  }
+
+  /**
+   * Updates and Collections API requests of a collection get the same record key, so they go to the
+   * same partition and the consumer applies them in order.
+   */
+  @Test
+  @SuppressWarnings({"rawtypes", "unchecked", "try"})
+  public void testRecordKeyIsTheCollection() throws Exception {
+    Map<String, Object> properties = new HashMap<>();
+    properties.put(KafkaCrossDcConf.TOPIC_NAME, "test-topic");
+    properties.put(KafkaCrossDcConf.BOOTSTRAP_SERVERS, "localhost:9092");
+    KafkaCrossDcConf conf = new KafkaCrossDcConf(properties);
+
+    // an update as MirroringUpdateRequestProcessorFactory builds it
+    UpdateRequest update = new UpdateRequest();
+    update.setParams(ModifiableSolrParams.of(new MapSolrParams(Map.of("collection", "coll1"))));
+    List<MirroredSolrRequest<?>> requests =
+        List.of(
+            admin(CollectionAdminRequest.createCollection("coll1", "conf1", 1, 1)),
+            new MirroredSolrRequest<>(update),
+            admin(CollectionAdminRequest.modifyCollection("coll1", Map.of("replicationFactor", 2))),
+            admin(CollectionAdminRequest.reloadCollection("coll1")),
+            admin(CollectionAdminRequest.renameCollection("coll1", "coll2")),
+            admin(CollectionAdminRequest.setCollectionProperty("coll1", "p", "v")),
+            admin(CollectionAdminRequest.deleteCollection("coll1")));
+
+    try (MockedConstruction<KafkaProducer> mockedProducer = mockConstruction(KafkaProducer.class);
+        MockedConstruction<KafkaConsumer> ignoredConsumer =
+            mockConstruction(
+                KafkaConsumer.class,
+                (mock, context) ->
+                    when(mock.listTopics()).thenReturn(Map.of("test-topic", List.of())));
+        KafkaMirroringSink sink = new KafkaMirroringSink(conf)) {
+      for (MirroredSolrRequest<?> request : requests) {
+        sink.submit(request);
+      }
+      ArgumentCaptor<ProducerRecord> recordCaptor = ArgumentCaptor.forClass(ProducerRecord.class);
+      verify(mockedProducer.constructed().get(0), times(requests.size()))
+          .send(recordCaptor.capture(), any());
+      for (ProducerRecord<?, ?> record : recordCaptor.getAllValues()) {
+        assertEquals(String.valueOf(record.value()), "coll1", record.key());
+      }
+    }
+  }
+
+  @Test
+  public void testRecordKeyOfRequestsWithoutCollection() {
+    assertNull(
+        KafkaMirroringSink.recordKey(
+            admin(CollectionAdminRequest.setClusterProperty("urlScheme", "https"))));
+    assertNull(
+        KafkaMirroringSink.recordKey(
+            new MirroredSolrRequest<>(
+                MirroredSolrRequest.Type.CONFIGSET,
+                new MirroredSolrRequest.MirroredConfigSetRequest(
+                    SolrRequest.METHOD.GET,
+                    new MapSolrParams(Map.of("action", "DELETE", "name", "conf1")),
+                    null))));
+  }
+
+  private static MirroredSolrRequest<?> admin(CollectionAdminRequest<?> request) {
+    return new MirroredSolrRequest<>(
+        MirroredSolrRequest.Type.ADMIN,
+        new MirroredSolrRequest.MirroredAdminRequest(
+            CollectionParams.CollectionAction.get(request.getParams().get("action")),
+            ModifiableSolrParams.of(request.getParams())));
   }
 }

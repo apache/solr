@@ -1027,12 +1027,10 @@ V2 API::
 ====
 [source,bash]
 ----
-curl 'http://localhost:8983/api/collections/techproducts_v2' -H 'Content-Type: application/json' -d '
+curl 'http://localhost:8983/api/collections/techproducts_v2/migrate' -H 'Content-Type: application/json' -d '
   {
-    "migrate-docs": {
-      "target": "postMigrationCollection",
-      "splitKey": "key1!"
-    }
+    "target": "postMigrationCollection",
+    "splitKey": "key1!"
   }
 '
 ----
@@ -1087,10 +1085,19 @@ For example, if the uniqueKey of a document is "a!123", then you would use `spli
 +
 [%autowidth,frame=none]
 |===
-|Optional |Default: `60` seconds
+|Optional |Default: `600` seconds
 |===
 +
 The timeout, in seconds, until which write requests made to the source collection for the given `split.key` will be forwarded to the target shard.
+
+`followAliases`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: false
+|===
++
+A flag that treats the source and target collection names as aliases to be resolved to the actual collection names.
 
 `property._name_=_value_`::
 +
@@ -2417,15 +2424,13 @@ http://localhost:8983/solr/admin/collections?action=REBALANCELEADERS&collection=
 V2 API::
 +
 ====
-With the v2 API, the `rebalance-leaders` command is provided as part of the JSON data that contains the required parameters:
+With the v2 API, send the parameters in a JSON body to the collection's `rebalance-leaders` endpoint:
 
 [source,bash]
 ----
-curl 'http://localhost:8983/api/collections/techproducts' -H 'Content-Type: application/json' -d '
+curl 'http://localhost:8983/api/collections/techproducts/rebalance-leaders' -H 'Content-Type: application/json' -d '
   {
-    "rebalance-leaders": {
-      "maxAtOnce": 3
-    }
+    "maxAtOnce": 3
   }
 '
 ----
@@ -2450,8 +2455,14 @@ s|Required |Default: none
 The name of the collection to rebalance `preferredLeaders` on.
 
 `maxAtOnce`::
-The maximum number of reassignments to have queue up at once.
-Values \<=`0` are use the default value Integer.MAX_VALUE.
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: no limit
+|===
++
+The maximum number of reassignments to have queued up at once.
+Values \<=`0` mean no limit.
 +
 When this number is reached, the process waits for one or more leaders to be successfully assigned before adding more to the queue.
 
@@ -2494,6 +2505,8 @@ In this example:
 * In the "inactivePreferreds" section, core_node57 had the preferredLeader property set, but the node was not active, the leader for shard7 was not changed.
 This is considered successful.
 * In the "successes" section, core_node23 was _not_ the leader for shard3, so leadership was assigned to that replica.
+
+A "failures" section, keyed by shard, lists any shard whose leader could not be changed to the preferred leader within `maxWaitSeconds`.
 
 The "Summary" section with the "Success" tag indicates that the command rebalanced all _active_ replicas with the preferredLeader property set as required.
 If a replica cannot be made leader due to not being healthy (for example, it is on a Solr instance that is not running), it's also considered success.
