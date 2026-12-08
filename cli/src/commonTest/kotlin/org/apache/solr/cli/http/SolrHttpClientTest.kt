@@ -24,6 +24,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -32,6 +33,11 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.buffered
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
+import kotlinx.io.files.SystemTemporaryDirectory
+import kotlinx.io.writeString
 import kotlinx.serialization.Serializable
 import org.apache.solr.cli.settings.MapSource
 import org.apache.solr.cli.settings.Settings
@@ -98,6 +104,50 @@ class SolrHttpClientTest {
         SolrHttpClient(engine, settings("solr.credentials" to "solr:SolrRocks")).use { it.get("http://h/solr/x") }
         // base64("solr:SolrRocks")
         assertEquals("Basic c29scjpTb2xyUm9ja3M=", engine.requestHistory.single().headers[HttpHeaders.Authorization])
+    }
+
+    /** The file `solr auth enable` writes and names in solr.auth.options, as the nodes read it. */
+    private fun basicAuthConf(user: String, password: String): Path {
+        val file = Path(SystemTemporaryDirectory, "basicAuth-${Random.nextLong().toULong()}.conf")
+        SystemFileSystem.sink(file).buffered().use { it.writeString("httpBasicAuthUser=$user\nhttpBasicAuthPassword=$password") }
+        return file
+    }
+
+    @Test
+    fun withoutCredentialsTheHttpClientConfigOfTheAuthOptionsIsUsed() = runTest {
+        val file = basicAuthConf("solr", "SolrRocks")
+        try {
+            val engine = MockEngine { respond("{}", HttpStatusCode.OK) }
+            SolrHttpClient(engine, settings("solr.auth.options" to "-Dsolr.httpclient.config=$file")).use { it.get("http://h/solr/x") }
+            assertEquals("Basic c29scjpTb2xyUm9ja3M=", engine.requestHistory.single().headers[HttpHeaders.Authorization])
+        } finally {
+            SystemFileSystem.delete(file)
+        }
+    }
+
+    @Test
+    fun withoutCredentialsTheClientConfigIsUsed() = runTest {
+        val file = basicAuthConf("solr", "SolrRocks")
+        try {
+            val engine = MockEngine { respond("{}", HttpStatusCode.OK) }
+            SolrHttpClient(engine, settings("solr.auth.client-config" to file.toString())).use { it.get("http://h/solr/x") }
+            assertEquals("Basic c29scjpTb2xyUm9ja3M=", engine.requestHistory.single().headers[HttpHeaders.Authorization])
+        } finally {
+            SystemFileSystem.delete(file)
+        }
+    }
+
+    @Test
+    fun credentialsWinOverTheHttpClientConfig() = runTest {
+        val file = basicAuthConf("other", "secret")
+        try {
+            val engine = MockEngine { respond("{}", HttpStatusCode.OK) }
+            val settings = settings("solr.credentials" to "solr:SolrRocks", "solr.auth.options" to "-Dsolr.httpclient.config=$file")
+            SolrHttpClient(engine, settings).use { it.get("http://h/solr/x") }
+            assertEquals("Basic c29scjpTb2xyUm9ja3M=", engine.requestHistory.single().headers[HttpHeaders.Authorization])
+        } finally {
+            SystemFileSystem.delete(file)
+        }
     }
 
     @Test

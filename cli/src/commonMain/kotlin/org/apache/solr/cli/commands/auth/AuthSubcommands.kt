@@ -92,7 +92,8 @@ internal abstract class AuthSubcommand(name: String) : SuspendingCliktCommand(na
 internal class EnableCommand : AuthSubcommand(name = "enable") {
 
     override fun help(context: Context) =
-        "Enable basic authentication: write security.json with a user holding every role, and the credentials into the config file."
+        "Enable basic authentication: write security.json with a user holding every role, the credentials into basicAuth.conf, " +
+            "and the auth settings into the config file."
 
     private val type by option("--type").help("The authentication mechanism; only basic.").choice("basic").default("basic")
 
@@ -168,8 +169,8 @@ internal class EnableCommand : AuthSubcommand(name = "enable") {
                 (configFile?.let { "The config file $it does not exist, so it was not updated." } ?: "No config file is in use (--config or SOLR_CONFIG).") +
                     " For bin/solr and the Solr nodes it starts to authenticate, set in it:\n" +
                     "  solr.auth.type: basic\n" +
-                    "  solr.auth.options: \"-Dsolr.httpclient.config=<file with httpBasicAuthUser=$user and httpBasicAuthPassword=<password>>\"\n" +
-                    "  solr.credentials: \"$user:<password>\"",
+                    "  solr.auth.client-config: \"<file with httpBasicAuthUser=$user and httpBasicAuthPassword=<password>>\"\n" +
+                    "bin/solr reads the credentials from that file too; make it readable by its owner only.",
             )
             return
         }
@@ -179,8 +180,7 @@ internal class EnableCommand : AuthSubcommand(name = "enable") {
         debug(verbose) { "Written out credentials file: $credentialsFile" }
         val values = linkedMapOf(
             "solr.auth.type" to "basic",
-            "solr.auth.options" to "-Dsolr.httpclient.config=$credentialsFile",
-            "solr.credentials" to "$user:$password",
+            "solr.auth.client-config" to credentialsFile.toString(),
         )
         write(config, enableAuthInConfig(read(config), values))
         echo("Updated config file $config")
@@ -196,7 +196,7 @@ internal class DisableCommand : AuthSubcommand(name = "disable") {
         if (!configOnly) writeSecurityJson { "{}" }
         echo("Security has been disabled.")
         if (config == null) {
-            echo("Remove any solr.auth.type, solr.auth.options and solr.credentials settings from your config file and environment.")
+            echo("Remove any solr.auth.type, solr.auth.client-config, solr.auth.options and solr.credentials settings from your config file and environment.")
             return
         }
         disableAuthInConfig(read(config))?.let {

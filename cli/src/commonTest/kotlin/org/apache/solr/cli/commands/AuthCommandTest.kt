@@ -181,8 +181,10 @@ class AuthCommandTest {
         val text = read(config)
         assertContains(text, "# solr.auth.type: kerberos\n")
         assertContains(text, "solr.auth.type: \"basic\"\n")
-        assertContains(text, "solr.auth.options: \"-Dsolr.httpclient.config=${credentialsFile.toString().replace("\\", "\\\\")}\"\n")
-        assertContains(text, "solr.credentials: \"name:$password\"\n")
+        assertContains(text, "solr.auth.client-config: \"${credentialsFile.toString().replace("\\", "\\\\")}\"\n")
+        assertFalse("solr.auth.options:" in text.lines().filterNot { it.startsWith("#") }.joinToString("\n"), text)
+        assertFalse("solr.credentials" in text, text)
+        assertFalse(password in text, "the password belongs in basicAuth.conf only")
         assertContains(result.out, "Updated config file $config")
     }
 
@@ -212,7 +214,8 @@ class AuthCommandTest {
         val result = auth("enable", "-u", "name:$password", "-z", "zk1:2181")
         assertEquals(0, result.code, result.all)
         assertContains(result.out, "solr.auth.type: basic")
-        assertContains(result.out, "solr.credentials: \"name:<password>\"")
+        assertContains(result.out, "solr.auth.client-config: \"<file with httpBasicAuthUser=name and httpBasicAuthPassword=<password>>\"")
+        assertFalse("solr.credentials" in result.out, result.out)
     }
 
     @Test

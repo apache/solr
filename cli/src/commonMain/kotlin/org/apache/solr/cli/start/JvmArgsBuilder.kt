@@ -21,6 +21,7 @@ import org.apache.solr.cli.domain.SolrMode
 import org.apache.solr.cli.instance.InstanceContext
 import org.apache.solr.cli.settings.SettingKeys
 import org.apache.solr.cli.settings.Settings
+import org.apache.solr.cli.settings.listItems
 
 /** What the JVM that runs Solr tells about its environment. */
 internal class JavaEnvironment(
@@ -224,8 +225,9 @@ internal class JvmArgsBuilder(
         }
         val userAsPassword = "-Dsolr.security.auth.basicauth.allowuseraspassword=true"
             .takeIf { settings[SettingKeys.AUTH_BASIC_USER_AS_PASSWORD_ENABLED] }
-        return listOfNotNull(builder?.let { "-Dsolr.solrj.http.jetty.customizer=$it" }, userAsPassword) +
-            settings.getOrNull(SettingKeys.AUTH_OPTIONS)?.split(Regex("""\s+"""))?.filter { it.isNotEmpty() }.orEmpty()
+        val clientConfig = settings.getOrNull(SettingKeys.AUTH_CLIENT_CONFIG)?.let { "-Dsolr.httpclient.config=$it" }
+        return listOfNotNull(builder?.let { "-Dsolr.solrj.http.jetty.customizer=$it" }, userAsPassword, clientConfig) +
+            settings.getOrNull(SettingKeys.AUTH_OPTIONS)?.let(::listItems).orEmpty()
     }
 
     private fun ssl(): List<String> = buildList {

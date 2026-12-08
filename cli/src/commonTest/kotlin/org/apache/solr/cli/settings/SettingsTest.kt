@@ -76,6 +76,12 @@ class SettingsTest {
     }
 
     @Test
+    fun aYamlListItemWithSpacesStaysOneElement() {
+        val yaml = YamlSource("solr:\n  java:\n    gc:\n      options:\n        - \"-Dx=C:/Program Files/y\"\n        - -XX:B\n")
+        assertEquals(listOf("-Dx=C:/Program Files/y", "-XX:B"), Settings(listOf(yaml))[gcOptions])
+    }
+
+    @Test
     fun blankEnvironmentValueIsTreatedAsUnset() {
         val env = EnvSource(mapOf("SOLR_PORT" to ""))
         assertEquals(8983, Settings(listOf(env))[port])

@@ -34,6 +34,7 @@ import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.readString
+import org.apache.solr.cli.auth.clientCredentials
 import org.apache.solr.cli.http.SolrApiError
 import org.apache.solr.cli.http.SolrApiException
 import org.apache.solr.cli.options.ConnectionOptions
@@ -82,7 +83,7 @@ internal class StreamCommand : SuspendingCliktCommand(name = "stream") {
             if ("stdin(" in expression.lowercase()) throw UsageError("The stdin() expression is only usable with --execution local.")
         }
         val engine = if (local) {
-            val credentials = connection.effectiveSettings().getOrNull(SettingKeys.CREDENTIALS)
+            val credentials = connection.effectiveSettings().clientCredentials()
             platform().localStreams(localConnection(), credentials)
         } else {
             RemoteStreamEngine(connection.httpClient(), connection.solrUrl(), collection!!)
