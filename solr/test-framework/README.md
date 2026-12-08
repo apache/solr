@@ -27,7 +27,6 @@ Built on `lucene-test-framework`: `SolrTestCase` extends `LuceneTestCase`, so te
 | --- | --- |
 | `SolrTestCase` | Default. Anything needing no Solr core. |
 | `cloud.SolrCloudTestCase` | You need a real cluster: in-JVM `MiniSolrCloudCluster` with embedded ZooKeeper. |
-| `shell.SolrCatsTestCase` | You are testing `bin/solr` / `bin\solr.cmd` itself, as a real subprocess. |
 | `BaseDistributedSearchTestCase` | Distributed-search comparisons against a control core. |
 | `SolrTestCaseJ4` | Legacy. Don't extend it in new tests. |
 
@@ -40,10 +39,6 @@ Deliberately thin — its javadoc asks you to keep it that way. It contributes t
 ## SolrCloudTestCase
 
 `configureCluster(n).addConfig("conf", ExternalPaths.DEFAULT_CONFIGSET).configure()` in `@BeforeClass`; the cluster is the static `cluster` field and is shut down for you. Neighbours: `MultiSolrCloudTestCase`, `SolrCloudAuthTestCase`, `ChaosMonkey` and `SocketProxy` for fault injection.
-
-## SolrCatsTestCase
-
-CATS — Cross-platform Automated Testing System — is the harness for the start scripts: one Java test runs `bin/solr` under bash and `bin\solr.cmd` under cmd.exe, which the BATS suites cannot do. `SolrCatsTestCase` in `org.apache.solr.shell` is the base class a suite extends, the generic harness under it is `org.apache.solr.cats` in the same module, and the suites live in `solr/packaging/src/test/org/apache/solr/shell/`. [`dev-docs/cats.adoc`](../../dev-docs/cats.adoc) covers both layers — the DSL, the portable replacements for Unix tools, transcripts and how a failure reads, `@EnabledOnShell`, port blocks, the `cats.*` settings, and what the Solr layer adds.
 
 ## SolrTestCaseJ4
 
@@ -62,11 +57,10 @@ The ones you actually reach for:
 
 ## Running tests
 
-`./gradlew helpTests` covers seeds, filtering and the rest. Two things specific to CATS: the harness' own unit tests are part of `check` and run with `./gradlew -p solr/test-framework test --tests "org.apache.solr.cats.*"`, while `solr/packaging`'s CLI suites are not, because they need an unpacked distribution — `./gradlew -p solr/packaging catsTests`. To run a suite from an IDE, build a distribution (`./gradlew -p solr/packaging dev`) and point the harness at it with `SOLR_TIP` or `-Dsolr.cli.solr.tip=`.
+`./gradlew helpTests` covers seeds, filtering and the rest. The tests of `bin/solr` are not here: they are in `cli/`, the command line client's own build (see [`cli/README.md`](../../cli/README.md)).
 
 ## See also
 
-- [`dev-docs/cats.adoc`](../../dev-docs/cats.adoc) — how to write and run a CATS test for Solr.
-- [`solr/packaging/README.md`](../packaging/README.md) — the CLI suites and the distribution they run against.
+- [`solr/packaging/README.md`](../packaging/README.md) — the distribution.
 - [`dev-docs/writing-tests.adoc`](../../dev-docs/writing-tests.adoc) — which kind of test to write.
 - [`dev-docs/admin-ui-tests.md`](../../dev-docs/admin-ui-tests.md) — the Selenium browser tests.

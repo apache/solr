@@ -321,7 +321,7 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 
 ## Tests
 
-Every CATS suite of `solr/packaging/src/test/org/apache/solr/shell` has an end-to-end test in
+Every CATS suite of `solr/packaging/src/test/org/apache/solr/shell` (removed with this CLI) has an end-to-end test in
 `cli/src/e2eTest` (`<Name>Test` → `<Name>E2ETest`), except:
 
 - `ExtractionTest`: it needs a Tika server container, and the e2e tests run no containers yet; the

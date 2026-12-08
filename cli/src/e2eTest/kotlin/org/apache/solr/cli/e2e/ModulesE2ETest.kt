@@ -49,9 +49,9 @@ class ModulesE2ETest : SolrCliTestBase() {
         deleteCollection("COLL_NAME")
     }
 
-    /** The configset of the CATS `ModulesTest`, in the test files of `solr/packaging`. */
+    /** A configset using the ICU collation field of analysis-extras. */
     private fun analysisExtrasConf(): File {
-        val conf = "solr/packaging/src/test-files/org/apache/solr/shell/analysis_extras_config/conf"
+        val conf = "cli/src/e2eTest/files/analysis_extras_config/conf"
         val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, conf).isDirectory }
         return File(root, conf)
     }

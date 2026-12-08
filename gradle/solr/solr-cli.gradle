@@ -34,19 +34,25 @@ tasks.register('buildCli') {
   outputs.dir(cliInstallDir)
 
   doLast {
-    def connection = GradleConnector.newConnector()
-        .forProjectDirectory(cliDir)
-        .useGradleVersion(gradle.gradleVersion)
-        .connect()
-    try {
-      connection.newBuild()
-          .forTasks('installDist')
-          .setStandardOutput(System.out)
-          .setStandardError(System.err)
-          .run()
-    } finally {
-      connection.close()
-    }
+    runCliBuild(['installDist'], [])
+  }
+}
+
+// Runs tasks of the cli build, with the given command line arguments.
+ext.runCliBuild = { List<String> tasks, List<String> arguments ->
+  def connection = GradleConnector.newConnector()
+      .forProjectDirectory(cliDir)
+      .useGradleVersion(gradle.gradleVersion)
+      .connect()
+  try {
+    connection.newBuild()
+        .forTasks(tasks as String[])
+        .withArguments(arguments.collect { it.toString() })
+        .setStandardOutput(System.out)
+        .setStandardError(System.err)
+        .run()
+  } finally {
+    connection.close()
   }
 }
 
