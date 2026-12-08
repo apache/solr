@@ -22,7 +22,7 @@ import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import org.apache.solr.client.api.model.MoveReplicaRequestBody;
-import org.apache.solr.client.api.model.SubResponseAccumulatingJerseyResponse;
+import org.apache.solr.client.api.model.MoveReplicaResponse;
 
 @Path("/collections/{collectionName}/shards/{shardName}/replicas/{replicaName}/move")
 public interface MoveReplicaApi {
@@ -30,11 +30,11 @@ public interface MoveReplicaApi {
   @Operation(
       summary = "Move a replica to a different node.",
       tags = {"replicas"})
-  SubResponseAccumulatingJerseyResponse moveReplica(
+  MoveReplicaResponse moveReplica(
       @PathParam("collectionName") String collectionName,
       @PathParam("shardName") String shardName,
       @PathParam("replicaName") String replicaName,
-      @RequestBody(description = "Contains user provided parameters")
+      @RequestBody(description = "Destination and options for the replica move", required = true)
           MoveReplicaRequestBody requestBody)
       throws Exception;
 }

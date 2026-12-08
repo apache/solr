@@ -301,7 +301,9 @@ If this command is interrupted or times out before the ADDREPLICA operation prod
 Timeouts do not cancel the ADDREPLICA, and will result in extra shards.
 In case of shared filesystems the `dataDir` will be reused.
 
-If this command is used on a collection where more than one replica from the same shard exists on the same node, and the `shard` and `sourceNode` parameters match more than one replica, the replica selected is not deterministic (currently it's random).
+The v2 API takes the collection, shard, and replica names in the URL.
+The v1 API can also select a replica by `shard` and `sourceNode`.
+If those parameters match more than one replica, Solr selects one at random.
 
 [tabs#movereplica-request]
 ======
@@ -336,14 +338,9 @@ V2 API::
 
 [source,bash]
 ----
-curl 'http://localhost:8983/api/collections/techproducts' -H 'Content-Type: application/json' -d '
-  {
-    "move-replica":{
-      "replica":"core_node6",
-      "targetNode": "localhost:8983_solr"
-    }
-  }
-'
+curl 'http://localhost:8983/api/collections/techproducts/shards/shard1/replicas/core_node6/move' \
+  -H 'Content-Type: application/json' \
+  -d '{"targetNode": "localhost:8983_solr"}'
 ----
 
 *Output*
@@ -388,7 +385,7 @@ The name of the destination node.
 |Optional |Default: none
 |===
 +
-The name of the node that contains the replica to move.
+For v1, the name of the node that contains the replica to move.
 This parameter is required unless `replica` is specified.
 If `replica` is specified this parameter is ignored.
 
@@ -399,9 +396,9 @@ If `replica` is specified this parameter is ignored.
 |Optional |Default: none
 |===
 +
-The name of the shard for which a replica should be moved.
-This parameter is required unless `replica` is specified.
-If `replica` is specified, this parameter is ignored.
+The name of the shard to which the replica belongs.
+In v2, specify the shard in the URL.
+In v1, the shard is required when selecting a replica by `sourceNode`.
 
 `replica`::
 +
@@ -410,8 +407,19 @@ If `replica` is specified, this parameter is ignored.
 |Optional |Default: none
 |===
 +
-The name of the replica to move.
-This parameter is required unless `shard` and `sourceNode` are specified, however this parameter has precedence over those two parameters.
+The name of the replica to move, e.g., `core_node1`, not its core name.
+See xref:getting-started:solr-glossary.adoc#replica[Replica].
+In v2, specify the replica in the URL.
+In v1, `replica` takes precedence over `shard` and `sourceNode`.
+
+`waitForFinalState`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `false`
+|===
++
+Set to `true` to wait for the replica on the destination node to become active.
 
 `timeout`::
 +
@@ -532,7 +540,8 @@ Provided as a query parameter or a path parameter in v1 and v2 requests, respect
 |Optional |Default: none
 |===
 +
-The name of the replica to remove.
+The name of the replica to remove, e.g., `core_node1`, not its core name.
+See xref:getting-started:solr-glossary.adoc#replica[Replica].
 Provided as a query parameter or a path parameter in v1 and v2 requests, respectively.
 +
 If `count` is used instead, this parameter is not required.
@@ -672,7 +681,8 @@ The name of the shard the replica belongs to.
 s|Required |Default: none
 |===
 +
-The replica, e.g., `core_node1`.
+The name of the replica, e.g., `core_node1`, not its core name.
+See xref:getting-started:solr-glossary.adoc#replica[Replica].
 
 `property`::
 +
@@ -802,7 +812,8 @@ The name of the shard the replica belongs to.
 s|Required |Default: none
 |===
 +
-The replica, e.g., `core_node1`.
+The name of the replica, e.g., `core_node1`, not its core name.
+See xref:getting-started:solr-glossary.adoc#replica[Replica].
 
 `property`::
 +

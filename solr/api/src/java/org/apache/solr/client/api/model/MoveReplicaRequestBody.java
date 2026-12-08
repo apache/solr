@@ -17,15 +17,21 @@
 package org.apache.solr.client.api.model;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 
+/** Options for moving a replica to a different node. */
 public class MoveReplicaRequestBody {
-  @JsonProperty public String targetNode;
+  @JsonProperty
+  @Schema(description = "The destination Solr node", requiredMode = Schema.RequiredMode.REQUIRED)
+  public String targetNode;
 
-  @JsonProperty public String sourceNode;
+  @JsonProperty
+  @Schema(description = "Wait for the replica on the destination node to become active")
+  public Boolean waitForFinalState;
 
-  @JsonProperty public Integer timeout = 600;
+  @JsonProperty public Integer timeout;
 
-  @JsonProperty public Boolean inPlaceMove = true;
+  @JsonProperty public Boolean inPlaceMove;
 
   @JsonProperty public Boolean followAliases;
 

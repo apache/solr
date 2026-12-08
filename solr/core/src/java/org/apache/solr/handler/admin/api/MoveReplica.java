@@ -20,6 +20,10 @@ package org.apache.solr.handler.admin.api;
 import static org.apache.solr.common.cloud.ZkStateReader.COLLECTION_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.REPLICA_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.SHARD_ID_PROP;
+import static org.apache.solr.common.params.CollectionParams.TARGET_NODE;
+import static org.apache.solr.common.params.CommonAdminParams.IN_PLACE_MOVE;
+import static org.apache.solr.common.params.CommonAdminParams.TIMEOUT;
+import static org.apache.solr.common.params.CommonAdminParams.WAIT_FOR_FINAL_STATE;
 import static org.apache.solr.security.PermissionNameProvider.Name.COLL_EDIT_PERM;
 
 import jakarta.inject.Inject;
@@ -27,7 +31,8 @@ import java.util.HashMap;
 import java.util.Map;
 import org.apache.solr.client.api.endpoint.MoveReplicaApi;
 import org.apache.solr.client.api.model.MoveReplicaRequestBody;
-import org.apache.solr.client.api.model.SubResponseAccumulatingJerseyResponse;
+import org.apache.solr.client.api.model.MoveReplicaResponse;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.ZkNodeProps;
 import org.apache.solr.common.params.CollectionParams;
 import org.apache.solr.core.CoreContainer;
@@ -53,37 +58,49 @@ public class MoveReplica extends AdminAPIBase implements MoveReplicaApi {
 
   @Override
   @PermissionName(COLL_EDIT_PERM)
-  public SubResponseAccumulatingJerseyResponse moveReplica(
+  public MoveReplicaResponse moveReplica(
       String collectionName,
       String shardName,
       String replicaName,
       MoveReplicaRequestBody requestBody)
       throws Exception {
-    final var response = instantiateJerseyResponse(SubResponseAccumulatingJerseyResponse.class);
-    fetchAndValidateZooKeeperAwareCoreContainer();
+    final var response = instantiateJerseyResponse(MoveReplicaResponse.class);
+    final var coreContainer = fetchAndValidateZooKeeperAwareCoreContainer();
     ensureRequiredParameterProvided(COLLECTION_PROP, collectionName);
     ensureRequiredParameterProvided(SHARD_ID_PROP, shardName);
     ensureRequiredParameterProvided(REPLICA_PROP, replicaName);
-    recordCollectionForLogAndTracing(collectionName, solrQueryRequest);
-    if (requestBody == null) {
-      requestBody = new MoveReplicaRequestBody();
+    ensureRequiredRequestBodyProvided(requestBody);
+    ensureRequiredParameterProvided(TARGET_NODE, requestBody.targetNode);
+
+    final String resolvedCollection =
+        resolveCollectionName(collectionName, Boolean.TRUE.equals(requestBody.followAliases));
+    final var collection =
+        coreContainer.getZkController().getClusterState().getCollectionOrNull(resolvedCollection);
+    final var shard = collection == null ? null : collection.getSlice(shardName);
+    if (shard == null || shard.getReplica(replicaName) == null) {
+      throw new SolrException(
+          SolrException.ErrorCode.NOT_FOUND,
+          "Replica '" + replicaName + "' was not found in shard '" + shardName + "'.");
     }
+    recordCollectionForLogAndTracing(resolvedCollection, solrQueryRequest);
 
     final Map<String, Object> messageProps = new HashMap<>();
-    messageProps.put(COLLECTION_PROP, collectionName);
+    messageProps.put(COLLECTION_PROP, resolvedCollection);
     messageProps.put(SHARD_ID_PROP, shardName);
     messageProps.put(REPLICA_PROP, replicaName);
-    insertIfNotNull(messageProps, "targetNode", requestBody.targetNode);
-    insertIfNotNull(messageProps, "sourceNode", requestBody.sourceNode);
-    insertIfNotNull(messageProps, "timeout", requestBody.timeout);
-    insertIfNotNull(messageProps, "inPlaceMove", requestBody.inPlaceMove);
-    insertIfNotNull(messageProps, "followAliases", requestBody.followAliases);
+    messageProps.put(TARGET_NODE, requestBody.targetNode);
+    insertIfNotNull(messageProps, WAIT_FOR_FINAL_STATE, requestBody.waitForFinalState);
+    insertIfNotNull(messageProps, TIMEOUT, requestBody.timeout);
+    insertIfNotNull(messageProps, IN_PLACE_MOVE, requestBody.inPlaceMove);
 
-    submitRemoteMessageAndHandleResponse(
-        response,
-        CollectionParams.CollectionAction.MOVEREPLICA,
-        new ZkNodeProps(messageProps),
-        requestBody.async);
+    final var remoteResponse =
+        submitRemoteMessageAndHandleAsync(
+            response,
+            CollectionParams.CollectionAction.MOVEREPLICA,
+            new ZkNodeProps(messageProps),
+            requestBody.async);
+    response.success = (String) remoteResponse.getResponse().get("success");
+    response.failure = (String) remoteResponse.getResponse().get("failure");
     return response;
   }
 }

@@ -22,7 +22,7 @@
 package org.apache.solr.handler.extraction.fromtika;
 
 import java.io.OutputStream;
-import java.io.UnsupportedEncodingException;
+import java.nio.charset.Charset;
 import java.util.HashMap;
 import java.util.Map;
 import org.xml.sax.Attributes;
@@ -89,12 +89,10 @@ public class ToXMLContentHandler extends ToTextContentHandler {
    *
    * @param stream output stream
    * @param encoding output encoding
-   * @throws UnsupportedEncodingException if the encoding is unsupported
    */
-  public ToXMLContentHandler(OutputStream stream, String encoding)
-      throws UnsupportedEncodingException {
+  public ToXMLContentHandler(OutputStream stream, Charset encoding) {
     super(stream, encoding);
-    this.encoding = encoding;
+    this.encoding = encoding.name();
   }
 
   public ToXMLContentHandler(String encoding) {

@@ -1,4 +1,4 @@
-title: Migrate the v2 move-replica API to JAX-RS
+title: Move the v2 move-replica command to the replica-specific JAX-RS endpoint
 type: added
 authors:
   - name: Nick Shanin

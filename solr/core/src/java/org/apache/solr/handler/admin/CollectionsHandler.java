@@ -100,6 +100,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.apache.solr.api.AnnotatedApi;
@@ -150,6 +151,7 @@ import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.RequiredSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.CloudConfig;
@@ -188,11 +190,11 @@ import org.apache.solr.handler.admin.api.ListClusterNodes;
 import org.apache.solr.handler.admin.api.ListCollectionBackups;
 import org.apache.solr.handler.admin.api.ListCollectionSnapshots;
 import org.apache.solr.handler.admin.api.ListCollections;
-import org.apache.solr.handler.admin.api.MigrateDocsAPI;
+import org.apache.solr.handler.admin.api.MigrateDocs;
 import org.apache.solr.handler.admin.api.MigrateReplicas;
 import org.apache.solr.handler.admin.api.ModifyCollectionAPI;
 import org.apache.solr.handler.admin.api.MoveReplica;
-import org.apache.solr.handler.admin.api.RebalanceLeadersAPI;
+import org.apache.solr.handler.admin.api.RebalanceLeaders;
 import org.apache.solr.handler.admin.api.ReloadCollectionAPI;
 import org.apache.solr.handler.admin.api.RenameCollection;
 import org.apache.solr.handler.admin.api.ReplaceNode;
@@ -365,7 +367,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
       m = m.plus(additionalProps);
       if (adminCmdContext.getAsyncId() != null) {
         String asyncId = adminCmdContext.getAsyncId();
-        NamedList<Object> r = new NamedList<>();
+        NamedList<Object> r = new SimpleOrderedMap<>();
 
         if (zkController.claimAsyncId(asyncId)) {
           boolean success = false;
@@ -454,11 +456,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
   }
 
   public static ModifiableSolrParams params(String... params) {
-    ModifiableSolrParams msp = new ModifiableSolrParams();
-    for (int i = 0; i < params.length; i += 2) {
-      msp.add(params[i], params[i + 1]);
-    }
-    return msp;
+    return ModifiableSolrParams.of(params);
   }
 
   //////////////////////// SolrInfoMBeans methods //////////////////////
@@ -471,6 +469,17 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
   @Override
   public Category getCategory() {
     return Category.ADMIN;
+  }
+
+  private static <T> T callSnapshotApi(Callable<T> operation) throws Exception {
+    try {
+      return operation.call();
+    } catch (SolrException e) {
+      if (e.code() == SolrException.ErrorCode.NOT_FOUND.code) {
+        throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, e.getMessage(), e);
+      }
+      throw e;
+    }
   }
 
   @SuppressWarnings("ImmutableEnumChecker")
@@ -627,8 +636,17 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
         LISTALIASES,
         (req, rsp, h) -> {
           final ListAliases getAliasesAPI = new ListAliases(h.coreContainer, req, rsp);
-          final SolrJerseyResponse getAliasesResponse = getAliasesAPI.getAliases();
-          V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, getAliasesResponse);
+          final var getAliasesResponse = getAliasesAPI.getAliases();
+          Map<String, String> aliases = new LinkedHashMap<>();
+          Map<String, Map<String, String>> properties = new LinkedHashMap<>();
+          for (var alias : getAliasesResponse.aliases.values()) {
+            aliases.put(alias.alias, String.join(",", alias.collections));
+            if (!alias.properties.isEmpty()) {
+              properties.put(alias.alias, alias.properties);
+            }
+          }
+          rsp.add("aliases", aliases);
+          rsp.add("properties", properties);
           return null;
         }),
     /**
@@ -666,21 +684,12 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
           DeleteReplica.invokeWithV1Params(h.coreContainer, req, rsp);
           return null;
         }),
-    /**
-     * V2 equivalent: {@link MigrateDocsAPI} ({@code POST /collections/{collection}} with the {@code
-     * migrate-docs} command).
-     */
+    /** V2 equivalent: {@link MigrateDocs} ({@code POST /collections/{collection}/migrate}). */
     MIGRATE_OP(
         MIGRATE,
         (req, rsp, h) -> {
-          Map<String, Object> map =
-              copy(
-                  req.getParams().required(),
-                  null,
-                  COLLECTION_PROP,
-                  "split.key",
-                  "target.collection");
-          return copy(req.getParams(), map, "forward.timeout", FOLLOW_ALIASES);
+          MigrateDocs.invokeWithV1Params(h.coreContainer, req, rsp);
+          return null;
         }),
     CLUSTERPROP_OP(
         CLUSTERPROP,
@@ -821,13 +830,13 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
           return null;
         }),
     /**
-     * V2 equivalent: {@link RebalanceLeadersAPI} ({@code POST /collections/{collection}} with the
-     * {@code rebalance-leaders} command).
+     * V2 equivalent: {@link RebalanceLeaders} ({@code POST
+     * /collections/{collection}/rebalance-leaders}).
      */
     REBALANCELEADERS_OP(
         REBALANCELEADERS,
         (req, rsp, h) -> {
-          new RebalanceLeaders(req, rsp, h).execute();
+          RebalanceLeaders.invokeWithV1Params(h.coreContainer, req, rsp);
           return null;
         }),
     // XXX should this command support followAliases?
@@ -927,10 +936,14 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
           requestBody.async = asyncId;
 
           final CreateCollectionSnapshotResponse createSnapshotResponse =
-              createCollectionSnapshotAPI.createCollectionSnapshot(
-                  extCollectionName, commitName, requestBody);
+              callSnapshotApi(
+                  () ->
+                      createCollectionSnapshotAPI.createCollectionSnapshot(
+                          extCollectionName, commitName, requestBody));
 
           V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, createSnapshotResponse);
+          rsp.getValues().remove("collection");
+          rsp.getValues().remove("followAliases");
 
           return null;
         }),
@@ -948,8 +961,10 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
               new DeleteCollectionSnapshot(h.coreContainer, req, rsp);
 
           final var deleteSnapshotResponse =
-              deleteCollectionSnapshotAPI.deleteCollectionSnapshot(
-                  extCollectionName, commitName, followAliases, asyncId);
+              callSnapshotApi(
+                  () ->
+                      deleteCollectionSnapshotAPI.deleteCollectionSnapshot(
+                          extCollectionName, commitName, followAliases, asyncId, false));
 
           V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, deleteSnapshotResponse);
           return null;
@@ -963,11 +978,14 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
               new ListCollectionSnapshots(h.coreContainer, req, rsp);
 
           final ListCollectionSnapshotsResponse response =
-              listCollectionSnapshotsAPI.listSnapshots(req.getParams().get(COLLECTION_PROP));
+              callSnapshotApi(
+                  () ->
+                      listCollectionSnapshotsAPI.listSnapshots(
+                          req.getParams().get(COLLECTION_PROP)));
 
           NamedList<Object> snapshots = new NamedList<>();
-          for (Object meta : response.snapshots.values()) {
-            final var metaTyped = (CollectionSnapshotMetaData) meta;
+          for (var meta : response.snapshots.values()) {
+            final var metaTyped = new CollectionSnapshotMetaData(meta);
             snapshots.add(metaTyped.getName(), metaTyped.toNamedList());
           }
 
@@ -990,8 +1008,8 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
           return null;
         }),
     /**
-     * V2 equivalent: {@link org.apache.solr.handler.admin.api.MoveReplica} ({@code POST
-     * /collections/{collection}} with the {@code move-replica} command).
+     * V2 equivalent: {@link MoveReplica} ({@code POST
+     * /collections/{collection}/shards/{shard}/replicas/{replica}/move}).
      */
     MOVEREPLICA_OP(
         MOVEREPLICA,
@@ -1194,6 +1212,8 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
         BalanceReplicas.class,
         RestoreCollection.class,
         SplitShard.class,
+        RebalanceLeaders.class,
+        MigrateDocs.class,
         MoveReplica.class,
         SyncShard.class,
         CollectionProperty.class,
@@ -1210,9 +1230,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
   @Override
   public Collection<Api> getApis() {
     final List<Api> apis = new ArrayList<>();
-    apis.addAll(AnnotatedApi.getApis(new MigrateDocsAPI(this)));
     apis.addAll(AnnotatedApi.getApis(new ModifyCollectionAPI(this)));
-    apis.addAll(AnnotatedApi.getApis(new RebalanceLeadersAPI(this)));
     return apis;
   }
 
@@ -1237,7 +1255,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
   }
 
   /** Copy all params to the given map or if the given map is null create a new one */
-  static Map<String, Object> copy(
+  public static Map<String, Object> copy(
       SolrParams source, Map<String, Object> sink, String... paramNames) {
     return copy(source, sink, paramNames == null ? List.of() : Arrays.asList(paramNames));
   }
