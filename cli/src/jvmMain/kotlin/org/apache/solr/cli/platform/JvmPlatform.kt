@@ -59,10 +59,9 @@ object JvmPlatformServices : PlatformServices {
         try {
             val process = ProcessBuilder(javaExecutable, "-version").redirectErrorStream(true).start()
             process.outputStream.close()
-            // the first line is like: openjdk version "21.0.5" 2024-10-15 LTS
-            val line = process.inputStream.bufferedReader().use { it.readLine() }
+            val output = process.inputStream.bufferedReader().use { it.readText() }
             process.waitFor()
-            parseJavaMajorVersion(line)
+            parseJavaMajorVersion(output)
         } catch (_: java.io.IOException) {
             null
         }
@@ -75,9 +74,14 @@ object JvmPlatformServices : PlatformServices {
 
 private const val FOREGROUND_GRACE_SECONDS = 30L
 
-/** The major version in the first line of `java -version`, `null` if there is none. */
-internal fun parseJavaMajorVersion(line: String?): Int? {
-    val match = Regex(""""(\d+)(?:\.(\d+))?""").find(line.orEmpty()) ?: return null
+/**
+ * The major version in the output of `java -version`, `null` if there is none. The version line is
+ * like `openjdk version "21.0.5" 2024-10-15 LTS`; lines before it, such as JVM warnings or
+ * `Picked up JAVA_TOOL_OPTIONS: ...`, are skipped.
+ */
+internal fun parseJavaMajorVersion(output: String?): Int? {
+    val line = output.orEmpty().lines().firstOrNull { "_OPTIONS" !in it && " version \"" in it } ?: return null
+    val match = Regex(""" version "(\d+)(?:\.(\d+))?""").find(line) ?: return null
     val major = match.groupValues[1].toInt()
     return if (major == 1) match.groupValues[2].toIntOrNull() else major
 }
