@@ -546,6 +546,7 @@ Request ID to track this action which will be xref:configuration-guide:collectio
 
 The output will include the status of the request.
 If the status is anything other than "success", an error message will explain why the request failed.
+The outcome for each replica is reported under a single `success` or `failure` object, keyed by node and core.
 
 [[forceleader]]
 == FORCELEADER: Force Shard Leader
