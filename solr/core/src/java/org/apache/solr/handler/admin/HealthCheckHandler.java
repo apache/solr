@@ -28,6 +28,7 @@ import org.apache.solr.common.util.NamedList;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.handler.RequestHandlerBase;
 import org.apache.solr.handler.admin.api.NodeHealth;
+import org.apache.solr.handler.admin.api.NodeHealth.StandaloneHealthCheckFailure;
 import org.apache.solr.handler.api.V2ApiUtils;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
@@ -86,6 +87,11 @@ public class HealthCheckHandler extends RequestHandlerBase {
     try {
       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
           rsp, new NodeHealth(coreContainer).healthcheck(requireHealthyCores, maxGenerationLag));
+    } catch (StandaloneHealthCheckFailure e) {
+      final NodeHealthResponse failureResponse = new NodeHealthResponse();
+      failureResponse.status = NodeHealthResponse.NodeStatus.FAILURE;
+      failureResponse.message = e.getMessage();
+      V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, failureResponse);
     } catch (SolrException e) {
       final NodeHealthResponse failureResponse = new NodeHealthResponse();
       failureResponse.status = NodeHealthResponse.NodeStatus.FAILURE;

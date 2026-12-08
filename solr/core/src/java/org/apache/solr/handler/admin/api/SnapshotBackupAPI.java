@@ -30,7 +30,6 @@ import static org.apache.solr.security.PermissionNameProvider.Name.CORE_READ_PER
 import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import jakarta.inject.Inject;
 import java.io.IOException;
-import java.lang.invoke.MethodHandles;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -64,8 +63,6 @@ import org.apache.solr.handler.SnapShooter;
 import org.apache.solr.handler.api.V2ApiUtils;
 import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.response.SolrQueryResponse;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * v2 API implementation for replication-handler based backup creation, restore, and deletion.
@@ -74,7 +71,6 @@ import org.slf4j.LoggerFactory;
  */
 public class SnapshotBackupAPI extends JerseyResource implements ReplicationBackupApis {
 
-  private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
   private final SolrCore solrCore;
   private final ReplicationHandlerConfig replicationHandlerConfig;
 
@@ -125,7 +121,6 @@ public class SnapshotBackupAPI extends JerseyResource implements ReplicationBack
     final ReplicationHandler replicationHandler = replicationHandler();
     final RestoreStatusResponse response = instantiateJerseyResponse(RestoreStatusResponse.class);
     response.restoreStatus = new RestoreStatus();
-    response.status = OK_STATUS;
     final Future<Boolean> future = replicationHandler.getRestoreFuture();
     if (future == null) {
       response.restoreStatus.status = RestoreState.NOT_STARTED;
@@ -174,8 +169,9 @@ public class SnapshotBackupAPI extends JerseyResource implements ReplicationBack
     final RestoreStatusResponse restoreStatus =
         new SnapshotBackupAPI(core, config).fetchRestoreStatus();
     V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, restoreStatus);
-    if (restoreStatus.restoreStatus.exception != null) {
-      rsp.getValues().remove(STATUS);
+    if (restoreStatus.restoreStatus.exception == null) {
+      rsp.add(STATUS, OK_STATUS);
+    } else {
       rsp.add(STATUS, ERR_STATUS);
       rsp.add(MESSAGE, "Unable to read restorestatus");
       rsp.add(EXCEPTION, new Exception(restoreStatus.restoreStatus.exception));
@@ -339,13 +335,13 @@ public class SnapshotBackupAPI extends JerseyResource implements ReplicationBack
           name,
           solrCore,
           resultConsumer);
-      response.status = ReplicationHandler.OK_STATUS;
     } catch (SolrException e) {
       throw e;
     } catch (Exception e) {
-      log.error("Exception while creating a snapshot", e);
-      reportErrorOnResponse(
-          response, "Error encountered while creating a snapshot: " + e.getMessage(), e);
+      throw new SolrException(
+          SolrException.ErrorCode.SERVER_ERROR,
+          "Error encountered while creating a snapshot: " + e.getMessage(),
+          e);
     }
     return response;
   }
@@ -370,14 +366,5 @@ public class SnapshotBackupAPI extends JerseyResource implements ReplicationBack
         name,
         solrCore,
         resultConsumer);
-  }
-
-  private static void reportErrorOnResponse(
-      ReplicationBackupResponse response, String message, Exception e) {
-    response.status = ERR_STATUS;
-    response.message = message;
-    if (e != null) {
-      response.exception = e;
-    }
   }
 }

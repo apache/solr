@@ -17,9 +17,15 @@
 package org.apache.solr.handler.admin.api;
 
 import static org.apache.solr.core.CoreContainer.ALLOW_PATHS_SYSPROP;
+import static org.apache.solr.handler.ReplicationTestHelper.assertReplicationResponseSucceeded;
+import static org.apache.solr.handler.ReplicationTestHelper.v1ReplicationCommand;
 
+import java.util.List;
 import org.apache.solr.SolrTestCase;
+import org.apache.solr.client.solrj.SolrRequest;
+import org.apache.solr.client.solrj.request.GenericV2SolrRequest;
 import org.apache.solr.client.solrj.request.ReplicationApi;
+import org.apache.solr.common.util.NamedList;
 import org.apache.solr.util.ExternalPaths;
 import org.apache.solr.util.SolrJettyTestRule;
 import org.junit.BeforeClass;
@@ -47,7 +53,6 @@ public class FetchReplicationDetailsAPITest extends SolrTestCase {
 
     assertNotNull(response);
     assertNull(response.error);
-    assertEquals("OK", response.status);
     assertNotNull(response.details);
     assertEquals(Boolean.TRUE, response.details.isLeader);
     assertEquals(Boolean.FALSE, response.details.isFollower);
@@ -65,5 +70,37 @@ public class FetchReplicationDetailsAPITest extends SolrTestCase {
     assertNotNull(response);
     assertNull(response.error);
     assertNotNull(response.details);
+  }
+
+  @Test
+  public void testV2ResponsesOmitStatus() throws Exception {
+    for (String path : List.of("", "/commits", "/indexversion", "/restore/status")) {
+      final NamedList<Object> response =
+          new GenericV2SolrRequest(
+                  SolrRequest.METHOD.GET, "/cores/" + CORE_NAME + "/replication" + path)
+              .process(solrTestRule.getAdminClient())
+              .getResponse();
+      assertNull(path, response.get("status"));
+    }
+  }
+
+  @Test
+  public void testV1DetailsReportsStatusBeforeDetails() throws Exception {
+    final NamedList<Object> response = v1Replication("details");
+    assertReplicationResponseSucceeded(response);
+    assertTrue(response.indexOf("status", 0) < response.indexOf("details", 0));
+  }
+
+  @Test
+  public void testV1IndexVersionAndRestoreStatusReportStatusLast() throws Exception {
+    for (String command : List.of("indexversion", "restorestatus")) {
+      final NamedList<Object> response = v1Replication(command);
+      assertReplicationResponseSucceeded(response);
+      assertEquals(command, "status", response.getName(response.size() - 1));
+    }
+  }
+
+  private static NamedList<Object> v1Replication(String command) throws Exception {
+    return v1ReplicationCommand(solrTestRule.getSolrClient(CORE_NAME), command);
   }
 }

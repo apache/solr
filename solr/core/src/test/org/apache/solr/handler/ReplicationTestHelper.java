@@ -226,6 +226,16 @@ public final class ReplicationTestHelper {
     return details;
   }
 
+  /** Sends a v1 {@code /replication?command=...} request to the client's core. */
+  public static NamedList<Object> v1ReplicationCommand(SolrClient s, String command)
+      throws Exception {
+    final var params = new ModifiableSolrParams().set("command", command);
+    return s.request(
+        new GenericSolrRequest(
+                SolrRequest.METHOD.GET, ReplicationHandler.PATH, SolrRequestType.ADMIN, params)
+            .setRequiresCollection(true));
+  }
+
   public static void assertReplicationResponseSucceeded(NamedList<?> response) {
     SolrTestCaseJ4.assertNotNull("null response from server", response);
     SolrTestCaseJ4.assertNotNull(
