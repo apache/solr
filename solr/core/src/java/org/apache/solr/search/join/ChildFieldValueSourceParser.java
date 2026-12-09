@@ -61,7 +61,16 @@ public class ChildFieldValueSourceParser extends ValueSourceParser {
 
       @Override
       public void setTopValue(String value) {
-        byteRefs.setTopValue(new BytesRef(value));
+        byteRefs.setTopValue(toBytesRef(value));
+      }
+
+      @Override
+      public int compareValues(String first, String second) {
+        return byteRefs.compareValues(toBytesRef(first), toBytesRef(second));
+      }
+
+      private static BytesRef toBytesRef(String value) {
+        return value == null ? null : new BytesRef(value);
       }
 
       @Override
