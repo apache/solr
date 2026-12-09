@@ -355,6 +355,7 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - Profiles: the config file's `profiles` map holds named sets of settings; the one chosen with
   `--profile`, `SOLR_PROFILE` or `solr.profile` wins over the file's top-level settings
 - New `solr config schema` prints a JSON Schema of the config file for editors
+- `--output json` on `status`, `version`, `zk ls` and `package list-installed`/`list-available`
 - New `solr config show [--only-set]` prints every setting that has a value, where the value comes
   from (an environment variable, the config file or the default) and the config file keys passed to
   the nodes; passwords, credentials and secret `-D` assignments are masked

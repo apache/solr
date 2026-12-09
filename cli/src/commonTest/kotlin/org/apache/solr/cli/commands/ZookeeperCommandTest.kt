@@ -17,6 +17,7 @@
 
 package org.apache.solr.cli.commands
 
+import kotlinx.serialization.json.Json
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -83,6 +84,17 @@ class ZookeeperCommandTest {
         assertEquals(listOf("ls / recursive=false"), zk.operations)
         assertContains(result.out, "aliases.json")
         assertTrue(zk.closed)
+    }
+
+    @Test
+    fun lsPrintsJsonOnRequest() {
+        zk.nodes["/configs/films/solrconfig.xml"] = "<config/>"
+        zk.nodes["/aliases.json"] = "{}"
+        val flat = solr("zk", "ls", "/", "-z", "h:2181", "--output", "json")
+        assertEquals(0, flat.code, flat.all)
+        assertEquals(listOf("aliases.json", "configs"), Json.decodeFromString<List<String>>(flat.out))
+        val tree = solr("zk", "ls", "/configs", "-r", "-z", "h:2181", "--output", "json")
+        assertEquals(listOf("/configs/films", "/configs/films/solrconfig.xml"), Json.decodeFromString<List<String>>(tree.out))
     }
 
     @Test

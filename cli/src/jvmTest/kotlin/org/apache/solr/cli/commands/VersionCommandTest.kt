@@ -94,6 +94,15 @@ class VersionCommandTest {
     }
 
     @Test
+    fun jsonOutputHasBothVersions() = runTest {
+        installWithCore("solr-core-11.2.3.jar")
+        val (code, out, err) = run("version", "--output", "json", "--solr-url", "http://h:8983")
+        assertEquals(0, code, err)
+        assertEquals("{\n    \"client\": \"11.2.3\",\n    \"server\": \"11.0.1\"\n}", out.trim())
+        assertEquals("{\n    \"client\": \"11.2.3\"\n}", run("version", "--output", "json").second.trim())
+    }
+
+    @Test
     fun withASolrUrlTheServerVersionFollows() = runTest {
         installWithCore("solr-core-11.2.3.jar")
         val (code, out, err) = run("version", "--solr-url", "http://h:8983")

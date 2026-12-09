@@ -240,6 +240,19 @@ solr.autoSoftCommit.maxTime: 3000
 |===
 // CLI-SETTINGS-END
 
+== Scripting
+
+`bin/solr` exits with 0 when a command succeeded and with a non-zero code when it failed, such as when a Solr is not online, a request returned an error or an option is wrong; messages for people go to standard error.
+`bin/solr status`, `healthcheck`, `version`, `zk ls` and `package list-installed`/`list-available` print JSON for scripts with `--output json` (`healthcheck` always does):
+
+[source,bash]
+----
+bin/solr status --output json | jq '.[] | select(.status == null) | .port'
+bin/solr zk ls -r /configs/films --output json -z localhost:9983
+----
+
+`status --output json` prints an array of the nodes on this machine with their `pid`, `port`, `url` and, for a node that is online, its `status`; `status -p <port>` exits with 1 and prints `[]` when no node runs on that port.
+
 == Tab Completion
 
 `bin/solr completion` prints a script that completes the commands and options of `bin/solr` in bash, zsh or fish.

@@ -18,6 +18,12 @@
 package org.apache.solr.cli.commands.zookeeper
 
 import com.github.ajalt.clikt.core.Context
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import org.apache.solr.cli.options.OutputFormat
+import org.apache.solr.cli.options.outputFormatOption
+import org.apache.solr.cli.utils.toPrettyString
+import org.apache.solr.cli.zk.ZkClient
 import com.github.ajalt.clikt.parameters.arguments.argument
 import com.github.ajalt.clikt.parameters.arguments.help
 import com.github.ajalt.clikt.parameters.options.flag
@@ -35,9 +41,23 @@ internal class ListCommand : ZkSubcommand("ls") {
 
     private val recursive by option("-r", "--recursive").help("List the whole tree below the znode.").flag()
 
+    private val output by outputFormatOption()
+
     override suspend fun run() = withZk { zk, host ->
         val znode = ZkTarget.znode(path, "ls")
         debug(verbose) { "Getting listing for ZooKeeper node $znode from ZooKeeper at $host recursive: $recursive" }
-        echo(zk.ls(znode, recursive).trimEnd())
+        if (output == OutputFormat.JSON) {
+            val paths = if (recursive) descendants(zk, znode) else zk.children(znode).sorted()
+            echo(JsonArray(paths.map(::JsonPrimitive)).toPrettyString<JsonArray>())
+        } else {
+            echo(zk.ls(znode, recursive).trimEnd())
+        }
     }
+
+    /** The paths of all znodes below [znode], parents before their children. */
+    private suspend fun descendants(zk: ZkClient, znode: String): List<String> =
+        zk.children(znode).sorted().flatMap { child ->
+            val childPath = "${znode.trimEnd('/')}/$child"
+            listOf(childPath) + descendants(zk, childPath)
+        }
 }

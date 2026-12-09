@@ -55,6 +55,9 @@ List the children of a ZooKeeper node.
 *-r*, *--recursive*::
   List the whole tree below the znode.
 
+*--output*=_format_::
+  Print the result as text or as JSON, for scripts. Default: `TEXT`.
+
 *-h*, *--help*::
   Show this message and exit
 

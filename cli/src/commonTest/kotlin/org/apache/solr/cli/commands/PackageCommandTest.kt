@@ -576,6 +576,14 @@ class PackageCommandTest {
     }
 
     @Test
+    fun listInstalledPrintsJsonOnRequest() {
+        installed("question-answer", "1.0.0")
+        val result = pkg("list-installed", "--output", "json")
+        assertEquals(0, result.code, result.all)
+        assertEquals(listOf(mapOf("name" to "question-answer", "version" to "1.0.0")), Json.decodeFromString<List<Map<String, String>>>(result.out))
+    }
+
+    @Test
     fun aManifestWithAnotherChecksumIsRefused() {
         installed("question-answer", "1.0.0", sha = "0000")
         val result = pkg("list-installed")

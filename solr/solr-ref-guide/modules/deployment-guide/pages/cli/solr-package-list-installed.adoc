@@ -49,5 +49,8 @@ List the installed packages.
 *--timeout*=_ms_::
   Timeout in milliseconds to use for ZooKeeper client connections. Default: `30000`.
 
+*--output*=_format_::
+  Print the result as text or as JSON, for scripts. Default: `TEXT`.
+
 *-h*, *--help*::
   Show this message and exit

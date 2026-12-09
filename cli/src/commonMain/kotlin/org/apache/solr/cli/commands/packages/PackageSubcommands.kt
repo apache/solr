@@ -35,7 +35,14 @@ import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.readByteArray
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.apache.solr.cli.options.ConnectionOptions
+import org.apache.solr.cli.options.OutputFormat
+import org.apache.solr.cli.options.outputFormatOption
+import org.apache.solr.cli.utils.toPrettyString
 import org.apache.solr.cli.packages.PackageManager
 import org.apache.solr.cli.packages.RepositoryClient
 import org.apache.solr.cli.packages.parsePackageVersion
@@ -101,17 +108,40 @@ internal class AddKeyCommand : PackageSubcommand(name = "add-key") {
 
 internal class ListInstalledCommand : PackageSubcommand(name = "list-installed") {
     override fun help(context: Context) = "List the installed packages."
+    private val output by outputFormatOption()
     override suspend fun run() = withManager { manager ->
+        val installed = manager.installed().values.flatten()
+        if (output == OutputFormat.JSON) {
+            echo(JsonArray(installed.map { buildJsonObject { put("name", it.name); put("version", it.version) } }).toPrettyString<JsonArray>())
+            return@withManager
+        }
         echo("Installed packages:\n-----")
-        manager.installed().values.flatten().forEach { echo(it.toString()) }
+        installed.forEach { echo(it.toString()) }
     }
 }
 
 internal class ListAvailableCommand : PackageSubcommand(name = "list-available") {
     override fun help(context: Context) = "List the packages the repositories offer."
+    private val output by outputFormatOption()
     override suspend fun run() = withManager { manager ->
+        val available = manager.availablePackages().values.sortedBy { it.second.name }
+        if (output == OutputFormat.JSON) {
+            echo(
+                JsonArray(
+                    available.map { (repository, pkg) ->
+                        buildJsonObject {
+                            put("name", pkg.name)
+                            pkg.description?.let { put("description", it) }
+                            put("repository", repository.name)
+                            put("versions", JsonArray(pkg.versions.map { JsonPrimitive(it.version) }))
+                        }
+                    },
+                ).toPrettyString<JsonArray>(),
+            )
+            return@withManager
+        }
         echo("Available packages:\n-----")
-        manager.availablePackages().values.map { it.second }.sortedBy { it.name }.forEach { pkg ->
+        available.map { it.second }.forEach { pkg ->
             echo("${pkg.name} \t\t${pkg.description.orEmpty()}")
             pkg.versions.forEach { echo("\tVersion: ${it.version}") }
         }
