@@ -46,6 +46,14 @@ These commands now merge all outcomes into a single `success` object and a singl
 Affected: `DELETESHARD`, `DELETEREPLICA` with `count`, `REPLACENODE`, `DELETENODE`, `MIGRATE_REPLICAS`, `BALANCE_REPLICAS`.
 The internal `MAINTAINROUTEDALIAS` command likewise reports the collections it created under one `create` object keyed by collection name.
 
+=== V2 Schema API copy-field rules
+
+V2 copy-field rules use `destination` instead of `dest` in reads and bulk operations, and `destination.fl` instead of `dest.fl` for filtering.
+Per-source `PUT` and `POST` requests take an array of objects containing `destination` and an optional `maxChars`, allowing a different character limit for each destination.
+V2 bulk copy-field operations each address one destination.
+The v1 Schema API retains its existing request and response formats.
+See xref:indexing-guide:schema-api.adoc[] for examples.
+
 == Removed Features
 
 === Ping Request Handler and SolrJ Ping APIs

@@ -165,7 +165,8 @@ public class SchemaHandler extends RequestHandlerBase
                     "schema.xml".equals(params.get(CommonParams.WT))
                         || SchemaMetadata.INCLUDE_METADATA_DEFAULT);
             V2ApiUtils.squashIntoSolrResponseWithoutHeader(
-                rsp, new GetSchema(req.getCore(), req.getSchema()).getSchemaInfo(includeMetadata));
+                rsp,
+                new GetSchema(req.getCore(), req.getSchema()).getSchemaInfoForV1(includeMetadata));
             break;
           }
         case "/schema/version":
@@ -230,7 +231,8 @@ public class SchemaHandler extends RequestHandlerBase
                 case "copyfields":
                   {
                     V2ApiUtils.squashIntoSolrResponseWithoutHeader(
-                        rsp, new GetSchemaField(req.getSchema(), req.getParams()).listCopyFields());
+                        rsp,
+                        new GetSchemaField(req.getSchema(), req.getParams()).listCopyFieldsForV1());
                     return;
                   }
                 case "dynamicfields":

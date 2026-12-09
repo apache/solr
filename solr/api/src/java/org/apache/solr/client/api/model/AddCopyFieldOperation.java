@@ -19,8 +19,20 @@ package org.apache.solr.client.api.model;
 import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.util.List;
 
+/**
+ * The v1 {@code add-copy-field} operation, which accepts one or more destinations via {@code dest};
+ * also the form passed to {@code SchemaManager}. The v2 bulk API uses {@link AddCopyFieldRequest}
+ * instead.
+ *
+ * <p>{@link JsonTypeInfo.Id#NONE} disables the polymorphic typing inherited from {@link
+ * SchemaChange}, which maps {@code add-copy-field} to {@link AddCopyFieldRequest}. Once v1 is
+ * removed, {@code SchemaManager} can accept {@link AddCopyFieldRequest} directly and this class can
+ * be deleted.
+ */
+@JsonTypeInfo(use = JsonTypeInfo.Id.NONE)
 public class AddCopyFieldOperation extends SchemaChange {
   @JsonProperty public String source;
 
