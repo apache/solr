@@ -18,7 +18,7 @@ To see a list of open issues with the **newdev** label, look at this link https:
 
 Note: Fixing these issues may require asking questions on the developer list to figure out what they mean - there is no guarantee that any of these will be either quick or easy.
 
-Emailing individual committers with questions about specific Solr issues is discouraged. See http://people.apache.org/~hossman/#private_q.
+Emailing individual committers with questions about specific Solr issues is discouraged. See https://www.apache.org/dev/contrib-email-tips.html.
 
 ## Setup for Contributing
 In order to get setup you will need a fork of the Apache Solr repository and an account in the ASF Jira (usable for all Apache projects).
@@ -33,13 +33,13 @@ In order to make a new contribution to Solr you will use the fork you have creat
 1. Create a new Jira issue in the Solr project: https://issues.apache.org/jira/projects/SOLR/issues
 2. Create a new branch in your Solr fork to provide a PR for your contribution on the newly created issue. Make any necessary changes for the given bug/feature in that branch. You can use additional information in these dev-docs to build and test your code as well as ensure it passes code quality checks.
 3. Once you are satisfied with your changes, get your branch ready for a PR by running `./gradlew tidy updateLicenses check -x test`. This will format your source code, update licenses of any dependency version changes and run all pre-commit tests. Commit the changes.
-* Note: the `check` command requires `python3` to be present on your `PATH` to validate documentation.
 4. Open a PR of your branch against the `main` branch of the apache/solr repository. When you open a PR on your fork, this should be the default option.
 * The title of your PR should include the Solr Jira issue that you opened, i.e. `SOLR-12345: New feature`.
 * The PR description will automatically populate with a pre-set template that you will need to fill out.
-* The PR will run a gradle pre-commit task that will do some basic checks of your changes. This is run as a Github Action and the results can be viewed from your PR.
+* The PR will run a gradle pre-commit task that will do some basic checks of your changes. This is run as a Github Action and the results can be viewed from your PR. If this is your first contribution, a maintainer has to approve the workflow runs before they start, so a wait before the first results is normal.
 * If you properly named your PR you will see it automatically linked to your Jira issue when you view the issue.
 * If your PR is still a work in progress, you can use the https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/about-pull-requests#draft-pull-requests[PR Draft feature] of Github to denote draft status.
+* Contributors without write access to the repository can have at most seven pull requests open at a time, drafts included. GitHub will refuse to create further PRs until one of your open ones is merged or closed. If you hit the limit, please help your earlier contributions over the line before starting something new. Committers are not subject to this limit.
 5. At this point, you will need a Solr committer to review your change and help to get it merged upstream. You can use the https://solr.apache.org/community.html[Solr Developers Mailing List] to get attention to your issue.
 
 ## PR Do-s and Don't-s
@@ -60,16 +60,26 @@ In order to make a new contribution to Solr you will use the fork you have creat
 * update documentation (e.g., package.html files, this wiki, etc.)
 * try to provide a unit test that shows a bug was indeed fixed or the new functionality truly works
 * use the "draft state" for PRs which are work in progress
-* carefully review and take responsibility for any AI-assisted code or documentation (see below)
+* review and take responsibility for AI-assisted work, and disclose AI-written text (see below)
 
-## Use of AI Coding Assistants
+## Use of AI / Generative Tooling
 
-AI-powered tools or agents (like GitHub Copilot, ChatGPT, etc.) can assist with contributions, but human contributors remain fully responsible for all submitted code and documentation. See the [ASF Generative Tooling Guidance](https://www.apache.org/legal/generative-tooling.html) for the foundation's policy. If you use AI tools:
+Using AI tools (Copilot, ChatGPT, Claude, coding agents, etc.) to work on Solr is welcome -- for code, tests, docs, research, reviews, and more.
+We have one firm expectation: **don't pass off AI-written text as your own words.**
 
-- Do include our `AGENTS.md` file in the LLM's context for best result.
-- Carefully review all generated content for correctness, security, and alignment with Solr's architecture
-- For major AI-assisted contributions, disclose the use of AI tools in your PR description
-- For documentation contributions, prefer concise, human-readable content over verbose AI-generated text
+* **Mark AI-written prose.**
+  When people read a PR description, JIRA issue, comment, review, or mailing list post, they assume a human wrote it unless told otherwise.
+  If AI wrote it, or a substantial part of it, mark it -- a 🤖 is enough; naming the tool is a nice touch.
+  Text you wrote yourself and only had AI polish (grammar, wording) doesn't need marking.
+* **Code and docs needn't be marked line by line.**
+  But if AI substantially generated a PR's contents, say so in the commit message(s) with a trailer naming the tool, e.g. `Generated-by: <tool>` (or similar -- there's no standard yet; `Assisted-by:` or `Co-authored-by:` are fine).* **You own what you submit.**
+  Review and understand it, and be ready to explain it.
+  If you didn't review it or don't understand it then admit this in a comment up front.
+  You are encouraged to self-review!
+  Reviewers may close PRs that appear to be unreviewed AI output.
+* **Licensing.**
+  Per the [ASF Generative Tooling Guidance](https://www.apache.org/legal/generative-tooling.html), your tool's terms must allow contributing its output under the Apache License 2.0, and the output must not include third-party copyrighted material unless compatibly licensed and attributed.
+* Include our `AGENTS.md` file in the AI's context for best results, and keep docs concise rather than verbose.
 
 ## Getting Your Contribution Merged
 

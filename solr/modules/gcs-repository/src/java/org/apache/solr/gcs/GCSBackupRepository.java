@@ -51,6 +51,7 @@ import org.apache.lucene.store.Directory;
 import org.apache.lucene.store.IOContext;
 import org.apache.lucene.store.IndexInput;
 import org.apache.lucene.store.IndexOutput;
+import org.apache.lucene.util.IOUtils;
 import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.core.DirectoryFactory;
@@ -182,9 +183,8 @@ public class GCSBackupRepository extends AbstractBackupRepository {
     if (path.endsWith("/")) {
       return storage.get(bucketName, path, Storage.BlobGetOption.fields()) != null;
     } else {
-      final String filePath = path;
       final String directoryPath = path + "/";
-      return storage.get(bucketName, filePath, Storage.BlobGetOption.fields()) != null
+      return storage.get(bucketName, path, Storage.BlobGetOption.fields()) != null
           || storage.get(bucketName, directoryPath, Storage.BlobGetOption.fields()) != null;
     }
   }
@@ -201,9 +201,7 @@ public class GCSBackupRepository extends AbstractBackupRepository {
 
   @Override
   public String[] listAll(URI path) throws IOException {
-    final String blobName = appendTrailingSeparatorIfNecessary(path.toString());
-
-    final String pathStr = blobName;
+    final String pathStr = appendTrailingSeparatorIfNecessary(path.toString());
     final List<String> result = new ArrayList<>();
     storage
         .list(
@@ -231,10 +229,10 @@ public class GCSBackupRepository extends AbstractBackupRepository {
 
   @Override
   public IndexInput openInput(URI dirPath, String fileName, IOContext ctx) throws IOException {
-    return openInput(dirPath, fileName, ctx, readBufferSizeBytes);
+    return openInput(dirPath, fileName, readBufferSizeBytes);
   }
 
-  private IndexInput openInput(URI dirPath, String fileName, IOContext ctx, int bufferSize) {
+  private IndexInput openInput(URI dirPath, String fileName, int bufferSize) {
     String blobName = resolve(dirPath, fileName).toString();
 
     final BlobId blobId = BlobId.of(bucketName, blobName);
@@ -309,10 +307,9 @@ public class GCSBackupRepository extends AbstractBackupRepository {
   }
 
   protected List<BlobId> allBlobsAtDir(URI path) throws IOException {
-    final String blobName = appendTrailingSeparatorIfNecessary(path.toString());
+    final String pathStr = appendTrailingSeparatorIfNecessary(path.toString());
 
     final List<BlobId> result = new ArrayList<>();
-    final String pathStr = blobName;
     storage
         .list(bucketName, Storage.BlobListOption.prefix(pathStr), Storage.BlobListOption.fields())
         .iterateAll()
@@ -365,6 +362,7 @@ public class GCSBackupRepository extends AbstractBackupRepository {
     blobName = appendTrailingSeparatorIfNecessary(blobName);
     blobName += sourceFileName;
     final BlobId blobId = BlobId.of(bucketName, blobName);
+    boolean success = false;
     try (final ReadChannel readChannel = storage.reader(blobId);
         IndexOutput output = dest.createOutput(destFileName, DirectoryFactory.IOCONTEXT_NO_CACHE)) {
       ByteBuffer buffer = ByteBuffer.allocate(readBufferSizeBytes);
@@ -374,6 +372,7 @@ public class GCSBackupRepository extends AbstractBackupRepository {
         output.writeBytes(arr, buffer.position(), buffer.limit() - buffer.position());
         buffer.clear();
       }
+      success = true;
     } catch (IOException e) {
       log.error("Failed to copy index file from GCS: {}/{}", bucketName, blobName, e);
       throw e;
@@ -381,6 +380,10 @@ public class GCSBackupRepository extends AbstractBackupRepository {
       log.error("Failed to copy index file from GCS: {}/{}", bucketName, blobName, e);
       throw new IOException(
           "Failed to copy index file from GCS: " + bucketName + "/" + blobName, e);
+    } finally {
+      if (!success) {
+        IOUtils.deleteFilesIgnoringExceptions(dest, destFileName);
+      }
     }
   }
 

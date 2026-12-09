@@ -16,16 +16,10 @@
  */
 package org.apache.solr.handler.admin;
 
-import static org.apache.solr.client.solrj.response.RequestStatusState.COMPLETED;
-import static org.apache.solr.client.solrj.response.RequestStatusState.FAILED;
-import static org.apache.solr.client.solrj.response.RequestStatusState.NOT_FOUND;
-import static org.apache.solr.client.solrj.response.RequestStatusState.RUNNING;
-import static org.apache.solr.client.solrj.response.RequestStatusState.SUBMITTED;
 import static org.apache.solr.cloud.Overseer.QUEUE_OPERATION;
 import static org.apache.solr.cloud.api.collections.CollectionHandlingUtils.CREATE_NODE_SET;
 import static org.apache.solr.cloud.api.collections.CollectionHandlingUtils.CREATE_NODE_SET_SHUFFLE;
 import static org.apache.solr.cloud.api.collections.CollectionHandlingUtils.NUM_SLICES;
-import static org.apache.solr.cloud.api.collections.CollectionHandlingUtils.REQUESTID;
 import static org.apache.solr.cloud.api.collections.CollectionHandlingUtils.SHARD_UNIQUE;
 import static org.apache.solr.common.SolrException.ErrorCode.BAD_REQUEST;
 import static org.apache.solr.common.cloud.ZkStateReader.COLLECTION_PROP;
@@ -36,7 +30,6 @@ import static org.apache.solr.common.cloud.ZkStateReader.REPLICA_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.SHARD_ID_PROP;
 import static org.apache.solr.common.params.CollectionAdminParams.CALLING_LOCK_ID_HEADER;
 import static org.apache.solr.common.params.CollectionAdminParams.COLLECTION;
-import static org.apache.solr.common.params.CollectionAdminParams.CREATE_NODE_SET_PARAM;
 import static org.apache.solr.common.params.CollectionAdminParams.FOLLOW_ALIASES;
 import static org.apache.solr.common.params.CollectionAdminParams.PROPERTY_NAME;
 import static org.apache.solr.common.params.CollectionAdminParams.PROPERTY_PREFIX;
@@ -44,7 +37,6 @@ import static org.apache.solr.common.params.CollectionAdminParams.PROPERTY_VALUE
 import static org.apache.solr.common.params.CollectionAdminParams.SHARD;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.ADDREPLICA;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.ADDREPLICAPROP;
-import static org.apache.solr.common.params.CollectionParams.CollectionAction.ADDROLE;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.ALIASPROP;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.BACKUP;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.BALANCESHARDUNIQUE;
@@ -80,7 +72,6 @@ import static org.apache.solr.common.params.CollectionParams.CollectionAction.OV
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.REBALANCELEADERS;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.REINDEXCOLLECTION;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.RELOAD;
-import static org.apache.solr.common.params.CollectionParams.CollectionAction.REMOVEROLE;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.RENAME;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.REPLACENODE;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.REQUESTSTATUS;
@@ -91,13 +82,8 @@ import static org.apache.solr.common.params.CollectionParams.SOURCE_NODE;
 import static org.apache.solr.common.params.CollectionParams.TARGET_NODE;
 import static org.apache.solr.common.params.CommonAdminParams.ASYNC;
 import static org.apache.solr.common.params.CommonAdminParams.IN_PLACE_MOVE;
-import static org.apache.solr.common.params.CommonAdminParams.NUM_SUB_SHARDS;
-import static org.apache.solr.common.params.CommonAdminParams.SPLIT_BY_PREFIX;
-import static org.apache.solr.common.params.CommonAdminParams.SPLIT_FUZZ;
-import static org.apache.solr.common.params.CommonAdminParams.SPLIT_METHOD;
 import static org.apache.solr.common.params.CommonAdminParams.WAIT_FOR_FINAL_STATE;
 import static org.apache.solr.common.params.CommonParams.NAME;
-import static org.apache.solr.common.params.CommonParams.TIMING;
 import static org.apache.solr.common.params.CommonParams.VALUE_LONG;
 import static org.apache.solr.common.params.CoreAdminParams.BACKUP_LOCATION;
 import static org.apache.solr.common.params.CoreAdminParams.BACKUP_REPOSITORY;
@@ -114,12 +100,17 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.apache.solr.api.AnnotatedApi;
 import org.apache.solr.api.Api;
 import org.apache.solr.api.JerseyResource;
+import org.apache.solr.client.api.endpoint.ClusterPropertyApis;
+import org.apache.solr.client.api.endpoint.ListAliasesApi;
+import org.apache.solr.client.api.endpoint.ListClusterNodesApi;
+import org.apache.solr.client.api.endpoint.ListCollectionsApi;
+import org.apache.solr.client.api.endpoint.RenameCollectionApi;
 import org.apache.solr.client.api.model.AddReplicaPropertyRequestBody;
 import org.apache.solr.client.api.model.CreateAliasRequestBody;
 import org.apache.solr.client.api.model.CreateCollectionSnapshotRequestBody;
@@ -133,10 +124,8 @@ import org.apache.solr.client.api.model.UpdateAliasPropertiesRequestBody;
 import org.apache.solr.client.api.model.UpdateCollectionPropertyRequestBody;
 import org.apache.solr.client.solrj.SolrResponse;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
-import org.apache.solr.client.solrj.response.RequestStatusState;
 import org.apache.solr.cloud.OverseerSolrResponse;
 import org.apache.solr.cloud.OverseerSolrResponseSerializer;
-import org.apache.solr.cloud.OverseerTaskQueue;
 import org.apache.solr.cloud.OverseerTaskQueue.QueueEvent;
 import org.apache.solr.cloud.ZkController;
 import org.apache.solr.cloud.ZkController.NotInClusterStateException;
@@ -162,7 +151,6 @@ import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.RequiredSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.NamedList;
-import org.apache.solr.common.util.Pair;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.common.util.Utils;
@@ -170,12 +158,14 @@ import org.apache.solr.core.CloudConfig;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.snapshots.CollectionSnapshotMetaData;
 import org.apache.solr.core.snapshots.SolrSnapshotManager;
+import org.apache.solr.handler.ClusterAPI;
 import org.apache.solr.handler.RequestHandlerBase;
 import org.apache.solr.handler.admin.api.AddReplicaProperty;
 import org.apache.solr.handler.admin.api.AdminAPIBase;
 import org.apache.solr.handler.admin.api.AliasProperty;
 import org.apache.solr.handler.admin.api.BalanceReplicas;
 import org.apache.solr.handler.admin.api.BalanceShardUnique;
+import org.apache.solr.handler.admin.api.ClusterCommands;
 import org.apache.solr.handler.admin.api.ClusterProperty;
 import org.apache.solr.handler.admin.api.CollectionProperty;
 import org.apache.solr.handler.admin.api.CollectionStatus;
@@ -196,19 +186,20 @@ import org.apache.solr.handler.admin.api.DeleteShard;
 import org.apache.solr.handler.admin.api.ForceLeader;
 import org.apache.solr.handler.admin.api.InstallShardData;
 import org.apache.solr.handler.admin.api.ListAliases;
+import org.apache.solr.handler.admin.api.ListClusterNodes;
 import org.apache.solr.handler.admin.api.ListCollectionBackups;
 import org.apache.solr.handler.admin.api.ListCollectionSnapshots;
 import org.apache.solr.handler.admin.api.ListCollections;
-import org.apache.solr.handler.admin.api.MigrateDocsAPI;
+import org.apache.solr.handler.admin.api.MigrateDocs;
 import org.apache.solr.handler.admin.api.MigrateReplicas;
 import org.apache.solr.handler.admin.api.ModifyCollectionAPI;
 import org.apache.solr.handler.admin.api.MoveReplicaAPI;
-import org.apache.solr.handler.admin.api.RebalanceLeadersAPI;
+import org.apache.solr.handler.admin.api.RebalanceLeaders;
 import org.apache.solr.handler.admin.api.ReloadCollectionAPI;
 import org.apache.solr.handler.admin.api.RenameCollection;
 import org.apache.solr.handler.admin.api.ReplaceNode;
 import org.apache.solr.handler.admin.api.RestoreCollection;
-import org.apache.solr.handler.admin.api.SplitShardAPI;
+import org.apache.solr.handler.admin.api.SplitShard;
 import org.apache.solr.handler.admin.api.SyncShard;
 import org.apache.solr.handler.api.V2ApiUtils;
 import org.apache.solr.logging.MDCLoggingContext;
@@ -322,7 +313,10 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
     }
 
     AdminCmdContext adminCmdContext =
-        new AdminCmdContext(operation.action, req.getParams().get(ASYNC), req);
+        new AdminCmdContext(
+            operation.action,
+            req.getParams().get(ASYNC),
+            (String) req.getContext().get(CALLING_LOCK_ID_HEADER));
 
     ZkNodeProps zkProps = new ZkNodeProps(props);
     final SolrResponse overseerResponse;
@@ -335,8 +329,6 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
       rsp.setException(exp);
     }
   }
-
-  static final Set<String> KNOWN_ROLES = Set.of("overseer");
 
   public static long DEFAULT_COLLECTION_OP_TIMEOUT = 180 * 1000;
 
@@ -375,7 +367,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
       m = m.plus(additionalProps);
       if (adminCmdContext.getAsyncId() != null) {
         String asyncId = adminCmdContext.getAsyncId();
-        NamedList<Object> r = new NamedList<>();
+        NamedList<Object> r = new SimpleOrderedMap<>();
 
         if (zkController.claimAsyncId(asyncId)) {
           boolean success = false;
@@ -437,13 +429,6 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
     return submitCollectionApiCommand(coreContainer.getZkController(), adminCmdContext, m, timeout);
   }
 
-  private boolean overseerCollectionQueueContains(String asyncId)
-      throws KeeperException, InterruptedException {
-    OverseerTaskQueue collectionQueue =
-        coreContainer.getZkController().getOverseerCollectionQueue();
-    return collectionQueue.containsTaskWithRequestId(ASYNC, asyncId);
-  }
-
   /**
    * Copy prefixed params into a map. There must only be one value for these parameters.
    *
@@ -471,11 +456,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
   }
 
   public static ModifiableSolrParams params(String... params) {
-    ModifiableSolrParams msp = new ModifiableSolrParams();
-    for (int i = 0; i < params.length; i += 2) {
-      msp.add(params[i], params[i + 1]);
-    }
-    return msp;
+    return ModifiableSolrParams.of(params);
   }
 
   //////////////////////// SolrInfoMBeans methods //////////////////////
@@ -490,12 +471,15 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
     return Category.ADMIN;
   }
 
-  private static void addStatusToResponse(
-      NamedList<Object> results, RequestStatusState state, String msg) {
-    SimpleOrderedMap<String> status = new SimpleOrderedMap<>();
-    status.add("state", state.getKey());
-    status.add("msg", msg);
-    results.add("status", status);
+  private static <T> T callSnapshotApi(Callable<T> operation) throws Exception {
+    try {
+      return operation.call();
+    } catch (SolrException e) {
+      if (e.code() == SolrException.ErrorCode.NOT_FOUND.code) {
+        throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, e.getMessage(), e);
+      }
+      throw e;
+    }
   }
 
   @SuppressWarnings("ImmutableEnumChecker")
@@ -558,6 +542,10 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
           return null;
         }),
 
+    /**
+     * V2 equivalent: {@link RenameCollectionApi} ({@code POST
+     * /collections/{collectionName}/rename}).
+     */
     RENAME_OP(
         RENAME,
         (req, rsp, h) -> {
@@ -566,6 +554,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
           return copy(req.getParams(), map, FOLLOW_ALIASES);
         }),
 
+    /** No V2 equivalent yet. */
     REINDEXCOLLECTION_OP(
         REINDEXCOLLECTION,
         (req, rsp, h) -> {
@@ -647,62 +636,29 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
         LISTALIASES,
         (req, rsp, h) -> {
           final ListAliases getAliasesAPI = new ListAliases(h.coreContainer, req, rsp);
-          final SolrJerseyResponse getAliasesResponse = getAliasesAPI.getAliases();
-          V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, getAliasesResponse);
+          final var getAliasesResponse = getAliasesAPI.getAliases();
+          Map<String, String> aliases = new LinkedHashMap<>();
+          Map<String, Map<String, String>> properties = new LinkedHashMap<>();
+          for (var alias : getAliasesResponse.aliases.values()) {
+            aliases.put(alias.alias, String.join(",", alias.collections));
+            if (!alias.properties.isEmpty()) {
+              properties.put(alias.alias, alias.properties);
+            }
+          }
+          rsp.add("aliases", aliases);
+          rsp.add("properties", properties);
           return null;
         }),
+    /**
+     * V2 equivalent: {@link org.apache.solr.handler.admin.api.SplitShard} ({@code POST
+     * /collections/{collection}/shards/{shard}/split}).
+     */
     SPLITSHARD_OP(
         SPLITSHARD,
         DEFAULT_COLLECTION_OP_TIMEOUT * 5,
         (req, rsp, h) -> {
-          String name = req.getParams().required().get(COLLECTION_PROP);
-          // TODO : add support for multiple shards
-          String shard = req.getParams().get(SHARD_ID_PROP);
-          String rangesStr = req.getParams().get(CoreAdminParams.RANGES);
-          String splitKey = req.getParams().get("split.key");
-          String numSubShards = req.getParams().get(NUM_SUB_SHARDS);
-          String fuzz = req.getParams().get(SPLIT_FUZZ);
-
-          if (splitKey == null && shard == null) {
-            throw new SolrException(
-                ErrorCode.BAD_REQUEST, "At least one of shard, or split.key should be specified.");
-          }
-          if (splitKey != null && shard != null) {
-            throw new SolrException(
-                ErrorCode.BAD_REQUEST, "Only one of 'shard' or 'split.key' should be specified");
-          }
-          if (splitKey != null && rangesStr != null) {
-            throw new SolrException(
-                ErrorCode.BAD_REQUEST, "Only one of 'ranges' or 'split.key' should be specified");
-          }
-          if (numSubShards != null && (splitKey != null || rangesStr != null)) {
-            throw new SolrException(
-                ErrorCode.BAD_REQUEST,
-                "numSubShards can not be specified with split.key or ranges parameters");
-          }
-          if (fuzz != null && (splitKey != null || rangesStr != null)) {
-            throw new SolrException(
-                ErrorCode.BAD_REQUEST,
-                "fuzz can not be specified with split.key or ranges parameters");
-          }
-
-          Map<String, Object> map =
-              copy(
-                  req.getParams(),
-                  null,
-                  COLLECTION_PROP,
-                  SHARD_ID_PROP,
-                  "split.key",
-                  CoreAdminParams.RANGES,
-                  WAIT_FOR_FINAL_STATE,
-                  TIMING,
-                  SPLIT_METHOD,
-                  NUM_SUB_SHARDS,
-                  SPLIT_FUZZ,
-                  SPLIT_BY_PREFIX,
-                  FOLLOW_ALIASES,
-                  CREATE_NODE_SET_PARAM);
-          return copyPropertiesWithPrefix(req.getParams(), map, PROPERTY_PREFIX);
+          SplitShard.invokeWithV1Params(h.coreContainer, req, rsp);
+          return null;
         }),
     DELETESHARD_OP(
         DELETESHARD,
@@ -728,35 +684,12 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
           DeleteReplica.invokeWithV1Params(h.coreContainer, req, rsp);
           return null;
         }),
+    /** V2 equivalent: {@link MigrateDocs} ({@code POST /collections/{collection}/migrate}). */
     MIGRATE_OP(
         MIGRATE,
         (req, rsp, h) -> {
-          Map<String, Object> map =
-              copy(
-                  req.getParams().required(),
-                  null,
-                  COLLECTION_PROP,
-                  "split.key",
-                  "target.collection");
-          return copy(req.getParams(), map, "forward.timeout", FOLLOW_ALIASES);
-        }),
-    ADDROLE_OP(
-        ADDROLE,
-        (req, rsp, h) -> {
-          Map<String, Object> map = copy(req.getParams().required(), null, "role", "node");
-          if (!KNOWN_ROLES.contains(map.get("role")))
-            throw new SolrException(
-                ErrorCode.BAD_REQUEST, "Unknown role. Supported roles are ," + KNOWN_ROLES);
-          return map;
-        }),
-    REMOVEROLE_OP(
-        REMOVEROLE,
-        (req, rsp, h) -> {
-          Map<String, Object> map = copy(req.getParams().required(), null, "role", "node");
-          if (!KNOWN_ROLES.contains(map.get("role")))
-            throw new SolrException(
-                ErrorCode.BAD_REQUEST, "Unknown role. Supported roles are ," + KNOWN_ROLES);
-          return map;
+          MigrateDocs.invokeWithV1Params(h.coreContainer, req, rsp);
+          return null;
         }),
     CLUSTERPROP_OP(
         CLUSTERPROP,
@@ -789,141 +722,14 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
     REQUESTSTATUS_OP(
         REQUESTSTATUS,
         (req, rsp, h) -> {
-          req.getParams().required().check(REQUESTID);
-
-          final CoreContainer coreContainer = h.coreContainer;
-          final String requestId = req.getParams().get(REQUESTID);
-          final ZkController zkController = coreContainer.getZkController();
-
-          final NamedList<Object> status = new NamedList<>();
-          if (zkController.getDistributedCommandRunner().isEmpty()) {
-            if (zkController.getOverseerRunningMap().contains(requestId)) {
-              addStatusToResponse(status, RUNNING, "found [" + requestId + "] in running tasks");
-            } else if (zkController.getOverseerCompletedMap().contains(requestId)) {
-              final byte[] mapEntry = zkController.getOverseerCompletedMap().get(requestId);
-              rsp.getValues()
-                  .addAll(OverseerSolrResponseSerializer.deserialize(mapEntry).getResponse());
-              addStatusToResponse(
-                  status, COMPLETED, "found [" + requestId + "] in completed tasks");
-            } else if (zkController.getOverseerFailureMap().contains(requestId)) {
-              final byte[] mapEntry = zkController.getOverseerFailureMap().get(requestId);
-              rsp.getValues()
-                  .addAll(OverseerSolrResponseSerializer.deserialize(mapEntry).getResponse());
-              addStatusToResponse(status, FAILED, "found [" + requestId + "] in failed tasks");
-            } else if (h.overseerCollectionQueueContains(requestId)) {
-              addStatusToResponse(
-                  status, SUBMITTED, "found [" + requestId + "] in submitted tasks");
-            } else {
-              addStatusToResponse(
-                  status, NOT_FOUND, "Did not find [" + requestId + "] in any tasks queue");
-            }
-          } else {
-            Pair<RequestStatusState, OverseerSolrResponse> sr =
-                zkController
-                    .getDistributedCommandRunner()
-                    .get()
-                    .getAsyncTaskRequestStatus(requestId);
-            final String message;
-            switch (sr.first()) {
-              case COMPLETED:
-                message = "found [" + requestId + "] in completed tasks";
-                rsp.getValues().addAll(sr.second().getResponse());
-                break;
-              case FAILED:
-                message = "found [" + requestId + "] in failed tasks";
-                rsp.getValues().addAll(sr.second().getResponse());
-                break;
-              case RUNNING:
-                message = "found [" + requestId + "] in running tasks";
-                break;
-              case SUBMITTED:
-                message = "found [" + requestId + "] in submitted tasks";
-                break;
-              default:
-                message = "Did not find [" + requestId + "] in any tasks queue";
-            }
-            addStatusToResponse(status, sr.first(), message);
-          }
-
-          rsp.getValues().addAll(status);
+          ClusterCommands.invokeGetFromV1Params(h.coreContainer, req, rsp);
           return null;
         }),
     DELETESTATUS_OP(
         DELETESTATUS,
-        new CollectionOp() {
-          @Override
-          public Map<String, Object> execute(
-              SolrQueryRequest req, SolrQueryResponse rsp, CollectionsHandler h) throws Exception {
-            final CoreContainer coreContainer = h.coreContainer;
-            final String requestId = req.getParams().get(REQUESTID);
-            final ZkController zkController = coreContainer.getZkController();
-            boolean flush = req.getParams().getBool(CollectionAdminParams.FLUSH, false);
-
-            if (requestId == null && !flush) {
-              throw new SolrException(
-                  ErrorCode.BAD_REQUEST, "Either requestid or flush parameter must be specified.");
-            }
-
-            if (requestId != null && flush) {
-              throw new SolrException(
-                  ErrorCode.BAD_REQUEST,
-                  "Both requestid and flush parameters can not be specified together.");
-            }
-
-            if (zkController.getDistributedCommandRunner().isEmpty()) {
-              if (flush) {
-                Collection<String> completed = zkController.getOverseerCompletedMap().keys();
-                Collection<String> failed = zkController.getOverseerFailureMap().keys();
-                for (String asyncId : completed) {
-                  zkController.getOverseerCompletedMap().remove(asyncId);
-                  zkController.clearAsyncId(asyncId);
-                }
-                for (String asyncId : failed) {
-                  zkController.getOverseerFailureMap().remove(asyncId);
-                  zkController.clearAsyncId(asyncId);
-                }
-                rsp.getValues()
-                    .add("status", "successfully cleared stored collection api responses");
-              } else {
-                // Request to cleanup
-                if (zkController.getOverseerCompletedMap().remove(requestId)) {
-                  zkController.clearAsyncId(requestId);
-                  rsp.getValues()
-                      .add(
-                          "status", "successfully removed stored response for [" + requestId + "]");
-                } else if (zkController.getOverseerFailureMap().remove(requestId)) {
-                  zkController.clearAsyncId(requestId);
-                  rsp.getValues()
-                      .add(
-                          "status", "successfully removed stored response for [" + requestId + "]");
-                } else {
-                  rsp.getValues()
-                      .add("status", "[" + requestId + "] not found in stored responses");
-                  // Don't call zkController.clearAsyncId for this, since it could be a
-                  // running/pending task
-                }
-              }
-            } else {
-              if (flush) {
-                zkController.getDistributedCommandRunner().get().deleteAllAsyncIds();
-                rsp.getValues()
-                    .add("status", "successfully cleared stored collection api responses");
-              } else {
-                if (zkController
-                    .getDistributedCommandRunner()
-                    .get()
-                    .deleteSingleAsyncId(requestId)) {
-                  rsp.getValues()
-                      .add(
-                          "status", "successfully removed stored response for [" + requestId + "]");
-                } else {
-                  rsp.getValues()
-                      .add("status", "[" + requestId + "] not found in stored responses");
-                }
-              }
-            }
-            return null;
-          }
+        (req, rsp, h) -> {
+          ClusterCommands.invokeDeleteFromV1Params(h.coreContainer, req, rsp);
+          return null;
         }),
     ADDREPLICA_OP(
         ADDREPLICA,
@@ -939,7 +745,12 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
           V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, response);
           return null;
         }),
+    /**
+     * V2 equivalent: {@link ClusterAPI#getOverseerStatus} ({@code GET /cluster/overseer}), which
+     * calls this operation.
+     */
     OVERSEERSTATUS_OP(OVERSEERSTATUS, (req, rsp, h) -> new LinkedHashMap<>()),
+    /** No V2 equivalent yet. */
     DISTRIBUTEDAPIPROCESSING_OP(
         DISTRIBUTEDAPIPROCESSING,
         (req, rsp, h) -> {
@@ -955,13 +766,20 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
         LIST,
         (req, rsp, h) -> {
           final ListCollections listCollectionsAPI = new ListCollections(h.coreContainer, req, rsp);
-          final SolrJerseyResponse listCollectionsResponse = listCollectionsAPI.listCollections();
+          final SolrJerseyResponse listCollectionsResponse =
+              listCollectionsAPI.listCollections(null, null, null, null, null);
           V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, listCollectionsResponse);
           return null;
         }),
     /**
      * Handle cluster status request. Can return status per specific collection/shard or per all
      * collections.
+     */
+    /**
+     * Superseded by V2, which splits it up: {@link ListCollectionsApi} ({@code GET
+     * /collections?detailed=true}) for the collections tree, {@link ListClusterNodesApi} ({@code
+     * GET /cluster/nodes}), {@link ListAliasesApi} ({@code GET /aliases}) and {@link
+     * ClusterPropertyApis} ({@code GET /cluster/properties}).
      */
     CLUSTERSTATUS_OP(
         CLUSTERSTATUS,
@@ -1011,13 +829,21 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
           BalanceShardUnique.invokeFromV1Params(h.coreContainer, req, rsp);
           return null;
         }),
+    /**
+     * V2 equivalent: {@link RebalanceLeaders} ({@code POST
+     * /collections/{collection}/rebalance-leaders}).
+     */
     REBALANCELEADERS_OP(
         REBALANCELEADERS,
         (req, rsp, h) -> {
-          new RebalanceLeaders(req, rsp, h).execute();
+          RebalanceLeaders.invokeWithV1Params(h.coreContainer, req, rsp);
           return null;
         }),
     // XXX should this command support followAliases?
+    /**
+     * V2 equivalent: {@link ModifyCollectionAPI} ({@code POST /collections/{collection}} with the
+     * {@code modify} command).
+     */
     MODIFYCOLLECTION_OP(
         MODIFYCOLLECTION,
         (req, rsp, h) -> {
@@ -1110,10 +936,14 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
           requestBody.async = asyncId;
 
           final CreateCollectionSnapshotResponse createSnapshotResponse =
-              createCollectionSnapshotAPI.createCollectionSnapshot(
-                  extCollectionName, commitName, requestBody);
+              callSnapshotApi(
+                  () ->
+                      createCollectionSnapshotAPI.createCollectionSnapshot(
+                          extCollectionName, commitName, requestBody));
 
           V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, createSnapshotResponse);
+          rsp.getValues().remove("collection");
+          rsp.getValues().remove("followAliases");
 
           return null;
         }),
@@ -1131,8 +961,10 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
               new DeleteCollectionSnapshot(h.coreContainer, req, rsp);
 
           final var deleteSnapshotResponse =
-              deleteCollectionSnapshotAPI.deleteCollectionSnapshot(
-                  extCollectionName, commitName, followAliases, asyncId);
+              callSnapshotApi(
+                  () ->
+                      deleteCollectionSnapshotAPI.deleteCollectionSnapshot(
+                          extCollectionName, commitName, followAliases, asyncId, false));
 
           V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, deleteSnapshotResponse);
           return null;
@@ -1146,11 +978,14 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
               new ListCollectionSnapshots(h.coreContainer, req, rsp);
 
           final ListCollectionSnapshotsResponse response =
-              listCollectionSnapshotsAPI.listSnapshots(req.getParams().get(COLLECTION_PROP));
+              callSnapshotApi(
+                  () ->
+                      listCollectionSnapshotsAPI.listSnapshots(
+                          req.getParams().get(COLLECTION_PROP)));
 
           NamedList<Object> snapshots = new NamedList<>();
-          for (Object meta : response.snapshots.values()) {
-            final var metaTyped = (CollectionSnapshotMetaData) meta;
+          for (var meta : response.snapshots.values()) {
+            final var metaTyped = new CollectionSnapshotMetaData(meta);
             snapshots.add(metaTyped.getName(), metaTyped.toNamedList());
           }
 
@@ -1172,6 +1007,10 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
           V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, replaceNodeResponse);
           return null;
         }),
+    /**
+     * V2 equivalent: {@link MoveReplicaAPI} ({@code POST /collections/{collection}} with the {@code
+     * move-replica} command).
+     */
     MOVEREPLICA_OP(
         MOVEREPLICA,
         (req, rsp, h) -> {
@@ -1363,6 +1202,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
         DeleteShard.class,
         ForceLeader.class,
         InstallShardData.class,
+        ListClusterNodes.class,
         ListCollections.class,
         ListCollectionBackups.class,
         ReloadCollectionAPI.class,
@@ -1371,6 +1211,9 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
         MigrateReplicas.class,
         BalanceReplicas.class,
         RestoreCollection.class,
+        SplitShard.class,
+        RebalanceLeaders.class,
+        MigrateDocs.class,
         SyncShard.class,
         CollectionProperty.class,
         DeleteNode.class,
@@ -1379,17 +1222,15 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
         ListCollectionSnapshots.class,
         CreateCollectionSnapshot.class,
         DeleteCollectionSnapshot.class,
-        ClusterProperty.class);
+        ClusterProperty.class,
+        ClusterCommands.class);
   }
 
   @Override
   public Collection<Api> getApis() {
     final List<Api> apis = new ArrayList<>();
-    apis.addAll(AnnotatedApi.getApis(new SplitShardAPI(this)));
-    apis.addAll(AnnotatedApi.getApis(new MigrateDocsAPI(this)));
     apis.addAll(AnnotatedApi.getApis(new ModifyCollectionAPI(this)));
     apis.addAll(AnnotatedApi.getApis(new MoveReplicaAPI(this)));
-    apis.addAll(AnnotatedApi.getApis(new RebalanceLeadersAPI(this)));
     return apis;
   }
 
@@ -1414,7 +1255,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
   }
 
   /** Copy all params to the given map or if the given map is null create a new one */
-  static Map<String, Object> copy(
+  public static Map<String, Object> copy(
       SolrParams source, Map<String, Object> sink, String... paramNames) {
     return copy(source, sink, paramNames == null ? List.of() : Arrays.asList(paramNames));
   }

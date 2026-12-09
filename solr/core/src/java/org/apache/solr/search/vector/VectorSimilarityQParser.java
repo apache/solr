@@ -47,12 +47,7 @@ public class VectorSimilarityQParser extends AbstractVectorQParserBase {
     final SchemaField schemaField = req.getSchema().getField(fieldName);
     final DenseVectorField denseVectorType = getCheckedFieldType(schemaField);
 
-    if (DenseVectorField.FLAT_ALGORITHM.equals(denseVectorType.getKnnAlgorithm())) {
-      throw new SolrException(
-          SolrException.ErrorCode.BAD_REQUEST,
-          "The {!vectorSimilarity} query parser is not supported for fields using knnAlgorithm=\"flat\". "
-              + "Use vectorSimilarity() function queries instead.");
-    }
+    denseVectorType.checkKnnQueryParsersSupported();
 
     final String vectorToSearch = getVectorToSearch();
     final float minTraverse = localParams.getFloat(MIN_TRAVERSE, DEFAULT_MIN_TRAVERSE);
@@ -69,10 +64,10 @@ public class VectorSimilarityQParser extends AbstractVectorQParserBase {
     final VectorEncoding vectorEncoding = denseVectorType.getVectorEncoding();
     switch (vectorEncoding) {
       case FLOAT32:
-        return new FloatVectorSimilarityQuery(
+        return new FloatVectorSimilarityQuery.Explicit(
             fieldName, vectorBuilder.getFloatVector(), minTraverse, minReturn, getFilterQuery());
       case BYTE:
-        return new ByteVectorSimilarityQuery(
+        return new ByteVectorSimilarityQuery.Explicit(
             fieldName, vectorBuilder.getByteVector(), minTraverse, minReturn, getFilterQuery());
       default:
         throw new SolrException(

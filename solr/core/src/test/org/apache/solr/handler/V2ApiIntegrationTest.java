@@ -18,6 +18,7 @@
 package org.apache.solr.handler;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -41,9 +42,12 @@ import org.apache.solr.client.solrj.response.XMLResponseParser;
 import org.apache.solr.client.solrj.response.json.JsonMapResponseParser;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.SolrDocumentList;
+import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.Utils;
+import org.apache.solr.core.SolrCore;
+import org.apache.solr.embedded.JettySolrRunner;
 import org.eclipse.jetty.client.HttpClient;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -88,13 +92,14 @@ public class V2ApiIntegrationTest extends SolrCloudTestCase {
   @Test
   public void testException() {
     String notFoundPath = "/c/" + COLL_NAME + "/abccdef";
-    String incorrectPayload = "{rebalance-leaders: {maxAtOnce: abc, maxWaitSeconds: xyz}}";
-    testException(new XMLResponseParser(), 404, notFoundPath, incorrectPayload);
-    testException(new JsonMapResponseParser(), 404, notFoundPath, incorrectPayload);
-    testException(new JavaBinResponseParser(), 404, notFoundPath, incorrectPayload);
-    testException(new XMLResponseParser(), 400, "/c/" + COLL_NAME, incorrectPayload);
-    testException(new JavaBinResponseParser(), 400, "/c/" + COLL_NAME, incorrectPayload);
-    testException(new JsonMapResponseParser(), 400, "/c/" + COLL_NAME, incorrectPayload);
+    String payload = "{\"target\": \"someTarget\"}";
+    String badRequestPath = "/collections/" + COLL_NAME + "/migrate";
+    testException(new XMLResponseParser(), 404, notFoundPath, payload);
+    testException(new JsonMapResponseParser(), 404, notFoundPath, payload);
+    testException(new JavaBinResponseParser(), 404, notFoundPath, payload);
+    testException(new XMLResponseParser(), 400, badRequestPath, payload);
+    testException(new JavaBinResponseParser(), 400, badRequestPath, payload);
+    testException(new JsonMapResponseParser(), 400, badRequestPath, payload);
   }
 
   @Test
@@ -172,6 +177,97 @@ public class V2ApiIntegrationTest extends SolrCloudTestCase {
 
     assertEquals(200, response.getStatus());
     assertEquals("application/json", response.getHeaders().get("Content-type"));
+  }
+
+  @Test
+  public void testSolrJRequestsResponseFormatViaAcceptHeader() throws Exception {
+    final var request = new GenericV2SolrRequest(SolrRequest.METHOD.GET, "/collections");
+    request.setResponseParser(new XMLResponseParser());
+
+    final NamedList<Object> response = cluster.getSolrClient().request(request);
+
+    assertEquals(0, response._get(List.of("responseHeader", "status"), null));
+    assertTrue(((List<?>) response.get("collections")).contains(COLL_NAME));
+  }
+
+  @Test
+  public void testSolrJJavabinClientCanParseV2Errors() {
+    final var request =
+        new GenericV2SolrRequest(SolrRequest.METHOD.DELETE, "/collections/coll-does-not-exist");
+    request.setResponseParser(new JavaBinResponseParser());
+
+    final var ex =
+        expectThrows(RemoteSolrException.class, () -> request.process(cluster.getSolrClient()));
+    assertRSECodeAndMessage(ex, 400, "Could not find collection", "coll-does-not-exist");
+    // A JSON error body also carries the message above, but only inside a mime-type mismatch.
+    assertThat(ex.getMessage(), not(containsString("Expected mime type")));
+  }
+
+  @Test
+  public void testErrorResponseHonorsAcceptPreference() throws Exception {
+    final String url =
+        cluster.getJettySolrRunner(0).getBaseURLV2() + "/collections/coll-does-not-exist";
+    final Map<String, String> expectedByAccept =
+        Map.of(
+            "application/json, application/xml;q=0.5", "application/json",
+            "application/xml, application/json;q=0.5", "application/xml",
+            "*/*, application/xml;q=0.5", "application/json",
+            "text/html", "application/json");
+    for (var entry : expectedByAccept.entrySet()) {
+      final var response =
+          getRawClient()
+              .newRequest(url)
+              .method("DELETE")
+              .headers(h -> h.add("Accept", entry.getKey()))
+              .send();
+
+      assertEquals(400, response.getStatus());
+      assertEquals(entry.getKey(), entry.getValue(), response.getMediaType());
+    }
+  }
+
+  @Test
+  public void testReloadHonorsAcceptOnNonHostingNode() throws Exception {
+    final String collection = "reload_one_replica";
+    CollectionAdminRequest.createCollection(collection, "conf1", 1, 1)
+        .process(cluster.getSolrClient());
+    try {
+      cluster.waitForActiveCollection(collection, 1, 1);
+      final Replica replica =
+          getCollectionState(collection).getSlice("shard1").getReplicas().iterator().next();
+      final JettySolrRunner hostingNode =
+          cluster.getJettySolrRunners().stream()
+              .filter(jetty -> jetty.getNodeName().equals(replica.getNodeName()))
+              .findFirst()
+              .orElseThrow();
+      final JettySolrRunner nonHostingNode =
+          cluster.getJettySolrRunners().stream()
+              .filter(jetty -> !jetty.getNodeName().equals(replica.getNodeName()))
+              .findFirst()
+              .orElseThrow();
+
+      for (JettySolrRunner target : List.of(hostingNode, nonHostingNode)) {
+        try (SolrCore before = hostingNode.getCoreContainer().getCore(replica.getCoreName());
+            var client = new HttpJettySolrClient.Builder(target.getBaseUrl().toString()).build()) {
+          assertNotNull(before);
+          final V2Request request =
+              new V2Request.Builder("/collections/" + collection + "/reload")
+                  .withMethod(SolrRequest.METHOD.POST)
+                  .withPayload("{}")
+                  .build();
+          request.setResponseParser(new JavaBinResponseParser());
+
+          final V2Response response = request.process(client);
+          assertEquals("Reload through " + target.getNodeName(), 0, response.getStatus());
+          try (SolrCore after = hostingNode.getCoreContainer().getCore(replica.getCoreName())) {
+            assertNotNull(after);
+            assertNotSame("Reload must replace the hosted core", before, after);
+          }
+        }
+      }
+    } finally {
+      CollectionAdminRequest.deleteCollection(collection).process(cluster.getSolrClient());
+    }
   }
 
   private HttpClient getRawClient() {

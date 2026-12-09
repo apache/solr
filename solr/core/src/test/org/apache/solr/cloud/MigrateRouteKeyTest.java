@@ -19,14 +19,18 @@ package org.apache.solr.cloud;
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.impl.CloudSolrClient;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
+import org.apache.solr.client.solrj.request.CollectionsApi;
 import org.apache.solr.client.solrj.request.SolrQuery;
 import org.apache.solr.client.solrj.response.QueryResponse;
+import org.apache.solr.client.solrj.response.RequestStatusState;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.cloud.DocCollection;
 import org.apache.solr.common.cloud.Replica;
@@ -101,6 +105,58 @@ public class MigrateRouteKeyTest extends SolrCloudTestCase {
   }
 
   @Test
+  public void updateSucceedsAfterMigrateTargetIsDeleted() throws Exception {
+    String sourceCollection = "deletedMigrateTarget-source";
+    CollectionAdminRequest.createCollection(sourceCollection, "conf", 1, 2)
+        .process(cluster.getSolrClient());
+    String targetCollection = "deletedMigrateTarget-target";
+    CollectionAdminRequest.createCollection(targetCollection, "conf", 1, 1)
+        .process(cluster.getSolrClient());
+
+    cluster.getSolrClient().add(sourceCollection, new SolrInputDocument("id", "a!1"));
+    cluster.getSolrClient().commit(sourceCollection);
+
+    invokeCollectionMigration(
+        CollectionAdminRequest.migrateData(sourceCollection, targetCollection, "a!")
+            .setForwardTimeout(45));
+    waitForState(
+        "Expected to find routing rule for split key a",
+        sourceCollection,
+        c -> {
+          if (c == null) return false;
+          Map<String, RoutingRule> routingRules = c.getSlice("shard1").getRoutingRules();
+          return routingRules != null && routingRules.containsKey("a!");
+        });
+
+    CollectionAdminRequest.deleteCollection(targetCollection).process(cluster.getSolrClient());
+    waitForState("Expected target collection deletion", targetCollection, c -> c == null);
+
+    cluster.getSolrClient().add(sourceCollection, new SolrInputDocument("id", "a!2"));
+    cluster.getSolrClient().commit(sourceCollection);
+
+    DocCollection sourceState = getCollectionState(sourceCollection);
+    assertEquals(2, sourceState.getSlice("shard1").getReplicas().size());
+    for (Replica replica : sourceState.getSlice("shard1")) {
+      var replicaClient = cluster.getSolrClient(replica);
+      SolrQuery query = new SolrQuery("id:\"a!2\"");
+      query.set("distrib", false);
+      assertEquals(
+          "Document missing from replica " + replica.getName(),
+          1,
+          replicaClient.query(query).getResults().getNumFound());
+    }
+
+    waitForState(
+        "Expected dangling routing rule removal",
+        sourceCollection,
+        c -> {
+          if (c == null) return false;
+          Map<String, RoutingRule> routingRules = c.getSlice("shard1").getRoutingRules();
+          return routingRules == null || !routingRules.containsKey("a!");
+        });
+  }
+
+  @Test
   public void multipleShardMigrateTest() throws Exception {
 
     String sourceCollection = "sourceCollection";
@@ -134,56 +190,139 @@ public class MigrateRouteKeyTest extends SolrCloudTestCase {
 
     DocCollection state = getCollectionState(targetCollection);
     Replica replica = state.replicaStream().findFirst().orElseThrow();
-    try (SolrClient collectionClient = getHttpSolrClient(replica)) {
+    SolrClient collectionClient = cluster.getSolrClient(replica);
+    SolrQuery solrQuery = new SolrQuery("*:*");
+    assertEquals(
+        "DocCount on target collection does not match",
+        0,
+        collectionClient.query(solrQuery).getResults().getNumFound());
 
-      SolrQuery solrQuery = new SolrQuery("*:*");
-      assertEquals(
-          "DocCount on target collection does not match",
-          0,
-          collectionClient.query(solrQuery).getResults().getNumFound());
+    invokeCollectionMigration(
+        CollectionAdminRequest.migrateData(
+                sourceCollection, targetCollection, splitKey + "/" + BIT_SEP + "!")
+            .setForwardTimeout(45));
 
-      invokeCollectionMigration(
-          CollectionAdminRequest.migrateData(
-                  sourceCollection, targetCollection, splitKey + "/" + BIT_SEP + "!")
-              .setForwardTimeout(45));
+    long finishTime = System.nanoTime();
 
-      long finishTime = System.nanoTime();
+    indexer.join();
+    splitKeyCount += indexer.getSplitKeyCount();
 
-      indexer.join();
-      splitKeyCount += indexer.getSplitKeyCount();
-
-      try {
-        cluster.getSolrClient().deleteById(sourceCollection, "a/" + BIT_SEP + "!104");
-        splitKeyCount--;
-      } catch (Exception e) {
-        log.warn("Error deleting document a/{}!104", BIT_SEP, e);
-      }
-      cluster.getSolrClient().commit(sourceCollection);
-      collectionClient.commit();
-
-      solrQuery = new SolrQuery("*:*").setRows(1000);
-      QueryResponse response = collectionClient.query(solrQuery);
-      log.info("Response from target collection: {}", response);
-      assertEquals(
-          "DocCount on target collection does not match",
-          splitKeyCount,
-          response.getResults().getNumFound());
-
-      waitForState(
-          "Expected to find routing rule for split key " + splitKey,
-          sourceCollection,
-          c -> {
-            if (c == null) return false;
-            Slice shard = c.getSlice("shard2");
-            if (shard == null) return false;
-            if (shard.getRoutingRules() == null || shard.getRoutingRules().isEmpty()) return false;
-            if (shard.getRoutingRules().get(splitKey + "!") == null) return false;
-            return true;
-          });
-
-      boolean ruleRemoved = waitForRuleToExpire(sourceCollection, "shard2", splitKey, finishTime);
-      assertTrue("Routing rule was not expired", ruleRemoved);
+    try {
+      cluster.getSolrClient().deleteById(sourceCollection, "a/" + BIT_SEP + "!104");
+      splitKeyCount--;
+    } catch (Exception e) {
+      log.warn("Error deleting document a/{}!104", BIT_SEP, e);
     }
+    cluster.getSolrClient().commit(sourceCollection);
+    collectionClient.commit();
+
+    solrQuery = new SolrQuery("*:*").setRows(1000);
+    QueryResponse response = collectionClient.query(solrQuery);
+    log.info("Response from target collection: {}", response);
+    assertEquals(
+        "DocCount on target collection does not match",
+        splitKeyCount,
+        response.getResults().getNumFound());
+
+    waitForState(
+        "Expected to find routing rule for split key " + splitKey,
+        sourceCollection,
+        c -> {
+          if (c == null) return false;
+          Slice shard = c.getSlice("shard2");
+          if (shard == null) return false;
+          if (shard.getRoutingRules() == null || shard.getRoutingRules().isEmpty()) return false;
+          if (shard.getRoutingRules().get(splitKey + "!") == null) return false;
+          return true;
+        });
+
+    boolean ruleRemoved = waitForRuleToExpire(sourceCollection, "shard2", splitKey, finishTime);
+    assertTrue("Routing rule was not expired", ruleRemoved);
+  }
+
+  @Test
+  public void testMigrateDocs() throws Exception {
+    final String source = "v2MigrateSource";
+    final String target = "v2MigrateTarget";
+    createMigrationCollections(source, target);
+
+    final var request = new CollectionsApi.MigrateDocs(source);
+    request.setTarget(target);
+    request.setSplitKey("a!");
+    request.setForwardTimeout(45);
+    final var response = request.process(cluster.getSolrClient());
+    assertEquals(0, response.responseHeader.status);
+
+    assertMigrationResult(source, target);
+  }
+
+  @Test
+  public void testMigrateDocsAsyncWithAliases() throws Exception {
+    final String source = "v2MigrateAsyncSource";
+    final String target = "v2MigrateAsyncTarget";
+    final String sourceAlias = "v2MigrateSourceAlias";
+    final String targetAlias = "v2MigrateTargetAlias";
+    final String asyncId = "v2MigrateAsyncId";
+    createMigrationCollections(source, target);
+    CollectionAdminRequest.createAlias(sourceAlias, source).process(cluster.getSolrClient());
+    CollectionAdminRequest.createAlias(targetAlias, target).process(cluster.getSolrClient());
+
+    final var request = new CollectionsApi.MigrateDocs(sourceAlias);
+    request.setTarget(targetAlias);
+    request.setSplitKey("a!");
+    request.setForwardTimeout(45);
+    request.setFollowAliases(true);
+    request.setAsync(asyncId);
+    final var response = request.process(cluster.getSolrClient());
+    assertEquals(0, response.responseHeader.status);
+
+    assertEquals(asyncId, response.requestId);
+    assertEquals(
+        RequestStatusState.COMPLETED,
+        CollectionAdminRequest.requestStatus(asyncId).waitFor(cluster.getSolrClient(), 120));
+    assertMigrationResult(source, target);
+  }
+
+  private void createMigrationCollections(String source, String target) throws Exception {
+    CollectionAdminRequest.createCollection(source, "conf", 1, 1).process(cluster.getSolrClient());
+    CollectionAdminRequest.createCollection(target, "conf", 1, 1).process(cluster.getSolrClient());
+    cluster.waitForActiveCollection(source, 1, 1);
+    cluster.waitForActiveCollection(target, 1, 1);
+    cluster.getSolrClient().add(source, new SolrInputDocument("id", "a!1"));
+    cluster.getSolrClient().add(source, new SolrInputDocument("id", "b!1"));
+    cluster.getSolrClient().add(target, new SolrInputDocument("id", "existing!1"));
+    cluster.getSolrClient().commit(source);
+    cluster.getSolrClient().commit(target);
+  }
+
+  private void assertMigrationResult(String source, String target) throws Exception {
+    waitForState(
+        "Expected a routing rule for split key a!",
+        source,
+        c -> {
+          if (c == null) {
+            return false;
+          }
+          Map<String, RoutingRule> rules = c.getSlice("shard1").getRoutingRules();
+          return rules != null && rules.containsKey("a!");
+        });
+
+    assertEquals(
+        target,
+        getCollectionState(source)
+            .getSlice("shard1")
+            .getRoutingRules()
+            .get("a!")
+            .getTargetCollectionName());
+    cluster.getSolrClient().commit(target);
+    final var documents =
+        cluster.getSolrClient().query(target, new SolrQuery("*:*").setFields("id")).getResults();
+    assertEquals(2, documents.getNumFound());
+    assertEquals(
+        Set.of("a!1", "existing!1"),
+        documents.stream()
+            .map(document -> document.getFieldValue("id"))
+            .collect(Collectors.toSet()));
   }
 
   static class Indexer extends Thread {

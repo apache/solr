@@ -20,6 +20,7 @@ package org.apache.solr.s3;
 import com.adobe.testing.s3mock.testcontainers.S3MockContainer;
 import java.lang.invoke.MethodHandles;
 import java.net.URI;
+import org.apache.solr.util.TestcontainersUtil;
 import org.junit.Assume;
 import org.junit.rules.ExternalResource;
 import org.slf4j.Logger;
@@ -55,14 +56,11 @@ public class S3MockContainerRule extends ExternalResource {
 
   @Override
   protected void before() {
+    TestcontainersUtil.assumeContainerAvailable(S3MOCK_DOCKER_IMAGE);
     s3MockContainer =
         new S3MockContainer(DockerImageName.parse(S3MOCK_DOCKER_IMAGE))
             .withInitialBuckets(bucketName);
-    try {
-      s3MockContainer.start();
-    } catch (Throwable t) {
-      Assume.assumeNoException("Docker/Testcontainers not available; skipping test", t);
-    }
+    s3MockContainer.start();
   }
 
   @Override

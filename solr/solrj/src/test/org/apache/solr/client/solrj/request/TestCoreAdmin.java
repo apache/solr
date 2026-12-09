@@ -41,7 +41,16 @@ import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrCore;
 import org.junit.Test;
 
+@SuppressWarnings("deprecation") // the embedded base class is deprecated, not this test
 public class TestCoreAdmin extends AbstractEmbeddedSolrServerTestCase {
+
+  @Test
+  @SuppressWarnings("deprecation")
+  public void testAdminRequestsChooseExplicitHttpMethods() {
+    assertEquals(METHOD.POST, new CoreAdminRequest().getMethod());
+    assertEquals(METHOD.POST, new CoreAdminRequest.Create().getMethod());
+    assertEquals(METHOD.GET, new CoreAdminRequest.ListSnapshots().getMethod());
+  }
 
   @Test
   public void testConfigSet() throws Exception {

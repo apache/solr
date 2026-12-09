@@ -32,6 +32,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.zip.GZIPOutputStream;
@@ -58,7 +59,13 @@ import org.apache.solr.client.solrj.io.stream.metrics.SumMetric;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.cloud.SolrCloudTestCase;
+import org.apache.solr.common.SolrException;
+import org.apache.solr.common.cloud.CompositeIdRouter;
+import org.apache.solr.common.cloud.DocCollection;
+import org.apache.solr.common.cloud.Slice;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.params.ShardParams;
+import org.apache.solr.common.util.URLUtil;
 import org.apache.solr.core.CoreDescriptor;
 import org.apache.solr.embedded.JettySolrRunner;
 import org.junit.Assume;
@@ -309,7 +316,12 @@ public class StreamExpressionTest extends SolrCloudTestCase {
 
       ModifiableSolrParams solrParams = new ModifiableSolrParams();
       solrParams.add("expr", "sort(search(" + COLLECTIONORALIAS + "), by=\"a_i asc\")");
-      SolrStream solrStream = new SolrStream(shardUrls.get(0), "/stream", solrParams);
+      SolrStream solrStream =
+          new SolrStream(
+              URLUtil.extractBaseUrl(shardUrls.get(0)),
+              URLUtil.extractCoreFromCoreUrl(shardUrls.get(0)),
+              "/stream",
+              solrParams);
       solrStream.setStreamContext(streamContext);
       tuples = getTuples(solrStream);
       assertEquals(5, tuples.size());
@@ -343,7 +355,12 @@ public class StreamExpressionTest extends SolrCloudTestCase {
           "sort(search("
               + COLLECTIONORALIAS
               + ", q=\"*:*\", fl=\"id,a_i\", sort=\"a_i asc\", partitionKeys=\"id\", qt=\"/export\"), by=\"a_i asc\")");
-      solrStream = new SolrStream(shardUrls.get(0), "/stream", solrParams);
+      solrStream =
+          new SolrStream(
+              URLUtil.extractBaseUrl(shardUrls.get(0)),
+              URLUtil.extractCoreFromCoreUrl(shardUrls.get(0)),
+              "/stream",
+              solrParams);
       solrStream.setStreamContext(streamContext);
       tuples = getTuples(solrStream);
       assertEquals(5, tuples.size());
@@ -387,7 +404,12 @@ public class StreamExpressionTest extends SolrCloudTestCase {
       solrParams.add(
           "expr",
           "sql(" + COLLECTIONORALIAS + ", stmt=\"select id from collection1 order by a_i asc\")");
-      SolrStream solrStream = new SolrStream(shardUrls.get(0), "/stream", solrParams);
+      SolrStream solrStream =
+          new SolrStream(
+              URLUtil.extractBaseUrl(shardUrls.get(0)),
+              URLUtil.extractCoreFromCoreUrl(shardUrls.get(0)),
+              "/stream",
+              solrParams);
       solrStream.setStreamContext(streamContext);
       tuples = getTuples(solrStream);
       assertEquals(5, tuples.size());
@@ -396,13 +418,235 @@ public class StreamExpressionTest extends SolrCloudTestCase {
       // Test with using the default collection
       solrParams = new ModifiableSolrParams();
       solrParams.add("expr", "sql(stmt=\"select id from collection1 order by a_i asc\")");
-      solrStream = new SolrStream(shardUrls.get(0), "/stream", solrParams);
+      solrStream =
+          new SolrStream(
+              URLUtil.extractBaseUrl(shardUrls.get(0)),
+              URLUtil.extractCoreFromCoreUrl(shardUrls.get(0)),
+              "/stream",
+              solrParams);
       solrStream.setStreamContext(streamContext);
       tuples = getTuples(solrStream);
       assertEquals(5, tuples.size());
       assertOrder(tuples, 0, 1, 2, 3, 4);
 
     } finally {
+      solrClientCache.close();
+    }
+  }
+
+  @Test
+  public void testCloudSolrStreamWithRouteParam() throws Exception {
+    final String routeCollection = "routeCollection";
+    CollectionAdminRequest.createCollectionWithImplicitRouter(routeCollection, "conf", "a,b,c", 1)
+        .process(cluster.getSolrClient());
+    cluster.waitForActiveCollection(routeCollection, 3, 3);
+
+    StreamContext streamContext = new StreamContext();
+    SolrClientCache solrClientCache = new SolrClientCache();
+    streamContext.setSolrClientCache(solrClientCache);
+    try {
+      new UpdateRequest()
+          .add(id, "0", "a_i", "0")
+          .add(id, "1", "a_i", "1")
+          .add(id, "2", "a_i", "2")
+          .withRoute("a")
+          .process(cluster.getSolrClient(), routeCollection);
+      new UpdateRequest()
+          .add(id, "3", "a_i", "3")
+          .add(id, "4", "a_i", "4")
+          .withRoute("b")
+          .process(cluster.getSolrClient(), routeCollection);
+      new UpdateRequest()
+          .add(id, "5", "a_i", "5")
+          .withRoute("c")
+          .commit(cluster.getSolrClient(), routeCollection);
+
+      CloudSolrClient cloudSolrClient = cluster.getSolrClient();
+
+      assertEquals(Set.of("a"), routedSliceNames(routeCollection, cloudSolrClient, "a"));
+      assertEquals(Set.of("a", "c"), routedSliceNames(routeCollection, cloudSolrClient, "a,c"));
+      assertEquals(
+          3,
+          CloudSolrStream.getSlices(
+                  routeCollection, cloudSolrClient, true, new ModifiableSolrParams())
+              .size());
+
+      StreamFactory factory =
+          new StreamFactory()
+              .withDefaultSolrConnection(solrConnection)
+              .withCollectionUseThisConnection(routeCollection, solrConnection);
+
+      assertRouteQuery(routeCollection, factory, streamContext, "a", 1, new int[] {0, 1, 2});
+      assertRouteQuery(routeCollection, factory, streamContext, "a,c", 2, new int[] {0, 1, 2, 5});
+      assertRouteQuery(
+          routeCollection, factory, streamContext, null, 3, new int[] {0, 1, 2, 3, 4, 5});
+    } finally {
+      CollectionAdminRequest.deleteCollection(routeCollection).process(cluster.getSolrClient());
+      solrClientCache.close();
+    }
+  }
+
+  private Set<String> routedSliceNames(
+      String collection, CloudSolrClient cloudSolrClient, String routeKey) throws IOException {
+    ModifiableSolrParams params = new ModifiableSolrParams();
+    params.add(ShardParams._ROUTE_, routeKey);
+    return CloudSolrStream.getSlices(collection, cloudSolrClient, true, params).stream()
+        .map(Slice::getName)
+        .collect(Collectors.toSet());
+  }
+
+  private void assertRouteQuery(
+      String collection,
+      StreamFactory factory,
+      StreamContext streamContext,
+      String routeKey,
+      int expectedStreamCount,
+      int[] expectedIds)
+      throws Exception {
+    CloudSolrStream stream = routeStream(collection, factory, streamContext, routeKey);
+    List<Tuple> tuples = getTuples(stream);
+    assertEquals(expectedStreamCount, stream.children().size());
+    assertEquals(expectedIds.length, tuples.size());
+    assertOrderOf(tuples, "a_i", expectedIds);
+  }
+
+  private CloudSolrStream routeStream(
+      String collection, StreamFactory factory, StreamContext streamContext, String routeKey)
+      throws IOException {
+    String routeClause = routeKey == null ? "" : ", _route_=\"" + routeKey + "\"";
+    StreamExpression expression =
+        StreamExpressionParser.parse(
+            "search("
+                + collection
+                + ", q=*:*, fl=\"id,a_i\", sort=\"a_i asc\""
+                + routeClause
+                + ")");
+    CloudSolrStream stream = new CloudSolrStream(expression, factory);
+    stream.setStreamContext(streamContext);
+    return stream;
+  }
+
+  @Test
+  public void testCloudSolrStreamWithCompositeIdRoute() throws Exception {
+    new UpdateRequest()
+        .add(id, "user1!0", "a_i", "0")
+        .add(id, "user1!1", "a_i", "1")
+        .add(id, "user1!2", "a_i", "2")
+        .add(id, "user2!3", "a_i", "3")
+        .add(id, "user2!4", "a_i", "4")
+        .commit(cluster.getSolrClient(), COLLECTIONORALIAS);
+
+    CloudSolrClient cloudSolrClient = cluster.getSolrClient();
+    String realCollection =
+        cloudSolrClient.getClusterStateProvider().resolveAlias(COLLECTIONORALIAS).get(0);
+    DocCollection docCollection = cloudSolrClient.getClusterState().getCollection(realCollection);
+    assertEquals(
+        "This test requires the compositeId router",
+        CompositeIdRouter.NAME,
+        docCollection.getRouter().getName());
+
+    ModifiableSolrParams routeParams = new ModifiableSolrParams();
+    routeParams.add(ShardParams._ROUTE_, "user1!");
+    Set<String> expected =
+        docCollection.getRouter().getSearchSlices("user1!", routeParams, docCollection).stream()
+            .map(Slice::getName)
+            .collect(Collectors.toSet());
+    Set<String> routedSliceNames =
+        CloudSolrStream.getSlices(COLLECTIONORALIAS, cloudSolrClient, true, routeParams).stream()
+            .map(Slice::getName)
+            .collect(Collectors.toSet());
+    assertEquals(
+        "getSlices should match the compositeId router's slice selection",
+        expected,
+        routedSliceNames);
+
+    StreamFactory factory =
+        new StreamFactory()
+            .withDefaultSolrConnection(solrConnection)
+            .withCollectionUseThisConnection(COLLECTIONORALIAS, solrConnection);
+    StreamContext streamContext = new StreamContext();
+    SolrClientCache solrClientCache = new SolrClientCache();
+    streamContext.setSolrClientCache(solrClientCache);
+    try {
+      StreamExpression expression =
+          StreamExpressionParser.parse(
+              "search("
+                  + COLLECTIONORALIAS
+                  + ", q=*:*, fq=\"id:user1!*\", fl=\"id,a_i\", sort=\"a_i asc\", _route_=\"user1!\")");
+      CloudSolrStream stream = new CloudSolrStream(expression, factory);
+      stream.setStreamContext(streamContext);
+      List<Tuple> tuples = getTuples(stream);
+      assertEquals(
+          "search() should open one SolrStream per routed slice",
+          routedSliceNames.size(),
+          stream.children().size());
+      assertEquals(3, tuples.size());
+      assertOrderOf(tuples, "a_i", 0, 1, 2);
+    } finally {
+      solrClientCache.close();
+    }
+  }
+
+  @Test
+  public void testCloudSolrStreamWithEmptyRoute() throws Exception {
+    new UpdateRequest()
+        .add(id, "0", "a_i", "0")
+        .add(id, "1", "a_i", "1")
+        .add(id, "2", "a_i", "2")
+        .commit(cluster.getSolrClient(), COLLECTIONORALIAS);
+
+    CloudSolrClient cloudSolrClient = cluster.getSolrClient();
+    String realCollection =
+        cloudSolrClient.getClusterStateProvider().resolveAlias(COLLECTIONORALIAS).get(0);
+    DocCollection docCollection = cloudSolrClient.getClusterState().getCollection(realCollection);
+    int activeSliceCount = docCollection.getActiveSlices().size();
+
+    ModifiableSolrParams emptyRouteParams = new ModifiableSolrParams();
+    emptyRouteParams.add(ShardParams._ROUTE_, "");
+    List<Slice> slices =
+        CloudSolrStream.getSlices(COLLECTIONORALIAS, cloudSolrClient, true, emptyRouteParams);
+    assertEquals(
+        "Empty _route_ should fall back to all active slices", activeSliceCount, slices.size());
+  }
+
+  @Test
+  public void testCloudSolrStreamWithInvalidRoute() throws Exception {
+    final String routeCollection = "invalidRouteCollection";
+    CollectionAdminRequest.createCollectionWithImplicitRouter(routeCollection, "conf", "a,b", 1)
+        .process(cluster.getSolrClient());
+    cluster.waitForActiveCollection(routeCollection, 2, 2);
+
+    StreamContext streamContext = new StreamContext();
+    SolrClientCache solrClientCache = new SolrClientCache();
+    streamContext.setSolrClientCache(solrClientCache);
+    try {
+      new UpdateRequest()
+          .add(id, "0", "a_i", "0")
+          .withRoute("a")
+          .commit(cluster.getSolrClient(), routeCollection);
+
+      CloudSolrClient cloudSolrClient = cluster.getSolrClient();
+      ModifiableSolrParams badRouteParams = new ModifiableSolrParams();
+      badRouteParams.add(ShardParams._ROUTE_, "doesNotExist");
+
+      SolrException ex =
+          expectThrows(
+              SolrException.class,
+              () ->
+                  CloudSolrStream.getSlices(
+                      routeCollection, cloudSolrClient, true, badRouteParams));
+      assertTrue(
+          "Error should mention the missing shard", ex.getMessage().contains("doesNotExist"));
+
+      StreamFactory factory =
+          new StreamFactory()
+              .withDefaultSolrConnection(solrConnection)
+              .withCollectionUseThisConnection(routeCollection, solrConnection);
+      expectThrows(
+          IOException.class,
+          () -> getTuples(routeStream(routeCollection, factory, streamContext, "doesNotExist")));
+    } finally {
+      CollectionAdminRequest.deleteCollection(routeCollection).process(cluster.getSolrClient());
       solrClientCache.close();
     }
   }
@@ -519,8 +763,7 @@ public class StreamExpressionTest extends SolrCloudTestCase {
           .add(id, "1", "a_s", "hello1", "a_i", "1", "a_f", "1")
           .commit(cluster.getSolrClient(), COLLECTIONORALIAS);
 
-      String url =
-          cluster.getJettySolrRunners().get(0).getBaseUrl().toString() + "/" + COLLECTIONORALIAS;
+      String url = cluster.getJettySolrRunners().get(0).getBaseUrl().toString();
       List<Tuple> tuples;
       TupleStream stream;
 
@@ -536,7 +779,7 @@ public class StreamExpressionTest extends SolrCloudTestCase {
           "q2",
           "search(" + COLLECTIONORALIAS + ", q=\"id:(1)\", fl=\"id,a_s,a_i,a_f\", sort=${mySort})");
       sParams.set("mySort", "a_f asc");
-      stream = new SolrStream(url, "/stream", sParams);
+      stream = new SolrStream(url, COLLECTIONORALIAS, "/stream", sParams);
       tuples = getTuples(stream);
 
       assertEquals(4, tuples.size());
@@ -544,7 +787,7 @@ public class StreamExpressionTest extends SolrCloudTestCase {
 
       // Basic test desc
       sParams.set("mySort", "a_f desc");
-      stream = new SolrStream(url, "/stream", sParams);
+      stream = new SolrStream(url, COLLECTIONORALIAS, "/stream", sParams);
       tuples = getTuples(stream);
 
       assertEquals(4, tuples.size());
@@ -557,7 +800,7 @@ public class StreamExpressionTest extends SolrCloudTestCase {
               + COLLECTIONORALIAS
               + ", q=\"id:(1 2)\", fl=\"id,a_s,a_i,a_f\", sort=${mySort})");
       sParams.set("mySort", "\"a_f asc, a_s asc\"");
-      stream = new SolrStream(url, "/stream", sParams);
+      stream = new SolrStream(url, COLLECTIONORALIAS, "/stream", sParams);
       tuples = getTuples(stream);
 
       assertEquals(5, tuples.size());
@@ -1061,7 +1304,12 @@ public class StreamExpressionTest extends SolrCloudTestCase {
       ModifiableSolrParams solrParams = new ModifiableSolrParams();
       solrParams.add("expr", expr);
       solrParams.add("myCollection.shards", buf.toString());
-      SolrStream solrStream = new SolrStream(shardUrls.get(0), "/stream", solrParams);
+      SolrStream solrStream =
+          new SolrStream(
+              URLUtil.extractBaseUrl(shardUrls.get(0)),
+              URLUtil.extractCoreFromCoreUrl(shardUrls.get(0)),
+              "/stream",
+              solrParams);
       tuples = getTuples(solrStream);
       assertEquals(1, tuples.size());
 
@@ -1091,7 +1339,12 @@ public class StreamExpressionTest extends SolrCloudTestCase {
       try {
         ModifiableSolrParams solrParamsBad = new ModifiableSolrParams();
         solrParamsBad.add("expr", expr);
-        solrStream = new SolrStream(shardUrls.get(0), "/stream", solrParamsBad);
+        solrStream =
+            new SolrStream(
+                URLUtil.extractBaseUrl(shardUrls.get(0)),
+                URLUtil.extractCoreFromCoreUrl(shardUrls.get(0)),
+                "/stream",
+                solrParamsBad);
         tuples = getTuples(solrStream);
         throw new Exception("Exception should have been thrown above");
       } catch (IOException e) {
@@ -1125,9 +1378,8 @@ public class StreamExpressionTest extends SolrCloudTestCase {
         "facet2D(collection1, q=\"*:*\", x=\"diseases_s\", y=\"symptoms_s\", dimensions=\"3,1\", count(*))";
     paramsLoc.set("expr", expr);
 
-    String url =
-        cluster.getJettySolrRunners().get(0).getBaseUrl().toString() + "/" + COLLECTIONORALIAS;
-    TupleStream solrStream = new SolrStream(url, "/stream", paramsLoc);
+    String url = cluster.getJettySolrRunners().get(0).getBaseUrl().toString();
+    TupleStream solrStream = new SolrStream(url, COLLECTIONORALIAS, "/stream", paramsLoc);
 
     StreamContext context = new StreamContext();
     solrStream.setStreamContext(context);
@@ -1154,7 +1406,7 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     expr = "facet2D(collection1, x=\"diseases_s\", y=\"symptoms_s\", dimensions=\"3,1\")";
     paramsLoc.set("expr", expr);
 
-    solrStream = new SolrStream(url, "/stream", paramsLoc);
+    solrStream = new SolrStream(url, COLLECTIONORALIAS, "/stream", paramsLoc);
 
     context = new StreamContext();
     solrStream.setStreamContext(context);
@@ -1182,7 +1434,7 @@ public class StreamExpressionTest extends SolrCloudTestCase {
         "facet2D(collection1, q=\"*:*\", x=\"diseases_s\", y=\"symptoms_s\", dimensions=\"3,1\", sum(cases_i))";
     paramsLoc.set("expr", expr);
 
-    solrStream = new SolrStream(url, "/stream", paramsLoc);
+    solrStream = new SolrStream(url, COLLECTIONORALIAS, "/stream", paramsLoc);
 
     context = new StreamContext();
     solrStream.setStreamContext(context);
@@ -1210,7 +1462,7 @@ public class StreamExpressionTest extends SolrCloudTestCase {
         "facet2D(collection1, q=\"*:*\", x=\"diseases_s\", y=\"symptoms_s\", dimensions=\"3,1\", avg(cases_i))";
     paramsLoc.set("expr", expr);
 
-    solrStream = new SolrStream(url, "/stream", paramsLoc);
+    solrStream = new SolrStream(url, COLLECTIONORALIAS, "/stream", paramsLoc);
 
     context = new StreamContext();
     solrStream.setStreamContext(context);
@@ -1238,7 +1490,7 @@ public class StreamExpressionTest extends SolrCloudTestCase {
         "facet2D(collection1, q=\"*:*\", x=\"diseases_s\", y=\"symptoms_s\", dimensions=\"2,2\")";
     paramsLoc.set("expr", expr);
 
-    solrStream = new SolrStream(url, "/stream", paramsLoc);
+    solrStream = new SolrStream(url, COLLECTIONORALIAS, "/stream", paramsLoc);
 
     context = new StreamContext();
     solrStream.setStreamContext(context);
@@ -2236,7 +2488,12 @@ public class StreamExpressionTest extends SolrCloudTestCase {
       solrParams.add(
           "expr",
           "search(\"collection1, collection2\", q=\"*:*\", fl=\"id, a_i\", rows=50, sort=\"a_i asc\")");
-      SolrStream solrStream = new SolrStream(shardUrls.get(0), "/stream", solrParams);
+      SolrStream solrStream =
+          new SolrStream(
+              URLUtil.extractBaseUrl(shardUrls.get(0)),
+              URLUtil.extractCoreFromCoreUrl(shardUrls.get(0)),
+              "/stream",
+              solrParams);
       solrStream.setStreamContext(streamContext);
       tuples = getTuples(solrStream);
       assertEquals(10, tuples.size());
@@ -2248,7 +2505,12 @@ public class StreamExpressionTest extends SolrCloudTestCase {
       solrParams.add(
           "expr",
           "search(\"collection1, collection2\", q=\"*:*\", fl=\"id, a_i\", sort=\"a_i asc\", path=\"/export\")");
-      solrStream = new SolrStream(shardUrls.get(0), "/stream", solrParams);
+      solrStream =
+          new SolrStream(
+              URLUtil.extractBaseUrl(shardUrls.get(0)),
+              URLUtil.extractCoreFromCoreUrl(shardUrls.get(0)),
+              "/stream",
+              solrParams);
       solrStream.setStreamContext(streamContext);
       tuples = getTuples(solrStream);
       assertEquals(10, tuples.size());
@@ -2258,7 +2520,12 @@ public class StreamExpressionTest extends SolrCloudTestCase {
       solrParams.add(
           "expr",
           "facet(\"collection1, collection2\", q=\"*:*\", buckets=\"a_s\", bucketSorts=\"count(*) asc\", count(*))");
-      solrStream = new SolrStream(shardUrls.get(0), "/stream", solrParams);
+      solrStream =
+          new SolrStream(
+              URLUtil.extractBaseUrl(shardUrls.get(0)),
+              URLUtil.extractCoreFromCoreUrl(shardUrls.get(0)),
+              "/stream",
+              solrParams);
       solrStream.setStreamContext(streamContext);
       tuples = getTuples(solrStream);
       assertEquals(1, tuples.size());
@@ -2277,7 +2544,12 @@ public class StreamExpressionTest extends SolrCloudTestCase {
 
       solrParams = new ModifiableSolrParams();
       solrParams.add("expr", expr);
-      solrStream = new SolrStream(shardUrls.get(0), "/stream", solrParams);
+      solrStream =
+          new SolrStream(
+              URLUtil.extractBaseUrl(shardUrls.get(0)),
+              URLUtil.extractCoreFromCoreUrl(shardUrls.get(0)),
+              "/stream",
+              solrParams);
       solrStream.setStreamContext(streamContext);
       tuples = getTuples(solrStream);
       assertEquals(1, tuples.size());
@@ -2291,7 +2563,12 @@ public class StreamExpressionTest extends SolrCloudTestCase {
       solrParams.add(
           "expr",
           "parallel(collection1, sort=\"a_i asc\", workers=2, search(\"collection1, collection2\", q=\"*:*\", fl=\"id, a_i\", sort=\"a_i asc\", path=\"/export\", partitionKeys=\"a_s\"))");
-      solrStream = new SolrStream(shardUrls.get(0), "/stream", solrParams);
+      solrStream =
+          new SolrStream(
+              URLUtil.extractBaseUrl(shardUrls.get(0)),
+              URLUtil.extractCoreFromCoreUrl(shardUrls.get(0)),
+              "/stream",
+              solrParams);
       solrStream.setStreamContext(streamContext);
       tuples = getTuples(solrStream);
       assertEquals(10, tuples.size());
@@ -2941,9 +3218,8 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     ModifiableSolrParams paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", expr);
 
-    String url =
-        cluster.getJettySolrRunners().get(0).getBaseUrl().toString() + "/" + COLLECTIONORALIAS;
-    TupleStream solrStream = new SolrStream(url, "/stream", paramsLoc);
+    String url = cluster.getJettySolrRunners().get(0).getBaseUrl().toString();
+    TupleStream solrStream = new SolrStream(url, COLLECTIONORALIAS, "/stream", paramsLoc);
 
     StreamContext context = new StreamContext();
     solrStream.setStreamContext(context);
@@ -2956,7 +3232,7 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", expr);
 
-    solrStream = new SolrStream(url, "/stream", paramsLoc);
+    solrStream = new SolrStream(url, COLLECTIONORALIAS, "/stream", paramsLoc);
 
     solrStream.setStreamContext(context);
     tuples = getTuples(solrStream);
@@ -2968,7 +3244,7 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", expr);
 
-    solrStream = new SolrStream(url, "/stream", paramsLoc);
+    solrStream = new SolrStream(url, COLLECTIONORALIAS, "/stream", paramsLoc);
 
     solrStream.setStreamContext(context);
     tuples = getTuples(solrStream);
@@ -2980,7 +3256,7 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", expr);
 
-    solrStream = new SolrStream(url, "/stream", paramsLoc);
+    solrStream = new SolrStream(url, COLLECTIONORALIAS, "/stream", paramsLoc);
 
     solrStream.setStreamContext(context);
     tuples = getTuples(solrStream);
@@ -2996,7 +3272,7 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", expr);
 
-    solrStream = new SolrStream(url, "/stream", paramsLoc);
+    solrStream = new SolrStream(url, COLLECTIONORALIAS, "/stream", paramsLoc);
 
     solrStream.setStreamContext(context);
     tuples = getTuples(solrStream);
@@ -3012,7 +3288,7 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", expr);
 
-    solrStream = new SolrStream(url, "/stream", paramsLoc);
+    solrStream = new SolrStream(url, COLLECTIONORALIAS, "/stream", paramsLoc);
 
     solrStream.setStreamContext(context);
     tuples = getTuples(solrStream);
@@ -3038,9 +3314,8 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     ModifiableSolrParams paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", expr);
 
-    String url =
-        cluster.getJettySolrRunners().get(0).getBaseUrl().toString() + "/" + COLLECTIONORALIAS;
-    TupleStream solrStream = new SolrStream(url, "/stream", paramsLoc);
+    String url = cluster.getJettySolrRunners().get(0).getBaseUrl().toString();
+    TupleStream solrStream = new SolrStream(url, COLLECTIONORALIAS, "/stream", paramsLoc);
 
     StreamContext context = new StreamContext();
     solrStream.setStreamContext(context);
@@ -3142,9 +3417,8 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     ModifiableSolrParams paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", expr);
 
-    String url =
-        cluster.getJettySolrRunners().get(0).getBaseUrl().toString() + "/" + COLLECTIONORALIAS;
-    TupleStream solrStream = new SolrStream(url, "/stream", paramsLoc);
+    String url = cluster.getJettySolrRunners().get(0).getBaseUrl().toString();
+    TupleStream solrStream = new SolrStream(url, COLLECTIONORALIAS, "/stream", paramsLoc);
 
     StreamContext context = new StreamContext();
     solrStream.setStreamContext(context);
@@ -3214,7 +3488,7 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", expr);
 
-    solrStream = new SolrStream(url, "/stream", paramsLoc);
+    solrStream = new SolrStream(url, COLLECTIONORALIAS, "/stream", paramsLoc);
 
     solrStream.setStreamContext(context);
     tuples = getTuples(solrStream);
@@ -3268,7 +3542,7 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", expr);
 
-    solrStream = new SolrStream(url, "/stream", paramsLoc);
+    solrStream = new SolrStream(url, COLLECTIONORALIAS, "/stream", paramsLoc);
 
     solrStream.setStreamContext(context);
     tuples = getTuples(solrStream);
@@ -3322,7 +3596,7 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", expr);
 
-    solrStream = new SolrStream(url, "/stream", paramsLoc);
+    solrStream = new SolrStream(url, COLLECTIONORALIAS, "/stream", paramsLoc);
 
     solrStream.setStreamContext(context);
     tuples = getTuples(solrStream);
@@ -3385,7 +3659,7 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", expr);
 
-    solrStream = new SolrStream(url, "/stream", paramsLoc);
+    solrStream = new SolrStream(url, COLLECTIONORALIAS, "/stream", paramsLoc);
 
     solrStream.setStreamContext(context);
     tuples = getTuples(solrStream);
@@ -3563,7 +3837,7 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", expr);
 
-    solrStream = new SolrStream(url, "/stream", paramsLoc);
+    solrStream = new SolrStream(url, COLLECTIONORALIAS, "/stream", paramsLoc);
 
     solrStream.setStreamContext(context);
     tuples = getTuples(solrStream);
@@ -3625,9 +3899,8 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     ModifiableSolrParams paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", cat);
 
-    String url =
-        cluster.getJettySolrRunners().get(0).getBaseUrl().toString() + "/" + COLLECTIONORALIAS;
-    TupleStream solrStream = new SolrStream(url, "/stream", paramsLoc);
+    String url = cluster.getJettySolrRunners().get(0).getBaseUrl().toString();
+    TupleStream solrStream = new SolrStream(url, COLLECTIONORALIAS, "/stream", paramsLoc);
 
     StreamContext context = new StreamContext();
     solrStream.setStreamContext(context);
@@ -3656,9 +3929,8 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     ModifiableSolrParams paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", expr);
 
-    String url =
-        cluster.getJettySolrRunners().get(0).getBaseUrl().toString() + "/" + COLLECTIONORALIAS;
-    TupleStream solrStream = new SolrStream(url, "/stream", paramsLoc);
+    String url = cluster.getJettySolrRunners().get(0).getBaseUrl().toString();
+    TupleStream solrStream = new SolrStream(url, COLLECTIONORALIAS, "/stream", paramsLoc);
 
     StreamContext context = new StreamContext();
     solrStream.setStreamContext(context);
@@ -3682,9 +3954,8 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     ModifiableSolrParams paramsLoc2 = new ModifiableSolrParams();
     paramsLoc2.set("expr", expr2);
 
-    String url2 =
-        cluster.getJettySolrRunners().get(0).getBaseUrl().toString() + "/" + COLLECTIONORALIAS;
-    TupleStream solrStream2 = new SolrStream(url2, "/stream", paramsLoc2);
+    String url2 = cluster.getJettySolrRunners().get(0).getBaseUrl().toString();
+    TupleStream solrStream2 = new SolrStream(url2, COLLECTIONORALIAS, "/stream", paramsLoc2);
 
     StreamContext context2 = new StreamContext();
     solrStream2.setStreamContext(context2);
@@ -4080,7 +4351,12 @@ public class StreamExpressionTest extends SolrCloudTestCase {
       ModifiableSolrParams solrParams = new ModifiableSolrParams();
       solrParams.add("expr", significantTerms);
       solrParams.add("myCollection.shards", buf.toString());
-      SolrStream solrStream = new SolrStream(shardUrls.get(0), "/stream", solrParams);
+      SolrStream solrStream =
+          new SolrStream(
+              URLUtil.extractBaseUrl(shardUrls.get(0)),
+              URLUtil.extractCoreFromCoreUrl(shardUrls.get(0)),
+              "/stream",
+              solrParams);
       tuples = getTuples(solrStream);
       assertEquals(2, tuples.size());
 
@@ -4097,7 +4373,12 @@ public class StreamExpressionTest extends SolrCloudTestCase {
       try {
         ModifiableSolrParams solrParamsBad = new ModifiableSolrParams();
         solrParamsBad.add("expr", significantTerms);
-        solrStream = new SolrStream(shardUrls.get(0), "/stream", solrParamsBad);
+        solrStream =
+            new SolrStream(
+                URLUtil.extractBaseUrl(shardUrls.get(0)),
+                URLUtil.extractCoreFromCoreUrl(shardUrls.get(0)),
+                "/stream",
+                solrParamsBad);
         tuples = getTuples(solrStream);
         throw new Exception("Exception should have been thrown above");
       } catch (IOException e) {
@@ -4196,10 +4477,9 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     final String catStream = "cat(\"topLevel1.txt\")";
     ModifiableSolrParams paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", catStream);
-    String url =
-        cluster.getJettySolrRunners().get(0).getBaseUrl().toString() + "/" + FILESTREAM_COLLECTION;
+    String url = cluster.getJettySolrRunners().get(0).getBaseUrl().toString();
 
-    SolrStream solrStream = new SolrStream(url, "/stream", paramsLoc);
+    SolrStream solrStream = new SolrStream(url, FILESTREAM_COLLECTION, "/stream", paramsLoc);
 
     StreamContext context = new StreamContext();
     solrStream.setStreamContext(context);
@@ -4218,10 +4498,9 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     final String catStream = "cat(\"topLevel1.txt.gz\")";
     ModifiableSolrParams paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", catStream);
-    String url =
-        cluster.getJettySolrRunners().get(0).getBaseUrl().toString() + "/" + FILESTREAM_COLLECTION;
+    String url = cluster.getJettySolrRunners().get(0).getBaseUrl().toString();
 
-    SolrStream solrStream = new SolrStream(url, "/stream", paramsLoc);
+    SolrStream solrStream = new SolrStream(url, FILESTREAM_COLLECTION, "/stream", paramsLoc);
 
     StreamContext context = new StreamContext();
     solrStream.setStreamContext(context);
@@ -4240,10 +4519,9 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     final String catStream = "cat(\"topLevel-empty.txt\")";
     ModifiableSolrParams paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", catStream);
-    String url =
-        cluster.getJettySolrRunners().get(0).getBaseUrl().toString() + "/" + FILESTREAM_COLLECTION;
+    String url = cluster.getJettySolrRunners().get(0).getBaseUrl().toString();
 
-    SolrStream solrStream = new SolrStream(url, "/stream", paramsLoc);
+    SolrStream solrStream = new SolrStream(url, FILESTREAM_COLLECTION, "/stream", paramsLoc);
 
     StreamContext context = new StreamContext();
     solrStream.setStreamContext(context);
@@ -4257,10 +4535,9 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     final String catStream = "cat(\"topLevel1.txt,topLevel-empty.txt\")";
     ModifiableSolrParams paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", catStream);
-    String url =
-        cluster.getJettySolrRunners().get(0).getBaseUrl().toString() + "/" + FILESTREAM_COLLECTION;
+    String url = cluster.getJettySolrRunners().get(0).getBaseUrl().toString();
 
-    SolrStream solrStream = new SolrStream(url, "/stream", paramsLoc);
+    SolrStream solrStream = new SolrStream(url, FILESTREAM_COLLECTION, "/stream", paramsLoc);
 
     StreamContext context = new StreamContext();
     solrStream.setStreamContext(context);
@@ -4280,10 +4557,9 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     final String catStream = "cat(\"topLevel1.txt\", maxLines=2)";
     ModifiableSolrParams paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", catStream);
-    String url =
-        cluster.getJettySolrRunners().get(0).getBaseUrl().toString() + "/" + FILESTREAM_COLLECTION;
+    String url = cluster.getJettySolrRunners().get(0).getBaseUrl().toString();
 
-    SolrStream solrStream = new SolrStream(url, "/stream", paramsLoc);
+    SolrStream solrStream = new SolrStream(url, FILESTREAM_COLLECTION, "/stream", paramsLoc);
 
     StreamContext context = new StreamContext();
     solrStream.setStreamContext(context);
@@ -4302,10 +4578,9 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     final String catStream = "cat(\"directory1\")";
     ModifiableSolrParams paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", catStream);
-    String url =
-        cluster.getJettySolrRunners().get(0).getBaseUrl().toString() + "/" + FILESTREAM_COLLECTION;
+    String url = cluster.getJettySolrRunners().get(0).getBaseUrl().toString();
 
-    SolrStream solrStream = new SolrStream(url, "/stream", paramsLoc);
+    SolrStream solrStream = new SolrStream(url, FILESTREAM_COLLECTION, "/stream", paramsLoc);
 
     StreamContext context = new StreamContext();
     solrStream.setStreamContext(context);
@@ -4335,10 +4610,9 @@ public class StreamExpressionTest extends SolrCloudTestCase {
             + "secondLevel2.txt\")";
     ModifiableSolrParams paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", catStream);
-    String url =
-        cluster.getJettySolrRunners().get(0).getBaseUrl().toString() + "/" + FILESTREAM_COLLECTION;
+    String url = cluster.getJettySolrRunners().get(0).getBaseUrl().toString();
 
-    SolrStream solrStream = new SolrStream(url, "/stream", paramsLoc);
+    SolrStream solrStream = new SolrStream(url, FILESTREAM_COLLECTION, "/stream", paramsLoc);
 
     StreamContext context = new StreamContext();
     solrStream.setStreamContext(context);
@@ -4363,9 +4637,8 @@ public class StreamExpressionTest extends SolrCloudTestCase {
     ModifiableSolrParams paramsLoc = new ModifiableSolrParams();
     paramsLoc.set("expr", expr);
 
-    String url =
-        cluster.getJettySolrRunners().get(0).getBaseUrl().toString() + "/" + COLLECTIONORALIAS;
-    TupleStream solrStream = new SolrStream(url, "/stream", paramsLoc);
+    String url = cluster.getJettySolrRunners().get(0).getBaseUrl().toString();
+    TupleStream solrStream = new SolrStream(url, COLLECTIONORALIAS, "/stream", paramsLoc);
     solrStream.setStreamContext(streamContext);
     getTuples(solrStream);
   }

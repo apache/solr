@@ -20,6 +20,7 @@ package org.apache.solr.handler.admin.api;
 import jakarta.inject.Inject;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.api.endpoint.GetSchemaApi;
 import org.apache.solr.client.api.model.SchemaGetDynamicFieldInfoResponse;
@@ -39,6 +40,7 @@ import org.apache.solr.core.PluginInfo;
 import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.pkg.PackageListeningClassLoader;
 import org.apache.solr.schema.IndexSchema;
+import org.apache.solr.schema.SchemaMetadata;
 import org.apache.solr.security.PermissionNameProvider;
 
 /**
@@ -48,8 +50,9 @@ import org.apache.solr.security.PermissionNameProvider;
  *   <li>/fields
  *   <li>/fields/{fieldName}
  *   <li>/copyfields
+ *   <li>/copyfields/{sourceField}
  *   <li>/dynamicfields
- *   <li>/dynamicfields/{fieldName}
+ *   <li>/dynamicfields/{dynamicFieldName}
  *   <li>/fieldtypes
  *   <li>/fieldtypes/{fieldTypeName}
  * </ul>
@@ -110,6 +113,18 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
+  public SchemaListCopyFieldsResponse listCopyFieldsBySource(String sourceField) {
+    SchemaListCopyFieldsResponse response =
+        instantiateJerseyResponse(SchemaListCopyFieldsResponse.class);
+
+    response.copyFields =
+        List.copyOf(indexSchema.getCopyFieldProperties(false, Set.of(sourceField), null));
+
+    return response;
+  }
+
+  @Override
+  @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
   public SchemaListDynamicFieldsResponse listDynamicFields() {
     SchemaListDynamicFieldsResponse response =
         instantiateJerseyResponse(SchemaListDynamicFieldsResponse.class);
@@ -122,8 +137,8 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaGetDynamicFieldInfoResponse getDynamicFieldInfo(String fieldName) {
-    if (fieldName == null) {
+  public SchemaGetDynamicFieldInfoResponse getDynamicFieldInfo(String dynamicFieldName) {
+    if (dynamicFieldName == null) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST, "Dynamic field name must not be null");
     }
@@ -132,13 +147,13 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
     final String realName = "dynamicfields";
 
     SimpleOrderedMap<Object> dynamicFieldInfo =
-        retrieveFieldInfoOfType(realName, fieldName, params);
+        retrieveFieldInfoOfType(realName, dynamicFieldName, params);
     if (dynamicFieldInfo != null) {
       response.dynamicFieldInfo = dynamicFieldInfo;
       return response;
     }
     throw new SolrException(
-        SolrException.ErrorCode.NOT_FOUND, "No such dynamic field [" + fieldName + "]");
+        SolrException.ErrorCode.NOT_FOUND, "No such dynamic field [" + dynamicFieldName + "]");
   }
 
   @Override
@@ -225,6 +240,8 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
       NamedList<Object> nl = (NamedList<Object>) o;
       nl.forEach(
           (n, v) -> {
+            // Metadata is free-form user data, not plugin configuration.
+            if (SchemaMetadata.META.equals(n)) return;
             if (v instanceof NamedList || v instanceof List) insertPackageInfo(v);
           });
       Object v = nl.get("class");

@@ -15,15 +15,17 @@
  limitations under the License.
 */
 
-solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, $cookies, $window, Constants, SchemaDesigner, ConfigSetFiles, Luke) {
+solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, $cookies, $window, Constants, SchemaDesigner, SchemaDesignerV2, ConfigSetFiles, Luke) {
   $scope.resetMenu("schema-designer", Constants.IS_ROOT_PAGE);
 
   $scope.schemas = [];
   $scope.publishedSchemas = [];
   $scope.sampleDocIds = [];
+  $scope.dynamicFieldNames = [];
   $scope.sortableFields = [];
   $scope.hlFields = [];
   $scope.types = [];
+  $scope.preparingSchema = false;
 
   $scope.onWarning = function (warnMsg, warnDetails) {
     $scope.updateWorking = false;
@@ -34,6 +36,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
   
   $scope.onError = function (errorMsg, errorCode, errorDetails) {
     $scope.updateWorking = false;
+    $scope.preparingSchema = false;
     delete $scope.updateStatusMessage;
     $scope.designerAPIError = errorMsg;
     if (errorDetails) {
@@ -68,20 +71,63 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     } // else 500 errors get the top-level error message
   };
 
+  // Shared by $scope.errorHandler (v1 $http) and $scope.errorHandlerV2 (v2 generated-client) below:
+  // given a structured API error (or null, for a network-level failure like a timeout), drives the
+  // same local error dialog via $scope.onError.
+  function reportApiFailure(error, errorDetails, fallbackPath, fallbackCode, extraFailureHint) {
+    if (error) {
+      $scope.onError(error.msg, error.code, errorDetails);
+    } else {
+      $scope.onError("Request to "+fallbackPath+" failed!", fallbackCode,
+          {"error":"Most likely the request timed out; check server log for more details."+(extraFailureHint || "")});
+    }
+  }
+
   $scope.errorHandler = function (e) {
     var error = e.data && e.data.error ? e.data.error : null;
-    if (error) {
-      $scope.onError(error.msg, error.code, e.data.errorDetails);
-    } else {
-      // when a timeout occurs, the error details are sparse so just give the user a hint that something was off
-      var path = e.config && e.config.url ? e.config.url : "/api/schema-designer";
-      var reloadMsg = "";
-      if (path.includes("/analyze")) {
-        reloadMsg = " Re-try analyzing your sample docs by clicking on 'Analyze Documents' again."
-      }
-      $scope.onError("Request to "+path+" failed!", 408,
-          {"error":"Most likely the request timed out; check server log for more details."+reloadMsg});
+    // when a timeout occurs, the error details are sparse so just give the user a hint that something was off
+    var path = e.config && e.config.url ? e.config.url : "/api/schema-designer";
+    var reloadMsg = path.includes("/analyze")
+        ? " Re-try analyzing your sample docs by clicking on 'Analyze Documents' again."
+        : "";
+    reportApiFailure(error, e.data && e.data.errorDetails, path, 408, reloadMsg);
+  };
+
+  // Error handler for SchemaDesignerV2 (generated OpenAPI client) callbacks: response is the raw
+  // superagent response (may be undefined for a network-level failure like a timeout). This deliberately
+  // does NOT go through the shared ApiErrorHandler service -- app.js's httpInterceptor already carves
+  // out /api/schema-designer/ from the global 401/403 handling so a failure here degrades this one
+  // screen instead of forcing a full login redirect mid-design-session; this mirrors that same intent
+  // for v2 calls by driving the same local error dialog as $scope.errorHandler.
+  $scope.errorHandlerV2 = function (response) {
+    var data = (response && response.body) || {};
+    var path = (response && response.req && response.req.url) || "/api/schema-designer";
+    reportApiFailure(data.error, data.errorDetails, path, (response && response.status) || 408);
+  };
+
+  // A failed analyze may have applied none of the requested settings, so reset the settings
+  // controls to what the server has rather than leaving the rejected values to be re-sent.
+  $scope.analyzeErrorHandler = function (e) {
+    $scope.errorHandler(e);
+    if (e.status === 409 || !$scope.currentSchema) {
+      return;
     }
+    SchemaDesignerV2.getInfo($scope.currentSchema, function (error, data) {
+      $timeout(function () {
+        if (error) {
+          return;
+        }
+        $scope.initDesignerSettingsFromResponse(data);
+        $scope.selectedUpdated = false;
+        if (data.schemaVersion !== -1) {
+          $scope.schemaVersion = data.schemaVersion;
+        }
+        if ($scope.designerAPIError) {
+          var sep = $scope.designerAPIError.trim().endsWith(".") ? " " : ". ";
+          $scope.designerAPIError += sep + "Your settings have been reset to the last saved values.";
+        }
+      });
+    });
   };
 
   $scope.closeWarnDialog = function () {
@@ -116,6 +162,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     delete $scope.queryResultsTree;
 
     $scope.languages = ["*"];
+    $scope.languageOptions = [];
     $scope.copyFrom = "_default";
     delete $scope.sampleMessage;
     delete $scope.sampleDocuments;
@@ -149,36 +196,44 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     // query form
     $scope.query = {q: '*:*', sortBy: 'score', sortDir: 'desc'};
 
-    SchemaDesigner.get({path: "configs"}, function (data) {
-
-      $scope.schemas = [];
-      $scope.publishedSchemas = ["_default"];
-
-      for (var s in data.configSets) {
-        // 1 means published but not editable
-        if (data.configSets[s] !== 1) {
-          $scope.schemas.push(s);
+    SchemaDesignerV2.listDesignerConfigs(function (error, data, response) {
+      $timeout(function () {
+        if (error) {
+          if (response && (response.status === 401 || response.status === 403)) {
+            $scope.isSchemaDesignerEnabled = false;
+            $scope.hideAll();
+          }
+          return;
         }
 
-        // 0 means not published yet (so can't copy from it yet)
-        if (data.configSets[s] > 0) {
-          $scope.publishedSchemas.push(s);
+        $scope.schemas = [];
+        $scope.publishedSchemas = ["_default"];
+        var availableLanguages = data.availableLanguages || [];
+        $scope.languageOptions = availableLanguages.length > 0
+          ? [{code: "*", name: "-- All --"}].concat(availableLanguages)
+          : [];
+
+        for (var s in data.configSets) {
+          // 1 means published but not editable
+          if (data.configSets[s] !== 1) {
+            $scope.schemas.push(s);
+          }
+
+          // 0 means not published yet (so can't copy from it yet)
+          if (data.configSets[s] > 0) {
+            $scope.publishedSchemas.push(s);
+          }
         }
-      }
 
-      $scope.schemas.sort();
-      $scope.publishedSchemas.sort();
+        $scope.schemas.sort();
+        $scope.publishedSchemas.sort();
 
-      // if no schemas available to select, open the pop-up immediately
-      if ($scope.schemas.length === 0) {
-        $scope.firstSchemaMessage = true;
-        $scope.showNewSchemaDialog();
-      }
-    }, function(e) {
-      if (e.status === 401 || e.status === 403) {
-        $scope.isSchemaDesignerEnabled = false;
-        $scope.hideAll();
-      }
+        // if no schemas available to select, open the pop-up immediately
+        if ($scope.schemas.length === 0) {
+          $scope.firstSchemaMessage = true;
+          $scope.showNewSchemaDialog();
+        }
+      });
     });
   };
 
@@ -239,26 +294,31 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     }
 
     $scope.resetSchema();
-    var params = {configSet: $scope.currentSchema};
-    SchemaDesigner.get(params, function (data) {
-      $scope.currentSchema = data.configSet;
-      $("#select-schema").trigger("chosen:updated");
-
-      $scope.confirmSchema = data.configSet;
-      $scope.collectionsForConfig = data.collections;
-      $scope.hasDocsOnServer = data.numDocs > 0;
-      $scope.published = data.published;
-      $scope.initDesignerSettingsFromResponse(data);
-      if ($scope.collectionsForConfig && $scope.collectionsForConfig.length > 0) {
-        $scope.showConfirmEditSchema = true;
-      } else {
-        if ($scope.hasDocsOnServer || $scope.published) {
-          $scope.doAnalyze();
-        } else {
-          $scope.sampleMessage = "Please upload or paste some sample documents to build the '" + $scope.currentSchema + "' schema.";
+    SchemaDesignerV2.getInfo($scope.currentSchema, function (error, data, response) {
+      $timeout(function () {
+        if (error) {
+          $scope.errorHandlerV2(response);
+          return;
         }
-      }
-    }, $scope.errorHandler);
+        $scope.currentSchema = data.configSet;
+        $("#select-schema").trigger("chosen:updated");
+
+        $scope.confirmSchema = data.configSet;
+        $scope.collectionsForConfig = data.collections;
+        $scope.hasDocsOnServer = data.numDocs > 0;
+        $scope.published = data.published;
+        $scope.initDesignerSettingsFromResponse(data);
+        if ($scope.collectionsForConfig && $scope.collectionsForConfig.length > 0) {
+          $scope.showConfirmEditSchema = true;
+        } else {
+          if ($scope.hasDocsOnServer || $scope.published) {
+            $scope.doAnalyze();
+          } else {
+            $scope.sampleMessage = "Please upload or paste some sample documents to build the '" + $scope.currentSchema + "' schema.";
+          }
+        }
+      });
+    });
   };
 
   $scope.showNewSchemaDialog = function () {
@@ -303,9 +363,17 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     $scope.currentSchema = $scope.newSchema;
     $scope.sampleMessage = "Please upload or paste some sample documents to analyze for building the '" + $scope.currentSchema + "' schema.";
 
-    SchemaDesigner.post({path: "prep", configSet: $scope.newSchema, copyFrom: $scope.copyFrom}, null, function (data) {
-      $scope.initDesignerSettingsFromResponse(data);
-    }, $scope.errorHandler);
+    $scope.preparingSchema = true;
+    SchemaDesignerV2.prepNewSchema($scope.newSchema, {copyFrom: $scope.copyFrom}, function (error, data, response) {
+      $timeout(function () {
+        if (error) {
+          $scope.errorHandlerV2(response);
+          return;
+        }
+        $scope.preparingSchema = false;
+        $scope.initDesignerSettingsFromResponse(data);
+      });
+    });
   };
 
   $scope.cancelAddSchema = function () {
@@ -385,7 +453,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     delete $scope.queryResultsTree;
   };
 
-  $scope.onSchemaUpdated = function (schema, data, nodeId) {
+  $scope.onSchemaUpdated = function (schema, data, nodeId, statusMessage) {
     $scope.hasDocsOnServer = data.numDocs && data.numDocs > 0;
     $scope.uniqueKeyField = data.uniqueKeyField;
     $scope.updateUniqueKeyField = $scope.uniqueKeyField;
@@ -393,9 +461,15 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
 
     var fieldTypes = fieldTypesToTree(data.fieldTypes);
     var files = filesToTree(data.files);
+    $scope.readOnlyFiles = data.readOnlyFiles;
+
+    // sample doc fields that only a dynamic field defines are listed with the explicit fields
+    var dynamicFieldMatches = data.dynamicFieldMatches || [];
+    var allFields = data.fields.concat(dynamicFieldMatches)
+        .sort((a, b) => a.name.localeCompare(b.name));
 
     var rootChildren = [];
-    $scope.fieldsSrc = fieldsToTree(data.fields);
+    $scope.fieldsSrc = fieldsToTree(allFields);
     $scope.fieldsNode = {
       "id": "fields",
       "text": "Fields",
@@ -424,14 +498,15 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
 
     var tree = [{"id":"/", "text": schema, "a_attr": {"href": "/"}, "state":{"opened": true}, "children": rootChildren}];
 
-    $scope.fields = data.fields;
+    $scope.fields = allFields;
     $scope.fieldNames = data.fields.map(f => f.name).sort();
+    $scope.dynamicFieldNames = (data.dynamicFields || []).map(f => f.name);
     $scope.possibleIdFields = data.fields.filter(f => f.indexed && f.stored && !f.tokenized).map(f => f.name).sort();
-    $scope.sortableFields = data.fields.filter(f => (f.indexed || f.docValues) && !f.multiValued && !f.tokenized).map(f => f.name).sort();
+    $scope.sortableFields = allFields.filter(f => (f.indexed || f.docValues) && !f.multiValued && !f.tokenized).map(f => f.name).sort();
     $scope.sortableFields.push("score");
 
-    $scope.facetFields = data.fields.filter(f => (f.indexed || f.docValues) && !f.tokenized && f.name !== '_version_').map(f => f.name).sort();
-    $scope.hlFields = data.fields.filter(f => f.stored && f.tokenized).map(f => f.name).sort();
+    $scope.facetFields = allFields.filter(f => (f.indexed || f.docValues) && !f.tokenized && f.name !== '_version_').map(f => f.name).sort();
+    $scope.hlFields = allFields.filter(f => f.stored && f.tokenized).map(f => f.name).sort();
 
     $scope.schemaVersion = data.schemaVersion;
     $scope.currentSchema = data.configSet;
@@ -448,12 +523,23 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
       $scope.sampleDocIds = [];
     }
 
+    // field types in use may have changed, so rebuild the type filter options
+    if ($scope.treeFilter === "type") {
+      var currentFilterOption = $scope.treeFilterOption;
+      $scope.initTreeFilters();
+      if ($scope.treeFilterOptions.includes(currentFilterOption)) {
+        $scope.treeFilterOption = currentFilterOption;
+      }
+    }
+
     // re-apply the filters on the updated schema
     $scope.onTreeFilterOptionChanged();
 
-    // Load the Luke schema
-    Luke.schema({core: data.core}, function (schema) {
-      Luke.raw({core: data.core}, function (index) {
+    // Load the Luke schema. Route through the temporary collection so the request reaches its
+    // active replica even when the Admin UI is connected to a different node.
+    var lukeTarget = data.tempCollection || data.core;
+    Luke.schema({core: lukeTarget}, function (schema) {
+      Luke.raw({core: lukeTarget}, function (index) {
         $scope.luke = mergeIndexAndSchemaData(index, schema.schema);
         $scope.types = Object.keys(schema.schema.types);
         $scope.showSchemaActions = true;
@@ -467,7 +553,10 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
         if (data.updateError != null) {
           $scope.onError(data.updateError, data.updateErrorCode, data.errorDetails);
         } else {
-          if ($scope.selectedUpdated) {
+          if (statusMessage) {
+            $scope.updateStatusMessage = statusMessage;
+            $timeout(function () { delete $scope.updateStatusMessage; }, 5000);
+          } else if ($scope.selectedUpdated) {
             $scope.selectedUpdated = false;
             $scope.updateStatusMessage = "Changes applied successfully.";
             var waitMs = 3000;
@@ -601,10 +690,6 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
         if ($scope.luke && $scope.luke.dynamic_fields[$scope.newField.name]) {
           $scope.addErrors.push("dynamic field '" + $scope.newField.name + "' already exists!");
         }
-      } else {
-        if ($scope.luke && $scope.luke.fields[$scope.newField.name]) {
-          $scope.addErrors.push("field '" + $scope.newField.name + "' already exists!");
-        }
       }
 
       if (!$scope.newField.type) {
@@ -656,46 +741,87 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     }
     delete $scope.addErrors; // no errors!
 
-    SchemaDesigner.post({
-      configSet: $scope.currentSchema,
-      schemaVersion: $scope.schemaVersion
-    }, addData, function (data) {
-      if (data.errors) {
-        $scope.addErrors = data.errors[0].errorMessages;
-        if (typeof $scope.addErrors === "string") {
-          $scope.addErrors = [$scope.addErrors];
+    SchemaDesignerV2.addSchemaObject($scope.currentSchema, {
+      schemaVersion: $scope.schemaVersion,
+      schemaDesignerAddRequestBody: addData
+    }, function (error, data, response) {
+      $timeout(function () {
+        if (error) {
+          $scope.errorHandlerV2(response);
+          return;
         }
-      } else {
-        delete $scope.textAnalysisJson;
-        $scope.added = true;
-        $timeout(function () {
-          $scope.showAddField = false;
-          $scope.added = false;
-          var nodeId = "/";
-          if ("field" === $scope.adding) {
-            nodeId = "field/" + ("add-dynamic-field" === command ? data.dynamicField : data.field);
-          } else if ("type" === $scope.adding) {
-            nodeId = "type/" + data.fieldType;
+        if (data.errors) {
+          $scope.addErrors = data.errors[0].errorMessages;
+          if (typeof $scope.addErrors === "string") {
+            $scope.addErrors = [$scope.addErrors];
           }
-          $scope.onSchemaUpdated(data.configSet, data, nodeId);
-        }, 500);
-      }
-    }, $scope.errorHandler);
+        } else {
+          delete $scope.textAnalysisJson;
+          $scope.added = true;
+          $timeout(function () {
+            $scope.showAddField = false;
+            $scope.added = false;
+            var nodeId = "/";
+            if ("field" === $scope.adding) {
+              nodeId = "field/" + ("add-dynamic-field" === command ? data.dynamicField : data.field);
+            } else if ("type" === $scope.adding) {
+              nodeId = "type/" + data.fieldType;
+            }
+            $scope.onSchemaUpdated(data.configSet, data, nodeId);
+          }, 500);
+        }
+      });
+    });
   }
 
-  function toSortedNameAndTypeList(fields, typeAttr) {
+  // the fields the designer adds or removes with the nested documents setting
+  var NESTED_DOCS_FIELDS = new Set(["_root_", "_nest_path_"]);
+
+  function toSortedNameAndTypeList(fields, typeAttr, noteFor) {
     var list = [];
     var keys = Object.keys(fields);
     for (var f in keys) {
       var field = fields[keys[f]];
       var type = field[typeAttr];
-      if (type) {
-        list.push(field.name + ": "+type);
-      } else {
-        list.push(field.name);
-      }
+      var note = noteFor ? noteFor(field) : "";
+      list.push(field.name + (type ? ": " + type : "") + note);
     }
     return list.sort();
+  }
+
+  // friendlier names and values for config changes that come from designer settings
+  var CONFIG_CHANGE_LABELS = {
+    "userProps/update.autoCreateFields": {
+      label: "Field guessing (update.autoCreateFields)",
+      format: function (value) { return value === true || value === "true" ? "on" : "off"; }
+    }
+  };
+
+  // one row per change in configoverlay.json and params.json
+  function toConfigChanges(configDiff) {
+    var changes = [];
+    var addChange = function (file, change, path, oldValue, newValue) {
+      var known = CONFIG_CHANGE_LABELS[path];
+      var text = function (value) {
+        if (value === undefined) {
+          return undefined;
+        }
+        return known ? known.format(value) : angular.toJson(value, true);
+      };
+      changes.push({file: file, change: change, path: known ? known.label : path, oldText: text(oldValue), newText: text(newValue)});
+    };
+    angular.forEach(configDiff || {}, function (fileDiff, file) {
+      angular.forEach(fileDiff.added || {}, function (value, path) {
+        addChange(file, "Added", path, undefined, value);
+      });
+      angular.forEach(fileDiff.removed || {}, function (value, path) {
+        addChange(file, "Removed", path, value, undefined);
+      });
+      angular.forEach(fileDiff.updated || {}, function (values, path) {
+        addChange(file, "Updated", path, values[0], values[1]);
+      });
+    });
+    return changes;
   }
 
   function toSortedFieldList(fields) {
@@ -721,38 +847,50 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
       $('#show-diff-dialog').css({left: leftPos});
     }
 
-    SchemaDesigner.get({ path: "diff", configSet: $scope.currentSchema }, function (data) {
-      var diff = data.diff;
+    SchemaDesignerV2.getSchemaDiff($scope.currentSchema, function (error, data, response) {
+      $timeout(function () {
+        if (error) {
+          $scope.errorHandlerV2(response);
+          return;
+        }
+        var diff = data.diff;
 
-      var dynamicFields = diff.dynamicFields;
-      var enableDynamicFields = data.enableDynamicFields !== null ? data.enableDynamicFields : true;
-      if (!enableDynamicFields) {
-        dynamicFields = null;
-      }
+        var dynamicFields = diff.dynamicFields;
+        var enableDynamicFields = data.enableDynamicFields !== null ? data.enableDynamicFields : true;
+        if (!enableDynamicFields) {
+          dynamicFields = null;
+        }
 
-      $scope.diffSource = data["diff-source"];
-      $scope.schemaDiff = {
-        "fieldsDiff": diff.fields,
-        "addedFields": [],
-        "removedFields": [],
-        "fieldTypesDiff": diff.fieldTypes,
-        "removedTypes": [],
-        "dynamicFieldsDiff": dynamicFields,
-        "copyFieldsDiff": diff.copyFields
-      }
-      if (diff.fields && diff.fields.added) {
-        $scope.schemaDiff.addedFields = toSortedFieldList(diff.fields.added);
-      }
-      if (diff.fields && diff.fields.removed) {
-        $scope.schemaDiff.removedFields = toSortedNameAndTypeList(diff.fields.removed, "type");
-      }
-      if (diff.fieldTypes && diff.fieldTypes.removed) {
-        $scope.schemaDiff.removedTypes = toSortedNameAndTypeList(diff.fieldTypes.removed, "class");
-      }
+        $scope.diffSource = data["diff-source"];
+        $scope.schemaDiff = {
+          "fieldsDiff": diff.fields,
+          "addedFields": [],
+          "removedFields": [],
+          "fieldTypesDiff": diff.fieldTypes,
+          "removedTypes": [],
+          "dynamicFieldsDiff": dynamicFields,
+          "copyFieldsDiff": diff.copyFields
+        }
+        if (diff.fields && diff.fields.added) {
+          $scope.schemaDiff.addedFields = toSortedFieldList(diff.fields.added);
+        }
+        if (diff.fields && diff.fields.removed) {
+          var nestedDocsOff = data.enableNestedDocs === false;
+          $scope.schemaDiff.removedFields = toSortedNameAndTypeList(diff.fields.removed, "type", function (field) {
+            return nestedDocsOff && NESTED_DOCS_FIELDS.has(field.name) ? " (removed because nested documents are off)" : "";
+          });
+        }
+        if (diff.fieldTypes && diff.fieldTypes.removed) {
+          $scope.schemaDiff.removedTypes = toSortedNameAndTypeList(diff.fieldTypes.removed, "class");
+        }
 
-      $scope.schemaDiffExists = !(diff.fields == null && diff.fieldTypes == null && dynamicFields == null && diff.copyFields == null);
-      $scope.showDiff = true;
-    }, $scope.errorHandler);
+        $scope.schemaDiff.configChanges = toConfigChanges(data.configDiff);
+
+        $scope.schemaDiffExists = !(diff.fields == null && diff.fieldTypes == null && dynamicFields == null && diff.copyFields == null)
+            || $scope.schemaDiff.configChanges.length > 0;
+        $scope.showDiff = true;
+      });
+    });
   }
 
   $scope.togglePublish = function (event) {
@@ -789,22 +927,28 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
   }
   $scope.addCopyField = function () {
     delete $scope.addCopyFieldErrors;
-    var data = {"add-copy-field": $scope.copyField};
-    SchemaDesigner.post({
-      configSet: $scope.currentSchema,
-      schemaVersion: $scope.schemaVersion
-    }, data, function (data) {
-      if (data.errors) {
-        $scope.addCopyFieldErrors = data.errors[0].errorMessages;
-        if (typeof $scope.addCopyFieldErrors === "string") {
-          $scope.addCopyFieldErrors = [$scope.addCopyFieldErrors];
+    var copyFieldData = {"add-copy-field": $scope.copyField};
+    SchemaDesignerV2.addSchemaObject($scope.currentSchema, {
+      schemaVersion: $scope.schemaVersion,
+      schemaDesignerAddRequestBody: copyFieldData
+    }, function (error, data, response) {
+      $timeout(function () {
+        if (error) {
+          $scope.errorHandlerV2(response);
+          return;
         }
-      } else {
-        $scope.showAddCopyField = false;
-        // TODO:
-        //$timeout($scope.refresh, 1500);
-      }
-    }, $scope.errorHandler);
+        if (data.errors) {
+          $scope.addCopyFieldErrors = data.errors[0].errorMessages;
+          if (typeof $scope.addCopyFieldErrors === "string") {
+            $scope.addCopyFieldErrors = [$scope.addCopyFieldErrors];
+          }
+        } else {
+          $scope.showAddCopyField = false;
+          // TODO:
+          //$timeout($scope.refresh, 1500);
+        }
+      });
+    });
   }
 
   $scope.toggleAnalyzer = function (analyzer) {
@@ -834,22 +978,28 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     }
 
     var field = $scope.selectedNode.name;
-    var params = {path: "sample"};
-    params.configSet = $scope.currentSchema;
-    params.uniqueKeyField = $scope.uniqueKeyField;
-    params.field = field;
+    var opts = {uniqueKeyField: $scope.uniqueKeyField, field: field};
 
     if ($scope.sampleDocId) {
-      params.docId = $scope.sampleDocId;
+      opts.docId = $scope.sampleDocId;
     } // else the server will pick the first doc with a non-empty text value for the desired field
 
-    SchemaDesigner.get(params, function (data) {
-      $scope.sampleDocId = data[$scope.uniqueKeyField];
-      $scope.indexText = data[field];
-      if (data.analysis && data.analysis["field_names"]) {
-        $scope.result = processFieldAnalysisData(data.analysis["field_names"][field]);
-      }
-    }, $scope.errorHandler);
+    SchemaDesignerV2.getSampleValue($scope.currentSchema, opts, function (error, data, response) {
+      $timeout(function () {
+        if (error) {
+          $scope.errorHandlerV2(response);
+          return;
+        }
+        // FlexibleSolrJerseyResponse only declares responseHeader/error since the sample value and
+        // analysis are dynamic per-field data; read the raw parsed body instead of the typed `data`.
+        var raw = (response && response.body) || {};
+        $scope.sampleDocId = raw[$scope.uniqueKeyField];
+        $scope.indexText = raw[field];
+        if (raw.analysis && raw.analysis["field_names"]) {
+          $scope.result = processFieldAnalysisData(raw.analysis["field_names"][field]);
+        }
+      });
+    });
   };
 
   $scope.changeLanguages = function () {
@@ -881,23 +1031,32 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
 
   $scope.updateFile = function () {
     var nodeId = "files/" + $scope.selectedFile;
-    var params = {path: "file", file: $scope.selectedFile, configSet: $scope.currentSchema};
 
     $scope.updateWorking = true;
     $scope.updateStatusMessage = "Updating file ...";
 
-    SchemaDesigner.put(params, $scope.fileNodeText, function (data) {
-      if (data.updateFileError) {
-        if (data.fileContent) {
-          $scope.fileNodeText = data.fileContent;
+    SchemaDesignerV2.updateFileContents($scope.currentSchema, $scope.fileNodeText, {file: $scope.selectedFile}, function (error, data, response) {
+      $timeout(function () {
+        if (error) {
+          $scope.errorHandlerV2(response);
+          return;
         }
-        $scope.updateFileError = data.updateFileError;
-      } else {
-        delete $scope.updateFileError;
-        $scope.updateStatusMessage = "File '"+$scope.selectedFile+"' updated.";
-        $scope.onSchemaUpdated(data.configSet, data, nodeId);
-      }
-    }, $scope.errorHandler);
+        if (data.updateFileError) {
+          if (data.fileContent) {
+            $scope.fileNodeText = data.fileContent;
+          }
+          $scope.updateFileError = data.updateFileError;
+        } else {
+          delete $scope.updateFileError;
+          $scope.updateStatusMessage = "File '"+$scope.selectedFile+"' updated.";
+          $scope.onSchemaUpdated(data.configSet, data, nodeId);
+        }
+      });
+    });
+  };
+
+  $scope.isReadOnlyFile = function () {
+    return ($scope.readOnlyFiles || []).includes($scope.selectedFile);
   };
 
   $scope.onSelectFileNode = function (id, doSelectOnTree) {
@@ -947,6 +1106,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
 
   $scope.onSelectSchemaTreeNode = function (id) {
     id = stripAnchorSuffix(id);
+    $scope.confirmDeleteSelected = false;
     $scope.showFieldDetails = false;
     $scope.isSchemaRoot = false;
     $scope.isLeafNode = false;
@@ -1102,11 +1262,6 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     if (files) {
       var dirs = []; // lookup for known dirs by path since nodes don't keep a ref to their parent node
       for (var i in files) {
-        // hide the configoverlay.json from the UI
-        if (files[i] === "configoverlay.json") {
-          continue;
-        }
-
         addFileNode(dirs, filesNode, files[i]);
       }
       delete dirs;
@@ -1124,7 +1279,12 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
         if (fields[i].name === $scope.uniqueKeyField) {
           text += "*"; // unique key field
         }
-        children.push({"text": text, "a_attr": fields[i], "id": id});
+        var node = {"text": text, "a_attr": fields[i], "id": id};
+        if (fields[i].dynamicBase) {
+          node.text += " (" + fields[i].dynamicBase + ")";
+          node.li_attr = {"class": "dynamic-field-match", "title": "Defined by dynamic field " + fields[i].dynamicBase};
+        }
+        children.push(node);
       }
     }
     return children;
@@ -1204,10 +1364,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
       nodeId = $scope.selectedNode.id;
     }
 
-    // a bit tricky ...
-    // so users can upload a file or paste in docs
-    // if they upload a file containing a small (<15K) of text data, then we'll show it in the textarea
-    // they can change the text and re-analyze too
+    // users can upload a file or paste in docs, and change pasted docs and re-analyze;
     // if no changes or nothing uploaded, the server-side uses the latest sample data stored in the blob store
     if ($scope.fileUpload) {
       var file = $scope.fileUpload;
@@ -1217,7 +1374,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
         $("#upload-file").val("");
         delete $scope.fileUpload;
         $scope.onSchemaUpdated(schema, data, nodeId);
-      }, $scope.errorHandler);
+      }, $scope.analyzeErrorHandler);
     } else {
       // don't need to keep re-posting the same sample if already stored in the blob store
       var postData = null;
@@ -1233,7 +1390,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
       };
 
       // TODO: need a better approach to detecting the content type from text content
-      var contentType = "text/plain";
+      var contentType = "application/json";
       if (postData != null) {
         var txt = postData.trim();
         if ((txt.startsWith("[") && txt.includes("]")) || (txt.startsWith("{") && txt.includes("}"))) {
@@ -1245,13 +1402,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
         }
       }
 
-      if (contentType === "text/xml") {
-        SchemaDesigner.postXml(params, postData, respHandler, $scope.errorHandler);
-      } else if (contentType === "application/csv") {
-        SchemaDesigner.postCsv(params, postData, respHandler, $scope.errorHandler);
-      } else {
-        SchemaDesigner.post(params, postData, respHandler, $scope.errorHandler);
-      }
+      SchemaDesigner.analyze(params, postData, contentType, respHandler, $scope.analyzeErrorHandler);
     }
   };
 
@@ -1314,8 +1465,61 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     $scope.selectedUpdated = true; // enable the update button for this field
   };
 
+  var deleteApis = {
+    "Field": {fn: "deleteField", list: "fields", parentNodeId: "fields"},
+    "Dynamic Field": {fn: "deleteDynamicField", list: "dynamicFields", parentNodeId: "dynamicFields"},
+    "Type": {fn: "deleteFieldType", list: "fieldTypes", parentNodeId: "fieldTypes"}
+  };
+
+  // dynamic fields are in the tree as "field/<name>" nodes too, so tell them apart by name
+  $scope.deleteKind = function () {
+    if (!$scope.isLeafNode || !$scope.selectedNode || !deleteApis[$scope.selectedType]) {
+      return null;
+    }
+    var name = $scope.selectedNode.name;
+    if ($scope.selectedType !== "Field") {
+      return $scope.selectedType;
+    }
+    if ($scope.selectedNode.dynamicBase) {
+      return null; // nothing to delete, only a dynamic field defines it
+    }
+    if ($scope.dynamicFieldNames.includes(name)) {
+      return "Dynamic Field";
+    }
+    if (name === $scope.uniqueKeyField || ["_version_", "_root_", "_nest_path_"].includes(name)) {
+      return null;
+    }
+    return "Field";
+  };
+
   $scope.deleteSelected = function () {
-    // console.log(">> deleteSelected");
+    $scope.confirmDeleteSelected = false;
+    var kind = $scope.deleteKind();
+    if (!kind) {
+      return;
+    }
+    var api = deleteApis[kind];
+
+    var label = kind.toLowerCase() + " " + $scope.selectedNode.name;
+    var name = $scope.selectedNode.name;
+    $scope.updateWorking = true;
+    $scope.updateStatusMessage = "Deleting " + label + " ...";
+
+    SchemaDesignerV2[api.fn]($scope.currentSchema, name, {schemaVersion: $scope.schemaVersion}, function (error, data, response) {
+      $timeout(function () {
+        if (error) {
+          $scope.errorHandlerV2(response);
+          return;
+        }
+
+        $scope.selectedNode = null;
+        $scope.onSchemaUpdated($scope.currentSchema, data, api.parentNodeId, "Deleted " + label + ".");
+        if (!data.updateError && (data[api.list] || []).some(o => o.name === name)) {
+          $scope.onWarning("Deleted " + label + ", but field guessing added it back when re-indexing the sample documents, " +
+              "which still contain it. Disable field guessing, or remove it from the sample documents, to keep it out of the schema.");
+        }
+      });
+    });
   };
 
   $scope.updateSelected = function () {
@@ -1340,7 +1544,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
       var fields = putData.copyDest.split(",");
       for (var f in fields) {
         var name = fields[f].trim();
-        if (!$scope.fieldNames.includes(name)) {
+        if (!$scope.fields.some(f => f.name === name)) {
           $scope.updateSelectedError = "Copy to field '" + name + "' doesn't exist!";
           return;
         }
@@ -1356,6 +1560,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     delete putData.fieldType;
     delete putData.href;
     delete putData.id;
+    delete putData.dynamicBase;
 
     putData = applyConstraintsOnField(putData);
 
@@ -1387,31 +1592,37 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     $scope.updateWorking = true;
     $scope.updateStatusMessage = "Updating " + $scope.selectedType + " ...";
 
-    SchemaDesigner.put({
-      configSet: $scope.currentSchema,
-      schemaVersion: $scope.schemaVersion
-    }, putData, function (data) {
+    SchemaDesignerV2.updateSchemaObject($scope.currentSchema, {
+      schemaVersion: $scope.schemaVersion,
+      schemaDesignerUpdateRequestBody: putData
+    }, function (error, data, response) {
+      $timeout(function () {
+        if (error) {
+          $scope.errorHandlerV2(response);
+          return;
+        }
 
-      var nodeType = data.updateType;
-      $scope.schemaVersion = data.schemaVersion;
-      $scope.currentSchema = data.configSet;
-      $scope.core = data.core;
+        var nodeType = data.updateType;
+        $scope.schemaVersion = data.schemaVersion;
+        $scope.currentSchema = data.configSet;
+        $scope.core = data.core;
 
-      $scope.selectedNode = data[nodeType];
-      $scope.selectedNode.href = href;
-      $scope.selectedNode.id = id;
+        $scope.selectedNode = data[nodeType];
+        $scope.selectedNode.href = href;
+        $scope.selectedNode.id = id;
 
-      var name = nodeType === "field" ? $scope.selectedNode.type : $scope.selectedNode.name;
-      $scope.initTypeAnalysisInfo(name, "type");
-      $scope.showFieldDetails = true;
+        var name = nodeType === "field" ? $scope.selectedNode.type : $scope.selectedNode.name;
+        $scope.initTypeAnalysisInfo(name, "type");
+        $scope.showFieldDetails = true;
 
-      if (nodeType === "field" && $scope.selectedNode.tokenized) {
-        $scope.showAnalysis = true;
-        $scope.updateSampleDocId();
-      }
+        if (nodeType === "field" && $scope.selectedNode.tokenized) {
+          $scope.showAnalysis = true;
+          $scope.updateSampleDocId();
+        }
 
-      $scope.onSchemaUpdated($scope.currentSchema, data, href);
-    }, $scope.errorHandler);
+        $scope.onSchemaUpdated($scope.currentSchema, data, href);
+      });
+    });
   };
 
   // TODO: These are copied from analysis.js, so move to a shared location for both vs. duplicating
@@ -1489,34 +1700,38 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
   };
 
   $scope.doPublish = function () {
-    var params = {
-      path: "publish",
-      configSet: $scope.currentSchema,
+    var opts = {
       schemaVersion: $scope.schemaVersion,
       reloadCollections: $scope.reloadOnPublish,
       cleanupTemp: true,
       disableDesigner: $scope.disableDesigner
     };
     if ($scope.newCollection && $scope.newCollection.name) {
-      params.newCollection = $scope.newCollection.name;
-      params.numShards = $scope.newCollection.numShards;
-      params.replicationFactor = $scope.newCollection.replicationFactor;
-      params.indexToCollection = $scope.newCollection.indexToCollection;
+      opts.newCollection = $scope.newCollection.name;
+      opts.numShards = $scope.newCollection.numShards;
+      opts.replicationFactor = $scope.newCollection.replicationFactor;
+      opts.indexToCollection = $scope.newCollection.indexToCollection;
     }
-    SchemaDesigner.put(params, null, function (data) {
-      $scope.schemaVersion = data.schemaVersion;
-      $scope.currentSchema = data.configSet;
+    SchemaDesignerV2.publish($scope.currentSchema, opts, function (error, data, response) {
+      $timeout(function () {
+        if (error) {
+          $scope.errorHandlerV2(response);
+          return;
+        }
+        $scope.schemaVersion = data.schemaVersion;
+        $scope.currentSchema = data.configSet;
 
-      delete $scope.selectedNode;
-      $scope.currentSchema = "";
-      delete $scope.newSchema;
-      $scope.showPublish = false;
-      $scope.refresh();
+        delete $scope.selectedNode;
+        $scope.currentSchema = "";
+        delete $scope.newSchema;
+        $scope.showPublish = false;
+        $scope.refresh();
 
-      if (data.newCollection) {
-        $window.location.href = "#/" + data.newCollection + "/collection-overview";
-      }
-    }, $scope.errorHandler);
+        if (data.newCollection) {
+          $window.location.href = "#/" + data.newCollection + "/collection-overview";
+        }
+      });
+    });
   };
 
   $scope.downloadConfig = function () {

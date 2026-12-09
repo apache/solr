@@ -19,6 +19,7 @@ package org.apache.solr.client.api.endpoint;
 import static org.apache.solr.client.api.util.Constants.INDEX_PATH_PREFIX;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
@@ -70,6 +71,15 @@ public interface GetSchemaApi {
     SchemaListCopyFieldsResponse listCopyFields();
 
     @GET
+    @Path("/copyfields/{sourceField}")
+    @StoreApiParameters
+    @Operation(
+        summary = "List the copy-field rules copying from the specified source field",
+        tags = {"schema"})
+    SchemaListCopyFieldsResponse listCopyFieldsBySource(
+        @PathParam("sourceField") String sourceField);
+
+    @GET
     @Path("/dynamicfields")
     @StoreApiParameters
     @Operation(
@@ -78,12 +88,13 @@ public interface GetSchemaApi {
     SchemaListDynamicFieldsResponse listDynamicFields();
 
     @GET
-    @Path("/dynamicfields/{fieldName}")
+    @Path("/dynamicfields/{dynamicFieldName}")
     @StoreApiParameters
     @Operation(
         summary = "Get detailed info about a single dynamic field",
         tags = {"schema"})
-    SchemaGetDynamicFieldInfoResponse getDynamicFieldInfo(@PathParam("fieldName") String fieldName);
+    SchemaGetDynamicFieldInfoResponse getDynamicFieldInfo(
+        @PathParam("dynamicFieldName") String dynamicFieldName);
 
     @GET
     @Path("/fieldtypes")
@@ -108,7 +119,10 @@ public interface GetSchemaApi {
   @Operation(
       summary = "Fetch the entire schema of the specified core or collection",
       tags = {"schema"})
-  SchemaInfoResponse getSchemaInfo();
+  SchemaInfoResponse getSchemaInfo(
+      @Parameter(description = "Whether to include metadata. Defaults to false.")
+          @QueryParam("includeMetadata")
+          Boolean includeMetadata);
 
   @GET
   @Path("/name")

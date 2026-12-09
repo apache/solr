@@ -18,15 +18,19 @@
 // specific language governing permissions and limitations
 // under the License.
 
-The Configsets API enables you to upload new configsets to ZooKeeper, create, and delete configsets when Solr is running SolrCloud mode.
+The Configsets API enables you to upload new configsets, create, and delete configsets when Solr is running SolrCloud mode.
 
 Configsets are a collection of configuration files such as `solrconfig.xml`, `synonyms.txt`, the schema, language-specific files, and other collection-level configuration files (everything that normally lives in the `conf` directory).
 Solr ships with two example configsets (`_default` and `sample_techproducts_configs`) which can be used when creating collections.
 Using the same concept, you can create your own configsets and make them available when creating collections.
 
-This API provides a way to upload configuration files to ZooKeeper and share the same set of configuration files between two or more collections.
+This API provides a way to upload configuration files and share the same set of configuration files between two or more collections.
 
-Once a configset has been uploaded to ZooKeeper, use the configset name when creating the collection with the xref:collections-api.adoc[] and the collection will use your configuration files.
+Configsets are stored in ZooKeeper by default.
+Operators can configure a different backing implementation; see xref:configuring-solr-xml.adoc#configsetservice[`configSetService`].
+For example, with `FileSystemConfigSetService` in SolrCloud, changes made through this API only affect the receiving node's disk and are not replicated to other nodes.
+
+Once a configset has been uploaded, use the configset name when creating the collection with the xref:collections-api.adoc[] and the collection will use your configuration files.
 
 Configsets do not have to be shared between collections if they are uploaded with this API, but this API makes it easier to do so if you wish.
 An alternative to uploading your configsets in advance would be to put the configuration files into a directory under `server/solr/configsets` and using the directory name as the `-d` parameter when using `bin/solr create` to create a collection.
@@ -119,7 +123,7 @@ With the v2 API, use a `GET` request to `/configsets/__config_name__/files`:
 
 [source,bash]
 ----
-curl -X GET -o myConfigSet.zip "http://localhost:8983/api/configsets/myConfigSet/files"
+curl -o myConfigSet.zip 'http://localhost:8983/api/configsets/myConfigSet/files'
 ----
 
 The configset will be downloaded as a ZIP file that can be extracted and used locally, or re-uploaded to another Solr instance.
@@ -162,7 +166,7 @@ If set to `true`, Solr will overwrite an existing configset with the same name (
 |===
 |Optional |Default: `false`
 |===
-When overwriting an existing configset (`overwrite=true`), this parameter tells Solr to delete the files in ZooKeeper that existed in the old configset but not in the one being uploaded.
+When overwriting an existing configset (`overwrite=true`), this parameter tells Solr to delete the files that existed in the old configset but not in the one being uploaded.
 
 When uploading an entire configset, the body of the request should be a zip file that contains the configset.
 The zip file must be created from within the `conf` directory (i.e., `solrconfig.xml` must be the top level entry in the zip file).
@@ -178,16 +182,16 @@ With the v1 API, the `upload` command must be capitalized as `UPLOAD`:
 
 [source,bash]
 ----
-$ (cd solr/server/solr/configsets/sample_techproducts_configs/conf && zip -r - *) > myconfigset.zip
+(cd solr/server/solr/configsets/sample_techproducts_configs/conf && zip -r - *) > myconfigset.zip
 
-$ curl -X POST --header "Content-Type:application/octet-stream" --data-binary @myconfigset.zip "http://localhost:8983/solr/admin/configs?action=UPLOAD&name=myConfigSet"
+curl 'http://localhost:8983/solr/admin/configs?action=UPLOAD&name=myConfigSet' --header "Content-Type:application/octet-stream" --data-binary @myconfigset.zip
 ----
 
 The same can be achieved using a Unix pipe with a single request as follows:
 
 [source,bash]
 ----
-$ (cd server/solr/configsets/sample_techproducts_configs/conf && zip -r - *) | curl -X POST --header "Content-Type:application/octet-stream" --data-binary @- "http://localhost:8983/solr/admin/configs?action=UPLOAD&name=myConfigSet"
+(cd server/solr/configsets/sample_techproducts_configs/conf && zip -r - *) | curl 'http://localhost:8983/solr/admin/configs?action=UPLOAD&name=myConfigSet' --header "Content-Type:application/octet-stream" --data-binary @-
 ----
 ====
 
@@ -198,9 +202,9 @@ With the v2 API, the name of the configset to upload is provided as a path param
 
 [source,bash]
 ----
-$ (cd solr/server/solr/configsets/sample_techproducts_configs/conf && zip -r - *) > myconfigset.zip
+(cd solr/server/solr/configsets/sample_techproducts_configs/conf && zip -r - *) > myconfigset.zip
 
-$ curl -X PUT --header "Content-Type:application/octet-stream" --data-binary @myconfigset.zip
+curl -X PUT --header "Content-Type:application/octet-stream" --data-binary @myconfigset.zip
     "http://localhost:8983/api/configsets/myConfigSet"
 ----
 
@@ -248,9 +252,8 @@ The filename to upload is provided via the `filePath` parameter:
 
 [source,bash]
 ----
-curl -X POST --header "Content-Type:application/octet-stream"
+curl 'http://localhost:8983/solr/admin/configs?action=UPLOAD&name=myConfigSet&filePath=solrconfig.xml' --header "Content-Type:application/octet-stream"
     --data-binary @solr/server/solr/configsets/sample_techproducts_configs/conf/solrconfig.xml
-    "http://localhost:8983/solr/admin/configs?action=UPLOAD&name=myConfigSet&filePath=solrconfig.xml"
 ----
 ====
 
@@ -258,7 +261,7 @@ V2 API::
 +
 ====
 With the v2 API, the file path is part of the URL path.
-Use a `PUT` request to `/api/configsets/{configSetName}/files/{filePath}`:
+Use a `PUT` request to `/api/configsets/\{configSetName}/files/\{filePath}`:
 
 
 [source,bash]
@@ -327,18 +330,18 @@ V2 API::
 +
 ====
 With the v2 API, the file path is part of the URL path.
-Use a `GET` request to `/api/configsets/{configSetName}/files/{filePath}`:
+Use a `GET` request to `/api/configsets/\{configSetName}/files/\{filePath}`:
 
 [source,bash]
 ----
-curl -X GET "http://localhost:8983/api/configsets/myConfigSet/files/solrconfig.xml"
+curl 'http://localhost:8983/api/configsets/myConfigSet/files/solrconfig.xml'
 ----
 
 For nested files within the configset:
 
 [source,bash]
 ----
-curl -X GET "http://localhost:8983/api/configsets/myConfigSet/files/lang/stopwords_en.txt"
+curl 'http://localhost:8983/api/configsets/myConfigSet/files/lang/stopwords_en.txt'
 ----
 ====
 ======
@@ -361,7 +364,7 @@ For binary files, the raw bytes are returned directly, preserving the binary con
 [[configsets-create]]
 == Create a Configset
 
-The `create` command creates a new configset based on a configset that has been previously been created.
+The `create` command creates a new configset by copying an existing configset.
 
 If you have not yet created any configsets, see the <<Upload a Configset>> command above.
 
@@ -384,6 +387,8 @@ The configset to be created.
 |===
 +
 The name of the configset to copy as a base.
+In a V2 request, omit this field, set it to `null`, or pass an empty string to copy `_default`.
+The source configset must exist. If `_default` is unavailable, specify another existing configset.
 
 `configSetProp._property_=_value_`::
 +
@@ -416,14 +421,13 @@ With the v2 API, the `create` command is implicit and parameters are specified i
 
 [source,bash]
 ----
-curl -X POST -H 'Content-type: application/json' -d '{
+curl 'http://localhost:8983/api/configsets?omitHeader=true' -H 'Content-type: application/json' -d '{
   "name": "myConfigSet",
   "baseConfigSet": "predefinedTemplate",
   "properties": {
     "immutable": "false"
   }
 }'
-  http://localhost:8983/api/configsets?omitHeader=true
 ----
 ====
 ======
@@ -479,7 +483,7 @@ The name of the configset to delete is provided as a path parameter:
 
 [source,bash]
 ----
-curl -X DELETE http://localhost:8983/api/configsets/myConfigSet
+curl -X DELETE 'http://localhost:8983/api/configsets/myConfigSet'
 ----
 ====
 ======

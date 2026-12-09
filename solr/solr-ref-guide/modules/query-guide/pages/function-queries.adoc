@@ -63,6 +63,9 @@ the output would be:
 <float name="score">0.343</float>
 ...
 ----
++
+For efficiency, function values for the first `preFetchDocs` documents (default `1000`) are computed together in index order; values for any remaining documents are computed one at a time.
+Set `preFetchDocs=0` to disable this.
 * Use in a parameter that is explicitly for specifying functions, such as the eDisMax query parser's xref:edismax-query-parser.adoc#extended-dismax-parameters[`boost` parameter], or the DisMax query parser's xref:dismax-query-parser.adoc#bf-boost-functions-parameter[`bf` (boost function) parameter].
 (Note that the `bf` parameter actually takes a list of function queries separated by white space and each with an optional boost.
 Make sure you eliminate any internal white space in single function queries when using `bf`).
@@ -105,6 +108,9 @@ It can be used only in `sort` parameter.
 * `sort=childfield(name) asc` implies `$q` as a second argument and therefore it assumes `q={!parent ..}..`;
 * `sort=childfield(field,$bjq) asc` refers to a separate parameter `bjq={!parent ..}..`;
 * `sort=childfield(field,{!parent of=...}...) desc` allows to inline block join parent query
+
+Child docs without a value for the field are ignored.
+Parents whose children all lack a value are sorted according to the field's `sortMissingFirst` or `sortMissingLast` setting.
 
 === concat Function
 Concatenates the given string fields, literals and other functions.
@@ -632,7 +638,7 @@ To sort by the density of the box and return the value of the density in score, 
 
 [source,text]
 ----
-http://localhost:8983/solr/collection_name/select?q=boxname:findbox _val_:"div(weight,product(x,y,z))"&fl=boxname x y z weight score
+http://localhost:8983/solr/{collectionName}/select?q=boxname:findbox _val_:"div(weight,product(x,y,z))"&fl=boxname x y z weight score
 ----
 
 == Sort By Function
@@ -642,7 +648,7 @@ For example, to sort results by distance, you could enter:
 
 [source,text]
 ----
-http://localhost:8983/solr/collection_name/select?q=*:*&sort=dist(2, point1, point2) desc
+http://localhost:8983/solr/{collectionName}/select?q=*:*&sort=dist(2, point1, point2) desc
 ----
 
 Sort by function also supports pseudo-fields: fields can be generated dynamically and return results as though it was normal field in the index.

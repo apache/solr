@@ -42,7 +42,11 @@ Prior to Solr 9, this xml file was referred to as `managed-schema` with no file 
 The API allows two output modes for all calls: JSON or XML.
 When requesting the complete schema, there is another output mode which is XML modeled after the managed-schema.xml file itself, which is in XML format.
 
-When modifying the schema with the API, a core reload will automatically occur in order for the changes to be available immediately for documents indexed thereafter.
+A request containing only `add-field`, `add-dynamic-field`, and `add-copy-field` commands is applied without a core reload, which would otherwise pause indexing.
+Documents indexed after the command returns can use the new schema elements immediately.
+In user-managed (standalone) mode, queries can use them as soon as the command returns.
+In SolrCloud, queries can use them after the next commit or soft commit opens a new searcher.
+Any other command, including a request mixing other commands with these, reloads the core, so avoid issuing those while the collection is under sustained indexing load.
 Previously indexed documents will *not* be automatically updated - they *must* be reindexed if existing index data uses schema elements that you changed.
 
 .Reindex after schema modifications!
@@ -82,19 +86,22 @@ The following commands are supported:
 * `replace-field-type`: replace an existing field type with one that is differently configured.
 * `add-copy-field`: add a new copy field rule.
 * `delete-copy-field`: delete a copy field rule.
+* `set-schema-meta`: replace the top-level metadata of the schema itself.
 
 These commands can be issued in separate POST requests or in the same POST request.
 Commands are executed in the order in which they are specified.
 
 In each case, the response will include the status and the time to process the request, but will not include the entire schema.
 
-When modifying the schema with the API, a core reload will automatically occur in order for the changes to be available immediately for documents indexed thereafter.
+Requests containing only `add-field`, `add-dynamic-field`, and `add-copy-field` commands do not reload the core; other schema commands do.
+See <<Modify the Schema>> above for when the changes become visible to indexing and queries.
 Previously indexed documents will *not* be automatically handled - they *must* be reindexed if they used schema elements that you changed.
 
 === Add a New Field
 
 The `add-field` command adds a new field definition to your schema.
 If a field with the same name exists an error is thrown.
+Add a `meta` object to give the field descriptive metadata; see <<Metadata in Schema Changes>>.
 
 All of the properties available when defining a field with manual schema edits can be passed via the API.
 These request attributes are described in detail in the section xref:fields.adoc[].
@@ -108,12 +115,12 @@ V1 API::
 ====
 [source,bash]
 ----
-curl -X POST -H 'Content-type:application/json' --data-binary '{
+curl 'http://localhost:8983/solr/techproducts/schema' -H 'Content-type:application/json' --data-binary '{
   "add-field":{
      "name":"sell_by",
      "type":"pdate",
      "stored":true }
-}' http://localhost:8983/solr/techproducts/schema
+}'
 ----
 ====
 
@@ -122,11 +129,11 @@ V2 API::
 ====
 [source,bash]
 ----
-curl -X PUT -H 'Content-type:application/json' --data-binary '
+curl -X PUT 'http://localhost:8983/api/collections/techproducts/schema/fields/sell_by' -H 'Content-type:application/json' --data-binary '
 {
   "type":"pdate",
   "stored":true
-}' http://localhost:8983/api/collections/techproducts/schema/fields/sell_by
+}'
 ----
 ====
 ======
@@ -145,9 +152,9 @@ V1 API::
 ====
 [source,bash]
 ----
-curl -X POST -H 'Content-type:application/json' --data-binary '{
+curl 'http://localhost:8983/solr/techproducts/schema' -H 'Content-type:application/json' --data-binary '{
   "delete-field" : { "name":"sell_by" }
-}' http://localhost:8983/solr/techproducts/schema
+}'
 ----
 ====
 
@@ -156,7 +163,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl -X DELETE "http://localhost:8983/api/collections/techproducts/schema/fields/sell_by"
+curl -X DELETE 'http://localhost:8983/api/collections/techproducts/schema/fields/sell_by'
 ----
 ====
 ======
@@ -166,6 +173,7 @@ curl -X DELETE "http://localhost:8983/api/collections/techproducts/schema/fields
 The `replace-field` command replaces a field's definition.
 Note that you must supply the full definition for a field - this command will *not* partially modify a field's definition.
 If the field does not exist in the schema an error is thrown.
+Unless the command has a `meta` object, the field keeps its metadata; see <<Metadata in Schema Changes>>.
 
 All of the properties available when defining a field with manual schema edits can be passed via the API.
 These request attributes are described in detail in the section xref:fields.adoc[].
@@ -179,12 +187,12 @@ V1 API::
 ====
 [source,bash]
 ----
-curl -X POST -H 'Content-type:application/json' --data-binary '{
+curl 'http://localhost:8983/solr/techproducts/schema' -H 'Content-type:application/json' --data-binary '{
   "replace-field":{
      "name":"sell_by",
      "type":"date",
      "stored":false }
-}' http://localhost:8983/solr/techproducts/schema
+}'
 ----
 ====
 
@@ -193,10 +201,10 @@ V2 API::
 ====
 [source,bash]
 ----
-curl -X PUT -H 'Content-type:application/json' --data-binary '{
+curl -X PUT 'http://localhost:8983/api/collections/techproducts/schema/fields/sell_by' -H 'Content-type:application/json' --data-binary '{
    "type":"date",
    "stored":false
-}' http://localhost:8983/api/collections/techproducts/schema/fields/sell_by
+}'
 ----
 ====
 ======
@@ -204,6 +212,7 @@ curl -X PUT -H 'Content-type:application/json' --data-binary '{
 === Add a Dynamic Field Rule
 
 The `add-dynamic-field` command adds a new dynamic field rule to your schema.
+Add a `meta` object to give the dynamic field descriptive metadata; see <<Metadata in Schema Changes>>.
 
 All of the properties available when editing the schema can be passed with the POST request.
 The section xref:dynamic-fields.adoc[] has details on all of the attributes that can be defined for a dynamic field rule.
@@ -217,12 +226,12 @@ V1 API::
 ====
 [source,bash]
 ----
-curl -X POST -H 'Content-type:application/json' --data-binary '{
+curl 'http://localhost:8983/solr/techproducts/schema' -H 'Content-type:application/json' --data-binary '{
   "add-dynamic-field":{
      "name":"*_s",
      "type":"string",
      "stored":true }
-}' http://localhost:8983/solr/techproducts/schema
+}'
 ----
 ====
 
@@ -231,10 +240,10 @@ V2 API::
 ====
 [source,bash]
 ----
-curl -X PUT -H 'Content-type:application/json' --data-binary '{
+curl -X PUT 'http://localhost:8983/api/collections/techproducts/schema/dynamicfields/*_s' -H 'Content-type:application/json' --data-binary '{
    "type":"string",
    "stored":true
-}' "http://localhost:8983/api/collections/techproducts/schema/dynamicfields/*_s"
+}'
 ----
 ====
 ======
@@ -253,9 +262,9 @@ V1 API::
 ====
 [source,bash]
 ----
-curl -X POST -H 'Content-type:application/json' --data-binary '{
+curl 'http://localhost:8983/solr/techproducts/schema' -H 'Content-type:application/json' --data-binary '{
   "delete-dynamic-field":{ "name":"*_s" }
-}' http://localhost:8983/solr/techproducts/schema
+}'
 ----
 ====
 
@@ -264,7 +273,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl -X DELETE "http://localhost:8983/api/collections/techproducts/schema/dynamicfields/*_s"
+curl -X DELETE 'http://localhost:8983/api/collections/techproducts/schema/dynamicfields/*_s'
 ----
 ====
 ======
@@ -274,6 +283,8 @@ curl -X DELETE "http://localhost:8983/api/collections/techproducts/schema/dynami
 The `replace-dynamic-field` command replaces a dynamic field rule in your schema.
 Note that you must supply the full definition for a dynamic field rule - this command will *not* partially modify a dynamic field rule's definition.
 If the dynamic field rule does not exist in the schema an error is thrown.
+The V2 `PUT` request is an upsert: it replaces the dynamic field rule if it exists and creates it otherwise.
+Unless the command has a `meta` object, the dynamic field keeps its metadata; see <<Metadata in Schema Changes>>.
 
 All of the properties available when editing the schema can be passed with the POST request.
 The section xref:dynamic-fields.adoc[] has details on all of the attributes that can be defined for a dynamic field rule.
@@ -287,12 +298,12 @@ V1 API::
 ====
 [source,bash]
 ----
-curl -X POST -H 'Content-type:application/json' --data-binary '{
+curl 'http://localhost:8983/solr/techproducts/schema' -H 'Content-type:application/json' --data-binary '{
   "replace-dynamic-field":{
      "name":"*_s",
      "type":"text_general",
      "stored":false }
-}' http://localhost:8983/solr/techproducts/schema
+}'
 ----
 ====
 
@@ -301,10 +312,10 @@ V2 API::
 ====
 [source,bash]
 ----
-curl -X PUT -H 'Content-type:application/json' --data-binary '{
+curl -X PUT 'http://localhost:8983/api/collections/techproducts/schema/dynamicfields/*_s' -H 'Content-type:application/json' --data-binary '{
    "type": "text_general",
    "stored": false
-}' "http://localhost:8983/api/collections/techproducts/schema/dynamicfields/*_s"
+}'
 ----
 ====
 ======
@@ -312,6 +323,7 @@ curl -X PUT -H 'Content-type:application/json' --data-binary '{
 === Add a New Field Type
 
 The `add-field-type` command adds a new field type to your schema.
+Add a `meta` object to give the field type descriptive metadata; see <<Metadata in Schema Changes>>.
 
 All of the field type properties available when editing the schema by hand are available for use in a POST request.
 The structure of the command is a JSON mapping of the standard field type definition, including the name, class, index and query analyzer definitions, etc.
@@ -326,7 +338,7 @@ V1 API with Single Analysis::
 ====
 [source,bash]
 ----
-curl -X POST -H 'Content-type:application/json' --data-binary '{
+curl 'http://localhost:8983/solr/techproducts/schema' -H 'Content-type:application/json' --data-binary '{
   "add-field-type" : {
      "name":"myNewTxtField",
      "class":"solr.TextField",
@@ -341,7 +353,7 @@ curl -X POST -H 'Content-type:application/json' --data-binary '{
         "filters":[{
            "name":"wordDelimiter",
            "preserveOriginal":"0" }]}}
-}' http://localhost:8983/solr/techproducts/schema
+}'
 ----
 
 Note in this example that we have only defined a single analyzer section that will apply to index analysis and query analysis.
@@ -355,7 +367,7 @@ As in this example:
 
 [source,bash]
 ----
-curl -X POST -H 'Content-type:application/json' --data-binary '{
+curl 'http://localhost:8983/solr/techproducts/schema' -H 'Content-type:application/json' --data-binary '{
   "add-field-type":{
      "name":"myNewTextField",
      "class":"solr.TextField",
@@ -366,7 +378,7 @@ curl -X POST -H 'Content-type:application/json' --data-binary '{
      "queryAnalyzer":{
         "tokenizer":{
            "name":"keyword" }}}
-}' http://localhost:8983/solr/techproducts/schema
+}'
 ----
 ====
 
@@ -376,7 +388,7 @@ V2 API with Two Analyzers::
 To define two analyzers with the V2 API, we just use a different endpoint:
 [source,bash]
 ----
-curl -X PUT -H 'Content-type:application/json' --data-binary '{
+curl -X PUT 'http://localhost:8983/api/collections/techproducts/schema/fieldtypes/myNewTextField' -H 'Content-type:application/json' --data-binary '{
    "class":"solr.TextField",
    "indexAnalyzer":{
       "tokenizer":{
@@ -385,7 +397,7 @@ curl -X PUT -H 'Content-type:application/json' --data-binary '{
    "queryAnalyzer":{
       "tokenizer":{
          "name":"keyword" }}
-}' http://localhost:8983/api/collections/techproducts/schema/fieldtypes/myNewTextField
+}'
 ----
 ====
 ======
@@ -404,9 +416,9 @@ V1 API::
 ====
 [source,bash]
 ----
-curl -X POST -H 'Content-type:application/json' --data-binary '{
+curl 'http://localhost:8983/solr/techproducts/schema' -H 'Content-type:application/json' --data-binary '{
   "delete-field-type":{ "name":"myNewTxtField" }
-}' http://localhost:8983/solr/techproducts/schema
+}'
 ----
 ====
 
@@ -415,7 +427,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl -X DELETE "http://localhost:8983/api/collections/techproducts/schema/fieldtypes/myNewTxtField"
+curl -X DELETE 'http://localhost:8983/api/collections/techproducts/schema/fieldtypes/myNewTxtField'
 ----
 ====
 ======
@@ -425,6 +437,8 @@ curl -X DELETE "http://localhost:8983/api/collections/techproducts/schema/fieldt
 The `replace-field-type` command replaces a field type in your schema.
 Note that you must supply the full definition for a field type - this command will *not* partially modify a field type's definition.
 If the field type does not exist in the schema an error is thrown.
+The V2 `PUT` request is an upsert: it replaces the field type if it exists and creates it otherwise.
+Unless the command has a `meta` object, the field type keeps its metadata; see <<Metadata in Schema Changes>>.
 
 All of the field type properties available when editing the schema by hand are available for use in a POST request.
 The structure of the command is a JSON mapping of the standard field type definition, including the name, class, index and query analyzer definitions, etc.
@@ -439,7 +453,7 @@ V1 API::
 ====
 [source,bash]
 ----
-curl -X POST -H 'Content-type:application/json' --data-binary '{
+curl 'http://localhost:8983/solr/techproducts/schema' -H 'Content-type:application/json' --data-binary '{
   "replace-field-type":{
      "name":"myNewTxtField",
      "class":"solr.TextField",
@@ -447,7 +461,7 @@ curl -X POST -H 'Content-type:application/json' --data-binary '{
      "analyzer":{
         "tokenizer":{
            "name":"standard" }}}
-}' http://localhost:8983/solr/techproducts/schema
+}'
 ----
 ====
 
@@ -456,13 +470,13 @@ V2 API::
 ====
 [source,bash]
 ----
-curl -X PUT -H 'Content-type:application/json' --data-binary '{
+curl -X PUT 'http://localhost:8983/api/collections/techproducts/schema/fieldtypes/myNewTxtField' -H 'Content-type:application/json' --data-binary '{
    "class":"solr.TextField",
    "positionIncrementGap":"100",
    "analyzer":{
       "tokenizer":{
          "name":"standard" }}
-}' http://localhost:8983/api/collections/techproducts/schema/fieldtypes/myNewTxtField
+}'
 ----
 ====
 ======
@@ -490,6 +504,7 @@ s|Required |Default: none
 |===
 +
 A field or an array of fields to which the source field will be copied.
+V2 per-source writes use one `dest` per rule, as shown below.
 
 `maxChars`::
 +
@@ -510,11 +525,11 @@ V1 API::
 ====
 [source,bash]
 ----
-curl -X POST -H 'Content-type:application/json' --data-binary '{
+curl 'http://localhost:8983/solr/techproducts/schema' -H 'Content-type:application/json' --data-binary '{
   "add-copy-field":{
      "source":"shelf",
      "dest":[ "location", "catchall" ]}
-}' http://localhost:8983/solr/techproducts/schema
+}'
 ----
 ====
 
@@ -523,14 +538,44 @@ V2 API::
 ====
 [source,bash]
 ----
-curl -X POST -H 'Content-type:application/json' --data-binary '{
-  "add-copy-field":{
-     "source":"shelf",
-     "dest":[ "location", "catchall" ]}
-}' http://localhost:8983/api/collections/techproducts/schema
+curl -X PUT -H 'Content-type:application/json' --data-binary '
+[
+  { "dest": "location", "maxChars": 100 },
+  { "dest": "catchall", "maxChars": 20 }
+]' http://localhost:8983/api/collections/techproducts/schema/copyfields/shelf
 ----
 ====
 ======
++
+Copy-field rules have no name of their own, so v2 addresses them by their source field: the source
+is the final path segment, and the body carries the destinations.
+The body is an array of objects, each with a required `dest` and an optional `maxChars`.
+Each destination can have a different limit; omitting `maxChars` or setting it to `0` copies all characters.
+Each destination must appear only once in the array.
++
+[IMPORTANT]
+====
+`PUT` is a replace, not an append: the destinations you send become the complete set of copy-field
+rules for that source, and any rule left out is removed.
+Sending the same request twice is therefore safe.
+Sending an empty array (`[]`) removes every rule with that source.
+====
++
+To add destinations while leaving the source's existing rules alone, `POST` to the same path:
++
+[source,bash]
+----
+curl -X POST -H 'Content-type:application/json' --data-binary '
+[
+  { "dest": "catchall", "maxChars": 20 }
+]' http://localhost:8983/api/collections/techproducts/schema/copyfields/shelf
+----
++
+Destinations that the source already copies to are ignored, so a repeated `POST` will not leave the
+source copied twice over.
+An existing destination keeps its current `maxChars`; use `PUT` to change limits.
+A failed `PUT` or `POST` leaves all existing rules intact.
+The `add-copy-field` command available through the bulk endpoint performs no such check.
 
 === Delete a Copy Field Rule
 
@@ -548,9 +593,9 @@ V1 API::
 ====
 [source,bash]
 ----
-curl -X POST -H 'Content-type:application/json' --data-binary '{
+curl 'http://localhost:8983/solr/techproducts/schema' -H 'Content-type:application/json' --data-binary '{
   "delete-copy-field":{ "source":"shelf", "dest":"location" }
-}' http://localhost:8983/solr/techproducts/schema
+}'
 ----
 ====
 
@@ -559,12 +604,140 @@ V2 API::
 ====
 [source,bash]
 ----
-curl -X POST -H 'Content-type:application/json' --data-binary '{
-  "delete-copy-field":{ "source":"shelf", "dest":"location" }
-}' http://localhost:8983/api/collections/techproducts/schema
+curl -X DELETE "http://localhost:8983/api/collections/techproducts/schema/copyfields/shelf/location"
 ----
 ====
 ======
++
+Several destinations may be removed at once by giving them as a comma-separated list, and omitting
+the destinations entirely removes *every* rule with that source:
++
+[source,bash]
+----
+curl -X DELETE "http://localhost:8983/api/collections/techproducts/schema/copyfields/shelf/location,catchall"
+curl -X DELETE "http://localhost:8983/api/collections/techproducts/schema/copyfields/shelf"
+----
++
+Deleting a source that has no copy-field rules, or naming a rule that does not exist, returns a 404.
+
+=== Metadata in Schema Changes
+
+The `add-` and `replace-` commands for fields, dynamic fields and field types accept a `meta` object with descriptive metadata.
+Its keys and values follow the rules in xref:fields.adoc#field-metadata[Field Metadata], including the vocabulary and the limits.
+A command with invalid metadata fails, and the error names the element and the key.
+Like any other failed command, it leaves the schema unchanged.
+
+For example, to add a field with metadata:
+
+[tabs#add-meta-request]
+======
+V1 API::
++
+====
+[source,bash]
+----
+curl 'http://localhost:8983/solr/techproducts/schema' -H 'Content-type:application/json' --data-binary '{
+  "add-field":{
+     "name":"sell_by",
+     "type":"pdate",
+     "stored":true,
+     "meta":{
+        "dc:description":"Date after which the product is not sold",
+        "ext:owner":{ "team":"catalog" } } }
+}'
+----
+====
+
+V2 API::
++
+====
+[source,bash]
+----
+curl -X PUT 'http://localhost:8983/api/collections/techproducts/schema/fields/sell_by' -H 'Content-type:application/json' --data-binary '{
+  "type":"pdate",
+  "stored":true,
+  "meta":{
+     "dc:description":"Date after which the product is not sold",
+     "ext:owner":{ "team":"catalog" } }
+}'
+----
+====
+======
+
+The <<Retrieve Schema Information,read endpoints>> return metadata only when the request has `includeMetadata=true`.
+
+==== Replacing an Element Keeps Its Metadata
+
+A `replace-` command must repeat the whole definition of an element, but not its metadata:
+
+* A command without `meta`, or with a `null` one, keeps the metadata the element has.
+* A command with a `meta` object replaces all of the metadata.
+The entries are not merged with the existing ones.
+* A command with `"meta":{}` removes all of the metadata.
+
+For example, this request removes the metadata of the field "sell_by":
+
+[source,bash]
+----
+curl 'http://localhost:8983/solr/techproducts/schema' -H 'Content-type:application/json' --data-binary '{
+  "replace-field":{
+     "name":"sell_by",
+     "type":"pdate",
+     "stored":true,
+     "meta":{} }
+}'
+----
+
+==== Set Schema Metadata
+
+The `set-schema-meta` command replaces the top-level metadata of the `<schema>` element itself.
+The `meta` object is required, and `"meta":{}` removes all of the metadata.
+This command is available in a v1 request to `/schema` and in the v2 bulk endpoint, but not as a separate v2 endpoint.
+
+[tabs#set-schema-meta-request]
+======
+V1 API::
++
+====
+[source,bash]
+----
+curl 'http://localhost:8983/solr/techproducts/schema' -H 'Content-type:application/json' --data-binary '{
+  "set-schema-meta":{
+     "meta":{ "dc:description":"Products of the demo shop" } }
+}'
+----
+====
+
+V2 API::
++
+====
+[source,bash]
+----
+curl 'http://localhost:8983/api/collections/techproducts/schema/bulk' -H 'Content-type:application/json' --data-binary '[
+  { "operationType":"set-schema-meta", "meta":{ "dc:description":"Products of the demo shop" } }
+]'
+----
+====
+======
+
+==== Metadata-Only Changes
+
+Changing metadata does not change how documents are indexed or queried, so it never requires reindexing.
+When every command in a request replaces an existing element or is `set-schema-meta`, and the schema ends up the same except for its metadata, the `responseHeader` of the response includes `"reindexRequired":false`:
+
+[source,json]
+----
+{
+  "responseHeader":{
+    "status":0,
+    "QTime":187,
+    "reindexRequired":false}}
+----
+
+Any other response omits `reindexRequired` from its header.
+Solr does not work out whether other changes need a reindex, so the absence of the key does not mean that one is required - the presence of `"reindexRequired": false` simply means that the request modified only schema metadata.
+
+A request that changes metadata still reloads the core, like any other command except the additions listed in <<Modify the Schema>>.
 
 === Multiple Commands in a Single POST
 
@@ -580,7 +753,7 @@ First, the commands can simply be made serially, as in this request to create a 
 
 [source,bash]
 ----
-curl -X POST -H 'Content-type:application/json' --data-binary '{
+curl 'http://localhost:8983/solr/techproducts/schema' -H 'Content-type:application/json' --data-binary '{
   "add-field-type":{
      "name":"myNewTxtField",
      "class":"solr.TextField",
@@ -599,14 +772,14 @@ curl -X POST -H 'Content-type:application/json' --data-binary '{
       "name":"sell_by",
       "type":"myNewTxtField",
       "stored":true }
-}' http://localhost:8983/solr/techproducts/schema
+}'
 ----
 
 Multiple commands of the same type may be repeated, as in this example:
 
 [source,bash]
 ----
-curl -X POST -H 'Content-type:application/json' --data-binary '{
+curl 'http://localhost:8983/solr/techproducts/schema' -H 'Content-type:application/json' --data-binary '{
   "add-field":{
      "name":"shelf",
      "type":"myNewTxtField",
@@ -618,14 +791,14 @@ curl -X POST -H 'Content-type:application/json' --data-binary '{
   "add-copy-field":{
      "source":"shelf",
       "dest":[ "location", "catchall" ]}
-}' http://localhost:8983/solr/techproducts/schema
+}'
 ----
 
 Commands sharing a type can also be grouped together within a list:
 
 [source,bash]
 ----
-curl -X POST -H 'Content-type:application/json' --data-binary '{
+curl 'http://localhost:8983/solr/techproducts/schema' -H 'Content-type:application/json' --data-binary '{
   "add-field":[
      { "name":"shelf",
        "type":"myNewTxtField",
@@ -633,34 +806,35 @@ curl -X POST -H 'Content-type:application/json' --data-binary '{
      { "name":"location",
        "type":"myNewTxtField",
        "stored":true }]
-}' http://localhost:8983/solr/techproducts/schema
+}'
 ----
 
-Bulk schema operations are also supported in Solr's v2 API, using a slightly different syntax.
+Bulk schema operations are also supported in Solr's v2 API, using a different endpoint and syntax.
+The v2 bulk endpoint is `POST /api/collections/_collection_/schema/bulk`; the `/schema` path itself only supports `GET` in v2.
 Individual operations are specified as elements within a list, with the operation name (e.g. `add-field`, `delete-field-type`) specified as a `"operationType"` property on each operation object:
 
 [source,bash]
 ----
-curl -X POST -H 'Content-type:application/json' --data-binary '
+curl 'http://localhost:8983/api/collections/techproducts/schema/bulk' -H 'Content-type:application/json' --data-binary '
   [
     {
-      "operationType": "add-field"
+      "operationType": "add-field",
       "name": "shelf",
       "type": "myNewTxtField",
-      "stored": true 
+      "stored": true
     },
     {
-      "operationType": "add-field"
+      "operationType": "add-field",
       "name": "location",
       "type": "myNewTxtField",
-      "stored": true 
+      "stored": true
     },
     {
-      "operationType": "add-copy-field"
+      "operationType": "add-copy-field",
       "source": "shelf",
       "destinations": ["location", "catchall"]
     }
-  ]' http://localhost:8983/solr/techproducts/schema/bulk
+  ]'
 ----
 
 === Schema Changes Among Replicas
@@ -716,6 +890,18 @@ The query parameters should be added to the API request after '?'.
 Defines the format of the response.
 The options are `json`, `xml` or `schema.xml`.
 
+`includeMetadata`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `false`
+|===
++
+If `true`, the `meta` object of the schema and of each field, dynamic field and field type that has metadata is included in the response.
+If `false`, metadata is left out.
+On the v1 API, with `wt=schema.xml` the default is `true`, so that the output reproduces the schema.
+See xref:fields.adoc#field-metadata[Field Metadata].
+
 ==== Retrieve Schema Response
 
 *Output Content*
@@ -729,7 +915,7 @@ Get the entire schema in JSON.
 
 [source,bash]
 ----
-curl http://localhost:8983/solr/techproducts/schema
+curl 'http://localhost:8983/solr/techproducts/schema'
 ----
 
 [source,json]
@@ -793,7 +979,7 @@ Get the entire schema in XML.
 
 [source,bash]
 ----
-curl http://localhost:8983/solr/techproducts/schema?wt=xml
+curl 'http://localhost:8983/solr/techproducts/schema?wt=xml'
 ----
 
 [source,xml]
@@ -847,7 +1033,7 @@ Get the entire schema in "schema.xml" format.
 
 [source,bash]
 ----
-curl http://localhost:8983/solr/techproducts/schema?wt=schema.xml
+curl 'http://localhost:8983/solr/techproducts/schema?wt=schema.xml'
 ----
 
 [source,xml]
@@ -948,6 +1134,17 @@ If `false`, matching dynamic fields will not be returned.
 If `true`, all default field properties from each field's field type will be included in the response (e.g., `tokenized` for `solr.TextField`).
 If `false`, only explicitly specified field properties will be included.
 
+`includeMetadata`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `false`
+|===
++
+If `true`, the `meta` object of each field that has metadata is included in the response.
+If `false`, metadata is left out.
+See xref:fields.adoc#field-metadata[Field Metadata].
+
 ==== List Fields Response
 
 The output will include each field and any defined configuration for each field.
@@ -975,7 +1172,7 @@ V2 API::
 [source,bash]
 ----
 
-curl -X GET "http://localhost:8983/api/collections/techproducts/schema/fields"
+curl 'http://localhost:8983/api/collections/techproducts/schema/fields'
 ----
 ====
 ======
@@ -1066,6 +1263,17 @@ The options are `json` or `xml`.
 If `true`, all default field properties from each dynamic field's field type will be included in the response (e.g., `tokenized` for `solr.TextField`).
 If `false`, only explicitly specified field properties will be included.
 
+`includeMetadata`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `false`
+|===
++
+If `true`, the `meta` object of each dynamic field that has metadata is included in the response.
+If `false`, metadata is left out.
+See xref:fields.adoc#field-metadata[Field Metadata].
+
 ==== List Dynamic Field Response
 
 The output will include each dynamic field rule and the defined configuration for each rule.
@@ -1093,7 +1301,7 @@ V2 API::
 [source,bash]
 ----
 
-curl -X GET "http://localhost:8983/api/collections/techproducts/schema/dynamicfields"
+curl 'http://localhost:8983/api/collections/techproducts/schema/dynamicfields'
 ----
 ====
 ======
@@ -1194,6 +1402,17 @@ The options are `json` or `xml`.
 If `true`, all default field properties from each dynamic field's field type will be included in the response (e.g., `tokenized` for `solr.TextField`).
 If `false`, only explicitly specified field properties will be included.
 
+`includeMetadata`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `false`
+|===
++
+If `true`, the `meta` object of each field type that has metadata is included in the response.
+If `false`, metadata is left out.
+See xref:fields.adoc#field-metadata[Field Metadata].
+
 ==== List Field Type Response
 
 The output will include each field type and any defined configuration for the type.
@@ -1212,7 +1431,7 @@ V1 API::
 ====
 [source,bash]
 ----
-curl http://localhost:8983/solr/techproducts/schema/fieldtypes
+curl 'http://localhost:8983/solr/techproducts/schema/fieldtypes'
 ----
 ====
 
@@ -1221,7 +1440,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl -X GET "http://localhost:8983/api/collections/techproducts/schema/fieldtypes"
+curl 'http://localhost:8983/api/collections/techproducts/schema/fieldtypes'
 ----
 ====
 ======
@@ -1269,6 +1488,18 @@ The sample output below has been truncated to show a few different field types f
 === List Copy Fields
 
 `GET /_collection_/schema/copyfields`
+
+To list the rules for a single source field, prefer the v2 path form, which reads the same resource
+that the `PUT`, `POST` and `DELETE` operations above address:
+
+[source,bash]
+----
+curl -X GET "http://localhost:8983/api/collections/techproducts/schema/copyfields/shelf"
+----
+
+The `source.fl` query parameter described below is an alternative, and is the only option when
+filtering by destination or by more than one source at a time.
+A source with no copy-field rules returns an empty list rather than a 404.
 
 ==== List Copy Field Parameters
 
@@ -1335,7 +1566,7 @@ V1 API::
 ====
 [source,bash]
 ----
-curl http://localhost:8983/solr/techproducts/schema/copyfields
+curl 'http://localhost:8983/solr/techproducts/schema/copyfields'
 ----
 ====
 
@@ -1344,7 +1575,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl -X GET "http://localhost:8983/api/collections/techproducts/schema/copyfields"
+curl 'http://localhost:8983/api/collections/techproducts/schema/copyfields'
 ----
 ====
 ======
@@ -1425,7 +1656,7 @@ V1 API::
 ====
 [source,bash]
 ----
-curl http://localhost:8983/solr/techproducts/schema/name
+curl 'http://localhost:8983/solr/techproducts/schema/name'
 ----
 ====
 
@@ -1434,7 +1665,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl -X GET "http://localhost:8983/api/collections/techproducts/schema/name"
+curl 'http://localhost:8983/api/collections/techproducts/schema/name'
 ----
 ====
 ======
@@ -1495,7 +1726,7 @@ V1 API::
 ====
 [source,bash]
 ----
-curl http://localhost:8983/solr/techproducts/schema/version
+curl 'http://localhost:8983/solr/techproducts/schema/version'
 ----
 ====
 
@@ -1504,7 +1735,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl -X GET "http://localhost:8983/api/collections/techproducts/schema/version"
+curl 'http://localhost:8983/api/collections/techproducts/schema/version'
 ----
 ====
 ======
@@ -1564,7 +1795,7 @@ V1 API::
 ====
 [source,bash]
 ----
-curl http://localhost:8983/solr/techproducts/schema/uniquekey
+curl 'http://localhost:8983/solr/techproducts/schema/uniquekey'
 ----
 ====
 
@@ -1573,7 +1804,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl -X GET "http://localhost:8983/api/collections/techproducts/schema/uniquekey"
+curl 'http://localhost:8983/api/collections/techproducts/schema/uniquekey'
 ----
 ====
 ======
@@ -1633,7 +1864,7 @@ V1 API::
 ====
 [source,bash]
 ----
-curl http://localhost:8983/solr/techproducts/schema/similarity
+curl 'http://localhost:8983/solr/techproducts/schema/similarity'
 ----
 ====
 
@@ -1642,7 +1873,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl -X GET "http://localhost:8983/api/collections/techproducts/schema/similarity"
+curl 'http://localhost:8983/api/collections/techproducts/schema/similarity'
 ----
 ====
 ======

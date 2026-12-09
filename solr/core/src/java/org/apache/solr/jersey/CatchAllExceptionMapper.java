@@ -17,6 +17,7 @@
 
 package org.apache.solr.jersey;
 
+import static org.apache.solr.client.solrj.response.JavaBinResponseParser.JAVABIN_CONTENT_TYPE_V2;
 import static org.apache.solr.common.SolrException.ErrorCode.getErrorCode;
 import static org.apache.solr.jersey.RequestContextKeys.CORE_CONTAINER;
 import static org.apache.solr.jersey.RequestContextKeys.HANDLER_METRICS;
@@ -30,8 +31,10 @@ import jakarta.ws.rs.container.ResourceContext;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.Variant;
 import jakarta.ws.rs.ext.ExceptionMapper;
 import java.lang.invoke.MethodHandles;
+import java.util.List;
 import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.core.CoreContainer;
@@ -52,6 +55,14 @@ import org.slf4j.LoggerFactory;
  */
 public class CatchAllExceptionMapper implements ExceptionMapper<Exception> {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
+
+  // Formats an error body can be serialized as; the client's preferred one wins, else JSON.
+  private static final List<Variant> ERROR_VARIANTS =
+      Variant.mediaTypes(
+              MediaType.APPLICATION_JSON_TYPE,
+              MediaType.APPLICATION_XML_TYPE,
+              MediaType.valueOf(JAVABIN_CONTENT_TYPE_V2))
+          .build();
 
   @Context public ResourceContext resourceContext;
 
@@ -116,10 +127,22 @@ public class CatchAllExceptionMapper implements ExceptionMapper<Exception> {
             log,
             shouldHideStackTrace(solrQueryRequest, containerRequestContext));
     response.responseHeader.status = response.error.code;
-    final String mediaType =
-        V2ApiUtils.getMediaTypeFromWtParam(
-            solrQueryRequest.getParams(), MediaType.APPLICATION_JSON);
-    return Response.status(response.error.code).type(mediaType).entity(response).build();
+    final String wtMediaType =
+        solrQueryRequest == null
+            ? null
+            : V2ApiUtils.getMediaTypeFromWtParam(solrQueryRequest.getParams(), null);
+    return Response.status(response.error.code)
+        .type(
+            wtMediaType != null
+                ? MediaType.valueOf(wtMediaType)
+                : resolveErrorMediaType(containerRequestContext))
+        .entity(response)
+        .build();
+  }
+
+  private static MediaType resolveErrorMediaType(ContainerRequestContext containerRequestContext) {
+    final Variant variant = containerRequestContext.getRequest().selectVariant(ERROR_VARIANTS);
+    return variant == null ? MediaType.APPLICATION_JSON_TYPE : variant.getMediaType();
   }
 
   static boolean shouldHideStackTrace(

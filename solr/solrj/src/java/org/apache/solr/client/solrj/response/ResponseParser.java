@@ -21,6 +21,7 @@ import java.io.InputStream;
 import java.util.Collection;
 import java.util.Locale;
 import java.util.Set;
+import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.NamedList;
 
 /**
@@ -34,6 +35,7 @@ public abstract class ResponseParser {
     assert validateContentTypes();
   }
 
+  @SuppressWarnings("ReferenceEquality") // Use of == is intentional here
   private boolean validateContentTypes() {
     Collection<String> contentTypes = getContentTypes();
     assert contentTypes == getContentTypes()
@@ -50,6 +52,20 @@ public abstract class ResponseParser {
   /** The writer type placed onto the request as the {@code wt} param. */
   public abstract String getWriterType(); // for example: wt=XML, JSON, etc
 
+  /**
+   * Params this parser requires on the request in order to read the response, applied alongside
+   * {@code wt}.
+   *
+   * <p>These take precedence over the request's own params, as {@code wt} does: a parser that
+   * cannot read the form the caller asked for would fail rather than honour it. The JSON map parser
+   * requires {@code json.nl=map}, since a NamedList written any other way cannot be reconstructed.
+   *
+   * @return the params to apply, or null if the parser needs nothing beyond {@code wt}
+   */
+  public SolrParams getAdditionalRequestParams() {
+    return null;
+  }
+
   public abstract NamedList<Object> processResponse(InputStream body, String encoding)
       throws IOException;
 
@@ -60,7 +76,9 @@ public abstract class ResponseParser {
    * <ul>
    *   <li>Returns the same instance (same reference on every call).
    *   <li>Use only lowercase MIME types without charset or other parameters (no semicolons)
-   *   <li>
+   *   <li>Iterate in preference order, most preferred first, when there is more than one (for
+   *       example by wrapping a {@code LinkedHashSet}; {@code Set.of} has no defined order). SolrJ
+   *       sends them in this order as its 'Accept' header.
    * </ul>
    *
    * @return the MIME types that this parser is capable of parsing. Never null.
