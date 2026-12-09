@@ -46,10 +46,10 @@ bin/solr start -Dsolr.lock.type=none
 
 In general, any Java system property that you want to set can be passed through the `bin/solr` script using the standard `-Dproperty=value` syntax.
 
-Solr will also automatically map any environment variables that start with `SOLR_` to system properties by lowercasing the name and replacing underscores with `.`. This means that starting Solr with `SOLR_LOCK_TYPE=none` (or setting it in `solr.in.sh` or `solr.in.cmd`) will have the same effect as the previous example.
+Solr will also automatically map any environment variables that start with `SOLR_` to system properties by lowercasing the name and replacing underscores with `.`. This means that starting Solr with the environment variable `SOLR_LOCK_TYPE=none` will have the same effect as the previous example.
 
-Alternatively, you can add common system properties to the `SOLR_OPTS` environment variable defined in the Solr include file (`bin/solr.in.sh` or `bin/solr.in.cmd`).
-For more information about how the Solr include file works, refer to: xref:deployment-guide:taking-solr-to-production.adoc[].
+Alternatively, you can add common system properties to `solr.opts` in the config file of `bin/solr`, or to the `SOLR_OPTS` environment variable.
+For more information about the config file, refer to xref:deployment-guide:solr-control-script-reference.adoc#settings[Settings].
 
 == Config API to Override solrconfig.xml
 

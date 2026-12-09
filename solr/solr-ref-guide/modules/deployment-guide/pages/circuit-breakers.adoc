@@ -38,7 +38,7 @@ Typically, any per-collection circuit breaker thresholds are set lower than glob
 A circuit breaker can register itself to be checked for query requests and/or update requests. A user may register circuit breakers of the same type with different thresholds for each request type.
 
 === Global Circuit Breakers
-Circuit breakers can be configured globally using environment variables, e.g. in `solr.in.sh`, or system properties. The variables available are:
+Circuit breakers can be configured globally using environment variables or system properties, for example in `solr.opts` of the config file of `bin/solr` (see xref:solr-control-script-reference.adoc#settings[Settings]). The variables available are:
 
 [options="header"]
 |===
@@ -91,7 +91,7 @@ To enable and configure the JVM heap usage based circuit breaker, add the follow
 </circuitBreaker>
 ----
 
-.Global in `solr.in.sh`
+.Global, as an environment variable
 [source,bash]
 ----
 SOLR_CIRCUITBREAKER_QUERY_MEM=75
@@ -127,7 +127,7 @@ To enable and configure the CPU utilization based circuit breaker:
 </circuitBreaker>
 ----
 
-.Global in `solr.in.sh`
+.Global, as an environment variable
 [source,bash]
 ----
 SOLR_CIRCUITBREAKER_QUERY_CPU=75
@@ -156,7 +156,7 @@ To enable and configure the Load average circuit breaker:
 </circuitBreaker>
 ----
 
-.Global in `solr.in.sh`
+.Global, as an environment variable
 [source,bash]
 ----
 SOLR_CIRCUITBREAKER_QUERY_LOADAVG=8.0
@@ -200,7 +200,7 @@ This would prevent expensive bulk updates from impacting search. Note also the s
 </config>
 ----
 
-.Global in `solr.in.sh`
+.Global, as an environment variable
 [source,bash]
 ----
 SOLR_CIRCUITBREAKER_UPDATE_CPU=80

@@ -277,27 +277,18 @@ docker run --rm -v "$PWD/mydata:/mydata" --network=mycluster_solr solr solr post
 
 Alternatively, you can make the data available on a volume at Solr start time, and then load it from `docker exec` or a custom start script.
 
-=== solr.in.sh Configuration
+=== Settings
 
-In Solr it is common to configure settings in https://github.com/apache/solr/blob/main/solr/bin/solr.in.sh[solr.in.sh],
-as documented in the section xref:taking-solr-to-production.adoc#environment-overrides-include-file[Environment Overrides Include File].
-
-The `solr.in.sh` file can be found in `/etc/default`:
-
-[source,bash]
-----
-docker run solr cat /etc/default/solr.in.sh
-----
-
-It has various commented-out values, which you can override when running the container, like:
+The image sets `SOLR_CONFIG=/etc/default/solr.yaml`, the config file of `bin/solr` (see xref:solr-control-script-reference.adoc#settings[Settings]).
+It starts out empty, so the defaults apply.
+You can override settings when running the container with environment variables, like:
 
 [source,bash]
 ----
 docker run -d -p 8983:8983 -e SOLR_HEAP=800m solr
 ----
 
-You can also mount your own config file.
-Do not modify the values that are set at the end of the file.
+You can also mount your own config file at `/etc/default/solr.yaml`.
 
 === Extending the Image
 

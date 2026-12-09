@@ -89,34 +89,7 @@ A-DATA V-Series 1GB 184-Pin DDR SDRAM Unbuffered DDR 400 (PC 3200) System Memory
 
 To use the tool you need to provide the streaming expression either inline as the last argument, or provide a file ending in `.expr` that contains the expression.
 
-The `--help` (or simply `-h`) option will output information on its usage (i.e., `bin/solr stream --help)`:
-
-[source,plain]
-----
-usage: bin/solr stream [--array-delimiter <CHARACTER>] [-c <NAME>] [--delimiter <CHARACTER>] [--execution <ENVIRONMENT>] [--fields
-       <FIELDS>] [-h] [--header] [-s <HOST>] [-u <credentials>] [-v] [-z <HOST>]
-
-List of options:
-    --array-delimiter <CHARACTER>   The delimiter multi-valued fields. Default to using a pipe (|) delimiter.
- -c,--name <NAME>                   Name of the specific collection to execute expression on if the execution is set
-                                    to 'remote'. Required for 'remote' execution environment.
-    --delimiter <CHARACTER>         The output delimiter. Default to using three spaces.
-    --execution <ENVIRONMENT>       Execution environment is either 'local' (i.e CLI process) or via a 'remote' Solr
-                                    server. Default environment is 'remote'.
-    --fields <FIELDS>               The fields in the tuples to output. Defaults to fields in the first tuple of result
-                                    set.
- -h,--help                          Print this message.
-    --header                        Specify to include a header line.
- -s,--solr-url <HOST>               Base Solr URL, which can be used to determine the zk-host if that's not known;
-                                    defaults to: http://localhost:8983.
- -u,--credentials <credentials>     Credentials in the format username:password. Example: --credentials solr:SolrRocks
- -v,--verbose                       Enable verbose command output.
- -sc,--solr-connection <HOST>       Zookeeper or HTTP(S) connection string; unnecessary if SOLR_CONNECTION is defined in solr.in.sh;
-                                    otherwise, defaults to localhost:9983.
- -z,--zk-host <HOST>                Zookeeper connection string; unnecessary if ZK_HOST is defined in solr.in.sh;
-                                    otherwise, defaults to localhost:9983.
-                                    Deprecated: use --solr-connection option
-----
+See xref:deployment-guide:cli/solr-stream.adoc[] for every option, or run `bin/solr stream --help`.
 
 == Examples Using bin/solr stream
 

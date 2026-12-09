@@ -30,14 +30,15 @@ Use the `help` option to get a list of available ZooKeeper specific commands fro
 
 === ZooKeeper Connection String
 
-All `bin/solr zk` sub-commands require a ZooKeeper connection string to function. You can provide this in three ways, in order of precedence:
+All `bin/solr zk` sub-commands require a ZooKeeper connection string to function. You can provide it in these ways, in order of precedence:
 
 1. Explicitly pass the `-z` or `--zk-host` option: `bin/solr zk <command> -z <zkHost>`
-2. Set the `ZK_HOST` environment variable: `export ZK_HOST=<zkHost>`
-3. Define `ZK_HOST` in `solr.in.sh` (or `solr.in.cmd` on Windows)
-4. If none are provided, the tools will default to `localhost:2181`
+2. Set the `SOLR_ZK_HOST` environment variable: `export SOLR_ZK_HOST=<zkHost>`
+3. Set `solr.zk.host` in the config file of `bin/solr` (see xref:solr-control-script-reference.adoc#settings[Settings])
+4. Pass `-s` or `--solr-url` with the URL of a Solr node, or set `SOLR_URL`, and the tools ask that node for its ZooKeeper
+5. If none are provided, the tools ask the local Solr node for its ZooKeeper
 
-This means if you have `ZK_HOST` configured in your environment, you do not need to pass the `-z` option to every command.
+This means if you have `SOLR_ZK_HOST` configured in your environment, you do not need to pass the `-z` option to every command.
 
 == Solr CLI Examples
 
