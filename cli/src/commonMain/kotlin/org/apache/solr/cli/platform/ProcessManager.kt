@@ -25,11 +25,11 @@ package org.apache.solr.cli.platform
  * @property detached the process keeps running when the CLI exits
  */
 data class LaunchSpec(
-    val command: List<String>,
-    val workDir: String,
-    val env: Map<String, String>,
-    val logFile: String?,
-    val detached: Boolean = true,
+  val command: List<String>,
+  val workDir: String,
+  val env: Map<String, String>,
+  val logFile: String?,
+  val detached: Boolean = true,
 )
 
 /**
@@ -37,16 +37,16 @@ data class LaunchSpec(
  * expose them (for example other users' processes, and Windows).
  */
 data class ProcessInfo(
-    val pid: Long,
-    val command: String?,
-    val arguments: List<String>?,
-    val startTimeMillis: Long?,
+  val pid: Long,
+  val command: String?,
+  val arguments: List<String>?,
+  val startTimeMillis: Long?,
 )
 
 /** Whether the executable of this process is `java` or `javaw`. */
 fun ProcessInfo.isJavaProcess(): Boolean {
-    val executable = command.orEmpty().substringAfterLast('/').substringAfterLast('\\').lowercase().removeSuffix(".exe")
-    return executable == "java" || executable == "javaw"
+  val executable = command.orEmpty().substringAfterLast('/').substringAfterLast('\\').lowercase().removeSuffix(".exe")
+  return executable == "java" || executable == "javaw"
 }
 
 /**
@@ -54,34 +54,34 @@ fun ProcessInfo.isJavaProcess(): Boolean {
  * argument. Substrings do not match, so `-Djetty.port=8983` never matches `-Djetty.port=89831`.
  */
 fun ProcessInfo.isJavaProcessWith(vararg required: String): Boolean {
-    val actual = arguments ?: return false
-    return isJavaProcess() && required.all { it in actual }
+  val actual = arguments ?: return false
+  return isJavaProcess() && required.all { it in actual }
 }
 
 /** Starts, inspects and stops operating system processes without going through a shell. */
 interface ProcessManager {
 
-    suspend fun isRunning(pid: Long): Boolean
+  suspend fun isRunning(pid: Long): Boolean
 
-    /** Returns `null` if no such process exists. */
-    suspend fun info(pid: Long): ProcessInfo?
+  /** Returns `null` if no such process exists. */
+  suspend fun info(pid: Long): ProcessInfo?
 
-    /** Asks the process to end ([force]: kill it). Returns whether the request was delivered. */
-    suspend fun terminate(pid: Long, force: Boolean): Boolean
+  /** Asks the process to end ([force]: kill it). Returns whether the request was delivered. */
+  suspend fun terminate(pid: Long, force: Boolean): Boolean
 
-    /**
-     * PIDs of running Java processes of the current user that were started with every one of the
-     * given [arguments], each compared as a whole argument (see [isJavaProcessWith]).
-     */
-    suspend fun findJavaProcesses(vararg arguments: String): List<Long>
+  /**
+   * PIDs of running Java processes of the current user that were started with every one of the
+   * given [arguments], each compared as a whole argument (see [isJavaProcessWith]).
+   */
+  suspend fun findJavaProcesses(vararg arguments: String): List<Long>
 
-    /** Starts a process and returns its PID. */
-    suspend fun launch(spec: LaunchSpec): Long
+  /** Starts a process and returns its PID. */
+  suspend fun launch(spec: LaunchSpec): Long
 
-    /**
-     * Runs a process with the console of the CLI as its own and waits for it to end, returning its
-     * exit code. If the calling coroutine is cancelled, for example by Ctrl+C, the process is asked
-     * to end first.
-     */
-    suspend fun runForeground(spec: LaunchSpec): Int
+  /**
+   * Runs a process with the console of the CLI as its own and waits for it to end, returning its
+   * exit code. If the calling coroutine is cancelled, for example by Ctrl+C, the process is asked
+   * to end first.
+   */
+  suspend fun runForeground(spec: LaunchSpec): Int
 }

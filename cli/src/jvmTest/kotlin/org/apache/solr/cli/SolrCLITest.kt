@@ -19,9 +19,9 @@ package org.apache.solr.cli
 
 class SolrCLITest {
 
-    // TODO Test script on all supported targets
+  // TODO Test script on all supported targets
 
-    // TODO Check if symlink tests are necessary
+  // TODO Check if symlink tests are necessary
 
-    // TODO Check if CDPATH tests are necessary
+  // TODO Check if CDPATH tests are necessary
 }

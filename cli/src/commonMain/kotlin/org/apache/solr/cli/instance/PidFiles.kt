@@ -38,65 +38,65 @@ internal data class PidRecord(val pid: Long, val startTimeMillis: Long?)
  */
 internal class PidFiles(private val dir: Path) {
 
-    private val fs = SystemFileSystem
+  private val fs = SystemFileSystem
 
-    private fun file(port: Int) = Path(dir, "solr-$port.pid")
+  private fun file(port: Int) = Path(dir, "solr-$port.pid")
 
-    fun read(port: Int): Long? = readRecord(port)?.pid
+  fun read(port: Int): Long? = readRecord(port)?.pid
 
-    fun readRecord(port: Int): PidRecord? = readRecord(file(port))
+  fun readRecord(port: Int): PidRecord? = readRecord(file(port))
 
-    fun write(port: Int, pid: Long, startTimeMillis: Long? = null) {
-        fs.createDirectories(dir)
-        fs.sink(file(port)).buffered().use { sink ->
-            sink.writeString(if (startTimeMillis == null) "$pid\n" else "$pid\n$startTimeMillis\n")
-        }
+  fun write(port: Int, pid: Long, startTimeMillis: Long? = null) {
+    fs.createDirectories(dir)
+    fs.sink(file(port)).buffered().use { sink ->
+      sink.writeString(if (startTimeMillis == null) "$pid\n" else "$pid\n$startTimeMillis\n")
     }
+  }
 
-    fun delete(port: Int) = fs.delete(file(port), mustExist = false)
+  fun delete(port: Int) = fs.delete(file(port), mustExist = false)
 
-    /** Every readable PID file by port. */
-    fun entries(): Map<Int, PidRecord> {
-        if (!fs.exists(dir)) return emptyMap()
-        val pattern = Regex("""solr-(\d+)\.pid""")
-        return fs.list(dir).mapNotNull { path ->
-            val port = pattern.matchEntire(path.name)?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
-            readRecord(path)?.let { port to it }
-        }.toMap()
+  /** Every readable PID file by port. */
+  fun entries(): Map<Int, PidRecord> {
+    if (!fs.exists(dir)) return emptyMap()
+    val pattern = Regex("""solr-(\d+)\.pid""")
+    return fs.list(dir).mapNotNull { path ->
+      val port = pattern.matchEntire(path.name)?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
+      readRecord(path)?.let { port to it }
+    }.toMap()
+  }
+
+  /**
+   * The PID recorded for [port] if, and only if, it belongs to a running Solr started on that
+   * port. Where the OS hides the arguments of a process (Windows), the recorded start time has
+   * to match instead; a process that cannot be told apart from Solr is not trusted.
+   */
+  suspend fun verifiedPid(port: Int, processes: ProcessManager): Long? {
+    val record = readRecord(port) ?: return null
+    val info = processes.info(record.pid) ?: return null
+    val started = info.startTimeMillis
+    val startMatches = started != null && record.startTimeMillis != null &&
+      abs(started - record.startTimeMillis) <= START_TIME_TOLERANCE_MILLIS
+    val startConflicts = started != null && record.startTimeMillis != null && !startMatches
+    val isSolr = if (info.arguments != null) {
+      info.isJavaProcessWith("start.jar", SolrArguments.portArgument(port)) && !startConflicts
+    } else {
+      info.isJavaProcess() && startMatches
     }
+    return if (isSolr) record.pid else null
+  }
 
-    /**
-     * The PID recorded for [port] if, and only if, it belongs to a running Solr started on that
-     * port. Where the OS hides the arguments of a process (Windows), the recorded start time has
-     * to match instead; a process that cannot be told apart from Solr is not trusted.
-     */
-    suspend fun verifiedPid(port: Int, processes: ProcessManager): Long? {
-        val record = readRecord(port) ?: return null
-        val info = processes.info(record.pid) ?: return null
-        val started = info.startTimeMillis
-        val startMatches = started != null && record.startTimeMillis != null &&
-            abs(started - record.startTimeMillis) <= START_TIME_TOLERANCE_MILLIS
-        val startConflicts = started != null && record.startTimeMillis != null && !startMatches
-        val isSolr = if (info.arguments != null) {
-            info.isJavaProcessWith("start.jar", SolrArguments.portArgument(port)) && !startConflicts
-        } else {
-            info.isJavaProcess() && startMatches
-        }
-        return if (isSolr) record.pid else null
+  private fun readRecord(path: Path): PidRecord? {
+    if (!fs.exists(path)) return null
+    val lines = try {
+      fs.source(path).buffered().use { it.readString() }.lines()
+    } catch (_: Exception) {
+      return null
     }
+    val pid = lines.firstOrNull()?.trim()?.toLongOrNull() ?: return null
+    return PidRecord(pid, lines.getOrNull(1)?.trim()?.toLongOrNull())
+  }
 
-    private fun readRecord(path: Path): PidRecord? {
-        if (!fs.exists(path)) return null
-        val lines = try {
-            fs.source(path).buffered().use { it.readString() }.lines()
-        } catch (_: Exception) {
-            return null
-        }
-        val pid = lines.firstOrNull()?.trim()?.toLongOrNull() ?: return null
-        return PidRecord(pid, lines.getOrNull(1)?.trim()?.toLongOrNull())
-    }
-
-    private companion object {
-        const val START_TIME_TOLERANCE_MILLIS = 2_000L
-    }
+  private companion object {
+    const val START_TIME_TOLERANCE_MILLIS = 2_000L
+  }
 }

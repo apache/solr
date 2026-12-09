@@ -40,25 +40,23 @@ private val HTTP_CLIENT_CONFIG = Regex("""-Dsolr\.httpclient\.config=(\S+)""")
  * `solr.auth.client-config` names, which `auth enable` writes and the nodes read as well, else
  * those of the file `-Dsolr.httpclient.config` names in `solr.auth.options`.
  */
-fun Settings.clientCredentials(): String? =
-    getOrNull(SettingKeys.CREDENTIALS)
-        ?: getOrNull(SettingKeys.AUTH_CLIENT_CONFIG)?.let { clientConfigCredentials(Path(it)) }
-        ?: getOrNull(SettingKeys.AUTH_OPTIONS)?.let(::httpClientConfigCredentials)
+fun Settings.clientCredentials(): String? = getOrNull(SettingKeys.CREDENTIALS)
+  ?: getOrNull(SettingKeys.AUTH_CLIENT_CONFIG)?.let { clientConfigCredentials(Path(it)) }
+  ?: getOrNull(SettingKeys.AUTH_OPTIONS)?.let(::httpClientConfigCredentials)
 
 /** `user:password` from the properties file [authOptions] names; `null` without file or credentials. */
-internal fun httpClientConfigCredentials(authOptions: String): String? =
-    HTTP_CLIENT_CONFIG.find(authOptions)?.groupValues?.get(1)?.let { clientConfigCredentials(Path(it)) }
+internal fun httpClientConfigCredentials(authOptions: String): String? = HTTP_CLIENT_CONFIG.find(authOptions)?.groupValues?.get(1)?.let { clientConfigCredentials(Path(it)) }
 
 /** `user:password` from the properties [file]; `null` without file or credentials. */
 private fun clientConfigCredentials(file: Path): String? {
-    if (!SystemFileSystem.exists(file)) return null
-    val properties = SystemFileSystem.source(file).buffered().use { it.readString() }.lines()
-        .map { it.trimStart() }
-        .filter { it.isNotEmpty() && !it.startsWith("#") && !it.startsWith("!") && '=' in it }
-        .associate { it.substringBefore('=').trim() to it.substringAfter('=').trimStart() }
-    val user = properties["httpBasicAuthUser"] ?: return null
-    val password = properties["httpBasicAuthPassword"] ?: return null
-    return "$user:$password"
+  if (!SystemFileSystem.exists(file)) return null
+  val properties = SystemFileSystem.source(file).buffered().use { it.readString() }.lines()
+    .map { it.trimStart() }
+    .filter { it.isNotEmpty() && !it.startsWith("#") && !it.startsWith("!") && '=' in it }
+    .associate { it.substringBefore('=').trim() to it.substringAfter('=').trimStart() }
+  val user = properties["httpBasicAuthUser"] ?: return null
+  val password = properties["httpBasicAuthPassword"] ?: return null
+  return "$user:$password"
 }
 
 /** Roles the user `auth enable` creates gets. */
@@ -72,14 +70,14 @@ internal val TEMPLATE_USERS = linkedMapOf("admin" to "admin, index, search", "in
 
 /** Base64 of SHA-256 applied twice to [password] after the salt, as Solr's `Sha256AuthenticationProvider` does. */
 internal fun saltedSha256(password: String, saltBase64: String): String {
-    val once = sha256(Base64.decode(saltBase64) + password.encodeToByteArray())
-    return Base64.encode(sha256(once))
+  val once = sha256(Base64.decode(saltBase64) + password.encodeToByteArray())
+  return Base64.encode(sha256(once))
 }
 
 /** A credential as `security.json` stores it: `<hash> <salt>`, with a fresh 32-byte salt. */
 internal fun hashPassword(password: String): String {
-    val salt = Base64.encode(secureRandomBytes(32))
-    return "${saltedSha256(password, salt)} $salt"
+  val salt = Base64.encode(secureRandomBytes(32))
+  return "${saltedSha256(password, salt)} $salt"
 }
 
 /**
@@ -87,17 +85,17 @@ internal fun hashPassword(password: String): String {
  * [blockUnknown] set when given.
  */
 internal fun securityJson(user: String, password: String, blockUnknown: Boolean?): String {
-    val template = SolrJson.parseToJsonElement(SECURITY_JSON_TEMPLATE).jsonObject
-    val authentication = template["authentication"]!!.jsonObject
-    val authorization = template["authorization"]!!.jsonObject
-    val credentials = authentication["credentials"]!!.jsonObject + (user to JsonPrimitive(hashPassword(password)))
-    val userRoles = authorization["user-role"]!!.jsonObject + (user to JsonArray(ALL_ROLES.map(::JsonPrimitive)))
-    val updatedAuthentication = authentication + ("credentials" to JsonObject(credentials)) +
-        (blockUnknown?.let { mapOf("blockUnknown" to JsonPrimitive(it)) } ?: emptyMap())
-    val result = JsonObject(
-        template + ("authentication" to JsonObject(updatedAuthentication)) + ("authorization" to JsonObject(authorization + ("user-role" to JsonObject(userRoles)))),
-    )
-    return prettyJson.encodeToString(JsonObject.serializer(), result)
+  val template = SolrJson.parseToJsonElement(SECURITY_JSON_TEMPLATE).jsonObject
+  val authentication = template["authentication"]!!.jsonObject
+  val authorization = template["authorization"]!!.jsonObject
+  val credentials = authentication["credentials"]!!.jsonObject + (user to JsonPrimitive(hashPassword(password)))
+  val userRoles = authorization["user-role"]!!.jsonObject + (user to JsonArray(ALL_ROLES.map(::JsonPrimitive)))
+  val updatedAuthentication = authentication + ("credentials" to JsonObject(credentials)) +
+    (blockUnknown?.let { mapOf("blockUnknown" to JsonPrimitive(it)) } ?: emptyMap())
+  val result = JsonObject(
+    template + ("authentication" to JsonObject(updatedAuthentication)) + ("authorization" to JsonObject(authorization + ("user-role" to JsonObject(userRoles)))),
+  )
+  return prettyJson.encodeToString(JsonObject.serializer(), result)
 }
 
 private val prettyJson = Json { prettyPrint = true }
@@ -105,8 +103,8 @@ private val prettyJson = Json { prettyPrint = true }
 private val TOP_LEVEL_KEY = Regex("""^([A-Za-z0-9._-]+)\s*:""")
 
 private fun commentOutAuthSettings(lines: List<String>): List<String> = lines.map { line ->
-    val key = TOP_LEVEL_KEY.find(line)?.groupValues?.get(1)
-    if (key in AUTH_CONFIG_KEYS) "# $line" else line
+  val key = TOP_LEVEL_KEY.find(line)?.groupValues?.get(1)
+  if (key in AUTH_CONFIG_KEYS) "# $line" else line
 }
 
 /**
@@ -114,20 +112,20 @@ private fun commentOutAuthSettings(lines: List<String>): List<String> = lines.ma
  * as `solr.in.sh` was edited before.
  */
 internal fun enableAuthInConfig(text: String, values: Map<String, String>): String {
-    val kept = commentOutAuthSettings(text.split("\n")).joinToString("\n")
-    return buildString {
-        append(kept)
-        if (kept.isNotEmpty() && !kept.endsWith("\n")) append("\n")
-        append("\n# The following lines were added by 'solr auth enable'\n")
-        values.forEach { (key, value) -> append(key).append(": ").append(yamlString(value)).append("\n") }
-    }
+  val kept = commentOutAuthSettings(text.split("\n")).joinToString("\n")
+  return buildString {
+    append(kept)
+    if (kept.isNotEmpty() && !kept.endsWith("\n")) append("\n")
+    append("\n# The following lines were added by 'solr auth enable'\n")
+    values.forEach { (key, value) -> append(key).append(": ").append(yamlString(value)).append("\n") }
+  }
 }
 
 /** The YAML config [text] with its top-level auth settings commented out; `null` if it has none. */
 internal fun disableAuthInConfig(text: String): String? {
-    val lines = text.split("\n")
-    val updated = commentOutAuthSettings(lines)
-    return if (updated == lines) null else updated.joinToString("\n")
+  val lines = text.split("\n")
+  val updated = commentOutAuthSettings(lines)
+  return if (updated == lines) null else updated.joinToString("\n")
 }
 
 /**
@@ -135,8 +133,8 @@ internal fun disableAuthInConfig(text: String): String? {
  * cannot comment out, as they are not top-level dotted keys (`solr:` / `  credentials: ...`).
  */
 internal fun unrewritableAuthSettings(text: String): List<String> {
-    val rest = YamlSource(commentOutAuthSettings(text.split("\n")).joinToString("\n"))
-    return AUTH_CONFIG_KEYS.filter { rest.get(it) != null }
+  val rest = YamlSource(commentOutAuthSettings(text.split("\n")).joinToString("\n"))
+  return AUTH_CONFIG_KEYS.filter { rest.get(it) != null }
 }
 
 internal fun yamlString(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""

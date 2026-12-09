@@ -31,27 +31,26 @@ import org.apache.solr.cli.options.ConnectionOptions
 /** A `snapshot` subcommand: it works on the snapshots of collection [collection]. */
 internal abstract class SnapshotSubcommand(name: String) : SuspendingCliktCommand(name = name) {
 
-    protected val collection by option("-c", "--name", metavar = "collection")
-        .help("Name of the collection.")
-        .required()
+  protected val collection by option("-c", "--name", metavar = "collection")
+    .help("Name of the collection.")
+    .required()
 
-    protected val connection by ConnectionOptions(this)
+  protected val connection by ConnectionOptions(this)
 
-    /** Runs [block] against the snapshots API; a failed request ends with "[failure]: <reason>". */
-    protected suspend fun <T> withSnapshots(failure: String, block: suspend (Snapshots) -> T): T {
-        val baseUrl = connection.solrUrl()
-        return connection.httpClient().use { client ->
-            try {
-                block(Snapshots(client, baseUrl))
-            } catch (e: SolrApiException) {
-                throw CliktError("$failure: ${e.message}", e)
-            } catch (e: MalformedSnapshotsAnswer) {
-                throw CliktError("$failure: ${e.message}", e)
-            }
-        }
+  /** Runs [block] against the snapshots API; a failed request ends with "[failure]: <reason>". */
+  protected suspend fun <T> withSnapshots(failure: String, block: suspend (Snapshots) -> T): T {
+    val baseUrl = connection.solrUrl()
+    return connection.httpClient().use { client ->
+      try {
+        block(Snapshots(client, baseUrl))
+      } catch (e: SolrApiException) {
+        throw CliktError("$failure: ${e.message}", e)
+      } catch (e: MalformedSnapshotsAnswer) {
+        throw CliktError("$failure: ${e.message}", e)
+      }
     }
+  }
 }
 
 /** Option of the snapshot to work on. */
-internal fun SuspendingCliktCommand.snapshotNameOption() =
-    option("--snapshot-name", metavar = "name").help("Name of the snapshot.").required()
+internal fun SuspendingCliktCommand.snapshotNameOption() = option("--snapshot-name", metavar = "name").help("Name of the snapshot.").required()

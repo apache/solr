@@ -26,18 +26,17 @@ import org.apache.solr.cli.zk.ZkTarget
 /** Sets the ACLs of a znode tree from the ACL provider Solr is configured with. */
 internal class UpdateAclsCommand : ZkSubcommand("updateacls") {
 
-    override fun help(context: Context) = "Update the ACLs of a ZooKeeper path and everything below it."
+  override fun help(context: Context) = "Update the ACLs of a ZooKeeper path and everything below it."
 
-    override fun helpEpilog(context: Context) =
-        "The ACLs come from the ACL provider and credentials set with -DzkACLProvider and -DzkCredentialsProvider."
+  override fun helpEpilog(context: Context) = "The ACLs come from the ACL provider and credentials set with -DzkACLProvider and -DzkCredentialsProvider."
 
-    private val path by argument(name = "path").help("The znode whose tree gets the ACLs.")
+  private val path by argument(name = "path").help("The znode whose tree gets the ACLs.")
 
-    override suspend fun run() {
-        val znode = ZkTarget.znode(path, "updateacls")
-        withZk { zk, host ->
-            info("Updating ACLs of $znode on ZooKeeper at $host")
-            zk.updateAcls(znode)
-        }
+  override suspend fun run() {
+    val znode = ZkTarget.znode(path, "updateacls")
+    withZk { zk, host ->
+      info("Updating ACLs of $znode on ZooKeeper at $host")
+      zk.updateAcls(znode)
     }
+  }
 }

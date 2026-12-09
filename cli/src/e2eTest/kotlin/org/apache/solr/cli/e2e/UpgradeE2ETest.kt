@@ -27,37 +27,39 @@ import kotlin.test.Test
 /** `solr upgrade`: moving the running nodes to another installation. */
 class UpgradeE2ETest : SolrCliTestBase() {
 
-    @Test
-    fun theNodeMovesToTheOtherInstallation() {
-        // A second installation of the same distribution. Hard links save copying it, and unlike
-        // symbolic links they keep the real paths inside it, which the security policy needs, and
-        // deleting the test directory cannot reach into the distribution through them.
-        val dist = File(cli.expand("\${SOLR_DIST}")).toPath()
-        val other = File(testDir, "solr-other")
-        Files.walk(dist).use { paths ->
-            paths.forEach { path ->
-                val target = other.toPath().resolve(dist.relativize(path).toString())
-                when {
-                    Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS) -> Files.createDirectories(target)
-                    Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) ->
-                        try {
-                            Files.createLink(target, path)
-                        } catch (_: IOException) {
-                            Files.copy(path, target, StandardCopyOption.COPY_ATTRIBUTES)
-                        }
-                    else -> Files.copy(path, target, LinkOption.NOFOLLOW_LINKS)
-                }
-            }
-        }
+  @Test
+  fun theNodeMovesToTheOtherInstallation() {
+    // A second installation of the same distribution. Hard links save copying it, and unlike
+    // symbolic links they keep the real paths inside it, which the security policy needs, and
+    // deleting the test directory cannot reach into the distribution through them.
+    val dist = File(cli.expand("\${SOLR_DIST}")).toPath()
+    val other = File(testDir, "solr-other")
+    Files.walk(dist).use { paths ->
+      paths.forEach { path ->
+        val target = other.toPath().resolve(dist.relativize(path).toString())
+        when {
+          Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS) -> Files.createDirectories(target)
 
-        cli.run("start")
-        cli.run("create -c upgraded --conf-dir _default")
-        cli.run("upgrade --to ${other.path} --dry-run").assertContains("The checks passed.")
-        cli.run("upgrade --to ${other.path}")
-            .assertContains("[1/1] Restarting the Solr node on port \${SOLR_PORT}")
-            .assertContains("All 1 node(s) run Solr")
-        cli.run("upgrade --to ${other.path}").assertContains("already run from ${other.path}")
-        cli.run("healthcheck -c upgraded").assertContains("\"status\": \"healthy\"")
-        cli.run("delete -c upgraded")
+          Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) ->
+            try {
+              Files.createLink(target, path)
+            } catch (_: IOException) {
+              Files.copy(path, target, StandardCopyOption.COPY_ATTRIBUTES)
+            }
+
+          else -> Files.copy(path, target, LinkOption.NOFOLLOW_LINKS)
+        }
+      }
     }
+
+    cli.run("start")
+    cli.run("create -c upgraded --conf-dir _default")
+    cli.run("upgrade --to ${other.path} --dry-run").assertContains("The checks passed.")
+    cli.run("upgrade --to ${other.path}")
+      .assertContains("[1/1] Restarting the Solr node on port \${SOLR_PORT}")
+      .assertContains("All 1 node(s) run Solr")
+    cli.run("upgrade --to ${other.path}").assertContains("already run from ${other.path}")
+    cli.run("healthcheck -c upgraded").assertContains("\"status\": \"healthy\"")
+    cli.run("delete -c upgraded")
+  }
 }

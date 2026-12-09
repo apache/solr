@@ -22,37 +22,37 @@ import com.github.ajalt.clikt.core.CliktError
 /** What can go wrong talking to Solr, in terms a user can act on. */
 sealed interface SolrApiError {
 
-    /** Message shown to the user; never contains credentials. */
-    val message: String
+  /** Message shown to the user; never contains credentials. */
+  val message: String
 
-    data class Unauthorized(val url: String) : SolrApiError {
-        override val message: String
-            get() = "Solr rejected the request to $url as unauthorized (HTTP 401). " +
-                "Provide credentials with --credentials user:password, or set SOLR_CREDENTIALS."
-    }
+  data class Unauthorized(val url: String) : SolrApiError {
+    override val message: String
+      get() = "Solr rejected the request to $url as unauthorized (HTTP 401). " +
+        "Provide credentials with --credentials user:password, or set SOLR_CREDENTIALS."
+  }
 
-    data class Forbidden(val url: String, val user: String?) : SolrApiError {
-        override val message: String
-            get() = "Solr refused the request to $url (HTTP 403): " +
-                (user?.let { "user '$it'" } ?: "the anonymous user") + " is not authorized for it."
-    }
+  data class Forbidden(val url: String, val user: String?) : SolrApiError {
+    override val message: String
+      get() = "Solr refused the request to $url (HTTP 403): " +
+        (user?.let { "user '$it'" } ?: "the anonymous user") + " is not authorized for it."
+  }
 
-    data class Unreachable(val url: String, val hostPort: String, val reason: String?) : SolrApiError {
-        override val message: String
-            get() = "Cannot connect to Solr at $hostPort" + (reason?.let { ": $it" } ?: "") +
-                ". Is Solr running, and is the URL right?"
-    }
+  data class Unreachable(val url: String, val hostPort: String, val reason: String?) : SolrApiError {
+    override val message: String
+      get() = "Cannot connect to Solr at $hostPort" + (reason?.let { ": $it" } ?: "") +
+        ". Is Solr running, and is the URL right?"
+  }
 
-    data class Tls(val url: String, val hostPort: String, val reason: String?) : SolrApiError {
-        override val message: String
-            get() = "Cannot establish a secure connection to $hostPort" + (reason?.let { ": $it" } ?: "") +
-                ". Check that the server certificate is valid and that its issuer is in the trust store."
-    }
+  data class Tls(val url: String, val hostPort: String, val reason: String?) : SolrApiError {
+    override val message: String
+      get() = "Cannot establish a secure connection to $hostPort" + (reason?.let { ": $it" } ?: "") +
+        ". Check that the server certificate is valid and that its issuer is in the trust store."
+  }
 
-    data class Http(val url: String, val code: Int, val body: String) : SolrApiError {
-        override val message: String
-            get() = "Solr returned HTTP $code for $url" + body.trim().takeIf { it.isNotEmpty() }?.let { ": $it" }.orEmpty()
-    }
+  data class Http(val url: String, val code: Int, val body: String) : SolrApiError {
+    override val message: String
+      get() = "Solr returned HTTP $code for $url" + body.trim().takeIf { it.isNotEmpty() }?.let { ": $it" }.orEmpty()
+  }
 }
 
 /** A failed request to Solr; prints as `Error: <message>` without a stack trace. */

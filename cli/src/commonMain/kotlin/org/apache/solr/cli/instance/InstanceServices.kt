@@ -23,5 +23,4 @@ import com.github.ajalt.clikt.core.BaseCliktCommand
 const val STOP_SIGNAL_KEY = "solr.cli.stop-signal"
 
 /** The way commands ask Solr to stop; tests replace it. */
-fun BaseCliktCommand<*>.stopSignal(): StopSignal =
-    currentContext.data[STOP_SIGNAL_KEY] as? StopSignal ?: StopSignal()
+fun BaseCliktCommand<*>.stopSignal(): StopSignal = currentContext.data[STOP_SIGNAL_KEY] as? StopSignal ?: StopSignal()

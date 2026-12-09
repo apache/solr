@@ -23,41 +23,40 @@ import kotlin.test.assertTrue
 
 class JavaProcessMatcherTest {
 
-    private fun info(command: String?, vararg arguments: String) =
-        ProcessInfo(1, command, arguments.toList(), null)
+  private fun info(command: String?, vararg arguments: String) = ProcessInfo(1, command, arguments.toList(), null)
 
-    @Test
-    fun matchesJavaProcessWithEveryRequiredArgumentExactly() {
-        val solr = info("/usr/bin/java", "-Djetty.port=8983", "-jar", "start.jar")
-        assertTrue(solr.isJavaProcessWith("start.jar", "-Djetty.port=8983"))
-    }
+  @Test
+  fun matchesJavaProcessWithEveryRequiredArgumentExactly() {
+    val solr = info("/usr/bin/java", "-Djetty.port=8983", "-jar", "start.jar")
+    assertTrue(solr.isJavaProcessWith("start.jar", "-Djetty.port=8983"))
+  }
 
-    @Test
-    fun doesNotMatchPortThatOnlyStartsWithTheRequestedPort() {
-        val solr = info("/usr/bin/java", "-Djetty.port=89831", "-jar", "start.jar")
-        assertFalse(solr.isJavaProcessWith("start.jar", "-Djetty.port=8983"))
-    }
+  @Test
+  fun doesNotMatchPortThatOnlyStartsWithTheRequestedPort() {
+    val solr = info("/usr/bin/java", "-Djetty.port=89831", "-jar", "start.jar")
+    assertFalse(solr.isJavaProcessWith("start.jar", "-Djetty.port=8983"))
+  }
 
-    @Test
-    fun doesNotMatchArgumentThatMerelyContainsTheRequestedOne() {
-        val editor = info("/usr/bin/java", "-jar", "/tmp/not-start.jar.bak")
-        assertFalse(editor.isJavaProcessWith("start.jar"))
-    }
+  @Test
+  fun doesNotMatchArgumentThatMerelyContainsTheRequestedOne() {
+    val editor = info("/usr/bin/java", "-jar", "/tmp/not-start.jar.bak")
+    assertFalse(editor.isJavaProcessWith("start.jar"))
+  }
 
-    @Test
-    fun doesNotMatchNonJavaProcessWithTheSameArguments() {
-        assertFalse(info("/usr/bin/vim", "start.jar").isJavaProcessWith("start.jar"))
-        assertFalse(info("/usr/bin/javascript-lint", "start.jar").isJavaProcessWith("start.jar"))
-    }
+  @Test
+  fun doesNotMatchNonJavaProcessWithTheSameArguments() {
+    assertFalse(info("/usr/bin/vim", "start.jar").isJavaProcessWith("start.jar"))
+    assertFalse(info("/usr/bin/javascript-lint", "start.jar").isJavaProcessWith("start.jar"))
+  }
 
-    @Test
-    fun recognisesWindowsExecutableNames() {
-        assertTrue(info("C:\\Program Files\\Java\\bin\\java.exe", "start.jar").isJavaProcessWith("start.jar"))
-        assertTrue(info("C:\\jdk\\bin\\JAVAW.EXE", "start.jar").isJavaProcessWith("start.jar"))
-    }
+  @Test
+  fun recognisesWindowsExecutableNames() {
+    assertTrue(info("C:\\Program Files\\Java\\bin\\java.exe", "start.jar").isJavaProcessWith("start.jar"))
+    assertTrue(info("C:\\jdk\\bin\\JAVAW.EXE", "start.jar").isJavaProcessWith("start.jar"))
+  }
 
-    @Test
-    fun doesNotMatchWhenArgumentsAreUnknown() {
-        assertFalse(ProcessInfo(1, "/usr/bin/java", null, null).isJavaProcessWith("start.jar"))
-    }
+  @Test
+  fun doesNotMatchWhenArgumentsAreUnknown() {
+    assertFalse(ProcessInfo(1, "/usr/bin/java", null, null).isJavaProcessWith("start.jar"))
+  }
 }

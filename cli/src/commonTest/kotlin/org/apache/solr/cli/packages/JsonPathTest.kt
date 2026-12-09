@@ -25,32 +25,32 @@ import kotlin.test.assertNull
 
 class JsonPathTest {
 
-    private val json = """
+  private val json = """
         {"config":{"requestHandler":{"/my/handler":{"_packageinfo_":{"version":"1.0.0"},"count":3,"tags":["a","b"]}}}}
-    """.trimIndent()
+  """.trimIndent()
 
-    @Test
-    fun readsTheBracketAndDotFormsOfVerifyCommands() {
-        assertEquals("1.0.0", readJsonPath(json, "$['config'].['requestHandler'].['/my/handler'].['_packageinfo_'].['version']"))
-        assertEquals("1.0.0", readJsonPath(json, "$.config.requestHandler[\"/my/handler\"]._packageinfo_.version"))
-    }
+  @Test
+  fun readsTheBracketAndDotFormsOfVerifyCommands() {
+    assertEquals("1.0.0", readJsonPath(json, "$['config'].['requestHandler'].['/my/handler'].['_packageinfo_'].['version']"))
+    assertEquals("1.0.0", readJsonPath(json, "$.config.requestHandler[\"/my/handler\"]._packageinfo_.version"))
+  }
 
-    @Test
-    fun numbersAndArrayElementsReadAsText() {
-        assertEquals("3", readJsonPath(json, "$.config.requestHandler['/my/handler'].count"))
-        assertEquals("b", readJsonPath(json, "$.config.requestHandler['/my/handler'].tags[1]"))
-    }
+  @Test
+  fun numbersAndArrayElementsReadAsText() {
+    assertEquals("3", readJsonPath(json, "$.config.requestHandler['/my/handler'].count"))
+    assertEquals("b", readJsonPath(json, "$.config.requestHandler['/my/handler'].tags[1]"))
+  }
 
-    @Test
-    fun aMissingPathIsNull() {
-        assertNull(readJsonPath(json, "$.config.searchComponent"))
-        assertNull(readJsonPath(json, "$.config.requestHandler['/my/handler'].tags[5]"))
-    }
+  @Test
+  fun aMissingPathIsNull() {
+    assertNull(readJsonPath(json, "$.config.searchComponent"))
+    assertNull(readJsonPath(json, "$.config.requestHandler['/my/handler'].tags[5]"))
+  }
 
-    @Test
-    fun unsupportedSyntaxIsAnError() {
-        assertFailsWith<CliktError> { readJsonPath(json, "$..version") }
-        assertFailsWith<CliktError> { readJsonPath(json, "config.requestHandler") }
-        assertFailsWith<CliktError> { readJsonPath(json, "$.config[?(@.x)]") }
-    }
+  @Test
+  fun unsupportedSyntaxIsAnError() {
+    assertFailsWith<CliktError> { readJsonPath(json, "$..version") }
+    assertFailsWith<CliktError> { readJsonPath(json, "config.requestHandler") }
+    assertFailsWith<CliktError> { readJsonPath(json, "$.config[?(@.x)]") }
+  }
 }

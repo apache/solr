@@ -32,68 +32,71 @@ import org.apache.solr.cli.testing.FakePlatformServices
 
 class HealthCheckCommandTest {
 
-    private val platform = FakePlatformServices()
-    private var mode = "solrcloud"
-    private val liveNodes = mutableListOf("h1:8983_solr", "h2:8983_solr")
-    private var secondReplicaIsLeader = false
-    private var secondBaseUrl: String? = null
+  private val platform = FakePlatformServices()
+  private var mode = "solrcloud"
+  private val liveNodes = mutableListOf("h1:8983_solr", "h2:8983_solr")
+  private var secondReplicaIsLeader = false
+  private var secondBaseUrl: String? = null
 
-    private class Result(val code: Int, val out: String, val err: String) {
-        val all get() = out + err
-    }
+  private class Result(val code: Int, val out: String, val err: String) {
+    val all get() = out + err
+  }
 
-    private fun replica(core: String, node: String, leader: Boolean, baseUrl: String? = null) = """
+  private fun replica(core: String, node: String, leader: Boolean, baseUrl: String? = null) = """
         {"core":"$core","node_name":"$node","base_url":"${baseUrl ?: "http://${node.substringBefore('_')}/solr"}",
          "state":"active","type":"NRT"${if (leader) ""","leader":"true"""" else ""}}
-    """.trimIndent()
+  """.trimIndent()
 
-    private fun clusterStatus() = """
+  private fun clusterStatus() = """
         {"cluster":{"collections":{"films":{"shards":{"shard1":{"state":"active","replicas":{
           "core_node2":${replica("films_shard1_replica_n1", "h1:8983_solr", leader = !secondReplicaIsLeader)},
           "core_node4":${replica("films_shard1_replica_n3", "h2:8983_solr", leader = secondReplicaIsLeader, baseUrl = secondBaseUrl)}
         }}}}},"live_nodes":[${liveNodes.joinToString(",") { "\"$it\"" }}]}}
-    """.trimIndent()
+  """.trimIndent()
 
-    init {
-        platform.answer = { call ->
-            val url = call.url
-            when {
-                url.endsWith("/solr/admin/info/system") -> """
+  init {
+    platform.answer = { call ->
+      val url = call.url
+      when {
+        url.endsWith("/solr/admin/info/system") -> """
                     {"mode":"$mode","jvm":{"memory":{"used":"10 MB","total":"100 MB"},"jmx":{"upTimeMS":90061000}}}
-                """.trimIndent()
-                "/admin/collections?" in url -> clusterStatus()
-                "/select?" in url -> """{"response":{"numFound":42,"docs":[]}}"""
-                else -> "{}"
-            }
-        }
+        """.trimIndent()
+
+        "/admin/collections?" in url -> clusterStatus()
+
+        "/select?" in url -> """{"response":{"numFound":42,"docs":[]}}"""
+
+        else -> "{}"
+      }
     }
+  }
 
-    private fun healthcheck(vararg args: String): Result = runBlocking {
-        val out = StringBuilder()
-        val err = StringBuilder()
-        val code = runCli(
-            args = listOf("healthcheck") + args,
-            env = mapOf("SOLR_PORT" to "8999"),
-            out = { out.append(it) },
-            err = { err.append(it) },
-            platform = platform,
-        )
-        Result(code, out.toString(), err.toString())
-    }
+  private fun healthcheck(vararg args: String): Result = runBlocking {
+    val out = StringBuilder()
+    val err = StringBuilder()
+    val code = runCli(
+      args = listOf("healthcheck") + args,
+      env = mapOf("SOLR_PORT" to "8999"),
+      out = { out.append(it) },
+      err = { err.append(it) },
+      platform = platform,
+    )
+    Result(code, out.toString(), err.toString())
+  }
 
-    private fun report(result: Result): JsonObject {
-        assertEquals(0, result.code, result.all)
-        return Json.parseToJsonElement(result.out).jsonObject
-    }
+  private fun report(result: Result): JsonObject {
+    assertEquals(0, result.code, result.all)
+    return Json.parseToJsonElement(result.out).jsonObject
+  }
 
-    private fun JsonObject.shard() = this["shards"]!!.jsonArray.single().jsonObject
+  private fun JsonObject.shard() = this["shards"]!!.jsonArray.single().jsonObject
 
-    private fun JsonObject.replicas() = shard()["replicas"]!!.jsonArray.map { it.jsonObject }
+  private fun JsonObject.replicas() = shard()["replicas"]!!.jsonArray.map { it.jsonObject }
 
-    @Test
-    fun aHealthyCollectionIsReportedInTheShapeOfTheOldTool() {
-        val expected = Json.parseToJsonElement(
-            """
+  @Test
+  fun aHealthyCollectionIsReportedInTheShapeOfTheOldTool() {
+    val expected = Json.parseToJsonElement(
+      """
             {
               "collection": "films",
               "status": "healthy",
@@ -125,93 +128,93 @@ class HealthCheckCommandTest {
                 }
               ]
             }
-            """.trimIndent(),
-        )
-        assertEquals(expected, report(healthcheck("-c", "films", "-s", "http://h1:8983")))
-    }
+      """.trimIndent(),
+    )
+    assertEquals(expected, report(healthcheck("-c", "films", "-s", "http://h1:8983")))
+  }
 
-    @Test
-    fun theReplicasAreQueriedWithoutDistribution() {
-        healthcheck("-c", "films", "-s", "http://h1:8983")
-        val urls = platform.calls.map { it.url }
-        assertContains(urls, "http://h1:8983/solr/films/select?q=*:*&rows=0")
-        assertContains(urls, "http://h1:8983/solr/films_shard1_replica_n1/select?q=*:*&rows=0&distrib=false")
-        assertContains(urls, "http://h2:8983/solr/films_shard1_replica_n3/select?q=*:*&rows=0&distrib=false")
-    }
+  @Test
+  fun theReplicasAreQueriedWithoutDistribution() {
+    healthcheck("-c", "films", "-s", "http://h1:8983")
+    val urls = platform.calls.map { it.url }
+    assertContains(urls, "http://h1:8983/solr/films/select?q=*:*&rows=0")
+    assertContains(urls, "http://h1:8983/solr/films_shard1_replica_n1/select?q=*:*&rows=0&distrib=false")
+    assertContains(urls, "http://h2:8983/solr/films_shard1_replica_n3/select?q=*:*&rows=0&distrib=false")
+  }
 
-    @Test
-    fun aReplicaOnADeadNodeIsDownAndItsShardDegraded() {
-        liveNodes -= "h2:8983_solr"
-        val report = report(healthcheck("-c", "films", "-s", "http://h1:8983"))
-        assertEquals("degraded", report["status"]!!.jsonPrimitive.content)
-        assertEquals("degraded", report.shard()["status"]!!.jsonPrimitive.content)
-        val down = report.replicas()[1]
-        assertEquals("down", down["status"]!!.jsonPrimitive.content)
-        assertEquals(-1, down["numDocs"]!!.jsonPrimitive.content.toInt())
-        assertEquals(null, down["uptime"])
-    }
+  @Test
+  fun aReplicaOnADeadNodeIsDownAndItsShardDegraded() {
+    liveNodes -= "h2:8983_solr"
+    val report = report(healthcheck("-c", "films", "-s", "http://h1:8983"))
+    assertEquals("degraded", report["status"]!!.jsonPrimitive.content)
+    assertEquals("degraded", report.shard()["status"]!!.jsonPrimitive.content)
+    val down = report.replicas()[1]
+    assertEquals("down", down["status"]!!.jsonPrimitive.content)
+    assertEquals(-1, down["numDocs"]!!.jsonPrimitive.content.toInt())
+    assertEquals(null, down["uptime"])
+  }
 
-    @Test
-    fun anUnreachableReplicaIsDown() {
-        platform.unreachable = { it.url.startsWith("http://h2:8983/") }
-        val report = report(healthcheck("-c", "films", "-s", "http://h1:8983"))
-        assertEquals("down", report.replicas()[1]["status"]!!.jsonPrimitive.content)
-    }
+  @Test
+  fun anUnreachableReplicaIsDown() {
+    platform.unreachable = { it.url.startsWith("http://h2:8983/") }
+    val report = report(healthcheck("-c", "films", "-s", "http://h1:8983"))
+    assertEquals("down", report.replicas()[1]["status"]!!.jsonPrimitive.content)
+  }
 
-    @Test
-    fun aShardWhoseLeaderIsDownIsDegraded() {
-        secondReplicaIsLeader = true
-        liveNodes -= "h2:8983_solr"
-        val report = report(healthcheck("-c", "films", "-s", "http://h1:8983"))
-        assertEquals("degraded", report["status"]!!.jsonPrimitive.content)
-        assertEquals("degraded", report.shard()["status"]!!.jsonPrimitive.content)
-    }
+  @Test
+  fun aShardWhoseLeaderIsDownIsDegraded() {
+    secondReplicaIsLeader = true
+    liveNodes -= "h2:8983_solr"
+    val report = report(healthcheck("-c", "films", "-s", "http://h1:8983"))
+    assertEquals("degraded", report["status"]!!.jsonPrimitive.content)
+    assertEquals("degraded", report.shard()["status"]!!.jsonPrimitive.content)
+  }
 
-    @Test
-    fun aShardWithoutLeaderIsReportedSo() {
-        platform.answer.let { answer ->
-            platform.answer = { call -> if ("/admin/collections?" in call.url) clusterStatus().replace(""","leader":"true"""", "") else answer(call) }
-        }
-        val report = report(healthcheck("-c", "films", "-s", "http://h1:8983"))
-        assertEquals("no_leader", report.shard()["status"]!!.jsonPrimitive.content)
-        assertEquals("degraded", report["status"]!!.jsonPrimitive.content)
+  @Test
+  fun aShardWithoutLeaderIsReportedSo() {
+    platform.answer.let { answer ->
+      platform.answer = { call -> if ("/admin/collections?" in call.url) clusterStatus().replace(""","leader":"true"""", "") else answer(call) }
     }
+    val report = report(healthcheck("-c", "films", "-s", "http://h1:8983"))
+    assertEquals("no_leader", report.shard()["status"]!!.jsonPrimitive.content)
+    assertEquals("degraded", report["status"]!!.jsonPrimitive.content)
+  }
 
-    @Test
-    fun aReplicaWhoseBaseUrlIsNotOnItsNodeIsNotAsked() {
-        secondBaseUrl = "http://elsewhere:80/solr"
-        val report = report(healthcheck("-c", "films", "-s", "http://h1:8983"))
-        assertEquals(emptyList(), platform.calls.filter { "elsewhere" in it.url }.map { it.url })
-        val status = report.replicas()[1]["status"]!!.jsonPrimitive.content
-        assertContains(status, "error")
-    }
+  @Test
+  fun aReplicaWhoseBaseUrlIsNotOnItsNodeIsNotAsked() {
+    secondBaseUrl = "http://elsewhere:80/solr"
+    val report = report(healthcheck("-c", "films", "-s", "http://h1:8983"))
+    assertEquals(emptyList(), platform.calls.filter { "elsewhere" in it.url }.map { it.url })
+    val status = report.replicas()[1]["status"]!!.jsonPrimitive.content
+    assertContains(status, "error")
+  }
 
-    @Test
-    fun theCollectionNameIsEncoded() {
-        healthcheck("-c", "a&b", "-s", "http://h1:8983")
-        val clusterStatus = platform.calls.single { "/admin/collections?" in it.url }.url
-        assertContains(clusterStatus, "collection=a%26b")
-    }
+  @Test
+  fun theCollectionNameIsEncoded() {
+    healthcheck("-c", "a&b", "-s", "http://h1:8983")
+    val clusterStatus = platform.calls.single { "/admin/collections?" in it.url }.url
+    assertContains(clusterStatus, "collection=a%26b")
+  }
 
-    @Test
-    fun aMissingCollectionIsReported() {
-        platform.failWith = { if ("/admin/collections?" in it.url) HttpStatusCode.BadRequest else null }
-        val result = healthcheck("-c", "films", "-s", "http://h1:8983")
-        assertEquals(1, result.code)
-        assertContains(result.err, "Collection films not found!")
-    }
+  @Test
+  fun aMissingCollectionIsReported() {
+    platform.failWith = { if ("/admin/collections?" in it.url) HttpStatusCode.BadRequest else null }
+    val result = healthcheck("-c", "films", "-s", "http://h1:8983")
+    assertEquals(1, result.code)
+    assertContains(result.err, "Collection films not found!")
+  }
 
-    @Test
-    fun aUserManagedNodeIsRefused() {
-        mode = "std"
-        val result = healthcheck("-c", "films", "-s", "http://h1:8983")
-        assertEquals(1, result.code)
-        assertContains(result.err, "Healthcheck tool only works in Solr Cloud mode.")
-    }
+  @Test
+  fun aUserManagedNodeIsRefused() {
+    mode = "std"
+    val result = healthcheck("-c", "films", "-s", "http://h1:8983")
+    assertEquals(1, result.code)
+    assertContains(result.err, "Healthcheck tool only works in Solr Cloud mode.")
+  }
 
-    @Test
-    fun withoutConnectionTheLocalSolrIsAsked() {
-        report(healthcheck("-c", "films"))
-        assertEquals("http://127.0.0.1:8999/solr/admin/info/system", platform.calls.first().url)
-    }
+  @Test
+  fun withoutConnectionTheLocalSolrIsAsked() {
+    report(healthcheck("-c", "films"))
+    assertEquals("http://127.0.0.1:8999/solr/admin/info/system", platform.calls.first().url)
+  }
 }

@@ -33,88 +33,88 @@ import org.apache.solr.cli.settings.settings
 
 class SettingsIntegrationTest {
 
-    /** Reads the port through an option and through the injected settings. */
-    private class ProbeCommand : SuspendingCliktCommand(name = "probe") {
-        val port by settingOption("-p", "--port", key = SettingKeys.PORT).int()
-        var optionPort: Int? = null
-        var settingsPort: Int? = null
+  /** Reads the port through an option and through the injected settings. */
+  private class ProbeCommand : SuspendingCliktCommand(name = "probe") {
+    val port by settingOption("-p", "--port", key = SettingKeys.PORT).int()
+    var optionPort: Int? = null
+    var settingsPort: Int? = null
 
-        override suspend fun run() {
-            optionPort = port
-            settingsPort = settings()[SettingKeys.PORT]
-        }
+    override suspend fun run() {
+      optionPort = port
+      settingsPort = settings()[SettingKeys.PORT]
     }
+  }
 
-    private class Result(val exitCode: Int, val out: String, val err: String, val probe: ProbeCommand)
+  private class Result(val exitCode: Int, val out: String, val err: String, val probe: ProbeCommand)
 
-    private suspend fun run(args: List<String>, env: Map<String, String> = emptyMap()): Result {
-        val out = StringBuilder()
-        val err = StringBuilder()
-        val probe = ProbeCommand()
-        val exitCode = runCli(
-            args = args,
-            env = env,
-            out = { out.append(it) },
-            err = { err.append(it) },
-            root = SolrCommand().subcommands(probe),
-        )
-        return Result(exitCode, out.toString(), err.toString(), probe)
+  private suspend fun run(args: List<String>, env: Map<String, String> = emptyMap()): Result {
+    val out = StringBuilder()
+    val err = StringBuilder()
+    val probe = ProbeCommand()
+    val exitCode = runCli(
+      args = args,
+      env = env,
+      out = { out.append(it) },
+      err = { err.append(it) },
+      root = SolrCommand().subcommands(probe),
+    )
+    return Result(exitCode, out.toString(), err.toString(), probe)
+  }
+
+  @Test
+  fun helpIsPrintedToOutAndExitsWithZero() = runTest {
+    val result = run(listOf("probe", "--help"))
+    assertEquals(0, result.exitCode)
+    assertContains(result.out, "Usage")
+  }
+
+  @Test
+  fun unknownOptionIsReportedToErrWithNonZeroExit() = runTest {
+    val result = run(listOf("probe", "--no-such-option"))
+    assertNotEquals(0, result.exitCode)
+    assertContains(result.err, "no-such-option")
+  }
+
+  @Test
+  fun environmentVariableIsUsedWhenNoFlagIsGiven() = runTest {
+    val result = run(listOf("probe"), env = mapOf("SOLR_PORT" to "9000"))
+    assertEquals(0, result.exitCode)
+    assertEquals(9000, result.probe.optionPort)
+    assertEquals(9000, result.probe.settingsPort)
+  }
+
+  @Test
+  fun flagBeatsEnvironmentVariable() = runTest {
+    val result = run(listOf("probe", "--port", "9100"), env = mapOf("SOLR_PORT" to "9000"))
+    assertEquals(9100, result.probe.optionPort)
+  }
+
+  @Test
+  fun configFileSuppliesValueWhenNeitherFlagNorEnvironmentIsSet() = runTest {
+    val config = File.createTempFile("solr", ".yaml").apply {
+      deleteOnExit()
+      writeText("solr:\n  port: 9200\n")
     }
+    val result = run(listOf("--config", config.absolutePath, "probe"))
+    assertEquals(0, result.exitCode)
+    assertEquals(9200, result.probe.optionPort)
+    assertEquals(9200, result.probe.settingsPort)
+  }
 
-    @Test
-    fun helpIsPrintedToOutAndExitsWithZero() = runTest {
-        val result = run(listOf("probe", "--help"))
-        assertEquals(0, result.exitCode)
-        assertContains(result.out, "Usage")
+  @Test
+  fun configFileLocationCanComeFromTheEnvironment() = runTest {
+    val config = File.createTempFile("solr", ".yaml").apply {
+      deleteOnExit()
+      writeText("solr:\n  port: 9300\n")
     }
+    val result = run(listOf("probe"), env = mapOf("SOLR_CONFIG" to config.absolutePath))
+    assertEquals(9300, result.probe.optionPort)
+  }
 
-    @Test
-    fun unknownOptionIsReportedToErrWithNonZeroExit() = runTest {
-        val result = run(listOf("probe", "--no-such-option"))
-        assertNotEquals(0, result.exitCode)
-        assertContains(result.err, "no-such-option")
-    }
-
-    @Test
-    fun environmentVariableIsUsedWhenNoFlagIsGiven() = runTest {
-        val result = run(listOf("probe"), env = mapOf("SOLR_PORT" to "9000"))
-        assertEquals(0, result.exitCode)
-        assertEquals(9000, result.probe.optionPort)
-        assertEquals(9000, result.probe.settingsPort)
-    }
-
-    @Test
-    fun flagBeatsEnvironmentVariable() = runTest {
-        val result = run(listOf("probe", "--port", "9100"), env = mapOf("SOLR_PORT" to "9000"))
-        assertEquals(9100, result.probe.optionPort)
-    }
-
-    @Test
-    fun configFileSuppliesValueWhenNeitherFlagNorEnvironmentIsSet() = runTest {
-        val config = File.createTempFile("solr", ".yaml").apply {
-            deleteOnExit()
-            writeText("solr:\n  port: 9200\n")
-        }
-        val result = run(listOf("--config", config.absolutePath, "probe"))
-        assertEquals(0, result.exitCode)
-        assertEquals(9200, result.probe.optionPort)
-        assertEquals(9200, result.probe.settingsPort)
-    }
-
-    @Test
-    fun configFileLocationCanComeFromTheEnvironment() = runTest {
-        val config = File.createTempFile("solr", ".yaml").apply {
-            deleteOnExit()
-            writeText("solr:\n  port: 9300\n")
-        }
-        val result = run(listOf("probe"), env = mapOf("SOLR_CONFIG" to config.absolutePath))
-        assertEquals(9300, result.probe.optionPort)
-    }
-
-    @Test
-    fun missingConfigFileIsAUsageErrorNotAStackTrace() = runTest {
-        val result = run(listOf("--config", "does-not-exist.yaml", "probe"))
-        assertNotEquals(0, result.exitCode)
-        assertContains(result.err, "does-not-exist.yaml")
-    }
+  @Test
+  fun missingConfigFileIsAUsageErrorNotAStackTrace() = runTest {
+    val result = run(listOf("--config", "does-not-exist.yaml", "probe"))
+    assertNotEquals(0, result.exitCode)
+    assertContains(result.err, "does-not-exist.yaml")
+  }
 }

@@ -26,12 +26,12 @@ import kotlinx.coroutines.runBlocking
 
 class PortProbeTest {
 
-    @Test
-    fun aListeningPortIsInUseAndAClosedOneIsNot() = runBlocking {
-        val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { socket ->
-            assertTrue(acceptsConnections("127.0.0.1", socket.localPort))
-            socket.localPort
-        }
-        assertFalse(acceptsConnections("127.0.0.1", port))
+  @Test
+  fun aListeningPortIsInUseAndAClosedOneIsNot() = runBlocking {
+    val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { socket ->
+      assertTrue(acceptsConnections("127.0.0.1", socket.localPort))
+      socket.localPort
     }
+    assertFalse(acceptsConnections("127.0.0.1", port))
+  }
 }

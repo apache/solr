@@ -27,33 +27,33 @@ package org.apache.solr.cli.domain
  * @property maxMemory The maximum resident set size. Equivalent to `ulimit -m`.
  */
 data class UserLimits(
-    val openFiles: Long = -1,
-    val maxProcesses: Long = -1,
-    val virtualMemory: Long = -1,
-    val maxMemory: Long = -1,
+  val openFiles: Long = -1,
+  val maxProcesses: Long = -1,
+  val virtualMemory: Long = -1,
+  val maxMemory: Long = -1,
 ) {
 
-    val isOpenFilesUnlimited: Boolean
-        get() = openFiles < 0
+  val isOpenFilesUnlimited: Boolean
+    get() = openFiles < 0
 
-    val isMaxProcessesUnlimited: Boolean
-        get() = maxProcesses < 0
+  val isMaxProcessesUnlimited: Boolean
+    get() = maxProcesses < 0
 
-    val isVirtualMemoryUnlimited: Boolean
-        get() = virtualMemory < 0
+  val isVirtualMemoryUnlimited: Boolean
+    get() = virtualMemory < 0
 
-    val isMaxMemoryUnlimited: Boolean
-        get() = maxMemory < 0
+  val isMaxMemoryUnlimited: Boolean
+    get() = maxMemory < 0
 
-    /**
-     * Enum that holds the relevant user limit names with their corresponding `ulimit` flag.
-     *
-     * Note that some flags may not be supported by all platforms.
-     */
-    enum class UserLimitType(val flag: String) {
-        OpenFiles(flag = "n"),
-        MaxProcesses(flag = "u"),
-        VirtualMemory(flag = "v"),
-        MaxMemory(flag = "m"),
-    }
+  /**
+   * Enum that holds the relevant user limit names with their corresponding `ulimit` flag.
+   *
+   * Note that some flags may not be supported by all platforms.
+   */
+  enum class UserLimitType(val flag: String) {
+    OpenFiles(flag = "n"),
+    MaxProcesses(flag = "u"),
+    VirtualMemory(flag = "v"),
+    MaxMemory(flag = "m"),
+  }
 }

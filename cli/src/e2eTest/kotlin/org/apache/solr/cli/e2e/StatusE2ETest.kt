@@ -23,40 +23,40 @@ import org.junit.jupiter.api.BeforeAll
 /** Port of the CATS `StatusTest`, against one node for the class. Local URLs use 127.0.0.1. */
 class StatusE2ETest : SolrCliTestBase() {
 
-    @BeforeAll
-    fun startSolr() {
-        classCli.run("start")
-    }
+  @BeforeAll
+  fun startSolr() {
+    classCli.run("start")
+  }
 
-    @Test
-    fun statusDetectsLocallyRunningSolr() {
-        cli.run("status").assertContains("running on port \${SOLR_PORT}")
-    }
+  @Test
+  fun statusDetectsLocallyRunningSolr() {
+    cli.run("status").assertContains("running on port \${SOLR_PORT}")
+  }
 
-    @Test
-    fun statusWithSolrUrlFromUser() {
-        cli.run("status --solr-url http://localhost:\${SOLR_PORT}").assertContains("\"solr_home\":")
-    }
+  @Test
+  fun statusWithSolrUrlFromUser() {
+    cli.run("status --solr-url http://localhost:\${SOLR_PORT}").assertContains("\"solr_home\":")
+  }
 
-    @Test
-    fun statusWithPortFromUser() {
-        cli.run("status --port \${SOLR_PORT}").assertContains("running on port \${SOLR_PORT}")
-    }
+  @Test
+  fun statusWithPortFromUser() {
+    cli.run("status --port \${SOLR_PORT}").assertContains("running on port \${SOLR_PORT}")
+  }
 
-    @Test
-    fun multipleConnectionOptionsArePrevented() {
-        cli.runFail("status --port \${SOLR_PORT} --solr-url http://localhost:\${SOLR_PORT}")
-            .assertMatches("(-s|solr-url).*(mutually exclusive|already been selected)")
-    }
+  @Test
+  fun multipleConnectionOptionsArePrevented() {
+    cli.runFail("status --port \${SOLR_PORT} --solr-url http://localhost:\${SOLR_PORT}")
+      .assertMatches("(-s|solr-url).*(mutually exclusive|already been selected)")
+  }
 
-    @Test
-    fun statusWithInvalidSolrUrlFromUser() {
-        cli.runFail("status --solr-url http://invalidhost:\${SOLR_PORT}")
-            .assertContains("Solr at http://invalidhost:\${SOLR_PORT} not online")
-    }
+  @Test
+  fun statusWithInvalidSolrUrlFromUser() {
+    cli.runFail("status --solr-url http://invalidhost:\${SOLR_PORT}")
+      .assertContains("Solr at http://invalidhost:\${SOLR_PORT} not online")
+  }
 
-    @Test
-    fun statusWithShortFormat() {
-        cli.run("status --port \${SOLR_PORT} --short").assertContains("http://127.0.0.1:\${SOLR_PORT}/solr")
-    }
+  @Test
+  fun statusWithShortFormat() {
+    cli.run("status --port \${SOLR_PORT} --short").assertContains("http://127.0.0.1:\${SOLR_PORT}/solr")
+  }
 }

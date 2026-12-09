@@ -25,19 +25,19 @@ import org.apache.solr.cli.options.yesOption
 /** Deletes a named snapshot of a collection. */
 internal class DeleteCommand : SnapshotSubcommand(name = "delete") {
 
-    override fun help(context: Context) = "Delete a snapshot of a collection."
+  override fun help(context: Context) = "Delete a snapshot of a collection."
 
-    private val snapshot by snapshotNameOption()
+  private val snapshot by snapshotNameOption()
 
-    private val yes by yesOption()
+  private val yes by yesOption()
 
-    override suspend fun run() {
-        confirm("Delete snapshot $snapshot of collection $collection?", yes)
-        val deleted = withSnapshots("Failed to delete a snapshot with name $snapshot for collection $collection") { it.delete(collection, snapshot) }
-        if (deleted) {
-            success("Successfully deleted snapshot with name $snapshot for collection $collection")
-        } else {
-            echo("Snapshot with name $snapshot does not exist for collection $collection; nothing to delete.")
-        }
+  override suspend fun run() {
+    confirm("Delete snapshot $snapshot of collection $collection?", yes)
+    val deleted = withSnapshots("Failed to delete a snapshot with name $snapshot for collection $collection") { it.delete(collection, snapshot) }
+    if (deleted) {
+      success("Successfully deleted snapshot with name $snapshot for collection $collection")
+    } else {
+      echo("Snapshot with name $snapshot does not exist for collection $collection; nothing to delete.")
     }
+  }
 }

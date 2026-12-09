@@ -22,13 +22,13 @@ import kotlin.test.Test
 /** Port of the CATS `VersionTest`. */
 class VersionE2ETest : SolrCliTestBase() {
 
-    @Test
-    fun versionReturnsSolrVersion() {
-        cli.run("--version").assertContains("Client version:")
-    }
+  @Test
+  fun versionReturnsSolrVersion() {
+    cli.run("--version").assertContains("Client version:")
+  }
 
-    @Test
-    fun versionAsDirectToolCallStillRuns() {
-        cli.run("version").assertContains("Client version:")
-    }
+  @Test
+  fun versionAsDirectToolCallStillRuns() {
+    cli.run("version").assertContains("Client version:")
+  }
 }

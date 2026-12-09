@@ -26,17 +26,16 @@ import com.github.ajalt.clikt.parameters.options.option
 import org.apache.solr.cli.platform.platform
 
 /** `--yes`, which skips [confirm]. */
-internal fun ParameterHolder.yesOption() =
-    option("--yes").help("Do not ask for confirmation; a command only asks when it runs at a terminal.").flag()
+internal fun ParameterHolder.yesOption() = option("--yes").help("Do not ask for confirmation; a command only asks when it runs at a terminal.").flag()
 
 /**
  * Asks [question] at a terminal and fails unless the user answers yes. Does not ask when [yes]
  * is set or no terminal is attached, so scripts run as before.
  */
 internal fun BaseCliktCommand<*>.confirm(question: String, yes: Boolean) {
-    val platform = platform()
-    if (yes || !platform.interactive) return
-    echo("$question [y/N] ", trailingNewline = false)
-    val answer = platform.readLine()?.trim()?.lowercase()
-    if (answer != "y" && answer != "yes") throw CliktError("Aborted; nothing was changed.")
+  val platform = platform()
+  if (yes || !platform.interactive) return
+  echo("$question [y/N] ", trailingNewline = false)
+  val answer = platform.readLine()?.trim()?.lowercase()
+  if (answer != "y" && answer != "yes") throw CliktError("Aborted; nothing was changed.")
 }

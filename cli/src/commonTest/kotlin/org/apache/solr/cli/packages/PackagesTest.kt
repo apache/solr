@@ -24,41 +24,41 @@ import kotlin.test.assertFailsWith
 
 class PackagesTest {
 
-    @Test
-    fun aPackageIsANameWithAnOptionalVersion() {
-        assertEquals("mypkg" to null, parsePackageVersion("mypkg"))
-        assertEquals("mypkg" to "1.0.0", parsePackageVersion("mypkg:1.0.0"))
-        assertFailsWith<CliktError> { parsePackageVersion("a:b:c") }
-        assertFailsWith<CliktError> { parsePackageVersion(":1.0.0") }
-    }
+  @Test
+  fun aPackageIsANameWithAnOptionalVersion() {
+    assertEquals("mypkg" to null, parsePackageVersion("mypkg"))
+    assertEquals("mypkg" to "1.0.0", parsePackageVersion("mypkg:1.0.0"))
+    assertFailsWith<CliktError> { parsePackageVersion("a:b:c") }
+    assertFailsWith<CliktError> { parsePackageVersion(":1.0.0") }
+  }
 
-    @Test
-    fun placeholdersResolveFromSystemThenOverridesThenDefaults() {
-        val text = "\${collection}/\${RH}/\${other}/\${package-version}"
-        assertEquals(
-            "films//handler/x/1.0.0",
-            resolvePlaceholders(
-                text,
-                defaults = mapOf("RH" to "/default", "other" to "x"),
-                overrides = mapOf("RH" to "/handler"),
-                system = mapOf("collection" to "films", "package-version" to "1.0.0"),
-            ),
-        )
-    }
+  @Test
+  fun placeholdersResolveFromSystemThenOverridesThenDefaults() {
+    val text = "\${collection}/\${RH}/\${other}/\${package-version}"
+    assertEquals(
+      "films//handler/x/1.0.0",
+      resolvePlaceholders(
+        text,
+        defaults = mapOf("RH" to "/default", "other" to "x"),
+        overrides = mapOf("RH" to "/handler"),
+        system = mapOf("collection" to "films", "package-version" to "1.0.0"),
+      ),
+    )
+  }
 
-    @Test
-    fun sha512IsLowerCaseHex() {
-        assertEquals(
-            "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
-            sha512Hex("abc".encodeToByteArray()),
-        )
-    }
+  @Test
+  fun sha512IsLowerCaseHex() {
+    assertEquals(
+      "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
+      sha512Hex("abc".encodeToByteArray()),
+    )
+  }
 
-    @Test
-    fun aKeyOrRepositoryNameIsOneSafeFileName() {
-        assertEquals("repo.der", safeFileName("repo.der"))
-        listOf("", ".", "..", "../x", "a/b", "a\\b", ".hidden", "a b").forEach {
-            assertFailsWith<CliktError>(it) { safeFileName(it) }
-        }
+  @Test
+  fun aKeyOrRepositoryNameIsOneSafeFileName() {
+    assertEquals("repo.der", safeFileName("repo.der"))
+    listOf("", ".", "..", "../x", "a/b", "a\\b", ".hidden", "a b").forEach {
+      assertFailsWith<CliktError>(it) { safeFileName(it) }
     }
+  }
 }

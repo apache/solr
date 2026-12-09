@@ -25,75 +25,75 @@ import kotlin.test.Test
  */
 class HelpE2ETest : SolrCliTestBase() {
 
-    private fun help(line: String, usage: String) = cli.run(line).assertContains(usage).assertNotContains("ERROR")
+  private fun help(line: String, usage: String) = cli.run(line).assertContains(usage).assertNotContains("ERROR")
 
-    @Test
-    fun solrHelpFlagPrintsHelp() {
-        help("--help", "Usage: solr")
-        help("-h", "Usage: solr")
-    }
+  @Test
+  fun solrHelpFlagPrintsHelp() {
+    help("--help", "Usage: solr")
+    help("-h", "Usage: solr")
+  }
 
-    @Test
-    fun solrWithNoFlagsPrintsHelp() {
-        cli.runFail("").assertExitCode(2).assertContains("Usage: solr").assertNotContains("ERROR")
-    }
+  @Test
+  fun solrWithNoFlagsPrintsHelp() {
+    cli.runFail("").assertExitCode(2).assertContains("Usage: solr").assertNotContains("ERROR")
+  }
 
-    @Test
-    fun aGroupRequiresASubcommand() {
-        for (group in listOf("zk", "snapshot", "package", "auth")) {
-            cli.runFail(group).assertExitCode(2).assertContains("Usage: solr $group").assertNotContains("ERROR")
-            help("$group --help", "Usage: solr $group")
-            help("$group -h", "Usage: solr $group")
-        }
+  @Test
+  fun aGroupRequiresASubcommand() {
+    for (group in listOf("zk", "snapshot", "package", "auth")) {
+      cli.runFail(group).assertExitCode(2).assertContains("Usage: solr $group").assertNotContains("ERROR")
+      help("$group --help", "Usage: solr $group")
+      help("$group -h", "Usage: solr $group")
     }
+  }
 
-    @Test
-    fun startHelpFlagPrintsHelp() {
-        help("start --help", "Usage: solr start")
-    }
+  @Test
+  fun startHelpFlagPrintsHelp() {
+    help("start --help", "Usage: solr start")
+  }
 
-    @Test
-    fun startHFlagPrintsHelp() {
-        help("start -h", "Usage: solr start").assertNotContains("Hostname is required")
-    }
+  @Test
+  fun startHFlagPrintsHelp() {
+    help("start -h", "Usage: solr start").assertNotContains("Hostname is required")
+  }
 
-    @Test
-    fun stopHelpFlagPrintsHelp() {
-        help("stop --help", "Usage: solr stop")
-    }
+  @Test
+  fun stopHelpFlagPrintsHelp() {
+    help("stop --help", "Usage: solr stop")
+  }
 
-    @Test
-    fun restartHelpFlagPrintsHelp() {
-        help("restart --help", "Usage: solr restart")
-    }
+  @Test
+  fun restartHelpFlagPrintsHelp() {
+    help("restart --help", "Usage: solr restart")
+  }
 
-    @Test
-    fun statusHelpFlagPrintsHelp() {
-        help("status --help", "Usage: solr status")
-    }
+  @Test
+  fun statusHelpFlagPrintsHelp() {
+    help("status --help", "Usage: solr status")
+  }
 
-    @Test
-    fun healthcheckHelpFlagPrintsHelp() {
-        help("healthcheck --help", "Usage: solr healthcheck")
-    }
+  @Test
+  fun healthcheckHelpFlagPrintsHelp() {
+    help("healthcheck --help", "Usage: solr healthcheck")
+  }
 
-    @Test
-    fun createHelpFlagPrintsHelp() {
-        help("create --help", "Usage: solr create")
-    }
+  @Test
+  fun createHelpFlagPrintsHelp() {
+    help("create --help", "Usage: solr create")
+  }
 
-    @Test
-    fun deleteHelpFlagPrintsHelp() {
-        help("delete -h", "Usage: solr delete")
-    }
+  @Test
+  fun deleteHelpFlagPrintsHelp() {
+    help("delete -h", "Usage: solr delete")
+  }
 
-    @Test
-    fun zkHelpFlagPrintsHelp() {
-        help("zk --help", "Usage: solr zk").assertMatches("(?m)^\\s+ls\\b")
-    }
+  @Test
+  fun zkHelpFlagPrintsHelp() {
+    help("zk --help", "Usage: solr zk").assertMatches("(?m)^\\s+ls\\b")
+  }
 
-    @Test
-    fun assertHelpFlagPrintsHelp() {
-        help("assert --help", "Usage: solr assert")
-    }
+  @Test
+  fun assertHelpFlagPrintsHelp() {
+    help("assert --help", "Usage: solr assert")
+  }
 }

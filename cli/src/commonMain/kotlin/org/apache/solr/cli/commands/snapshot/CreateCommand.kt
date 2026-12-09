@@ -23,12 +23,12 @@ import org.apache.solr.cli.EchoUtils.success
 /** Creates a named snapshot of a collection's current index. */
 internal class CreateCommand : SnapshotSubcommand(name = "create") {
 
-    override fun help(context: Context) = "Create a snapshot of a collection."
+  override fun help(context: Context) = "Create a snapshot of a collection."
 
-    private val snapshot by snapshotNameOption()
+  private val snapshot by snapshotNameOption()
 
-    override suspend fun run() {
-        withSnapshots("Failed to create a snapshot with name $snapshot for collection $collection") { it.create(collection, snapshot) }
-        success("Successfully created snapshot with name $snapshot for collection $collection")
-    }
+  override suspend fun run() {
+    withSnapshots("Failed to create a snapshot with name $snapshot for collection $collection") { it.create(collection, snapshot) }
+    success("Successfully created snapshot with name $snapshot for collection $collection")
+  }
 }

@@ -46,56 +46,55 @@ import org.apache.solr.cli.settings.settings
 /** Prints the end of `solr.log`, optionally following it, like `tail`. */
 internal class LogsCommand : SuspendingCliktCommand(name = "logs") {
 
-    override fun help(context: Context) =
-        "Print the last records of solr.log, of the node on a port or of the logs directory, and follow it with --follow."
+  override fun help(context: Context) = "Print the last records of solr.log, of the node on a port or of the logs directory, and follow it with --follow."
 
-    private val port by option("-p", "--port", metavar = "port")
-        .help("Read the log of the node running on this port; it may log to another directory than the settings say.")
-        .int()
+  private val port by option("-p", "--port", metavar = "port")
+    .help("Read the log of the node running on this port; it may log to another directory than the settings say.")
+    .int()
 
-    private val lines by option("-n", "--lines", metavar = "count")
-        .help("How many records to print; a record with a stack trace counts once.")
-        .int()
-        .restrictTo(min = 0)
-        .default(50)
+  private val lines by option("-n", "--lines", metavar = "count")
+    .help("How many records to print; a record with a stack trace counts once.")
+    .int()
+    .restrictTo(min = 0)
+    .default(50)
 
-    private val follow by option("-f", "--follow").help("Keep printing what is logged until interrupted.").flag()
+  private val follow by option("-f", "--follow").help("Keep printing what is logged until interrupted.").flag()
 
-    private val level by option("--level", metavar = "level")
-        .help("Print only records at this level or more severe: ${LOG_LEVELS.joinToString(", ")}.")
-        .choice(*LOG_LEVELS.toTypedArray(), ignoreCase = true)
+  private val level by option("--level", metavar = "level")
+    .help("Print only records at this level or more severe: ${LOG_LEVELS.joinToString(", ")}.")
+    .choice(*LOG_LEVELS.toTypedArray(), ignoreCase = true)
 
-    private val instance by InstanceOptions(
-        settings = { settings() },
-        defaultInstallDir = { platform().defaultInstallDir?.let(::Path) },
-    )
+  private val instance by InstanceOptions(
+    settings = { settings() },
+    defaultInstallDir = { platform().defaultInstallDir?.let(::Path) },
+  )
 
-    override suspend fun run() {
-        val file = Path(logsDir(), "solr.log")
-        val metadata = SystemFileSystem.metadataOrNull(file)
-        if (metadata == null && !follow) throw CliktError("There is no log at $file.")
-        if (metadata != null) lastRecords(readTextFile(file.toString()), lines, level).forEach { echo(it) }
-        if (!follow) return
-        val follower = LogFollower(file, level, metadata?.size ?: 0)
-        while (true) {
-            follower.poll().forEach { echo(it) }
-            delay(POLL_INTERVAL)
-        }
+  override suspend fun run() {
+    val file = Path(logsDir(), "solr.log")
+    val metadata = SystemFileSystem.metadataOrNull(file)
+    if (metadata == null && !follow) throw CliktError("There is no log at $file.")
+    if (metadata != null) lastRecords(readTextFile(file.toString()), lines, level).forEach { echo(it) }
+    if (!follow) return
+    val follower = LogFollower(file, level, metadata?.size ?: 0)
+    while (true) {
+      follower.poll().forEach { echo(it) }
+      delay(POLL_INTERVAL)
     }
+  }
 
-    /** The node's `-Dsolr.logs.dir` with `--port`, else the logs directory of the settings. */
-    private suspend fun logsDir(): String {
-        val context = instance.context()
-        val port = port ?: return context.logsDir?.toString() ?: throw CliktError("The logs directory is unknown; give it with --logs-dir.")
-        val processes = platform().processes
-        val process = InstanceDiscovery(processes, context.pidDir?.let(::PidFiles)).find(port)
-            ?: throw CliktError("Could not find a running Solr on port $port.")
-        return SolrArguments.logsDir(processes.info(process.pid)?.arguments)
-            ?: context.logsDir?.toString()
-            ?: throw CliktError("The logs directory of the node on port $port is unknown; give it with --logs-dir.")
-    }
+  /** The node's `-Dsolr.logs.dir` with `--port`, else the logs directory of the settings. */
+  private suspend fun logsDir(): String {
+    val context = instance.context()
+    val port = port ?: return context.logsDir?.toString() ?: throw CliktError("The logs directory is unknown; give it with --logs-dir.")
+    val processes = platform().processes
+    val process = InstanceDiscovery(processes, context.pidDir?.let(::PidFiles)).find(port)
+      ?: throw CliktError("Could not find a running Solr on port $port.")
+    return SolrArguments.logsDir(processes.info(process.pid)?.arguments)
+      ?: context.logsDir?.toString()
+      ?: throw CliktError("The logs directory of the node on port $port is unknown; give it with --logs-dir.")
+  }
 
-    private companion object {
-        val POLL_INTERVAL = 500.milliseconds
-    }
+  private companion object {
+    val POLL_INTERVAL = 500.milliseconds
+  }
 }

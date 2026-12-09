@@ -27,34 +27,34 @@ import org.junit.jupiter.api.BeforeAll
  */
 class CompressionE2ETest : SolrCliTestBase() {
 
-    private val select = "/solr/compression_docs/select?q=*:*&rows=100"
+  private val select = "/solr/compression_docs/select?q=*:*&rows=100"
 
-    @BeforeAll
-    fun startSolr() {
-        classCli.run("start")
-        createCollection("compression_docs")
-        val docs = (1..45).joinToString(",", "[", "]") { """{"id":"doc$it","name_s":"Document number $it of the compression test"}""" }
-        request("/solr/compression_docs/update?commit=true", method = "POST", body = docs).assertStatus(200)
-        request(select).assertStatus(200).assertContains("\"numFound\":45")
-    }
+  @BeforeAll
+  fun startSolr() {
+    classCli.run("start")
+    createCollection("compression_docs")
+    val docs = (1..45).joinToString(",", "[", "]") { """{"id":"doc$it","name_s":"Document number $it of the compression test"}""" }
+    request("/solr/compression_docs/update?commit=true", method = "POST", body = docs).assertStatus(200)
+    request(select).assertStatus(200).assertContains("\"numFound\":45")
+  }
 
-    @Test
-    fun serverDoesNotCompressResponseWithoutAcceptEncodingHeader() {
-        val response = request(select).assertStatus(200)
-        assertTrue(response.headers.keys.none { it.equals("Content-Encoding", ignoreCase = true) }, response.toString())
-    }
+  @Test
+  fun serverDoesNotCompressResponseWithoutAcceptEncodingHeader() {
+    val response = request(select).assertStatus(200)
+    assertTrue(response.headers.keys.none { it.equals("Content-Encoding", ignoreCase = true) }, response.toString())
+  }
 
-    @Test
-    fun serverCompressesResponseWhenAcceptEncodingGzipIsRequested() {
-        request(select, headers = mapOf("Accept-Encoding" to "gzip"))
-            .assertStatus(200)
-            .assertHeaderContains("Content-Encoding", "gzip")
-    }
+  @Test
+  fun serverCompressesResponseWhenAcceptEncodingGzipIsRequested() {
+    request(select, headers = mapOf("Accept-Encoding" to "gzip"))
+      .assertStatus(200)
+      .assertHeaderContains("Content-Encoding", "gzip")
+  }
 
-    @Test
-    fun compressedResponseCanBeDecompressedAndParsed() {
-        request(select, headers = mapOf("Accept-Encoding" to "gzip, deflate"))
-            .assertHeaderContains("Content-Encoding", "gzip")
-            .assertContains("\"status\":0")
-    }
+  @Test
+  fun compressedResponseCanBeDecompressedAndParsed() {
+    request(select, headers = mapOf("Accept-Encoding" to "gzip, deflate"))
+      .assertHeaderContains("Content-Encoding", "gzip")
+      .assertContains("\"status\":0")
+  }
 }

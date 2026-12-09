@@ -25,18 +25,18 @@ import org.apache.solr.cli.services.UserLimitsChecker.warnings
 
 class UserLimitsCheckerTest {
 
-    private val recommended = UserLimits(openFiles = 65000, maxProcesses = 65000)
+  private val recommended = UserLimits(openFiles = 65000, maxProcesses = 65000)
 
-    @Test
-    fun limitsBelowTheRecommendationAreReported() {
-        val warnings = UserLimits(openFiles = 1024, maxProcesses = 65000).warnings(recommended)
-        assertEquals(1, warnings.size)
-        assertTrue("open file" in warnings.single() && "1024" in warnings.single())
-    }
+  @Test
+  fun limitsBelowTheRecommendationAreReported() {
+    val warnings = UserLimits(openFiles = 1024, maxProcesses = 65000).warnings(recommended)
+    assertEquals(1, warnings.size)
+    assertTrue("open file" in warnings.single() && "1024" in warnings.single())
+  }
 
-    @Test
-    fun unlimitedValuesAndSufficientValuesAreNotReported() {
-        assertEquals(emptyList(), UserLimits().warnings(recommended))
-        assertEquals(emptyList(), UserLimits(openFiles = 100000, maxProcesses = 100000).warnings(recommended))
-    }
+  @Test
+  fun unlimitedValuesAndSufficientValuesAreNotReported() {
+    assertEquals(emptyList(), UserLimits().warnings(recommended))
+    assertEquals(emptyList(), UserLimits(openFiles = 100000, maxProcesses = 100000).warnings(recommended))
+  }
 }

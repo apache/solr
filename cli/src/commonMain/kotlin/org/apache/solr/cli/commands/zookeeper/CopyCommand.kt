@@ -38,55 +38,55 @@ import org.apache.solr.cli.zk.ZkTarget
 /** Copies files between the local file system and ZooKeeper, or within ZooKeeper. */
 internal class CopyCommand : ZkSubcommand("cp") {
 
-    override fun help(context: Context) = "Copy files or directories to, from or within ZooKeeper."
+  override fun help(context: Context) = "Copy files or directories to, from or within ZooKeeper."
 
-    override fun helpEpilog(context: Context) =
-        """
+  override fun helpEpilog(context: Context) =
+    """
         |<source> and <destination> are local paths, optionally prefixed with 'file:', or znodes
         |prefixed with 'zk:'; at least one of them must be a znode. When <destination> ends with '/',
         |the last element of <source> is appended to it unless <source> also ends with '/'.
         |
         |Copy everything to a local directory:  solr zk cp -r zk:/ /some/dir -z localhost:2181
         |Restore it to ZooKeeper:                solr zk cp -r /some/dir/ zk:/ -z localhost:2181
-        """.trimMargin()
+    """.trimMargin()
 
-    private val source by argument(name = "source").help("What to copy.")
+  private val source by argument(name = "source").help("What to copy.")
 
-    private val destination by argument(name = "destination").help("Where to copy it to.")
+  private val destination by argument(name = "destination").help("Where to copy it to.")
 
-    private val recursive by option("-r", "--recursive").help("Copy directories and znodes with everything below them.").flag()
+  private val recursive by option("-r", "--recursive").help("Copy directories and znodes with everything below them.").flag()
 
-    private val solrHome by settingOption("--solr-home", key = SettingKeys.HOME, metavar = "dir")
-        .help("Solr home whose solr.xml says from which size state.json is compressed.")
+  private val solrHome by settingOption("--solr-home", key = SettingKeys.HOME, metavar = "dir")
+    .help("Solr home whose solr.xml says from which size state.json is compressed.")
 
-    private val compression by option("--compression", metavar = "bytes")
-        .help("Compress state.json from this size in bytes on; -1 leaves it uncompressed. Overrides solr.xml.")
-        .int()
+  private val compression by option("--compression", metavar = "bytes")
+    .help("Compress state.json from this size in bytes on; -1 leaves it uncompressed. Overrides solr.xml.")
+    .int()
 
-    override suspend fun run() {
-        val src = ZkTarget.parse(source)
-        val dst = ZkTarget.parse(destination)
-        if (!src.isZk && !dst.isZk) {
-            throw ZkException("At least one of the source and destination must be prefixed with 'zk:'.")
-        }
-        val minBytes = if (dst.isZk) compressionMinBytes() else -1
-        if (minBytes > -1) debug(verbose) { "Compression of state.json has been enabled" }
-        withZk(minBytes) { zk, host ->
-            info("Copying from '$source' to '$destination'. ZooKeeper at $host")
-            zk.cp(src, dst, recursive)
-        }
+  override suspend fun run() {
+    val src = ZkTarget.parse(source)
+    val dst = ZkTarget.parse(destination)
+    if (!src.isZk && !dst.isZk) {
+      throw ZkException("At least one of the source and destination must be prefixed with 'zk:'.")
     }
-
-    /** --compression, else minStateByteLenForCompression of the Solr home's solr.xml, else -1. */
-    private fun compressionMinBytes(): Int {
-        compression?.let { return it }
-        val home = solrHome ?: return -1
-        debug(verbose) { "Using SolrHome: $home" }
-        val solrXml = Path(home, "solr.xml")
-        if (!SystemFileSystem.exists(solrXml)) return -1
-        val text = SystemFileSystem.source(solrXml).buffered().use { it.readString() }
-        // A number, or a property reference with a default, such as ${minStateByteLenForCompression:-1}
-        val value = Regex("""name="minStateByteLenForCompression">\s*([^<]+?)\s*<""").find(text)?.groupValues?.get(1) ?: return -1
-        return (value.toIntOrNull() ?: Regex(""":(-?\d+)}$""").find(value)?.groupValues?.get(1)?.toInt()) ?: -1
+    val minBytes = if (dst.isZk) compressionMinBytes() else -1
+    if (minBytes > -1) debug(verbose) { "Compression of state.json has been enabled" }
+    withZk(minBytes) { zk, host ->
+      info("Copying from '$source' to '$destination'. ZooKeeper at $host")
+      zk.cp(src, dst, recursive)
     }
+  }
+
+  /** --compression, else minStateByteLenForCompression of the Solr home's solr.xml, else -1. */
+  private fun compressionMinBytes(): Int {
+    compression?.let { return it }
+    val home = solrHome ?: return -1
+    debug(verbose) { "Using SolrHome: $home" }
+    val solrXml = Path(home, "solr.xml")
+    if (!SystemFileSystem.exists(solrXml)) return -1
+    val text = SystemFileSystem.source(solrXml).buffered().use { it.readString() }
+    // A number, or a property reference with a default, such as ${minStateByteLenForCompression:-1}
+    val value = Regex("""name="minStateByteLenForCompression">\s*([^<]+?)\s*<""").find(text)?.groupValues?.get(1) ?: return -1
+    return (value.toIntOrNull() ?: Regex(""":(-?\d+)}$""").find(value)?.groupValues?.get(1)?.toInt()) ?: -1
+  }
 }

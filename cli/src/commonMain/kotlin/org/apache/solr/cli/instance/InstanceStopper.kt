@@ -31,34 +31,34 @@ internal enum class StopResult { NotRunning, Graceful, Terminated, Killed, Faile
  * operating system to terminate it, then kill it.
  */
 internal class InstanceStopper(
-    private val processes: ProcessManager,
-    private val signal: StopSignal,
-    private val pollInterval: Duration = 500.milliseconds,
-    private val terminateWait: Duration = 10.seconds,
+  private val processes: ProcessManager,
+  private val signal: StopSignal,
+  private val pollInterval: Duration = 500.milliseconds,
+  private val terminateWait: Duration = 10.seconds,
 ) {
 
-    suspend fun stop(
-        pid: Long,
-        stopPort: Int,
-        stopKey: String,
-        wait: Duration,
-        host: String = "127.0.0.1",
-    ): StopResult {
-        if (!processes.isRunning(pid)) return StopResult.NotRunning
-        if (signal.send(stopPort, stopKey, host) && awaitExit(pid, wait)) return StopResult.Graceful
-        processes.terminate(pid, force = false)
-        if (awaitExit(pid, terminateWait)) return StopResult.Terminated
-        processes.terminate(pid, force = true)
-        return if (awaitExit(pid, terminateWait)) StopResult.Killed else StopResult.Failed
-    }
+  suspend fun stop(
+    pid: Long,
+    stopPort: Int,
+    stopKey: String,
+    wait: Duration,
+    host: String = "127.0.0.1",
+  ): StopResult {
+    if (!processes.isRunning(pid)) return StopResult.NotRunning
+    if (signal.send(stopPort, stopKey, host) && awaitExit(pid, wait)) return StopResult.Graceful
+    processes.terminate(pid, force = false)
+    if (awaitExit(pid, terminateWait)) return StopResult.Terminated
+    processes.terminate(pid, force = true)
+    return if (awaitExit(pid, terminateWait)) StopResult.Killed else StopResult.Failed
+  }
 
-    private suspend fun awaitExit(pid: Long, timeout: Duration): Boolean {
-        var waited = Duration.ZERO
-        while (processes.isRunning(pid)) {
-            if (waited >= timeout) return false
-            delay(pollInterval)
-            waited += pollInterval
-        }
-        return true
+  private suspend fun awaitExit(pid: Long, timeout: Duration): Boolean {
+    var waited = Duration.ZERO
+    while (processes.isRunning(pid)) {
+      if (waited >= timeout) return false
+      delay(pollInterval)
+      waited += pollInterval
     }
+    return true
+  }
 }

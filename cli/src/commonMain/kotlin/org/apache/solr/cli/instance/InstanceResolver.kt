@@ -32,47 +32,47 @@ import org.apache.solr.cli.settings.Settings
  * the directory the launcher belongs to
  */
 internal class InstanceResolver(
-    private val settings: Settings,
-    private val defaultInstallDir: Path? = null,
+  private val settings: Settings,
+  private val defaultInstallDir: Path? = null,
 ) {
 
-    fun local(): InstanceContext {
-        val installDir = settings.getOrNull(SettingKeys.INSTALL_DIR)?.let(::Path) ?: defaultInstallDir
-        val serverDir = settings.getOrNull(SettingKeys.SERVER_DIR)?.let(::Path)
-            ?: installDir?.let { Path(it, "server") }
-        val port = settings[SettingKeys.PORT]
-        val scheme = if (settings[SettingKeys.SSL_ENABLED]) UrlScheme.https else UrlScheme.http
-        return InstanceContext(
-            installDir = installDir,
-            serverDir = serverDir,
-            solrHome = settings.getOrNull(SettingKeys.HOME)?.let(::Path) ?: serverDir?.let { Path(it, "solr") },
-            dataHome = settings.getOrNull(SettingKeys.DATA_HOME)?.let(::Path),
-            logsDir = settings.getOrNull(SettingKeys.LOGS_DIR)?.let(::Path) ?: serverDir?.let { Path(it, "logs") },
-            pidDir = settings.getOrNull(SettingKeys.PID_DIR)?.let(::Path) ?: installDir?.let { Path(it, "bin") },
-            port = port,
-            scheme = scheme,
-            solrUrl = "${scheme.name}://${settings[SettingKeys.HOST]}:$port/solr",
-        )
-    }
+  fun local(): InstanceContext {
+    val installDir = settings.getOrNull(SettingKeys.INSTALL_DIR)?.let(::Path) ?: defaultInstallDir
+    val serverDir = settings.getOrNull(SettingKeys.SERVER_DIR)?.let(::Path)
+      ?: installDir?.let { Path(it, "server") }
+    val port = settings[SettingKeys.PORT]
+    val scheme = if (settings[SettingKeys.SSL_ENABLED]) UrlScheme.https else UrlScheme.http
+    return InstanceContext(
+      installDir = installDir,
+      serverDir = serverDir,
+      solrHome = settings.getOrNull(SettingKeys.HOME)?.let(::Path) ?: serverDir?.let { Path(it, "solr") },
+      dataHome = settings.getOrNull(SettingKeys.DATA_HOME)?.let(::Path),
+      logsDir = settings.getOrNull(SettingKeys.LOGS_DIR)?.let(::Path) ?: serverDir?.let { Path(it, "logs") },
+      pidDir = settings.getOrNull(SettingKeys.PID_DIR)?.let(::Path) ?: installDir?.let { Path(it, "bin") },
+      port = port,
+      scheme = scheme,
+      solrUrl = "${scheme.name}://${settings[SettingKeys.HOST]}:$port/solr",
+    )
+  }
 
-    fun remote(url: String): InstanceContext {
-        val trimmed = url.trim().trimEnd('/')
-        val parsed = try {
-            Url(trimmed)
-        } catch (e: Exception) {
-            throw IllegalArgumentException("Invalid Solr URL '$url'", e)
-        }
-        require(parsed.host.isNotEmpty()) { "Invalid Solr URL '$url': no host" }
-        return InstanceContext(
-            installDir = null,
-            serverDir = null,
-            solrHome = null,
-            dataHome = null,
-            logsDir = null,
-            pidDir = null,
-            port = parsed.port,
-            scheme = if (parsed.protocol == URLProtocol.HTTPS) UrlScheme.https else UrlScheme.http,
-            solrUrl = trimmed,
-        )
+  fun remote(url: String): InstanceContext {
+    val trimmed = url.trim().trimEnd('/')
+    val parsed = try {
+      Url(trimmed)
+    } catch (e: Exception) {
+      throw IllegalArgumentException("Invalid Solr URL '$url'", e)
     }
+    require(parsed.host.isNotEmpty()) { "Invalid Solr URL '$url': no host" }
+    return InstanceContext(
+      installDir = null,
+      serverDir = null,
+      solrHome = null,
+      dataHome = null,
+      logsDir = null,
+      pidDir = null,
+      port = parsed.port,
+      scheme = if (parsed.protocol == URLProtocol.HTTPS) UrlScheme.https else UrlScheme.http,
+      solrUrl = trimmed,
+    )
+  }
 }

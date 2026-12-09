@@ -23,32 +23,29 @@ import org.apache.solr.cli.settings.SettingKeys
 /** Reads what the Jetty start command line of a running Solr says about its endpoint. */
 internal object SolrArguments {
 
-    private const val PORT_PROPERTY = "-Dsolr.port.listen="
+  private const val PORT_PROPERTY = "-Dsolr.port.listen="
 
-    /** The argument that makes Solr listen on [port]. */
-    fun portArgument(port: Int): String = "$PORT_PROPERTY$port"
+  /** The argument that makes Solr listen on [port]. */
+  fun portArgument(port: Int): String = "$PORT_PROPERTY$port"
 
-    /** The value of `-Dsolr.port.listen`, or the default port if the arguments do not set it. */
-    fun port(arguments: List<String>?): Int = listenPort(arguments) ?: SettingKeys.PORT.default!!
+  /** The value of `-Dsolr.port.listen`, or the default port if the arguments do not set it. */
+  fun port(arguments: List<String>?): Int = listenPort(arguments) ?: SettingKeys.PORT.default!!
 
-    /** The value of `-Dsolr.port.listen`, `null` if the arguments do not set it. */
-    fun listenPort(arguments: List<String>?): Int? =
-        arguments.orEmpty().firstNotNullOfOrNull { argument ->
-            argument.removePrefixOrNull(PORT_PROPERTY)?.toIntOrNull()
-        }
+  /** The value of `-Dsolr.port.listen`, `null` if the arguments do not set it. */
+  fun listenPort(arguments: List<String>?): Int? = arguments.orEmpty().firstNotNullOfOrNull { argument ->
+    argument.removePrefixOrNull(PORT_PROPERTY)?.toIntOrNull()
+  }
 
-    /** HTTPS if the `--module` argument lists the `https` module, else HTTP. */
-    fun scheme(arguments: List<String>?): UrlScheme {
-        val modules = arguments.orEmpty()
-            .firstNotNullOfOrNull { it.removePrefixOrNull("--module=") }
-            ?.split(',').orEmpty()
-        return if ("https" in modules) UrlScheme.https else UrlScheme.http
-    }
+  /** HTTPS if the `--module` argument lists the `https` module, else HTTP. */
+  fun scheme(arguments: List<String>?): UrlScheme {
+    val modules = arguments.orEmpty()
+      .firstNotNullOfOrNull { it.removePrefixOrNull("--module=") }
+      ?.split(',').orEmpty()
+    return if ("https" in modules) UrlScheme.https else UrlScheme.http
+  }
 
-    /** The value of `-Dsolr.logs.dir`, `null` if the arguments do not set it. */
-    fun logsDir(arguments: List<String>?): String? =
-        arguments.orEmpty().firstNotNullOfOrNull { it.removePrefixOrNull("-Dsolr.logs.dir=") }
+  /** The value of `-Dsolr.logs.dir`, `null` if the arguments do not set it. */
+  fun logsDir(arguments: List<String>?): String? = arguments.orEmpty().firstNotNullOfOrNull { it.removePrefixOrNull("-Dsolr.logs.dir=") }
 
-    private fun String.removePrefixOrNull(prefix: String): String? =
-        if (startsWith(prefix)) removePrefix(prefix) else null
+  private fun String.removePrefixOrNull(prefix: String): String? = if (startsWith(prefix)) removePrefix(prefix) else null
 }

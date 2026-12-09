@@ -34,23 +34,23 @@ import org.apache.solr.cli.utils.toPrettyString
 /** Sends a GET request to any Solr API and prints the answer, formatted if it is JSON. */
 internal class ApiCommand : SuspendingCliktCommand(name = "api") {
 
-    override fun help(context: Context) = "Send a GET request to a Solr API and print the answer."
+  override fun help(context: Context) = "Send a GET request to a Solr API and print the answer."
 
-    private val solrUrl by settingOption("-s", "--solr-url", key = SettingKeys.URL, metavar = "url")
-        .help("Full URL of the API, such as http://localhost:8983/solr/films/select?q=*:*")
-        .required()
+  private val solrUrl by settingOption("-s", "--solr-url", key = SettingKeys.URL, metavar = "url")
+    .help("Full URL of the API, such as http://localhost:8983/solr/films/select?q=*:*")
+    .required()
 
-    private val credentials by settingOption("-u", "--credentials", key = SettingKeys.CREDENTIALS, metavar = "user[:password]")
-        .help("Credentials as username:password; at a terminal, a username alone asks for the password.")
+  private val credentials by settingOption("-u", "--credentials", key = SettingKeys.CREDENTIALS, metavar = "user[:password]")
+    .help("Credentials as username:password; at a terminal, a username alone asks for the password.")
 
-    override suspend fun run() {
-        val settings = settings().withOverrides(listOfNotNull(credentials?.let { SettingKeys.CREDENTIALS.key to it }).toMap())
-        val body = SolrHttpClient(platform().httpEngine(settings), settings).use { it.get(solrUrl).body }
-        val json = try {
-            SolrJson.parseToJsonElement(body)
-        } catch (_: SerializationException) {
-            null
-        }
-        echo(json?.toPrettyString<JsonElement>() ?: body)
+  override suspend fun run() {
+    val settings = settings().withOverrides(listOfNotNull(credentials?.let { SettingKeys.CREDENTIALS.key to it }).toMap())
+    val body = SolrHttpClient(platform().httpEngine(settings), settings).use { it.get(solrUrl).body }
+    val json = try {
+      SolrJson.parseToJsonElement(body)
+    } catch (_: SerializationException) {
+      null
     }
+    echo(json?.toPrettyString<JsonElement>() ?: body)
+  }
 }

@@ -21,5 +21,5 @@ import com.github.ajalt.clikt.core.Context
 
 class ZookeeperCommand : CommandGroup(name = "zk") {
 
-    override fun help(context: Context) = "Manage files and ACLs in ZooKeeper."
+  override fun help(context: Context) = "Manage files and ACLs in ZooKeeper."
 }

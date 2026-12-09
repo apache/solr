@@ -39,73 +39,73 @@ import kotlinx.io.readString
  * [configPath] is set from the root command's `run`.
  */
 class CliSettings(
-    val env: Map<String, String>,
-    private val readFile: (String) -> String = ::readTextFile,
+  val env: Map<String, String>,
+  private val readFile: (String) -> String = ::readTextFile,
 ) : ValueSource {
 
-    /** Location of the YAML config file, if any. */
-    var configPath: String? = null
-        set(value) {
-            field = value
-            yaml = null
-        }
-
-    /** The profile of the config file in use, if any. */
-    var profile: String? = null
-        set(value) {
-            field = value
-            yaml = null
-        }
-
-    private var yaml: YamlSource? = null
-
-    private val fileSource = object : SettingsSource {
-        override fun get(key: String): String? = loadedYaml().get(key)
-        override fun unknownEntries(): Map<String, String> = loadedYaml().unknownEntries()
-        override fun origin(key: String) = loadedYaml().origin(key)
+  /** Location of the YAML config file, if any. */
+  var configPath: String? = null
+    set(value) {
+      field = value
+      yaml = null
     }
 
-    /** Keys of the config file that are neither settings of the CLI nor system properties for the node. */
-    fun ignoredConfigKeys(): List<String> = loadedYaml().unknownEntries().keys.filterNot { it.startsWith(NODE_PROPERTY_PREFIX) }
-
-    /** All settings, in the order environment variable, config file, default. */
-    val settings: Settings = Settings(listOf(EnvSource(env), fileSource))
-
-    override fun getValues(context: Context, option: Option): List<ValueSource.Invocation> {
-        val key = option.valueSourceKey ?: return emptyList()
-        val value = loadedYaml().get(key) ?: return emptyList()
-        return ValueSource.Invocation.just(value, location = "config file")
+  /** The profile of the config file in use, if any. */
+  var profile: String? = null
+    set(value) {
+      field = value
+      yaml = null
     }
 
-    private fun loadedYaml(): YamlSource = yaml ?: run {
-        val path = configPath
-        val source = if (path == null) {
-            profile?.let { throw IllegalArgumentException("The profile '$it' needs a config file: name it with --config or SOLR_CONFIG.") }
-            YamlSource("")
-        } else {
-            val text = try {
-                readFile(path)
-            } catch (e: Exception) {
-                throw CliktError("Cannot read config file '$path': ${e.message}")
-            }
-            YamlSource(text, profile = profile)
-        }
-        source.also { yaml = it }
-    }
+  private var yaml: YamlSource? = null
 
-    companion object {
-        /** Key of the instance in the Clikt context data. */
-        const val CONTEXT_KEY = "solr.cli.settings"
+  private val fileSource = object : SettingsSource {
+    override fun get(key: String): String? = loadedYaml().get(key)
+    override fun unknownEntries(): Map<String, String> = loadedYaml().unknownEntries()
+    override fun origin(key: String) = loadedYaml().origin(key)
+  }
+
+  /** Keys of the config file that are neither settings of the CLI nor system properties for the node. */
+  fun ignoredConfigKeys(): List<String> = loadedYaml().unknownEntries().keys.filterNot { it.startsWith(NODE_PROPERTY_PREFIX) }
+
+  /** All settings, in the order environment variable, config file, default. */
+  val settings: Settings = Settings(listOf(EnvSource(env), fileSource))
+
+  override fun getValues(context: Context, option: Option): List<ValueSource.Invocation> {
+    val key = option.valueSourceKey ?: return emptyList()
+    val value = loadedYaml().get(key) ?: return emptyList()
+    return ValueSource.Invocation.just(value, location = "config file")
+  }
+
+  private fun loadedYaml(): YamlSource = yaml ?: run {
+    val path = configPath
+    val source = if (path == null) {
+      profile?.let { throw IllegalArgumentException("The profile '$it' needs a config file: name it with --config or SOLR_CONFIG.") }
+      YamlSource("")
+    } else {
+      val text = try {
+        readFile(path)
+      } catch (e: Exception) {
+        throw CliktError("Cannot read config file '$path': ${e.message}")
+      }
+      YamlSource(text, profile = profile)
     }
+    source.also { yaml = it }
+  }
+
+  companion object {
+    /** Key of the instance in the Clikt context data. */
+    const val CONTEXT_KEY = "solr.cli.settings"
+  }
 }
 
 /** The [CliSettings] of the running command tree. */
+
 /**
  * The settings of the running command tree. Commands that run outside of `runCli` (for example in
  * unit tests) see no environment variables and no config file, only the defaults.
  */
-fun BaseCliktCommand<*>.cliSettings(): CliSettings =
-    currentContext.data.getOrPut(CliSettings.CONTEXT_KEY) { CliSettings(emptyMap()) } as CliSettings
+fun BaseCliktCommand<*>.cliSettings(): CliSettings = currentContext.data.getOrPut(CliSettings.CONTEXT_KEY) { CliSettings(emptyMap()) } as CliSettings
 
 /** All settings, see [CliSettings.settings]. */
 fun BaseCliktCommand<*>.settings(): Settings = cliSettings().settings
@@ -115,11 +115,10 @@ fun BaseCliktCommand<*>.settings(): Settings = cliSettings().settings
  * [SettingKey.envName], then the config file entry [SettingKey.key].
  */
 fun ParameterHolder.settingOption(
-    vararg names: String,
-    key: SettingKey<*>,
-    metavar: String? = null,
-    hidden: Boolean = false,
+  vararg names: String,
+  key: SettingKey<*>,
+  metavar: String? = null,
+  hidden: Boolean = false,
 ): RawOption = option(*names, metavar = metavar, hidden = hidden, envvar = key.envName, valueSourceKey = key.key)
 
-internal fun readTextFile(path: String): String =
-    SystemFileSystem.source(Path(path)).buffered().use { it.readString() }
+internal fun readTextFile(path: String): String = SystemFileSystem.source(Path(path)).buffered().use { it.readString() }

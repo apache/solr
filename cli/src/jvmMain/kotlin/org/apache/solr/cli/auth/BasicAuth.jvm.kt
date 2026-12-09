@@ -42,39 +42,41 @@ internal actual fun writeOwnerOnly(path: String, text: String) = writeOwnerOnlyB
 
 /** [writeOwnerOnly] for binary content, such as a key store. */
 internal fun writeOwnerOnlyBytes(path: String, bytes: ByteArray) {
-    val file = Path.of(path)
-    if (Files.isSymbolicLink(file)) throw CliktError("$path is a symbolic link; not writing credentials through it.")
-    // a link is not followed by delete, and CREATE_NEW fails on anything put there meanwhile
-    Files.deleteIfExists(file)
-    val views = file.fileSystem.supportedFileAttributeViews()
-    when {
-        "posix" in views -> Files.newByteChannel(
-            file,
-            setOf(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE),
-            PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")),
-        ).use { it.write(ByteBuffer.wrap(bytes)) }
-        "acl" in views -> {
-            val me = file.fileSystem.userPrincipalLookupService.lookupPrincipalByName(System.getProperty("user.name"))
-            val ownerOnly = AclEntry.newBuilder()
-                .setType(AclEntryType.ALLOW)
-                .setPrincipal(me)
-                .setPermissions(AclEntryPermission.entries.toSet())
-                .build()
-            val attribute = object : FileAttribute<List<AclEntry>> {
-                override fun name() = "acl:acl"
-                override fun value() = listOf(ownerOnly)
-            }
-            val written = Files.newByteChannel(file, setOf(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE), attribute).use { channel ->
-                // inherited entries would let others in: check what the file got before the password goes in
-                val acl = Files.getFileAttributeView(file, AclFileAttributeView::class.java, LinkOption.NOFOLLOW_LINKS).acl
-                acl.none { it.type() == AclEntryType.ALLOW && it.principal() != me } &&
-                    channel.write(ByteBuffer.wrap(bytes)) >= 0
-            }
-            if (!written) {
-                Files.deleteIfExists(file)
-                throw CliktError("Cannot restrict $path to its owner; not writing credentials into it.")
-            }
-        }
-        else -> throw CliktError("Cannot restrict $path to its owner on this file system; not writing credentials into it.")
+  val file = Path.of(path)
+  if (Files.isSymbolicLink(file)) throw CliktError("$path is a symbolic link; not writing credentials through it.")
+  // a link is not followed by delete, and CREATE_NEW fails on anything put there meanwhile
+  Files.deleteIfExists(file)
+  val views = file.fileSystem.supportedFileAttributeViews()
+  when {
+    "posix" in views -> Files.newByteChannel(
+      file,
+      setOf(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE),
+      PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")),
+    ).use { it.write(ByteBuffer.wrap(bytes)) }
+
+    "acl" in views -> {
+      val me = file.fileSystem.userPrincipalLookupService.lookupPrincipalByName(System.getProperty("user.name"))
+      val ownerOnly = AclEntry.newBuilder()
+        .setType(AclEntryType.ALLOW)
+        .setPrincipal(me)
+        .setPermissions(AclEntryPermission.entries.toSet())
+        .build()
+      val attribute = object : FileAttribute<List<AclEntry>> {
+        override fun name() = "acl:acl"
+        override fun value() = listOf(ownerOnly)
+      }
+      val written = Files.newByteChannel(file, setOf(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE), attribute).use { channel ->
+        // inherited entries would let others in: check what the file got before the password goes in
+        val acl = Files.getFileAttributeView(file, AclFileAttributeView::class.java, LinkOption.NOFOLLOW_LINKS).acl
+        acl.none { it.type() == AclEntryType.ALLOW && it.principal() != me } &&
+          channel.write(ByteBuffer.wrap(bytes)) >= 0
+      }
+      if (!written) {
+        Files.deleteIfExists(file)
+        throw CliktError("Cannot restrict $path to its owner; not writing credentials into it.")
+      }
     }
+
+    else -> throw CliktError("Cannot restrict $path to its owner on this file system; not writing credentials into it.")
+  }
 }

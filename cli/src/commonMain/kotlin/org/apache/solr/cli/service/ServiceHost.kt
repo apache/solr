@@ -22,31 +22,31 @@ package org.apache.solr.cli.service
  * ownership and permissions, and `systemctl`. Modes are written as `rwxr-xr-x`.
  */
 interface ServiceHost {
-    fun exists(path: String): Boolean
-    fun isDirectory(path: String): Boolean
-    fun isSymlink(path: String): Boolean
-    fun createDirectories(path: String)
+  fun exists(path: String): Boolean
+  fun isDirectory(path: String): Boolean
+  fun isSymlink(path: String): Boolean
+  fun createDirectories(path: String)
 
-    /** Deletes the file or symbolic link at [path]. */
-    fun delete(path: String)
-    fun createSymlink(link: String, target: String)
-    fun copy(from: String, to: String)
-    fun write(path: String, text: String)
-    fun read(path: String): String
-    fun userExists(user: String): Boolean
+  /** Deletes the file or symbolic link at [path]. */
+  fun delete(path: String)
+  fun createSymlink(link: String, target: String)
+  fun copy(from: String, to: String)
+  fun write(path: String, text: String)
+  fun read(path: String): String
+  fun userExists(user: String): Boolean
 
-    /** Creates the system user [user] with its own group and the home directory [home]. */
-    fun createSystemUser(user: String, home: String)
+  /** Creates the system user [user] with its own group and the home directory [home]. */
+  fun createSystemUser(user: String, home: String)
 
-    /** Extracts the gzipped tar [archive] into the directory [dir]. */
-    fun extractTarGz(archive: String, dir: String)
+  /** Extracts the gzipped tar [archive] into the directory [dir]. */
+  fun extractTarGz(archive: String, dir: String)
 
-    /** Sets the owner of [path], and of everything below it if [recursive]; a `null` [group] is the group named like the user, if there is one. */
-    fun chown(path: String, user: String, group: String?, recursive: Boolean)
+  /** Sets the owner of [path], and of everything below it if [recursive]; a `null` [group] is the group named like the user, if there is one. */
+  fun chown(path: String, user: String, group: String?, recursive: Boolean)
 
-    /** Sets the mode of [path] and everything below it: [dirMode] for directories, [fileMode] for files. */
-    fun chmod(path: String, dirMode: String, fileMode: String)
+  /** Sets the mode of [path] and everything below it: [dirMode] for directories, [fileMode] for files. */
+  fun chmod(path: String, dirMode: String, fileMode: String)
 
-    /** Runs `systemctl` with [args]; fails if it does. */
-    fun systemctl(vararg args: String)
+  /** Runs `systemctl` with [args]; fails if it does. */
+  fun systemctl(vararg args: String)
 }

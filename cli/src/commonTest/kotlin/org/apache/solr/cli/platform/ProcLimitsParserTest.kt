@@ -23,41 +23,41 @@ import kotlin.test.assertFailsWith
 
 class ProcLimitsParserTest {
 
-    private val sample = """
+  private val sample = """
         Limit                     Soft Limit           Hard Limit           Units
         Max cpu time              unlimited            unlimited            seconds
         Max address space         unlimited            unlimited            bytes
         Max processes             63000                63000                processes
         Max open files            1024                 1048576              files
         Max resident set          4096                 unlimited            bytes
-    """.trimIndent()
+  """.trimIndent()
 
-    @Test
-    fun parsesSoftLimitsAndMapsUnlimitedToNegative() {
-        val limits = parseProcLimits(sample)
-        assertEquals(1024L, limits.openFiles)
-        assertEquals(63000L, limits.maxProcesses)
-        assertEquals(-1L, limits.virtualMemory)
-        assertEquals(4096L, limits.maxMemory)
-    }
+  @Test
+  fun parsesSoftLimitsAndMapsUnlimitedToNegative() {
+    val limits = parseProcLimits(sample)
+    assertEquals(1024L, limits.openFiles)
+    assertEquals(63000L, limits.maxProcesses)
+    assertEquals(-1L, limits.virtualMemory)
+    assertEquals(4096L, limits.maxMemory)
+  }
 
-    @Test
-    fun missingLinesAreUnlimited() {
-        val limits = parseProcLimits("Limit Soft Hard Units\n")
-        assertEquals(-1L, limits.openFiles)
-    }
+  @Test
+  fun missingLinesAreUnlimited() {
+    val limits = parseProcLimits("Limit Soft Hard Units\n")
+    assertEquals(-1L, limits.openFiles)
+  }
 
-    @Test
-    fun parsesUlimitOutputWithMemoryInBytes() {
-        val limits = parseUlimitOutput("1048576\n2666\nunlimited\n4\n")
-        assertEquals(1048576L, limits.openFiles)
-        assertEquals(2666L, limits.maxProcesses)
-        assertEquals(-1L, limits.virtualMemory)
-        assertEquals(4096L, limits.maxMemory)
-    }
+  @Test
+  fun parsesUlimitOutputWithMemoryInBytes() {
+    val limits = parseUlimitOutput("1048576\n2666\nunlimited\n4\n")
+    assertEquals(1048576L, limits.openFiles)
+    assertEquals(2666L, limits.maxProcesses)
+    assertEquals(-1L, limits.virtualMemory)
+    assertEquals(4096L, limits.maxMemory)
+  }
 
-    @Test
-    fun incompleteUlimitOutputIsRefused() {
-        assertFailsWith<IllegalArgumentException> { parseUlimitOutput("1024\n") }
-    }
+  @Test
+  fun incompleteUlimitOutputIsRefused() {
+    assertFailsWith<IllegalArgumentException> { parseUlimitOutput("1024\n") }
+  }
 }

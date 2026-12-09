@@ -37,49 +37,49 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
 /** `auth enable` writes `basicAuth.conf`, which holds the password, readable by its owner only. */
 class CredentialsFileTest {
 
-    private val dir: Path = Files.createTempDirectory("solr-cli-credentials")
+  private val dir: Path = Files.createTempDirectory("solr-cli-credentials")
 
-    @AfterTest
-    fun cleanup() {
-        dir.toFile().deleteRecursively()
-    }
+  @AfterTest
+  fun cleanup() {
+    dir.toFile().deleteRecursively()
+  }
 
-    private fun enable(): Int {
-        val config = dir.resolve("solr.yaml").apply { writeText("") }
-        return runBlocking {
-            runCli(
-                listOf("auth", "enable", "-u", "name:S3cr3t-Pa55", "-z", "zk1:2181"),
-                env = mapOf("SOLR_CONFIG" to config.toString()),
-                out = {},
-                err = {},
-                platform = FakePlatformServices(),
-            )
-        }
+  private fun enable(): Int {
+    val config = dir.resolve("solr.yaml").apply { writeText("") }
+    return runBlocking {
+      runCli(
+        listOf("auth", "enable", "-u", "name:S3cr3t-Pa55", "-z", "zk1:2181"),
+        env = mapOf("SOLR_CONFIG" to config.toString()),
+        out = {},
+        err = {},
+        platform = FakePlatformServices(),
+      )
     }
+  }
 
-    @Test
-    fun aSymlinkInPlaceOfTheCredentialsFileIsRefused() {
-        val target = dir.resolve("elsewhere.txt").apply { writeText("untouched") }
-        val link = dir.resolve("basicAuth.conf")
-        assumeTrue(runCatching { Files.createSymbolicLink(link, target) }.isSuccess, "cannot create symbolic links here")
-        assertEquals(1, enable())
-        assertEquals("untouched", target.readText())
-        assertTrue(Files.isSymbolicLink(link))
-    }
+  @Test
+  fun aSymlinkInPlaceOfTheCredentialsFileIsRefused() {
+    val target = dir.resolve("elsewhere.txt").apply { writeText("untouched") }
+    val link = dir.resolve("basicAuth.conf")
+    assumeTrue(runCatching { Files.createSymbolicLink(link, target) }.isSuccess, "cannot create symbolic links here")
+    assertEquals(1, enable())
+    assertEquals("untouched", target.readText())
+    assertTrue(Files.isSymbolicLink(link))
+  }
 
-    @Test
-    fun basicAuthConfIsReadableByItsOwnerOnly() {
-        dir.resolve("basicAuth.conf").writeText("an older file")
-        assertEquals(0, enable())
-        val file = dir.resolve("basicAuth.conf")
-        assertEquals("httpBasicAuthUser=name\nhttpBasicAuthPassword=S3cr3t-Pa55", file.readText())
-        val posix = Files.getFileAttributeView(file, PosixFileAttributeView::class.java)
-        if (posix != null) {
-            assertEquals("rw-------", PosixFilePermissions.toString(posix.readAttributes().permissions()))
-        } else {
-            val acl = Files.getFileAttributeView(file, AclFileAttributeView::class.java)
-            val owner = acl.owner
-            assertEquals(listOf(owner), acl.acl.filter { it.type() == AclEntryType.ALLOW }.map { it.principal() }.distinct())
-        }
+  @Test
+  fun basicAuthConfIsReadableByItsOwnerOnly() {
+    dir.resolve("basicAuth.conf").writeText("an older file")
+    assertEquals(0, enable())
+    val file = dir.resolve("basicAuth.conf")
+    assertEquals("httpBasicAuthUser=name\nhttpBasicAuthPassword=S3cr3t-Pa55", file.readText())
+    val posix = Files.getFileAttributeView(file, PosixFileAttributeView::class.java)
+    if (posix != null) {
+      assertEquals("rw-------", PosixFilePermissions.toString(posix.readAttributes().permissions()))
+    } else {
+      val acl = Files.getFileAttributeView(file, AclFileAttributeView::class.java)
+      val owner = acl.owner
+      assertEquals(listOf(owner), acl.acl.filter { it.type() == AclEntryType.ALLOW }.map { it.principal() }.distinct())
     }
+  }
 }

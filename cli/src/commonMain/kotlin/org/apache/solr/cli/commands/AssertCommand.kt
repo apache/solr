@@ -46,107 +46,109 @@ import org.apache.solr.cli.settings.settings
  */
 internal class AssertCommand : SuspendingCliktCommand(name = "assert") {
 
-    override fun help(context: Context) = "Assert conditions about the user, directories and running Solr nodes."
+  override fun help(context: Context) = "Assert conditions about the user, directories and running Solr nodes."
 
-    private val root by option()
-        .help("Assert that the CLI does (--root) or does not (--not-root) run as root.")
-        .switch("--root" to true, "--not-root" to false)
+  private val root by option()
+    .help("Assert that the CLI does (--root) or does not (--not-root) run as root.")
+    .switch("--root" to true, "--not-root" to false)
 
-    private val started by option("--started", metavar = "url")
-        .help("Assert that Solr runs at the URL, waiting up to --timeout.")
+  private val started by option("--started", metavar = "url")
+    .help("Assert that Solr runs at the URL, waiting up to --timeout.")
 
-    private val notStarted by option("--not-started", metavar = "url")
-        .help("Assert that Solr does not run at the URL, waiting up to --timeout for it to stop.")
+  private val notStarted by option("--not-started", metavar = "url")
+    .help("Assert that Solr does not run at the URL, waiting up to --timeout for it to stop.")
 
-    private val cloud by option("--cloud", metavar = "url")
-        .help("Assert that Solr runs in SolrCloud mode at the URL.")
+  private val cloud by option("--cloud", metavar = "url")
+    .help("Assert that Solr runs in SolrCloud mode at the URL.")
 
-    private val notCloud by option("--not-cloud", metavar = "url")
-        .help("Assert that Solr runs in user-managed mode at the URL.")
+  private val notCloud by option("--not-cloud", metavar = "url")
+    .help("Assert that Solr runs in user-managed mode at the URL.")
 
-    private val exists by option("--exists", metavar = "dir").help("Assert that the directory exists.")
+  private val exists by option("--exists", metavar = "dir").help("Assert that the directory exists.")
 
-    private val notExists by option("--not-exists", metavar = "dir").help("Assert that the directory does not exist.")
+  private val notExists by option("--not-exists", metavar = "dir").help("Assert that the directory does not exist.")
 
-    private val sameUser by option("--same-user", metavar = "dir")
-        .help("Assert that the CLI runs as the user who owns the directory.")
+  private val sameUser by option("--same-user", metavar = "dir")
+    .help("Assert that the CLI runs as the user who owns the directory.")
 
-    private val message by option("--message").help("Message to fail with instead of the assertion's own.")
+  private val message by option("--message").help("Message to fail with instead of the assertion's own.")
 
-    private val timeoutMs by option("--timeout", metavar = "ms")
-        .help("How long to wait for --started and --not-started.")
-        .long()
-        .default(1000)
+  private val timeoutMs by option("--timeout", metavar = "ms")
+    .help("How long to wait for --started and --not-started.")
+    .long()
+    .default(1000)
 
-    private val exitCode by option("--exit-code")
-        .help("Exit with the number of failed assertions instead of a message.")
-        .flag()
+  private val exitCode by option("--exit-code")
+    .help("Exit with the number of failed assertions instead of a message.")
+    .flag()
 
-    private val credentials by settingOption("-u", "--credentials", key = SettingKeys.CREDENTIALS, metavar = "user[:password]")
-        .help("Credentials as username:password; at a terminal, a username alone asks for the password.")
+  private val credentials by settingOption("-u", "--credentials", key = SettingKeys.CREDENTIALS, metavar = "user[:password]")
+    .help("Credentials as username:password; at a terminal, a username alone asks for the password.")
 
-    private var failures = 0
+  private var failures = 0
 
-    override suspend fun run() {
-        root?.let { checkRoot(it) }
-        exists?.let { if (!SystemFileSystem.exists(Path(it))) fail("Directory $it does not exist.") }
-        notExists?.let { if (SystemFileSystem.exists(Path(it))) fail("Directory $it should not exist.") }
-        sameUser?.let { checkSameUser(it) }
-        if (listOfNotNull(started, notStarted, cloud, notCloud).isNotEmpty()) {
-            val settings = settings().withOverrides(listOfNotNull(credentials?.let { SettingKeys.CREDENTIALS.key to it }).toMap())
-            SolrHttpClient(platform().httpEngine(settings), settings).use { client ->
-                val probe = SolrProbe(client)
-                started?.let { assertStarted(probe, normalizeSolrUrl(it)) }
-                notStarted?.let { assertNotStarted(probe, normalizeSolrUrl(it)) }
-                cloud?.let { assertMode(probe, normalizeSolrUrl(it), cloud = true) }
-                notCloud?.let { assertMode(probe, normalizeSolrUrl(it), cloud = false) }
-            }
-        }
-        if (failures > 0) throw ProgramResult(failures)
+  override suspend fun run() {
+    root?.let { checkRoot(it) }
+    exists?.let { if (!SystemFileSystem.exists(Path(it))) fail("Directory $it does not exist.") }
+    notExists?.let { if (SystemFileSystem.exists(Path(it))) fail("Directory $it should not exist.") }
+    sameUser?.let { checkSameUser(it) }
+    if (listOfNotNull(started, notStarted, cloud, notCloud).isNotEmpty()) {
+      val settings = settings().withOverrides(listOfNotNull(credentials?.let { SettingKeys.CREDENTIALS.key to it }).toMap())
+      SolrHttpClient(platform().httpEngine(settings), settings).use { client ->
+        val probe = SolrProbe(client)
+        started?.let { assertStarted(probe, normalizeSolrUrl(it)) }
+        notStarted?.let { assertNotStarted(probe, normalizeSolrUrl(it)) }
+        cloud?.let { assertMode(probe, normalizeSolrUrl(it), cloud = true) }
+        notCloud?.let { assertMode(probe, normalizeSolrUrl(it), cloud = false) }
+      }
     }
+    if (failures > 0) throw ProgramResult(failures)
+  }
 
-    private fun checkRoot(mustBeRoot: Boolean) {
-        val elevated = platform().privileges.isElevated()
-        if (mustBeRoot && !elevated) fail("Must run as root user")
-        if (!mustBeRoot && elevated) fail("Not allowed to run as root user")
+  private fun checkRoot(mustBeRoot: Boolean) {
+    val elevated = platform().privileges.isElevated()
+    if (mustBeRoot && !elevated) fail("Must run as root user")
+    if (!mustBeRoot && elevated) fail("Not allowed to run as root user")
+  }
+
+  private fun checkSameUser(dir: String) {
+    if (!SystemFileSystem.exists(Path(dir))) return fail("Directory $dir does not exist.")
+    val privileges = platform().privileges
+    val owner = privileges.ownerOf(dir)
+    val user = privileges.currentUser()
+    if (owner != user) fail("Must run as user $owner. We are $user")
+  }
+
+  private val timeout get() = timeoutMs.milliseconds
+
+  private val seconds get() = timeoutMs / 1000
+
+  private suspend fun assertStarted(probe: SolrProbe, url: String) {
+    val state = probe.awaitState(url, timeout) { it.isOnline }
+    if (!state.isOnline) fail("Solr is not running on url $url after $seconds seconds")
+  }
+
+  private suspend fun assertNotStarted(probe: SolrProbe, url: String) {
+    val state = probe.awaitState(url, timeout) { !it.isOnline }
+    if (state.isOnline) fail("Solr is still running at $url after $seconds seconds")
+  }
+
+  private suspend fun assertMode(probe: SolrProbe, url: String, cloud: Boolean) {
+    when (val state = probe.awaitState(url, timeout) { it.isOnline }) {
+      is SolrState.Online -> when {
+        cloud && !state.mode.isCloud -> fail("Solr is not running in cloud mode on $url")
+        !cloud && state.mode.isCloud -> fail("Solr is not running in standalone mode on $url")
+      }
+
+      SolrState.AuthRequired -> throw CliktError("Solr at $url requires authentication. Pass --credentials.")
+
+      else -> fail("Solr is not running on url $url after $seconds seconds")
     }
+  }
 
-    private fun checkSameUser(dir: String) {
-        if (!SystemFileSystem.exists(Path(dir))) return fail("Directory $dir does not exist.")
-        val privileges = platform().privileges
-        val owner = privileges.ownerOf(dir)
-        val user = privileges.currentUser()
-        if (owner != user) fail("Must run as user $owner. We are $user")
-    }
-
-    private val timeout get() = timeoutMs.milliseconds
-
-    private val seconds get() = timeoutMs / 1000
-
-    private suspend fun assertStarted(probe: SolrProbe, url: String) {
-        val state = probe.awaitState(url, timeout) { it.isOnline }
-        if (!state.isOnline) fail("Solr is not running on url $url after $seconds seconds")
-    }
-
-    private suspend fun assertNotStarted(probe: SolrProbe, url: String) {
-        val state = probe.awaitState(url, timeout) { !it.isOnline }
-        if (state.isOnline) fail("Solr is still running at $url after $seconds seconds")
-    }
-
-    private suspend fun assertMode(probe: SolrProbe, url: String, cloud: Boolean) {
-        when (val state = probe.awaitState(url, timeout) { it.isOnline }) {
-            is SolrState.Online -> when {
-                cloud && !state.mode.isCloud -> fail("Solr is not running in cloud mode on $url")
-                !cloud && state.mode.isCloud -> fail("Solr is not running in standalone mode on $url")
-            }
-            SolrState.AuthRequired -> throw CliktError("Solr at $url requires authentication. Pass --credentials.")
-            else -> fail("Solr is not running on url $url after $seconds seconds")
-        }
-    }
-
-    /** Counts the failure for `--exit-code`, otherwise ends the command with the message. */
-    private fun fail(text: String) {
-        if (!exitCode) throw CliktError(message ?: text)
-        failures++
-    }
+  /** Counts the failure for `--exit-code`, otherwise ends the command with the message. */
+  private fun fail(text: String) {
+    if (!exitCode) throw CliktError(message ?: text)
+    failures++
+  }
 }

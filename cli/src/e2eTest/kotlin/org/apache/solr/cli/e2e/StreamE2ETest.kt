@@ -28,108 +28,108 @@ import org.junit.jupiter.api.BeforeAll
  */
 class StreamE2ETest : SolrCliTestBase() {
 
-    private val searchMemory = """
+  private val searchMemory = """
         search(techproducts,
         q="name:memory",
         fl="name,price",
         sort="price desc"
         )
-    """.trimIndent()
+  """.trimIndent()
 
-    @BeforeAll
-    fun startSolr() {
-        classCli.run("start")
-        classCli.run("create -c techproducts --conf-dir sample_techproducts_configs")
-        classCli.run("post -c techproducts --type application/xml --file-types xml \"\${SOLR_DIST}/example/exampledocs\"")
-            .assertContains("files indexed.")
-            .assertNotContains("ERROR")
-        // solr:SolrRocks, as in the reference guide's basic authentication example
-        val security = """
+  @BeforeAll
+  fun startSolr() {
+    classCli.run("start")
+    classCli.run("create -c techproducts --conf-dir sample_techproducts_configs")
+    classCli.run("post -c techproducts --type application/xml --file-types xml \"\${SOLR_DIST}/example/exampledocs\"")
+      .assertContains("files indexed.")
+      .assertNotContains("ERROR")
+    // solr:SolrRocks, as in the reference guide's basic authentication example
+    val security = """
             {"authentication":{"blockUnknown":true,"class":"solr.BasicAuthPlugin",
               "credentials":{"solr":"IV0EHq1OnNrj6gvRCwvFwTrZ1+z1oBbnQdiVC3otuq0= Ndd7LKvVBAaZIF0QAVi1ekCfAJXr1GGfLtRUXhgrF8c="}},
              "authorization":{"class":"solr.RuleBasedAuthorizationPlugin",
               "permissions":[{"name":"all","role":"admin"}],"user-role":{"solr":"admin"}}}
-        """.trimIndent()
-        val file = File.createTempFile("security", ".json").apply {
-            writeText(security)
-            deleteOnExit()
-        }
-        classCli.run(listOf("zk", "cp", file.path, "zk:/security.json", "-z", "localhost:\${ZK_PORT}"))
-        awaitTrue("basic authentication is on") { request("/solr/techproducts/select?q=*:*").status == 401 }
-        val basic = "Basic " + Base64.getEncoder().encodeToString("solr:SolrRocks".toByteArray())
-        awaitTrue("the credentials are accepted") {
-            request("/solr/techproducts/select?q=*:*", headers = mapOf("Authorization" to basic)).status == 200
-        }
+    """.trimIndent()
+    val file = File.createTempFile("security", ".json").apply {
+      writeText(security)
+      deleteOnExit()
     }
-
-    private fun expression(text: String = searchMemory): String {
-        write("search.expr", text)
-        return File(testDir, "search.expr").path
+    classCli.run(listOf("zk", "cp", file.path, "zk:/security.json", "-z", "localhost:\${ZK_PORT}"))
+    awaitTrue("basic authentication is on") { request("/solr/techproducts/select?q=*:*").status == 401 }
+    val basic = "Basic " + Base64.getEncoder().encodeToString("solr:SolrRocks".toByteArray())
+    awaitTrue("the credentials are accepted") {
+      request("/solr/techproducts/select?q=*:*", headers = mapOf("Authorization" to basic)).status == 200
     }
+  }
 
-    @Test
-    fun searchingSolrViaLocallyExecutedStreamingExpression() {
-        cli.run(listOf("stream", "--execution", "local", "--header", "--credentials", "solr:SolrRocks", expression()))
-            .assertContains("name   price")
-            .assertContains("CORSAIR  XMS")
-            .assertNotContains("ERROR")
-    }
+  private fun expression(text: String = searchMemory): String {
+    write("search.expr", text)
+    return File(testDir, "search.expr").path
+  }
 
-    @Test
-    fun searchingSolrViaRemotelyExecutedStreamingExpressionBySolrUrl() {
-        cli.run(
-            listOf(
-                "stream", "--name", "techproducts", "--solr-url", "http://localhost:\${SOLR_PORT}", "--header",
-                "--credentials", "solr:SolrRocks", expression(),
-            ),
-        )
-            .assertContains("name   price")
-            .assertContains("CORSAIR  XMS")
-            .assertNotContains("ERROR")
-    }
+  @Test
+  fun searchingSolrViaLocallyExecutedStreamingExpression() {
+    cli.run(listOf("stream", "--execution", "local", "--header", "--credentials", "solr:SolrRocks", expression()))
+      .assertContains("name   price")
+      .assertContains("CORSAIR  XMS")
+      .assertNotContains("ERROR")
+  }
 
-    @Test
-    fun searchingSolrViaRemotelyExecutedStreamingExpressionBySolrConnection() {
-        cli.run(
-            listOf(
-                "stream", "--name", "techproducts", "--solr-connection", "http://localhost:\${SOLR_PORT}/solr", "--header",
-                "--credentials", "solr:SolrRocks", expression(),
-            ),
-        )
-            .assertContains("name   price")
-            .assertContains("CORSAIR  XMS")
-            .assertNotContains("ERROR")
-    }
+  @Test
+  fun searchingSolrViaRemotelyExecutedStreamingExpressionBySolrUrl() {
+    cli.run(
+      listOf(
+        "stream", "--name", "techproducts", "--solr-url", "http://localhost:\${SOLR_PORT}", "--header",
+        "--credentials", "solr:SolrRocks", expression(),
+      ),
+    )
+      .assertContains("name   price")
+      .assertContains("CORSAIR  XMS")
+      .assertNotContains("ERROR")
+  }
 
-    @Test
-    fun variableInterpolation() {
-        val file = expression(
-            """
+  @Test
+  fun searchingSolrViaRemotelyExecutedStreamingExpressionBySolrConnection() {
+    cli.run(
+      listOf(
+        "stream", "--name", "techproducts", "--solr-connection", "http://localhost:\${SOLR_PORT}/solr", "--header",
+        "--credentials", "solr:SolrRocks", expression(),
+      ),
+    )
+      .assertContains("name   price")
+      .assertContains("CORSAIR  XMS")
+      .assertNotContains("ERROR")
+  }
+
+  @Test
+  fun variableInterpolation() {
+    val file = expression(
+      """
             search(techproducts,
             q="name:${'$'}1",
             fl="name,price",
             sort="price ${'$'}2"
             )
-            """.trimIndent(),
-        )
-        cli.run(listOf("stream", "--execution", "local", "--header", "--credentials", "solr:SolrRocks", file, "apple", "asc"))
-            .assertContains("name   price")
-            .assertContains("Apple 60 GB iPod")
-            .assertNotContains("ERROR")
-    }
+      """.trimIndent(),
+    )
+    cli.run(listOf("stream", "--execution", "local", "--header", "--credentials", "solr:SolrRocks", file, "apple", "asc"))
+      .assertContains("name   price")
+      .assertContains("Apple 60 GB iPod")
+      .assertNotContains("ERROR")
+  }
 
-    @Test
-    fun searchingSolrWithoutCredentialsFailsWithError() {
-        cli.runFail(listOf("stream", "--execution", "local", "--header", expression()).joinToString(" ") { "\"$it\"" })
-            .assertContains("401")
-    }
+  @Test
+  fun searchingSolrWithoutCredentialsFailsWithError() {
+    cli.runFail(listOf("stream", "--execution", "local", "--header", expression()).joinToString(" ") { "\"$it\"" })
+      .assertContains("401")
+  }
 
-    @Test
-    fun localCatReadsLocalFiles() {
-        write("lines.txt", "first\nsecond\n")
-        val path = File(testDir, "lines.txt").path.replace('\\', '/')
-        cli.run(listOf("stream", "--execution", "local", "--credentials", "solr:SolrRocks", "--fields", "line", "cat(\"$path\", maxLines=1)"))
-            .assertContains("first")
-            .assertNotContains("second")
-    }
+  @Test
+  fun localCatReadsLocalFiles() {
+    write("lines.txt", "first\nsecond\n")
+    val path = File(testDir, "lines.txt").path.replace('\\', '/')
+    cli.run(listOf("stream", "--execution", "local", "--credentials", "solr:SolrRocks", "--fields", "line", "cat(\"$path\", maxLines=1)"))
+      .assertContains("first")
+      .assertNotContains("second")
+  }
 }

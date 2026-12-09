@@ -19,8 +19,8 @@ package org.apache.solr.cli.http
 
 /** Turns what a user typed as a Solr address into `scheme://host:port/solr`. */
 fun normalizeSolrUrl(raw: String): String {
-    var url = raw.trim().trimEnd('/')
-    if ("://" !in url) url = "http://$url"
-    val pathStart = url.indexOf('/', url.indexOf("://") + 3)
-    return if (pathStart < 0) "$url/solr" else url
+  var url = raw.trim().trimEnd('/')
+  if ("://" !in url) url = "http://$url"
+  val pathStart = url.indexOf('/', url.indexOf("://") + 3)
+  return if (pathStart < 0) "$url/solr" else url
 }

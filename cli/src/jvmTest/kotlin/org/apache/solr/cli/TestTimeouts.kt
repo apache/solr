@@ -24,24 +24,24 @@ import kotlin.time.Duration.Companion.seconds
  */
 internal object TestTimeouts {
 
-    /**
-     * Timeout that is used for interrupting long-lasting tests.
-     */
-    val testTimeout = 20.seconds
+  /**
+   * Timeout that is used for interrupting long-lasting tests.
+   */
+  val testTimeout = 20.seconds
 
-    /**
-     * The amount of time to wait for Solr startups.
-     */
-    val startTimeout = 5.seconds
+  /**
+   * The amount of time to wait for Solr startups.
+   */
+  val startTimeout = 5.seconds
 
-    /**
-     * Delta time to use for any process running outside the regular timeouts, like [startTimeout].
-     * This value can be added to existing timeouts.
-     */
-    val deltaTime = 1.seconds
+  /**
+   * Delta time to use for any process running outside the regular timeouts, like [startTimeout].
+   * This value can be added to existing timeouts.
+   */
+  val deltaTime = 1.seconds
 
-    /**
-     * Expected max time for general Solr responses.
-     */
-    val responseTime = 3.seconds
+  /**
+   * Expected max time for general Solr responses.
+   */
+  val responseTime = 3.seconds
 }

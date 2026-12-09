@@ -24,48 +24,48 @@ import org.junit.jupiter.api.BeforeAll
 /** Port of the CATS `ExampleTest`: the cloud example started once for the class. */
 class ExampleE2ETest : SolrCliTestBase() {
 
-    private val windows = System.getProperty("os.name").startsWith("Windows")
+  private val windows = System.getProperty("os.name").startsWith("Windows")
 
-    @BeforeAll
-    fun startExample() {
-        classCli.run(
-            "start example cloud --no-prompt --jvm-opts \"-Dcustom.prop=helloworld\" --solr-home \"\${SOLR_HOME}\"",
-        ).assertContains("SolrCloud example running, please visit: http://localhost:\${SOLR_PORT}/solr")
-    }
+  @BeforeAll
+  fun startExample() {
+    classCli.run(
+      "start example cloud --no-prompt --jvm-opts \"-Dcustom.prop=helloworld\" --solr-home \"\${SOLR_HOME}\"",
+    ).assertContains("SolrCloud example running, please visit: http://localhost:\${SOLR_PORT}/solr")
+  }
 
-    @Test
-    fun cloudExampleWithoutPromptStartsTwoCloudNodes() {
-        for (port in listOf("\${SOLR_PORT}", "\${SOLR_PORT2}")) {
-            assertContains(http("/solr/admin/info/system", cli.expand(port).toInt()), "\"mode\":\"solrcloud\"")
-        }
-        assertContains(http("/api/cluster/nodes"), cli.expand(":\${SOLR_PORT2}_solr"))
+  @Test
+  fun cloudExampleWithoutPromptStartsTwoCloudNodes() {
+    for (port in listOf("\${SOLR_PORT}", "\${SOLR_PORT2}")) {
+      assertContains(http("/solr/admin/info/system", cli.expand(port).toInt()), "\"mode\":\"solrcloud\"")
     }
+    assertContains(http("/api/cluster/nodes"), cli.expand(":\${SOLR_PORT2}_solr"))
+  }
 
-    @Test
-    fun cloudExampleCreatesGettingstarted() {
-        assertContains(http("/api/collections"), "gettingstarted")
-    }
+  @Test
+  fun cloudExampleCreatesGettingstarted() {
+    assertContains(http("/api/collections"), "gettingstarted")
+  }
 
-    @Test
-    fun cloudExamplePassesJvmOptsToEveryNode() {
-        for (port in listOf("\${SOLR_PORT}", "\${SOLR_PORT2}")) {
-            assertContains(http("/solr/admin/info/properties", cli.expand(port).toInt()), "helloworld")
-        }
+  @Test
+  fun cloudExamplePassesJvmOptsToEveryNode() {
+    for (port in listOf("\${SOLR_PORT}", "\${SOLR_PORT2}")) {
+      assertContains(http("/solr/admin/info/properties", cli.expand(port).toInt()), "helloworld")
     }
+  }
 
-    @Test
-    fun examplesSuppressResourceLimitWarnings() {
-        // Both starts fail on the missing server directory, so nothing is started.
-        val session = cli.withEnv(
-            "SOLR_ULIMIT_CHECKS_ENABLED" to "true",
-            "SOLR_ULIMIT_RECOMMENDED_OPEN_FILES" to "2147483647",
-        )
-        val server = " --server-dir \"\${TEST_DIR}/missing-server\""
-        val start = session.runFail("start$server").assertContains("not found")
-        // Windows has no user limits
-        if (!windows) start.assertContains("Your open file limit")
-        session.runFail("start example films$server")
-            .assertContains("not found")
-            .assertNotContains("solr.ulimit.checks.enabled")
-    }
+  @Test
+  fun examplesSuppressResourceLimitWarnings() {
+    // Both starts fail on the missing server directory, so nothing is started.
+    val session = cli.withEnv(
+      "SOLR_ULIMIT_CHECKS_ENABLED" to "true",
+      "SOLR_ULIMIT_RECOMMENDED_OPEN_FILES" to "2147483647",
+    )
+    val server = " --server-dir \"\${TEST_DIR}/missing-server\""
+    val start = session.runFail("start$server").assertContains("not found")
+    // Windows has no user limits
+    if (!windows) start.assertContains("Your open file limit")
+    session.runFail("start example films$server")
+      .assertContains("not found")
+      .assertNotContains("solr.ulimit.checks.enabled")
+  }
 }

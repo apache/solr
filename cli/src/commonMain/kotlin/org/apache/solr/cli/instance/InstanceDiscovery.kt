@@ -26,35 +26,34 @@ import org.apache.solr.cli.platform.ProcessManager
  * by scanning for the Jetty start command line.
  */
 internal class InstanceDiscovery(
-    private val processes: ProcessManager,
-    private val pidFiles: PidFiles?,
+  private val processes: ProcessManager,
+  private val pidFiles: PidFiles?,
 ) {
 
-    /** The Solr listening on [port], if any. */
-    suspend fun find(port: Int): SolrProcess? {
-        val pid = pidFiles?.verifiedPid(port, processes)
-            ?: processes.findJavaProcesses("start.jar", SolrArguments.portArgument(port)).firstOrNull()
-            ?: return null
-        return SolrProcess(pid, port, SolrArguments.scheme(processes.info(pid)?.arguments))
-    }
+  /** The Solr listening on [port], if any. */
+  suspend fun find(port: Int): SolrProcess? {
+    val pid = pidFiles?.verifiedPid(port, processes)
+      ?: processes.findJavaProcesses("start.jar", SolrArguments.portArgument(port)).firstOrNull()
+      ?: return null
+    return SolrProcess(pid, port, SolrArguments.scheme(processes.info(pid)?.arguments))
+  }
 
-    /** Every running Solr, once each. */
-    suspend fun findAll(): List<SolrProcess> {
-        val found = linkedMapOf<Long, SolrProcess>()
-        pidFiles?.entries()?.keys?.forEach { port ->
-            find(port)?.let { found[it.pid] = it }
-        }
-        for (pid in processes.findJavaProcesses("start.jar")) {
-            if (pid in found) continue
-            val arguments = processes.info(pid)?.arguments
-            // another Jetty application is started with start.jar too, but not on a Solr port
-            val port = SolrArguments.listenPort(arguments) ?: continue
-            found[pid] = SolrProcess(pid, port, SolrArguments.scheme(arguments))
-        }
-        return found.values.toList()
+  /** Every running Solr, once each. */
+  suspend fun findAll(): List<SolrProcess> {
+    val found = linkedMapOf<Long, SolrProcess>()
+    pidFiles?.entries()?.keys?.forEach { port ->
+      find(port)?.let { found[it.pid] = it }
     }
+    for (pid in processes.findJavaProcesses("start.jar")) {
+      if (pid in found) continue
+      val arguments = processes.info(pid)?.arguments
+      // another Jetty application is started with start.jar too, but not on a Solr port
+      val port = SolrArguments.listenPort(arguments) ?: continue
+      found[pid] = SolrProcess(pid, port, SolrArguments.scheme(arguments))
+    }
+    return found.values.toList()
+  }
 
-    /** Ports whose PID file does not belong to a running Solr any more. */
-    suspend fun stalePorts(): List<Int> =
-        pidFiles?.entries()?.keys.orEmpty().filter { pidFiles?.verifiedPid(it, processes) == null }
+  /** Ports whose PID file does not belong to a running Solr any more. */
+  suspend fun stalePorts(): List<Int> = pidFiles?.entries()?.keys.orEmpty().filter { pidFiles?.verifiedPid(it, processes) == null }
 }

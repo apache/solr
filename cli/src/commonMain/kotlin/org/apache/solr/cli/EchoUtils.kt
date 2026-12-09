@@ -22,36 +22,32 @@ import com.github.ajalt.mordant.rendering.Theme
 
 internal object EchoUtils {
 
-    fun BaseCliktCommand<*>.debug(
-        verbose: Boolean,
-        trailingNewline: Boolean = true,
-        message: () -> Any?,
-    ) {
-        if (verbose) echo(Theme.Default.muted(message().toString()), trailingNewline)
+  fun BaseCliktCommand<*>.debug(
+    verbose: Boolean,
+    trailingNewline: Boolean = true,
+    message: () -> Any?,
+  ) {
+    if (verbose) echo(Theme.Default.muted(message().toString()), trailingNewline)
+  }
+
+  fun BaseCliktCommand<*>.success(message: Any?, trailingNewline: Boolean = true) = echo(Theme.Default.success(message.toString()), trailingNewline)
+
+  fun BaseCliktCommand<*>.info(message: Any?, trailingNewline: Boolean = true) = echo(Theme.Default.info(message.toString()), trailingNewline)
+
+  fun BaseCliktCommand<*>.warn(message: Any?, trailingNewline: Boolean = true) = echo(Theme.Default.warning(message.toString()), trailingNewline)
+
+  /**
+   * Named err to avoid conflict with [kotlin.error].
+   */
+  fun BaseCliktCommand<*>.err(
+    error: Throwable? = null,
+    message: Any? = error,
+    trailingNewline: Boolean = true,
+    err: Boolean = true,
+  ) {
+    if (message != null) echo(Theme.Default.danger(message.toString()), trailingNewline, err)
+    if (error != null && message !== error && error.message != null) {
+      echo(Theme.Default.danger(error.message.toString()), trailingNewline, err)
     }
-
-    fun BaseCliktCommand<*>.success(message: Any?, trailingNewline: Boolean = true) =
-        echo(Theme.Default.success(message.toString()), trailingNewline)
-
-    fun BaseCliktCommand<*>.info(message: Any?, trailingNewline: Boolean = true) =
-        echo(Theme.Default.info(message.toString()), trailingNewline)
-
-    fun BaseCliktCommand<*>.warn(message: Any?, trailingNewline: Boolean = true) =
-        echo(Theme.Default.warning(message.toString()), trailingNewline)
-
-    /**
-     * Named err to avoid conflict with [kotlin.error].
-     */
-    fun BaseCliktCommand<*>.err(
-        error: Throwable? = null,
-        message: Any? = error,
-        trailingNewline: Boolean = true,
-        err: Boolean = true,
-    ) {
-        if (message != null) echo(Theme.Default.danger(message.toString()), trailingNewline, err)
-        if (error != null && message !== error && error.message != null) {
-            echo(Theme.Default.danger(error.message.toString()), trailingNewline, err)
-        }
-    }
-
+  }
 }

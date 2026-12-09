@@ -29,14 +29,14 @@ import org.apache.solr.cli.zk.ZkClient
 /** A `zk` subcommand: it finds the ZooKeeper through [connection] and runs against a [ZkClient]. */
 internal abstract class ZkSubcommand(name: String) : SuspendingCliktCommand(name = name) {
 
-    protected val connection by ConnectionOptions(this)
+  protected val connection by ConnectionOptions(this)
 
-    protected val verbose by option("-v", "--verbose").help("Print more about what is done.").flag()
+  protected val verbose by option("-v", "--verbose").help("Print more about what is done.").flag()
 
-    /** Runs [block] with a client of the ZooKeeper and its connection string, and closes the client. */
-    protected suspend fun <T> withZk(compressionMinBytes: Int = -1, block: suspend (zk: ZkClient, host: String) -> T): T {
-        val host = connection.zkHost()
-        debug(verbose) { "Connecting to ZooKeeper at $host ..." }
-        return connection.zkClient(host, compressionMinBytes).use { block(it, host) }
-    }
+  /** Runs [block] with a client of the ZooKeeper and its connection string, and closes the client. */
+  protected suspend fun <T> withZk(compressionMinBytes: Int = -1, block: suspend (zk: ZkClient, host: String) -> T): T {
+    val host = connection.zkHost()
+    debug(verbose) { "Connecting to ZooKeeper at $host ..." }
+    return connection.zkClient(host, compressionMinBytes).use { block(it, host) }
+  }
 }

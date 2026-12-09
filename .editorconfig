@@ -361,6 +361,10 @@ ktlint_function_naming_ignore_when_annotated_with = Composable
 compose_allowed_composition_locals = LocalExtendedColorScheme, LocalExtendedTypography
 ij_kotlin_imports_layout = *, ^
 
+# Disable both to allow multi-line if else without braces for single statement blocks
+ktlint_standard_if-else-bracing = disabled
+ktlint_standard_if-else-wrapping = disabled
+
 [*.adoc]
 indent_size = 4
 ij_asciidoc_blank_lines_after_header = 1

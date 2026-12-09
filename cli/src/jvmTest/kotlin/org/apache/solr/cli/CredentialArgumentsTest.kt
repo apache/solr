@@ -24,30 +24,30 @@ import org.apache.solr.cli.testing.FakePlatformServices
 
 class CredentialArgumentsTest {
 
-    private val platform = FakePlatformServices().apply { interactive = true }
-    private val warnings = StringBuilder()
+  private val platform = FakePlatformServices().apply { interactive = true }
+  private val warnings = StringBuilder()
 
-    private fun complete(vararg args: String) = credentialArguments(args.toList(), platform) { warnings.append(it) }
+  private fun complete(vararg args: String) = credentialArguments(args.toList(), platform) { warnings.append(it) }
 
-    @Test
-    fun aUsernameAloneAsksForThePassword() {
-        platform.passwords += listOf("pw1", "pw2")
-        assertEquals(listOf("status", "-u", "alice:pw1"), complete("status", "-u", "alice"))
-        assertEquals(listOf("api", "--credentials=bob:pw2", "-s", "x"), complete("api", "--credentials=bob", "-s", "x"))
-        assertEquals("", warnings.toString())
-    }
+  @Test
+  fun aUsernameAloneAsksForThePassword() {
+    platform.passwords += listOf("pw1", "pw2")
+    assertEquals(listOf("status", "-u", "alice:pw1"), complete("status", "-u", "alice"))
+    assertEquals(listOf("api", "--credentials=bob:pw2", "-s", "x"), complete("api", "--credentials=bob", "-s", "x"))
+    assertEquals("", warnings.toString())
+  }
 
-    @Test
-    fun aPasswordOnTheCommandLineIsWarnedAbout() {
-        assertEquals(listOf("status", "--credentials", "alice:pw"), complete("status", "--credentials", "alice:pw"))
-        assertTrue("other users of this machine can see a password" in warnings)
-    }
+  @Test
+  fun aPasswordOnTheCommandLineIsWarnedAbout() {
+    assertEquals(listOf("status", "--credentials", "alice:pw"), complete("status", "--credentials", "alice:pw"))
+    assertTrue("other users of this machine can see a password" in warnings)
+  }
 
-    @Test
-    fun scriptsAreNeitherAskedNorWarned() {
-        platform.interactive = false
-        assertEquals(listOf("status", "-u", "alice"), complete("status", "-u", "alice"))
-        assertEquals(listOf("status", "-u", "alice:pw"), complete("status", "-u", "alice:pw"))
-        assertEquals("", warnings.toString())
-    }
+  @Test
+  fun scriptsAreNeitherAskedNorWarned() {
+    platform.interactive = false
+    assertEquals(listOf("status", "-u", "alice"), complete("status", "-u", "alice"))
+    assertEquals(listOf("status", "-u", "alice:pw"), complete("status", "-u", "alice:pw"))
+    assertEquals("", warnings.toString())
+  }
 }

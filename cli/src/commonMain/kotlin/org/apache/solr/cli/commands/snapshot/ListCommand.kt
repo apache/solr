@@ -22,10 +22,10 @@ import com.github.ajalt.clikt.core.Context
 /** Prints the names of a collection's snapshots, one per line. */
 internal class ListCommand : SnapshotSubcommand(name = "list") {
 
-    override fun help(context: Context) = "List the snapshots of a collection."
+  override fun help(context: Context) = "List the snapshots of a collection."
 
-    override suspend fun run() {
-        withSnapshots("Failed to list snapshots for collection $collection") { it.list(collection) }
-            .forEach { echo(it.name) }
-    }
+  override suspend fun run() {
+    withSnapshots("Failed to list snapshots for collection $collection") { it.list(collection) }
+      .forEach { echo(it.name) }
+  }
 }

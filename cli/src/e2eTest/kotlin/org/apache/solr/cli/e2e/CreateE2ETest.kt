@@ -25,22 +25,22 @@ import kotlin.test.Test
  */
 class CreateE2ETest : SolrCliTestBase() {
 
-    @Test
-    fun createForNonCloudMode() {
-        cli.run("start --user-managed")
-        cli.run("create -c core_non_cloud").assertContains("Created new core 'core_non_cloud'")
-        cli.run("delete -c core_non_cloud").assertContains("Deleted core 'core_non_cloud'")
-    }
+  @Test
+  fun createForNonCloudMode() {
+    cli.run("start --user-managed")
+    cli.run("create -c core_non_cloud").assertContains("Created new core 'core_non_cloud'")
+    cli.run("delete -c core_non_cloud").assertContains("Deleted core 'core_non_cloud'")
+  }
 
-    @Test
-    fun createForCloudMode() {
-        cli.run("start")
-        cli.run("create -c coll_cloud").assertContains("Created collection 'coll_cloud'")
-    }
+  @Test
+  fun createForCloudMode() {
+    cli.run("start")
+    cli.run("create -c coll_cloud").assertContains("Created collection 'coll_cloud'")
+  }
 
-    @Test
-    fun multipleConnectionOptionsArePrevented() {
-        cli.runFail("create -c COLL_NAME2 --solr-url http://localhost:\${SOLR_PORT} -z localhost:\${ZK_PORT}")
-            .assertMatches("(mutually exclusive|already been selected).*(--solr-url|--zk-host|-z|-s)")
-    }
+  @Test
+  fun multipleConnectionOptionsArePrevented() {
+    cli.runFail("create -c COLL_NAME2 --solr-url http://localhost:\${SOLR_PORT} -z localhost:\${ZK_PORT}")
+      .assertMatches("(mutually exclusive|already been selected).*(--solr-url|--zk-host|-z|-s)")
+  }
 }

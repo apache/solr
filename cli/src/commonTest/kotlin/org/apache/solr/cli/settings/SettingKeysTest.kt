@@ -23,42 +23,42 @@ import kotlin.test.assertTrue
 
 class SettingKeysTest {
 
-    @Test
-    fun everyKeyFollowsNamingRules() {
-        for (key in SettingKeys.all) {
-            assertTrue(key.key.startsWith("solr."), "${key.key} must start with solr.")
-            assertTrue(key.envName.startsWith("SOLR_"), "${key.envName} must start with SOLR_")
-            assertTrue(
-                key.key.all { it.isLowerCase() || it.isDigit() || it == '.' || it == '-' },
-                "${key.key} must be lower-case, dot separated, kebab-case words",
-            )
-            if (key.isBoolean) {
-                assertTrue(key.key.endsWith(".enabled"), "${key.key} is boolean and must end in .enabled")
-            }
-        }
+  @Test
+  fun everyKeyFollowsNamingRules() {
+    for (key in SettingKeys.all) {
+      assertTrue(key.key.startsWith("solr."), "${key.key} must start with solr.")
+      assertTrue(key.envName.startsWith("SOLR_"), "${key.envName} must start with SOLR_")
+      assertTrue(
+        key.key.all { it.isLowerCase() || it.isDigit() || it == '.' || it == '-' },
+        "${key.key} must be lower-case, dot separated, kebab-case words",
+      )
+      if (key.isBoolean) {
+        assertTrue(key.key.endsWith(".enabled"), "${key.key} is boolean and must end in .enabled")
+      }
     }
+  }
 
-    @Test
-    fun noDuplicateEnvNamesOrKeys() {
-        val envDuplicates = SettingKeys.all.groupBy { it.envName }.filterValues { it.size > 1 }.keys
-        val keyDuplicates = SettingKeys.all.groupBy { it.key }.filterValues { it.size > 1 }.keys
-        assertEquals(emptySet(), envDuplicates)
-        assertEquals(emptySet(), keyDuplicates)
-    }
+  @Test
+  fun noDuplicateEnvNamesOrKeys() {
+    val envDuplicates = SettingKeys.all.groupBy { it.envName }.filterValues { it.size > 1 }.keys
+    val keyDuplicates = SettingKeys.all.groupBy { it.key }.filterValues { it.size > 1 }.keys
+    assertEquals(emptySet(), envDuplicates)
+    assertEquals(emptySet(), keyDuplicates)
+  }
 
-    @Test
-    fun noKeyIsAlsoTheParentOfAnotherKey() {
-        // A scalar and a map cannot share a YAML path.
-        val keys = SettingKeys.all.map { it.key }
-        for (key in keys) {
-            assertTrue(keys.none { it.startsWith("$key.") }, "$key is also a parent of another key")
-        }
+  @Test
+  fun noKeyIsAlsoTheParentOfAnotherKey() {
+    // A scalar and a map cannot share a YAML path.
+    val keys = SettingKeys.all.map { it.key }
+    for (key in keys) {
+      assertTrue(keys.none { it.startsWith("$key.") }, "$key is also a parent of another key")
     }
+  }
 
-    @Test
-    fun theNodeWaitsForZooKeeperAsLongAsTheClientTimeout() {
-        // SOLR-18630: the startup wait for ZooKeeper is solr.zookeeper.client.timeout, in milliseconds
-        assertEquals(emptyList(), SettingKeys.all.map { it.key }.filter { it == "solr.zk.wait" })
-        assertEquals(30_000, SettingKeys.ZK_CLIENT_TIMEOUT_MS.default)
-    }
+  @Test
+  fun theNodeWaitsForZooKeeperAsLongAsTheClientTimeout() {
+    // SOLR-18630: the startup wait for ZooKeeper is solr.zookeeper.client.timeout, in milliseconds
+    assertEquals(emptyList(), SettingKeys.all.map { it.key }.filter { it == "solr.zk.wait" })
+    assertEquals(30_000, SettingKeys.ZK_CLIENT_TIMEOUT_MS.default)
+  }
 }

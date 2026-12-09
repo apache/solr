@@ -27,17 +27,17 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** Whether a TCP connection to [host]:[port] succeeds within [timeout]. */
 internal suspend fun acceptsConnections(host: String, port: Int, timeout: Duration = 1.seconds): Boolean {
-    val selector = SelectorManager(Dispatchers.Default)
-    return try {
-        withTimeoutOrNull(timeout) {
-            aSocket(selector).tcp().connect(host, port).close()
-            true
-        } ?: false
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        false
-    } finally {
-        selector.close()
-    }
+  val selector = SelectorManager(Dispatchers.Default)
+  return try {
+    withTimeoutOrNull(timeout) {
+      aSocket(selector).tcp().connect(host, port).close()
+      true
+    } ?: false
+  } catch (e: CancellationException) {
+    throw e
+  } catch (_: Exception) {
+    false
+  } finally {
+    selector.close()
+  }
 }

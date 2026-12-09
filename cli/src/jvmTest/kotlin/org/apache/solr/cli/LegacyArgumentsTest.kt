@@ -23,26 +23,26 @@ import kotlin.test.assertTrue
 
 class LegacyArgumentsTest {
 
-    private val warnings = StringBuilder()
+  private val warnings = StringBuilder()
 
-    private fun rewrite(vararg args: String) = legacyArguments(args.toList()) { warnings.append(it) }
+  private fun rewrite(vararg args: String) = legacyArguments(args.toList()) { warnings.append(it) }
 
-    @Test
-    fun configWithOptionsIsTheCollectionConfig() {
-        assertEquals(listOf("config", "collection", "-c", "films"), rewrite("config", "-c", "films"))
-        assertEquals(listOf("--config", "f.yaml", "config", "collection", "--name", "x"), rewrite("--config", "f.yaml", "config", "--name", "x"))
-        assertTrue("deprecated" in warnings)
-    }
+  @Test
+  fun configWithOptionsIsTheCollectionConfig() {
+    assertEquals(listOf("config", "collection", "-c", "films"), rewrite("config", "-c", "films"))
+    assertEquals(listOf("--config", "f.yaml", "config", "collection", "--name", "x"), rewrite("--config", "f.yaml", "config", "--name", "x"))
+    assertTrue("deprecated" in warnings)
+  }
 
-    @Test
-    fun everythingElseIsLeftAlone() {
-        listOf(
-            listOf("config", "show"),
-            listOf("config", "--help"),
-            listOf("config"),
-            listOf("status", "-p", "8983"),
-            listOf("--config", "config", "status"),
-        ).forEach { assertEquals(it, rewrite(*it.toTypedArray())) }
-        assertEquals("", warnings.toString())
-    }
+  @Test
+  fun everythingElseIsLeftAlone() {
+    listOf(
+      listOf("config", "show"),
+      listOf("config", "--help"),
+      listOf("config"),
+      listOf("status", "-p", "8983"),
+      listOf("--config", "config", "status"),
+    ).forEach { assertEquals(it, rewrite(*it.toTypedArray())) }
+    assertEquals("", warnings.toString())
+  }
 }

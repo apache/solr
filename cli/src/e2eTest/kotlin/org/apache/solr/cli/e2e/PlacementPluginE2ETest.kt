@@ -25,25 +25,25 @@ import kotlin.test.assertTrue
 /** Port of the CATS `PlacementPluginTest`: the default placement plugin follows a property or the environment. */
 class PlacementPluginE2ETest : SolrCliTestBase() {
 
-    private fun assertPluginLogged(name: String) = assertContains(
-        File(logsDir, "solr.log").readText(),
-        "Default replica placement plugin set in solr.placementplugin.default to $name",
-    )
+  private fun assertPluginLogged(name: String) = assertContains(
+    File(logsDir, "solr.log").readText(),
+    "Default replica placement plugin set in solr.placementplugin.default to $name",
+  )
 
-    @Test
-    fun affinityPlacementPluginUsingSysprop() {
-        cli.run("start -Dsolr.placementplugin.default=affinity")
-        createCollection("COLL_NAME")
-        assertTrue(collectionExists("COLL_NAME"))
-        assertPluginLogged("affinity")
-    }
+  @Test
+  fun affinityPlacementPluginUsingSysprop() {
+    cli.run("start -Dsolr.placementplugin.default=affinity")
+    createCollection("COLL_NAME")
+    assertTrue(collectionExists("COLL_NAME"))
+    assertPluginLogged("affinity")
+  }
 
-    @Test
-    fun randomPlacementPluginUsingEnv() {
-        cli.withEnv("SOLR_PLACEMENTPLUGIN_DEFAULT" to "random").run("start")
-        // its own name: the other test's collection may still be in ZooKeeper
-        createCollection("COLL_NAME2")
-        assertTrue(collectionExists("COLL_NAME2"))
-        assertPluginLogged("random")
-    }
+  @Test
+  fun randomPlacementPluginUsingEnv() {
+    cli.withEnv("SOLR_PLACEMENTPLUGIN_DEFAULT" to "random").run("start")
+    // its own name: the other test's collection may still be in ZooKeeper
+    createCollection("COLL_NAME2")
+    assertTrue(collectionExists("COLL_NAME2"))
+    assertPluginLogged("random")
+  }
 }

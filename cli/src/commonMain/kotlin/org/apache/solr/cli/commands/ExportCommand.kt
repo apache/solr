@@ -43,52 +43,52 @@ import org.apache.solr.cli.platform.platform
 /** Exports the documents of a SolrCloud collection to a local file. */
 internal class ExportCommand : SuspendingCliktCommand(name = "export") {
 
-    override fun help(context: Context) = "Export the documents of a collection to a local file."
+  override fun help(context: Context) = "Export the documents of a collection to a local file."
 
-    private val collection by option("-c", "--name", metavar = "collection").help("Name of the collection.").required()
+  private val collection by option("-c", "--name", metavar = "collection").help("Name of the collection.").required()
 
-    private val connection by ConnectionOptions(this)
+  private val connection by ConnectionOptions(this)
 
-    private val output by option("--output", metavar = "path")
-        .help("File to write, or a directory to write <collection>.<format> in; <collection>.<format> by default.")
+  private val output by option("--output", metavar = "path")
+    .help("File to write, or a directory to write <collection>.<format> in; <collection>.<format> by default.")
 
-    private val format by option("--format").help("Format of the file; a jsonl export can be posted back to /update/ndjson.").choice(*EXPORT_FORMATS.toTypedArray()).default("json")
+  private val format by option("--format").help("Format of the file; a jsonl export can be posted back to /update/ndjson.").choice(*EXPORT_FORMATS.toTypedArray()).default("json")
 
-    private val compress by option("--compress").help("Compress the file with gzip.").flag()
+  private val compress by option("--compress").help("Compress the file with gzip.").flag()
 
-    private val limit by option("--limit", metavar = "count")
-        .help("Maximum number of documents to export, or -1 for all.")
-        .long()
-        .default(DEFAULT_LIMIT)
-        .check("must be -1, for all documents, or a positive number") { it == -1L || it > 0 }
+  private val limit by option("--limit", metavar = "count")
+    .help("Maximum number of documents to export, or -1 for all.")
+    .long()
+    .default(DEFAULT_LIMIT)
+    .check("must be -1, for all documents, or a positive number") { it == -1L || it > 0 }
 
-    private val query by option("--query", metavar = "query").help("Query for the documents to export.").default("*:*")
+  private val query by option("--query", metavar = "query").help("Query for the documents to export.").default("*:*")
 
-    private val fields by option("--fields", metavar = "field[,field...]").help("Fields to export; all by default.")
+  private val fields by option("--fields", metavar = "field[,field...]").help("Fields to export; all by default.")
 
-    override suspend fun run() {
-        val start = TimeSource.Monotonic.markNow()
-        val path = exportPath(output, collection, format, compress) { isDirectory(it) }
-        val file = Path(platform().absolutePath(path))
-        connection.httpClient().use { client ->
-            val exporter = Exporter(client, info = { echo(it) }, progress = { echo(it, trailingNewline = false) })
-            val plan = exporter.plan(connection.solrUrl(), collection)
-            val raw = SystemFileSystem.sink(file)
-            val written = try {
-                documentWriter(format, (if (compress) gzip(raw) else raw).buffered()).use { writer ->
-                    exporter.export(plan, query, fields, if (limit == -1L) Long.MAX_VALUE else limit, writer)
-                }
-            } catch (e: Throwable) {
-                SystemFileSystem.delete(file, mustExist = false)
-                throw e
-            }
-            echo("\nTotal Docs exported: $written. Time elapsed: ${start.elapsedNow().inWholeSeconds} seconds")
+  override suspend fun run() {
+    val start = TimeSource.Monotonic.markNow()
+    val path = exportPath(output, collection, format, compress) { isDirectory(it) }
+    val file = Path(platform().absolutePath(path))
+    connection.httpClient().use { client ->
+      val exporter = Exporter(client, info = { echo(it) }, progress = { echo(it, trailingNewline = false) })
+      val plan = exporter.plan(connection.solrUrl(), collection)
+      val raw = SystemFileSystem.sink(file)
+      val written = try {
+        documentWriter(format, (if (compress) gzip(raw) else raw).buffered()).use { writer ->
+          exporter.export(plan, query, fields, if (limit == -1L) Long.MAX_VALUE else limit, writer)
         }
+      } catch (e: Throwable) {
+        SystemFileSystem.delete(file, mustExist = false)
+        throw e
+      }
+      echo("\nTotal Docs exported: $written. Time elapsed: ${start.elapsedNow().inWholeSeconds} seconds")
     }
+  }
 
-    private fun isDirectory(path: String) = SystemFileSystem.metadataOrNull(Path(platform().absolutePath(path)))?.isDirectory == true
+  private fun isDirectory(path: String) = SystemFileSystem.metadataOrNull(Path(platform().absolutePath(path)))?.isDirectory == true
 
-    private companion object {
-        const val DEFAULT_LIMIT = 100L
-    }
+  private companion object {
+    const val DEFAULT_LIMIT = 100L
+  }
 }

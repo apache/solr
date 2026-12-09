@@ -37,9 +37,9 @@ import org.apache.solr.cli.platform.platform
 
 /** `--watch`, `--interval` and `--count` of a command with a live view. */
 internal class WatchOptions : OptionGroup("Live view") {
-    val watch by option("--watch").help("Keep showing the cluster, refreshed every --interval seconds, until interrupted.").flag()
-    val interval by option("--interval", metavar = "seconds").help("Seconds between refreshes of --watch.").double().restrictTo(min = 0.1).default(2.0)
-    val count by option("--count", metavar = "refreshes").help("Stop --watch after this many refreshes.").int().restrictTo(min = 1)
+  val watch by option("--watch").help("Keep showing the cluster, refreshed every --interval seconds, until interrupted.").flag()
+  val interval by option("--interval", metavar = "seconds").help("Seconds between refreshes of --watch.").double().restrictTo(min = 0.1).default(2.0)
+  val count by option("--count", metavar = "refreshes").help("Stop --watch after this many refreshes.").int().restrictTo(min = 1)
 }
 
 /**
@@ -48,33 +48,33 @@ internal class WatchOptions : OptionGroup("Live view") {
  * reported and the next one tried; credentials that Solr refuses end the watch.
  */
 internal suspend fun BaseCliktCommand<*>.watchCluster(
-    client: SolrHttpClient,
-    baseUrl: String,
-    options: WatchOptions,
-    collection: String? = null,
+  client: SolrHttpClient,
+  baseUrl: String,
+  options: WatchOptions,
+  collection: String? = null,
 ) {
-    val interactive = platform().interactive
-    val colors = Colors(interactive)
-    val title = "Solr " + (collection?.let { "collection $it" } ?: "cluster") + " at $baseUrl, every ${formatSeconds(options.interval)} s"
-    val watcher = ClusterWatcher(client)
-    var previous: ClusterSnapshot? = null
-    var refreshes = 0
-    while (true) {
-        val now = Clock.System.now().toEpochMilliseconds()
-        val frame = try {
-            val snapshot = watcher.snapshot(baseUrl, now, collection)
-            val text = if (interactive) renderSnapshot(snapshot, previous, title, colors) + "\nPress Ctrl+C to stop.\n" else snapshot.toJsonLine() + "\n"
-            previous = snapshot
-            text
-        } catch (e: SolrApiException) {
-            if (e.error is SolrApiError.Unauthorized || e.error is SolrApiError.Forbidden || e.error is SolrApiError.Tls) throw e
-            if (interactive) "$title\n\n${colors.red("Could not reach Solr: ${e.message}")}\n" else """{"timeMillis":$now,"error":${JsonPrimitive(e.message.orEmpty())}}""" + "\n"
-        }
-        echo((if (interactive) CLEAR_SCREEN else "") + frame, trailingNewline = false)
-        refreshes++
-        if (options.count?.let { refreshes >= it } == true) return
-        delay((options.interval * MILLIS_PER_SECOND).toLong().milliseconds)
+  val interactive = platform().interactive
+  val colors = Colors(interactive)
+  val title = "Solr " + (collection?.let { "collection $it" } ?: "cluster") + " at $baseUrl, every ${formatSeconds(options.interval)} s"
+  val watcher = ClusterWatcher(client)
+  var previous: ClusterSnapshot? = null
+  var refreshes = 0
+  while (true) {
+    val now = Clock.System.now().toEpochMilliseconds()
+    val frame = try {
+      val snapshot = watcher.snapshot(baseUrl, now, collection)
+      val text = if (interactive) renderSnapshot(snapshot, previous, title, colors) + "\nPress Ctrl+C to stop.\n" else snapshot.toJsonLine() + "\n"
+      previous = snapshot
+      text
+    } catch (e: SolrApiException) {
+      if (e.error is SolrApiError.Unauthorized || e.error is SolrApiError.Forbidden || e.error is SolrApiError.Tls) throw e
+      if (interactive) "$title\n\n${colors.red("Could not reach Solr: ${e.message}")}\n" else """{"timeMillis":$now,"error":${JsonPrimitive(e.message.orEmpty())}}""" + "\n"
     }
+    echo((if (interactive) CLEAR_SCREEN else "") + frame, trailingNewline = false)
+    refreshes++
+    if (options.count?.let { refreshes >= it } == true) return
+    delay((options.interval * MILLIS_PER_SECOND).toLong().milliseconds)
+  }
 }
 
 private fun formatSeconds(seconds: Double) = if (seconds == seconds.toLong().toDouble()) seconds.toLong().toString() else seconds.toString()

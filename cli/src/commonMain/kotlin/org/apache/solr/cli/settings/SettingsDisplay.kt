@@ -33,9 +33,8 @@ internal fun isSecretKey(key: String): Boolean = key.lowercase().let { lower -> 
  * [MASK]ed, and so are the secret assignments inside options, such as `-Dbasicauth=user:password`.
  */
 internal fun displayValue(key: String, raw: String): String = when {
-    isSecretKey(key) -> MASK
-    else -> listItemsForDisplay(raw).replace(SECRET_ASSIGNMENT) { it.groupValues[1] + MASK }
+  isSecretKey(key) -> MASK
+  else -> listItemsForDisplay(raw).replace(SECRET_ASSIGNMENT) { it.groupValues[1] + MASK }
 }
 
-private fun listItemsForDisplay(raw: String): String =
-    if (LIST_SEPARATOR in raw) raw.split(LIST_SEPARATOR).filter { it.isNotBlank() }.joinToString(" ") else raw
+private fun listItemsForDisplay(raw: String): String = if (LIST_SEPARATOR in raw) raw.split(LIST_SEPARATOR).filter { it.isNotBlank() }.joinToString(" ") else raw

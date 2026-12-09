@@ -21,5 +21,5 @@ import com.github.ajalt.clikt.core.Context
 
 class SnapshotCommand : CommandGroup(name = "snapshot") {
 
-    override fun help(context: Context) = "Create, list, describe, export and delete collection snapshots."
+  override fun help(context: Context) = "Create, list, describe, export and delete collection snapshots."
 }

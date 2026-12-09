@@ -40,36 +40,35 @@ internal const val MAX_REPOSITORY_FILE_BYTES = 100L * 1024 * 1024
  */
 internal class RepositoryClient(engine: HttpClientEngine, timeoutMillis: Long) : AutoCloseable {
 
-    private val http = HttpClient(engine) {
-        expectSuccess = false
-        install(HttpTimeout) {
-            requestTimeoutMillis = timeoutMillis
-            connectTimeoutMillis = timeoutMillis
-            socketTimeoutMillis = timeoutMillis
-        }
+  private val http = HttpClient(engine) {
+    expectSuccess = false
+    install(HttpTimeout) {
+      requestTimeoutMillis = timeoutMillis
+      connectTimeoutMillis = timeoutMillis
+      socketTimeoutMillis = timeoutMillis
     }
+  }
 
-    /** The file at [url], which must be http or https. */
-    suspend fun get(url: String): ByteArray {
-        val protocol = Url(url).protocol.name
-        if (protocol != "http" && protocol != "https") throw CliktError("URL protocol $protocol not supported: $url")
-        val response = try {
-            http.get(url)
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            throw CliktError("Could not read $url: ${e.message}", e)
-        }
-        if (!response.status.isSuccess()) throw CliktError("Could not read $url: HTTP ${response.status.value}")
-        val bytes = response.bodyAsChannel().readRemaining(MAX_REPOSITORY_FILE_BYTES + 1).readByteArray()
-        if (bytes.size > MAX_REPOSITORY_FILE_BYTES) throw CliktError("$url is larger than $MAX_REPOSITORY_FILE_BYTES bytes")
-        return bytes
+  /** The file at [url], which must be http or https. */
+  suspend fun get(url: String): ByteArray {
+    val protocol = Url(url).protocol.name
+    if (protocol != "http" && protocol != "https") throw CliktError("URL protocol $protocol not supported: $url")
+    val response = try {
+      http.get(url)
+    } catch (e: Exception) {
+      if (e is CancellationException) throw e
+      throw CliktError("Could not read $url: ${e.message}", e)
     }
+    if (!response.status.isSuccess()) throw CliktError("Could not read $url: HTTP ${response.status.value}")
+    val bytes = response.bodyAsChannel().readRemaining(MAX_REPOSITORY_FILE_BYTES + 1).readByteArray()
+    if (bytes.size > MAX_REPOSITORY_FILE_BYTES) throw CliktError("$url is larger than $MAX_REPOSITORY_FILE_BYTES bytes")
+    return bytes
+  }
 
-    override fun close() = http.close()
+  override fun close() = http.close()
 
-    companion object {
-        /** [path] resolved against the repository at [repositoryUrl], which is a directory. */
-        fun resolve(repositoryUrl: String, path: String): String =
-            URLBuilder(repositoryUrl.let { if (it.endsWith('/')) it else "$it/" }).takeFrom(path).buildString()
-    }
+  companion object {
+    /** [path] resolved against the repository at [repositoryUrl], which is a directory. */
+    fun resolve(repositoryUrl: String, path: String): String = URLBuilder(repositoryUrl.let { if (it.endsWith('/')) it else "$it/" }).takeFrom(path).buildString()
+  }
 }

@@ -31,105 +31,114 @@ import org.apache.solr.cli.runCli
  * @param variables values for `${NAME}` in command lines and expected text
  */
 class CliSession(
-    private val env: Map<String, String>,
-    private val variables: Map<String, String>,
+  private val env: Map<String, String>,
+  private val variables: Map<String, String>,
 ) {
 
-    /** A session with the same variables and [extra] environment variables on top. */
-    fun withEnv(vararg extra: Pair<String, String>): CliSession = CliSession(env + extra, variables)
+  /** A session with the same variables and [extra] environment variables on top. */
+  fun withEnv(vararg extra: Pair<String, String>): CliSession = CliSession(env + extra, variables)
 
-    /** Runs [line] and fails unless it exits with 0. */
-    fun run(line: String): CliResult = run(tokenize(line))
+  /** Runs [line] and fails unless it exits with 0. */
+  fun run(line: String): CliResult = run(tokenize(line))
 
-    fun run(args: List<String>): CliResult = tryRun(args).also {
-        check(it.exitCode == 0) { "'${args.joinToString(" ")}' failed with $it" }
+  fun run(args: List<String>): CliResult = tryRun(args).also {
+    check(it.exitCode == 0) { "'${args.joinToString(" ")}' failed with $it" }
+  }
+
+  /** Runs [line] and fails if it exits with 0. */
+  fun runFail(line: String): CliResult = runFail(tokenize(line))
+
+  fun runFail(args: List<String>): CliResult = tryRun(args).also {
+    check(it.exitCode != 0) { "'${args.joinToString(" ")}' was expected to fail but succeeded with $it" }
+  }
+
+  /** Runs [line] and returns the result whatever the exit code is. */
+  fun tryRun(line: String): CliResult = tryRun(tokenize(line))
+
+  fun tryRun(args: List<String>): CliResult = tryRun(args, platformServices())
+
+  /** Runs [line] with [stdin] as its standard input and fails unless it exits with 0. */
+  fun runWithStdin(stdin: String, line: String): CliResult {
+    val platform = object : PlatformServices by platformServices() {
+      override suspend fun readStdin(): ByteArray = stdin.encodeToByteArray()
     }
+    return tryRun(tokenize(line), platform).also { check(it.exitCode == 0) { "'$line' failed with $it" } }
+  }
 
-    /** Runs [line] and fails if it exits with 0. */
-    fun runFail(line: String): CliResult = runFail(tokenize(line))
-
-    fun runFail(args: List<String>): CliResult = tryRun(args).also {
-        check(it.exitCode != 0) { "'${args.joinToString(" ")}' was expected to fail but succeeded with $it" }
+  private fun tryRun(args: List<String>, platform: PlatformServices): CliResult {
+    val expanded = args.map(::expand)
+    val output = StringBuilder()
+    val write = { text: String ->
+      synchronized(output) {
+        output.append(text)
+        Unit
+      }
     }
+    val code = runBlocking { runCli(expanded, env, out = write, err = write, platform = platform) }
+    return CliResult(code, stripAnsi(output.toString()), ::expand)
+  }
 
-    /** Runs [line] and returns the result whatever the exit code is. */
-    fun tryRun(line: String): CliResult = tryRun(tokenize(line))
+  /** Replaces every `${NAME}` by its value. */
+  fun expand(text: String): String = VARIABLE.replace(text) { match ->
+    variables[match.groupValues[1]] ?: throw IllegalArgumentException("Unknown variable ${match.groupValues[1]} in '$text'")
+  }
 
-    fun tryRun(args: List<String>): CliResult = tryRun(args, platformServices())
+  companion object {
+    private val ANSI = Regex("\u001B\\[[0-9;]*m")
 
-    /** Runs [line] with [stdin] as its standard input and fails unless it exits with 0. */
-    fun runWithStdin(stdin: String, line: String): CliResult {
-        val platform = object : PlatformServices by platformServices() {
-            override suspend fun readStdin(): ByteArray = stdin.encodeToByteArray()
-        }
-        return tryRun(tokenize(line), platform).also { check(it.exitCode == 0) { "'$line' failed with $it" } }
-    }
+    /** Removes terminal color codes, so that tests compare plain text. */
+    fun stripAnsi(text: String): String = ANSI.replace(text, "")
 
-    private fun tryRun(args: List<String>, platform: PlatformServices): CliResult {
-        val expanded = args.map(::expand)
-        val output = StringBuilder()
-        val write = { text: String -> synchronized(output) { output.append(text); Unit } }
-        val code = runBlocking { runCli(expanded, env, out = write, err = write, platform = platform) }
-        return CliResult(code, stripAnsi(output.toString()), ::expand)
-    }
+    private val VARIABLE = Regex("""\$\{([A-Za-z0-9_]+)}""")
 
-    /** Replaces every `${NAME}` by its value. */
-    fun expand(text: String): String = VARIABLE.replace(text) { match ->
-        variables[match.groupValues[1]] ?: throw IllegalArgumentException("Unknown variable ${match.groupValues[1]} in '$text'")
-    }
+    /** Splits like a POSIX shell: whitespace separates, '...' is literal, "..." and \ escape. */
+    fun tokenize(line: String): List<String> {
+      val tokens = mutableListOf<String>()
+      val current = StringBuilder()
+      var inToken = false
+      var i = 0
+      while (i < line.length) {
+        val c = line[i]
+        when {
+          c == '\'' -> {
+            val end = line.indexOf('\'', i + 1)
+            require(end >= 0) { "Unbalanced quote in: $line" }
+            current.append(line, i + 1, end)
+            inToken = true
+            i = end
+          }
 
-    companion object {
-        private val ANSI = Regex("\u001B\\[[0-9;]*m")
-
-        /** Removes terminal color codes, so that tests compare plain text. */
-        fun stripAnsi(text: String): String = ANSI.replace(text, "")
-
-        private val VARIABLE = Regex("""\$\{([A-Za-z0-9_]+)}""")
-
-        /** Splits like a POSIX shell: whitespace separates, '...' is literal, "..." and \ escape. */
-        fun tokenize(line: String): List<String> {
-            val tokens = mutableListOf<String>()
-            val current = StringBuilder()
-            var inToken = false
-            var i = 0
-            while (i < line.length) {
-                val c = line[i]
-                when {
-                    c == '\'' -> {
-                        val end = line.indexOf('\'', i + 1)
-                        require(end >= 0) { "Unbalanced quote in: $line" }
-                        current.append(line, i + 1, end)
-                        inToken = true
-                        i = end
-                    }
-                    c == '"' -> {
-                        i++
-                        while (i < line.length && line[i] != '"') {
-                            if (line[i] == '\\' && i + 1 < line.length && line[i + 1] in "\"\\") i++
-                            current.append(line[i])
-                            i++
-                        }
-                        require(i < line.length) { "Unbalanced quote in: $line" }
-                        inToken = true
-                    }
-                    c == '\\' && i + 1 < line.length -> {
-                        current.append(line[++i])
-                        inToken = true
-                    }
-                    c.isWhitespace() -> {
-                        if (inToken) tokens += current.toString()
-                        current.clear()
-                        inToken = false
-                    }
-                    else -> {
-                        current.append(c)
-                        inToken = true
-                    }
-                }
-                i++
+          c == '"' -> {
+            i++
+            while (i < line.length && line[i] != '"') {
+              if (line[i] == '\\' && i + 1 < line.length && line[i + 1] in "\"\\") i++
+              current.append(line[i])
+              i++
             }
+            require(i < line.length) { "Unbalanced quote in: $line" }
+            inToken = true
+          }
+
+          c == '\\' && i + 1 < line.length -> {
+            current.append(line[++i])
+            inToken = true
+          }
+
+          c.isWhitespace() -> {
             if (inToken) tokens += current.toString()
-            return tokens
+            current.clear()
+            inToken = false
+          }
+
+          else -> {
+            current.append(c)
+            inToken = true
+          }
         }
+        i++
+      }
+      if (inToken) tokens += current.toString()
+      return tokens
     }
+  }
 }

@@ -25,36 +25,36 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
 /** Port of the CATS `AdminConsoleUrlsTest`: the admin console a started node serves. */
 class AdminConsoleUrlsE2ETest : SolrCliTestBase() {
 
-    @Test
-    fun assertAbleToLaunchSolrAdminConsole() {
-        cli.run("start")
-        request("/solr/").assertStatus(200).assertHeaderContains("Content-Type", "text/html").assertContains("<html")
-        request("/solr/css/angular/chosen.css")
-            .assertStatus(200)
-            .assertHeaderContains("Content-Type", "text/css")
-            .assertContains("{")
-    }
+  @Test
+  fun assertAbleToLaunchSolrAdminConsole() {
+    cli.run("start")
+    request("/solr/").assertStatus(200).assertHeaderContains("Content-Type", "text/html").assertContains("<html")
+    request("/solr/css/angular/chosen.css")
+      .assertStatus(200)
+      .assertHeaderContains("Content-Type", "text/css")
+      .assertContains("{")
+  }
 
-    @Test
-    fun assertAdminConsoleStaticAssetsAreRevalidatedAndVersioned() {
-        val bundle = File(Distribution.dir, "server/solr-webapp/webapp/libs/solr/index.js")
-        assumeTrue(bundle.isFile, "the distribution has no js-client bundle, as built with -PdisableJsClient=true")
-        cli.run("start")
-        request("/solr/libs/solr/index.js").assertStatus(200).assertHeaderContains("Cache-Control", "no-cache")
-        val page = request("/solr/").assertStatus(200)
-        assertFalse(Regex("(src|href)=\"[^\"]+\\.(js|css)\"").containsMatchIn(page.body), "unversioned asset in $page")
-    }
+  @Test
+  fun assertAdminConsoleStaticAssetsAreRevalidatedAndVersioned() {
+    val bundle = File(Distribution.dir, "server/solr-webapp/webapp/libs/solr/index.js")
+    assumeTrue(bundle.isFile, "the distribution has no js-client bundle, as built with -PdisableJsClient=true")
+    cli.run("start")
+    request("/solr/libs/solr/index.js").assertStatus(200).assertHeaderContains("Cache-Control", "no-cache")
+    val page = request("/solr/").assertStatus(200)
+    assertFalse(Regex("(src|href)=\"[^\"]+\\.(js|css)\"").containsMatchIn(page.body), "unversioned asset in $page")
+  }
 
-    @Test
-    fun assertCspHeaderContainsCustomConnectSrcUrls() {
-        cli.run(
-            "start -Dsolr.ui.headers.csp.connect-src.urls=" +
-                "http://example1.com/token,https://example2.com/path/uri1,http://example3.com/oauth2/uri2",
-        )
-        request("/solr/")
-            .assertStatus(200)
-            .assertHeaderContains("Content-Security-Policy", "http://example1.com/token")
-            .assertHeaderContains("Content-Security-Policy", "https://example2.com/path/uri1")
-            .assertHeaderContains("Content-Security-Policy", "http://example3.com/oauth2/uri2")
-    }
+  @Test
+  fun assertCspHeaderContainsCustomConnectSrcUrls() {
+    cli.run(
+      "start -Dsolr.ui.headers.csp.connect-src.urls=" +
+        "http://example1.com/token,https://example2.com/path/uri1,http://example3.com/oauth2/uri2",
+    )
+    request("/solr/")
+      .assertStatus(200)
+      .assertHeaderContains("Content-Security-Policy", "http://example1.com/token")
+      .assertHeaderContains("Content-Security-Policy", "https://example2.com/path/uri1")
+      .assertHeaderContains("Content-Security-Policy", "http://example3.com/oauth2/uri2")
+  }
 }

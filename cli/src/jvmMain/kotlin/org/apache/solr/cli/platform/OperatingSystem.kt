@@ -19,39 +19,43 @@ package org.apache.solr.cli.platform
 
 internal enum class OperatingSystem {
 
-    /**
-     * Fallback value of unknown operating systems.
-     */
-    Unknown,
+  /**
+   * Fallback value of unknown operating systems.
+   */
+  Unknown,
 
-    /**
-     * Enum value for Windows systems.
-     */
-    Windows,
+  /**
+   * Enum value for Windows systems.
+   */
+  Windows,
 
-    /**
-     * Enum value for MacOs systems.
-     */
-    MacOs,
+  /**
+   * Enum value for MacOs systems.
+   */
+  MacOs,
 
-    /**
-     * Enum value for any other Unix/Linux systems.
-     */
-    Unix;
+  /**
+   * Enum value for any other Unix/Linux systems.
+   */
+  Unix,
 
-    companion object {
+  ;
 
-        val current: OperatingSystem
-            get() {
-                val os = System.getProperty("os.name").lowercase()
-                return when {
-                    os.contains("win") -> Windows
-                    os.contains("mac") -> MacOs
-                    os.contains("nux")
-                            || os.contains("nix") -> Unix
+  companion object {
 
-                    else -> Unknown
-                }
-            }
-    }
+    val current: OperatingSystem
+      get() {
+        val os = System.getProperty("os.name").lowercase()
+        return when {
+          os.contains("win") -> Windows
+
+          os.contains("mac") -> MacOs
+
+          os.contains("nux") ||
+            os.contains("nix") -> Unix
+
+          else -> Unknown
+        }
+      }
+  }
 }

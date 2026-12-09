@@ -25,8 +25,8 @@ import com.github.ajalt.clikt.parameters.options.option
 /** Options several commands share. */
 object CommonOptions {
 
-    val ParameterHolder.verboseOption
-        get() = option("-v", "--verbose")
-            .help("Enable verbose command output.")
-            .flag()
+  val ParameterHolder.verboseOption
+    get() = option("-v", "--verbose")
+      .help("Enable verbose command output.")
+      .flag()
 }

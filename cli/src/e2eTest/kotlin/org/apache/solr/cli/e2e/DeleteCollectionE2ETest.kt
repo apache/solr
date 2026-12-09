@@ -27,64 +27,64 @@ import org.junit.jupiter.api.BeforeAll
  */
 class DeleteCollectionE2ETest : SolrCliTestBase() {
 
-    @BeforeAll
-    fun startSolr() {
-        classCli.run("start")
-    }
+  @BeforeAll
+  fun startSolr() {
+    classCli.run("start")
+  }
 
-    @Test
-    fun canDeleteCollections() {
-        cli.run("create -c COLL_DEFAULT")
-        assertTrue(collectionExists("COLL_DEFAULT"))
-        cli.run("delete -c COLL_DEFAULT").assertContains("Deleted collection 'COLL_DEFAULT'")
-        assertFalse(collectionExists("COLL_DEFAULT"))
-        assertTrue(configExists("COLL_DEFAULT"))
-    }
+  @Test
+  fun canDeleteCollections() {
+    cli.run("create -c COLL_DEFAULT")
+    assertTrue(collectionExists("COLL_DEFAULT"))
+    cli.run("delete -c COLL_DEFAULT").assertContains("Deleted collection 'COLL_DEFAULT'")
+    assertFalse(collectionExists("COLL_DEFAULT"))
+    assertTrue(configExists("COLL_DEFAULT"))
+  }
 
-    @Test
-    fun canDeleteCollectionsWithSolrUrl() {
-        cli.run("create -c COLL_SOLR_URL")
-        assertTrue(collectionExists("COLL_SOLR_URL"))
-        cli.run("delete -c COLL_SOLR_URL --solr-url http://localhost:\${SOLR_PORT}")
-        assertFalse(collectionExists("COLL_SOLR_URL"))
-        assertTrue(configExists("COLL_SOLR_URL"))
-    }
+  @Test
+  fun canDeleteCollectionsWithSolrUrl() {
+    cli.run("create -c COLL_SOLR_URL")
+    assertTrue(collectionExists("COLL_SOLR_URL"))
+    cli.run("delete -c COLL_SOLR_URL --solr-url http://localhost:\${SOLR_PORT}")
+    assertFalse(collectionExists("COLL_SOLR_URL"))
+    assertTrue(configExists("COLL_SOLR_URL"))
+  }
 
-    @Test
-    fun canDeleteCollectionsWithSolrConnection() {
-        cli.run("create -c COLL_SOLR_CONNECTION")
-        assertTrue(collectionExists("COLL_SOLR_CONNECTION"))
-        cli.run("delete -c COLL_SOLR_CONNECTION --solr-connection http://localhost:\${SOLR_PORT}/solr")
-        assertFalse(collectionExists("COLL_SOLR_CONNECTION"))
-        assertTrue(configExists("COLL_SOLR_CONNECTION"))
-    }
+  @Test
+  fun canDeleteCollectionsWithSolrConnection() {
+    cli.run("create -c COLL_SOLR_CONNECTION")
+    assertTrue(collectionExists("COLL_SOLR_CONNECTION"))
+    cli.run("delete -c COLL_SOLR_CONNECTION --solr-connection http://localhost:\${SOLR_PORT}/solr")
+    assertFalse(collectionExists("COLL_SOLR_CONNECTION"))
+    assertTrue(configExists("COLL_SOLR_CONNECTION"))
+  }
 
-    @Test
-    fun collectionDeleteAlsoDeletesZkConfig() {
-        cli.run("create -c COLL_DELETE_CONFIG")
-        assertTrue(configExists("COLL_DELETE_CONFIG"))
-        cli.run("delete -c COLL_DELETE_CONFIG --delete-config")
-        assertFalse(configExists("COLL_DELETE_CONFIG"))
-    }
+  @Test
+  fun collectionDeleteAlsoDeletesZkConfig() {
+    cli.run("create -c COLL_DELETE_CONFIG")
+    assertTrue(configExists("COLL_DELETE_CONFIG"))
+    cli.run("delete -c COLL_DELETE_CONFIG --delete-config")
+    assertFalse(configExists("COLL_DELETE_CONFIG"))
+  }
 
-    @Test
-    fun deletesAccompanyingZkConfigWithNondefaultName() {
-        cli.run("create -c COLL_NONDEFAULT --conf-name NONDEFAULT_CONFIG_NAME")
-        assertTrue(configExists("NONDEFAULT_CONFIG_NAME"))
-        cli.run("delete -c COLL_NONDEFAULT --delete-config")
-        assertFalse(configExists("NONDEFAULT_CONFIG_NAME"))
-    }
+  @Test
+  fun deletesAccompanyingZkConfigWithNondefaultName() {
+    cli.run("create -c COLL_NONDEFAULT --conf-name NONDEFAULT_CONFIG_NAME")
+    assertTrue(configExists("NONDEFAULT_CONFIG_NAME"))
+    cli.run("delete -c COLL_NONDEFAULT --delete-config")
+    assertFalse(configExists("NONDEFAULT_CONFIG_NAME"))
+  }
 
-    @Test
-    fun deleteConfigOptionCanOptToLeaveConfigInZk() {
-        cli.run("create -c COLL_KEEP_CONFIG")
-        assertTrue(configExists("COLL_KEEP_CONFIG"))
-        cli.run("delete -c COLL_KEEP_CONFIG")
-        assertTrue(configExists("COLL_KEEP_CONFIG"))
-    }
+  @Test
+  fun deleteConfigOptionCanOptToLeaveConfigInZk() {
+    cli.run("create -c COLL_KEEP_CONFIG")
+    assertTrue(configExists("COLL_KEEP_CONFIG"))
+    cli.run("delete -c COLL_KEEP_CONFIG")
+    assertTrue(configExists("COLL_KEEP_CONFIG"))
+  }
 
-    @Test
-    fun deletingAMissingCollectionFails() {
-        cli.runFail("delete -c COLL_NEVER_CREATED").assertContains("Collection COLL_NEVER_CREATED not found!")
-    }
+  @Test
+  fun deletingAMissingCollectionFails() {
+    cli.runFail("delete -c COLL_NEVER_CREATED").assertContains("Collection COLL_NEVER_CREATED not found!")
+  }
 }

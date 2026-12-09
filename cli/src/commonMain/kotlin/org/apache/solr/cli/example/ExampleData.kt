@@ -20,7 +20,7 @@ package org.apache.solr.cli.example
 /** Schema and request parameters the films example adds to the `_default` configset. */
 internal object FilmsSchema {
 
-    const val FIELD_TYPE = """{
+  const val FIELD_TYPE = """{
   "add-field-type": {
     "name": "knn_vector_10",
     "class": "solr.DenseVectorField",
@@ -30,7 +30,7 @@ internal object FilmsSchema {
   }
 }"""
 
-    const val FIELDS = """{
+  const val FIELDS = """{
   "add-field": {"name": "name", "type": "text_general", "multiValued": false, "stored": true},
   "add-field": {"name": "genre", "type": "text_general", "multiValued": true, "stored": true},
   "add-field": {"name": "directed_by", "type": "text_general", "multiValued": true, "stored": true},
@@ -41,7 +41,7 @@ internal object FilmsSchema {
   "add-copy-field": {"source": "directed_by", "dest": "_text_"}
 }"""
 
-    const val PARAMS = """{
+  const val PARAMS = """{
   "set": {"algo_a": {"defType": "dismax", "qf": "name"}},
   "set": {"algo_b": {"defType": "dismax", "qf": "name", "mm": "100%"}}
 }"""

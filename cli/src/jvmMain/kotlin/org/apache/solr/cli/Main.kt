@@ -24,14 +24,36 @@ import com.github.ajalt.clikt.core.context
 import com.github.ajalt.clikt.core.subcommands
 import io.github.oshai.kotlinlogging.KotlinLoggingConfiguration
 import kotlin.system.exitProcess
-import org.apache.solr.cli.instance.STOP_SIGNAL_KEY
-import org.apache.solr.cli.instance.StopSignal
-import org.apache.solr.cli.platform.PlatformServices
-import org.apache.solr.cli.platform.platformServices
-import org.apache.solr.cli.settings.CliSettings
 import org.apache.solr.cli.commands.ApiCommand
 import org.apache.solr.cli.commands.AssertCommand
 import org.apache.solr.cli.commands.AuthCommand
+import org.apache.solr.cli.commands.CreateCommand
+import org.apache.solr.cli.commands.DeleteCommand
+import org.apache.solr.cli.commands.DoctorCommand
+import org.apache.solr.cli.commands.ExampleCommand
+import org.apache.solr.cli.commands.ExportCommand
+import org.apache.solr.cli.commands.HealthCheckCommand
+import org.apache.solr.cli.commands.LogsCommand
+import org.apache.solr.cli.commands.PackageCommand
+import org.apache.solr.cli.commands.PostCommand
+import org.apache.solr.cli.commands.PostLogsCommand
+import org.apache.solr.cli.commands.RestartCommand
+import org.apache.solr.cli.commands.ServiceCommand
+import org.apache.solr.cli.commands.SnapshotCommand
+import org.apache.solr.cli.commands.SolrCommand
+import org.apache.solr.cli.commands.StartCommand
+import org.apache.solr.cli.commands.StatusCommand
+import org.apache.solr.cli.commands.StopCommand
+import org.apache.solr.cli.commands.StreamCommand
+import org.apache.solr.cli.commands.TlsCommand
+import org.apache.solr.cli.commands.TlsCreateCommand
+import org.apache.solr.cli.commands.TlsImportCaCommand
+import org.apache.solr.cli.commands.TlsInfoCommand
+import org.apache.solr.cli.commands.UpgradeCommand
+import org.apache.solr.cli.commands.VersionCommand
+import org.apache.solr.cli.commands.ZookeeperCommand
+import org.apache.solr.cli.commands.auth.DisableCommand
+import org.apache.solr.cli.commands.auth.EnableCommand
 import org.apache.solr.cli.commands.auth.RoleCommand
 import org.apache.solr.cli.commands.auth.RoleGrantCommand
 import org.apache.solr.cli.commands.auth.RoleRevokeCommand
@@ -40,14 +62,13 @@ import org.apache.solr.cli.commands.auth.UserCommand
 import org.apache.solr.cli.commands.auth.UserListCommand
 import org.apache.solr.cli.commands.auth.UserPasswdCommand
 import org.apache.solr.cli.commands.auth.UserRemoveCommand
-import org.apache.solr.cli.commands.CreateCommand
-import org.apache.solr.cli.commands.DeleteCommand
-import org.apache.solr.cli.commands.ExampleCommand
-import org.apache.solr.cli.commands.ExportCommand
-import org.apache.solr.cli.commands.HealthCheckCommand
-import org.apache.solr.cli.commands.PackageCommand
-import org.apache.solr.cli.commands.auth.DisableCommand
-import org.apache.solr.cli.commands.auth.EnableCommand
+import org.apache.solr.cli.commands.backup.BackupCommand
+import org.apache.solr.cli.commands.backup.BackupCreateCommand
+import org.apache.solr.cli.commands.backup.BackupDeleteCommand
+import org.apache.solr.cli.commands.backup.BackupListCommand
+import org.apache.solr.cli.commands.backup.BackupRestoreCommand
+import org.apache.solr.cli.commands.config.CollectionConfigCommand
+import org.apache.solr.cli.commands.config.ConfigCommand
 import org.apache.solr.cli.commands.packages.AddKeyCommand
 import org.apache.solr.cli.commands.packages.AddRepoCommand
 import org.apache.solr.cli.commands.packages.DeployCommand
@@ -57,32 +78,8 @@ import org.apache.solr.cli.commands.packages.ListDeployedCommand
 import org.apache.solr.cli.commands.packages.ListInstalledCommand
 import org.apache.solr.cli.commands.packages.UndeployCommand
 import org.apache.solr.cli.commands.packages.UninstallCommand
-import org.apache.solr.cli.commands.PostCommand
-import org.apache.solr.cli.commands.PostLogsCommand
-import org.apache.solr.cli.commands.RestartCommand
-import org.apache.solr.cli.commands.UpgradeCommand
-import org.apache.solr.cli.commands.ServiceCommand
 import org.apache.solr.cli.commands.service.LaunchdInstallCommand
 import org.apache.solr.cli.commands.service.LaunchdUninstallCommand
-import org.apache.solr.cli.commands.SnapshotCommand
-import org.apache.solr.cli.commands.backup.BackupCommand
-import org.apache.solr.cli.commands.backup.BackupCreateCommand
-import org.apache.solr.cli.commands.backup.BackupDeleteCommand
-import org.apache.solr.cli.commands.backup.BackupListCommand
-import org.apache.solr.cli.commands.backup.BackupRestoreCommand
-import org.apache.solr.cli.commands.SolrCommand
-import org.apache.solr.cli.commands.StartCommand
-import org.apache.solr.cli.commands.DoctorCommand
-import org.apache.solr.cli.commands.LogsCommand
-import org.apache.solr.cli.commands.StatusCommand
-import org.apache.solr.cli.commands.TlsCommand
-import org.apache.solr.cli.commands.TlsCreateCommand
-import org.apache.solr.cli.commands.TlsImportCaCommand
-import org.apache.solr.cli.commands.TlsInfoCommand
-import org.apache.solr.cli.commands.StopCommand
-import org.apache.solr.cli.commands.StreamCommand
-import org.apache.solr.cli.commands.VersionCommand
-import org.apache.solr.cli.commands.ZookeeperCommand
 import org.apache.solr.cli.commands.zookeeper.ClusterCommand
 import org.apache.solr.cli.commands.zookeeper.CopyCommand
 import org.apache.solr.cli.commands.zookeeper.DownloadCommand
@@ -92,8 +89,11 @@ import org.apache.solr.cli.commands.zookeeper.MoveCommand
 import org.apache.solr.cli.commands.zookeeper.RemoveCommand
 import org.apache.solr.cli.commands.zookeeper.UpdateAclsCommand
 import org.apache.solr.cli.commands.zookeeper.UploadCommand
-import org.apache.solr.cli.commands.config.CollectionConfigCommand
-import org.apache.solr.cli.commands.config.ConfigCommand
+import org.apache.solr.cli.instance.STOP_SIGNAL_KEY
+import org.apache.solr.cli.instance.StopSignal
+import org.apache.solr.cli.platform.PlatformServices
+import org.apache.solr.cli.platform.platformServices
+import org.apache.solr.cli.settings.CliSettings
 import org.apache.solr.cli.commands.config.CheckCommand as ConfigCheckCommand
 import org.apache.solr.cli.commands.config.MigrateCommand as ConfigMigrateCommand
 import org.apache.solr.cli.commands.config.SchemaCommand as ConfigSchemaCommand
@@ -112,95 +112,95 @@ import org.apache.solr.cli.commands.snapshot.ListCommand as SnapshotListCommand
  * commands hold parsed state.
  */
 fun solrCommand(
-    platform: PlatformServices = platformServices(),
-    withService: Boolean = platform.serviceHost != null || platform.launchdHost != null,
-    launchd: Boolean = platform.serviceHost == null && platform.launchdHost != null,
+  platform: PlatformServices = platformServices(),
+  withService: Boolean = platform.serviceHost != null || platform.launchdHost != null,
+  launchd: Boolean = platform.serviceHost == null && platform.launchdHost != null,
 ): SolrCommand = SolrCommand()
-    .subcommands(
-        VersionCommand(),
-        StartCommand()
-            .subcommands(
-                ExampleCommand(),
-            ),
-        RestartCommand(),
-        UpgradeCommand(),
-        StopCommand(),
-        HealthCheckCommand(),
-        StatusCommand(),
-        LogsCommand(),
-        DoctorCommand(),
-        ApiCommand(),
-        CreateCommand(),
-        DeleteCommand(),
-        ConfigCommand()
-            .subcommands(
-                ConfigShowCommand(),
-                ConfigCheckCommand(),
-                ConfigMigrateCommand(),
-                ConfigSchemaCommand(),
-                CollectionConfigCommand(),
-            ),
-        ZookeeperCommand()
-            .subcommands(
-                UploadCommand(),
-                DownloadCommand(),
-                RemoveCommand(),
-                MoveCommand(),
-                CopyCommand(),
-                ListCommand(),
-                MakeRootCommand(),
-                UpdateAclsCommand(),
-                ClusterCommand(),
-            ),
-        BackupCommand().subcommands(BackupCreateCommand(), BackupListCommand(), BackupRestoreCommand(), BackupDeleteCommand()),
-        SnapshotCommand()
-            .subcommands(
-                SnapshotCreateCommand(),
-                SnapshotDeleteCommand(),
-                SnapshotListCommand(),
-                SnapshotDescribeCommand(),
-                SnapshotExportCommand(),
-            ),
-        AssertCommand(),
-        ExportCommand(),
-        PostCommand(),
-        PostLogsCommand(),
-        StreamCommand(),
-        PackageCommand()
-            .subcommands(
-                AddRepoCommand(),
-                AddKeyCommand(),
-                ListAvailableCommand(),
-                ListInstalledCommand(),
-                ListDeployedCommand(),
-                InstallCommand(),
-                DeployCommand(),
-                UndeployCommand(),
-                UninstallCommand(),
-            ),
-        AuthCommand()
-            .subcommands(
-                EnableCommand(),
-                DisableCommand(),
-                UserCommand().subcommands(UserAddCommand(), UserListCommand(), UserPasswdCommand(), UserRemoveCommand()),
-                RoleCommand().subcommands(RoleGrantCommand(), RoleRevokeCommand()),
-            ),
-        TlsCommand().subcommands(TlsCreateCommand(), TlsImportCaCommand(), TlsInfoCommand()),
-        SuspendingCompletionCommand(
-            help = "Print a tab completion script for bash, zsh or fish. In bash, for example, run: eval \"$(bin/solr completion bash)\"",
-            name = "completion",
-        ),
-    ).apply {
-        if (withService) {
-            val service = ServiceCommand()
-            if (launchd) {
-                service.subcommands(LaunchdInstallCommand(), LaunchdUninstallCommand())
-            } else {
-                service.subcommands(ServiceInstallCommand(), ServiceUninstallCommand())
-            }
-            subcommands(service)
-        }
+  .subcommands(
+    VersionCommand(),
+    StartCommand()
+      .subcommands(
+        ExampleCommand(),
+      ),
+    RestartCommand(),
+    UpgradeCommand(),
+    StopCommand(),
+    HealthCheckCommand(),
+    StatusCommand(),
+    LogsCommand(),
+    DoctorCommand(),
+    ApiCommand(),
+    CreateCommand(),
+    DeleteCommand(),
+    ConfigCommand()
+      .subcommands(
+        ConfigShowCommand(),
+        ConfigCheckCommand(),
+        ConfigMigrateCommand(),
+        ConfigSchemaCommand(),
+        CollectionConfigCommand(),
+      ),
+    ZookeeperCommand()
+      .subcommands(
+        UploadCommand(),
+        DownloadCommand(),
+        RemoveCommand(),
+        MoveCommand(),
+        CopyCommand(),
+        ListCommand(),
+        MakeRootCommand(),
+        UpdateAclsCommand(),
+        ClusterCommand(),
+      ),
+    BackupCommand().subcommands(BackupCreateCommand(), BackupListCommand(), BackupRestoreCommand(), BackupDeleteCommand()),
+    SnapshotCommand()
+      .subcommands(
+        SnapshotCreateCommand(),
+        SnapshotDeleteCommand(),
+        SnapshotListCommand(),
+        SnapshotDescribeCommand(),
+        SnapshotExportCommand(),
+      ),
+    AssertCommand(),
+    ExportCommand(),
+    PostCommand(),
+    PostLogsCommand(),
+    StreamCommand(),
+    PackageCommand()
+      .subcommands(
+        AddRepoCommand(),
+        AddKeyCommand(),
+        ListAvailableCommand(),
+        ListInstalledCommand(),
+        ListDeployedCommand(),
+        InstallCommand(),
+        DeployCommand(),
+        UndeployCommand(),
+        UninstallCommand(),
+      ),
+    AuthCommand()
+      .subcommands(
+        EnableCommand(),
+        DisableCommand(),
+        UserCommand().subcommands(UserAddCommand(), UserListCommand(), UserPasswdCommand(), UserRemoveCommand()),
+        RoleCommand().subcommands(RoleGrantCommand(), RoleRevokeCommand()),
+      ),
+    TlsCommand().subcommands(TlsCreateCommand(), TlsImportCaCommand(), TlsInfoCommand()),
+    SuspendingCompletionCommand(
+      help = "Print a tab completion script for bash, zsh or fish. In bash, for example, run: eval \"$(bin/solr completion bash)\"",
+      name = "completion",
+    ),
+  ).apply {
+    if (withService) {
+      val service = ServiceCommand()
+      if (launchd) {
+        service.subcommands(LaunchdInstallCommand(), LaunchdUninstallCommand())
+      } else {
+        service.subcommands(ServiceInstallCommand(), ServiceUninstallCommand())
+      }
+      subcommands(service)
     }
+  }
 
 /**
  * Runs the CLI and returns the exit code instead of exiting the process, which allows tests to
@@ -213,39 +213,39 @@ fun solrCommand(
  * @param stopSignal how commands ask a running Solr to stop
  */
 suspend fun runCli(
-    args: List<String>,
-    env: Map<String, String> = System.getenv(),
-    out: (String) -> Unit = { print(it) },
-    err: (String) -> Unit = { System.err.print(it) },
-    root: SolrCommand? = null,
-    platform: PlatformServices = platformServices(),
-    stopSignal: StopSignal = StopSignal(),
+  args: List<String>,
+  env: Map<String, String> = System.getenv(),
+  out: (String) -> Unit = { print(it) },
+  err: (String) -> Unit = { System.err.print(it) },
+  root: SolrCommand? = null,
+  platform: PlatformServices = platformServices(),
+  stopSignal: StopSignal = StopSignal(),
 ): Int {
-    val tree = root ?: solrCommand(platform)
-    var exitCode = 0
-    val cliSettings = CliSettings(env)
-    tree.context {
-        readEnvvar = { key -> env[key]?.takeIf { it.isNotEmpty() } }
-        valueSource = cliSettings
-        data[CliSettings.CONTEXT_KEY] = cliSettings
-        data[PlatformServices.CONTEXT_KEY] = platform
-        data[STOP_SIGNAL_KEY] = stopSignal
-        echoMessage = { _, message, trailingNewline, isError ->
-            val text = if (trailingNewline) "$message\n" else message.toString()
-            if (isError) err(text) else out(text)
-        }
-        exitProcess = { exitCode = it }
+  val tree = root ?: solrCommand(platform)
+  var exitCode = 0
+  val cliSettings = CliSettings(env)
+  tree.context {
+    readEnvvar = { key -> env[key]?.takeIf { it.isNotEmpty() } }
+    valueSource = cliSettings
+    data[CliSettings.CONTEXT_KEY] = cliSettings
+    data[PlatformServices.CONTEXT_KEY] = platform
+    data[STOP_SIGNAL_KEY] = stopSignal
+    echoMessage = { _, message, trailingNewline, isError ->
+      val text = if (trailingNewline) "$message\n" else message.toString()
+      if (isError) err(text) else out(text)
     }
-    try {
-        tree.main(credentialArguments(legacyArguments(args, err), platform, err))
-    } catch (e: IllegalArgumentException) {
-        return failed(e, err)
-    } catch (e: IllegalStateException) {
-        return failed(e, err)
-    } catch (e: YamlException) {
-        return failed(e, err)
-    }
-    return exitCode
+    exitProcess = { exitCode = it }
+  }
+  try {
+    tree.main(credentialArguments(legacyArguments(args, err), platform, err))
+  } catch (e: IllegalArgumentException) {
+    return failed(e, err)
+  } catch (e: IllegalStateException) {
+    return failed(e, err)
+  } catch (e: YamlException) {
+    return failed(e, err)
+  }
+  return exitCode
 }
 
 /**
@@ -253,12 +253,12 @@ suspend fun runCli(
  * `config collection -c <collection> ...`, which [err] is warned about.
  */
 internal fun legacyArguments(args: List<String>, err: (String) -> Unit): List<String> {
-    var index = 0
-    while (index < args.size && args[index].startsWith("-")) index += if (args[index] == "--config") 2 else 1
-    val option = args.getOrNull(index + 1)
-    if (args.getOrNull(index) != "config" || option == null || !option.startsWith("-") || option in listOf("-h", "--help")) return args
-    err("Warning: 'solr config <options>' is deprecated and will be removed; use 'solr config collection <options>'.\n")
-    return args.take(index + 1) + "collection" + args.drop(index + 1)
+  var index = 0
+  while (index < args.size && args[index].startsWith("-")) index += if (args[index] == "--config") 2 else 1
+  val option = args.getOrNull(index + 1)
+  if (args.getOrNull(index) != "config" || option == null || !option.startsWith("-") || option in listOf("-h", "--help")) return args
+  err("Warning: 'solr config <options>' is deprecated and will be removed; use 'solr config collection <options>'.\n")
+  return args.take(index + 1) + "collection" + args.drop(index + 1)
 }
 
 /**
@@ -267,40 +267,43 @@ internal fun legacyArguments(args: List<String>, err: (String) -> Unit): List<St
  * the machine can see in the process list, is warned about at a terminal.
  */
 internal fun credentialArguments(args: List<String>, platform: PlatformServices, err: (String) -> Unit): List<String> {
-    if (!platform.interactive) return args
-    val result = args.toMutableList()
-    var index = 0
-    while (index < result.size) {
-        val arg = result[index]
-        val (valueIndex, prefix) = when {
-            arg == "--" -> break
-            arg == "-u" || arg == "--credentials" -> index + 1 to ""
-            arg.startsWith("--credentials=") -> index to "--credentials="
-            else -> {
-                index++
-                continue
-            }
-        }
-        val value = result.getOrNull(valueIndex)?.removePrefix(prefix) ?: break
-        if (':' in value) {
-            err("Warning: other users of this machine can see a password given on the command line. Give only the username to be asked for the password, or use solr.auth.client-config.\n")
-        } else if (value.isNotEmpty()) {
-            val password = platform.readPassword("Password for $value: ") ?: break
-            result[valueIndex] = "$prefix$value:$password"
-        }
-        index = valueIndex + 1
+  if (!platform.interactive) return args
+  val result = args.toMutableList()
+  var index = 0
+  while (index < result.size) {
+    val arg = result[index]
+    val (valueIndex, prefix) = when {
+      arg == "--" -> break
+
+      arg == "-u" || arg == "--credentials" -> index + 1 to ""
+
+      arg.startsWith("--credentials=") -> index to "--credentials="
+
+      else -> {
+        index++
+        continue
+      }
     }
-    return result
+    val value = result.getOrNull(valueIndex)?.removePrefix(prefix) ?: break
+    if (':' in value) {
+      err("Warning: other users of this machine can see a password given on the command line. Give only the username to be asked for the password, or use solr.auth.client-config.\n")
+    } else if (value.isNotEmpty()) {
+      val password = platform.readPassword("Password for $value: ") ?: break
+      result[valueIndex] = "$prefix$value:$password"
+    }
+    index = valueIndex + 1
+  }
+  return result
 }
 
 /** A bad setting or config file, reported as Clikt reports its own errors. */
 private fun failed(e: Exception, err: (String) -> Unit): Int {
-    err("Error: ${e.message}\n")
-    return 1
+  err("Error: ${e.message}\n")
+  return 1
 }
 
 suspend fun main(args: Array<String>) {
-    // the banner would end up in the output of every command
-    KotlinLoggingConfiguration.logStartupMessage = false
-    exitProcess(runCli(args.toList()))
+  // the banner would end up in the output of every command
+  KotlinLoggingConfiguration.logStartupMessage = false
+  exitProcess(runCli(args.toList()))
 }

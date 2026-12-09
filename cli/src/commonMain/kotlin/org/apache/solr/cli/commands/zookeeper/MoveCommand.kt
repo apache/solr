@@ -26,21 +26,20 @@ import org.apache.solr.cli.zk.ZkTarget
 /** Moves (renames) a znode. */
 internal class MoveCommand : ZkSubcommand("mv") {
 
-    override fun help(context: Context) = "Move (rename) a ZooKeeper node."
+  override fun help(context: Context) = "Move (rename) a ZooKeeper node."
 
-    override fun helpEpilog(context: Context) =
-        "The 'zk:' prefix is optional. When <destination> ends with '/', the last element of <source> is appended to it."
+  override fun helpEpilog(context: Context) = "The 'zk:' prefix is optional. When <destination> ends with '/', the last element of <source> is appended to it."
 
-    private val source by argument(name = "source").help("The znode to move.")
+  private val source by argument(name = "source").help("The znode to move.")
 
-    private val destination by argument(name = "destination").help("Its new path.")
+  private val destination by argument(name = "destination").help("Its new path.")
 
-    override suspend fun run() {
-        val src = ZkTarget.znode(source, "mv")
-        val dst = ZkTarget.znode(destination, "mv")
-        withZk { zk, host ->
-            info("Moving ZNode $src to $dst on ZooKeeper at $host")
-            zk.mv(src, dst)
-        }
+  override suspend fun run() {
+    val src = ZkTarget.znode(source, "mv")
+    val dst = ZkTarget.znode(destination, "mv")
+    withZk { zk, host ->
+      info("Moving ZNode $src to $dst on ZooKeeper at $host")
+      zk.mv(src, dst)
     }
+  }
 }

@@ -18,9 +18,10 @@
 package org.apache.solr.cli.domain
 
 internal enum class UrlScheme {
-    http,
-    https;
+  http,
+  https,
+  ;
 
-    val isHttps: Boolean
-        get() = this == https
+  val isHttps: Boolean
+    get() = this == https
 }
