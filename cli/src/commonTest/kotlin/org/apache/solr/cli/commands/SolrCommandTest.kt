@@ -67,12 +67,27 @@ class SolrCommandTest {
         assertEquals(
             listOf(
                 "version", "start", "restart", "stop", "healthcheck", "status", "api", "create", "delete",
-                "config", "zk", "snapshot", "assert", "export", "post", "postlogs", "stream", "package", "auth", "settings",
+                "config", "zk", "snapshot", "assert", "export", "post", "postlogs", "stream", "package", "auth", "completion", "settings",
             ),
             names,
         )
         commands.filter { it.startsWith("  ") && !it.startsWith("    ") }.forEach { line ->
             assertTrue(line.trim().contains(' '), "no description for command: ${line.trim()}")
         }
+    }
+
+    @Test
+    fun completionScriptsCoverTheCommandTree() {
+        val (bashCode, bash) = solr("completion", "bash")
+        assertEquals(0, bashCode, bash)
+        assertContains(bash, "complete -F _solr solr")
+        listOf("settings", "snapshot", "--zk-host", "--only-set").forEach { assertContains(bash, it) }
+        listOf("zsh", "fish").forEach { shell ->
+            val (code, script) = solr("completion", shell)
+            assertEquals(0, code, script)
+            assertContains(script, "settings")
+        }
+        val (code, output) = solr("completion", "tcsh")
+        assertEquals(1, code, output)
     }
 }

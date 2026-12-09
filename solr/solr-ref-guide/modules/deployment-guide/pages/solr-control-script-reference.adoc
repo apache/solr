@@ -204,6 +204,19 @@ solr.autoSoftCommit.maxTime: 3000
 |===
 // CLI-SETTINGS-END
 
+== Tab Completion
+
+`bin/solr completion` prints a script that completes the commands and options of `bin/solr` in bash, zsh or fish.
+The script completes the command `solr`, so put Solr's `bin` directory on the `PATH`.
+For bash, add this line to `~/.bashrc`:
+
+[source,bash]
+----
+eval "$(solr completion bash)"
+----
+
+For zsh, add `eval "$(solr completion zsh)"` to `~/.zshrc`; for fish, write the output of `solr completion fish` to `~/.config/fish/completions/solr.fish`.
+
 == SolrCloud Mode
 
 This is the default mode for running Solr.

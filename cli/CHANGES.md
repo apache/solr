@@ -347,6 +347,10 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
   without a key store, ignored config file keys, and config file keys and `SOLR_*` environment
   variables within two edits of a setting; it exits with 1 on errors
 
+## `completion`
+
+- New `solr completion bash|zsh|fish` prints a tab completion script for the command `solr`
+
 ## Tests
 
 Every CATS suite of `solr/packaging/src/test/org/apache/solr/shell` (removed with this CLI) has an end-to-end test in

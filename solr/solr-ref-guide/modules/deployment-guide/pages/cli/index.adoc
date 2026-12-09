@@ -35,6 +35,7 @@ Each command has its own reference page.
 |xref:cli/solr-auth.adoc[bin/solr auth] |Enable or disable basic authentication in SolrCloud, and point the CLI's config file at the credentials.
 |xref:cli/solr-auth-disable.adoc[bin/solr auth disable] |Disable authentication: empty security.json and comment out the auth settings of the config file.
 |xref:cli/solr-auth-enable.adoc[bin/solr auth enable] |Enable basic authentication: write security.json with a user holding every role, the credentials into basicAuth.conf, and the auth settings into the config file.
+|xref:cli/solr-completion.adoc[bin/solr completion] |Print a tab completion script for bash, zsh or fish.
 |xref:cli/solr-config.adoc[bin/solr config] |Set or unset a property of a collection's configuration with the Config API.
 |xref:cli/solr-create.adoc[bin/solr create] |Create a collection or core.
 |xref:cli/solr-delete.adoc[bin/solr delete] |Delete a collection or core.

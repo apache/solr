@@ -19,6 +19,7 @@ package org.apache.solr.cli
 
 import com.charleskorn.kaml.YamlException
 import com.github.ajalt.clikt.command.main
+import com.github.ajalt.clikt.completion.SuspendingCompletionCommand
 import com.github.ajalt.clikt.core.context
 import com.github.ajalt.clikt.core.subcommands
 import io.github.oshai.kotlinlogging.KotlinLoggingConfiguration
@@ -145,6 +146,10 @@ fun solrCommand(
                 EnableCommand(),
                 DisableCommand(),
             ),
+        SuspendingCompletionCommand(
+            help = "Print a tab completion script for bash, zsh or fish. In bash, for example, run: eval \"$(bin/solr completion bash)\"",
+            name = "completion",
+        ),
         SettingsCommand()
             .subcommands(
                 SettingsShowCommand(),

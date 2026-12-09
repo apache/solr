@@ -25,6 +25,7 @@
 *** xref:cli/solr-auth.adoc[auth]
 **** xref:cli/solr-auth-disable.adoc[disable]
 **** xref:cli/solr-auth-enable.adoc[enable]
+*** xref:cli/solr-completion.adoc[completion]
 *** xref:cli/solr-config.adoc[config]
 *** xref:cli/solr-create.adoc[create]
 *** xref:cli/solr-delete.adoc[delete]
