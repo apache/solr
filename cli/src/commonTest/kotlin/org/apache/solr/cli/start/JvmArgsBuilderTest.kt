@@ -89,6 +89,19 @@ class JvmArgsBuilderTest {
     }
 
     @Test
+    fun theModulesSettingReachesTheNode() {
+        val fromFile = JvmArgsBuilder(
+            Settings(listOf(YamlSource("solr.modules:\n  - extraction\n  - ltr\n"))),
+            context(),
+            SolrMode.UserManaged,
+            JavaEnvironment(majorVersion = 21, tmpDir = "/tmp"),
+        ).build().javaArgs
+        assertContains(fromFile, "-Dsolr.modules=extraction,ltr")
+        assertContains(settingsPlan("solr.modules" to "sql, ltr").javaArgs, "-Dsolr.modules=sql,ltr")
+        assertTrue(settingsPlan().javaArgs.none { it.startsWith("-Dsolr.modules") })
+    }
+
+    @Test
     fun theForbiddenConfigsetTypesReachTheNode() {
         assertContains(
             settingsPlan("solr.configset.upload.mimetypes.forbidden" to "application/zip").javaArgs,

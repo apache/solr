@@ -79,6 +79,8 @@ internal class JvmArgsBuilder(
             addAll(settings.getOrNull(SettingKeys.GC_OPTIONS) ?: DEFAULT_GC_OPTIONS)
             addAll(gcLog())
             addAll(accessLists())
+            settings.getOrNull(SettingKeys.MODULES).orEmpty().flatMap { it.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }
+                .takeIf { it.isNotEmpty() }?.let { add("-Dsolr.modules=${it.joinToString(",")}") }
             addAll(jmx(bindHost))
             addAll(cloud())
             add("-Dsolr.logs.dir=$logsDir")
