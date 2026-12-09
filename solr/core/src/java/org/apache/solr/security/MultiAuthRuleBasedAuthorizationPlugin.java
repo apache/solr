@@ -148,7 +148,8 @@ public class MultiAuthRuleBasedAuthorizationPlugin extends RuleBasedAuthorizatio
                 + "' scheme! Did you forget to wrap the command with a scheme object?");
       }
 
-      CommandOperation cmdForPlugin = new CommandOperation(c.name, dataMap.get(scheme));
+      CommandOperation cmdForPlugin =
+          new CommandOperation(c.name, dataMap.values().iterator().next());
       if (applyEditCommandToSchemePlugin(scheme, plugin, cmdForPlugin, latestConf)) {
         madeChanges = true;
       }
