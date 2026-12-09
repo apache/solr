@@ -625,7 +625,7 @@ limitations under the License.
           </div>
           <div id="file-node" ng-show="selectedFile">
             <p id="read-only-file-note" class="clearfix note" ng-show="isReadOnlyFile()"><span>This file is maintained by the Schema Designer and Solr's Config API, so it can't be edited here.</span></p>
-            <textarea name="file-node-text" id="file-node-text" ng-model="fileNodeText" ng-readonly="isReadOnlyFile()" rows="24" cols="62"></textarea>
+            <textarea name="file-node-text" id="file-node-text" aria-label="File contents" ng-model="fileNodeText" ng-readonly="isReadOnlyFile()" rows="24" cols="62"></textarea>
             <div id="save-file-buttons" class="clearfix" ng-hide="isReadOnlyFile()">
               <button id="save-file" type="submit" class="submit" ng-click="updateFile()"><span>Save</span></button>
             </div>

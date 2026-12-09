@@ -775,7 +775,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
   }
 
   // the fields the designer adds or removes with the nested documents setting
-  var NESTED_DOCS_FIELDS = ["_root_", "_nest_path_"];
+  var NESTED_DOCS_FIELDS = new Set(["_root_", "_nest_path_"]);
 
   function toSortedNameAndTypeList(fields, typeAttr, noteFor) {
     var list = [];
@@ -803,7 +803,10 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
     var addChange = function (file, change, path, oldValue, newValue) {
       var known = CONFIG_CHANGE_LABELS[path];
       var text = function (value) {
-        return value === undefined ? undefined : known ? known.format(value) : angular.toJson(value, true);
+        if (value === undefined) {
+          return undefined;
+        }
+        return known ? known.format(value) : angular.toJson(value, true);
       };
       changes.push({file: file, change: change, path: known ? known.label : path, oldText: text(oldValue), newText: text(newValue)});
     };
@@ -874,7 +877,7 @@ solrAdminApp.controller('SchemaDesignerController', function ($scope, $timeout, 
         if (diff.fields && diff.fields.removed) {
           var nestedDocsOff = data.enableNestedDocs === false;
           $scope.schemaDiff.removedFields = toSortedNameAndTypeList(diff.fields.removed, "type", function (field) {
-            return nestedDocsOff && NESTED_DOCS_FIELDS.includes(field.name) ? " (removed because nested documents are off)" : "";
+            return nestedDocsOff && NESTED_DOCS_FIELDS.has(field.name) ? " (removed because nested documents are off)" : "";
           });
         }
         if (diff.fieldTypes && diff.fieldTypes.removed) {
