@@ -20,7 +20,7 @@ junit-bom = "5.13.4"
 kaml = "0.104.0"
 kotlin = "2.4.20"
 kotlinx-coroutines = "1.11.0"
-kotlinx-datetime = "0.7.1"
+kotlinx-datetime = "0.8.0"
 kotlinx-io = "0.9.0"
 kotlinx-serialization = "1.11.0"
 ktor = "3.6.0"
@@ -48,11 +48,9 @@ kotlinx-serialization-core = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
 ktor-bom = { module = "io.ktor:ktor-bom", version.ref = "ktor" }
 ktor-client-cio = { module = "io.ktor:ktor-client-cio" }
-ktor-client-contentNegotiation = { module = "io.ktor:ktor-client-content-negotiation" }
 ktor-client-core = { module = "io.ktor:ktor-client-core" }
 ktor-client-mock = { module = "io.ktor:ktor-client-mock" }
 ktor-network = { module = "io.ktor:ktor-network" }
-ktor-serialization-json = { module = "io.ktor:ktor-serialization-kotlinx-json" }
 oshai-logging = { module = "io.github.oshai:kotlin-logging", version.ref = "oshai-logging" }
 solr-solrj = { module = "org.apache.solr:solr-solrj", version.ref = "solr" }
 solr-solrj-streaming = { module = "org.apache.solr:solr-solrj-streaming", version.ref = "solr" }
