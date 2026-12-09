@@ -53,6 +53,25 @@ class SettingsTest {
     }
 
     @Test
+    fun unknownYamlKeysKeepTheirSpelling() {
+        val yaml = YamlSource(
+            "solr:\n  port: 3\n  autoSoftCommit:\n    maxTime: 3000\nsolr.allowUrls:\n  - http://a\n  - http://b\nlogging: true\n",
+            knownKeys = setOf("solr.port"),
+        )
+        assertEquals(
+            mapOf("solr.autoSoftCommit.maxTime" to "3000", "solr.allowUrls" to "http://a,http://b", "logging" to "true"),
+            yaml.unknownEntries(),
+        )
+    }
+
+    @Test
+    fun nodePropertiesAreTheUnknownSolrKeysAndTheFirstSourceWins() {
+        val first = YamlSource("solr.a: 1\nother: x\n", knownKeys = emptySet())
+        val second = YamlSource("solr.a: 2\nsolr.b: 3\n", knownKeys = emptySet())
+        assertEquals(mapOf("solr.a" to "1", "solr.b" to "3"), Settings(listOf(first, second)).nodeProperties())
+    }
+
+    @Test
     fun aYamlFileOfOnlyCommentsHasNoSettings() {
         assertNull(YamlSource("# solr.port: 3\n\n# another comment\n").get("solr.port"))
     }

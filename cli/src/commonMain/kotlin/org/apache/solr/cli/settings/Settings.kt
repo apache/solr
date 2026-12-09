@@ -21,6 +21,9 @@ package org.apache.solr.cli.settings
 class MissingSettingException(key: SettingKey<*>) :
     IllegalStateException("Setting ${key.key} is required: set it via its option, ${key.envName}, or the config file")
 
+/** Prefix of the unknown config file keys that are passed to the node as system properties. */
+internal const val NODE_PROPERTY_PREFIX = "solr."
+
 /** Resolves settings from [sources], in order of precedence, falling back to the key's default. */
 class Settings(private val sources: List<SettingsSource>) {
 
@@ -33,6 +36,14 @@ class Settings(private val sources: List<SettingsSource>) {
     }
 
     operator fun <T> get(key: SettingKey<T>): T = getOrNull(key) ?: throw MissingSettingException(key)
+
+    /**
+     * Entries of the sources that are not settings of the CLI and whose key starts with `solr.`,
+     * by key as written: system properties for the node, such as `solr.autoSoftCommit.maxTime`.
+     */
+    fun nodeProperties(): Map<String, String> = buildMap {
+        sources.asReversed().forEach { source -> putAll(source.unknownEntries().filterKeys { it.startsWith(NODE_PROPERTY_PREFIX) }) }
+    }
 
     /** These settings, with [values] (canonical key to raw value) taking precedence over every source. */
     fun withOverrides(values: Map<String, String>): Settings = Settings(listOf(MapSource(values)) + sources)

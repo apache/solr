@@ -21,22 +21,41 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.random.Random
 import kotlinx.coroutines.runBlocking
+import kotlinx.io.buffered
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
+import kotlinx.io.files.SystemTemporaryDirectory
+import kotlinx.io.writeString
 import org.apache.solr.cli.runCli
 import org.apache.solr.cli.testing.FakePlatformServices
 
 class SolrCommandTest {
 
-    private fun solr(vararg args: String): Pair<Int, String> = runBlocking {
+    private fun solr(vararg args: String, env: Map<String, String> = emptyMap()): Pair<Int, String> = runBlocking {
         val output = StringBuilder()
         val code = runCli(
             args = args.toList(),
-            env = emptyMap(),
+            env = env,
             out = { output.append(it) },
             err = { output.append(it) },
             platform = FakePlatformServices(),
         )
         code to output.toString()
+    }
+
+    @Test
+    fun unknownConfigKeysOutsideSolrAreReported() {
+        val config = Path(SystemTemporaryDirectory, "solr-cli-config-${Random.nextLong().toULong()}.yaml")
+        SystemFileSystem.sink(config).buffered().use { it.writeString("solr.port: 8999\nsolr.autoSoftCommit.maxTime: 3000\nlogging: true\n") }
+        try {
+            val (_, output) = solr("version", env = mapOf("SOLR_CONFIG" to config.toString()))
+            assertContains(output, "Ignoring 'logging' of the config file")
+            assertTrue("autoSoftCommit" !in output, output)
+        } finally {
+            SystemFileSystem.delete(config)
+        }
     }
 
     @Test

@@ -22,6 +22,9 @@ interface SettingsSource {
 
     /** Returns the raw value of [key], or `null` if this source does not define it. */
     fun get(key: String): String?
+
+    /** Entries that are not settings of the CLI, by their key as written: Java system properties for the node. */
+    fun unknownEntries(): Map<String, String> = emptyMap()
 }
 
 /** Values keyed by canonical key, for example the command line flags that were given. */

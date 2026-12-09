@@ -17,6 +17,7 @@
 
 package org.apache.solr.cli.commands
 
+import org.apache.solr.cli.EchoUtils.warn
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.PrintHelpMessage
@@ -52,6 +53,9 @@ class SolrCommand: SuspendingCliktCommand(name = "solr") {
     override suspend fun run() {
         // Subcommand options are parsed after this, so they see the config file.
         cliSettings().configPath = config
+        cliSettings().ignoredConfigKeys().forEach {
+            warn("Ignoring '$it' of the config file $config: it is no setting, and only keys starting with 'solr.' reach the node.")
+        }
         if (currentContext.invokedSubcommand == null) {
             throw PrintHelpMessage(currentContext, error = true, statusCode = INCOMPLETE_COMMAND)
         }

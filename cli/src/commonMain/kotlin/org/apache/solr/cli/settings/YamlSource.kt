@@ -28,27 +28,49 @@ import com.charleskorn.kaml.YamlScalar
 /**
  * Settings from a YAML config file. Nested maps are flattened to dotted keys, camelCase keys are
  * normalized to kebab-case and lists become whitespace separated values.
+ *
+ * Keys that are no setting of the CLI ([knownKeys]) are kept as written, for [unknownEntries].
  */
-class YamlSource(text: String) : SettingsSource {
+class YamlSource(text: String, private val knownKeys: Set<String> = SettingKeys.all.map { it.key }.toSet()) : SettingsSource {
 
-    private val values: Map<String, String> = try {
-        buildMap { flatten("", Yaml.default.parseToYamlNode(text)) }
+    /** Values by normalized key, and by key as written. */
+    private val entries: List<Entry> = try {
+        buildList { flatten("", "", Yaml.default.parseToYamlNode(text)) }
     } catch (_: EmptyYamlDocumentException) {
         // blank, or only comments
-        emptyMap()
+        emptyList()
     }
+
+    private val values: Map<String, String> = entries.associate { it.key to it.value }
 
     override fun get(key: String): String? = values[key]
 
-    private fun MutableMap<String, String>.flatten(prefix: String, node: YamlNode) {
+    /** List items are joined with commas, the separator of Solr's list properties. */
+    override fun unknownEntries(): Map<String, String> = entries.filter { it.key !in knownKeys }
+        .associate { it.written to if (it.list) it.value.split(LIST_SEPARATOR).filter(String::isNotEmpty).joinToString(",") else it.value }
+
+    private class Entry(val key: String, val written: String, val value: String, val list: Boolean = false)
+
+    private fun MutableList<Entry>.flatten(prefix: String, writtenPrefix: String, node: YamlNode) {
         when (node) {
             is YamlMap -> node.entries.forEach { (name, child) ->
                 val part = name.content.toKebabCase()
-                flatten(if (prefix.isEmpty()) part else "$prefix.$part", child)
+                flatten(
+                    if (prefix.isEmpty()) part else "$prefix.$part",
+                    if (writtenPrefix.isEmpty()) name.content else "$writtenPrefix.${name.content}",
+                    child,
+                )
             }
             // ends with the separator, so one item with spaces stays one item
-            is YamlList -> put(prefix, node.items.joinToString(LIST_SEPARATOR, postfix = LIST_SEPARATOR) { (it as? YamlScalar)?.content.orEmpty() })
-            is YamlScalar -> put(prefix, node.content)
+            is YamlList -> add(
+                Entry(
+                    prefix,
+                    writtenPrefix,
+                    node.items.joinToString(LIST_SEPARATOR, postfix = LIST_SEPARATOR) { (it as? YamlScalar)?.content.orEmpty() },
+                    list = true,
+                ),
+            )
+            is YamlScalar -> add(Entry(prefix, writtenPrefix, node.content))
             is YamlNull -> Unit
             else -> Unit
         }
