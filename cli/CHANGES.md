@@ -364,6 +364,8 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - New `solr tls create|import-ca|info`: self-signed key stores for given hosts, CA import into the
   trust store, and certificate expiry; `start` and `doctor` warn 30 days before the node's
   certificate expires
+- New `solr backup create|list|restore|delete` for incremental collection backups through the
+  Collections API
 - New `solr config show [--only-set]` prints every setting that has a value, where the value comes
   from (an environment variable, the config file or the default) and the config file keys passed to
   the nodes; passwords, credentials and secret `-D` assignments are masked
