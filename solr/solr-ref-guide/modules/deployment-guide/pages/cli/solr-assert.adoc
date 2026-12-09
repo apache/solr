@@ -15,91 +15,60 @@
 // specific language governing permissions and limitations
 // under the License.
 //
-// DO NOT EDIT -- this page is auto-generated from picocli annotations.
-// To update: modify the @Command/@Option annotations in the Java source, then run:
-//   ./gradlew :solr:solr-ref-guide:generateCliDocs
+// DO NOT EDIT -- this page is generated from the help of the CLI in cli/.
+// To update it, change the help there and run:
+//   ./gradlew -p cli generateRefGuidePages
 
 = bin/solr assert
 :page-toclevels: 2
 
-
-// tag::picocli-generated-man-section-synopsis[]
 == Synopsis
 
 ....
-bin/solr assert [-hv] [--exitcode] [--message=message] [--same-user=directory]
-                [--timeout=ms] [-u=<credentials>] [--root | --not-root]
-                [--started=url | --not-started=url] [--exists=directory |
-                --not-exists=directory] [--cloud=url | --not-cloud=url]
+bin/solr assert [<options>]
 ....
 
-// end::picocli-generated-man-section-synopsis[]
-
-// tag::picocli-generated-man-section-description[]
 == Description
 
-Asserts various conditions and exits with an error code if there are failures, else continues with no output.
+Assert conditions about the user, directories and running Solr nodes.
 
-// end::picocli-generated-man-section-description[]
-
-// tag::picocli-generated-man-section-options[]
 == Options
 
-*--cloud*=_url_::
-  Asserts that Solr is running in cloud mode.  Also fails if Solr not running.  URL should be for root Solr path.
-
-*--exists*=_directory_::
-  Asserts that directory <directory> exists.
-
-*--exitcode*::
-  Return an exit code instead of printing error message on assert fail.
-
-*-h*, *--help*::
-  Print this help message and exit.
-
-*--message*=_message_::
-  Exception message to be used in place of the default error message.
-
-*--not-cloud*=_url_::
-  Asserts that Solr is not running in cloud mode.  Also fails if Solr not running.  URL should be for root Solr path.
-
-*--not-exists*=_directory_::
-  Asserts that directory <directory> does NOT exist.
-
-*--not-root*::
-  Asserts that we are NOT the root user.
-
-*--not-started*=_url_::
-  Asserts that Solr is NOT running on a certain URL. Default timeout is 1000ms.
-
-*--root*::
-  Asserts that we are the root user.
-
-*--same-user*=_directory_::
-  Asserts that we run as same user that owns <directory>.
+*--root*, *--not-root*::
+  Assert that the CLI does (--root) or does not (--not-root) run as root.
 
 *--started*=_url_::
-  Asserts that Solr is running on a certain URL. Default timeout is 1000ms.
+  Assert that Solr runs at the URL, waiting up to --timeout.
+
+*--not-started*=_url_::
+  Assert that Solr does not run at the URL, waiting up to --timeout for it to stop.
+
+*--cloud*=_url_::
+  Assert that Solr runs in SolrCloud mode at the URL.
+
+*--not-cloud*=_url_::
+  Assert that Solr runs in user-managed mode at the URL.
+
+*--exists*=_dir_::
+  Assert that the directory exists.
+
+*--not-exists*=_dir_::
+  Assert that the directory does not exist.
+
+*--same-user*=_dir_::
+  Assert that the CLI runs as the user who owns the directory.
+
+*--message*=_text_::
+  Message to fail with instead of the assertion's own.
 
 *--timeout*=_ms_::
-  Timeout in ms for commands supporting a timeout.
+  How long to wait for --started and --not-started. Default: `1000`.
 
-*-u*, *--credentials*=_<credentials>_::
-  Credentials in the format username:password. Example: --credentials solr:SolrRocks
+*--exit-code*::
+  Exit with the number of failed assertions instead of a message.
 
-*-v*, *--verbose*::
-  Enable verbose mode.
+*-u*, *--credentials*=_user:password_::
+  Credentials in the format username:password.
 
-// end::picocli-generated-man-section-options[]
-
-// tag::picocli-generated-man-section-footer[]
-== Examples
-[%hardbreaks]
-  # Assert Solr is running before continuing
-  bin/solr assert --started http://localhost:8983 --timeout 5000
-
-[%hardbreaks]
-  # Assert we are not running as root
-  bin/solr assert --not-root
-
-// end::picocli-generated-man-section-footer[]
+*-h*, *--help*::
+  Show this message and exit

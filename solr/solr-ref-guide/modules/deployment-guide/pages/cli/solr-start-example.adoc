@@ -1,0 +1,109 @@
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+//
+// DO NOT EDIT -- this page is generated from the help of the CLI in cli/.
+// To update it, change the help there and run:
+//   ./gradlew -p cli generateRefGuidePages
+
+= bin/solr start example
+:page-toclevels: 2
+
+== Synopsis
+
+....
+bin/solr start example [<options>] <name>
+....
+
+== Description
+
+Start Solr with one of the bundled examples.
+
+== Options
+
+*--server-dir*=_dir_::
+  Path to the Solr server directory. Defaults to server in the install directory.
+
+*--solr-home*=_dir_::
+  Solr creates core directories under this directory. Defaults to solr in the server directory.
+
+*--data-home*=_dir_::
+  Directory for index data. If not set, Solr keeps data in the Solr home.
+
+*--logs-dir*=_dir_::
+  Directory for log files. Defaults to logs in the server directory.
+
+*-p*, *--port*=_port_::
+  Specify the port to start the Solr HTTP listener on.
+
+*--host*=_host_::
+  Specify the hostname for this Solr instance.
+
+*-z*, *--zk-host*=_url_::
+  ZooKeeper connection string; ignored in user-managed mode. Without it, an embedded ZooKeeper starts.
+
+*-m*, *--memory*=_size_::
+  Sets the min (-Xms) and max (-Xmx) heap size for the JVM, such as: -m 4g. Defaults to 512m.
+
+*--cloud*, *--user-managed*::
+  Start Solr in SolrCloud mode (default) or in user-managed (standalone) mode. Default: `Cloud`.
+
+*--jvm-opts*=_opts_::
+  Additional parameters for the JVM, quoted, such as: --jvm-opts "-Dfoo=bar -Xss512k".
+
+*-D*=_key=value_::
+  A Java system property for Solr, such as -Dsolr.modules=sql; may be repeated.
+
+*-j*, *--jetty-config*=_opts_::
+  Additional parameters for Jetty, quoted.
+
+*-f*, *--foreground*::
+  Start Solr in the foreground; default starts it in the background and writes its output to solr-<port>-console.log.
+
+*--wait*=_seconds_::
+  Seconds to wait for Solr to answer after it was started.
+
+*--force*::
+  Start Solr even if it is run as root.
+
+*--verbose*::
+  Print what is being done.
+
+*-q*, *--quiet*::
+  Set the default log level of Solr to WARN instead of INFO.
+
+*--no-prompt*::
+  Don't prompt for input; accept all defaults when running examples that accept user input.
+
+*--script-inputs*=_values_::
+  Comma-separated answers to the prompts of the cloud example, such as: --script-inputs 1,8983,gettingstarted,2,2,_default.
+
+*--example-dir*=_dir_::
+  Directory with the example data; defaults to the example directory next to the server directory.
+
+*-h*, *--help*::
+  Show this message and exit
+
+== Arguments
+
+_<name>_::
+  *(required)* cloud: SolrCloud cluster on this machine; secure: two HTTPS nodes with authentication and ZooKeeper ACLs; techproducts: Solr's core features with sample data; schemaless: schema inferred while indexing; films: _default configset with fields added through the API.
+
+== Notes
+
+....
+Examples: 'solr start example cloud' runs an interactive session to set up a local SolrCloud cluster; 'solr start example techproducts' starts one node with the techproducts collection and its documents.
+....

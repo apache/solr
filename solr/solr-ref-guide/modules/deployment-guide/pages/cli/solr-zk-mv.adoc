@@ -15,77 +15,56 @@
 // specific language governing permissions and limitations
 // under the License.
 //
-// DO NOT EDIT -- this page is auto-generated from picocli annotations.
-// To update: modify the @Command/@Option annotations in the Java source, then run:
-//   ./gradlew :solr:solr-ref-guide:generateCliDocs
+// DO NOT EDIT -- this page is generated from the help of the CLI in cli/.
+// To update it, change the help there and run:
+//   ./gradlew -p cli generateRefGuidePages
 
 = bin/solr zk mv
 :page-toclevels: 2
 
-
-// tag::picocli-generated-man-section-synopsis[]
 == Synopsis
 
 ....
-bin/solr zk mv [-hv] [-s=<solrConnection>] [--solr-url=<solrUrl>]
-               [-u=<credentials>] [-z=<zkHost>] <src> <dst>
+bin/solr zk mv [<options>] <source> <destination>
 ....
 
-// end::picocli-generated-man-section-synopsis[]
-
-// tag::picocli-generated-man-section-description[]
 == Description
 
-Move (rename) a znode on ZooKeeper.
+Move (rename) a ZooKeeper node.
 
-<src>, <dest> : ZooKeeper nodes, the 'zk:' prefix is optional.
-If <dest> ends with '/', then <dest> will be a parent znode
-and the last element of the <src> path will be appended.
-
-// end::picocli-generated-man-section-description[]
-
-// tag::picocli-generated-man-section-options[]
 == Options
 
-*-h*, *--help*::
-  Print this help message and exit.
+*-z*, *--zk-host*=_host:port_::
+  ZooKeeper connection string, with an optional chroot. Overrides solr.zk.host.
 
-*-s*, *--solr-connection*=_<solrConnection>_::
-  Zookeeper or HTTP(s) connection string; unnecessary if SOLR_CONNECTION is defined in solr.in.sh; otherwise, defaults to localhost:9983.
+*-s*, *--solr-url*=_url_::
+  Base URL of a Solr node, such as http://localhost:8983. Overrides solr.url.
 
-*--solr-url*=_<solrUrl>_::
-  Base Solr URL, which can be used to determine the zk-host if --zk-host is not known
+*--solr-connection*=_url|zk-host_::
+  A Solr URL or a ZooKeeper connection string, whichever is at hand.
 
-*-u*, *--credentials*=_<credentials>_::
+*-u*, *--credentials*=_user:password_::
   Credentials in the format username:password. Example: --credentials solr:SolrRocks
 
+*--timeout*=_ms_::
+  Timeout in milliseconds to use for ZooKeeper client connections. Default: `30000`.
+
 *-v*, *--verbose*::
-  Enable verbose mode.
+  Print more about what is done.
 
-*-z*, *--zk-host*=_<zkHost>_::
-  Zookeeper connection string; unnecessary if ZK_HOST is defined in solr.in.sh; otherwise, defaults to localhost:9983.
+*-h*, *--help*::
+  Show this message and exit
 
-// end::picocli-generated-man-section-options[]
-
-// tag::picocli-generated-man-section-arguments[]
 == Arguments
 
-_<src>_::
-  *(required)* Source ZooKeeper znode path (zk: prefix optional).
+_<source>_::
+  *(required)* The znode to move.
 
-_<dst>_::
-  *(required)* Destination ZooKeeper znode path (zk: prefix optional).
+_<destination>_::
+  *(required)* Its new path.
 
-// end::picocli-generated-man-section-arguments[]
+== Notes
 
-// tag::picocli-generated-man-section-footer[]
-== Examples
-[%hardbreaks]
-  # Rename a configset
-  bin/solr zk mv /configs/oldconfig /configs/myconfig -z localhost:9983
-
-[%hardbreaks]
-  # Move a node into a parent znode
-  bin/solr zk mv /configs/myconfig /configs/ -z localhost:9983
-
-// end::picocli-generated-man-section-footer[]
+....
+The 'zk:' prefix is optional. When <destination> ends with '/', the last element of <source> is appended to it.
+....

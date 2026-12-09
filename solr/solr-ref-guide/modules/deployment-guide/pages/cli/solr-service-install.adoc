@@ -1,0 +1,64 @@
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+//
+// DO NOT EDIT -- this page is generated from the help of the CLI in cli/.
+// To update it, change the help there and run:
+//   ./gradlew -p cli generateRefGuidePages
+
+= bin/solr service install
+:page-toclevels: 2
+
+== Synopsis
+
+....
+bin/solr service install [<options>] <archive>
+....
+
+== Description
+
+Install Solr from a distribution archive as a systemd service: extract it, create the user, write the unit and the config file /etc/default/<service-name>.yaml, then enable and start the service.
+
+== Options
+
+*--service-name*=_name_::
+  Name of the service; solr by default. Default: `solr`.
+
+*--var-dir*=_dir_::
+  Directory for live / writable Solr files, such as logs, pid files, and index data; /var/<service-name> by default.
+
+*--extract-dir*=_dir_::
+  Directory to extract the archive into; it must exist. /opt by default. Default: `/opt`.
+
+*-p*, *--port*=_int_::
+  Port Solr should bind to; 8983 by default. Default: `8983`.
+
+*--user*=_name_::
+  User to own the Solr files and run Solr as, created if it does not exist; solr by default. Default: `solr`.
+
+*--upgrade*::
+  Upgrade Solr: replace the unit and the symlink of an earlier installation.
+
+*--no-start*::
+  Do not start the service after installing it, and do not require Java.
+
+*-h*, *--help*::
+  Show this message and exit
+
+== Arguments
+
+_<archive>_::
+  *(required)* The Solr distribution archive, such as solr-10.0.0.tgz.

@@ -1,0 +1,62 @@
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+//
+// DO NOT EDIT -- this page is generated from the help of the CLI in cli/.
+// To update it, change the help there and run:
+//   ./gradlew -p cli generateRefGuidePages
+
+= bin/solr zk upload
+:page-toclevels: 2
+
+== Synopsis
+
+....
+bin/solr zk upload [<options>]
+....
+
+== Description
+
+Upload a configset to ZooKeeper.
+
+== Options
+
+*-z*, *--zk-host*=_host:port_::
+  ZooKeeper connection string, with an optional chroot. Overrides solr.zk.host.
+
+*-s*, *--solr-url*=_url_::
+  Base URL of a Solr node, such as http://localhost:8983. Overrides solr.url.
+
+*--solr-connection*=_url|zk-host_::
+  A Solr URL or a ZooKeeper connection string, whichever is at hand.
+
+*-u*, *--credentials*=_user:password_::
+  Credentials in the format username:password. Example: --credentials solr:SolrRocks
+
+*--timeout*=_ms_::
+  Timeout in milliseconds to use for ZooKeeper client connections. Default: `30000`.
+
+*-v*, *--verbose*::
+  Print more about what is done.
+
+*--conf-name*=_name_::
+  *(required)* Name of the configset in ZooKeeper.
+
+*--conf-dir*=_dir_::
+  *(required)* Directory with solrconfig.xml (or its conf directory), or the name of a configset bundled with Solr.
+
+*-h*, *--help*::
+  Show this message and exit

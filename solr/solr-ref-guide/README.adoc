@@ -21,8 +21,9 @@ This is the source for the Solr Reference Guide.
 Raw content is stored in Asciidoc (`.adoc`) formatted files in the `modules/` directory.
 
 One directory is an exception: `modules/deployment-guide/pages/cli/` holds the `bin/solr` command reference pages,
-which are generated from the picocli annotations in the Java source by `./gradlew :solr:solr-ref-guide:generateCliDocs`.
-Every `solr-*.adoc` file there is generated and must not be edited by hand; edit the annotations and regenerate.
+which are generated from the help of the command line tool in `cli/` by `./gradlew -p cli generateRefGuidePages`.
+Every `solr-*.adoc` file there is generated and must not be edited by hand; edit the help in `cli/` and regenerate.
+`./gradlew -p cli check` fails when the pages differ from the help.
 Only `index.adoc` in that directory is hand-written.
 See `../../dev-docs/ref-guide/antora.adoc` for details.
 
