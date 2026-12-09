@@ -32,7 +32,7 @@ To start an example instance of Solr using these configs, run the following comm
 
 [source,bash]
 ----
-bin/solr start -e schemaless
+bin/solr start example schemaless
 ----
 
 This will launch a single Solr server, and automatically create a collection (named "```gettingstarted```") that contains only three fields in the initial schema: `id`, `\_version_`, and `\_text_`.

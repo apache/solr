@@ -67,7 +67,7 @@ Basic authentication username and password separated by a `:` character.
 This parameter is unnecessary if `SOLR_AUTH_TYPE` is defined in `solr.in.sh` or `solr.in.cmd`.
 
 +
-*Example*: `bin/solr postlogs --url http://localhost:8983/solr/logs --rootdir /var/logs/solrlogs`
+*Example*: `bin/solr postlogs -s http://localhost:8983 -c logs --root-dir /var/logs/solrlogs`
 
 
 The example above will index all the log files under `/var/logs/solrlogs` to the `logs` collection found at the base url `http://localhost:8983/solr`.

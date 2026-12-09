@@ -1286,7 +1286,7 @@ EOF
 +
 [source,bash]
 ----
-./bin/solr zk upconfig -n cuvs_vectors -d cuvs_configset/conf && ./bin/solr create -c vectors -n cuvs_vectors
+./bin/solr zk upload --conf-name cuvs_vectors --conf-dir cuvs_configset/conf && ./bin/solr create -c vectors --conf-name cuvs_vectors
 ----
 
 . Index documents

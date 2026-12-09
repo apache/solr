@@ -54,7 +54,7 @@ List of options:
                                                   documents to Solr.  Only works with files mode.
     --format                                      sends application/json content as Solr commands to /update instead of
                                                   /update/json/docs.
- -ft,--filetypes <<type>[,<type>,...]>            default:
+ -ft,--file-types <<type>[,<type>,...]>            default:
                                                   xml,json,jsonl,ndjson,csv,pdf,doc,docx,ppt,pptx,xls,xlsx,odt,odp,ods,ott,otp,
                                                   ots,rtf,htm,html,txt,log
  -h,--help                                        Print this message.
@@ -118,10 +118,10 @@ Index all CSV and JSON files into `gettingstarted` from current directory:
 
 [,bash]
 ----
-bin/solr post -c gettingstarted --filetypes json,csv .
+bin/solr post -c gettingstarted --file-types json,csv .
 ----
 
-`--filetypes` also applies to files named on the command line, including a shell-expanded `*`.
+`--file-types` also applies to files named on the command line, including a shell-expanded `*`.
 A file with any other extension is skipped with a warning, unless `--type` is set.
 
 Index a tab-separated file into `gettingstarted`:
@@ -156,7 +156,7 @@ Automatically detect content types in a folder, but limit it to PPT and HTML fil
 
 [,bash]
 ----
-bin/solr post --solr-url http://localhost:8983 --name gettingstarted --filetypes ppt,html afolder/
+bin/solr post --solr-url http://localhost:8983 --name gettingstarted --file-types ppt,html afolder/
 ----
 
 === Indexing to a Password Protected Solr (Basic Auth)

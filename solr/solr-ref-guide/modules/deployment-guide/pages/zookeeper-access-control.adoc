@@ -443,7 +443,7 @@ Windows::
 ====
 [source,powershell]
 ----
-bin/solr.cmd zk updateacls /zk-path
+bin\solr.bat zk updateacls /zk-path
 ----
 ====
 ======

@@ -101,7 +101,7 @@ All of the examples in this section assume you are running the "techproducts" So
 
 [source,bash]
 ----
-bin/solr start -e techproducts
+bin/solr start example techproducts
 ----
 
 To return summary information about the index:

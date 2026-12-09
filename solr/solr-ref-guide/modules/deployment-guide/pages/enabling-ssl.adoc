@@ -137,7 +137,7 @@ When you start Solr, the `bin/solr` script includes these settings and will pass
 
 === Start SolrCloud
 
-NOTE: If you have defined `ZK_HOST` in `solr.in.sh`/`solr.in.cmd` (see xref:zookeeper-ensemble.adoc#updating-solr-include-files[Updating Solr Include Files]) you can omit `-z <zk host string>` from all of the `bin/solr`/`bin\solr.cmd` commands below.
+NOTE: If you have defined `ZK_HOST` in `solr.in.sh`/`solr.in.cmd` (see xref:zookeeper-ensemble.adoc#updating-solr-include-files[Updating Solr Include Files]) you can omit `-z <zk host string>` from all of the `bin/solr`/`bin\solr.bat` commands below.
 
 Start each Solr node with the Solr control script as shown in the examples below.
 Customize the values for the parameters shown as necessary and add any used in your system.
@@ -160,7 +160,7 @@ Windows::
 ====
 [source,powershell]
 ----
-bin\solr.cmd start --solr-home cloud\node1 -z server1:2181,server2:2181,server3:2181
+bin\solr.bat start --solr-home cloud\node1 -z server1:2181,server2:2181,server3:2181
 
 ----
 ====
@@ -187,7 +187,7 @@ Windows::
 ====
 [source,powershell]
 ----
-bin\solr.cmd start --user-managed -p 8984
+bin\solr.bat start --user-managed -p 8984
 ----
 ====
 ======
@@ -247,7 +247,7 @@ Windows::
 ====
 [source,powershell]
 ----
-bin\solr.cmd create -c mycollection --shards 2
+bin\solr.bat create -c mycollection --shards 2
 ----
 ====
 ======
