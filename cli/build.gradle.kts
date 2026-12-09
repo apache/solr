@@ -102,6 +102,21 @@ tasks.withType<Test>().configureEach {
     useJUnitPlatform()
 }
 
+// The main class of the launcher is compiled for Java 8, so that an older Java gets a message
+// instead of a class version error.
+val compileLauncher = tasks.register<JavaCompile>("compileLauncher") {
+    source = fileTree("src/launcher/java")
+    classpath = files()
+    destinationDirectory = layout.buildDirectory.dir("classes/java/launcher")
+    options.release = 8
+    // javac warns that release 8 is obsolete
+    options.compilerArgs.add("-Xlint:-options")
+}
+
+tasks.named<Jar>("jvmJar") { from(compileLauncher) }
+
+tasks.named<Test>("jvmTest") { classpath += files(compileLauncher) }
+
 // The Gradle `application` plugin does not combine with Kotlin Multiplatform, so the launcher
 // scripts (the only scripts left in the distribution) are generated here.
 val jvmMainCompilation = kotlin.jvm().compilations.getByName("main")
@@ -115,7 +130,7 @@ val startScripts = tasks.register<CreateStartScripts>("startScripts") {
     applicationName = "solr"
     // SOLR_OPTS, which the name would pick, is for the nodes; the CLI's own JVM takes SOLR_TOOL_OPTS, as with bin/solr
     optsEnvironmentVar = "SOLR_TOOL_OPTS"
-    mainClass.set("org.apache.solr.cli.MainKt")
+    mainClass.set("org.apache.solr.cli.Launcher")
     outputDir = layout.buildDirectory.dir("scripts").get().asFile
     classpath = runtimeFiles
     // The launcher is the distribution's bin/solr, so the Solr installation is the application home.

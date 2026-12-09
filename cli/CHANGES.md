@@ -21,6 +21,8 @@
 
 - `bin/solr` and `bin/solr.bat` are generated launchers of the CLI, which runs on its own JVM with
   its jars in `lib/cli`; `bin/solr.cmd` is gone, Windows uses `bin\solr.bat`
+- On a Java older than 21, `bin/solr` says which Java it needs and exits with 1, instead of failing
+  with a class version error
 - `bin/solr snapshot-create` is now `bin/solr snapshot create`
 - `bin/solr snapshot-delete` is now `bin/solr snapshot delete`
 - `bin/solr snapshot-describe` is now `bin/solr snapshot describe`

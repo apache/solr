@@ -61,7 +61,6 @@ class SolrCommand: SuspendingCliktCommand(name = "solr") {
         if (currentContext.invokedSubcommand == null) {
             throw PrintHelpMessage(currentContext, error = true, statusCode = INCOMPLETE_COMMAND)
         }
-        // TODO Verify java min version requirement
     }
 
     override fun helpEpilog(context: Context): String {
