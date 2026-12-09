@@ -33,47 +33,14 @@ The `--help` (or simply `-h`) option will output information on its usage (i.e.,
 
 == Using the bin/solr post Command
 
-You must either specify `url` that is the full path to the update handler or provide a `c` collection/core name when using `bin/solr post`.
+`bin/solr post` sends files, web pages, its arguments or standard input to a collection, named with `-c`:
 
-This specifies the same target collection: `-url http://localhost:8983/gettingstarted/update` or `-c gettingstarted`.
-
-
-The basic usage of `bin/solr post` is:
-
-[source,plain]
+[source,bash]
 ----
-usage: bin/solr post [-c <NAME>] [--delay <delay>] [--dry-run] [--format] [-ft <<type>[,<type>,...]>] [-h] [--mode
-       <mode>] [-o] [--params <<key>=<value>[&<key>=<value>...]>] [-r <recursive>] [-s <HOST>] [--skip-commit] [-t
-       <content-type>] [-u <credentials>] [--verbose]
-
-List of options:
- -c,--name <NAME>                                 Name of the collection.
-    --delay <delay>                               If recursive then delay will be the wait time between posts.  default:
-                                                  10 for web, 0 for files
-    --dry-run                                     Performs a dry run of the posting process without actually sending
-                                                  documents to Solr.  Only works with files mode.
-    --format                                      sends application/json content as Solr commands to /update instead of
-                                                  /update/json/docs.
- -ft,--file-types <<type>[,<type>,...]>            default:
-                                                  xml,json,jsonl,ndjson,csv,pdf,doc,docx,ppt,pptx,xls,xlsx,odt,odp,ods,ott,otp,
-                                                  ots,rtf,htm,html,txt,log
- -h,--help                                        Print this message.
-    --mode <mode>                                 Specifies how to run: 'files' crawls local directories, 'web' crawls
-                                                  websites, 'args' processes positional arguments, and 'stdin' reads
-                                                  standard input stream. Default: files.
- -o,--optimize                                    Issue an optimize at end of posting documents.
-    --params <<key>=<value>[&<key>=<value>...]>   Values must be URL-encoded; these pass through to Solr update request.
- -r,--recursive <recursive>                       For web crawl, how deep to go. default: 1
- -s,--solr-url <HOST>                             Base Solr URL, which can be used to determine the zk-host if that's
-                                                  not known; defaults to: http://localhost:8983.
-    --skip-commit                                 Do not 'commit', and thus changes won't be visible till a commit
-                                                  occurs.
- -t,--type <content-type>                         Specify a specific mimetype to use, such as application/json.
- -u,--credentials <credentials>                   Credentials in the format username:password. Example: --credentials
-                                                  solr:SolrRocks
-    --verbose                                     Enable verbose command output.
-
+bin/solr post -c gettingstarted example/exampledocs/*.json
 ----
+
+See xref:deployment-guide:cli/solr-post.adoc[] for every option, or run `bin/solr post --help`.
 
 == Examples Using bin/solr post
 

@@ -284,7 +284,7 @@ When running Solr as a user-managed cluster and using the `shards` parameter, a 
 +
 In SolrCloud mode, the allow-list is automatically configured to include all live nodes in the cluster.
 +
-The allow-list can also be configured with the `solr.security.allow.urls` system property in `solr.in.sh` / `solr.in.cmd`.
+The allow-list can also be configured with the `solr.security.allow.urls` system property, for example in `solr.opts` of the config file of `bin/solr` (see xref:deployment-guide:solr-control-script-reference.adoc#settings[Settings]).
 If you need to disable this feature for backwards compatibility, you can set the system property `solr.security.allow.urls.enabled=false`.
 
 [#allow-zk-hosts]
@@ -303,7 +303,7 @@ Matching is character-for-character against the full connection string -- e.g. `
 The local ensemble's value includes any chroot suffix configured at startup: if Solr was started with `-DzkHost=zk1:2181/solr`, then `zkHost="zk1:2181/solr"` is allowed but `zkHost="zk1:2181"` is not unless listed.
 A value that is not allowed is rejected with an error mentioning `allowZkHosts`.
 +
-The allow-list can also be configured with the `solr.security.allow.zk.hosts` system property in `solr.in.sh` / `solr.in.cmd`.
+The allow-list can also be configured with the `solr.security.allow.zk.hosts` system property, for example in `solr.opts` of the config file of `bin/solr`.
 
 `hideStackTrace`::
 +

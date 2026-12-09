@@ -43,7 +43,7 @@ When it's done start the second node, and tell it how to connect to ZooKeeper:
 bin/solr start -p 7574 --solr-home example/cloud/node2/solr -z localhost:9983
 ----
 
-NOTE: If you have defined `ZK_HOST` in `solr.in.sh`/`solr.in.cmd` (see xref:deployment-guide:zookeeper-ensemble#updating-solr-include-files[Updating Solr Include Files]) you can omit `-z <zk host string>` from the above command.
+NOTE: If you have set `SOLR_ZK_HOST`, or `solr.zk.host` in the config file of `bin/solr` (see xref:deployment-guide:zookeeper-ensemble.adoc#setting-the-zookeeper-connection-string[Setting the ZooKeeper Connection String]), you can omit `-z <zk host string>` from the above command.
 
 === Create a New Collection
 

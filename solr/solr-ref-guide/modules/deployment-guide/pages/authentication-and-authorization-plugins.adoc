@@ -98,7 +98,7 @@ Then use the `bin/solr zk` command to upload the file:
 >bin/solr zk cp ./security.json zk:security.json -z localhost:2181
 ----
 
-NOTE: If you have defined `ZK_HOST` in `solr.in.sh`/`solr.in.cmd` (see xref:zookeeper-ensemble.adoc#updating-solr-include-files[Updating Solr Include Files]) you can omit `-z <zk host string>` from the above command.
+NOTE: If you have set `SOLR_ZK_HOST`, or `solr.zk.host` in the config file of `bin/solr` (see xref:zookeeper-ensemble.adoc#setting-the-zookeeper-connection-string[Setting the ZooKeeper Connection String]), you can omit `-z <zk host string>` from the above command.
 
 [WARNING]
 ====

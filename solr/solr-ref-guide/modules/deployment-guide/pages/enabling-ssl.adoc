@@ -63,73 +63,38 @@ If you want to use curl on OS X Yosemite (10.10), you'll need to create a certif
 openssl pkcs12 -nokeys -in solr-ssl.keystore.p12 -out solr-ssl.cacert.pem
 ----
 
-=== Set Common SSL-Related Environment Variables
+=== Set Common SSL-Related Settings
 
-The Solr Control Script is already setup to pass SSL-related environment variables.
-To activate the SSL settings, uncomment and update the set of variables beginning with `SOLR_SSL_*` in `bin/solr.in.sh` on *nix systems or `bin\solr.in.cmd` on Windows.
+`bin/solr` passes the SSL settings to Solr.
+Set them in the config file of `bin/solr` (see xref:solr-control-script-reference.adoc#settings[Settings]).
+If you set up Solr as a service on Linux using the steps outlined in xref:taking-solr-to-production.adoc[], that is `/etc/default/solr.yaml`.
 
-[tabs#solr-in]
-======
-*nix::
-+
-====
-NOTE: If you setup Solr as a service on Linux using the steps outlined in xref:taking-solr-to-production.adoc[], then make these changes in `/var/solr/solr.in.sh`.
-
-.solr.in.sh
-
-[source,bash]
+[source,yaml]
 ----
-# Enables HTTPS. It is implicitly true if you set SOLR_SSL_KEY_STORE. Use this config
-# to enable https module with custom jetty configuration.
-SOLR_SSL_ENABLED=true
-# Uncomment to set SSL-related system properties
+# Enables HTTPS
+solr.ssl.enabled: true
 # Be sure to update the paths to the correct keystore for your environment
-SOLR_SSL_KEY_STORE=etc/solr-ssl.keystore.p12
-SOLR_SSL_KEY_STORE_PASSWORD=secret
-SOLR_SSL_TRUST_STORE=etc/solr-ssl.keystore.p12
-SOLR_SSL_TRUST_STORE_PASSWORD=secret
+solr.ssl.key-store: etc/solr-ssl.keystore.p12
+solr.ssl.key-store-password: secret
+solr.ssl.trust-store: etc/solr-ssl.keystore.p12
+solr.ssl.trust-store-password: secret
 # Require clients to authenticate
-SOLR_SSL_NEED_CLIENT_AUTH=false
+solr.ssl.client.need-auth.enabled: false
 # Enable clients to authenticate (but not require)
-SOLR_SSL_WANT_CLIENT_AUTH=false
+solr.ssl.client.want-auth.enabled: false
 # SSL Certificates contain host/ip "peer name" information that is validated by default. Setting
 # this to false can be useful to disable these checks when re-using a certificate on many hosts.
 # This will also be used for the default value of whether SNI Host checking should be enabled.
-SOLR_SSL_CHECK_PEER_NAME=true
+solr.ssl.check-peer-name.enabled: true
 ----
-====
 
-Windows::
-+
-====
-.solr.in.cmd
-[source,powershell]
-----
-REM Enables HTTPS. It is implicitly true if you set SOLR_SSL_KEY_STORE. Use this config
-REM to enable https module with custom jetty configuration.
-set SOLR_SSL_ENABLED=true
-REM Uncomment to set SSL-related system properties
-REM Be sure to update the paths to the correct keystore for your environment
-set SOLR_SSL_KEY_STORE=etc/solr-ssl.keystore.p12
-set SOLR_SSL_KEY_STORE_PASSWORD=secret
-set SOLR_SSL_TRUST_STORE=etc/solr-ssl.keystore.p12
-set SOLR_SSL_TRUST_STORE_PASSWORD=secret
-REM Require clients to authenticate
-set SOLR_SSL_NEED_CLIENT_AUTH=false
-REM Enable clients to authenticate (but not require)
-set SOLR_SSL_WANT_CLIENT_AUTH=false
-REM SSL Certificates contain host/ip "peer name" information that is validated by default. Setting
-REM this to false can be useful to disable these checks when re-using a certificate on many hosts.
-REM This will also be used for the default value of whether SNI Host checking should be enabled.
-set SOLR_SSL_CHECK_PEER_NAME=true
-----
-====
-======
+Each setting can also be given as an environment variable, such as `SOLR_SSL_ENABLED=true` and `SOLR_SSL_KEY_STORE=etc/solr-ssl.keystore.p12`.
+Setting a key store does not turn HTTPS on by itself; `solr.ssl.enabled` does.
 
 .Client Authentication Settings
-WARNING: Enable either `SOLR_SSL_NEED_CLIENT_AUTH` or `SOLR_SSL_WANT_CLIENT_AUTH` but not both at the same time.
+WARNING: Enable either `solr.ssl.client.need-auth.enabled` or `solr.ssl.client.want-auth.enabled` but not both at the same time.
 They are mutually exclusive and Jetty will select one of them which may not be what you expect.
-`SOLR_SSL_CLIENT_HOSTNAME_VERIFICATION` should be set to false if you want to disable hostname verification for client certificates.
+`solr.ssl.client.hostname-verification.enabled` should be set to false if you want to disable hostname verification for client certificates.
 
 When you start Solr, the `bin/solr` script includes these settings and will pass them as system properties to the JVM.
 
@@ -137,7 +102,7 @@ When you start Solr, the `bin/solr` script includes these settings and will pass
 
 === Start SolrCloud
 
-NOTE: If you have defined `ZK_HOST` in `solr.in.sh`/`solr.in.cmd` (see xref:zookeeper-ensemble.adoc#updating-solr-include-files[Updating Solr Include Files]) you can omit `-z <zk host string>` from all of the `bin/solr`/`bin\solr.bat` commands below.
+NOTE: If you have set `SOLR_ZK_HOST`, or `solr.zk.host` in the config file of `bin/solr` (see xref:zookeeper-ensemble.adoc#setting-the-zookeeper-connection-string[Setting the ZooKeeper Connection String]), you can omit `-z <zk host string>` from all of the `bin/solr`/`bin\solr.bat` commands below.
 
 Start each Solr node with the Solr control script as shown in the examples below.
 Customize the values for the parameters shown as necessary and add any used in your system.
@@ -252,7 +217,7 @@ bin\solr.bat create -c mycollection --shards 2
 ====
 ======
 
-The `create` action will pass the `SOLR_SSL_*` properties set in your include file to the SolrJ code used to create the collection.
+The `create` action uses the SSL settings of `bin/solr` for its own connections to Solr.
 
 === Retrieve SolrCloud Cluster Status using curl
 

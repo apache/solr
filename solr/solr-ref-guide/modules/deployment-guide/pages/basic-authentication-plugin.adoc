@@ -393,15 +393,25 @@ httpBasicAuthPassword=secretPassword
 == Using the Solr Control Script with Basic Auth
 
 Once Basic authentication is enabled, all requests to the Solr Control Script (`bin/solr`) must contain user credentials.
-While you can pass credentials into `bin/solr` directly when invoking a command, you can also globally define the credentials in the `solr.in.sh` or `solr.in.cmd` file.
+While you can pass credentials into `bin/solr` directly when invoking a command with `--credentials`, you can also define them once.
+`bin/solr auth enable` does this for you: it writes the credentials into an owner-only `basicAuth.conf` and points the config file of `bin/solr` at it.
+To set it up by hand, add these lines to the config file (see xref:solr-control-script-reference.adoc#settings[Settings]):
 
-Add the following line to the `solr.in.sh` or `solr.in.cmd` file:
+[source,yaml]
+----
+solr.auth.type: basic
+solr.auth.client-config: /var/solr/basicAuth.conf
+----
 
-[source,bash]
+`basicAuth.conf` holds the credentials that the nodes and `bin/solr` send:
+
+[source,properties]
 ----
-SOLR_AUTH_TYPE="basic"
-SOLR_AUTHENTICATION_OPTS="-Dsolr.security.auth.basicauth.credentials=solr:SolrRocks"
+httpBasicAuthUser=solr
+httpBasicAuthPassword=SolrRocks
 ----
+
+Alternatively, set the environment variable `SOLR_CREDENTIALS=solr:SolrRocks` for `bin/solr` alone.
 
 This tells the `bin/solr` command line to use "basic" as the type of authentication, and to pass credentials with the user-name "solr" and password "SolrRocks".
 

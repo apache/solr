@@ -184,17 +184,13 @@ In this case, one of the machines will host ZooKeeper embedded along with Solr n
 +
 See <<Deploying with External ZooKeeper>> for configuring external ZooKeeper.
 +
-On both machines, edit the `solr.in.sh` script and configure the environment variables that allow
+On both machines, set the environment variables that allow
 Solr and embedded ZooKeeper to listen on all network interfaces, and not just on 127.0.0.1
 +
-[,console]
+[,bash]
 ----
-$ cd $SOLR_HOME
-
-# uncomment and edit the two variables
-# vim bin/solr.in.sh
-SOLR_HOST_BIND="0.0.0.0"
-SOLR_ZOOKEEPER_EMBEDDED_HOST="0.0.0.0"
+export SOLR_BIND_HOST="0.0.0.0"
+export SOLR_ZK_EMBEDDED_HOST="0.0.0.0"
 ----
 +
 See xref:deployment-guide:securing-solr.adoc#network-configuration[Network Configuration] for more details.

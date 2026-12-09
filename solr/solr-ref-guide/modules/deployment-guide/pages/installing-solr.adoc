@@ -80,14 +80,9 @@ solr and solr.bat::: This is xref:solr-control-script-reference.adoc[Solr's Cont
 This script is the preferred tool to start and stop Solr.
 You can also create collections or cores, configure authentication, work with configuration files when running in SolrCloud mode, and xref:indexing-guide:post-command.adoc[post content to Solr] using the `bin/solr post` subcommand.
 
-solr.in.sh and solr.in.cmd:::
-These are property files for *nix and Windows systems, respectively.
-System-level properties for Java, Jetty, and Solr are configured here.
-Many of these settings can be overridden when using `bin/solr` / `bin\solr.bat`, but this allows you to set all the properties in one place.
-
-install_solr_services.sh:::
-This script is used on *nix systems to install Solr as a service.
-It is described in more detail in the section xref:taking-solr-to-production.adoc[].
+The settings of `bin/solr`, such as the port, the heap and the ZooKeeper connection string, can be kept in one YAML config file, named by `--config` or the environment variable `SOLR_CONFIG`.
+See xref:solr-control-script-reference.adoc#settings[Settings].
+On Linux hosts with systemd, `bin/solr service install` installs Solr as a service, as described in the section xref:taking-solr-to-production.adoc[].
 
 modules/::
 Solr's `modules` directory includes 1st-party add-ons for specialized features that enhance Solr.
