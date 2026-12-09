@@ -25,6 +25,8 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.io.files.Path
+import org.junit.jupiter.api.condition.DisabledOnOs
+import org.junit.jupiter.api.condition.OS
 
 /** Checks the pure-Kotlin ZIP writer against the JDK's reader, which Solr uses as well. */
 class FileTreesTest {
@@ -58,6 +60,20 @@ class FileTreesTest {
         assertEquals("<config/>", entries.getValue("solrconfig.xml").decodeToString())
         assertEquals(File(conf, "lang/stopwords_ö.txt").readBytes().toList(), entries.getValue("lang/stopwords_ö.txt").toList())
         assertEquals(0, entries.getValue("empty.txt").size)
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS, disabledReason = "Creating a symlink on Windows needs privileges a test cannot assume.")
+    fun linksBelowFindsFileAndDirectoryLinksWithoutFollowingThem() {
+        val conf = tree().toPath()
+        Files.createSymbolicLink(conf.resolve("stopwords.txt"), conf.resolve("empty.txt"))
+        Files.createSymbolicLink(conf.resolve("language"), conf.resolve("lang"))
+        Files.createSymbolicLink(conf.resolve("lang/gone.txt"), conf.resolve("missing.txt"))
+
+        assertEquals(
+            listOf("lang/gone.txt", "language", "stopwords.txt"),
+            linksBelow(Path(conf.toString())).map { conf.relativize(java.nio.file.Path.of(it.toString())).toString().replace('\\', '/') },
+        )
     }
 
     @Test
