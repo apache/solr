@@ -27,6 +27,7 @@ import com.github.ajalt.clikt.parameters.options.help
 import io.github.oshai.kotlinlogging.KLogger
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.io.files.Path
+import org.apache.solr.cli.commands.settings.SettingsCommand
 import org.apache.solr.cli.instance.InstanceResolver
 import org.apache.solr.cli.platform.platform
 import org.apache.solr.cli.settings.SettingKeys
@@ -53,7 +54,8 @@ class SolrCommand: SuspendingCliktCommand(name = "solr") {
     override suspend fun run() {
         // Subcommand options are parsed after this, so they see the config file.
         cliSettings().configPath = config
-        cliSettings().ignoredConfigKeys().forEach {
+        // settings show and check report them themselves
+        if (currentContext.invokedSubcommand !is SettingsCommand) cliSettings().ignoredConfigKeys().forEach {
             warn("Ignoring '$it' of the config file $config: it is no setting, and only keys starting with 'solr.' reach the node.")
         }
         if (currentContext.invokedSubcommand == null) {

@@ -70,6 +70,9 @@ solr.port     8984            (env SOLR_PORT)
 solr.zk.host  zk1:2181/solr   (config file)
 ----
 
+`bin/solr settings check` reports values of the wrong type, ports out of range, files that do not exist, HTTPS without a key store, config file keys that nothing reads, and keys or environment variables spelled almost like a setting, such as `solr.prot`.
+It exits with 1 if any setting is unusable, so it can run before `start` in a deployment script.
+
 === Java System Properties
 
 `bin/solr start` passes options that begin with `-D` to Solr as Java system properties.

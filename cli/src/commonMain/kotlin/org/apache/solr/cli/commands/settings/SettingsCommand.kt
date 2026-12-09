@@ -19,6 +19,7 @@ package org.apache.solr.cli.commands.settings
 
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
 import com.github.ajalt.clikt.core.Context
+import com.github.ajalt.clikt.core.ProgramResult
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.help
 import com.github.ajalt.clikt.parameters.options.option
@@ -26,9 +27,12 @@ import org.apache.solr.cli.commands.CommandGroup
 import org.apache.solr.cli.settings.DEFAULT_ORIGIN
 import org.apache.solr.cli.settings.SettingKeys
 import org.apache.solr.cli.settings.SettingValue
+import org.apache.solr.cli.settings.checkSettings
 import org.apache.solr.cli.settings.cliSettings
 import org.apache.solr.cli.settings.displayValue
 import org.apache.solr.cli.settings.settings
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
 
 /** `solr settings`: the CLI's own settings, from environment variables and the config file. */
 internal class SettingsCommand : CommandGroup(name = "settings") {
@@ -56,6 +60,8 @@ internal class ShowCommand : SuspendingCliktCommand(name = "show") {
             echo("\nPassed to the nodes as system properties:")
             echoRows(nodeProperties)
         }
+        val ignored = cliSettings().ignoredConfigKeys()
+        if (ignored.isNotEmpty()) echo("\nIgnored keys of the config file: ${ignored.joinToString()}")
     }
 
     private fun echoRows(rows: List<Pair<String, SettingValue>>) {
@@ -74,4 +80,27 @@ internal class ShowCommand : SuspendingCliktCommand(name = "show") {
     private companion object {
         const val MAX_VALUE_WIDTH = 40
     }
+}
+
+/** Checks the settings and exits with 1 if any is unusable. */
+internal class CheckCommand : SuspendingCliktCommand(name = "check") {
+
+    override fun help(context: Context) =
+        "Check the settings: values of the wrong type, ports out of range, files that do not exist, HTTPS without a key store, " +
+            "config file keys nothing reads, and keys or environment variables spelled almost like a setting. Exits with 1 on errors."
+
+    override suspend fun run() {
+        val cli = cliSettings()
+        val findings = checkSettings(cli.settings, cli.env, cli.ignoredConfigKeys()) { SystemFileSystem.exists(Path(it)) }
+        findings.forEach { echo((if (it.error) "Error: " else "Warning: ") + it.message, err = it.error) }
+        val errors = findings.count { it.error }
+        val warnings = findings.size - errors
+        if (errors > 0) {
+            echo("$errors ${plural(errors, "error")}, $warnings ${plural(warnings, "warning")}.", err = true)
+            throw ProgramResult(1)
+        }
+        echo(if (warnings == 0) "The settings are valid." else "The settings are valid, with $warnings ${plural(warnings, "warning")}.")
+    }
+
+    private fun plural(count: Int, word: String) = if (count == 1) word else "${word}s"
 }
