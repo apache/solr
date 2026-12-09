@@ -56,7 +56,8 @@ public class LeaderElector {
 
   public static final Pattern LEADER_SEQ = Pattern.compile(".*?/?.*?-n_(\\d+)");
   private static final Pattern SESSION_ID = Pattern.compile(".*?/?(.*?-.*?)-n_\\d+");
-  private static final Pattern NODE_NAME = Pattern.compile(".*?/?(.*?-)(.*?)-n_\\d+");
+  // the session ID may be signed in names written by older versions (see electionSessionId())
+  private static final Pattern NODE_NAME = Pattern.compile(".*?/?(-?\\d+-)(.*?)-n_\\d+");
 
   protected SolrZkClient zkClient;
 
@@ -172,7 +173,9 @@ public class LeaderElector {
    * The ZooKeeper session ID as written into election node names. A session ID is an opaque 64-bit
    * value; ZooKeeper puts its server ID into the top 8 bits, so with a server ID ({@code myid}) of
    * 128 or more it is negative as a Java {@code long}. It is written unsigned so that the node name
-   * never starts with a "-", which {@link #getNodeName(String)} and the other parsers rely on.
+   * never starts with a "-", which older versions of {@link #getNodeName(String)} rely on. The
+   * parsers here also accept the signed form, which older versions still write during a rolling
+   * upgrade.
    */
   private String electionSessionId() {
     return Long.toUnsignedString(zkClient.getZkSessionId());

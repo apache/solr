@@ -21,7 +21,7 @@ import static org.apache.solr.common.params.CommonParams.ID;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.SolrTestCase;
 import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.cloud.ZkNodeProps;
 import org.apache.solr.common.cloud.ZkStateReader;
@@ -36,7 +36,7 @@ import org.junit.Test;
  * session IDs that are negative as a Java {@code long}. The session ID is part of each election
  * node name; the node name and sequence parsed from it must not be affected.
  */
-public class LeaderElectionHighZkServerIdTest extends SolrTestCaseJ4 {
+public class LeaderElectionHighZkServerIdTest extends SolrTestCase {
 
   private static final int TIMEOUT = 30000;
   private static final int HIGH_ZK_SERVER_ID = 200;
@@ -115,6 +115,28 @@ public class LeaderElectionHighZkServerIdTest extends SolrTestCaseJ4 {
 
     assertEquals(List.of(nodeName), OverseerTaskProcessor.getSortedOverseerNodeNames(zkClient));
     // what OVERSEERSTATUS reports as "leader"
+    assertEquals(nodeName, OverseerTaskProcessor.getLeaderNode(zkClient));
+  }
+
+  /** Older versions write the session ID signed; such names must parse during a rolling upgrade. */
+  @Test
+  public void testSignedSessionIdFromOlderVersions() throws Exception {
+    String nodeName = "solr-2.example.com:8983_solr";
+    String electionPath = Overseer.OVERSEER_ELECT + LeaderElector.ELECTION_NODE;
+    zkClient.makePath(electionPath, true);
+    String path =
+        zkClient.create(
+            electionPath + "/" + zkClient.getZkSessionId() + "-" + nodeName + "-n_",
+            null,
+            CreateMode.EPHEMERAL_SEQUENTIAL);
+    String electionNode = path.substring(path.lastIndexOf('/') + 1);
+    assertTrue(electionNode, electionNode.startsWith("-"));
+    zkClient.makePath(
+        Overseer.OVERSEER_ELECT + "/leader",
+        Utils.toJSON(new ZkNodeProps(ID, electionNode)),
+        CreateMode.EPHEMERAL);
+
+    assertEquals(List.of(nodeName), OverseerTaskProcessor.getSortedOverseerNodeNames(zkClient));
     assertEquals(nodeName, OverseerTaskProcessor.getLeaderNode(zkClient));
   }
 
