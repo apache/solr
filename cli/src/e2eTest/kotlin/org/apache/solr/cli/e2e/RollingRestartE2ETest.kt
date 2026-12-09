@@ -23,20 +23,20 @@ import kotlin.test.Test
 /** `solr restart --all`: a rolling restart of the nodes of this host that keeps a collection available. */
 class RollingRestartE2ETest : SolrCliTestBase() {
 
-    @Test
-    fun restartAllRestartsTheNodesOneByOne() {
-        val home2 = File(testDir, "home2").also { it.mkdirs() }
-        File(cli.expand("\${SOLR_HOME}"), "solr.xml").copyTo(File(home2, "solr.xml"))
-        cli.run("start")
-        cli.run("start -z localhost:\${ZK_PORT} -p \${SOLR_PORT2} --solr-home ${home2.path}")
-        cli.run("create -c rolling --conf-dir _default --shards 1 --replication-factor 2")
+  @Test
+  fun restartAllRestartsTheNodesOneByOne() {
+    val home2 = File(testDir, "home2").also { it.mkdirs() }
+    File(cli.expand("\${SOLR_HOME}"), "solr.xml").copyTo(File(home2, "solr.xml"))
+    cli.run("start")
+    cli.run("start -z localhost:\${ZK_PORT} -p \${SOLR_PORT2} --solr-home ${home2.path}")
+    cli.run("create -c rolling --conf-dir _default --shards 1 --replication-factor 2")
 
-        cli.run("restart --all")
-            .assertContains("[1/2] Restarting the Solr node on port \${SOLR_PORT}")
-            .assertContains("Solr on port \${SOLR_PORT2} is back").assertContains("with its replicas active")
+    cli.run("restart --all")
+      .assertContains("[1/2] Restarting the Solr node on port \${SOLR_PORT}")
+      .assertContains("Solr on port \${SOLR_PORT2} is back").assertContains("with its replicas active")
 
-        cli.run("healthcheck -c rolling").assertContains("\"status\": \"healthy\"")
-        cli.run("status").assertContains("running on port \${SOLR_PORT2}")
-        cli.run("delete -c rolling")
-    }
+    cli.run("healthcheck -c rolling").assertContains("\"status\": \"healthy\"")
+    cli.run("status").assertContains("running on port \${SOLR_PORT2}")
+    cli.run("delete -c rolling")
+  }
 }

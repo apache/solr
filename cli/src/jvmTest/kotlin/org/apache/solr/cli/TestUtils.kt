@@ -24,8 +24,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 object TestUtils {
-    suspend fun <T> runWithTimeout(timeout: Duration, block: suspend CoroutineScope.() -> T) =
-        withContext(Dispatchers.Default.limitedParallelism(1)) {
-            withTimeout(timeout, block)
-        }
+  suspend fun <T> runWithTimeout(timeout: Duration, block: suspend CoroutineScope.() -> T) = withContext(Dispatchers.Default.limitedParallelism(1)) {
+    withTimeout(timeout, block)
+  }
 }

@@ -27,24 +27,22 @@ private val RECORD_START = Regex("""^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}\S*\s
  * and the lines after it, such as a stack trace, belong to it.
  */
 internal fun logRecords(lines: List<String>): List<List<String>> {
-    val records = mutableListOf<MutableList<String>>()
-    lines.forEach { line ->
-        if (RECORD_START.containsMatchIn(line) || records.isEmpty()) records += mutableListOf(line) else records.last() += line
-    }
-    return records
+  val records = mutableListOf<MutableList<String>>()
+  lines.forEach { line ->
+    if (RECORD_START.containsMatchIn(line) || records.isEmpty()) records += mutableListOf(line) else records.last() += line
+  }
+  return records
 }
 
 /** The level of a [record], `null` if its first line has none. */
-internal fun recordLevel(record: List<String>): String? =
-    RECORD_START.find(record.first())?.groupValues?.get(1)?.takeIf { it in LOG_LEVELS }
+internal fun recordLevel(record: List<String>): String? = RECORD_START.find(record.first())?.groupValues?.get(1)?.takeIf { it in LOG_LEVELS }
 
 /** Whether [record] is at [minLevel] or more severe; records without a level always pass. */
 internal fun atLeast(record: List<String>, minLevel: String?): Boolean {
-    if (minLevel == null) return true
-    val level = recordLevel(record) ?: return true
-    return LOG_LEVELS.indexOf(level) >= LOG_LEVELS.indexOf(minLevel)
+  if (minLevel == null) return true
+  val level = recordLevel(record) ?: return true
+  return LOG_LEVELS.indexOf(level) >= LOG_LEVELS.indexOf(minLevel)
 }
 
 /** The last [count] records of [text] at [minLevel] or more severe, as lines. */
-internal fun lastRecords(text: String, count: Int, minLevel: String?): List<String> =
-    logRecords(text.lines().dropLastWhile { it.isEmpty() }).filter { atLeast(it, minLevel) }.takeLast(count).flatten()
+internal fun lastRecords(text: String, count: Int, minLevel: String?): List<String> = logRecords(text.lines().dropLastWhile { it.isEmpty() }).filter { atLeast(it, minLevel) }.takeLast(count).flatten()

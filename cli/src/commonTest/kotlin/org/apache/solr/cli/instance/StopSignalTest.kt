@@ -35,38 +35,38 @@ import kotlinx.coroutines.runBlocking
 
 class StopSignalTest {
 
-    @Test
-    fun sendsKeyAndStopToTheStopPort() = runBlocking {
-        val selector = SelectorManager(Dispatchers.Default)
-        val server = aSocket(selector).tcp().bind("127.0.0.1", 0)
-        val port = (server.localAddress as InetSocketAddress).port
-        val received = CompletableDeferred<List<String?>>()
-        val serving = launch(Dispatchers.Default) {
-            server.accept().let { socket ->
-                val input = socket.openReadChannel()
-                val lines = listOf(input.readUTF8Line(), input.readUTF8Line())
-                received.complete(lines)
-                socket.openWriteChannel(autoFlush = true).writeStringUtf8("Stopping\n")
-                socket.close()
-            }
-        }
-        try {
-            assertTrue(StopSignal().send(port, "SolrRocks"))
-            assertEquals(listOf<String?>("SolrRocks", "stop"), received.await())
-        } finally {
-            serving.cancel()
-            server.close()
-            selector.close()
-        }
+  @Test
+  fun sendsKeyAndStopToTheStopPort() = runBlocking {
+    val selector = SelectorManager(Dispatchers.Default)
+    val server = aSocket(selector).tcp().bind("127.0.0.1", 0)
+    val port = (server.localAddress as InetSocketAddress).port
+    val received = CompletableDeferred<List<String?>>()
+    val serving = launch(Dispatchers.Default) {
+      server.accept().let { socket ->
+        val input = socket.openReadChannel()
+        val lines = listOf(input.readUTF8Line(), input.readUTF8Line())
+        received.complete(lines)
+        socket.openWriteChannel(autoFlush = true).writeStringUtf8("Stopping\n")
+        socket.close()
+      }
     }
+    try {
+      assertTrue(StopSignal().send(port, "SolrRocks"))
+      assertEquals(listOf<String?>("SolrRocks", "stop"), received.await())
+    } finally {
+      serving.cancel()
+      server.close()
+      selector.close()
+    }
+  }
 
-    @Test
-    fun reportsFalseWhenNobodyListens() = runBlocking {
-        val selector = SelectorManager(Dispatchers.Default)
-        val server = aSocket(selector).tcp().bind("127.0.0.1", 0)
-        val port = (server.localAddress as InetSocketAddress).port
-        server.close()
-        selector.close()
-        assertFalse(StopSignal().send(port, "SolrRocks"))
-    }
+  @Test
+  fun reportsFalseWhenNobodyListens() = runBlocking {
+    val selector = SelectorManager(Dispatchers.Default)
+    val server = aSocket(selector).tcp().bind("127.0.0.1", 0)
+    val port = (server.localAddress as InetSocketAddress).port
+    server.close()
+    selector.close()
+    assertFalse(StopSignal().send(port, "SolrRocks"))
+  }
 }

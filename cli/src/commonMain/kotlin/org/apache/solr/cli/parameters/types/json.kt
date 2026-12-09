@@ -29,19 +29,16 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
 private val conversion: TransformContext.(String, Json) -> JsonObject =
-    { value, json -> json.parseToJsonElement(value).jsonObject }
+  { value, json -> json.parseToJsonElement(value).jsonObject }
 
 /**
  * Convert the argument values to a [JsonObject].
  */
-fun RawArgument.json(json: Json = Json): ProcessedArgument<JsonObject, JsonObject> =
-    convert(conversion = { conversion(it, json) })
+fun RawArgument.json(json: Json = Json): ProcessedArgument<JsonObject, JsonObject> = convert(conversion = { conversion(it, json) })
 
 /**
  * Convert the option values to a [JsonObject].
  *
  * @param json Json configuration to use for parsing.
  */
-fun RawOption.json(json: Json = Json): NullableOption<JsonObject, JsonObject> {
-    return convert({ localization.intMetavar() }, conversion = { conversion(it, json) })
-}
+fun RawOption.json(json: Json = Json): NullableOption<JsonObject, JsonObject> = convert({ localization.intMetavar() }, conversion = { conversion(it, json) })

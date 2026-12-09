@@ -30,37 +30,42 @@ import org.apache.solr.cli.testing.FakePlatformServices
 /** A bad setting ends the command with an `Error:` line and exit code 1, never with a stack trace. */
 class SettingErrorsTest {
 
-    private val dir = Files.createTempDirectory("solr-cli-settings")
+  private val dir = Files.createTempDirectory("solr-cli-settings")
 
-    @AfterTest
-    fun cleanup() {
-        dir.toFile().deleteRecursively()
-    }
+  @AfterTest
+  fun cleanup() {
+    dir.toFile().deleteRecursively()
+  }
 
-    private suspend fun run(env: Map<String, String>, vararg args: String): Pair<Int, String> {
-        val err = StringBuilder()
-        val code = runCli(args = args.toList(), env = env, out = {}, err = { err.append(it) }, platform = FakePlatformServices())
-        return code to err.toString()
-    }
+  private suspend fun run(env: Map<String, String>, vararg args: String): Pair<Int, String> {
+    val err = StringBuilder()
+    val code = runCli(args = args.toList(), env = env, out = {}, err = { err.append(it) }, platform = FakePlatformServices())
+    return code to err.toString()
+  }
 
-    @Test
-    fun anInvalidBooleanIsAnError() = runTest {
-        val (code, err) = run(
-            mapOf("SOLR_AUTH_BASIC_USER_AS_PASSWORD_ENABLED" to "yes"),
-            "auth", "enable", "-u", "name:pw", "-z", "zk1:2181",
-        )
-        assertEquals(1, code, err)
-        assertContains(err, "Error: ")
-        assertContains(err, "yes")
-        assertFalse("\tat " in err, err)
-    }
+  @Test
+  fun anInvalidBooleanIsAnError() = runTest {
+    val (code, err) = run(
+      mapOf("SOLR_AUTH_BASIC_USER_AS_PASSWORD_ENABLED" to "yes"),
+      "auth",
+      "enable",
+      "-u",
+      "name:pw",
+      "-z",
+      "zk1:2181",
+    )
+    assertEquals(1, code, err)
+    assertContains(err, "Error: ")
+    assertContains(err, "yes")
+    assertFalse("\tat " in err, err)
+  }
 
-    @Test
-    fun aBrokenConfigFileIsAnError() = runTest {
-        val config = dir.resolve("solr.yaml").also { Files.writeString(it, "solr.port: [8983\n") }
-        val (code, err) = run(mapOf("SOLR_CONFIG" to config.toString()), "status", "-s", "http://h:8983")
-        assertEquals(1, code, err)
-        assertContains(err, "Error: ")
-        assertFalse("\tat " in err, err)
-    }
+  @Test
+  fun aBrokenConfigFileIsAnError() = runTest {
+    val config = dir.resolve("solr.yaml").also { Files.writeString(it, "solr.port: [8983\n") }
+    val (code, err) = run(mapOf("SOLR_CONFIG" to config.toString()), "status", "-s", "http://h:8983")
+    assertEquals(1, code, err)
+    assertContains(err, "Error: ")
+    assertFalse("\tat " in err, err)
+  }
 }

@@ -24,8 +24,8 @@ import kotlin.test.assertTrue
 
 class SystemdUnitTest {
 
-    /** `solr/bin/systemd/solr.service` as `install_solr_service.sh` filled it in, with the config file in place of the include file. */
-    private val golden = """
+  /** `solr/bin/systemd/solr.service` as `install_solr_service.sh` filled it in, with the config file in place of the include file. */
+  private val golden = """
         # Licensed to the Apache Software Foundation (ASF) under one or more
         # contributor license agreements.  See the NOTICE file distributed with
         # this work for additional information regarding copyright ownership.
@@ -65,18 +65,18 @@ class SystemdUnitTest {
         [Install]
         WantedBy=multi-user.target
 
-    """.trimIndent()
+  """.trimIndent()
 
-    @Test
-    fun theUnitIsTheOldTemplateFilledIn() {
-        assertEquals(golden, SystemdUnit(user = "solrsvc", installLink = "/opt/search", configFile = "/etc/default/search.yaml").render())
-    }
+  @Test
+  fun theUnitIsTheOldTemplateFilledIn() {
+    assertEquals(golden, SystemdUnit(user = "solrsvc", installLink = "/opt/search", configFile = "/etc/default/search.yaml").render())
+  }
 
-    @Test
-    fun serviceAndUserNamesAreSafe() {
-        listOf("solr", "solr-2", "solr_test", "solr.9").forEach { assertTrue(isSafeServiceName(it), it) }
-        listOf("", "-x", ".x", "a b", "a/b", "a\$b", "a\nb").forEach { assertFalse(isSafeServiceName(it), it) }
-        listOf("solr", "_solr", "solr-2").forEach { assertTrue(isSafeUserName(it), it) }
-        listOf("", "Solr", "-solr", "1solr", "so lr", "a:b").forEach { assertFalse(isSafeUserName(it), it) }
-    }
+  @Test
+  fun serviceAndUserNamesAreSafe() {
+    listOf("solr", "solr-2", "solr_test", "solr.9").forEach { assertTrue(isSafeServiceName(it), it) }
+    listOf("", "-x", ".x", "a b", "a/b", "a\$b", "a\nb").forEach { assertFalse(isSafeServiceName(it), it) }
+    listOf("solr", "_solr", "solr-2").forEach { assertTrue(isSafeUserName(it), it) }
+    listOf("", "Solr", "-solr", "1solr", "so lr", "a:b").forEach { assertFalse(isSafeUserName(it), it) }
+  }
 }

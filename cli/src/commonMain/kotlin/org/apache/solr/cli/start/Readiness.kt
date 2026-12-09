@@ -32,27 +32,27 @@ import org.apache.solr.cli.http.SolrHttpClient
  * not trust, is up as well. Gives up early once [stillRunning] says the process is gone.
  */
 internal suspend fun waitUntilReady(
-    client: SolrHttpClient,
-    baseUrl: String,
-    timeoutSeconds: Int,
-    stillRunning: suspend () -> Boolean = { true },
-    pollMillis: Long = 1_000,
+  client: SolrHttpClient,
+  baseUrl: String,
+  timeoutSeconds: Int,
+  stillRunning: suspend () -> Boolean = { true },
+  pollMillis: Long = 1_000,
 ): Boolean = withTimeoutOrNull(timeoutSeconds.seconds) {
-    while (stillRunning()) {
-        if (answers(client, "$baseUrl/admin/info/system")) return@withTimeoutOrNull true
-        delay(pollMillis.milliseconds)
-    }
-    false
+  while (stillRunning()) {
+    if (answers(client, "$baseUrl/admin/info/system")) return@withTimeoutOrNull true
+    delay(pollMillis.milliseconds)
+  }
+  false
 } ?: false
 
 private suspend fun answers(client: SolrHttpClient, url: String): Boolean = try {
-    client.get(url)
-    true
+  client.get(url)
+  true
 } catch (e: SolrApiException) {
-    when (e.error) {
-        is SolrApiError.Unauthorized, is SolrApiError.Forbidden, is SolrApiError.Tls -> true
-        is SolrApiError.Unreachable, is SolrApiError.Http -> false
-    }
+  when (e.error) {
+    is SolrApiError.Unauthorized, is SolrApiError.Forbidden, is SolrApiError.Tls -> true
+    is SolrApiError.Unreachable, is SolrApiError.Http -> false
+  }
 } catch (e: CancellationException) {
-    throw e
+  throw e
 }

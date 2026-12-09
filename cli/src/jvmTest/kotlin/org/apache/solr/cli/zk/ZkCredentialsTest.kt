@@ -37,59 +37,58 @@ import org.junit.jupiter.api.Timeout
 @Timeout(60)
 class ZkCredentialsTest {
 
-    private val base: File = Files.createTempDirectory("solr-cli-zk-acl").toFile()
-    private lateinit var server: ZooKeeperServer
-    private lateinit var factory: NIOServerCnxnFactory
-    private val address get() = "127.0.0.1:${factory.localPort}"
+  private val base: File = Files.createTempDirectory("solr-cli-zk-acl").toFile()
+  private lateinit var server: ZooKeeperServer
+  private lateinit var factory: NIOServerCnxnFactory
+  private val address get() = "127.0.0.1:${factory.localPort}"
 
-    @BeforeAll
-    fun startZooKeeper() {
-        val dataDir = File(base, "zk").apply { mkdirs() }
-        server = ZooKeeperServer(dataDir, dataDir, 2000)
-        factory = NIOServerCnxnFactory().apply {
-            configure(InetSocketAddress("127.0.0.1", 0), 100)
-            startup(server)
-        }
+  @BeforeAll
+  fun startZooKeeper() {
+    val dataDir = File(base, "zk").apply { mkdirs() }
+    server = ZooKeeperServer(dataDir, dataDir, 2000)
+    factory = NIOServerCnxnFactory().apply {
+      configure(InetSocketAddress("127.0.0.1", 0), 100)
+      startup(server)
     }
+  }
 
-    @AfterAll
-    fun stopZooKeeper() {
-        factory.shutdown()
-        server.shutdown()
-        base.deleteRecursively()
+  @AfterAll
+  fun stopZooKeeper() {
+    factory.shutdown()
+    server.shutdown()
+    base.deleteRecursively()
+  }
+
+  private val digest = listOf(
+    "-DzkCredentialsInjector=org.apache.solr.common.cloud.VMParamsZkCredentialsInjector",
+    "-DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider",
+    "-DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider",
+  )
+
+  private fun connect(credsAndAcls: List<String>) = SolrJZkClient.connect(address, timeoutMs = 15_000, credsAndAcls = credsAndAcls)
+
+  @Test
+  fun theDigestAccountsOfACredentialsFileGuardWhatTheyCreate() = runBlocking {
+    val file = File(base, "zk-credentials.properties").apply {
+      writeText("zkDigestUsername=zk-admin\nzkDigestPassword=pw1\nzkDigestReadonlyUsername=zk-readonly\nzkDigestReadonlyPassword=pw2\n")
     }
+    connect(digest + "-DzkDigestCredentialsFile=${file.path}").use { it.mkroot("/guarded/child", ignoreExisting = false) }
 
-    private val digest = listOf(
-        "-DzkCredentialsInjector=org.apache.solr.common.cloud.VMParamsZkCredentialsInjector",
-        "-DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider",
-        "-DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider",
-    )
+    connect(digest + "-DzkDigestCredentialsFile=${file.path}").use { assertEquals(listOf("child"), it.children("/guarded")) }
+    val anonymous = assertFailsWith<ZkException> { connect(emptyList()).use { it.children("/guarded") } }
+    assertContains(anonymous.message.orEmpty(), "NoAuth")
 
-    private fun connect(credsAndAcls: List<String>) =
-        SolrJZkClient.connect(address, timeoutMs = 15_000, credsAndAcls = credsAndAcls)
-
-    @Test
-    fun theDigestAccountsOfACredentialsFileGuardWhatTheyCreate() = runBlocking {
-        val file = File(base, "zk-credentials.properties").apply {
-            writeText("zkDigestUsername=zk-admin\nzkDigestPassword=pw1\nzkDigestReadonlyUsername=zk-readonly\nzkDigestReadonlyPassword=pw2\n")
-        }
-        connect(digest + "-DzkDigestCredentialsFile=${file.path}").use { it.mkroot("/guarded/child", ignoreExisting = false) }
-
-        connect(digest + "-DzkDigestCredentialsFile=${file.path}").use { assertEquals(listOf("child"), it.children("/guarded")) }
-        val anonymous = assertFailsWith<ZkException> { connect(emptyList()).use { it.children("/guarded") } }
-        assertContains(anonymous.message.orEmpty(), "NoAuth")
-
-        val readonly = digest + listOf("-DzkDigestUsername=zk-readonly", "-DzkDigestPassword=pw2")
-        connect(readonly).use { zk ->
-            assertEquals(listOf("child"), zk.children("/guarded"))
-            val write = assertFailsWith<ZkException> { zk.mkroot("/guarded/other", ignoreExisting = false) }
-            assertContains(write.message.orEmpty(), "NoAuth")
-        }
+    val readonly = digest + listOf("-DzkDigestUsername=zk-readonly", "-DzkDigestPassword=pw2")
+    connect(readonly).use { zk ->
+      assertEquals(listOf("child"), zk.children("/guarded"))
+      val write = assertFailsWith<ZkException> { zk.mkroot("/guarded/other", ignoreExisting = false) }
+      assertContains(write.message.orEmpty(), "NoAuth")
     }
+  }
 
-    @Test
-    fun withoutOptionsZooKeeperIsOpen() = runBlocking {
-        connect(emptyList()).use { it.mkroot("/open", ignoreExisting = true) }
-        connect(emptyList()).use { assertEquals(emptyList(), it.children("/open")) }
-    }
+  @Test
+  fun withoutOptionsZooKeeperIsOpen() = runBlocking {
+    connect(emptyList()).use { it.mkroot("/open", ignoreExisting = true) }
+    connect(emptyList()).use { assertEquals(emptyList(), it.children("/open")) }
+  }
 }

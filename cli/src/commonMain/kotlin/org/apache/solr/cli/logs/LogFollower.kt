@@ -28,29 +28,29 @@ import kotlinx.io.readByteArray
  */
 internal class LogFollower(private val file: Path, private val minLevel: String?, private var offset: Long) {
 
-    private var partial = ""
-    private var passing = true
+  private var partial = ""
+  private var passing = true
 
-    /** The complete lines appended since the last call that pass the level filter. */
-    fun poll(): List<String> {
-        val size = SystemFileSystem.metadataOrNull(file)?.size ?: return emptyList()
-        if (size < offset) {
-            offset = 0
-            partial = ""
-        }
-        if (size == offset) return emptyList()
-        val bytes = SystemFileSystem.source(file).buffered().use { source ->
-            source.skip(offset)
-            source.readByteArray((size - offset).toInt())
-        }
-        offset = size
-        val text = partial + bytes.decodeToString()
-        val lines = text.split('\n')
-        partial = lines.last()
-        return lines.dropLast(1).map { it.removeSuffix("\r") }.filter { line ->
-            val level = recordLevel(listOf(line))
-            if (level != null) passing = atLeast(listOf(line), minLevel)
-            passing
-        }
+  /** The complete lines appended since the last call that pass the level filter. */
+  fun poll(): List<String> {
+    val size = SystemFileSystem.metadataOrNull(file)?.size ?: return emptyList()
+    if (size < offset) {
+      offset = 0
+      partial = ""
     }
+    if (size == offset) return emptyList()
+    val bytes = SystemFileSystem.source(file).buffered().use { source ->
+      source.skip(offset)
+      source.readByteArray((size - offset).toInt())
+    }
+    offset = size
+    val text = partial + bytes.decodeToString()
+    val lines = text.split('\n')
+    partial = lines.last()
+    return lines.dropLast(1).map { it.removeSuffix("\r") }.filter { line ->
+      val level = recordLevel(listOf(line))
+      if (level != null) passing = atLeast(listOf(line), minLevel)
+      passing
+    }
+  }
 }

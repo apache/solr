@@ -21,9 +21,9 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 val displayJson = Json {
-    prettyPrint = true
-    isLenient = true
-    encodeDefaults = true
+  prettyPrint = true
+  isLenient = true
+  encodeDefaults = true
 }
 
 /**

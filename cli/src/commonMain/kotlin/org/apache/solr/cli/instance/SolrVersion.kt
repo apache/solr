@@ -24,16 +24,16 @@ import kotlinx.io.files.SystemFileSystem
 /** Reads which Solr version an installation has. */
 internal object SolrVersion {
 
-    private val CORE_JAR = Regex("""solr-core-(.+)\.jar""")
+  private val CORE_JAR = Regex("""solr-core-(.+)\.jar""")
 
-    /** The version of the installation in [installDir], taken from its `solr-core` jar; `null` if there is none. */
-    fun of(installDir: Path): String? {
-        val lib = Path(installDir, "server", "solr-webapp", "webapp", "WEB-INF", "lib")
-        if (!SystemFileSystem.exists(lib)) return null
-        return SystemFileSystem.list(lib).firstNotNullOfOrNull { CORE_JAR.matchEntire(it.name)?.groupValues?.get(1) }
-    }
+  /** The version of the installation in [installDir], taken from its `solr-core` jar; `null` if there is none. */
+  fun of(installDir: Path): String? {
+    val lib = Path(installDir, "server", "solr-webapp", "webapp", "WEB-INF", "lib")
+    if (!SystemFileSystem.exists(lib)) return null
+    return SystemFileSystem.list(lib).firstNotNullOfOrNull { CORE_JAR.matchEntire(it.name)?.groupValues?.get(1) }
+  }
 
-    /** Like [of] but fails with a message the user can act on. */
-    fun require(installDir: Path?): String = installDir?.let(::of)
-        ?: throw CliktError("No Solr installation found. Point --install-dir or SOLR_INSTALL_DIR to a Solr distribution.")
+  /** Like [of] but fails with a message the user can act on. */
+  fun require(installDir: Path?): String = installDir?.let(::of)
+    ?: throw CliktError("No Solr installation found. Point --install-dir or SOLR_INSTALL_DIR to a Solr distribution.")
 }

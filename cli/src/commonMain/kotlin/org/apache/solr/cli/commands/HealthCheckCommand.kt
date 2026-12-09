@@ -37,24 +37,24 @@ import org.apache.solr.cli.watch.watchCluster
 /** Prints the health of a SolrCloud collection, its shards and replicas as JSON. */
 internal class HealthCheckCommand : SuspendingCliktCommand(name = "healthcheck") {
 
-    override fun help(context: Context) = "Check the health of a SolrCloud collection."
+  override fun help(context: Context) = "Check the health of a SolrCloud collection."
 
-    private val collection by option("-c", "--name", metavar = "collection")
-        .help("Name of the collection to check.")
-        .required()
+  private val collection by option("-c", "--name", metavar = "collection")
+    .help("Name of the collection to check.")
+    .required()
 
-    private val connection by ConnectionOptions(this)
+  private val connection by ConnectionOptions(this)
 
-    private val watchOptions by WatchOptions()
+  private val watchOptions by WatchOptions()
 
-    override suspend fun run() {
-        val settings = connection.effectiveSettings()
-        val baseUrl = connection.solrUrl()
-        val report = SolrHttpClient(platform().httpEngine(settings), settings).use { client ->
-            if (!SolrProbe(client).mode(baseUrl).isCloud) throw CliktError("Healthcheck tool only works in Solr Cloud mode.")
-            if (watchOptions.watch) return watchCluster(client, baseUrl, watchOptions, collection)
-            CollectionHealth(client).report(baseUrl, collection)
-        }
-        echo(report.toPrettyString<JsonObject>())
+  override suspend fun run() {
+    val settings = connection.effectiveSettings()
+    val baseUrl = connection.solrUrl()
+    val report = SolrHttpClient(platform().httpEngine(settings), settings).use { client ->
+      if (!SolrProbe(client).mode(baseUrl).isCloud) throw CliktError("Healthcheck tool only works in Solr Cloud mode.")
+      if (watchOptions.watch) return watchCluster(client, baseUrl, watchOptions, collection)
+      CollectionHealth(client).report(baseUrl, collection)
     }
+    echo(report.toPrettyString<JsonObject>())
+  }
 }

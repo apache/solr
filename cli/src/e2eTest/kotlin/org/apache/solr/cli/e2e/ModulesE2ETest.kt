@@ -27,32 +27,32 @@ import kotlin.test.assertTrue
  */
 class ModulesE2ETest : SolrCliTestBase() {
 
-    @Test
-    fun sqlModule() {
-        cli.run("start -Dsolr.modules=sql")
-        createCollection("sql_coll")
-        request("/solr/sql_coll/sql?stmt=select+id+from+sql_coll+limit+10")
-            .assertStatus(200)
-            .assertContains("\"docs\":")
-            .assertContains("\"EOF\":true")
-            .assertContains("\"RESPONSE_TIME\":")
-            .also { assertTrue("\"EXCEPTION\"" !in it.body, it.toString()) }
-        deleteCollection("sql_coll")
-    }
+  @Test
+  fun sqlModule() {
+    cli.run("start -Dsolr.modules=sql")
+    createCollection("sql_coll")
+    request("/solr/sql_coll/sql?stmt=select+id+from+sql_coll+limit+10")
+      .assertStatus(200)
+      .assertContains("\"docs\":")
+      .assertContains("\"EOF\":true")
+      .assertContains("\"RESPONSE_TIME\":")
+      .also { assertTrue("\"EXCEPTION\"" !in it.body, it.toString()) }
+    deleteCollection("sql_coll")
+  }
 
-    @Test
-    fun icuCollationInAnalysisExtrasModule() {
-        cli.withEnv("SOLR_MODULES" to "analysis-extras").run("start")
-        uploadConfigset("analysis_extras", analysisExtrasConf())
-        createCollection("COLL_NAME", config = "analysis_extras")
-        assertTrue(collectionExists("COLL_NAME"))
-        deleteCollection("COLL_NAME")
-    }
+  @Test
+  fun icuCollationInAnalysisExtrasModule() {
+    cli.withEnv("SOLR_MODULES" to "analysis-extras").run("start")
+    uploadConfigset("analysis_extras", analysisExtrasConf())
+    createCollection("COLL_NAME", config = "analysis_extras")
+    assertTrue(collectionExists("COLL_NAME"))
+    deleteCollection("COLL_NAME")
+  }
 
-    /** A configset using the ICU collation field of analysis-extras. */
-    private fun analysisExtrasConf(): File {
-        val conf = "cli/src/e2eTest/files/analysis_extras_config/conf"
-        val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, conf).isDirectory }
-        return File(root, conf)
-    }
+  /** A configset using the ICU collation field of analysis-extras. */
+  private fun analysisExtrasConf(): File {
+    val conf = "cli/src/e2eTest/files/analysis_extras_config/conf"
+    val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, conf).isDirectory }
+    return File(root, conf)
+  }
 }

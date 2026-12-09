@@ -30,39 +30,39 @@ import org.apache.solr.cli.utils.SolrJson
  * ones of the verify commands: `$` followed by `.name`, `['name']`, `.['name']` or `[index]`.
  */
 internal fun readJsonPath(json: String, path: String): String? {
-    var current: JsonElement? = SolrJson.parseToJsonElement(json)
-    for (step in jsonPathSteps(path)) {
-        current = when (val node = current) {
-            is JsonObject -> if (step is String) node[step] else null
-            is JsonArray -> if (step is Int) node.getOrNull(step) else null
-            else -> null
-        } ?: return null
-    }
-    return when (val value = current) {
-        null, JsonNull -> null
-        is JsonPrimitive -> value.content
-        else -> value.toString()
-    }
+  var current: JsonElement? = SolrJson.parseToJsonElement(json)
+  for (step in jsonPathSteps(path)) {
+    current = when (val node = current) {
+      is JsonObject -> if (step is String) node[step] else null
+      is JsonArray -> if (step is Int) node.getOrNull(step) else null
+      else -> null
+    } ?: return null
+  }
+  return when (val value = current) {
+    null, JsonNull -> null
+    is JsonPrimitive -> value.content
+    else -> value.toString()
+  }
 }
 
 private val STEP = Regex("""\.?\[\s*'([^']*)'\s*]|\.?\[\s*"([^"]*)"\s*]|\[(\d+)]|\.([^.\[\]'"\s]+)""")
 
 /** The names (strings) and indexes (ints) along [path]. */
 private fun jsonPathSteps(path: String): List<Any> {
-    if (!path.startsWith('$')) throw CliktError("Unsupported JSON path (it must start with \$): $path")
-    val steps = mutableListOf<Any>()
-    var position = 1
-    while (position < path.length) {
-        val match = STEP.matchAt(path, position)
-        if (match == null || path.startsWith("..", position)) throw CliktError("Unsupported JSON path: $path")
-        val (single, double, index, name) = match.destructured
-        steps += when {
-            index.isNotEmpty() -> index.toInt()
-            name.isNotEmpty() -> name
-            match.groups[1] != null -> single
-            else -> double
-        }
-        position = match.range.last + 1
+  if (!path.startsWith('$')) throw CliktError("Unsupported JSON path (it must start with \$): $path")
+  val steps = mutableListOf<Any>()
+  var position = 1
+  while (position < path.length) {
+    val match = STEP.matchAt(path, position)
+    if (match == null || path.startsWith("..", position)) throw CliktError("Unsupported JSON path: $path")
+    val (single, double, index, name) = match.destructured
+    steps += when {
+      index.isNotEmpty() -> index.toInt()
+      name.isNotEmpty() -> name
+      match.groups[1] != null -> single
+      else -> double
     }
-    return steps
+    position = match.range.last + 1
+  }
+  return steps
 }

@@ -27,39 +27,39 @@ import org.apache.solr.cli.testing.FakePlatformServices
 
 class ApiCommandTest {
 
-    private val platform = FakePlatformServices()
+  private val platform = FakePlatformServices()
 
-    private class Result(val code: Int, val out: String, val err: String) {
-        val all get() = out + err
-    }
+  private class Result(val code: Int, val out: String, val err: String) {
+    val all get() = out + err
+  }
 
-    private fun api(vararg args: String): Result = runBlocking {
-        val out = StringBuilder()
-        val err = StringBuilder()
-        val code = runCli(
-            args = listOf("api") + args,
-            env = emptyMap(),
-            out = { out.append(it) },
-            err = { err.append(it) },
-            platform = platform,
-        )
-        Result(code, out.toString(), err.toString())
-    }
+  private fun api(vararg args: String): Result = runBlocking {
+    val out = StringBuilder()
+    val err = StringBuilder()
+    val code = runCli(
+      args = listOf("api") + args,
+      env = emptyMap(),
+      out = { out.append(it) },
+      err = { err.append(it) },
+      platform = platform,
+    )
+    Result(code, out.toString(), err.toString())
+  }
 
-    @Test
-    fun getsTheUrlAndPrintsTheAnswerAsIs() {
-        platform.answer = { """{"response":{"numFound":0}}""" }
-        val result = api("--solr-url", "http://h:8983/solr/films/select?q=*:*")
-        assertEquals(0, result.code, result.all)
-        assertEquals(listOf("http://h:8983/solr/films/select?q=*:*"), platform.requests)
-        assertContains(result.out, "\"numFound\": 0")
-    }
+  @Test
+  fun getsTheUrlAndPrintsTheAnswerAsIs() {
+    platform.answer = { """{"response":{"numFound":0}}""" }
+    val result = api("--solr-url", "http://h:8983/solr/films/select?q=*:*")
+    assertEquals(0, result.code, result.all)
+    assertEquals(listOf("http://h:8983/solr/films/select?q=*:*"), platform.requests)
+    assertContains(result.out, "\"numFound\": 0")
+  }
 
-    @Test
-    fun anErrorAnswerFailsTheCommand() {
-        platform.solrStatus = HttpStatusCode.NotFound
-        val result = api("--solr-url", "http://h:8983/solr/nope/select")
-        assertEquals(1, result.code)
-        assertContains(result.err, "404")
-    }
+  @Test
+  fun anErrorAnswerFailsTheCommand() {
+    platform.solrStatus = HttpStatusCode.NotFound
+    val result = api("--solr-url", "http://h:8983/solr/nope/select")
+    assertEquals(1, result.code)
+    assertContains(result.err, "404")
+  }
 }

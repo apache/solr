@@ -28,9 +28,9 @@ private const val MAX_ENTRY_BYTES = 1 shl 20
 internal actual fun sha512Hex(data: ByteArray): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-512").digest(data))
 
 internal actual fun zipEntry(zip: ByteArray, name: String): ByteArray? = ZipInputStream(zip.inputStream()).use { input ->
-    generateSequence { input.nextEntry }.firstOrNull { it.name == name }?.let {
-        val bytes = input.readNBytes(MAX_ENTRY_BYTES + 1)
-        if (bytes.size > MAX_ENTRY_BYTES) throw CliktError("$name in the package is larger than $MAX_ENTRY_BYTES bytes")
-        bytes
-    }
+  generateSequence { input.nextEntry }.firstOrNull { it.name == name }?.let {
+    val bytes = input.readNBytes(MAX_ENTRY_BYTES + 1)
+    if (bytes.size > MAX_ENTRY_BYTES) throw CliktError("$name in the package is larger than $MAX_ENTRY_BYTES bytes")
+    bytes
+  }
 }

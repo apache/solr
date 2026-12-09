@@ -42,82 +42,82 @@ import org.apache.solr.cli.post.LogRecordReader
 /** Indexes Solr log files, one document per log record, for analysis in a collection. */
 internal class PostLogsCommand : SuspendingCliktCommand(name = "postlogs") {
 
-    override fun help(context: Context) = "Index Solr logs in the out-of-the-box log format into a collection."
+  override fun help(context: Context) = "Index Solr logs in the out-of-the-box log format into a collection."
 
-    private val collection by option("-c", "--name", metavar = "collection").help("Name of the collection.").required()
+  private val collection by option("-c", "--name", metavar = "collection").help("Name of the collection.").required()
 
-    private val rootDir by option("--root-dir", metavar = "path")
-        .help("A log file, or a directory below which every file is indexed.")
-        .required()
+  private val rootDir by option("--root-dir", metavar = "path")
+    .help("A log file, or a directory below which every file is indexed.")
+    .required()
 
-    private val connection by ConnectionOptions(this)
+  private val connection by ConnectionOptions(this)
 
-    private var failures = 0
+  private var failures = 0
 
-    override suspend fun run() {
-        val root = Path(platform().absolutePath(rootDir))
-        if (!SystemFileSystem.exists(root)) throw CliktError("No log file or directory at $root.")
-        val updateUrl = "${connection.solrUrl()}/${collection.encodeURLParameter()}/update"
-        connection.httpClient().use { client ->
-            val batch = mutableListOf<JsonObject>()
-            for (file in files(root)) {
-                SystemFileSystem.source(file).buffered().use { source ->
-                    val reader = LogRecordReader { source.readLine() }
-                    while (true) {
-                        val record = reader.readRecord() ?: break
-                        batch += document(record, file.name)
-                        if (batch.size == BATCH_SIZE) {
-                            echo("Sending batch of $BATCH_SIZE log records...")
-                            send(client, updateUrl, batch)
-                            batch.clear()
-                        }
-                    }
-                }
+  override suspend fun run() {
+    val root = Path(platform().absolutePath(rootDir))
+    if (!SystemFileSystem.exists(root)) throw CliktError("No log file or directory at $root.")
+    val updateUrl = "${connection.solrUrl()}/${collection.encodeURLParameter()}/update"
+    connection.httpClient().use { client ->
+      val batch = mutableListOf<JsonObject>()
+      for (file in files(root)) {
+        SystemFileSystem.source(file).buffered().use { source ->
+          val reader = LogRecordReader { source.readLine() }
+          while (true) {
+            val record = reader.readRecord() ?: break
+            batch += document(record, file.name)
+            if (batch.size == BATCH_SIZE) {
+              echo("Sending batch of $BATCH_SIZE log records...")
+              send(client, updateUrl, batch)
+              batch.clear()
             }
-            if (batch.isNotEmpty()) {
-                echo("Sending last batch ...")
-                send(client, updateUrl, batch)
-                try {
-                    client.get("$updateUrl?commit=true")
-                    echo("Committed")
-                } catch (e: SolrApiException) {
-                    echo("Unable to commit documents: ${e.message}", err = true)
-                    failures++
-                }
-            }
+          }
         }
-        if (failures > 0) throw CliktError("Solr refused $failures of the requests.")
-    }
-
-    private suspend fun send(client: SolrHttpClient, updateUrl: String, batch: List<JsonObject>) {
+      }
+      if (batch.isNotEmpty()) {
+        echo("Sending last batch ...")
+        send(client, updateUrl, batch)
         try {
-            client.post(updateUrl, JsonArray(batch).toString())
-            echo("Batch sent")
+          client.get("$updateUrl?commit=true")
+          echo("Committed")
         } catch (e: SolrApiException) {
-            echo("Batch sending failed: ${e.message}", err = true)
-            failures++
+          echo("Unable to commit documents: ${e.message}", err = true)
+          failures++
         }
+      }
     }
+    if (failures > 0) throw CliktError("Solr refused $failures of the requests.")
+  }
 
-    private fun document(record: Map<String, Any>, fileName: String): JsonObject {
-        val fields = record.mapValues { (_, value) ->
-            when (value) {
-                is List<*> -> JsonArray(value.map { JsonPrimitive(it.toString()) })
-                else -> JsonPrimitive(value.toString())
-            }
-        }
-        return JsonObject(fields + mapOf("id" to JsonPrimitive(Uuid.random().toString()), "file_s" to JsonPrimitive(fileName)))
+  private suspend fun send(client: SolrHttpClient, updateUrl: String, batch: List<JsonObject>) {
+    try {
+      client.post(updateUrl, JsonArray(batch).toString())
+      echo("Batch sent")
+    } catch (e: SolrApiException) {
+      echo("Batch sending failed: ${e.message}", err = true)
+      failures++
     }
+  }
 
-    /** The regular files at or below [root], in name order. */
-    private fun files(root: Path): List<Path> {
-        val metadata = SystemFileSystem.metadataOrNull(root) ?: return emptyList()
-        if (metadata.isRegularFile) return listOf(root)
-        if (!metadata.isDirectory) return emptyList()
-        return SystemFileSystem.list(root).sortedBy { it.name }.flatMap(::files)
+  private fun document(record: Map<String, Any>, fileName: String): JsonObject {
+    val fields = record.mapValues { (_, value) ->
+      when (value) {
+        is List<*> -> JsonArray(value.map { JsonPrimitive(it.toString()) })
+        else -> JsonPrimitive(value.toString())
+      }
     }
+    return JsonObject(fields + mapOf("id" to JsonPrimitive(Uuid.random().toString()), "file_s" to JsonPrimitive(fileName)))
+  }
 
-    private companion object {
-        const val BATCH_SIZE = 300
-    }
+  /** The regular files at or below [root], in name order. */
+  private fun files(root: Path): List<Path> {
+    val metadata = SystemFileSystem.metadataOrNull(root) ?: return emptyList()
+    if (metadata.isRegularFile) return listOf(root)
+    if (!metadata.isDirectory) return emptyList()
+    return SystemFileSystem.list(root).sortedBy { it.name }.flatMap(::files)
+  }
+
+  private companion object {
+    const val BATCH_SIZE = 300
+  }
 }

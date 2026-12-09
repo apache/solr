@@ -25,13 +25,13 @@ import org.apache.solr.cli.domain.UrlScheme
  * and for a local one whose install directory is unknown.
  */
 internal data class InstanceContext(
-    val installDir: Path?,
-    val serverDir: Path?,
-    val solrHome: Path?,
-    val dataHome: Path?,
-    val logsDir: Path?,
-    val pidDir: Path?,
-    val port: Int,
-    val scheme: UrlScheme,
-    val solrUrl: String,
+  val installDir: Path?,
+  val serverDir: Path?,
+  val solrHome: Path?,
+  val dataHome: Path?,
+  val logsDir: Path?,
+  val pidDir: Path?,
+  val port: Int,
+  val scheme: UrlScheme,
+  val solrUrl: String,
 )

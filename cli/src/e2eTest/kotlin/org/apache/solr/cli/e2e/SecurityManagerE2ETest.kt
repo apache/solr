@@ -24,27 +24,26 @@ import kotlin.test.assertTrue
 /** Port of the CATS `SecurityManagerTest`: backups only reach the paths Solr was allowed. */
 class SecurityManagerE2ETest : SolrCliTestBase() {
 
-    /** A `file:` URL for a directory, without a trailing slash. */
-    private fun fileUrl(dir: File) = dir.toURI().toString().trimEnd('/')
+  /** A `file:` URL for a directory, without a trailing slash. */
+  private fun fileUrl(dir: File) = dir.toURI().toString().trimEnd('/')
 
-    private fun backup(name: String, dir: File) =
-        request("/solr/admin/collections?action=BACKUP&name=$name&collection=COLL_NAME&location=${fileUrl(dir)}")
+  private fun backup(name: String, dir: File) = request("/solr/admin/collections?action=BACKUP&name=$name&collection=COLL_NAME&location=${fileUrl(dir)}")
 
-    @Test
-    fun allowPathsBackup() {
-        // the security policy includes the temp dir, which may hold the test's own directories
-        val tmp = File(testDir, "tmp").apply { mkdirs() }.toPath().toRealPath().toFile()
-        val backupDir = File(testDir, "backup-dir").apply { mkdirs() }.toPath().toRealPath().toFile()
+  @Test
+  fun allowPathsBackup() {
+    // the security policy includes the temp dir, which may hold the test's own directories
+    val tmp = File(testDir, "tmp").apply { mkdirs() }.toPath().toRealPath().toFile()
+    val backupDir = File(testDir, "backup-dir").apply { mkdirs() }.toPath().toRealPath().toFile()
 
-        cli.withEnv("SOLR_SECURITY_MANAGER_ENABLED" to "true")
-            .run(listOf("start", "-Dsolr.security.allow.paths=$backupDir", "-Djava.io.tmpdir=$tmp"))
-        createCollection("COLL_NAME")
-        backup("test", backupDir).assertStatus(200).assertContains("\"status\":0")
+    cli.withEnv("SOLR_SECURITY_MANAGER_ENABLED" to "true")
+      .run(listOf("start", "-Dsolr.security.allow.paths=$backupDir", "-Djava.io.tmpdir=$tmp"))
+    createCollection("COLL_NAME")
+    backup("test", backupDir).assertStatus(200).assertContains("\"status\":0")
 
-        // Solr is not permitted to write here
-        val other = File(testDir, "backup-dir-other").apply { mkdirs() }.toPath().toRealPath().toFile()
-        val refused = backup("test-fail", other)
-        // Java 24+ has no security manager; Solr's allowPaths check rejects it instead
-        assertTrue(Regex("access denied|Could not backup all shards").containsMatchIn(refused.body), refused.toString())
-    }
+    // Solr is not permitted to write here
+    val other = File(testDir, "backup-dir-other").apply { mkdirs() }.toPath().toRealPath().toFile()
+    val refused = backup("test-fail", other)
+    // Java 24+ has no security manager; Solr's allowPaths check rejects it instead
+    assertTrue(Regex("access denied|Could not backup all shards").containsMatchIn(refused.body), refused.toString())
+  }
 }

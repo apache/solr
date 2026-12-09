@@ -32,33 +32,33 @@ import org.apache.solr.cli.start.StartOptions
 /** Starts a Solr node of the local installation, in the background unless asked otherwise. */
 internal class StartCommand : SuspendingCliktCommand(name = "start") {
 
-    override fun help(context: Context) = "Start a Solr node, or one of the examples."
+  override fun help(context: Context) = "Start a Solr node, or one of the examples."
 
-    override val invokeWithoutSubcommand = true
+  override val invokeWithoutSubcommand = true
 
-    private val instance by InstanceOptions(
-        settings = { settings() },
-        defaultInstallDir = { platform().defaultInstallDir?.let(::Path) },
+  private val instance by InstanceOptions(
+    settings = { settings() },
+    defaultInstallDir = { platform().defaultInstallDir?.let(::Path) },
+  )
+
+  private val options by StartOptions()
+
+  override suspend fun run() {
+    // `start example` starts its own Solr nodes
+    if (currentContext.invokedSubcommand != null) return
+
+    val launcher = NodeLauncher(this, platform(), cliSettings().env, options.verbose)
+    launcher.checkPrivileges(options.force)
+    val (context, layout) = launcher.resolve(instance.context(options.overrides()))
+    launcher.start(
+      NodeStart(
+        settings = instance.effectiveSettings(layout + options.overrides()),
+        context = context,
+        mode = options.mode,
+        jvmArguments = options.jvmArguments(),
+        jettyArguments = options.jettyArguments(),
+        foreground = options.foreground,
+      ),
     )
-
-    private val options by StartOptions()
-
-    override suspend fun run() {
-        // `start example` starts its own Solr nodes
-        if (currentContext.invokedSubcommand != null) return
-
-        val launcher = NodeLauncher(this, platform(), cliSettings().env, options.verbose)
-        launcher.checkPrivileges(options.force)
-        val (context, layout) = launcher.resolve(instance.context(options.overrides()))
-        launcher.start(
-            NodeStart(
-                settings = instance.effectiveSettings(layout + options.overrides()),
-                context = context,
-                mode = options.mode,
-                jvmArguments = options.jvmArguments(),
-                jettyArguments = options.jettyArguments(),
-                foreground = options.foreground,
-            ),
-        )
-    }
+  }
 }

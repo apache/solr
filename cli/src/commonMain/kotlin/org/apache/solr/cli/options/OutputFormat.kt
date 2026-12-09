@@ -27,8 +27,7 @@ import com.github.ajalt.clikt.parameters.types.choice
 internal enum class OutputFormat { TEXT, JSON }
 
 /** `--output text|json`; JSON is for scripts, with the same exit codes as text. */
-internal fun ParameterHolder.outputFormatOption() =
-    option("--output", metavar = "format")
-        .help("Print the result as text or as JSON, for scripts.")
-        .choice("text" to OutputFormat.TEXT, "json" to OutputFormat.JSON)
-        .default(OutputFormat.TEXT)
+internal fun ParameterHolder.outputFormatOption() = option("--output", metavar = "format")
+  .help("Print the result as text or as JSON, for scripts.")
+  .choice("text" to OutputFormat.TEXT, "json" to OutputFormat.JSON)
+  .default(OutputFormat.TEXT)

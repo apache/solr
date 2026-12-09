@@ -38,7 +38,7 @@ import org.apache.solr.cli.utils.SolrJson
 
 /** The core an export reads a shard from. */
 internal class ShardSource(val shard: String, val baseUrl: String, val core: String) {
-    val coreUrl get() = "$baseUrl/${core.encodeURLPathPart()}"
+  val coreUrl get() = "$baseUrl/${core.encodeURLPathPart()}"
 }
 
 /** What an export of a collection reads: its unique key and one core of every shard. */
@@ -50,101 +50,101 @@ internal class ExportPlan(val uniqueKey: String, val shards: List<ShardSource>)
  * same time, and their documents written one after another.
  */
 internal class Exporter(
-    private val client: SolrHttpClient,
-    private val info: (String) -> Unit,
-    private val progress: (String) -> Unit,
+  private val client: SolrHttpClient,
+  private val info: (String) -> Unit,
+  private val progress: (String) -> Unit,
 ) {
 
-    /** The plan for [collection], asking the Solr at [solrUrl]; fails without SolrCloud. */
-    suspend fun plan(solrUrl: String, collection: String): ExportPlan {
-        val cluster = try {
-            getObject("$solrUrl/admin/collections?action=CLUSTERSTATUS&collection=${collection.encodeURLParameter()}")
-        } catch (e: SolrApiException) {
-            throw CliktError("Could not read the shards of $collection; export needs SolrCloud: ${e.message}")
-        }
-        val shards = cluster["cluster"]?.jsonObject?.get("collections")?.jsonObject?.get(collection)?.jsonObject
-            ?.get("shards")?.jsonObject
-            ?: throw CliktError("Collection $collection not found!")
-        val sources = shards.map { (shard, state) ->
-            val replicas = state.jsonObject["replicas"]?.jsonObject.orEmpty().values.map { it.jsonObject }
-            val replica = replicas.firstOrNull { it.text("leader") == "true" } ?: replicas.firstOrNull()
-                ?: throw CliktError("Shard $shard of $collection has no replica")
-            val baseUrl = replica.text("base_url").orEmpty().trimEnd('/')
-            val node = replica.text("node_name")
-            // Requests carry the credentials, so they only go to the node the replica is on.
-            if (hostPort(baseUrl) == null || hostPort(baseUrl) != node?.substringBefore('_')) {
-                throw CliktError("Shard $shard: the replica's base_url $baseUrl is not on node $node, so it is not asked")
-            }
-            ShardSource(shard, baseUrl, replica.text("core").orEmpty())
-        }
-        val uniqueKey = getObject("$solrUrl/${collection.encodeURLPathPart()}/schema/uniquekey").text("uniqueKey")
-            ?: throw CliktError("Collection $collection has no unique key")
-        return ExportPlan(uniqueKey, sources)
+  /** The plan for [collection], asking the Solr at [solrUrl]; fails without SolrCloud. */
+  suspend fun plan(solrUrl: String, collection: String): ExportPlan {
+    val cluster = try {
+      getObject("$solrUrl/admin/collections?action=CLUSTERSTATUS&collection=${collection.encodeURLParameter()}")
+    } catch (e: SolrApiException) {
+      throw CliktError("Could not read the shards of $collection; export needs SolrCloud: ${e.message}")
     }
+    val shards = cluster["cluster"]?.jsonObject?.get("collections")?.jsonObject?.get(collection)?.jsonObject
+      ?.get("shards")?.jsonObject
+      ?: throw CliktError("Collection $collection not found!")
+    val sources = shards.map { (shard, state) ->
+      val replicas = state.jsonObject["replicas"]?.jsonObject.orEmpty().values.map { it.jsonObject }
+      val replica = replicas.firstOrNull { it.text("leader") == "true" } ?: replicas.firstOrNull()
+        ?: throw CliktError("Shard $shard of $collection has no replica")
+      val baseUrl = replica.text("base_url").orEmpty().trimEnd('/')
+      val node = replica.text("node_name")
+      // Requests carry the credentials, so they only go to the node the replica is on.
+      if (hostPort(baseUrl) == null || hostPort(baseUrl) != node?.substringBefore('_')) {
+        throw CliktError("Shard $shard: the replica's base_url $baseUrl is not on node $node, so it is not asked")
+      }
+      ShardSource(shard, baseUrl, replica.text("core").orEmpty())
+    }
+    val uniqueKey = getObject("$solrUrl/${collection.encodeURLPathPart()}/schema/uniquekey").text("uniqueKey")
+      ?: throw CliktError("Collection $collection has no unique key")
+    return ExportPlan(uniqueKey, sources)
+  }
 
-    /** Writes up to [limit] documents matching [query] to [writer]; returns how many it wrote. */
-    suspend fun export(plan: ExportPlan, query: String, fields: String?, limit: Long, writer: DocumentWriter): Long = coroutineScope {
-        info("Number of shards : ${plan.shards.size}")
-        val documents = Channel<JsonObject>(PAGE_SIZE)
-        val producers = launch {
-            coroutineScope { plan.shards.forEach { source -> launch { read(source, plan.uniqueKey, query, fields, documents) } } }
-            documents.close()
+  /** Writes up to [limit] documents matching [query] to [writer]; returns how many it wrote. */
+  suspend fun export(plan: ExportPlan, query: String, fields: String?, limit: Long, writer: DocumentWriter): Long = coroutineScope {
+    info("Number of shards : ${plan.shards.size}")
+    val documents = Channel<JsonObject>(PAGE_SIZE)
+    val producers = launch {
+      coroutineScope { plan.shards.forEach { source -> launch { read(source, plan.uniqueKey, query, fields, documents) } } }
+      documents.close()
+    }
+    var written = 0L
+    for (document in documents) {
+      writer.write(document)
+      written++
+      if (written % PROGRESS_EVERY == 0L) info("\nDOCS: $written")
+      if (written >= limit) {
+        producers.cancel()
+        break
+      }
+    }
+    written
+  }
+
+  private suspend fun read(source: ShardSource, uniqueKey: String, query: String, fields: String?, documents: SendChannel<JsonObject>) {
+    val select = "${source.coreUrl}/select?q=${query.encodeURLParameter()}&distrib=false"
+    try {
+      val expected = getObject("$select&rows=0")["response"]?.jsonObject?.get("numFound")?.jsonPrimitive?.long ?: 0
+      val fl = fields?.let { "&fl=${it.encodeURLParameter()}" }.orEmpty()
+      val sort = "$uniqueKey asc".encodeURLParameter()
+      var cursor = "*"
+      var received = 0L
+      while (true) {
+        val page = getObject("$select$fl&sort=$sort&rows=$PAGE_SIZE&cursorMark=${cursor.encodeURLParameter()}&wt=json")
+        page["response"]?.jsonObject?.get("docs")?.jsonArray?.forEach {
+          documents.send(it.jsonObject)
+          received++
         }
-        var written = 0L
-        for (document in documents) {
-            writer.write(document)
-            written++
-            if (written % PROGRESS_EVERY == 0L) info("\nDOCS: $written")
-            if (written >= limit) {
-                producers.cancel()
-                break
-            }
+        val next = page.text("nextCursorMark")
+        if (next == null || next == cursor) {
+          info("\nExport complete from shard ${source.shard}, core ${source.core}, docs received: $received")
+          if (expected != received) {
+            info("Could not download all docs from core ${source.core}, docs expected: $expected, received: $received")
+          }
+          return
         }
-        written
+        cursor = next
+        progress(".")
+      }
+    } catch (e: SolrApiException) {
+      throw CliktError("Error reading from server ${source.coreUrl}: ${e.message}")
     }
+  }
 
-    private suspend fun read(source: ShardSource, uniqueKey: String, query: String, fields: String?, documents: SendChannel<JsonObject>) {
-        val select = "${source.coreUrl}/select?q=${query.encodeURLParameter()}&distrib=false"
-        try {
-            val expected = getObject("$select&rows=0")["response"]?.jsonObject?.get("numFound")?.jsonPrimitive?.long ?: 0
-            val fl = fields?.let { "&fl=${it.encodeURLParameter()}" }.orEmpty()
-            val sort = "$uniqueKey asc".encodeURLParameter()
-            var cursor = "*"
-            var received = 0L
-            while (true) {
-                val page = getObject("$select$fl&sort=$sort&rows=$PAGE_SIZE&cursorMark=${cursor.encodeURLParameter()}&wt=json")
-                page["response"]?.jsonObject?.get("docs")?.jsonArray?.forEach {
-                    documents.send(it.jsonObject)
-                    received++
-                }
-                val next = page.text("nextCursorMark")
-                if (next == null || next == cursor) {
-                    info("\nExport complete from shard ${source.shard}, core ${source.core}, docs received: $received")
-                    if (expected != received) {
-                        info("Could not download all docs from core ${source.core}, docs expected: $expected, received: $received")
-                    }
-                    return
-                }
-                cursor = next
-                progress(".")
-            }
-        } catch (e: SolrApiException) {
-            throw CliktError("Error reading from server ${source.coreUrl}: ${e.message}")
-        }
-    }
+  private suspend fun getObject(url: String): JsonObject = SolrJson.parseToJsonElement(client.get(url).body).jsonObject
 
-    private suspend fun getObject(url: String): JsonObject = SolrJson.parseToJsonElement(client.get(url).body).jsonObject
+  private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
-    private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+  private fun hostPort(url: String): String? = try {
+    Url(url).let { "${it.host}:${it.port}" }
+  } catch (_: Exception) {
+    null
+  }
 
-    private fun hostPort(url: String): String? = try {
-        Url(url).let { "${it.host}:${it.port}" }
-    } catch (_: Exception) {
-        null
-    }
-
-    private companion object {
-        const val PAGE_SIZE = 1000
-        const val PROGRESS_EVERY = 100_000L
-    }
+  private companion object {
+    const val PAGE_SIZE = 1000
+    const val PROGRESS_EVERY = 100_000L
+  }
 }

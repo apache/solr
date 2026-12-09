@@ -25,26 +25,26 @@ import org.junit.jupiter.api.BeforeAll
 /** Port of the CATS `PostlogsTest`: the node's own `solr.log` is indexed into a collection. */
 class PostlogsE2ETest : SolrCliTestBase() {
 
-    @BeforeAll
-    fun startSolr() {
-        classCli.run("start")
-    }
+  @BeforeAll
+  fun startSolr() {
+    classCli.run("start")
+  }
 
-    @Test
-    fun postSolrLogIntoSolrViaCli() {
-        cli.run("create -c logs").assertContains("Created collection 'logs'")
-        val log = File(logsDir, "solr.log")
-        cli.run(listOf("postlogs", "--solr-url", "http://localhost:\${SOLR_PORT}", "-c", "logs", "--root-dir", log.path))
-            .assertContains("Sending last batch")
-            .assertContains("Committed")
-        fun numFound(query: String) = Regex("\"numFound\":(\\d+)").find(http("/solr/logs/select?q=$query"))?.groupValues?.get(1)?.toInt()
-        assertTrue((numFound("*:*") ?: 0) > 0, "numFound: ${numFound("*:*")}")
-        // the log lines of creating the collection name it in their MDC block
-        assertTrue((numFound("collection_s:logs") ?: 0) > 0, "no record has collection_s:logs")
-    }
+  @Test
+  fun postSolrLogIntoSolrViaCli() {
+    cli.run("create -c logs").assertContains("Created collection 'logs'")
+    val log = File(logsDir, "solr.log")
+    cli.run(listOf("postlogs", "--solr-url", "http://localhost:\${SOLR_PORT}", "-c", "logs", "--root-dir", log.path))
+      .assertContains("Sending last batch")
+      .assertContains("Committed")
+    fun numFound(query: String) = Regex("\"numFound\":(\\d+)").find(http("/solr/logs/select?q=$query"))?.groupValues?.get(1)?.toInt()
+    assertTrue((numFound("*:*") ?: 0) > 0, "numFound: ${numFound("*:*")}")
+    // the log lines of creating the collection name it in their MDC block
+    assertTrue((numFound("collection_s:logs") ?: 0) > 0, "no record has collection_s:logs")
+  }
 
-    @Test
-    fun checkHelpCommand() {
-        cli.run("postlogs --help").assertContains("Usage: solr postlogs").assertContains("--root-dir")
-    }
+  @Test
+  fun checkHelpCommand() {
+    cli.run("postlogs --help").assertContains("Usage: solr postlogs").assertContains("--root-dir")
+  }
 }

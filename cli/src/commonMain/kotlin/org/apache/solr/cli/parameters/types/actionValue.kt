@@ -30,29 +30,26 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 private val conversion: TransformContext.(String, Json) -> JsonElement = { data, json ->
-    val element = json.parseToJsonElement(data)
-    if (element is JsonPrimitive) {
-        val content = element.content
-        if (content.contains("=")) {
-            // Case of key=value
-            val key = content.substringBefore("=")
-            val value = content.substringAfter("=")
-            JsonObject(mapOf(key to JsonPrimitive(value)))
-        } else JsonPrimitive(content)
-    } else element // Fallback case
+  val element = json.parseToJsonElement(data)
+  if (element is JsonPrimitive) {
+    val content = element.content
+    if (content.contains("=")) {
+      // Case of key=value
+      val key = content.substringBefore("=")
+      val value = content.substringAfter("=")
+      JsonObject(mapOf(key to JsonPrimitive(value)))
+    } else JsonPrimitive(content)
+  } else element // Fallback case
 }
 
 /**
  * Convert the argument values to a [JsonElement].
  */
-fun RawArgument.actionValue(json: Json = Json): ProcessedArgument<JsonElement, JsonElement> =
-    convert(conversion = { conversion(it, json) })
+fun RawArgument.actionValue(json: Json = Json): ProcessedArgument<JsonElement, JsonElement> = convert(conversion = { conversion(it, json) })
 
 /**
  * Convert the option values to a [JsonElement].
  *
  * @param json Json configuration to use for parsing.
  */
-fun RawOption.actionValue(json: Json = Json): NullableOption<JsonElement, JsonElement> {
-    return convert({ localization.intMetavar() }, conversion = { conversion(it, json) })
-}
+fun RawOption.actionValue(json: Json = Json): NullableOption<JsonElement, JsonElement> = convert({ localization.intMetavar() }, conversion = { conversion(it, json) })

@@ -26,14 +26,14 @@ import org.apache.solr.cli.EchoUtils.success
 /** Sets or removes a cluster property in `/clusterprops.json`. */
 internal class ClusterCommand : ZkSubcommand("cluster") {
 
-    override fun help(context: Context) = "Set or remove a cluster property in ZooKeeper."
+  override fun help(context: Context) = "Set or remove a cluster property in ZooKeeper."
 
-    private val property by option("--property", metavar = "name").help("Name of the cluster property, such as urlScheme.").required()
+  private val property by option("--property", metavar = "name").help("Name of the cluster property, such as urlScheme.").required()
 
-    private val value by option("--value", metavar = "value").help("Value of the property; without it, the property is removed.")
+  private val value by option("--value", metavar = "value").help("Value of the property; without it, the property is removed.")
 
-    override suspend fun run() = withZk { zk, _ ->
-        zk.setClusterProperty(property, value)
-        success(value?.let { "Cluster property $property set to $it" } ?: "Cluster property $property removed")
-    }
+  override suspend fun run() = withZk { zk, _ ->
+    zk.setClusterProperty(property, value)
+    success(value?.let { "Cluster property $property set to $it" } ?: "Cluster property $property removed")
+  }
 }

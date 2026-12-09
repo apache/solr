@@ -23,7 +23,7 @@ import org.apache.solr.cli.settings.Settings
 
 /** The URL of the local Solr on `solr.port`, for commands given no URL; says so on stderr. */
 internal fun BaseCliktCommand<*>.assumeLocalSolrUrl(settings: Settings): String {
-    val url = InstanceResolver(settings, null).local().solrUrl
-    echo("Neither --solr-url nor SOLR_URL given, so assuming solr url is ${url.removeSuffix("/solr")}.", err = true)
-    return url
+  val url = InstanceResolver(settings, null).local().solrUrl
+  echo("Neither --solr-url nor SOLR_URL given, so assuming solr url is ${url.removeSuffix("/solr")}.", err = true)
+  return url
 }

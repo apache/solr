@@ -31,33 +31,33 @@ import org.apache.solr.cli.collections.backupName
  */
 internal class ExportCommand : SnapshotSubcommand(name = "export") {
 
-    override fun help(context: Context) = "Back up a collection's current state to a directory or backup repository."
+  override fun help(context: Context) = "Back up a collection's current state to a directory or backup repository."
 
-    private val snapshot by option("--snapshot-name", metavar = "name", hidden = true)
-        .help("No longer supported; passing it fails with an error.")
+  private val snapshot by option("--snapshot-name", metavar = "name", hidden = true)
+    .help("No longer supported; passing it fails with an error.")
 
-    private val destDir by option("--dest-dir", metavar = "dir")
-        .help("Location to back up to, in the backup repository.")
-        .required()
+  private val destDir by option("--dest-dir", metavar = "dir")
+    .help("Location to back up to, in the backup repository.")
+    .required()
 
-    private val backupRepo by option("--backup-repo-name", metavar = "name")
-        .help("Name of the backup repository; the default one if not given.")
+  private val backupRepo by option("--backup-repo-name", metavar = "name")
+    .help("Name of the backup repository; the default one if not given.")
 
-    private val asyncId by option("--async-id", metavar = "id")
-        .help("Run the backup in the background as the async request with this id.")
+  private val asyncId by option("--async-id", metavar = "id")
+    .help("Run the backup in the background as the async request with this id.")
 
-    override suspend fun run() {
-        if (snapshot != null) {
-            throw UsageError(
-                "--snapshot-name is no longer supported. Exporting a named snapshot required the non-incremental backup " +
-                    "format, which was removed in Solr 11; this command now always backs up the collection's current " +
-                    "state. Re-run without --snapshot-name.",
-            )
-        }
-        val name = backupName(collection, Clock.System.now())
-        echo("Backing up collection $collection as $name in $destDir")
-        withSnapshots("Failed to backup collection meta-data for collection $collection") {
-            it.backup(collection, name, destDir, backupRepo, asyncId)
-        }
+  override suspend fun run() {
+    if (snapshot != null) {
+      throw UsageError(
+        "--snapshot-name is no longer supported. Exporting a named snapshot required the non-incremental backup " +
+          "format, which was removed in Solr 11; this command now always backs up the collection's current " +
+          "state. Re-run without --snapshot-name.",
+      )
     }
+    val name = backupName(collection, Clock.System.now())
+    echo("Backing up collection $collection as $name in $destDir")
+    withSnapshots("Failed to backup collection meta-data for collection $collection") {
+      it.backup(collection, name, destDir, backupRepo, asyncId)
+    }
+  }
 }

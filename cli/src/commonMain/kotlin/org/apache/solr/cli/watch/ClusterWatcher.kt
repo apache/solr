@@ -33,125 +33,124 @@ import org.apache.solr.cli.utils.SolrJson
 /** A node of the cluster as one refresh saw it; [heapUsed] and [requests] are missing if it did not answer. */
 @Serializable
 internal data class NodeView(
-    val name: String,
-    val url: String,
-    val live: Boolean,
-    val version: String? = null,
-    val heapUsed: String? = null,
-    val heapMax: String? = null,
-    /** All requests the node's cores served since it started. */
-    val requests: Long? = null,
+  val name: String,
+  val url: String,
+  val live: Boolean,
+  val version: String? = null,
+  val heapUsed: String? = null,
+  val heapMax: String? = null,
+  /** All requests the node's cores served since it started. */
+  val requests: Long? = null,
 )
 
 @Serializable
 internal data class ReplicaView(
-    val collection: String,
-    val shard: String,
-    val name: String,
-    val node: String,
-    val state: String,
-    val leader: Boolean,
+  val collection: String,
+  val shard: String,
+  val name: String,
+  val node: String,
+  val state: String,
+  val leader: Boolean,
 )
 
 /** What one refresh of the watch saw. */
 @Serializable
 internal data class ClusterSnapshot(
-    val timeMillis: Long,
-    val cloud: Boolean,
-    val nodes: List<NodeView>,
-    val replicas: List<ReplicaView>,
+  val timeMillis: Long,
+  val cloud: Boolean,
+  val nodes: List<NodeView>,
+  val replicas: List<ReplicaView>,
 )
 
 /** Reads a [ClusterSnapshot] from the Solr at a base URL such as `http://h:8983/solr`. */
 internal class ClusterWatcher(private val client: SolrHttpClient) {
 
-    /** The cluster, or only [collection] of it; a user-managed Solr is one node without replicas. */
-    suspend fun snapshot(baseUrl: String, timeMillis: Long, collection: String? = null): ClusterSnapshot {
-        val cluster = clusterStatus(baseUrl, collection) ?: return ClusterSnapshot(timeMillis, false, listOf(node(baseUrl, baseUrl, true)), emptyList())
-        val scheme = baseUrl.substringBefore("://")
-        val liveNodes = cluster["live_nodes"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
-        val replicas = (cluster["collections"] as? JsonObject).orEmpty().flatMap { (name, coll) ->
-            (coll.jsonObject["shards"] as? JsonObject).orEmpty().flatMap { (shard, shardJson) ->
-                (shardJson.jsonObject["replicas"] as? JsonObject).orEmpty().map { (replica, json) ->
-                    val r = json.jsonObject
-                    ReplicaView(
-                        collection = name,
-                        shard = shard,
-                        name = replica,
-                        node = r.text("node_name").orEmpty(),
-                        state = r.text("state").orEmpty(),
-                        leader = r.text("leader") == "true",
-                    )
-                }
-            }
+  /** The cluster, or only [collection] of it; a user-managed Solr is one node without replicas. */
+  suspend fun snapshot(baseUrl: String, timeMillis: Long, collection: String? = null): ClusterSnapshot {
+    val cluster = clusterStatus(baseUrl, collection) ?: return ClusterSnapshot(timeMillis, false, listOf(node(baseUrl, baseUrl, true)), emptyList())
+    val scheme = baseUrl.substringBefore("://")
+    val liveNodes = cluster["live_nodes"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
+    val replicas = (cluster["collections"] as? JsonObject).orEmpty().flatMap { (name, coll) ->
+      (coll.jsonObject["shards"] as? JsonObject).orEmpty().flatMap { (shard, shardJson) ->
+        (shardJson.jsonObject["replicas"] as? JsonObject).orEmpty().map { (replica, json) ->
+          val r = json.jsonObject
+          ReplicaView(
+            collection = name,
+            shard = shard,
+            name = replica,
+            node = r.text("node_name").orEmpty(),
+            state = r.text("state").orEmpty(),
+            leader = r.text("leader") == "true",
+          )
         }
-        val nodeNames = (liveNodes + replicas.map { it.node }).filter { it.isNotEmpty() }.distinct().sorted()
-        val nodes = nodeNames.map { name -> node(name, nodeUrl(name, scheme), name in liveNodes) }
-        return ClusterSnapshot(timeMillis, true, nodes, replicas.sortedWith(compareBy({ it.collection }, { it.shard }, { it.name })))
+      }
     }
+    val nodeNames = (liveNodes + replicas.map { it.node }).filter { it.isNotEmpty() }.distinct().sorted()
+    val nodes = nodeNames.map { name -> node(name, nodeUrl(name, scheme), name in liveNodes) }
+    return ClusterSnapshot(timeMillis, true, nodes, replicas.sortedWith(compareBy({ it.collection }, { it.shard }, { it.name })))
+  }
 
-    private suspend fun clusterStatus(baseUrl: String, collection: String?): JsonObject? = try {
-        val filter = collection?.let { "&collection=${it.encodeURLParameter()}" }.orEmpty()
-        getObject("$baseUrl/admin/collections?action=CLUSTERSTATUS$filter")["cluster"] as? JsonObject
+  private suspend fun clusterStatus(baseUrl: String, collection: String?): JsonObject? = try {
+    val filter = collection?.let { "&collection=${it.encodeURLParameter()}" }.orEmpty()
+    getObject("$baseUrl/admin/collections?action=CLUSTERSTATUS$filter")["cluster"] as? JsonObject
+  } catch (e: SolrApiException) {
+    if (e.error is SolrApiError.Unauthorized || e.error is SolrApiError.Forbidden || e.error is SolrApiError.Tls) throw e
+    if (collection != null && (e.error as? SolrApiError.Http)?.code == BAD_REQUEST) throw e
+    null
+  }
+
+  /** The node's version, heap and request count; a node that does not answer is shown without them. */
+  private suspend fun node(name: String, url: String, live: Boolean): NodeView {
+    if (!live) return NodeView(name, url, false)
+    return try {
+      val info = getObject("$url/admin/info/system")
+      val memory = info["jvm"]?.jsonObject?.get("memory")?.jsonObject
+      NodeView(
+        name = name,
+        url = url,
+        live = true,
+        version = info["lucene"]?.jsonObject?.text("solr-impl-version"),
+        heapUsed = memory?.text("used"),
+        heapMax = memory?.text("max") ?: memory?.text("total"),
+        requests = requests(url),
+      )
     } catch (e: SolrApiException) {
-        if (e.error is SolrApiError.Unauthorized || e.error is SolrApiError.Forbidden || e.error is SolrApiError.Tls) throw e
-        if (collection != null && (e.error as? SolrApiError.Http)?.code == BAD_REQUEST) throw e
-        null
+      if (e.error is SolrApiError.Unauthorized || e.error is SolrApiError.Forbidden) throw e
+      NodeView(name, url, true)
     }
+  }
 
-    /** The node's version, heap and request count; a node that does not answer is shown without them. */
-    private suspend fun node(name: String, url: String, live: Boolean): NodeView {
-        if (!live) return NodeView(name, url, false)
-        return try {
-            val info = getObject("$url/admin/info/system")
-            val memory = info["jvm"]?.jsonObject?.get("memory")?.jsonObject
-            NodeView(
-                name = name,
-                url = url,
-                live = true,
-                version = info["lucene"]?.jsonObject?.text("solr-impl-version"),
-                heapUsed = memory?.text("used"),
-                heapMax = memory?.text("max") ?: memory?.text("total"),
-                requests = requests(url),
-            )
-        } catch (e: SolrApiException) {
-            if (e.error is SolrApiError.Unauthorized || e.error is SolrApiError.Forbidden) throw e
-            NodeView(name, url, true)
-        }
-    }
+  private suspend fun requests(url: String): Long? = try {
+    sumMetric(client.getRaw("$url/admin/metrics?wt=prometheus&name=solr_core_requests").body, "solr_core_requests_total")
+  } catch (e: SolrApiException) {
+    if (e.error is SolrApiError.Unauthorized || e.error is SolrApiError.Forbidden) throw e
+    null
+  }
 
-    private suspend fun requests(url: String): Long? = try {
-        sumMetric(client.getRaw("$url/admin/metrics?wt=prometheus&name=solr_core_requests").body, "solr_core_requests_total")
-    } catch (e: SolrApiException) {
-        if (e.error is SolrApiError.Unauthorized || e.error is SolrApiError.Forbidden) throw e
-        null
-    }
+  private suspend fun getObject(url: String): JsonObject = SolrJson.parseToJsonElement(client.get(url).body).jsonObject
 
-    private suspend fun getObject(url: String): JsonObject = SolrJson.parseToJsonElement(client.get(url).body).jsonObject
+  private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
-    private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
-
-    private companion object {
-        const val BAD_REQUEST = 400
-    }
+  private companion object {
+    const val BAD_REQUEST = 400
+  }
 }
 
 /** `host:8983_solr` as `http://host:8983/solr`. */
 internal fun nodeUrl(nodeName: String, scheme: String): String {
-    val hostPort = nodeName.substringBefore('_')
-    val context = nodeName.substringAfter('_', "solr").replace("%2F", "/")
-    return "$scheme://$hostPort/$context"
+  val hostPort = nodeName.substringBefore('_')
+  val context = nodeName.substringAfter('_', "solr").replace("%2F", "/")
+  return "$scheme://$hostPort/$context"
 }
 
 /** The sum of the samples of [metric] in Prometheus text, `null` if there are none. */
 internal fun sumMetric(text: String, metric: String): Long? {
-    val values = text.lineSequence()
-        .filter { it.startsWith("$metric{") || it.startsWith("$metric ") }
-        .mapNotNull { it.trim().substringAfterLast(' ').toDoubleOrNull() }
-        .toList()
-    return if (values.isEmpty()) null else values.sum().toLong()
+  val values = text.lineSequence()
+    .filter { it.startsWith("$metric{") || it.startsWith("$metric ") }
+    .mapNotNull { it.trim().substringAfterLast(' ').toDoubleOrNull() }
+    .toList()
+  return if (values.isEmpty()) null else values.sum().toLong()
 }
 
 /** JSON of a snapshot, for one line per refresh when no terminal shows the view. */
 internal fun ClusterSnapshot.toJsonLine(): String = SolrJson.encodeToString(ClusterSnapshot.serializer(), this)
-

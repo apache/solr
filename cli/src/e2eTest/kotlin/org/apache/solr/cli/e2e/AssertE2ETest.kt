@@ -25,25 +25,25 @@ import kotlin.test.Test
  */
 class AssertE2ETest : SolrCliTestBase() {
 
-    @Test
-    fun assertForNonCloudMode() {
-        cli.run("assert --not-started http://localhost:\${SOLR_PORT} --timeout 5000")
-        cli.run("start --user-managed")
-        cli.run("assert --started http://localhost:\${SOLR_PORT} --timeout 5000")
-        // both URL forms are fine, with or without the context root
-        cli.run("assert --not-cloud http://localhost:\${SOLR_PORT}/solr").assertNotContains("Error")
-        cli.runFail("assert --cloud http://localhost:\${SOLR_PORT}")
-            .assertContains("Solr is not running in cloud mode")
-        cli.runFail("assert --cloud http://localhost:\${SOLR_PORT} --exit-code")
-    }
+  @Test
+  fun assertForNonCloudMode() {
+    cli.run("assert --not-started http://localhost:\${SOLR_PORT} --timeout 5000")
+    cli.run("start --user-managed")
+    cli.run("assert --started http://localhost:\${SOLR_PORT} --timeout 5000")
+    // both URL forms are fine, with or without the context root
+    cli.run("assert --not-cloud http://localhost:\${SOLR_PORT}/solr").assertNotContains("Error")
+    cli.runFail("assert --cloud http://localhost:\${SOLR_PORT}")
+      .assertContains("Solr is not running in cloud mode")
+    cli.runFail("assert --cloud http://localhost:\${SOLR_PORT} --exit-code")
+  }
 
-    @Test
-    fun assertForCloudMode() {
-        cli.run("start")
-        cli.run("assert --started http://localhost:\${SOLR_PORT} --timeout 5000")
-        cli.run("assert --cloud http://localhost:\${SOLR_PORT}").assertNotContains("Error")
-        cli.runFail("assert --not-cloud http://localhost:\${SOLR_PORT}/solr")
-            .assertContains("Solr is not running in standalone mode")
-        cli.runFail("assert --not-cloud http://localhost:\${SOLR_PORT} --exit-code")
-    }
+  @Test
+  fun assertForCloudMode() {
+    cli.run("start")
+    cli.run("assert --started http://localhost:\${SOLR_PORT} --timeout 5000")
+    cli.run("assert --cloud http://localhost:\${SOLR_PORT}").assertNotContains("Error")
+    cli.runFail("assert --not-cloud http://localhost:\${SOLR_PORT}/solr")
+      .assertContains("Solr is not running in standalone mode")
+    cli.runFail("assert --not-cloud http://localhost:\${SOLR_PORT} --exit-code")
+  }
 }

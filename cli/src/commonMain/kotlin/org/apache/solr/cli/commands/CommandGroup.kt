@@ -26,11 +26,11 @@ const val INCOMPLETE_COMMAND = 2
 /** A command that only groups subcommands: run without one, it prints its help and exits [INCOMPLETE_COMMAND]. */
 abstract class CommandGroup(name: String) : SuspendingCliktCommand(name = name) {
 
-    override val invokeWithoutSubcommand = true
+  override val invokeWithoutSubcommand = true
 
-    override suspend fun run() {
-        if (currentContext.invokedSubcommand == null) {
-            throw PrintHelpMessage(currentContext, error = true, statusCode = INCOMPLETE_COMMAND)
-        }
+  override suspend fun run() {
+    if (currentContext.invokedSubcommand == null) {
+      throw PrintHelpMessage(currentContext, error = true, statusCode = INCOMPLETE_COMMAND)
     }
+  }
 }

@@ -23,5 +23,4 @@ import com.github.ajalt.clikt.core.BaseCliktCommand
  * The platform services of the running command tree. Commands that run outside of `runCli`
  * (for example in unit tests) get the services of the real operating system.
  */
-fun BaseCliktCommand<*>.platform(): PlatformServices =
-    currentContext.data[PlatformServices.CONTEXT_KEY] as? PlatformServices ?: platformServices()
+fun BaseCliktCommand<*>.platform(): PlatformServices = currentContext.data[PlatformServices.CONTEXT_KEY] as? PlatformServices ?: platformServices()

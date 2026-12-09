@@ -28,24 +28,27 @@ import org.junit.jupiter.api.io.TempDir
 /** The samples of Solr's `FileTypeMagicUtilTest`, typed as Solr types them. */
 class FileTypesTest {
 
-    private fun sample(name: String): Path = Path.of(requireNotNull(javaClass.getResource("/magic/$name")).toURI())
+  private fun sample(name: String): Path = Path.of(requireNotNull(javaClass.getResource("/magic/$name")).toURI())
 
-    @Test
-    fun guessesTheTypesSolrForbids() {
-        assertEquals("application/x-java-applet", FileTypes.guessMimeType(sample("HelloWorldJavaClass.class.bin")))
-        assertEquals("text/x-shellscript", FileTypes.guessMimeType(sample("shell.sh.txt")))
-        assertEquals("application/x-tar", FileTypes.guessMimeType(sample("hello.tar.bin")))
-    }
+  @Test
+  fun guessesTheTypesSolrForbids() {
+    assertEquals("application/x-java-applet", FileTypes.guessMimeType(sample("HelloWorldJavaClass.class.bin")))
+    assertEquals("text/x-shellscript", FileTypes.guessMimeType(sample("shell.sh.txt")))
+    assertEquals("application/x-tar", FileTypes.guessMimeType(sample("hello.tar.bin")))
+  }
 
-    @Test
-    fun guessesAZip(@TempDir dir: Path) {
-        val zip = dir.resolve("a.jar")
-        ZipOutputStream(Files.newOutputStream(zip)).use { it.putNextEntry(ZipEntry("a.txt")); it.write(1) }
-        assertEquals("application/zip", FileTypes.guessMimeType(zip))
+  @Test
+  fun guessesAZip(@TempDir dir: Path) {
+    val zip = dir.resolve("a.jar")
+    ZipOutputStream(Files.newOutputStream(zip)).use {
+      it.putNextEntry(ZipEntry("a.txt"))
+      it.write(1)
     }
+    assertEquals("application/zip", FileTypes.guessMimeType(zip))
+  }
 
-    @Test
-    fun plainTextIsUnknown() {
-        assertEquals("application/octet-stream", FileTypes.guessMimeType(sample("plain.txt")))
-    }
+  @Test
+  fun plainTextIsUnknown() {
+    assertEquals("application/octet-stream", FileTypes.guessMimeType(sample("plain.txt")))
+  }
 }

@@ -21,6 +21,6 @@ import kotlinx.serialization.json.Json
 
 /** How the CLI reads Solr's JSON responses: Solr adds fields at will, only the known ones are read. */
 internal val SolrJson = Json {
-    ignoreUnknownKeys = true
-    coerceInputValues = true
+  ignoreUnknownKeys = true
+  coerceInputValues = true
 }

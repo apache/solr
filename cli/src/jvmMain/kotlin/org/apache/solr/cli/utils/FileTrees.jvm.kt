@@ -20,14 +20,14 @@ package org.apache.solr.cli.utils
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption
-import java.nio.file.Path as NioPath
 import java.nio.file.attribute.BasicFileAttributes
 import kotlinx.io.files.Path
+import java.nio.file.Path as NioPath
 
 internal actual fun isLink(path: Path): Boolean = try {
-    val attributes = Files.readAttributes(NioPath.of(path.toString()), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
-    // a Windows junction is no symbolic link to Java, but a reparse point it reports as "other"
-    attributes.isSymbolicLink || attributes.isOther
+  val attributes = Files.readAttributes(NioPath.of(path.toString()), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+  // a Windows junction is no symbolic link to Java, but a reparse point it reports as "other"
+  attributes.isSymbolicLink || attributes.isOther
 } catch (_: IOException) {
-    false
+  false
 }

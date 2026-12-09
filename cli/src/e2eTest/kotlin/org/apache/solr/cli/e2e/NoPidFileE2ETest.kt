@@ -28,30 +28,30 @@ import org.junit.jupiter.api.Assumptions.assumeFalse
  */
 class NoPidFileE2ETest : SolrCliTestBase() {
 
-    private fun needsVisibleArguments() {
-        // ProcessHandle does not show the arguments of other processes on Windows
-        assumeFalse(System.getProperty("os.name").startsWith("Windows"), "process arguments are not visible on Windows")
-    }
+  private fun needsVisibleArguments() {
+    // ProcessHandle does not show the arguments of other processes on Windows
+    assumeFalse(System.getProperty("os.name").startsWith("Windows"), "process arguments are not visible on Windows")
+  }
 
-    private fun startSolrWithoutPidFile() {
-        cli.run("start")
-        val pidFile = File(testDir, "../pids/solr-${port("SOLR_PORT")}.pid").canonicalFile
-        assertTrue(pidFile.exists(), "start wrote no PID file at $pidFile")
-        assertTrue(pidFile.renameTo(File(testDir, pidFile.name)))
-    }
+  private fun startSolrWithoutPidFile() {
+    cli.run("start")
+    val pidFile = File(testDir, "../pids/solr-${port("SOLR_PORT")}.pid").canonicalFile
+    assertTrue(pidFile.exists(), "start wrote no PID file at $pidFile")
+    assertTrue(pidFile.renameTo(File(testDir, pidFile.name)))
+  }
 
-    @Test
-    fun statusFindsARunningNodeThatHasNoPidFile() {
-        needsVisibleArguments()
-        startSolrWithoutPidFile()
-        cli.run("status").assertContains("running on port \${SOLR_PORT}")
-    }
+  @Test
+  fun statusFindsARunningNodeThatHasNoPidFile() {
+    needsVisibleArguments()
+    startSolrWithoutPidFile()
+    cli.run("status").assertContains("running on port \${SOLR_PORT}")
+  }
 
-    /** Where the process cannot be seen, as on Windows, the stop port of the node on the port still works. */
-    @Test
-    fun stopByPortWorksWithoutAPidFile() {
-        startSolrWithoutPidFile()
-        cli.run("stop -p \${SOLR_PORT}").assertNotContains("No Solr process")
-        assertTrue(PortBlocks.isFree(port("SOLR_PORT")))
-    }
+  /** Where the process cannot be seen, as on Windows, the stop port of the node on the port still works. */
+  @Test
+  fun stopByPortWorksWithoutAPidFile() {
+    startSolrWithoutPidFile()
+    cli.run("stop -p \${SOLR_PORT}").assertNotContains("No Solr process")
+    assertTrue(PortBlocks.isFree(port("SOLR_PORT")))
+  }
 }

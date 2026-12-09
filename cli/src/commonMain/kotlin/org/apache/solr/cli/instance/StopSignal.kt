@@ -36,27 +36,27 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 open class StopSignal(private val timeout: Duration = 5.seconds) {
 
-    /** Returns whether the request reached the stop port. Never throws for connection problems. */
-    open suspend fun send(port: Int, key: String, host: String = "127.0.0.1"): Boolean {
-        val selector = SelectorManager(Dispatchers.Default)
-        return try {
-            withTimeout(timeout) {
-                val socket = aSocket(selector).tcp().connect(host, port)
-                try {
-                    socket.openWriteChannel(autoFlush = true).writeStringUtf8("$key\nstop\n")
-                    // Jetty answers before it shuts down; the answer is not needed
-                    withTimeoutOrNull(1.seconds) { socket.openReadChannel().readUTF8Line() }
-                } finally {
-                    socket.close()
-                }
-            }
-            true
-        } catch (e: CancellationException) {
-            if (e is kotlinx.coroutines.TimeoutCancellationException) false else throw e
-        } catch (_: Exception) {
-            false
+  /** Returns whether the request reached the stop port. Never throws for connection problems. */
+  open suspend fun send(port: Int, key: String, host: String = "127.0.0.1"): Boolean {
+    val selector = SelectorManager(Dispatchers.Default)
+    return try {
+      withTimeout(timeout) {
+        val socket = aSocket(selector).tcp().connect(host, port)
+        try {
+          socket.openWriteChannel(autoFlush = true).writeStringUtf8("$key\nstop\n")
+          // Jetty answers before it shuts down; the answer is not needed
+          withTimeoutOrNull(1.seconds) { socket.openReadChannel().readUTF8Line() }
         } finally {
-            selector.close()
+          socket.close()
         }
+      }
+      true
+    } catch (e: CancellationException) {
+      if (e is kotlinx.coroutines.TimeoutCancellationException) false else throw e
+    } catch (_: Exception) {
+      false
+    } finally {
+      selector.close()
     }
+  }
 }

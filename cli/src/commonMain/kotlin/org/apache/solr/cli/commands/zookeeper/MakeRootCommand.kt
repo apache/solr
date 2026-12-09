@@ -29,17 +29,17 @@ import org.apache.solr.cli.zk.ZkTarget
 /** Creates a znode path without data, typically a chroot. */
 internal class MakeRootCommand : ZkSubcommand("mkroot") {
 
-    override fun help(context: Context) = "Create a ZooKeeper path without data, such as a chroot."
+  override fun help(context: Context) = "Create a ZooKeeper path without data, such as a chroot."
 
-    private val path by argument(name = "path").help("The znode path to create.")
+  private val path by argument(name = "path").help("The znode path to create.")
 
-    private val failOnExists by option("--fail-on-exists").help("Fail if the path exists already.").flag()
+  private val failOnExists by option("--fail-on-exists").help("Fail if the path exists already.").flag()
 
-    override suspend fun run() {
-        val znode = ZkTarget.znode(path, "mkroot")
-        withZk { zk, host ->
-            info("Creating ZooKeeper path $znode on ZooKeeper at $host")
-            zk.mkroot(znode, ignoreExisting = !failOnExists)
-        }
+  override suspend fun run() {
+    val znode = ZkTarget.znode(path, "mkroot")
+    withZk { zk, host ->
+      info("Creating ZooKeeper path $znode on ZooKeeper at $host")
+      zk.mkroot(znode, ignoreExisting = !failOnExists)
     }
+  }
 }

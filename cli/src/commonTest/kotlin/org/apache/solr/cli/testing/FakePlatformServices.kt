@@ -17,6 +17,7 @@
 
 package org.apache.solr.cli.testing
 
+import com.github.ajalt.clikt.core.CliktError
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -27,7 +28,6 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.io.IOException
 import org.apache.solr.cli.domain.UserLimits
-import com.github.ajalt.clikt.core.CliktError
 import org.apache.solr.cli.platform.CertificateInfo
 import org.apache.solr.cli.platform.ExecutableFinder
 import org.apache.solr.cli.platform.PlatformServices
@@ -40,158 +40,158 @@ import org.apache.solr.cli.zk.ZkClient
 
 /** A configurable [PlatformServices] for command tests. */
 class FakePlatformServices(
-    override val processes: FakeProcessManager = FakeProcessManager(),
+  override val processes: FakeProcessManager = FakeProcessManager(),
 ) : PlatformServices {
 
-    var elevated = false
-    var userLimits: UserLimits? = null
-    var javaVersion: Int? = 21
+  var elevated = false
+  var userLimits: UserLimits? = null
+  var javaVersion: Int? = 21
 
-    /** MIME types by file name, for [guessMimeType]; other files are `application/octet-stream`. */
-    var mimeTypes: Map<String, String> = emptyMap()
+  /** MIME types by file name, for [guessMimeType]; other files are `application/octet-stream`. */
+  var mimeTypes: Map<String, String> = emptyMap()
 
-    /** Status code of `/admin/info/system`; 200 means Solr is up. */
-    var solrStatus: HttpStatusCode = HttpStatusCode.OK
+  /** Status code of `/admin/info/system`; 200 means Solr is up. */
+  var solrStatus: HttpStatusCode = HttpStatusCode.OK
 
-    /** Requested URLs of the HTTP client. */
-    val requests = mutableListOf<String>()
+  /** Requested URLs of the HTTP client. */
+  val requests = mutableListOf<String>()
 
-    /** One request of the HTTP client. */
-    class Call(val method: String, val url: String, val body: String, val authorization: String? = null, val bytes: ByteArray = body.encodeToByteArray())
+  /** One request of the HTTP client. */
+  class Call(val method: String, val url: String, val body: String, val authorization: String? = null, val bytes: ByteArray = body.encodeToByteArray())
 
-    /** Every request of the HTTP client, with method and body. */
-    val calls = mutableListOf<Call>()
+  /** Every request of the HTTP client, with method and body. */
+  val calls = mutableListOf<Call>()
 
-    /** The body of the answer to a request; `null` gives the default answer. */
-    var answer: (Call) -> String? = { null }
+  /** The body of the answer to a request; `null` gives the default answer. */
+  var answer: (Call) -> String? = { null }
 
-    /** Status code to fail a request with; `null` answers as usual. */
-    var failWith: (Call) -> HttpStatusCode? = { null }
+  /** Status code to fail a request with; `null` answers as usual. */
+  var failWith: (Call) -> HttpStatusCode? = { null }
 
-    /** Content type of the answer to a call; none if `null`. */
-    var contentTypeOf: (Call) -> String? = { null }
+  /** Content type of the answer to a call; none if `null`. */
+  var contentTypeOf: (Call) -> String? = { null }
 
-    /** What [readStdin] returns. */
-    var stdin: ByteArray = ByteArray(0)
+  /** What [readStdin] returns. */
+  var stdin: ByteArray = ByteArray(0)
 
-    /** Requests for which the host does not answer at all, as if nothing listened there. */
-    var unreachable: (Call) -> Boolean = { false }
+  /** Requests for which the host does not answer at all, as if nothing listened there. */
+  var unreachable: (Call) -> Boolean = { false }
 
-    /** Owners of files by path; the CLI runs as `solr`. */
-    val owners = mutableMapOf<String, String>()
+  /** Owners of files by path; the CLI runs as `solr`. */
+  val owners = mutableMapOf<String, String>()
 
-    /** Ports that [isPortInUse] reports as taken. */
-    val portsInUse = mutableSetOf<Int>()
+  /** Ports that [isPortInUse] reports as taken. */
+  val portsInUse = mutableSetOf<Int>()
 
-    override val limits = object : UserLimitsReader {
-        override fun read(): UserLimits? = userLimits
+  override val limits = object : UserLimitsReader {
+    override fun read(): UserLimits? = userLimits
+  }
+  override val privileges = object : Privileges {
+    override fun isElevated() = elevated
+    override fun currentUser() = "solr"
+    override fun ownerOf(path: String) = owners[path]
+  }
+
+  /** Executables [executables] does not find. */
+  val missingExecutables = mutableSetOf<String>()
+
+  /** The systemd host of `service`; `null` means the platform has no systemd. */
+  override var serviceHost: ServiceHost? = null
+
+  override var launchdHost: LaunchdHost? = null
+
+  override val executables = object : ExecutableFinder {
+    override fun find(name: String): String? = "/usr/bin/$name".takeIf { name !in missingExecutables }
+  }
+
+  override fun httpEngine(): HttpClientEngine = MockEngine { request ->
+    requests += request.url.toString()
+    val bytes = request.body.toByteArray()
+    val call = Call(request.method.value, request.url.toString(), bytes.decodeToString(), request.headers[HttpHeaders.Authorization], bytes)
+    calls += call
+    if (unreachable(call)) throw IOException("Connection refused: ${request.url.host}")
+    failWith(call)?.let { return@MockEngine respondError(it) }
+    val headers = contentTypeOf(call)?.let { headersOf(HttpHeaders.ContentType, it) } ?: headersOf()
+    if (solrStatus.value < 300) respond(answer(call) ?: """{"mode":"solrcloud"}""", solrStatus, headers) else respondError(solrStatus)
+  }
+
+  override suspend fun isPortInUse(port: Int): Boolean = port in portsInUse
+
+  /** The ZooKeeper every [zkClient] call returns. */
+  val zk = FakeZkClient()
+
+  /** Connection strings [zkClient] was called with. */
+  val zkConnections = mutableListOf<String>()
+
+  /** The ZooKeeper credentials and ACL options [zkClient] was called with. */
+  val zkCredsAndAcls = mutableListOf<List<String>>()
+
+  override suspend fun zkClient(connectionString: String, timeoutMs: Int, compressionMinBytes: Int, credsAndAcls: List<String>): ZkClient {
+    zkConnections += connectionString
+    zkCredsAndAcls += credsAndAcls
+    return zk
+  }
+
+  /** Directories [createSelfSignedStores] was called for. */
+  val selfSignedStores = mutableListOf<String>()
+
+  /** The hosts of every [createSelfSignedStores] call. */
+  val selfSignedHosts = mutableListOf<List<String>>()
+
+  override suspend fun createSelfSignedStores(dir: String, password: String, hosts: List<String>, validityDays: Int): String {
+    selfSignedStores += dir
+    selfSignedHosts += hosts
+    return "subject=CN=${hosts.first()}"
+  }
+
+  /** The certificates [certificates] returns, by store path. */
+  val stores = mutableMapOf<String, List<CertificateInfo>>()
+
+  override suspend fun certificates(path: String, type: String, password: String?) = stores[path] ?: throw CliktError("Cannot read the store $path")
+
+  /** Every [importCertificates] call as store path, PEM file and alias. */
+  val imports = mutableListOf<Triple<String, String, String>>()
+
+  override suspend fun importCertificates(path: String, type: String, password: String, pemFile: String, alias: String): List<String> {
+    imports += Triple(path, pemFile, alias)
+    return listOf("CN=Example CA")
+  }
+
+  override val tempDir = "/tmp"
+  override fun absolutePath(path: String) = path
+  override fun guessMimeType(file: String) = mimeTypes[file.substringAfterLast('/')] ?: "application/octet-stream"
+  override suspend fun readStdin(): ByteArray = stdin
+
+  /** Lines the user types, in order; none left is the end of input. */
+  override var interactive = false
+
+  val lines = ArrayDeque<String>()
+
+  override fun readLine(): String? = lines.removeFirstOrNull()
+
+  /** Passwords the user types, in order. */
+  val passwords = ArrayDeque<String>()
+
+  override fun readPassword(prompt: String): String? = passwords.removeFirstOrNull()
+
+  /** Tuples every expression run by [localStreams] emits. */
+  var localTuples: List<Map<String, Any?>> = emptyList()
+
+  /** Expression, connection and credentials of every local run. */
+  val localRuns = mutableListOf<Triple<String, String, String?>>()
+
+  override fun localStreams(connection: String, credentials: String?): StreamEngine = object : StreamEngine {
+    override suspend fun run(expression: String, emit: (Map<String, Any?>) -> Unit) {
+      localRuns += Triple(expression, connection, credentials)
+      localTuples.forEach(emit)
     }
-    override val privileges = object : Privileges {
-        override fun isElevated() = elevated
-        override fun currentUser() = "solr"
-        override fun ownerOf(path: String) = owners[path]
-    }
-    /** Executables [executables] does not find. */
-    val missingExecutables = mutableSetOf<String>()
+  }
+  override suspend fun javaMajorVersion(javaExecutable: String): Int? = javaVersion
 
-    /** The systemd host of `service`; `null` means the platform has no systemd. */
-    override var serviceHost: ServiceHost? = null
+  /** Every [writeZip] call: file to its entries. */
+  val zips = mutableMapOf<String, Map<String, String>>()
 
-    override var launchdHost: LaunchdHost? = null
-
-    override val executables = object : ExecutableFinder {
-        override fun find(name: String): String? = "/usr/bin/$name".takeIf { name !in missingExecutables }
-    }
-
-    override fun httpEngine(): HttpClientEngine = MockEngine { request ->
-        requests += request.url.toString()
-        val bytes = request.body.toByteArray()
-        val call = Call(request.method.value, request.url.toString(), bytes.decodeToString(), request.headers[HttpHeaders.Authorization], bytes)
-        calls += call
-        if (unreachable(call)) throw IOException("Connection refused: ${request.url.host}")
-        failWith(call)?.let { return@MockEngine respondError(it) }
-        val headers = contentTypeOf(call)?.let { headersOf(HttpHeaders.ContentType, it) } ?: headersOf()
-        if (solrStatus.value < 300) respond(answer(call) ?: """{"mode":"solrcloud"}""", solrStatus, headers) else respondError(solrStatus)
-    }
-
-    override suspend fun isPortInUse(port: Int): Boolean = port in portsInUse
-
-    /** The ZooKeeper every [zkClient] call returns. */
-    val zk = FakeZkClient()
-
-    /** Connection strings [zkClient] was called with. */
-    val zkConnections = mutableListOf<String>()
-
-    /** The ZooKeeper credentials and ACL options [zkClient] was called with. */
-    val zkCredsAndAcls = mutableListOf<List<String>>()
-
-    override suspend fun zkClient(connectionString: String, timeoutMs: Int, compressionMinBytes: Int, credsAndAcls: List<String>): ZkClient {
-        zkConnections += connectionString
-        zkCredsAndAcls += credsAndAcls
-        return zk
-    }
-
-    /** Directories [createSelfSignedStores] was called for. */
-    val selfSignedStores = mutableListOf<String>()
-
-    /** The hosts of every [createSelfSignedStores] call. */
-    val selfSignedHosts = mutableListOf<List<String>>()
-
-    override suspend fun createSelfSignedStores(dir: String, password: String, hosts: List<String>, validityDays: Int): String {
-        selfSignedStores += dir
-        selfSignedHosts += hosts
-        return "subject=CN=${hosts.first()}"
-    }
-
-    /** The certificates [certificates] returns, by store path. */
-    val stores = mutableMapOf<String, List<CertificateInfo>>()
-
-    override suspend fun certificates(path: String, type: String, password: String?) =
-        stores[path] ?: throw CliktError("Cannot read the store $path")
-
-    /** Every [importCertificates] call as store path, PEM file and alias. */
-    val imports = mutableListOf<Triple<String, String, String>>()
-
-    override suspend fun importCertificates(path: String, type: String, password: String, pemFile: String, alias: String): List<String> {
-        imports += Triple(path, pemFile, alias)
-        return listOf("CN=Example CA")
-    }
-
-    override val tempDir = "/tmp"
-    override fun absolutePath(path: String) = path
-    override fun guessMimeType(file: String) = mimeTypes[file.substringAfterLast('/')] ?: "application/octet-stream"
-    override suspend fun readStdin(): ByteArray = stdin
-
-    /** Lines the user types, in order; none left is the end of input. */
-    override var interactive = false
-
-    val lines = ArrayDeque<String>()
-
-    override fun readLine(): String? = lines.removeFirstOrNull()
-
-    /** Passwords the user types, in order. */
-    val passwords = ArrayDeque<String>()
-
-    override fun readPassword(prompt: String): String? = passwords.removeFirstOrNull()
-
-    /** Tuples every expression run by [localStreams] emits. */
-    var localTuples: List<Map<String, Any?>> = emptyList()
-
-    /** Expression, connection and credentials of every local run. */
-    val localRuns = mutableListOf<Triple<String, String, String?>>()
-
-    override fun localStreams(connection: String, credentials: String?): StreamEngine = object : StreamEngine {
-        override suspend fun run(expression: String, emit: (Map<String, Any?>) -> Unit) {
-            localRuns += Triple(expression, connection, credentials)
-            localTuples.forEach(emit)
-        }
-    }
-    override suspend fun javaMajorVersion(javaExecutable: String): Int? = javaVersion
-
-    /** Every [writeZip] call: file to its entries. */
-    val zips = mutableMapOf<String, Map<String, String>>()
-
-    override suspend fun writeZip(file: String, entries: List<Pair<String, ByteArray>>) {
-        zips[file] = entries.associate { (name, content) -> name to content.decodeToString() }
-    }
+  override suspend fun writeZip(file: String, entries: List<Pair<String, ByteArray>>) {
+    zips[file] = entries.associate { (name, content) -> name to content.decodeToString() }
+  }
 }

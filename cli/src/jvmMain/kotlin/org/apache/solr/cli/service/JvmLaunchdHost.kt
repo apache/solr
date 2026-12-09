@@ -28,37 +28,37 @@ import kotlin.io.path.writeText
 /** The [LaunchdHost] of macOS: files through `java.nio`, agents through `launchctl`, run directly. */
 internal class JvmLaunchdHost : LaunchdHost {
 
-    override val homeDir: String = System.getProperty("user.home")
+  override val homeDir: String = System.getProperty("user.home")
 
-    // the owner of the home directory is the user, without running a program to ask
-    override val uid: Long get() = (Files.getAttribute(Path.of(homeDir), "unix:uid") as Number).toLong()
+  // the owner of the home directory is the user, without running a program to ask
+  override val uid: Long get() = (Files.getAttribute(Path.of(homeDir), "unix:uid") as Number).toLong()
 
-    override fun exists(path: String) = Files.exists(Path.of(path), LinkOption.NOFOLLOW_LINKS)
+  override fun exists(path: String) = Files.exists(Path.of(path), LinkOption.NOFOLLOW_LINKS)
 
-    override fun createDirectories(path: String) {
-        Files.createDirectories(Path.of(path))
+  override fun createDirectories(path: String) {
+    Files.createDirectories(Path.of(path))
+  }
+
+  override fun write(path: String, text: String) = Path.of(path).writeText(text)
+
+  override fun read(path: String) = Path.of(path).readText()
+
+  override fun copy(from: String, to: String) {
+    Files.copy(Path.of(from), Path.of(to), StandardCopyOption.REPLACE_EXISTING)
+  }
+
+  override fun delete(path: String) {
+    Files.deleteIfExists(Path.of(path))
+  }
+
+  override fun launchctl(vararg args: String): Pair<Boolean, String> {
+    val process = ProcessBuilder("launchctl", *args).redirectErrorStream(true).start()
+    process.outputStream.close()
+    val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+    if (!process.waitFor(2, TimeUnit.MINUTES)) {
+      process.destroyForcibly()
+      return false to "launchctl did not finish"
     }
-
-    override fun write(path: String, text: String) = Path.of(path).writeText(text)
-
-    override fun read(path: String) = Path.of(path).readText()
-
-    override fun copy(from: String, to: String) {
-        Files.copy(Path.of(from), Path.of(to), StandardCopyOption.REPLACE_EXISTING)
-    }
-
-    override fun delete(path: String) {
-        Files.deleteIfExists(Path.of(path))
-    }
-
-    override fun launchctl(vararg args: String): Pair<Boolean, String> {
-        val process = ProcessBuilder("launchctl", *args).redirectErrorStream(true).start()
-        process.outputStream.close()
-        val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
-        if (!process.waitFor(2, TimeUnit.MINUTES)) {
-            process.destroyForcibly()
-            return false to "launchctl did not finish"
-        }
-        return (process.exitValue() == 0) to output
-    }
+    return (process.exitValue() == 0) to output
+  }
 }

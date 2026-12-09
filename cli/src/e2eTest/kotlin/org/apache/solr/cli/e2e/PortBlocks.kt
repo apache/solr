@@ -31,10 +31,10 @@ import java.nio.file.StandardOpenOption
  * ports (Solr port - 1000).
  */
 class PortBlock internal constructor(val index: Int, val solrPort: Int, internal val lock: FileLock) {
-    val solrPort2 get() = solrPort + 1
-    val solrPort3 get() = solrPort + 2
-    val zkPort get() = solrPort + 1000
-    val allPorts: List<Int> get() = (0..2).flatMap { listOf(solrPort + it, solrPort + it - 1000) } + zkPort
+  val solrPort2 get() = solrPort + 1
+  val solrPort3 get() = solrPort + 2
+  val zkPort get() = solrPort + 1000
+  val allPorts: List<Int> get() = (0..2).flatMap { listOf(solrPort + it, solrPort + it - 1000) } + zkPort
 }
 
 /**
@@ -43,45 +43,48 @@ class PortBlock internal constructor(val index: Int, val solrPort: Int, internal
  */
 object PortBlocks {
 
-    private const val FIRST_PORT = 20_000
-    private const val BLOCK_SIZE = 10
-    private const val BLOCKS = 200
+  private const val FIRST_PORT = 20_000
+  private const val BLOCK_SIZE = 10
+  private const val BLOCKS = 200
 
-    private val dir = File(System.getProperty("solr.cli.e2e.ports") ?: File(System.getProperty("java.io.tmpdir"), "solr-cli-e2e-ports").path)
+  private val dir = File(System.getProperty("solr.cli.e2e.ports") ?: File(System.getProperty("java.io.tmpdir"), "solr-cli-e2e-ports").path)
 
-    @Synchronized
-    fun acquire(): PortBlock {
-        dir.mkdirs()
-        for (index in 0 until BLOCKS) {
-            val lock = tryLock(index) ?: continue
-            val block = PortBlock(index, FIRST_PORT + index * BLOCK_SIZE, lock)
-            if (block.allPorts.all(::isFree)) return block
-            lock.release()
-            lock.channel().close()
-        }
-        throw IllegalStateException("No free port block for the end-to-end tests")
+  @Synchronized
+  fun acquire(): PortBlock {
+    dir.mkdirs()
+    for (index in 0 until BLOCKS) {
+      val lock = tryLock(index) ?: continue
+      val block = PortBlock(index, FIRST_PORT + index * BLOCK_SIZE, lock)
+      if (block.allPorts.all(::isFree)) return block
+      lock.release()
+      lock.channel().close()
     }
+    throw IllegalStateException("No free port block for the end-to-end tests")
+  }
 
-    @Synchronized
-    fun release(block: PortBlock) {
-        block.lock.release()
-        block.lock.channel().close()
-    }
+  @Synchronized
+  fun release(block: PortBlock) {
+    block.lock.release()
+    block.lock.channel().close()
+  }
 
-    private fun tryLock(index: Int): FileLock? {
-        val channel = FileChannel.open(File(dir, "block-$index.lock").toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE)
-        return try {
-            channel.tryLock() ?: run { channel.close(); null }
-        } catch (_: OverlappingFileLockException) {
-            channel.close()
-            null
-        }
+  private fun tryLock(index: Int): FileLock? {
+    val channel = FileChannel.open(File(dir, "block-$index.lock").toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+    return try {
+      channel.tryLock() ?: run {
+        channel.close()
+        null
+      }
+    } catch (_: OverlappingFileLockException) {
+      channel.close()
+      null
     }
+  }
 
-    /** Whether nothing listens on [port] on this machine. */
-    fun isFree(port: Int): Boolean = try {
-        ServerSocket(port, 1, InetAddress.getByName("127.0.0.1")).use { true }
-    } catch (_: IOException) {
-        false
-    }
+  /** Whether nothing listens on [port] on this machine. */
+  fun isFree(port: Int): Boolean = try {
+    ServerSocket(port, 1, InetAddress.getByName("127.0.0.1")).use { true }
+  } catch (_: IOException) {
+    false
+  }
 }

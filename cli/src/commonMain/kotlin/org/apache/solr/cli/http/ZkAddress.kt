@@ -23,21 +23,21 @@ package org.apache.solr.cli.http
  */
 class ZkAddress(raw: String) {
 
-    val hosts: List<String>
+  val hosts: List<String>
 
-    /** Chroot path including the leading slash, or `null` if the ensemble root is used. */
-    val chroot: String?
+  /** Chroot path including the leading slash, or `null` if the ensemble root is used. */
+  val chroot: String?
 
-    init {
-        val trimmed = raw.trim()
-        val slash = trimmed.indexOf('/')
-        val hostPart = if (slash < 0) trimmed else trimmed.substring(0, slash)
-        hosts = hostPart.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-        require(hosts.isNotEmpty()) { "ZooKeeper address '$raw' names no host" }
-        chroot = if (slash < 0) null else trimmed.substring(slash).trimEnd('/').takeIf { it.isNotEmpty() }
-    }
+  init {
+    val trimmed = raw.trim()
+    val slash = trimmed.indexOf('/')
+    val hostPart = if (slash < 0) trimmed else trimmed.substring(0, slash)
+    hosts = hostPart.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    require(hosts.isNotEmpty()) { "ZooKeeper address '$raw' names no host" }
+    chroot = if (slash < 0) null else trimmed.substring(slash).trimEnd('/').takeIf { it.isNotEmpty() }
+  }
 
-    val connectionString: String get() = hosts.joinToString(",") + (chroot ?: "")
+  val connectionString: String get() = hosts.joinToString(",") + (chroot ?: "")
 
-    override fun toString(): String = connectionString
+  override fun toString(): String = connectionString
 }

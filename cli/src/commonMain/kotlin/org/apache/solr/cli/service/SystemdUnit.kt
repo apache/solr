@@ -23,10 +23,10 @@ package org.apache.solr.cli.service
  * the caller checks them with [isSafeServiceName], [isSafeUserName] and [isSafeUnitPath].
  */
 class SystemdUnit(val user: String, val installLink: String, val configFile: String) {
-    fun render(): String = TEMPLATE
-        .replace("{{SOLR_USER}}", user)
-        .replace("{{SOLR_CONFIG}}", configFile)
-        .replace("{{SOLR_INSTALL_DIR}}", installLink)
+  fun render(): String = TEMPLATE
+    .replace("{{SOLR_USER}}", user)
+    .replace("{{SOLR_CONFIG}}", configFile)
+    .replace("{{SOLR_INSTALL_DIR}}", installLink)
 }
 
 /** Whether [name] can name a service, its unit and its config file: letters, digits, `.`, `_`, `-`, not starting with `.` or `-`. */
@@ -39,8 +39,7 @@ fun isSafeUserName(name: String): Boolean = Regex("""[a-z_][a-z0-9_-]{0,31}""").
  * Whether [path] is an absolute, normalized path below `/` with nothing systemd or YAML would read
  * differently: no spaces, quotes, `%` or `\`.
  */
-fun isSafeUnitPath(path: String): Boolean =
-    Regex("""(/[A-Za-z0-9._@+-]+)+""").matches(path) && path.split('/').none { it == "." || it == ".." }
+fun isSafeUnitPath(path: String): Boolean = Regex("""(/[A-Za-z0-9._@+-]+)+""").matches(path) && path.split('/').none { it == "." || it == ".." }
 
 private val TEMPLATE = """
     # Licensed to the Apache Software Foundation (ASF) under one or more

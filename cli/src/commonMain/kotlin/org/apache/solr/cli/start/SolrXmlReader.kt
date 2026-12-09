@@ -28,12 +28,12 @@ internal class SolrXmlInfo(val present: Boolean, val sharedLib: String?)
 /** Reads the few facts the CLI needs from `solr.xml`, without loading Solr's configuration classes. */
 internal object SolrXmlReader {
 
-    private val sharedLib = Regex("""<str\s+name\s*=\s*"sharedLib"\s*>([^<]*)</str>""")
+  private val sharedLib = Regex("""<str\s+name\s*=\s*"sharedLib"\s*>([^<]*)</str>""")
 
-    fun read(solrHome: Path): SolrXmlInfo {
-        val file = Path(solrHome, "solr.xml")
-        if (!SystemFileSystem.exists(file)) return SolrXmlInfo(present = false, sharedLib = null)
-        val text = SystemFileSystem.source(file).buffered().use { it.readString() }
-        return SolrXmlInfo(present = true, sharedLib = sharedLib.find(text)?.groupValues?.get(1)?.trim()?.ifEmpty { null })
-    }
+  fun read(solrHome: Path): SolrXmlInfo {
+    val file = Path(solrHome, "solr.xml")
+    if (!SystemFileSystem.exists(file)) return SolrXmlInfo(present = false, sharedLib = null)
+    val text = SystemFileSystem.source(file).buffered().use { it.readString() }
+    return SolrXmlInfo(present = true, sharedLib = sharedLib.find(text)?.groupValues?.get(1)?.trim()?.ifEmpty { null })
+  }
 }

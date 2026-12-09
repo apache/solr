@@ -45,140 +45,143 @@ internal enum class ShardState { healthy, degraded, down, no_leader }
  */
 internal class CollectionHealth(private val client: SolrHttpClient) {
 
-    private class Replica(
-        val name: String,
-        val url: String,
-        val status: String,
-        val numDocs: Long,
-        val leader: Boolean,
-        val uptime: String? = null,
-        val memory: String? = null,
-    ) {
-        fun toJson() = buildJsonObject {
-            put("name", name)
-            put("url", url)
-            put("numDocs", numDocs)
-            put("status", status)
-            uptime?.let { put("uptime", it) }
-            memory?.let { put("memory", it) }
-            if (leader) put("leader", true)
-        }
+  private class Replica(
+    val name: String,
+    val url: String,
+    val status: String,
+    val numDocs: Long,
+    val leader: Boolean,
+    val uptime: String? = null,
+    val memory: String? = null,
+  ) {
+    fun toJson() = buildJsonObject {
+      put("name", name)
+      put("url", url)
+      put("numDocs", numDocs)
+      put("status", status)
+      uptime?.let { put("uptime", it) }
+      memory?.let { put("memory", it) }
+      if (leader) put("leader", true)
     }
+  }
 
-    /** The report of [collection], asking the Solr at [baseUrl] (such as `http://h:8983/solr`). */
-    suspend fun report(baseUrl: String, collection: String): JsonObject {
-        val cluster = clusterStatus(baseUrl, collection)
-        val shards = cluster["collections"]?.jsonObject?.get(collection)?.jsonObject?.get("shards")?.jsonObject
-            ?: throw notFound(collection)
-        val liveNodes = cluster["live_nodes"]?.jsonArray?.map { it.jsonPrimitive.content }?.toSet().orEmpty()
+  /** The report of [collection], asking the Solr at [baseUrl] (such as `http://h:8983/solr`). */
+  suspend fun report(baseUrl: String, collection: String): JsonObject {
+    val cluster = clusterStatus(baseUrl, collection)
+    val shards = cluster["collections"]?.jsonObject?.get(collection)?.jsonObject?.get("shards")?.jsonObject
+      ?: throw notFound(collection)
+    val liveNodes = cluster["live_nodes"]?.jsonArray?.map { it.jsonPrimitive.content }?.toSet().orEmpty()
 
-        var error: String? = null
-        val numDocs = try {
-            numFound("$baseUrl/${collection.encodeURLParameter()}/select?q=*:*&rows=0")
-        } catch (e: SolrApiException) {
-            if (e.error is SolrApiError.Unauthorized || e.error is SolrApiError.Forbidden) throw e
-            error = e.message
-            -1L
-        }
-        var healthy = numDocs != -1L
-        val shardReports = shards.map { (shard, state) ->
-            val replicas = state.jsonObject["replicas"]?.jsonObject.orEmpty().map { (name, replica) ->
-                replica(name, replica.jsonObject, liveNodes)
-            }
-            val shardState = shardState(replicas)
-            if (shardState != ShardState.healthy) healthy = false
-            buildJsonObject {
-                put("shard", shard)
-                put("status", shardState.name)
-                putJsonArray("replicas") { replicas.forEach { add(it.toJson()) } }
-            }
-        }
-        return buildJsonObject {
-            put("collection", collection)
-            put("status", if (healthy) "healthy" else "degraded")
-            error?.let { put("error", it) }
-            put("numDocs", numDocs)
-            put("numShards", shards.size)
-            putJsonArray("shards") { shardReports.forEach { add(it) } }
-        }
-    }
-
-    private suspend fun clusterStatus(baseUrl: String, collection: String): JsonObject = try {
-        getObject("$baseUrl/admin/collections?action=CLUSTERSTATUS&collection=${collection.encodeURLParameter()}")["cluster"]?.jsonObject
-            ?: throw notFound(collection)
+    var error: String? = null
+    val numDocs = try {
+      numFound("$baseUrl/${collection.encodeURLParameter()}/select?q=*:*&rows=0")
     } catch (e: SolrApiException) {
-        val code = (e.error as? SolrApiError.Http)?.code
-        if (code == BAD_REQUEST || code == NOT_FOUND) throw notFound(collection)
-        throw e
+      if (e.error is SolrApiError.Unauthorized || e.error is SolrApiError.Forbidden) throw e
+      error = e.message
+      -1L
     }
-
-    private suspend fun replica(name: String, replica: JsonObject, liveNodes: Set<String>): Replica {
-        val baseUrl = replica.text("base_url").orEmpty().trimEnd('/')
-        val url = "$baseUrl/${replica.text("core")}"
-        val leader = replica.text("leader") == "true"
-        val node = replica.text("node_name")
-        if (node !in liveNodes) return Replica(name, url, DOWN, -1, leader)
-        // Requests carry the credentials, so they only go to the live node the replica is on.
-        if (hostPort(baseUrl) != node?.substringBefore('_')) {
-            return Replica(name, url, "error: base_url $baseUrl is not on node $node", -1, leader)
-        }
-        return try {
-            val numDocs = numFound("$url/select?q=*:*&rows=0&distrib=false")
-            val jvm = getObject("$baseUrl/admin/info/system")["jvm"]?.jsonObject
-            val memory = jvm?.get("memory")?.jsonObject
-            val upTime = jvm?.get("jmx")?.jsonObject?.get("upTimeMS")?.jsonPrimitive?.longOrNull ?: 0
-            Replica(
-                name, url, replica.text("state") ?: "?", numDocs, leader,
-                uptime = formatUptime(upTime),
-                memory = "${memory?.text("used")} of ${memory?.text("total")}",
-            )
-        } catch (e: SolrApiException) {
-            val status = when (e.error) {
-                is SolrApiError.Unreachable -> DOWN
-                else -> "error: ${e.message}"
-            }
-            Replica(name, url, status, -1, leader)
-        }
+    var healthy = numDocs != -1L
+    val shardReports = shards.map { (shard, state) ->
+      val replicas = state.jsonObject["replicas"]?.jsonObject.orEmpty().map { (name, replica) ->
+        replica(name, replica.jsonObject, liveNodes)
+      }
+      val shardState = shardState(replicas)
+      if (shardState != ShardState.healthy) healthy = false
+      buildJsonObject {
+        put("shard", shard)
+        put("status", shardState.name)
+        putJsonArray("replicas") { replicas.forEach { add(it.toJson()) } }
+      }
     }
-
-    private fun hostPort(url: String): String? = try {
-        Url(url).let { "${it.host}:${it.port}" }
-    } catch (_: Exception) {
-        null
+    return buildJsonObject {
+      put("collection", collection)
+      put("status", if (healthy) "healthy" else "degraded")
+      error?.let { put("error", it) }
+      put("numDocs", numDocs)
+      put("numShards", shards.size)
+      putJsonArray("shards") { shardReports.forEach { add(it) } }
     }
+  }
 
-    private fun shardState(replicas: List<Replica>): ShardState = when {
-        replicas.none { it.leader } -> ShardState.no_leader
-        replicas.all { it.status == ACTIVE } -> ShardState.healthy
-        replicas.any { it.status == ACTIVE } -> ShardState.degraded
-        else -> ShardState.down
+  private suspend fun clusterStatus(baseUrl: String, collection: String): JsonObject = try {
+    getObject("$baseUrl/admin/collections?action=CLUSTERSTATUS&collection=${collection.encodeURLParameter()}")["cluster"]?.jsonObject
+      ?: throw notFound(collection)
+  } catch (e: SolrApiException) {
+    val code = (e.error as? SolrApiError.Http)?.code
+    if (code == BAD_REQUEST || code == NOT_FOUND) throw notFound(collection)
+    throw e
+  }
+
+  private suspend fun replica(name: String, replica: JsonObject, liveNodes: Set<String>): Replica {
+    val baseUrl = replica.text("base_url").orEmpty().trimEnd('/')
+    val url = "$baseUrl/${replica.text("core")}"
+    val leader = replica.text("leader") == "true"
+    val node = replica.text("node_name")
+    if (node !in liveNodes) return Replica(name, url, DOWN, -1, leader)
+    // Requests carry the credentials, so they only go to the live node the replica is on.
+    if (hostPort(baseUrl) != node?.substringBefore('_')) {
+      return Replica(name, url, "error: base_url $baseUrl is not on node $node", -1, leader)
     }
-
-    private suspend fun numFound(url: String): Long =
-        getObject(url)["response"]?.jsonObject?.get("numFound")?.jsonPrimitive?.longOrNull ?: -1
-
-    private suspend fun getObject(url: String): JsonObject = SolrJson.parseToJsonElement(client.get(url).body).jsonObject
-
-    private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
-
-    private fun notFound(collection: String) = CliktError("Collection $collection not found!")
-
-    private companion object {
-        const val ACTIVE = "active"
-        const val DOWN = "down"
-        const val BAD_REQUEST = 400
-        const val NOT_FOUND = 404
+    return try {
+      val numDocs = numFound("$url/select?q=*:*&rows=0&distrib=false")
+      val jvm = getObject("$baseUrl/admin/info/system")["jvm"]?.jsonObject
+      val memory = jvm?.get("memory")?.jsonObject
+      val upTime = jvm?.get("jmx")?.jsonObject?.get("upTimeMS")?.jsonPrimitive?.longOrNull ?: 0
+      Replica(
+        name,
+        url,
+        replica.text("state") ?: "?",
+        numDocs,
+        leader,
+        uptime = formatUptime(upTime),
+        memory = "${memory?.text("used")} of ${memory?.text("total")}",
+      )
+    } catch (e: SolrApiException) {
+      val status = when (e.error) {
+        is SolrApiError.Unreachable -> DOWN
+        else -> "error: ${e.message}"
+      }
+      Replica(name, url, status, -1, leader)
     }
+  }
+
+  private fun hostPort(url: String): String? = try {
+    Url(url).let { "${it.host}:${it.port}" }
+  } catch (_: Exception) {
+    null
+  }
+
+  private fun shardState(replicas: List<Replica>): ShardState = when {
+    replicas.none { it.leader } -> ShardState.no_leader
+    replicas.all { it.status == ACTIVE } -> ShardState.healthy
+    replicas.any { it.status == ACTIVE } -> ShardState.degraded
+    else -> ShardState.down
+  }
+
+  private suspend fun numFound(url: String): Long = getObject(url)["response"]?.jsonObject?.get("numFound")?.jsonPrimitive?.longOrNull ?: -1
+
+  private suspend fun getObject(url: String): JsonObject = SolrJson.parseToJsonElement(client.get(url).body).jsonObject
+
+  private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+
+  private fun notFound(collection: String) = CliktError("Collection $collection not found!")
+
+  private companion object {
+    const val ACTIVE = "active"
+    const val DOWN = "down"
+    const val BAD_REQUEST = 400
+    const val NOT_FOUND = 404
+  }
 }
 
 /** An uptime such as `1 days, 1 hours, 1 minutes, 1 seconds`; `?` if it is not positive. */
 internal fun formatUptime(millis: Long): String {
-    if (millis <= 0) return "?"
-    val days = millis / MS_IN_DAY
-    val hours = millis % MS_IN_DAY / MS_IN_HOUR
-    val minutes = millis % MS_IN_HOUR / MS_IN_MINUTE
-    val seconds = (millis % MS_IN_MINUTE / 1000.0).roundToLong()
-    return "$days days, $hours hours, $minutes minutes, $seconds seconds"
+  if (millis <= 0) return "?"
+  val days = millis / MS_IN_DAY
+  val hours = millis % MS_IN_DAY / MS_IN_HOUR
+  val minutes = millis % MS_IN_HOUR / MS_IN_MINUTE
+  val seconds = (millis % MS_IN_MINUTE / 1000.0).roundToLong()
+  return "$days days, $hours hours, $minutes minutes, $seconds seconds"
 }
 
 private const val MS_IN_MINUTE = 60_000L

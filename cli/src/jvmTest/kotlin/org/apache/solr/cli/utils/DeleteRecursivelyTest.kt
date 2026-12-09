@@ -29,32 +29,32 @@ import kotlinx.io.files.Path as IoPath
 
 class DeleteRecursivelyTest {
 
-    @TempDir
-    lateinit var tmp: Path
+  @TempDir
+  lateinit var tmp: Path
 
-    /** A symbolic link, or on Windows, where those need a privilege, a directory junction. */
-    private fun link(link: Path, target: Path): Boolean = try {
-        if (System.getProperty("os.name").startsWith("Windows")) {
-            ProcessBuilder("cmd", "/c", "mklink", "/J", link.toString(), target.toString())
-                .redirectErrorStream(true).start().also { it.inputStream.readAllBytes() }.waitFor() == 0
-        } else {
-            Files.createSymbolicLink(link, target)
-            true
-        }
-    } catch (e: IOException) {
-        false
+  /** A symbolic link, or on Windows, where those need a privilege, a directory junction. */
+  private fun link(link: Path, target: Path): Boolean = try {
+    if (System.getProperty("os.name").startsWith("Windows")) {
+      ProcessBuilder("cmd", "/c", "mklink", "/J", link.toString(), target.toString())
+        .redirectErrorStream(true).start().also { it.inputStream.readAllBytes() }.waitFor() == 0
+    } else {
+      Files.createSymbolicLink(link, target)
+      true
     }
+  } catch (e: IOException) {
+    false
+  }
 
-    @Test
-    fun aLinkIsRemovedButNotWhatItPointsTo() {
-        val target = Files.createDirectories(tmp.resolve("elsewhere"))
-        val kept = Files.writeString(target.resolve("keep.txt"), "keep me")
-        val home = Files.createDirectories(tmp.resolve("home"))
-        assumeTrue(link(home.resolve("node1"), target), "no link could be created")
+  @Test
+  fun aLinkIsRemovedButNotWhatItPointsTo() {
+    val target = Files.createDirectories(tmp.resolve("elsewhere"))
+    val kept = Files.writeString(target.resolve("keep.txt"), "keep me")
+    val home = Files.createDirectories(tmp.resolve("home"))
+    assumeTrue(link(home.resolve("node1"), target), "no link could be created")
 
-        deleteRecursively(IoPath(home.toString()))
+    deleteRecursively(IoPath(home.toString()))
 
-        assertFalse(Files.exists(home))
-        assertTrue(Files.exists(kept), "the link's target survives")
-    }
+    assertFalse(Files.exists(home))
+    assertTrue(Files.exists(kept), "the link's target survives")
+  }
 }

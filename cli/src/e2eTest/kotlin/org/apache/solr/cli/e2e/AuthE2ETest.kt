@@ -30,59 +30,59 @@ import org.junit.jupiter.api.AfterEach
  */
 class AuthE2ETest : SolrCliTestBase() {
 
-    private val basic = mapOf("Authorization" to "Basic " + Base64.getEncoder().encodeToString("name:password".toByteArray()))
+  private val basic = mapOf("Authorization" to "Basic " + Base64.getEncoder().encodeToString("name:password".toByteArray()))
 
-    /** Clears security.json, so that a failed test does not leave authentication on for the next. */
-    @AfterEach
-    fun clearSecurity() {
-        if (!PortBlocks.isFree(port("SOLR_PORT"))) cli.tryRun("auth disable -z localhost:\${ZK_PORT}")
-    }
+  /** Clears security.json, so that a failed test does not leave authentication on for the next. */
+  @AfterEach
+  fun clearSecurity() {
+    if (!PortBlocks.isFree(port("SOLR_PORT"))) cli.tryRun("auth disable -z localhost:\${ZK_PORT}")
+  }
 
-    @Test
-    fun authRejectsBlockUnknownOptionWithInvalidBoolean() {
-        cli.runFail("auth enable --credentials any:other --block-unknown ture").assertContains("ture")
-    }
+  @Test
+  fun authRejectsBlockUnknownOptionWithInvalidBoolean() {
+    cli.runFail("auth enable --credentials any:other --block-unknown ture").assertContains("ture")
+  }
 
-    @Test
-    fun configOnlyTakesNoValue() {
-        cli.runFail("auth enable --credentials any:other --config-only ture").assertContains("ture")
-    }
+  @Test
+  fun configOnlyTakesNoValue() {
+    cli.runFail("auth enable --credentials any:other --config-only ture").assertContains("ture")
+  }
 
-    @Test
-    fun authEnableDisableLifecycle() {
-        val config = File(testDir, "solr.yaml").apply { writeText("") }
-        val session = cli.withEnv("SOLR_CONFIG" to config.path)
-        cli.run("start")
-        session.run("auth enable --credentials name:password")
-            .assertContains("Successfully enabled basic auth")
-            .assertContains("Updated config file")
-        assertTrue(File(testDir, "basicAuth.conf").readText().contains("httpBasicAuthUser=name"))
-        awaitTrue("unauthenticated requests are refused") { request("/solr/admin/collections?action=LIST").status == 401 }
-        session.run("assert --started http://localhost:\${SOLR_PORT} --timeout 5000")
+  @Test
+  fun authEnableDisableLifecycle() {
+    val config = File(testDir, "solr.yaml").apply { writeText("") }
+    val session = cli.withEnv("SOLR_CONFIG" to config.path)
+    cli.run("start")
+    session.run("auth enable --credentials name:password")
+      .assertContains("Successfully enabled basic auth")
+      .assertContains("Updated config file")
+    assertTrue(File(testDir, "basicAuth.conf").readText().contains("httpBasicAuthUser=name"))
+    awaitTrue("unauthenticated requests are refused") { request("/solr/admin/collections?action=LIST").status == 401 }
+    session.run("assert --started http://localhost:\${SOLR_PORT} --timeout 5000")
 
-        request(
-            "/solr/admin/collections?action=CREATE&collection.configName=_default&name=test" +
-                "&numShards=2&replicationFactor=1&router.name=compositeId&wt=json",
-            headers = basic,
-        ).assertStatus(200).assertContains("\"status\":0")
+    request(
+      "/solr/admin/collections?action=CREATE&collection.configName=_default&name=test" +
+        "&numShards=2&replicationFactor=1&router.name=compositeId&wt=json",
+      headers = basic,
+    ).assertStatus(200).assertContains("\"status\":0")
 
-        assertFalse("password" in config.readText(), "the password belongs in basicAuth.conf only")
-        // finds ZooKeeper through the local Solr, with the credentials of the basicAuth.conf the config file names
-        session.run("auth disable").assertContains("Security has been disabled.")
-        assertTrue("# solr.auth.client-config:" in config.readText(), config.readText())
-        awaitTrue("unauthenticated requests are accepted") { request("/solr/test/select?q=*:*").status == 200 }
-        assertTrue("\"numFound\":0" in http("/solr/test/select?q=*:*"))
-    }
+    assertFalse("password" in config.readText(), "the password belongs in basicAuth.conf only")
+    // finds ZooKeeper through the local Solr, with the credentials of the basicAuth.conf the config file names
+    session.run("auth disable").assertContains("Security has been disabled.")
+    assertTrue("# solr.auth.client-config:" in config.readText(), config.readText())
+    awaitTrue("unauthenticated requests are accepted") { request("/solr/test/select?q=*:*").status == 200 }
+    assertTrue("\"numFound\":0" in http("/solr/test/select?q=*:*"))
+  }
 
-    @Test
-    fun enableAuthConnectsViaZookeeper() {
-        cli.run("start")
-        cli.run("auth enable --credentials name:password -z localhost:\${ZK_PORT}")
-            .assertContains("Successfully enabled basic auth")
-        awaitTrue("unauthenticated requests are refused") { request("/api/collections").status == 401 }
-        request("/api/collections", headers = basic).assertStatus(200)
+  @Test
+  fun enableAuthConnectsViaZookeeper() {
+    cli.run("start")
+    cli.run("auth enable --credentials name:password -z localhost:\${ZK_PORT}")
+      .assertContains("Successfully enabled basic auth")
+    awaitTrue("unauthenticated requests are refused") { request("/api/collections").status == 401 }
+    request("/api/collections", headers = basic).assertStatus(200)
 
-        cli.run("auth disable -z localhost:\${ZK_PORT}")
-        awaitTrue("unauthenticated requests are accepted") { request("/api/collections").status == 200 }
-    }
+    cli.run("auth disable -z localhost:\${ZK_PORT}")
+    awaitTrue("unauthenticated requests are accepted") { request("/api/collections").status == 200 }
+  }
 }

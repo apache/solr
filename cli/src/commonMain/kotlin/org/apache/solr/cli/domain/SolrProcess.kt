@@ -21,10 +21,10 @@ package org.apache.solr.cli.domain
  * A data object that holds all relevant information about a local Solr process.
  */
 internal data class SolrProcess(
-    val pid: Long,
-    val port: Int,
-    val scheme: UrlScheme,
+  val pid: Long,
+  val port: Int,
+  val scheme: UrlScheme,
 ) {
-    val localUrl: String
-        get() = "${scheme.name}://127.0.0.1:$port/solr"
+  val localUrl: String
+    get() = "${scheme.name}://127.0.0.1:$port/solr"
 }

@@ -47,170 +47,170 @@ import org.apache.solr.cli.utils.SolrJson
 
 /** `solr auth user`: the users of basic authentication. */
 internal class UserCommand : CommandGroup(name = "user") {
-    override fun help(context: Context) = "Add, list and remove the users of basic authentication, and change their passwords."
+  override fun help(context: Context) = "Add, list and remove the users of basic authentication, and change their passwords."
 }
 
 /** `solr auth role`: the roles of the users. */
 internal class RoleCommand : CommandGroup(name = "role") {
-    override fun help(context: Context) = "Grant roles to users and revoke them, for the rule-based authorization plugin."
+  override fun help(context: Context) = "Grant roles to users and revoke them, for the rule-based authorization plugin."
 }
 
 /** A command that edits Solr's security configuration through its security APIs. */
 internal abstract class SecurityApiCommand(name: String) : SuspendingCliktCommand(name = name) {
 
-    protected val connection by ConnectionOptions(this)
+  protected val connection by ConnectionOptions(this)
 
-    /** Runs [block] with a client and the base URL of the Solr to change. */
-    protected suspend fun <T> withSolr(block: suspend (client: SolrHttpClient, baseUrl: String) -> T): T {
-        val baseUrl = connection.solrUrl()
-        return connection.httpClient().use { block(it, baseUrl) }
-    }
+  /** Runs [block] with a client and the base URL of the Solr to change. */
+  protected suspend fun <T> withSolr(block: suspend (client: SolrHttpClient, baseUrl: String) -> T): T {
+    val baseUrl = connection.solrUrl()
+    return connection.httpClient().use { block(it, baseUrl) }
+  }
 
-    /** Names of the users basic authentication knows. */
-    protected suspend fun users(client: SolrHttpClient, baseUrl: String): Set<String> {
-        val authentication = securityConfig(client, "$baseUrl/admin/authentication", "authentication")
-        return (authentication["credentials"] as? JsonObject)?.keys.orEmpty()
-    }
+  /** Names of the users basic authentication knows. */
+  protected suspend fun users(client: SolrHttpClient, baseUrl: String): Set<String> {
+    val authentication = securityConfig(client, "$baseUrl/admin/authentication", "authentication")
+    return (authentication["credentials"] as? JsonObject)?.keys.orEmpty()
+  }
 
-    /** The roles of each user of the rule-based authorization plugin. */
-    protected suspend fun userRoles(client: SolrHttpClient, baseUrl: String): Map<String, List<String>> {
-        val authorization = securityConfig(client, "$baseUrl/admin/authorization", "authorization")
-        return (authorization["user-role"] as? JsonObject).orEmpty().mapValues { (_, roles) ->
-            when (roles) {
-                is JsonArray -> roles.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-                is JsonPrimitive -> listOfNotNull(roles.contentOrNull)
-                else -> emptyList()
-            }
-        }
+  /** The roles of each user of the rule-based authorization plugin. */
+  protected suspend fun userRoles(client: SolrHttpClient, baseUrl: String): Map<String, List<String>> {
+    val authorization = securityConfig(client, "$baseUrl/admin/authorization", "authorization")
+    return (authorization["user-role"] as? JsonObject).orEmpty().mapValues { (_, roles) ->
+      when (roles) {
+        is JsonArray -> roles.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+        is JsonPrimitive -> listOfNotNull(roles.contentOrNull)
+        else -> emptyList()
+      }
     }
+  }
 
-    protected suspend fun command(client: SolrHttpClient, url: String, command: String, value: JsonElement) {
-        client.post(url, buildJsonObject { put(command, value) }.toString())
-    }
+  protected suspend fun command(client: SolrHttpClient, url: String, command: String, value: JsonElement) {
+    client.post(url, buildJsonObject { put(command, value) }.toString())
+  }
 
-    protected suspend fun setRoles(client: SolrHttpClient, baseUrl: String, user: String, roles: List<String>) {
-        val value = if (roles.isEmpty()) JsonNull else JsonArray(roles.map(::JsonPrimitive))
-        command(client, "$baseUrl/admin/authorization", "set-user-role", buildJsonObject { put(user, value) })
-    }
+  protected suspend fun setRoles(client: SolrHttpClient, baseUrl: String, user: String, roles: List<String>) {
+    val value = if (roles.isEmpty()) JsonNull else JsonArray(roles.map(::JsonPrimitive))
+    command(client, "$baseUrl/admin/authorization", "set-user-role", buildJsonObject { put(user, value) })
+  }
 
-    /** Asks for a new password twice at a terminal. */
-    protected fun newPassword(user: String): String {
-        val platform = platform()
-        val password = platform.readPassword("New password for $user: ")
-            ?: throw CliktError("Cannot read a password without a terminal; give it on standard input with --password-stdin.")
-        if (password.isEmpty()) throw CliktError("The password must not be empty.")
-        if (platform.readPassword("Repeat the password: ") != password) throw CliktError("The passwords differ; nothing was changed.")
-        return password
-    }
+  /** Asks for a new password twice at a terminal. */
+  protected fun newPassword(user: String): String {
+    val platform = platform()
+    val password = platform.readPassword("New password for $user: ")
+      ?: throw CliktError("Cannot read a password without a terminal; give it on standard input with --password-stdin.")
+    if (password.isEmpty()) throw CliktError("The password must not be empty.")
+    if (platform.readPassword("Repeat the password: ") != password) throw CliktError("The passwords differ; nothing was changed.")
+    return password
+  }
 
-    private suspend fun securityConfig(client: SolrHttpClient, url: String, section: String): JsonObject {
-        val answer = SolrJson.parseToJsonElement(client.get(url).body).jsonObject
-        return answer[section] as? JsonObject
-            ?: throw CliktError("Solr has no $section plugin; enable authentication with 'bin/solr auth enable' first.")
-    }
+  private suspend fun securityConfig(client: SolrHttpClient, url: String, section: String): JsonObject {
+    val answer = SolrJson.parseToJsonElement(client.get(url).body).jsonObject
+    return answer[section] as? JsonObject
+      ?: throw CliktError("Solr has no $section plugin; enable authentication with 'bin/solr auth enable' first.")
+  }
 }
 
 /** `--password-stdin` and reading the password from it or the terminal. */
 internal abstract class PasswordCommand(name: String) : SecurityApiCommand(name) {
 
-    private val passwordStdin by option("--password-stdin")
-        .help("Read the password from the first line of standard input instead of asking for it, for scripts.")
-        .flag()
+  private val passwordStdin by option("--password-stdin")
+    .help("Read the password from the first line of standard input instead of asking for it, for scripts.")
+    .flag()
 
-    protected suspend fun password(user: String): String {
-        if (!passwordStdin) return newPassword(user)
-        val password = platform().readStdin().decodeToString().lineSequence().firstOrNull().orEmpty()
-        if (password.isEmpty()) throw CliktError("Standard input has no password.")
-        return password
-    }
+  protected suspend fun password(user: String): String {
+    if (!passwordStdin) return newPassword(user)
+    val password = platform().readStdin().decodeToString().lineSequence().firstOrNull().orEmpty()
+    if (password.isEmpty()) throw CliktError("Standard input has no password.")
+    return password
+  }
 }
 
 internal class UserAddCommand : PasswordCommand(name = "add") {
 
-    override fun help(context: Context) = "Add a user to basic authentication, with roles if given; asks for the password."
+  override fun help(context: Context) = "Add a user to basic authentication, with roles if given; asks for the password."
 
-    private val user by argument("user").help("Name of the new user.")
+  private val user by argument("user").help("Name of the new user.")
 
-    private val roles by option("--role", metavar = "role").help("A role of the user; repeat it or separate roles by commas.").split(",").multiple()
+  private val roles by option("--role", metavar = "role").help("A role of the user; repeat it or separate roles by commas.").split(",").multiple()
 
-    override suspend fun run() = withSolr { client, baseUrl ->
-        if (user in users(client, baseUrl)) throw CliktError("The user $user exists; change the password with 'bin/solr auth user passwd $user'.")
-        val password = password(user)
-        command(client, "$baseUrl/admin/authentication", "set-user", buildJsonObject { put(user, JsonPrimitive(password)) })
-        val roles = roles.flatten().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        if (roles.isNotEmpty()) setRoles(client, baseUrl, user, roles)
-        echo("Added the user $user" + if (roles.isEmpty()) "." else " with the roles ${roles.joinToString()}.")
-    }
+  override suspend fun run() = withSolr { client, baseUrl ->
+    if (user in users(client, baseUrl)) throw CliktError("The user $user exists; change the password with 'bin/solr auth user passwd $user'.")
+    val password = password(user)
+    command(client, "$baseUrl/admin/authentication", "set-user", buildJsonObject { put(user, JsonPrimitive(password)) })
+    val roles = roles.flatten().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    if (roles.isNotEmpty()) setRoles(client, baseUrl, user, roles)
+    echo("Added the user $user" + if (roles.isEmpty()) "." else " with the roles ${roles.joinToString()}.")
+  }
 }
 
 internal class UserPasswdCommand : PasswordCommand(name = "passwd") {
 
-    override fun help(context: Context) = "Change the password of a user of basic authentication; asks for the new password."
+  override fun help(context: Context) = "Change the password of a user of basic authentication; asks for the new password."
 
-    private val user by argument("user").help("Name of the user.")
+  private val user by argument("user").help("Name of the user.")
 
-    override suspend fun run() = withSolr { client, baseUrl ->
-        if (user !in users(client, baseUrl)) throw CliktError("There is no user $user.")
-        command(client, "$baseUrl/admin/authentication", "set-user", buildJsonObject { put(user, JsonPrimitive(password(user))) })
-        echo("Changed the password of $user. Update the credentials of bin/solr and other clients that use it.")
-    }
+  override suspend fun run() = withSolr { client, baseUrl ->
+    if (user !in users(client, baseUrl)) throw CliktError("There is no user $user.")
+    command(client, "$baseUrl/admin/authentication", "set-user", buildJsonObject { put(user, JsonPrimitive(password(user))) })
+    echo("Changed the password of $user. Update the credentials of bin/solr and other clients that use it.")
+  }
 }
 
 internal class UserRemoveCommand : SecurityApiCommand(name = "remove") {
 
-    override fun help(context: Context) = "Remove a user from basic authentication, with its roles."
+  override fun help(context: Context) = "Remove a user from basic authentication, with its roles."
 
-    private val user by argument("user").help("Name of the user.")
+  private val user by argument("user").help("Name of the user.")
 
-    private val yes by yesOption()
+  private val yes by yesOption()
 
-    override suspend fun run() = withSolr { client, baseUrl ->
-        val users = users(client, baseUrl)
-        if (user !in users) throw CliktError("There is no user $user.")
-        if (users.size == 1) throw CliktError("$user is the only user; add another before removing it, or disable authentication.")
-        confirm("Remove the user $user?", yes)
-        if (user in userRoles(client, baseUrl)) setRoles(client, baseUrl, user, emptyList())
-        command(client, "$baseUrl/admin/authentication", "delete-user", JsonArray(listOf(JsonPrimitive(user))))
-        echo("Removed the user $user.")
-    }
+  override suspend fun run() = withSolr { client, baseUrl ->
+    val users = users(client, baseUrl)
+    if (user !in users) throw CliktError("There is no user $user.")
+    if (users.size == 1) throw CliktError("$user is the only user; add another before removing it, or disable authentication.")
+    confirm("Remove the user $user?", yes)
+    if (user in userRoles(client, baseUrl)) setRoles(client, baseUrl, user, emptyList())
+    command(client, "$baseUrl/admin/authentication", "delete-user", JsonArray(listOf(JsonPrimitive(user))))
+    echo("Removed the user $user.")
+  }
 }
 
 internal class UserListCommand : SecurityApiCommand(name = "list") {
 
-    override fun help(context: Context) = "List the users of basic authentication with their roles."
+  override fun help(context: Context) = "List the users of basic authentication with their roles."
 
-    override suspend fun run() = withSolr { client, baseUrl ->
-        val users = users(client, baseUrl).sorted()
-        val roles = userRoles(client, baseUrl)
-        users.forEach { user ->
-            echo(user + roles[user].orEmpty().takeIf { it.isNotEmpty() }?.joinToString(prefix = "  (", postfix = ")").orEmpty())
-        }
+  override suspend fun run() = withSolr { client, baseUrl ->
+    val users = users(client, baseUrl).sorted()
+    val roles = userRoles(client, baseUrl)
+    users.forEach { user ->
+      echo(user + roles[user].orEmpty().takeIf { it.isNotEmpty() }?.joinToString(prefix = "  (", postfix = ")").orEmpty())
     }
+  }
 }
 
 /** Grants or revokes roles of a user. */
 internal abstract class RoleChangeCommand(name: String, private val grant: Boolean) : SecurityApiCommand(name) {
 
-    private val user by argument("user").help("Name of the user.")
+  private val user by argument("user").help("Name of the user.")
 
-    private val roles by argument("roles").help("The roles, such as admin or search.").multiple(required = true)
+  private val roles by argument("roles").help("The roles, such as admin or search.").multiple(required = true)
 
-    override suspend fun run() = withSolr { client, baseUrl ->
-        val current = userRoles(client, baseUrl)[user].orEmpty()
-        val changed = if (grant) (current + roles).distinct() else current - roles.toSet()
-        if (changed == current) {
-            echo("$user already ${if (grant) "has" else "lacks"} ${if (roles.size == 1) "that role" else "those roles"}; nothing changed.")
-            return@withSolr
-        }
-        setRoles(client, baseUrl, user, changed)
-        echo("$user now has " + if (changed.isEmpty()) "no roles." else "the roles ${changed.joinToString()}.")
+  override suspend fun run() = withSolr { client, baseUrl ->
+    val current = userRoles(client, baseUrl)[user].orEmpty()
+    val changed = if (grant) (current + roles).distinct() else current - roles.toSet()
+    if (changed == current) {
+      echo("$user already ${if (grant) "has" else "lacks"} ${if (roles.size == 1) "that role" else "those roles"}; nothing changed.")
+      return@withSolr
     }
+    setRoles(client, baseUrl, user, changed)
+    echo("$user now has " + if (changed.isEmpty()) "no roles." else "the roles ${changed.joinToString()}.")
+  }
 }
 
 internal class RoleGrantCommand : RoleChangeCommand(name = "grant", grant = true) {
-    override fun help(context: Context) = "Grant roles to a user."
+  override fun help(context: Context) = "Grant roles to a user."
 }
 
 internal class RoleRevokeCommand : RoleChangeCommand(name = "revoke", grant = false) {
-    override fun help(context: Context) = "Revoke roles of a user."
+  override fun help(context: Context) = "Revoke roles of a user."
 }

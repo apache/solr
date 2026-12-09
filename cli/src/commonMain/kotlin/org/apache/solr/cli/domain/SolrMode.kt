@@ -18,13 +18,14 @@
 package org.apache.solr.cli.domain
 
 internal enum class SolrMode {
-    Unknown,
-    Cloud,
-    UserManaged;
+  Unknown,
+  Cloud,
+  UserManaged,
+  ;
 
-    val isUserManaged: Boolean
-        get() = this == UserManaged
+  val isUserManaged: Boolean
+    get() = this == UserManaged
 
-    val isCloud: Boolean
-        get() = this == Cloud
+  val isCloud: Boolean
+    get() = this == Cloud
 }

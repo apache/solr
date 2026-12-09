@@ -17,8 +17,6 @@
 
 package org.apache.solr.cli.commands
 
-import org.apache.solr.cli.options.confirm
-import org.apache.solr.cli.options.yesOption
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
 import com.github.ajalt.clikt.core.CliktError
 import com.github.ajalt.clikt.core.Context
@@ -37,65 +35,67 @@ import org.apache.solr.cli.http.SolrApiError
 import org.apache.solr.cli.http.SolrApiException
 import org.apache.solr.cli.http.SolrHttpClient
 import org.apache.solr.cli.options.ConnectionOptions
+import org.apache.solr.cli.options.confirm
+import org.apache.solr.cli.options.yesOption
 import org.apache.solr.cli.platform.platform
 import org.apache.solr.cli.services.SolrProbe
 
 /** Deletes a collection of a SolrCloud cluster or a core of a user-managed node, with its data. */
 internal class DeleteCommand : SuspendingCliktCommand(name = "delete") {
 
-    override fun help(context: Context) = "Delete a collection or core."
+  override fun help(context: Context) = "Delete a collection or core."
 
-    private val name by option("-c", "--name", metavar = "name")
-        .help("Name of the collection or core to delete.")
-        .required()
+  private val name by option("-c", "--name", metavar = "name")
+    .help("Name of the collection or core to delete.")
+    .required()
 
-    private val deleteConfig by option("--delete-config")
-        .help("Also delete the collection's configset, unless another collection still uses it.")
-        .flag()
+  private val deleteConfig by option("--delete-config")
+    .help("Also delete the collection's configset, unless another collection still uses it.")
+    .flag()
 
-    private val connection by ConnectionOptions(this)
+  private val connection by ConnectionOptions(this)
 
-    private val verbose by option("-v", "--verbose").help("Print the requests made.").flag()
+  private val verbose by option("-v", "--verbose").help("Print the requests made.").flag()
 
-    private val yes by yesOption()
+  private val yes by yesOption()
 
-    override suspend fun run() {
-        val settings = connection.effectiveSettings()
-        val baseUrl = connection.solrUrl()
-        SolrHttpClient(platform().httpEngine(settings), settings).use { client ->
-            if (SolrProbe(client).mode(baseUrl).isCloud) deleteCollection(client, baseUrl) else deleteCore(client, baseUrl)
-        }
+  override suspend fun run() {
+    val settings = connection.effectiveSettings()
+    val baseUrl = connection.solrUrl()
+    SolrHttpClient(platform().httpEngine(settings), settings).use { client ->
+      if (SolrProbe(client).mode(baseUrl).isCloud) deleteCollection(client, baseUrl) else deleteCore(client, baseUrl)
     }
+  }
 
-    private suspend fun deleteCollection(client: SolrHttpClient, baseUrl: String) {
-        val collections = Collections(client, baseUrl)
-        val config = try {
-            collections.configName(name)
-        } catch (e: SolrApiException) {
-            if ((e.error as? SolrApiError.Http)?.code == NOT_FOUND) throw CliktError("Collection $name not found!")
-            throw e
-        }
-        confirm("Delete collection '$name' and all its data" + (if (deleteConfig && config != null) ", and its configset '$config' if unused" else "") + "?", yes)
-        debug(verbose) { "Deleting collection '$name' using the V2 Collections API" }
-        collections.delete(name)
-        if (deleteConfig && config != null) {
-            try {
-                Configsets(client, baseUrl).delete(config)
-            } catch (e: SolrApiException) {
-                warn("WARNING: configset $config was not deleted. Most commonly it is still used by another collection. ${e.message}")
-            }
-        }
-        success("Deleted collection '$name'")
+  private suspend fun deleteCollection(client: SolrHttpClient, baseUrl: String) {
+    val collections = Collections(client, baseUrl)
+    val config = try {
+      collections.configName(name)
+    } catch (e: SolrApiException) {
+      if ((e.error as? SolrApiError.Http)?.code == NOT_FOUND) throw CliktError("Collection $name not found!")
+      throw e
     }
+    confirm("Delete collection '$name' and all its data" + (if (deleteConfig && config != null) ", and its configset '$config' if unused" else "") + "?", yes)
+    debug(verbose) { "Deleting collection '$name' using the V2 Collections API" }
+    collections.delete(name)
+    if (deleteConfig && config != null) {
+      try {
+        Configsets(client, baseUrl).delete(config)
+      } catch (e: SolrApiException) {
+        warn("WARNING: configset $config was not deleted. Most commonly it is still used by another collection. ${e.message}")
+      }
+    }
+    success("Deleted collection '$name'")
+  }
 
-    private suspend fun deleteCore(client: SolrHttpClient, baseUrl: String) {
-        confirm("Delete core '$name' with its index, data and instance directories?", yes)
-        debug(verbose) { "Deleting core '$name' using the V2 Cores API" }
-        Cores(client, baseUrl).unload(name)
-        success("Deleted core '$name'")
-    }
+  private suspend fun deleteCore(client: SolrHttpClient, baseUrl: String) {
+    confirm("Delete core '$name' with its index, data and instance directories?", yes)
+    debug(verbose) { "Deleting core '$name' using the V2 Cores API" }
+    Cores(client, baseUrl).unload(name)
+    success("Deleted core '$name'")
+  }
 
-    private companion object {
-        const val NOT_FOUND = 404
-    }
+  private companion object {
+    const val NOT_FOUND = 404
+  }
 }

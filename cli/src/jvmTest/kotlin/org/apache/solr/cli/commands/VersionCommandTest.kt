@@ -23,98 +23,98 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.files.SystemTemporaryDirectory
 import kotlinx.io.writeString
-import kotlinx.io.buffered
 import org.apache.solr.cli.runCli
 import org.apache.solr.cli.testing.FakePlatformServices
 
 class VersionCommandTest {
 
-    private val installDir = Path(SystemTemporaryDirectory, "solr-cli-version-${Random.nextLong().toULong()}")
-    private val libDir = Path(installDir, "server", "solr-webapp", "webapp", "WEB-INF", "lib")
+  private val installDir = Path(SystemTemporaryDirectory, "solr-cli-version-${Random.nextLong().toULong()}")
+  private val libDir = Path(installDir, "server", "solr-webapp", "webapp", "WEB-INF", "lib")
 
-    @AfterTest
-    fun cleanup() {
-        if (SystemFileSystem.exists(installDir)) deleteRecursively(installDir)
-    }
+  @AfterTest
+  fun cleanup() {
+    if (SystemFileSystem.exists(installDir)) deleteRecursively(installDir)
+  }
 
-    private fun deleteRecursively(path: Path) {
-        if (SystemFileSystem.metadataOrNull(path)?.isDirectory == true) {
-            SystemFileSystem.list(path).forEach(::deleteRecursively)
-        }
-        SystemFileSystem.delete(path)
+  private fun deleteRecursively(path: Path) {
+    if (SystemFileSystem.metadataOrNull(path)?.isDirectory == true) {
+      SystemFileSystem.list(path).forEach(::deleteRecursively)
     }
+    SystemFileSystem.delete(path)
+  }
 
-    private fun installWithCore(jar: String) {
-        SystemFileSystem.createDirectories(libDir)
-        SystemFileSystem.sink(Path(libDir, jar)).buffered().use { it.writeString("x") }
-        SystemFileSystem.sink(Path(libDir, "solr-solrj-9.9.9.jar")).buffered().use { it.writeString("x") }
-    }
+  private fun installWithCore(jar: String) {
+    SystemFileSystem.createDirectories(libDir)
+    SystemFileSystem.sink(Path(libDir, jar)).buffered().use { it.writeString("x") }
+    SystemFileSystem.sink(Path(libDir, "solr-solrj-9.9.9.jar")).buffered().use { it.writeString("x") }
+  }
 
-    private val platform = FakePlatformServices().apply {
-        answer = { """{"lucene":{"solr-impl-version":"11.0.1"}}""" }
-    }
+  private val platform = FakePlatformServices().apply {
+    answer = { """{"lucene":{"solr-impl-version":"11.0.1"}}""" }
+  }
 
-    private suspend fun run(vararg args: String): Triple<Int, String, String> {
-        val out = StringBuilder()
-        val err = StringBuilder()
-        val code = runCli(
-            args = args.toList(),
-            env = mapOf("SOLR_INSTALL_DIR" to installDir.toString()),
-            out = { out.append(it) },
-            err = { err.append(it) },
-            platform = platform,
-        )
-        return Triple(code, out.toString(), err.toString())
-    }
+  private suspend fun run(vararg args: String): Triple<Int, String, String> {
+    val out = StringBuilder()
+    val err = StringBuilder()
+    val code = runCli(
+      args = args.toList(),
+      env = mapOf("SOLR_INSTALL_DIR" to installDir.toString()),
+      out = { out.append(it) },
+      err = { err.append(it) },
+      platform = platform,
+    )
+    return Triple(code, out.toString(), err.toString())
+  }
 
-    @Test
-    fun versionFlagPrintsTheVersionOfTheSolrCoreJar() = runTest {
-        installWithCore("solr-core-11.2.3.jar")
-        val (code, out, err) = run("--version")
-        assertEquals(0, code, err)
-        assertEquals("Client version: 11.2.3", out.trim())
-    }
+  @Test
+  fun versionFlagPrintsTheVersionOfTheSolrCoreJar() = runTest {
+    installWithCore("solr-core-11.2.3.jar")
+    val (code, out, err) = run("--version")
+    assertEquals(0, code, err)
+    assertEquals("Client version: 11.2.3", out.trim())
+  }
 
-    @Test
-    fun snapshotVersionsAreKept() = runTest {
-        installWithCore("solr-core-11.0.0-SNAPSHOT.jar")
-        assertEquals("Client version: 11.0.0-SNAPSHOT", run("--version").second.trim())
-    }
+  @Test
+  fun snapshotVersionsAreKept() = runTest {
+    installWithCore("solr-core-11.0.0-SNAPSHOT.jar")
+    assertEquals("Client version: 11.0.0-SNAPSHOT", run("--version").second.trim())
+  }
 
-    @Test
-    fun versionCommandPrintsTheSameVersion() = runTest {
-        installWithCore("solr-core-11.2.3.jar")
-        val (code, out, err) = run("version")
-        assertEquals(0, code, err)
-        assertEquals("Client version: 11.2.3", out.trim())
-    }
+  @Test
+  fun versionCommandPrintsTheSameVersion() = runTest {
+    installWithCore("solr-core-11.2.3.jar")
+    val (code, out, err) = run("version")
+    assertEquals(0, code, err)
+    assertEquals("Client version: 11.2.3", out.trim())
+  }
 
-    @Test
-    fun jsonOutputHasBothVersions() = runTest {
-        installWithCore("solr-core-11.2.3.jar")
-        val (code, out, err) = run("version", "--output", "json", "--solr-url", "http://h:8983")
-        assertEquals(0, code, err)
-        assertEquals("{\n    \"client\": \"11.2.3\",\n    \"server\": \"11.0.1\"\n}", out.trim())
-        assertEquals("{\n    \"client\": \"11.2.3\"\n}", run("version", "--output", "json").second.trim())
-    }
+  @Test
+  fun jsonOutputHasBothVersions() = runTest {
+    installWithCore("solr-core-11.2.3.jar")
+    val (code, out, err) = run("version", "--output", "json", "--solr-url", "http://h:8983")
+    assertEquals(0, code, err)
+    assertEquals("{\n    \"client\": \"11.2.3\",\n    \"server\": \"11.0.1\"\n}", out.trim())
+    assertEquals("{\n    \"client\": \"11.2.3\"\n}", run("version", "--output", "json").second.trim())
+  }
 
-    @Test
-    fun withASolrUrlTheServerVersionFollows() = runTest {
-        installWithCore("solr-core-11.2.3.jar")
-        val (code, out, err) = run("version", "--solr-url", "http://h:8983")
-        assertEquals(0, code, err)
-        assertEquals(listOf("Client version: 11.2.3", "Server version: 11.0.1"), out.trim().lines())
-        assertEquals(listOf("http://h:8983/solr/admin/info/system"), platform.requests)
-    }
+  @Test
+  fun withASolrUrlTheServerVersionFollows() = runTest {
+    installWithCore("solr-core-11.2.3.jar")
+    val (code, out, err) = run("version", "--solr-url", "http://h:8983")
+    assertEquals(0, code, err)
+    assertEquals(listOf("Client version: 11.2.3", "Server version: 11.0.1"), out.trim().lines())
+    assertEquals(listOf("http://h:8983/solr/admin/info/system"), platform.requests)
+  }
 
-    @Test
-    fun withoutAnInstallationTheVersionIsAnError() = runTest {
-        val (code, _, err) = run("--version")
-        assertEquals(1, code)
-        assertContains(err, "No Solr installation")
-    }
+  @Test
+  fun withoutAnInstallationTheVersionIsAnError() = runTest {
+    val (code, _, err) = run("--version")
+    assertEquals(1, code)
+    assertContains(err, "No Solr installation")
+  }
 }

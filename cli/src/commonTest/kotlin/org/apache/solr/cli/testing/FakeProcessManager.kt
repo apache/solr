@@ -26,59 +26,58 @@ import org.apache.solr.cli.platform.isJavaProcessWith
 /** In-memory [ProcessManager]: tests put processes in [processes] and decide what ends them. */
 class FakeProcessManager : ProcessManager {
 
-    val processes = mutableMapOf<Long, ProcessInfo>()
+  val processes = mutableMapOf<Long, ProcessInfo>()
 
-    /** Every [terminate] call as (pid, force). */
-    val terminated = mutableListOf<Pair<Long, Boolean>>()
+  /** Every [terminate] call as (pid, force). */
+  val terminated = mutableListOf<Pair<Long, Boolean>>()
 
-    /** Decides whether a [terminate] request ends the process. Ends it by default. */
-    var terminateEndsProcess: (pid: Long, force: Boolean) -> Boolean = { _, _ -> true }
+  /** Decides whether a [terminate] request ends the process. Ends it by default. */
+  var terminateEndsProcess: (pid: Long, force: Boolean) -> Boolean = { _, _ -> true }
 
-    fun solr(pid: Long, port: Int, startTimeMillis: Long? = 1_000L, extraArguments: List<String> = emptyList()) {
-        processes[pid] = ProcessInfo(
-            pid = pid,
-            command = "/usr/bin/java",
-            arguments = listOf(SolrArguments.portArgument(port)) + extraArguments + listOf("-jar", "start.jar"),
-            startTimeMillis = startTimeMillis,
-        )
+  fun solr(pid: Long, port: Int, startTimeMillis: Long? = 1_000L, extraArguments: List<String> = emptyList()) {
+    processes[pid] = ProcessInfo(
+      pid = pid,
+      command = "/usr/bin/java",
+      arguments = listOf(SolrArguments.portArgument(port)) + extraArguments + listOf("-jar", "start.jar"),
+      startTimeMillis = startTimeMillis,
+    )
+  }
+
+  override suspend fun isRunning(pid: Long): Boolean = pid in processes
+
+  override suspend fun info(pid: Long): ProcessInfo? = processes[pid]
+
+  override suspend fun terminate(pid: Long, force: Boolean): Boolean {
+    terminated += pid to force
+    if (pid !in processes) return false
+    if (terminateEndsProcess(pid, force)) processes.remove(pid)
+    return true
+  }
+
+  override suspend fun findJavaProcesses(vararg arguments: String): List<Long> = processes.values.filter { it.isJavaProcessWith(*arguments) }.map { it.pid }
+
+  /** Every [launch] and [runForeground] call. */
+  val launched = mutableListOf<LaunchSpec>()
+
+  /** The exit code of [runForeground]. */
+  var foregroundExitCode = 0
+
+  private var nextPid = 4_000L
+
+  /** [launch] starts a Solr process, as the real thing would, unless this is `false`. */
+  var launchedProcessKeepsRunning = true
+
+  override suspend fun launch(spec: LaunchSpec): Long {
+    launched += spec
+    val pid = nextPid++
+    if (launchedProcessKeepsRunning) {
+      processes[pid] = ProcessInfo(pid, "/usr/bin/java", spec.command.drop(1), startTimeMillis = 1_000L)
     }
+    return pid
+  }
 
-    override suspend fun isRunning(pid: Long): Boolean = pid in processes
-
-    override suspend fun info(pid: Long): ProcessInfo? = processes[pid]
-
-    override suspend fun terminate(pid: Long, force: Boolean): Boolean {
-        terminated += pid to force
-        if (pid !in processes) return false
-        if (terminateEndsProcess(pid, force)) processes.remove(pid)
-        return true
-    }
-
-    override suspend fun findJavaProcesses(vararg arguments: String): List<Long> =
-        processes.values.filter { it.isJavaProcessWith(*arguments) }.map { it.pid }
-
-    /** Every [launch] and [runForeground] call. */
-    val launched = mutableListOf<LaunchSpec>()
-
-    /** The exit code of [runForeground]. */
-    var foregroundExitCode = 0
-
-    private var nextPid = 4_000L
-
-    /** [launch] starts a Solr process, as the real thing would, unless this is `false`. */
-    var launchedProcessKeepsRunning = true
-
-    override suspend fun launch(spec: LaunchSpec): Long {
-        launched += spec
-        val pid = nextPid++
-        if (launchedProcessKeepsRunning) {
-            processes[pid] = ProcessInfo(pid, "/usr/bin/java", spec.command.drop(1), startTimeMillis = 1_000L)
-        }
-        return pid
-    }
-
-    override suspend fun runForeground(spec: LaunchSpec): Int {
-        launched += spec
-        return foregroundExitCode
-    }
+  override suspend fun runForeground(spec: LaunchSpec): Int {
+    launched += spec
+    return foregroundExitCode
+  }
 }

@@ -29,26 +29,26 @@ import kotlin.test.assertNull
 /** A release without a manifest in repository.json has one as manifest.json in a jar. */
 class ZipEntryTest {
 
-    private fun jar(vararg entries: Pair<String, ByteArray>): ByteArray = ByteArrayOutputStream().also { bytes ->
-        ZipOutputStream(bytes).use { zip ->
-            entries.forEach { (name, data) ->
-                zip.putNextEntry(ZipEntry(name))
-                zip.write(data)
-                zip.closeEntry()
-            }
-        }
-    }.toByteArray()
-
-    @Test
-    fun readsTheNamedEntry() {
-        val jar = jar("META-INF/MANIFEST.MF" to "x".toByteArray(), "manifest.json" to """{"plugins":[]}""".toByteArray())
-        assertEquals("""{"plugins":[]}""", zipEntry(jar, "manifest.json")?.decodeToString())
-        assertNull(zipEntry(jar, "other.json"))
+  private fun jar(vararg entries: Pair<String, ByteArray>): ByteArray = ByteArrayOutputStream().also { bytes ->
+    ZipOutputStream(bytes).use { zip ->
+      entries.forEach { (name, data) ->
+        zip.putNextEntry(ZipEntry(name))
+        zip.write(data)
+        zip.closeEntry()
+      }
     }
+  }.toByteArray()
 
-    @Test
-    fun refusesAnEntryOverOneMebibyte() {
-        val jar = jar("manifest.json" to ByteArray((1 shl 20) + 1))
-        assertFailsWith<CliktError> { zipEntry(jar, "manifest.json") }
-    }
+  @Test
+  fun readsTheNamedEntry() {
+    val jar = jar("META-INF/MANIFEST.MF" to "x".toByteArray(), "manifest.json" to """{"plugins":[]}""".toByteArray())
+    assertEquals("""{"plugins":[]}""", zipEntry(jar, "manifest.json")?.decodeToString())
+    assertNull(zipEntry(jar, "other.json"))
+  }
+
+  @Test
+  fun refusesAnEntryOverOneMebibyte() {
+    val jar = jar("manifest.json" to ByteArray((1 shl 20) + 1))
+    assertFailsWith<CliktError> { zipEntry(jar, "manifest.json") }
+  }
 }

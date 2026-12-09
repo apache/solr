@@ -19,18 +19,18 @@ package org.apache.solr.cli.utils
 
 internal object ReservedPaths {
 
-    /**
-     * Returns a list of reserved directory names. These direcotory names may not be used
-     * under specific circumstances, like for logs.
-     */
-    fun asStringArray(): Array<String> = arrayOf(
-        "contexts",
-        "etc",
-        "lib",
-        "modules",
-        "resources",
-        "scripts",
-        "solr",
-        "solr-webapp",
-    )
+  /**
+   * Returns a list of reserved directory names. These direcotory names may not be used
+   * under specific circumstances, like for logs.
+   */
+  fun asStringArray(): Array<String> = arrayOf(
+    "contexts",
+    "etc",
+    "lib",
+    "modules",
+    "resources",
+    "scripts",
+    "solr",
+    "solr-webapp",
+  )
 }

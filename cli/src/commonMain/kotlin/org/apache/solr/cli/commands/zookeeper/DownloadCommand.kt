@@ -27,16 +27,16 @@ import org.apache.solr.cli.EchoUtils.info
 /** Downloads the configset `/configs/<name>` into `<dir>/conf`. */
 internal class DownloadCommand : ZkSubcommand("download") {
 
-    override fun help(context: Context) = "Download a configset from ZooKeeper."
+  override fun help(context: Context) = "Download a configset from ZooKeeper."
 
-    private val name by option("--conf-name", metavar = "name").help("Name of the configset in ZooKeeper.").required()
+  private val name by option("--conf-name", metavar = "name").help("Name of the configset in ZooKeeper.").required()
 
-    private val confDir by option("--conf-dir", metavar = "dir")
-        .help("Directory to download to; the files go to its conf directory.")
-        .default(".")
+  private val confDir by option("--conf-dir", metavar = "dir")
+    .help("Directory to download to; the files go to its conf directory.")
+    .default(".")
 
-    override suspend fun run() = withZk { zk, host ->
-        info("Downloading config $name to $confDir from ZooKeeper at $host")
-        zk.downloadConfig(name, confDir)
-    }
+  override suspend fun run() = withZk { zk, host ->
+    info("Downloading config $name to $confDir from ZooKeeper at $host")
+    zk.downloadConfig(name, confDir)
+  }
 }

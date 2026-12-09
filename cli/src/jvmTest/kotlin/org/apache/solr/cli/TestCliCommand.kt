@@ -21,5 +21,5 @@ import com.github.ajalt.clikt.core.CliktCommand
 
 object TestCliCommand : CliktCommand() {
 
-    override fun run() {}
+  override fun run() {}
 }

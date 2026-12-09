@@ -32,55 +32,55 @@ import org.apache.solr.common.util.NamedList
 /** The JavaBin the export writes is read back by SolrJ, as Solr's update handler reads it. */
 class JavaBinWriterTest {
 
-    private val long = "x".repeat(40)
+  private val long = "x".repeat(40)
 
-    private fun doc(json: String) = SolrJson.parseToJsonElement(json).jsonObject
+  private fun doc(json: String) = SolrJson.parseToJsonElement(json).jsonObject
 
-    @Suppress("UNCHECKED_CAST")
-    private fun readBack(vararg docs: String): List<SolrInputDocument> {
-        val buffer = Buffer()
-        JavaBinWriter(buffer).use { writer -> docs.forEach { writer.write(doc(it)) } }
-        val list = JavaBinCodec().use { it.unmarshal(ByteArrayInputStream(buffer.readByteArray())) } as NamedList<Any>
-        assertEquals(0, (list.get("params") as NamedList<*>).size())
-        return list.get("docs") as List<SolrInputDocument>
-    }
+  @Suppress("UNCHECKED_CAST")
+  private fun readBack(vararg docs: String): List<SolrInputDocument> {
+    val buffer = Buffer()
+    JavaBinWriter(buffer).use { writer -> docs.forEach { writer.write(doc(it)) } }
+    val list = JavaBinCodec().use { it.unmarshal(ByteArrayInputStream(buffer.readByteArray())) } as NamedList<Any>
+    assertEquals(0, (list.get("params") as NamedList<*>).size())
+    return list.get("docs") as List<SolrInputDocument>
+  }
 
-    @Test
-    fun valuesKeepTheirTypes() {
-        val doc = readBack(
-            """{"id":"1","name":"Ελληνικά","long_s":"$long","price":1.5,"popularity":6,"big":1152921504606846976,
+  @Test
+  fun valuesKeepTheirTypes() {
+    val doc = readBack(
+      """{"id":"1","name":"Ελληνικά","long_s":"$long","price":1.5,"popularity":6,"big":1152921504606846976,
                "negative":-3,"zero":0,"fifteen":15,"inStock":true,"onSale":false,"none":null,"cat":["a","b"],"empty":""}""",
-        ).single()
-        assertEquals("1", doc.getFieldValue("id"))
-        assertEquals("Ελληνικά", doc.getFieldValue("name"))
-        assertEquals(long, doc.getFieldValue("long_s"))
-        assertEquals(1.5, doc.getFieldValue("price"))
-        assertEquals(6L, doc.getFieldValue("popularity"))
-        assertEquals(1L shl 60, doc.getFieldValue("big"))
-        assertEquals(-3L, doc.getFieldValue("negative"))
-        assertEquals(0L, doc.getFieldValue("zero"))
-        assertEquals(15L, doc.getFieldValue("fifteen"))
-        assertEquals(true, doc.getFieldValue("inStock"))
-        assertEquals(false, doc.getFieldValue("onSale"))
-        assertNull(doc.getFieldValue("none"))
-        assertEquals(listOf("a", "b"), doc.getFieldValues("cat").toList())
-        assertEquals("", doc.getFieldValue("empty"))
-    }
+    ).single()
+    assertEquals("1", doc.getFieldValue("id"))
+    assertEquals("Ελληνικά", doc.getFieldValue("name"))
+    assertEquals(long, doc.getFieldValue("long_s"))
+    assertEquals(1.5, doc.getFieldValue("price"))
+    assertEquals(6L, doc.getFieldValue("popularity"))
+    assertEquals(1L shl 60, doc.getFieldValue("big"))
+    assertEquals(-3L, doc.getFieldValue("negative"))
+    assertEquals(0L, doc.getFieldValue("zero"))
+    assertEquals(15L, doc.getFieldValue("fifteen"))
+    assertEquals(true, doc.getFieldValue("inStock"))
+    assertEquals(false, doc.getFieldValue("onSale"))
+    assertNull(doc.getFieldValue("none"))
+    assertEquals(listOf("a", "b"), doc.getFieldValues("cat").toList())
+    assertEquals("", doc.getFieldValue("empty"))
+  }
 
-    @Test
-    fun fieldNamesRepeatAcrossDocumentsAndVersionAndRootAreLeftOut() {
-        val docs = readBack(
-            """{"id":"1","title":"a","_version_":1,"_root_":"1"}""",
-            """{"id":"2","title":"b"}""",
-            """{"id":"3","title":"c"}""",
-        )
-        assertEquals(listOf("1", "2", "3"), docs.map { it.getFieldValue("id") })
-        assertEquals(listOf("b", "c"), docs.drop(1).map { it.getFieldValue("title") })
-        assertEquals(setOf("id", "title"), docs[0].fieldNames)
-    }
+  @Test
+  fun fieldNamesRepeatAcrossDocumentsAndVersionAndRootAreLeftOut() {
+    val docs = readBack(
+      """{"id":"1","title":"a","_version_":1,"_root_":"1"}""",
+      """{"id":"2","title":"b"}""",
+      """{"id":"3","title":"c"}""",
+    )
+    assertEquals(listOf("1", "2", "3"), docs.map { it.getFieldValue("id") })
+    assertEquals(listOf("b", "c"), docs.drop(1).map { it.getFieldValue("title") })
+    assertEquals(setOf("id", "title"), docs[0].fieldNames)
+  }
 
-    @Test
-    fun noDocuments() {
-        assertEquals(emptyList(), readBack())
-    }
+  @Test
+  fun noDocuments() {
+    assertEquals(emptyList(), readBack())
+  }
 }

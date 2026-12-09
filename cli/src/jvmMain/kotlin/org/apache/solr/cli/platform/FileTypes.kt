@@ -26,10 +26,9 @@ import java.nio.file.Path
  * (`/magic/executables`, a copy of Solr's), so a configset upload refuses what Solr refuses.
  */
 internal object FileTypes {
-    private val util by lazy {
-        ContentInfoUtil("/magic/executables") { line, details, e -> throw IllegalStateException("$line: $details", e) }
-    }
+  private val util by lazy {
+    ContentInfoUtil("/magic/executables") { line, details, e -> throw IllegalStateException("$line: $details", e) }
+  }
 
-    fun guessMimeType(file: Path): String =
-        util.findMatch(file.toFile())?.contentType?.mimeType ?: ContentType.OTHER.mimeType
+  fun guessMimeType(file: Path): String = util.findMatch(file.toFile())?.contentType?.mimeType ?: ContentType.OTHER.mimeType
 }

@@ -19,14 +19,14 @@ package org.apache.solr.cli.domain
 
 internal sealed interface SolrState {
 
-    data object Unknown: SolrState
+  data object Unknown : SolrState
 
-    data object Offline: SolrState
+  data object Offline : SolrState
 
-    data class Online(val mode: SolrMode = SolrMode.Unknown): SolrState
+  data class Online(val mode: SolrMode = SolrMode.Unknown) : SolrState
 
-    data object AuthRequired: SolrState
+  data object AuthRequired : SolrState
 
-    val isOnline: Boolean
-        get() = this is Online || this is AuthRequired
+  val isOnline: Boolean
+    get() = this is Online || this is AuthRequired
 }
