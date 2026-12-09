@@ -26,6 +26,7 @@ import kotlinx.io.files.SystemPathSeparator
 import org.apache.solr.cli.EchoUtils.debug
 import org.apache.solr.cli.EchoUtils.info
 import org.apache.solr.cli.EchoUtils.success
+import org.apache.solr.cli.EchoUtils.warn
 import org.apache.solr.cli.auth.writeOwnerOnly
 import org.apache.solr.cli.domain.SolrMode
 import org.apache.solr.cli.domain.UserLimits
@@ -38,6 +39,7 @@ import org.apache.solr.cli.platform.PlatformServices
 import org.apache.solr.cli.services.UserLimitsChecker.checkUserLimits
 import org.apache.solr.cli.settings.SettingKeys
 import org.apache.solr.cli.settings.Settings
+import org.apache.solr.cli.tls.certificateExpiryWarnings
 
 /** One Solr node to start: its resolved settings and directories, and the extra arguments. */
 internal class NodeStart(
@@ -103,6 +105,7 @@ internal class NodeLauncher(
         if (node.checkUserLimits && settings[SettingKeys.ULIMIT_CHECKS_ENABLED]) {
             command.checkUserLimits(recommendedLimits(settings))
         }
+        certificateExpiryWarnings(settings, platform).forEach { command.warn(message = it) }
 
         val serverDir = requireNotNull(context.serverDir) { "unreachable" }
         val logsDir = requireNotNull(context.logsDir)

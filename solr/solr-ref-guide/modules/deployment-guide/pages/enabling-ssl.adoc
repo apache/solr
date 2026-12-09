@@ -28,6 +28,18 @@ For background on SSL certificates and keys, see http://www.tldp.org/HOWTO/SSL-C
 
 === Generate a Self-Signed Certificate and a Key
 
+`bin/solr tls create` does what this section describes in one step: it creates a self-signed certificate in a PKCS12 key store, a trust store that holds it and a `cert.pem` for clients such as curl, with a generated password, and prints the settings that turn SSL on with them:
+
+[source,bash]
+----
+bin/solr tls create --dir /etc/solr/tls --hosts localhost,127.0.0.1,192.168.1.3 --days 365
+----
+
+`bin/solr tls import-ca ca.pem` adds the certificate of your certificate authority to the trust store of `solr.ssl.trust-store`, and `bin/solr tls info` shows the certificates of the key and trust stores with their expiry.
+`bin/solr start` and `bin/solr doctor` warn when the certificate of the key store expires within 30 days.
+
+To do the same by hand:
+
 To generate a self-signed certificate and a single key that will be used to authenticate both the server and the client, we'll use the JDK https://docs.oracle.com/javase/8/docs/technotes/tools/unix/keytool.html[`keytool`] command and create a separate keystore.
 This keystore will also be used as a truststore below.
 It's possible to use the keystore that comes with the JDK for these purposes, and to use a separate truststore, but those options aren't covered here.

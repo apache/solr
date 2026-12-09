@@ -51,6 +51,7 @@ import org.apache.solr.cli.settings.readTextFile
 import org.apache.solr.cli.settings.settings
 import org.apache.solr.cli.start.NodeLauncher
 import org.apache.solr.cli.start.javaExecutable
+import org.apache.solr.cli.tls.certificateExpiryWarnings
 
 /**
  * Checks what a node needs on this machine and what commonly goes wrong, and with `--bundle`
@@ -85,6 +86,7 @@ internal class DoctorCommand : SuspendingCliktCommand(name = "doctor") {
         findings += settingsFindings()
         findings += userLimits(settings, platform)
         findings += directories(context)
+        findings += certificateExpiryWarnings(settings, platform).map { Finding(Level.WARN, "TLS", it) }
         val node = InstanceDiscovery(platform.processes, context.pidDir?.let(::PidFiles)).find(port)
         val extras = mutableListOf<Pair<String, ByteArray>>()
         if (node == null) {

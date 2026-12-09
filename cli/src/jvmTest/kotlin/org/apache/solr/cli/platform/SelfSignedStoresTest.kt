@@ -77,4 +77,34 @@ class SelfSignedStoresTest {
             }
         }
     }
+
+    @Test
+    fun theHostsAndValidityAreThoseGiven() = runBlocking {
+        val dir = tmp.resolve("hosts")
+        JvmPlatformServices.createSelfSignedStores(dir.toString(), "Passw0rdOfTheTest", listOf("solr1.example.com", "10.0.0.5"), 30)
+        val certificate = load(dir.resolve("solr-ssl.keystore.p12"), "Passw0rdOfTheTest").getCertificate("solr-ssl") as X509Certificate
+        assertEquals(setOf("solr1.example.com", "10.0.0.5"), certificate.subjectAlternativeNames.map { it[1].toString() }.toSet())
+        val days = (certificate.notAfter.time - certificate.notBefore.time) / 86_400_000
+        assertEquals(30, days)
+    }
+
+    @Test
+    fun certificatesAreReadAndImported() = runBlocking {
+        val ca = tmp.resolve("ca")
+        JvmPlatformServices.createSelfSignedStores(ca.toString(), "Passw0rdOfTheTest", listOf("ca.example.com"))
+        val keyStore = ca.resolve("solr-ssl.keystore.p12").toString()
+        val read = JvmPlatformServices.certificates(keyStore, "PKCS12", "Passw0rdOfTheTest").single()
+        assertEquals("solr-ssl", read.alias)
+        assertEquals("CN=ca.example.com", read.subject)
+        assertTrue(read.hasKey)
+
+        val trustStore = tmp.resolve("trust.p12").toString()
+        val subjects = JvmPlatformServices.importCertificates(trustStore, "PKCS12", "trustpw", ca.resolve("cert.pem").toString(), "my-ca")
+        assertEquals(listOf("CN=ca.example.com"), subjects)
+        val imported = JvmPlatformServices.certificates(trustStore, "PKCS12", "trustpw").single()
+        assertEquals("my-ca", imported.alias)
+        assertEquals(false, imported.hasKey)
+        val again = runCatching { JvmPlatformServices.importCertificates(trustStore, "PKCS12", "trustpw", ca.resolve("cert.pem").toString(), "my-ca") }
+        assertContains(again.exceptionOrNull()!!.message!!, "already has an entry my-ca")
+    }
 }

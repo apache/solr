@@ -83,6 +83,10 @@ Each command has its own reference page.
 |xref:cli/solr-status.adoc[bin/solr status] |Show the status of the Solr nodes on this machine, or of the Solr at a URL.
 |xref:cli/solr-stop.adoc[bin/solr stop] |Stop Solr nodes running on this machine.
 |xref:cli/solr-stream.adoc[bin/solr stream] |Run a streaming expression in Solr or in the CLI and print its tuples, one per line.
+|xref:cli/solr-tls.adoc[bin/solr tls] |Create a self-signed key store for TLS, import the certificate of a certificate authority into the trust store, and show the certificates with their expiry.
+|xref:cli/solr-tls-create.adoc[bin/solr tls create] |Create a self-signed certificate in a new PKCS12 key store, a trust store holding it and cert.pem for clients, and print the settings that turn TLS on with them.
+|xref:cli/solr-tls-import-ca.adoc[bin/solr tls import-ca] |Add the certificates of a PEM file, such as of your certificate authority, to the trust store of solr.ssl.trust-store, which is created if it does not exist.
+|xref:cli/solr-tls-info.adoc[bin/solr tls info] |Show the certificates of the key and trust stores of the settings, with when they expire.
 |xref:cli/solr-version.adoc[bin/solr version] |Print the version of the CLI's Solr installation and, with --solr-url, of a running Solr.
 |xref:cli/solr-zk.adoc[bin/solr zk] |Manage files and ACLs in ZooKeeper.
 |xref:cli/solr-zk-cluster.adoc[bin/solr zk cluster] |Set or remove a cluster property in ZooKeeper.

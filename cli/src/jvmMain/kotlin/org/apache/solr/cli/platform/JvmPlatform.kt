@@ -114,8 +114,14 @@ object JvmPlatformServices : PlatformServices {
     }
     override val defaultInstallDir: String? get() =
         System.getProperty("solr.cli.install-dir")?.let { Path.of(it).normalize().toString() }
-    override suspend fun createSelfSignedStores(dir: String, password: String): String =
-        withContext(Dispatchers.IO) { createSelfSignedStores(Path.of(dir), password) }
+    override suspend fun createSelfSignedStores(dir: String, password: String, hosts: List<String>, validityDays: Int): String =
+        withContext(Dispatchers.IO) { createSelfSignedStores(Path.of(dir), password, hosts, validityDays) }
+
+    override suspend fun certificates(path: String, type: String, password: String?): List<CertificateInfo> =
+        withContext(Dispatchers.IO) { readCertificates(Path.of(path), type, password) }
+
+    override suspend fun importCertificates(path: String, type: String, password: String, pemFile: String, alias: String): List<String> =
+        withContext(Dispatchers.IO) { importCertificates(Path.of(path), type, password, Path.of(pemFile), alias) }
 
     override suspend fun zkClient(connectionString: String, timeoutMs: Int, compressionMinBytes: Int, credsAndAcls: List<String>): ZkClient =
         withContext(Dispatchers.IO) { SolrJZkClient.connect(connectionString, timeoutMs, compressionMinBytes, credsAndAcls) }

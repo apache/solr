@@ -27,6 +27,8 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.io.IOException
 import org.apache.solr.cli.domain.UserLimits
+import com.github.ajalt.clikt.core.CliktError
+import org.apache.solr.cli.platform.CertificateInfo
 import org.apache.solr.cli.platform.ExecutableFinder
 import org.apache.solr.cli.platform.PlatformServices
 import org.apache.solr.cli.platform.Privileges
@@ -129,9 +131,27 @@ class FakePlatformServices(
     /** Directories [createSelfSignedStores] was called for. */
     val selfSignedStores = mutableListOf<String>()
 
-    override suspend fun createSelfSignedStores(dir: String, password: String): String {
+    /** The hosts of every [createSelfSignedStores] call. */
+    val selfSignedHosts = mutableListOf<List<String>>()
+
+    override suspend fun createSelfSignedStores(dir: String, password: String, hosts: List<String>, validityDays: Int): String {
         selfSignedStores += dir
-        return "subject=CN=localhost"
+        selfSignedHosts += hosts
+        return "subject=CN=${hosts.first()}"
+    }
+
+    /** The certificates [certificates] returns, by store path. */
+    val stores = mutableMapOf<String, List<CertificateInfo>>()
+
+    override suspend fun certificates(path: String, type: String, password: String?) =
+        stores[path] ?: throw CliktError("Cannot read the store $path")
+
+    /** Every [importCertificates] call as store path, PEM file and alias. */
+    val imports = mutableListOf<Triple<String, String, String>>()
+
+    override suspend fun importCertificates(path: String, type: String, password: String, pemFile: String, alias: String): List<String> {
+        imports += Triple(path, pemFile, alias)
+        return listOf("CN=Example CA")
     }
 
     override val tempDir = "/tmp"
