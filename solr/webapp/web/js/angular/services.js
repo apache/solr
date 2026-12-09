@@ -21,6 +21,13 @@ var solrAdminServices = angular.module('solrAdminServices', ['ngResource']);
 // ApiClient.instance is shared across every *V2 factory below.
 solrApi.ApiClient.instance.cache = false;
 
+/** Returns a new instance of the named generated v2 API (e.g. 'CollectionsApi'). */
+function newV2Api(apiName) {
+  solrApi.ApiClient.instance.basePath = '/api';
+  delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
+  return new solrApi[apiName]();
+}
+
 solrAdminServices.factory('Metrics',
   ['$resource', 'PrometheusParser', function($resource, PrometheusParser) {
     return $resource('admin/metrics', {"wt":"prometheus", "node": "@node", "_":Date.now()}, {
@@ -244,96 +251,21 @@ solrAdminServices.factory('Metrics',
         whenReady: whenReady
       };
     }])
-.factory('CollectionsV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.CollectionsApi();
-    })
-.factory('CoresV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.CoresApi();
-    })
-.factory('LoggingV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.LoggingApi();
-    })
-.factory('SystemV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.SystemApi();
-    })
-.factory('AliasesV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.AliasesApi();
-    })
-.factory('AuthenticationV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.AuthenticationApi();
-    })
-.factory('AuthorizationV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.AuthorizationApi();
-    })
-.factory('ShardsV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.ShardsApi();
-    })
-.factory('ReplicasV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.ReplicasApi();
-    })
-.factory('ConfigSetsV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.ConfigsetsApi();
-    })
-.factory('ClusterV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.ClusterApi();
-    })
-.factory('SegmentsV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.SegmentsApi();
-    })
-.factory('SchemaDesignerV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.SchemaDesignerApi();
-    })
-.factory('SchemaV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.SchemaApi();
-    })
-.factory('ConfigV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.ConfigApi();
-    })
+.factory('CollectionsV2', function() { return newV2Api('CollectionsApi'); })
+.factory('CoresV2', function() { return newV2Api('CoresApi'); })
+.factory('LoggingV2', function() { return newV2Api('LoggingApi'); })
+.factory('SystemV2', function() { return newV2Api('SystemApi'); })
+.factory('AliasesV2', function() { return newV2Api('AliasesApi'); })
+.factory('AuthenticationV2', function() { return newV2Api('AuthenticationApi'); })
+.factory('AuthorizationV2', function() { return newV2Api('AuthorizationApi'); })
+.factory('ShardsV2', function() { return newV2Api('ShardsApi'); })
+.factory('ReplicasV2', function() { return newV2Api('ReplicasApi'); })
+.factory('ConfigSetsV2', function() { return newV2Api('ConfigsetsApi'); })
+.factory('ClusterV2', function() { return newV2Api('ClusterApi'); })
+.factory('SegmentsV2', function() { return newV2Api('SegmentsApi'); })
+.factory('SchemaDesignerV2', function() { return newV2Api('SchemaDesignerApi'); })
+.factory('SchemaV2', function() { return newV2Api('SchemaApi'); })
+.factory('ConfigV2', function() { return newV2Api('ConfigApi'); })
 .factory('ConfigSetFiles',
  ['$http', function ($http) {
     // Fetches a single file from a configset via V2 /api/configsets/{name}/files/{path}.
@@ -391,18 +323,8 @@ solrAdminServices.factory('Metrics',
       }
     };
   }])
-.factory('NodeV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.NodeApi();
-    })
-.factory('ReplicationV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.ReplicationApi();
-    })
+.factory('NodeV2', function() { return newV2Api('NodeApi'); })
+.factory('ReplicationV2', function() { return newV2Api('ReplicationApi'); })
 .factory('Replication',
   ['$resource', function($resource) {
     return $resource(':core/replication', {'wt':'json', core: "@core", '_':Date.now()}, {
@@ -424,12 +346,7 @@ solrAdminServices.factory('Metrics',
       "postCsv": {headers: {'Content-type': 'application/csv'}, method: "POST", params: {handler: '@handler'}}
     });
   }])
-.factory('ParamSetsV2',
-    function() {
-      solrApi.ApiClient.instance.basePath = '/api';
-      delete solrApi.ApiClient.instance.defaultHeaders["User-Agent"];
-      return new solrApi.ParamSetsApi();
-    })
+.factory('ParamSetsV2', function() { return newV2Api('ParamSetsApi'); })
 .factory('ParamSet',
   ['$resource', function($resource) {
     // Creating, updating and deleting paramsets is still on ModifyParamSetAPI (/config/params) --
@@ -499,15 +416,6 @@ solrAdminServices.factory('Metrics',
       "field": {params: {"analysis.showmatch": true}}
     });
   }])
-.factory('Ping',
-  ['$resource', function($resource) {
-    return $resource(':core/admin/ping', {wt:'json', core: '@core', ts:Date.now(), _:Date.now()}, {
-     "ping": {},
-     "enable": {params:{action:"enable"}, headers: {doNotIntercept: "true"}},
-     "disable": {params:{action:"disable"}, headers: {doNotIntercept: "true"}},
-     "status": {params:{action:"status"}, headers: {doNotIntercept: "true"}
-    }});
-  }])
 .factory('Files',
   ['$resource', function($resource) {
     return $resource(':core/admin/file', {'wt':'json', core: '@core', '_':Date.now()}, {
@@ -559,7 +467,7 @@ solrAdminServices.factory('Metrics',
        return resource;
 }])
 .factory('SchemaDesigner',
-   ['$resource', function($resource) {
+   ['$resource', '$http', function($resource, $http) {
      // Schema Designer's analyze (sample-doc upload/paste, dynamic content-type) and query
      // (arbitrary forwarded Solr query params) endpoints read their request bodies/params in ways
      // the OpenAPI-generated SchemaDesignerApi client can't express: analyze() always sends a null
@@ -567,13 +475,21 @@ solrAdminServices.factory('Metrics',
      // rather than a formal parameter) and query() takes no query params at all (the server
      // forwards arbitrary SolrParams straight through). Both stay on this plain $resource, like
      // ParamSet. Every other Schema Designer endpoint uses SchemaDesignerV2.
-     return $resource('/api/schema-designer/:configSet/:path', {wt: 'json', path: '@path', configSet: '@configSet', filePath: '@filePath', _:Date.now()}, {
+     var resource = $resource('/api/schema-designer/:configSet/:path', {wt: 'json', path: '@path', configSet: '@configSet', filePath: '@filePath', _:Date.now()}, {
        get: {method: "GET"},
-       post: {method: "POST", timeout: 90000},
-       postXml: {headers: {'Content-type': 'text/xml'}, method: "POST", timeout: 90000},
-       postCsv: {headers: {'Content-type': 'application/csv'}, method: "POST", timeout: 90000},
        upload: {method: "POST", transformRequest: angular.identity, headers: {'Content-Type': undefined}, timeout: 90000}
-     })
+     });
+     // Posts pasted sample docs. Not a $resource action: those copy a string body into a Resource
+     // object one character at a time, which freezes the browser for a large sample.
+     resource.analyze = function (params, body, contentType, success, error) {
+       var query = angular.extend({wt: 'json', _: Date.now()}, params);
+       var url = '/api/schema-designer/' + encodeURIComponent(query.configSet) + '/analyze';
+       delete query.configSet;
+       delete query.path;
+       $http.post(url, body, {params: query, headers: {'Content-Type': contentType}, timeout: 90000})
+           .then(function (response) { success(response.data); }, error);
+     };
+     return resource;
 }])
 .factory('Security',
     ['$resource', function($resource) {

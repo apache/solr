@@ -28,6 +28,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -159,8 +160,28 @@ public abstract class HttpSolrClient extends SolrClient {
             SolrParams.wrapDefaults(
                 parserToUse.getAdditionalRequestParams(), solrRequest.getParams()));
     // set() removes the param when the writer type is null, which is how a parser asks for no wt.
+    // Sent on v2 requests too, since v2 paths still served by the legacy framework (e.g.
+    // /c/{coll}/select, /cluster/plugin) need it; Jersey-based v2 APIs use 'Accept'.
     params.set(CommonParams.WT, parserToUse.getWriterType());
     return params;
+  }
+
+  /**
+   * The 'Accept' header to send for {@code solrRequest}: the formats its response parser can read,
+   * or {@code null} if the request sets its own 'Accept' or the parser accepts anything.
+   */
+  protected String acceptHeaderFor(SolrRequest<?> solrRequest) {
+    final Map<String, String> headers = solrRequest.getHeaders();
+    if (headers != null && headers.keySet().stream().anyMatch("Accept"::equalsIgnoreCase)) {
+      return null;
+    }
+    return acceptHeaderFor(responseParser(solrRequest));
+  }
+
+  /** The parser's MIME types in its preference order, or {@code null} if it accepts anything. */
+  static String acceptHeaderFor(ResponseParser parser) {
+    final Set<String> contentTypes = parser.getContentTypes();
+    return contentTypes.isEmpty() ? null : String.join(", ", contentTypes);
   }
 
   protected boolean isMultipart(RequestWriter.ContentWriter contentWriter) {
@@ -559,8 +580,14 @@ public abstract class HttpSolrClient extends SolrClient {
     }
 
     /**
-     * The max time a connection can be idle (that is, without traffic of bytes in either
-     * direction). Sometimes called a "socket timeout". Note: not applicable to the JDK HttpClient.
+     * The max time to wait for the server to send something: the response headers, or the next
+     * bytes of the response body. Sometimes called a "socket timeout". It does not limit a request
+     * that keeps receiving data, such as a long streaming response; see {@link
+     * #withRequestTimeout(long, TimeUnit)} for that. Defaults to {@link
+     * SolrHttpConstants#DEFAULT_SO_TIMEOUT}; a non-positive value means the default.
+     *
+     * <p>The JDK HttpClient only applies this to waiting for the response headers, and only when no
+     * request timeout is set.
      */
     @SuppressWarnings("unchecked")
     public B withIdleTimeout(long idleConnectionTimeout, TimeUnit unit) {
@@ -574,7 +601,10 @@ public abstract class HttpSolrClient extends SolrClient {
           : SolrHttpConstants.DEFAULT_SO_TIMEOUT;
     }
 
-    /** The max time a connection can take to connect to destinations. */
+    /**
+     * The max time to establish a connection to the server. Defaults to {@link
+     * SolrHttpConstants#DEFAULT_CONNECT_TIMEOUT}; a non-positive value means the default.
+     */
     @SuppressWarnings("unchecked")
     public B withConnectionTimeout(long connectionTimeout, TimeUnit unit) {
       this.connectionTimeoutMillis = TimeUnit.MILLISECONDS.convert(connectionTimeout, unit);
@@ -587,17 +617,22 @@ public abstract class HttpSolrClient extends SolrClient {
           : SolrHttpConstants.DEFAULT_CONNECT_TIMEOUT;
     }
 
-    /** Set a timeout for requests to receive a response. */
+    /**
+     * The max total time for a request, from sending it until the response has been fully received.
+     * None by default, nor if non-positive, since it would cut off long streaming responses (e.g.
+     * streaming expressions); the idle timeout still detects an unresponsive server.
+     *
+     * <p>The JDK HttpClient only applies this to waiting for the response headers.
+     */
     @SuppressWarnings("unchecked")
     public B withRequestTimeout(long requestTimeout, TimeUnit unit) {
       this.requestTimeoutMillis = TimeUnit.MILLISECONDS.convert(requestTimeout, unit);
       return (B) this;
     }
 
+    /** The request timeout in milliseconds, or 0 for none. */
     public long getRequestTimeoutMillis() {
-      return requestTimeoutMillis != null && requestTimeoutMillis > 0
-          ? requestTimeoutMillis
-          : getIdleTimeoutMillis();
+      return requestTimeoutMillis != null && requestTimeoutMillis > 0 ? requestTimeoutMillis : 0;
     }
 
     /**

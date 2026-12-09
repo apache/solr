@@ -87,6 +87,19 @@ public class AddSchemaFieldsUpdateProcessorFactoryTest extends UpdateProcessorTe
     assertEquals("pdates", schema.getFieldType(fieldName).getTypeName());
   }
 
+  public void testUnknownFieldsInChildDocuments() throws Exception {
+    SolrInputDocument labeledChild = doc(f("id", "3-1"), f("labeledChildField", "Jane"));
+    SolrInputDocument anonymousChild = doc(f("id", "3-2"), f("anonymousChildField", "Joe"));
+    SolrInputDocument parent = doc(f("id", "3"), f("childLabel", labeledChild));
+    parent.addChildDocument(anonymousChild);
+
+    assertNotNull(processAdd("add-fields-no-run-processor", parent));
+    IndexSchema schema = h.getCore().getLatestSchema();
+    assertNotNull(schema.getFieldOrNull("labeledChildField"));
+    assertNotNull(schema.getFieldOrNull("anonymousChildField"));
+    assertNull(schema.getFieldOrNull("childLabel"));
+  }
+
   public void testSingleFieldRoundTrip() throws Exception {
     IndexSchema schema = h.getCore().getLatestSchema();
     final String fieldName = "newfield2";
