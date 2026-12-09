@@ -135,12 +135,12 @@ public class CreateSnapshotCmd implements CollApiCmds.CollectionApiCommand {
     Set<String> failedShards = new HashSet<>();
 
     shardRequestTracker.processResponses(shardRequestResults, shardHandler, false, null);
-    NamedList<?> success = (NamedList<?>) shardRequestResults.get("success");
+    Map<?, ?> success = (Map<?, ?>) shardRequestResults.get("success");
     List<CoreSnapshotMetaData> replicas = new ArrayList<>();
     if (success != null) {
-      for (int i = 0; i < success.size(); i++) {
+      for (Object value : success.values()) {
         @SuppressWarnings("unchecked")
-        NamedList<Object> resp = (NamedList<Object>) success.getVal(i);
+        NamedList<Object> resp = (NamedList<Object>) value;
 
         // Check if this core is the leader for the shard. The idea here is that during the backup
         // operation we preferably use the snapshot of the "leader" replica since it is most likely

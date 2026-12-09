@@ -32,13 +32,17 @@ import java.io.InputStream;
 import java.lang.invoke.MethodHandles;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -47,6 +51,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.apache.lucene.util.IOSupplier;
+import org.apache.solr.client.api.model.SchemaDesignerConfigsResponse.Language;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrResponse;
 import org.apache.solr.client.solrj.SolrServerException;
@@ -67,7 +72,7 @@ import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.cloud.ZkMaintenanceUtils;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.ModifiableSolrParams;
-import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.EnvUtils;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.ConfigSetService;
@@ -78,7 +83,6 @@ import org.apache.solr.filestore.ClusterFileStore;
 import org.apache.solr.filestore.FileStore;
 import org.apache.solr.filestore.FileStoreAPI;
 import org.apache.solr.handler.admin.CollectionsHandler;
-import org.apache.solr.schema.CopyField;
 import org.apache.solr.schema.FieldType;
 import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.schema.ManagedIndexSchema;
@@ -86,6 +90,7 @@ import org.apache.solr.schema.ManagedIndexSchemaFactory;
 import org.apache.solr.schema.SchemaField;
 import org.apache.solr.schema.SchemaMetadata;
 import org.apache.solr.schema.TextField;
+import org.apache.solr.servlet.CoreContainerProvider;
 import org.apache.solr.util.RTimer;
 import org.apache.zookeeper.KeeperException;
 import org.apache.zookeeper.data.Stat;
@@ -104,7 +109,7 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
   }
 
   private static final Set<String> removeFieldProps =
-      new HashSet<>(Arrays.asList("href", "id", "copyDest"));
+      new HashSet<>(Arrays.asList("href", "id", "copyDest", "dynamicBase"));
   private static final List<String> includeLangIds = Arrays.asList("ws", "general", "rev", "sort");
   private static final String ZNODE_PATH_DELIM = "/";
   private static final String MULTIVALUED = "multiValued";
@@ -263,12 +268,14 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
       log.debug("Deleted and re-created existing collection: {}", mutableId);
     } else {
       // the Collections API reports replicas that failed to reload in the response, not by throwing
-      NamedList<String> failures =
+      Map<String, Object> failures =
           CollectionAdminRequest.reloadCollection(mutableId)
               .process(cloudClient())
               .getErrorMessages();
       if (failures != null && failures.size() > 0) {
-        throw new SolrException(SolrException.ErrorCode.SERVER_ERROR, failures.getVal(0));
+        throw new SolrException(
+            SolrException.ErrorCode.SERVER_ERROR,
+            "Failed to reload " + mutableId + ": " + failures);
       }
       log.debug("Reloaded existing collection: {}", mutableId);
     }
@@ -287,7 +294,7 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
     String updateError = null;
 
     if (updateJson.get("type") != null) {
-      updateType = schemaBeforeUpdate.isDynamicField(name) ? "dynamicField" : "field";
+      updateType = isDynamicFieldPattern(schemaBeforeUpdate, name) ? "dynamicField" : "field";
       try {
         needsRebuild = updateField(configSet, updateJson, schemaBeforeUpdate);
       } catch (SolrException exc) {
@@ -378,7 +385,9 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
     boolean needsRebuild = false;
 
     SchemaField schemaField = schemaBeforeUpdate.getField(name);
-    boolean isDynamic = schemaBeforeUpdate.isDynamicField(name);
+    boolean isDynamic = isDynamicFieldPattern(schemaBeforeUpdate, name);
+    // a field only a dynamic field defines becomes an explicit field once edited
+    boolean isNewExplicit = !isDynamic && !schemaBeforeUpdate.getFields().containsKey(name);
     String currentType = schemaField.getType().getTypeName();
 
     SimpleOrderedMap<Object> fromTypeProps;
@@ -484,10 +493,16 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
 
     log.info("For {}, replacing field {} with attributes: {}", configSet, name, diff);
     final FieldType fieldType = schemaBeforeUpdate.getFieldTypeByName(type);
-    ManagedIndexSchema updatedSchema =
-        isDynamic
-            ? schemaBeforeUpdate.replaceDynamicField(name, fieldType, diff)
-            : schemaBeforeUpdate.replaceField(name, fieldType, diff);
+    ManagedIndexSchema updatedSchema;
+    if (isDynamic) {
+      updatedSchema = schemaBeforeUpdate.replaceDynamicField(name, fieldType, diff);
+    } else if (isNewExplicit) {
+      updatedSchema =
+          schemaBeforeUpdate.addFields(
+              List.of(schemaBeforeUpdate.newField(name, type, diff)), Map.of(), false);
+    } else {
+      updatedSchema = schemaBeforeUpdate.replaceField(name, fieldType, diff);
+    }
 
     // persist the change before applying the copy-field updates
     updatedSchema.persistManagedSchema(false);
@@ -497,6 +512,11 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
     }
 
     return needsRebuild;
+  }
+
+  /** Whether {@code name} is the pattern of a dynamic field, e.g. {@code *_s}. */
+  static boolean isDynamicFieldPattern(IndexSchema schema, String name) {
+    return schema.hasExplicitField(name) && !schema.getFields().containsKey(name);
   }
 
   protected void validateMultiValuedChange(String configSet, SchemaField field, Boolean multiValued)
@@ -674,6 +694,60 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
     return loadLatestSchema(loadSolrConfig(configSet));
   }
 
+  /**
+   * Makes the bundled {@code _multilingual} configset available, uploading it from {@code
+   * server/solr/configsets} under the install dir the first time the designer needs it.
+   *
+   * @return false if it is neither in the config store nor bundled, e.g. in the slim distribution
+   */
+  boolean ensureMultilingualConfigSet() throws IOException {
+    ConfigSetService configSetService = cc.getConfigSetService();
+    if (configSetService.checkConfigExists(MULTILINGUAL_CONFIGSET_NAME)) {
+      return true;
+    }
+    String installDir = EnvUtils.getProperty(CoreContainerProvider.SOLR_INSTALL_DIR);
+    if (installDir == null) {
+      return false;
+    }
+    Path confDir =
+        Path.of(installDir, "server", "solr", "configsets", MULTILINGUAL_CONFIGSET_NAME, "conf");
+    if (!Files.isDirectory(confDir)) {
+      return false;
+    }
+    log.info("Uploading the {} configset from {}", MULTILINGUAL_CONFIGSET_NAME, confDir);
+    configSetService.uploadConfig(MULTILINGUAL_CONFIGSET_NAME, confDir);
+    return true;
+  }
+
+  List<Language> listAvailableLanguages() throws IOException {
+    if (!ensureMultilingualConfigSet()) {
+      return List.of();
+    }
+    return loadLatestSchema(MULTILINGUAL_CONFIGSET_NAME).getFieldTypes().values().stream()
+        .filter(this::isTextType)
+        .map(FieldType::getTypeName)
+        .filter(name -> name.matches("text_[a-z]{2,3}"))
+        .map(name -> name.substring(TEXT_PREFIX_LEN))
+        .filter(code -> !includeLangIds.contains(code))
+        .map(
+            code -> {
+              Language language = new Language();
+              language.code = code;
+              language.name =
+                  switch (code) {
+                    case "cjk" -> "CJK bigram";
+                    default ->
+                        new Locale.Builder()
+                            .setLanguageTag(code)
+                            .build()
+                            .getDisplayLanguage(Locale.ENGLISH);
+                  };
+              return language;
+            })
+        .sorted(Comparator.comparing(language -> language.name))
+        .toList();
+  }
+
   ManagedIndexSchema loadLatestSchema(SolrConfig solrConfig) {
     ManagedIndexSchemaFactory factory = new ManagedIndexSchemaFactory();
     factory.init(SimpleOrderedMap.of());
@@ -736,14 +810,10 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
 
     if (copyDest == null || copyDest.trim().isEmpty()) {
       // delete all the copy field directives for this field
-      List<CopyField> copyFieldsList = schema.getCopyFieldsList(fieldName);
-      if (!copyFieldsList.isEmpty()) {
-        List<String> dests =
-            copyFieldsList.stream()
-                .map(cf -> cf.getDestination().getName())
-                .collect(Collectors.toList());
+      Set<String> dests = explicitCopyDests(schema, fieldName);
+      if (!dests.isEmpty()) {
         SchemaRequest.DeleteCopyField delAction =
-            new SchemaRequest.DeleteCopyField(fieldName, dests);
+            new SchemaRequest.DeleteCopyField(fieldName, new ArrayList<>(dests));
         SchemaResponse.UpdateResponse schemaResponse = delAction.process(cloudClient(), mutableId);
         if (schemaResponse.getStatus() != 0) {
           throw new SolrException(
@@ -776,13 +846,14 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
               "Skipping copy-field dest {} for {} because it doesn't exist!", toAdd, fieldName);
         }
       }
-      Set<String> existing =
+      // includes copy fields with a dynamic source pattern, which already apply
+      Set<String> applied =
           schema.getCopyFieldsList(fieldName).stream()
               .map(cf -> cf.getDestination().getName())
               .collect(Collectors.toSet());
       Set<String> add =
           desired.stream()
-              .filter(e -> !existing.contains(e))
+              .filter(e -> !applied.contains(e))
               .collect(Collectors.toUnmodifiableSet());
       if (!add.isEmpty()) {
         SchemaRequest.AddCopyField addAction =
@@ -795,8 +866,9 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
         updated = true;
       } // no additions ...
 
+      // only explicit copy fields from this field can be deleted
       Set<String> del =
-          existing.stream()
+          explicitCopyDests(schema, fieldName).stream()
               .filter(e -> !desired.contains(e))
               .collect(Collectors.toUnmodifiableSet());
       if (!del.isEmpty()) {
@@ -812,6 +884,13 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
     }
 
     return updated;
+  }
+
+  /** Destinations of the copy fields whose source is exactly {@code fieldName}. */
+  private static Set<String> explicitCopyDests(IndexSchema schema, String fieldName) {
+    return schema.getCopyFieldsMap().getOrDefault(fieldName, List.of()).stream()
+        .map(cf -> cf.getDestination().getName())
+        .collect(Collectors.toSet());
   }
 
   protected boolean fieldHasMultiValuedChange(Object multiValued, SchemaField schemaField) {
@@ -840,10 +919,29 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
 
     // now restore any missing types / files for the languages we need, optionally adding back
     // dynamic fields too
-    schema =
-        restoreLanguageSpecificObjectsAndFiles(configSet, schema, langs, dynamicEnabled, copyFrom);
+    schema = restoreLanguagesFromSources(configSet, schema, langs, dynamicEnabled, copyFrom);
 
     schema.persistManagedSchema(false);
+    return schema;
+  }
+
+  private ManagedIndexSchema restoreLanguagesFromSources(
+      String configSet,
+      ManagedIndexSchema schema,
+      List<String> langs,
+      boolean dynamicEnabled,
+      String copyFrom)
+      throws IOException {
+    if (!MULTILINGUAL_CONFIGSET_NAME.equals(copyFrom)) {
+      schema =
+          restoreLanguageSpecificObjectsAndFiles(
+              configSet, schema, langs, dynamicEnabled, copyFrom);
+    }
+    if (ensureMultilingualConfigSet()) {
+      schema =
+          restoreLanguageSpecificObjectsAndFiles(
+              configSet, schema, langs, dynamicEnabled, MULTILINGUAL_CONFIGSET_NAME);
+    }
     return schema;
   }
 
@@ -1012,11 +1110,18 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
               .map(FieldType::getTypeName)
               .collect(Collectors.toSet());
 
+      final ManagedIndexSchema targetSchema = schema;
       List<SchemaField> addDynFields =
           Arrays.stream(copyFromSchema.getDynamicFields())
               .map(IndexSchema.DynamicField::getPrototype)
               .filter(prototype -> langFieldTypeNames.contains(prototype.getType().getTypeName()))
               .filter(prototype -> !existingDynFields.contains(prototype.getName()))
+              .map(
+                  prototype ->
+                      targetSchema.newDynamicField(
+                          prototype.getName(),
+                          prototype.getType().getTypeName(),
+                          argsWithMetadata(prototype)))
               .collect(Collectors.toList());
       if (!addDynFields.isEmpty()) {
         schema = schema.addDynamicFields(addDynFields, null, false);
@@ -1054,6 +1159,14 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
 
   private boolean isLangTextType(final FieldType t, final Set<String> langSet) {
     return isTextType(t) && (langSet == null || langSet.contains(languageOfType(t.getTypeName())));
+  }
+
+  private static Map<String, Object> argsWithMetadata(SchemaField field) {
+    Map<String, Object> args = new HashMap<>(field.getArgs());
+    if (!field.getMetadata().isEmpty()) {
+      args.put(SchemaMetadata.META, field.getMetadata().toMap());
+    }
+    return args;
   }
 
   private static String languageOfType(String textTypeName) {
@@ -1102,7 +1215,9 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
   }
 
   protected ManagedIndexSchema restoreDynamicFields(
-      ManagedIndexSchema schema, List<String> langs, String copyFrom) {
+      String configSet, ManagedIndexSchema schema, List<String> langs, String copyFrom)
+      throws IOException {
+    schema = restoreLanguagesFromSources(configSet, schema, langs, true, copyFrom);
     // pull the dynamic fields from the copyFrom schema
     ManagedIndexSchema copyFromSchema = loadLatestSchema(copyFrom);
     IndexSchema.DynamicField[] dynamicFields = copyFromSchema.getDynamicFields();

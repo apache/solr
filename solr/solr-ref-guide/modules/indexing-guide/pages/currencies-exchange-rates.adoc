@@ -89,13 +89,6 @@ Since schema version 1.7, field types have docValues by default; set `useDocValu
 <dynamicField name="*_l_ns" type="plong" indexed="true" stored="false" useDocValuesAsStored="false"/>
 ----
 
-.Atomic Updates won't work if dynamic sub-fields are stored
-[NOTE]
-====
-As noted in xref:partial-document-updates.adoc#field-storage[Atomic Update Field Storage], stored dynamic sub-fields will cause indexing to fail when you use Atomic Updates.
-To avoid this problem, specify `stored="false"` on those dynamic fields.
-====
-
 == Exchange Rates
 
 You configure exchange rates by specifying a provider.
