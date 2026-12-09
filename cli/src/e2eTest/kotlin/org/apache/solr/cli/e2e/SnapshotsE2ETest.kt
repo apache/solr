@@ -114,4 +114,20 @@ class SnapshotsE2ETest : SolrCliTestBase() {
             .assertMatches("Backing up collection films as films_\\d{8}T\\d{6}Z in ")
         assertTrue(backups.listFiles().orEmpty().any { it.name.startsWith("films_") }, backups.list().orEmpty().joinToString())
     }
+
+    @Test
+    fun backupCreateListRestoreAndDelete() {
+        val location = File(cli.expand("\${SOLR_HOME}"), "incremental").also { it.mkdirs() }
+        val where = "--name films_backup --location \"$location\""
+        cli.run("backup create -c films $where").assertContains("Backed up collection films to backup films_backup")
+        cli.run("backup create -c films $where")
+        cli.run("backup list $where").assertContains("Backup films_backup of collection films").assertContains("  1: ")
+        cli.run("backup restore -c films_restored --backup-id 1 $where").assertContains("Restored backup films_backup into collection films_restored.")
+        awaitTrue("the restored collection has the documents") {
+            request("/solr/films_restored/select?q=*:*").let { it.status == 200 && it.body.contains("\"numFound\":10") }
+        }
+        cli.run("backup delete --keep-latest 1 $where")
+        cli.run("backup list $where --output json").assertContains("\"backupId\": 1")
+        cli.run("delete -c films_restored --yes")
+    }
 }

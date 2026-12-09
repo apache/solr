@@ -62,6 +62,11 @@ import org.apache.solr.cli.commands.PostLogsCommand
 import org.apache.solr.cli.commands.RestartCommand
 import org.apache.solr.cli.commands.ServiceCommand
 import org.apache.solr.cli.commands.SnapshotCommand
+import org.apache.solr.cli.commands.backup.BackupCommand
+import org.apache.solr.cli.commands.backup.BackupCreateCommand
+import org.apache.solr.cli.commands.backup.BackupDeleteCommand
+import org.apache.solr.cli.commands.backup.BackupListCommand
+import org.apache.solr.cli.commands.backup.BackupRestoreCommand
 import org.apache.solr.cli.commands.SolrCommand
 import org.apache.solr.cli.commands.StartCommand
 import org.apache.solr.cli.commands.DoctorCommand
@@ -141,6 +146,7 @@ fun solrCommand(
                 UpdateAclsCommand(),
                 ClusterCommand(),
             ),
+        BackupCommand().subcommands(BackupCreateCommand(), BackupListCommand(), BackupRestoreCommand(), BackupDeleteCommand()),
         SnapshotCommand()
             .subcommands(
                 SnapshotCreateCommand(),

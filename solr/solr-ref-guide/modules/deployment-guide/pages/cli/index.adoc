@@ -43,6 +43,11 @@ Each command has its own reference page.
 |xref:cli/solr-auth-user-list.adoc[bin/solr auth user list] |List the users of basic authentication with their roles.
 |xref:cli/solr-auth-user-passwd.adoc[bin/solr auth user passwd] |Change the password of a user of basic authentication; asks for the new password.
 |xref:cli/solr-auth-user-remove.adoc[bin/solr auth user remove] |Remove a user from basic authentication, with its roles.
+|xref:cli/solr-backup.adoc[bin/solr backup] |Back up SolrCloud collections incrementally to a location every node can reach, list the backup points, restore them and delete them.
+|xref:cli/solr-backup-create.adoc[bin/solr backup create] |Add a backup point of a collection to a backup; only the index files that changed since the last point are copied.
+|xref:cli/solr-backup-delete.adoc[bin/solr backup delete] |Delete backup points: one by --backup-id, all but the newest by --keep-latest, or the files no point uses any more by --purge-unused.
+|xref:cli/solr-backup-list.adoc[bin/solr backup list] |List the backup points of a backup, oldest first.
+|xref:cli/solr-backup-restore.adoc[bin/solr backup restore] |Restore a backup point into a collection; a collection that does not exist is created like the one backed up.
 |xref:cli/solr-completion.adoc[bin/solr completion] |Print a tab completion script for bash, zsh or fish.
 |xref:cli/solr-config.adoc[bin/solr config] |Show and check the settings of bin/solr, from environment variables and the config file, or change a collection's configuration.
 |xref:cli/solr-config-check.adoc[bin/solr config check] |Check the settings: values of the wrong type, ports out of range, files that do not exist, HTTPS without a key store, config file keys nothing reads, and keys or environment variables spelled almost like a setting.
