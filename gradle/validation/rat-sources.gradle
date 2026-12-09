@@ -167,6 +167,7 @@ allprojects {
           exclude "build-tools/*/build"
           // Non-subproject build output.
           exclude "buildSrc/build"
+          exclude "cli/build"
           // IDE project files.
           exclude "gradle/ide/eclipse"
           exclude "gradle/validation/ecj-lint/ecj.javadocs.prefs"
