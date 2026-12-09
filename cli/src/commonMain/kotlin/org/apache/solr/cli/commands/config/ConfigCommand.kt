@@ -39,6 +39,9 @@ import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.writeString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import org.apache.solr.cli.settings.configFileSchema
 import org.apache.solr.cli.settings.migrateIncludeFile
 import org.apache.solr.cli.settings.readTextFile
 
@@ -147,5 +150,21 @@ internal class MigrateCommand : SuspendingCliktCommand(name = "migrate") {
             echo("Wrote $target. Point bin/solr at it with --config $target or SOLR_CONFIG=$target, and check it with 'bin/solr config check'.")
         }
         migration.notes.forEach { echo("Note: $it", err = true) }
+    }
+}
+
+/** Prints the JSON Schema of the config file. */
+internal class SchemaCommand : SuspendingCliktCommand(name = "schema") {
+
+    override fun help(context: Context) =
+        "Print a JSON Schema of the config file, for editors that complete and check YAML, such as with the comment " +
+            "# yaml-language-server: \$schema=solr-config.schema.json"
+
+    override suspend fun run() {
+        echo(prettyJson.encodeToString(JsonObject.serializer(), configFileSchema()))
+    }
+
+    private companion object {
+        val prettyJson = Json { prettyPrint = true }
     }
 }
