@@ -84,6 +84,12 @@ class SolrHttpClient(
 
     suspend fun get(url: String): HttpResponseData = send(HttpMethod.Get, url, null)
 
+    /**
+     * Like [get], for an endpoint that answers raw content, such as a file of the filestore: those
+     * refuse an `Accept` of JSON with HTTP 406.
+     */
+    suspend fun getRaw(url: String): HttpResponseData = send(HttpMethod.Get, url, null, accept = ContentType.Any)
+
     suspend fun post(url: String, body: String, contentType: ContentType = ContentType.Application.Json): HttpResponseData =
         send(HttpMethod.Post, url, TextContent(body, contentType))
 
@@ -101,11 +107,12 @@ class SolrHttpClient(
         method: HttpMethod,
         url: String,
         body: OutgoingContent?,
+        accept: ContentType = ContentType.Application.Json,
     ): HttpResponseData {
         val response = try {
             client.request(url) {
                 this.method = method
-                header(HttpHeaders.Accept, ContentType.Application.Json.toString())
+                header(HttpHeaders.Accept, accept.toString())
                 authorization?.let { header(HttpHeaders.Authorization, it) }
                 if (body != null) setBody(body)
             }

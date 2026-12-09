@@ -137,7 +137,7 @@ internal class PackageManager(
     }
 
     private suspend fun fetchManifest(path: String, expectedSha512: String): PackageManifest {
-        val text = solr.get("$api/cluster/filestore/files$path").body
+        val text = solr.getRaw("$api/cluster/filestore/files$path").body
         val actual = sha512Hex(text.encodeToByteArray())
         if (actual != expectedSha512) {
             throw CliktError(

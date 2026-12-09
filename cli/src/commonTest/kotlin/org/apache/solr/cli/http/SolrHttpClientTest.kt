@@ -99,6 +99,16 @@ class SolrHttpClientTest {
     }
 
     @Test
+    fun requestsAskForJsonAndRawDownloadsForAnything() = runTest {
+        val engine = MockEngine { respond("{}", HttpStatusCode.OK) }
+        SolrHttpClient(engine, settings()).use {
+            it.get("http://h/api/collections")
+            it.getRaw("http://h/api/cluster/filestore/files/a.json")
+        }
+        assertEquals(listOf("application/json", "*/*"), engine.requestHistory.map { it.headers[HttpHeaders.Accept] })
+    }
+
+    @Test
     fun credentialsAreSentAsBasicAuth() = runTest {
         val engine = MockEngine { respond("{}", HttpStatusCode.OK) }
         SolrHttpClient(engine, settings("solr.credentials" to "solr:SolrRocks")).use { it.get("http://h/solr/x") }
