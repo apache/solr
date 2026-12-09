@@ -348,6 +348,8 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - `solr config` (the Config API) is now `solr config collection`; `solr config -c ...` still works, with
   a deprecation warning
 
+- New `solr config migrate <solr.in.sh|solr.in.cmd> [--output <file>]` writes the YAML config file
+  for an include script of earlier versions, with renamed variables under their keys
 - New `solr config show [--only-set]` prints every setting that has a value, where the value comes
   from (an environment variable, the config file or the default) and the config file keys passed to
   the nodes; passwords, credentials and secret `-D` assignments are masked

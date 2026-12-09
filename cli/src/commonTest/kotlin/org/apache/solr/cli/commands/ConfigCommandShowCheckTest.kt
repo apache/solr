@@ -137,4 +137,24 @@ class ConfigCommandShowCheckTest {
         assertEquals(1, result.code, result.all)
         assertContains(result.err, "solr.ssl.enabled is true, but solr.ssl.key-store names no key store.")
     }
+
+    @Test
+    fun migrateWritesAConfigFileAndListsWhatHasNoSetting() {
+        val include = Path(SystemTemporaryDirectory, "solr-cli-include-${Random.nextLong().toULong()}.in.sh")
+        SystemFileSystem.sink(include).buffered().use { it.writeString("SOLR_HEAP=2g\nZK_HOST=zk:2181\nMY_OWN=1\n") }
+        try {
+            val printed = settings("migrate", include.toString())
+            assertEquals(0, printed.code, printed.all)
+            assertContains(printed.out, "solr.heap: \"2g\"\nsolr.zk.host: \"zk:2181\"\n")
+            assertContains(printed.err, "Note: MY_OWN: no setting of bin/solr")
+
+            val written = settings("migrate", include.toString(), "--output", config.toString())
+            assertEquals(0, written.code, written.all)
+            assertContains(written.out, "Wrote $config.")
+            assertEquals(0, settings("check", env = mapOf("SOLR_CONFIG" to config.toString())).code)
+            assertEquals(1, settings("migrate", include.toString(), "--output", config.toString()).code, "an existing file stays")
+        } finally {
+            SystemFileSystem.delete(include)
+        }
+    }
 }
