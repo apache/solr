@@ -17,8 +17,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-The `bin/solr` command line tool is built on https://picocli.info/[picocli].
-This page and the per-command pages linked below are the references for its commands and options.
+This page and the per-command pages linked below are the reference for the commands and options of `bin/solr`.
 
 Run `bin/solr <command> --help` for the same information on the command line.
 
@@ -27,62 +26,58 @@ Run `bin/solr <command> --help` for the same information on the command line.
 Each command has its own reference page.
 
 // CLI-DOCS-TABLE-START
-[cols="1",options="header"]
+[cols="1,2",options="header"]
 |===
-|Command
+|Command |Description
 
-|xref:cli/solr-api.adoc[bin/solr api]
-|xref:cli/solr-assert.adoc[bin/solr assert]
-|xref:cli/solr-auth.adoc[bin/solr auth]
-|xref:cli/solr-cluster.adoc[bin/solr cluster]
-|xref:cli/solr-config.adoc[bin/solr config]
-|xref:cli/solr-create.adoc[bin/solr create]
-|xref:cli/solr-delete.adoc[bin/solr delete]
-|xref:cli/solr-export.adoc[bin/solr export]
-|xref:cli/solr-healthcheck.adoc[bin/solr healthcheck]
-|xref:cli/solr-package-add-key.adoc[bin/solr package add-key]
-|xref:cli/solr-package-add-repo.adoc[bin/solr package add-repo]
-|xref:cli/solr-package-deploy.adoc[bin/solr package deploy]
-|xref:cli/solr-package-install.adoc[bin/solr package install]
-|xref:cli/solr-package-list-available.adoc[bin/solr package list-available]
-|xref:cli/solr-package-list-deployed.adoc[bin/solr package list-deployed]
-|xref:cli/solr-package-list-installed.adoc[bin/solr package list-installed]
-|xref:cli/solr-package-undeploy.adoc[bin/solr package undeploy]
-|xref:cli/solr-package-uninstall.adoc[bin/solr package uninstall]
-|xref:cli/solr-package.adoc[bin/solr package]
-|xref:cli/solr-post.adoc[bin/solr post]
-|xref:cli/solr-postlogs.adoc[bin/solr postlogs]
-|xref:cli/solr-restart.adoc[bin/solr restart]
-|xref:cli/solr-snapshot-create.adoc[bin/solr snapshot create]
-|xref:cli/solr-snapshot-delete.adoc[bin/solr snapshot delete]
-|xref:cli/solr-snapshot-describe.adoc[bin/solr snapshot describe]
-|xref:cli/solr-snapshot-export.adoc[bin/solr snapshot export]
-|xref:cli/solr-snapshot-list.adoc[bin/solr snapshot list]
-|xref:cli/solr-snapshot.adoc[bin/solr snapshot]
-|xref:cli/solr-start.adoc[bin/solr start]
-|xref:cli/solr-status.adoc[bin/solr status]
-|xref:cli/solr-stop.adoc[bin/solr stop]
-|xref:cli/solr-stream.adoc[bin/solr stream]
-|xref:cli/solr-version.adoc[bin/solr version]
-|xref:cli/solr-zk-cp.adoc[bin/solr zk cp]
-|xref:cli/solr-zk-downconfig.adoc[bin/solr zk downconfig]
-|xref:cli/solr-zk-ls.adoc[bin/solr zk ls]
-|xref:cli/solr-zk-mkroot.adoc[bin/solr zk mkroot]
-|xref:cli/solr-zk-mv.adoc[bin/solr zk mv]
-|xref:cli/solr-zk-rm.adoc[bin/solr zk rm]
-|xref:cli/solr-zk-upconfig.adoc[bin/solr zk upconfig]
-|xref:cli/solr-zk-updateacls.adoc[bin/solr zk updateacls]
-|xref:cli/solr-zk.adoc[bin/solr zk]
+|xref:cli/solr-api.adoc[bin/solr api] |Send a GET request to a Solr API and print the answer.
+|xref:cli/solr-assert.adoc[bin/solr assert] |Assert conditions about the user, directories and running Solr nodes.
+|xref:cli/solr-auth.adoc[bin/solr auth] |Enable or disable basic authentication in SolrCloud, and point the CLI's config file at the credentials.
+|xref:cli/solr-auth-disable.adoc[bin/solr auth disable] |Disable authentication: empty security.json and comment out the auth settings of the config file.
+|xref:cli/solr-auth-enable.adoc[bin/solr auth enable] |Enable basic authentication: write security.json with a user holding every role, the credentials into basicAuth.conf, and the auth settings into the config file.
+|xref:cli/solr-config.adoc[bin/solr config] |Set or unset a property of a collection's configuration with the Config API.
+|xref:cli/solr-create.adoc[bin/solr create] |Create a collection or core.
+|xref:cli/solr-delete.adoc[bin/solr delete] |Delete a collection or core.
+|xref:cli/solr-export.adoc[bin/solr export] |Export the documents of a collection to a local file.
+|xref:cli/solr-healthcheck.adoc[bin/solr healthcheck] |Check the health of a SolrCloud collection.
+|xref:cli/solr-package.adoc[bin/solr package] |Install, deploy and manage Solr packages in SolrCloud.
+|xref:cli/solr-package-add-key.adoc[bin/solr package add-key] |Trust a public key (DER) for package signatures; it is written into the Solr node's home, which must be on this machine.
+|xref:cli/solr-package-add-repo.adoc[bin/solr package add-repo] |Add a package repository and trust its key (publickey.der); the key is written into the Solr node's home, which must be on this machine.
+|xref:cli/solr-package-deploy.adoc[bin/solr package deploy] |Deploy an installed package on collections or for the cluster.
+|xref:cli/solr-package-install.adoc[bin/solr package install] |Install a package version from the repositories into the cluster's file store.
+|xref:cli/solr-package-list-available.adoc[bin/solr package list-available] |List the packages the repositories offer.
+|xref:cli/solr-package-list-deployed.adoc[bin/solr package list-deployed] |List the collections a package is deployed on, or the packages deployed on a collection.
+|xref:cli/solr-package-list-installed.adoc[bin/solr package list-installed] |List the installed packages.
+|xref:cli/solr-package-undeploy.adoc[bin/solr package undeploy] |Undeploy a package from collections or from the cluster.
+|xref:cli/solr-package-uninstall.adoc[bin/solr package uninstall] |Remove an installed package version that is deployed nowhere.
+|xref:cli/solr-post.adoc[bin/solr post] |Post files, web pages, arguments or standard input to a collection.
+|xref:cli/solr-postlogs.adoc[bin/solr postlogs] |Index Solr logs in the out-of-the-box log format into a collection.
+|xref:cli/solr-restart.adoc[bin/solr restart] |Stop the Solr node on the port, if any, and start it again.
+|xref:cli/solr-service.adoc[bin/solr service] |Install Solr as a systemd service on this Linux host, or uninstall it.
+|xref:cli/solr-service-install.adoc[bin/solr service install] |Install Solr from a distribution archive as a systemd service: extract it, create the user, write the unit and the config file /etc/default/<service-name>.yaml, then enable and start the service.
+|xref:cli/solr-service-uninstall.adoc[bin/solr service uninstall] |Stop and disable the service, and remove its unit and the symlink to the installation.
+|xref:cli/solr-snapshot.adoc[bin/solr snapshot] |Create, list, describe, export and delete collection snapshots.
+|xref:cli/solr-snapshot-create.adoc[bin/solr snapshot create] |Create a snapshot of a collection.
+|xref:cli/solr-snapshot-delete.adoc[bin/solr snapshot delete] |Delete a snapshot of a collection.
+|xref:cli/solr-snapshot-describe.adoc[bin/solr snapshot describe] |Describe a snapshot of a collection.
+|xref:cli/solr-snapshot-export.adoc[bin/solr snapshot export] |Back up a collection's current state to a directory or backup repository.
+|xref:cli/solr-snapshot-list.adoc[bin/solr snapshot list] |List the snapshots of a collection.
+|xref:cli/solr-start.adoc[bin/solr start] |Start a Solr node, or one of the examples.
+|xref:cli/solr-start-example.adoc[bin/solr start example] |Start Solr with one of the bundled examples.
+|xref:cli/solr-status.adoc[bin/solr status] |Show the status of the Solr nodes on this machine, or of the Solr at a URL.
+|xref:cli/solr-stop.adoc[bin/solr stop] |Stop Solr nodes running on this machine.
+|xref:cli/solr-stream.adoc[bin/solr stream] |Run a streaming expression in Solr or in the CLI and print its tuples, one per line.
+|xref:cli/solr-version.adoc[bin/solr version] |Print the version of the CLI's Solr installation and, with --solr-url, of a running Solr.
+|xref:cli/solr-zk.adoc[bin/solr zk] |Manage files and ACLs in ZooKeeper.
+|xref:cli/solr-zk-cluster.adoc[bin/solr zk cluster] |Set or remove a cluster property in ZooKeeper.
+|xref:cli/solr-zk-cp.adoc[bin/solr zk cp] |Copy files or directories to, from or within ZooKeeper.
+|xref:cli/solr-zk-download.adoc[bin/solr zk download] |Download a configset from ZooKeeper.
+|xref:cli/solr-zk-ls.adoc[bin/solr zk ls] |List the children of a ZooKeeper node.
+|xref:cli/solr-zk-mkroot.adoc[bin/solr zk mkroot] |Create a ZooKeeper path without data, such as a chroot.
+|xref:cli/solr-zk-mv.adoc[bin/solr zk mv] |Move (rename) a ZooKeeper node.
+|xref:cli/solr-zk-rm.adoc[bin/solr zk rm] |Remove a ZooKeeper node.
+|xref:cli/solr-zk-updateacls.adoc[bin/solr zk updateacls] |Update the ACLs of a ZooKeeper path and everything below it.
+|xref:cli/solr-zk-upload.adoc[bin/solr zk upload] |Upload a configset to ZooKeeper.
 |===
 // CLI-DOCS-TABLE-END
 
-[WARNING]
-====
-Some options and behaviors changed from the Commons CLI.
-
-See xref:upgrade-notes:major-changes-in-solr-10.adoc#solr-cli-now-uses-picocli[Solr CLI now uses PicoCLI] in Major Changes in Solr 10 for the full list.
-====
-
-== Reporting Problems
-
-Please report anything that behaves differently from xref:cli/commons-cli-reference.adoc[] against https://issues.apache.org/jira/browse/SOLR-17697[SOLR-17697].

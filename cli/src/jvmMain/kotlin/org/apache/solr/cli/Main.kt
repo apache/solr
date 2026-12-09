@@ -79,10 +79,13 @@ import org.apache.solr.cli.commands.snapshot.ExportCommand as SnapshotExportComm
 import org.apache.solr.cli.commands.snapshot.ListCommand as SnapshotListCommand
 
 /**
- * The complete command tree; `service` only where [platform] has systemd. A fresh tree is needed
- * for every run, commands hold parsed state.
+ * The complete command tree; `service` only [withService], by default where [platform] has
+ * systemd. A fresh tree is needed for every run, commands hold parsed state.
  */
-fun solrCommand(platform: PlatformServices = platformServices()): SolrCommand = SolrCommand()
+fun solrCommand(
+    platform: PlatformServices = platformServices(),
+    withService: Boolean = platform.serviceHost != null,
+): SolrCommand = SolrCommand()
     .subcommands(
         VersionCommand(), // TODO Validate usage of version command
         StartCommand()
@@ -140,7 +143,7 @@ fun solrCommand(platform: PlatformServices = platformServices()): SolrCommand = 
                 DisableCommand(),
             ),
     ).apply {
-        if (platform.serviceHost != null) subcommands(ServiceCommand().subcommands(ServiceInstallCommand(), ServiceUninstallCommand()))
+        if (withService) subcommands(ServiceCommand().subcommands(ServiceInstallCommand(), ServiceUninstallCommand()))
     }
 
 /**

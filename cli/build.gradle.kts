@@ -176,3 +176,30 @@ tasks.register<Test>("e2eTest") {
     testLogging { events("failed", "skipped") }
     outputs.upToDateWhen { false }
 }
+
+// The command reference pages of the ref guide are generated from the CLI's help.
+val deploymentGuide = layout.projectDirectory.dir("../solr/solr-ref-guide/modules/deployment-guide")
+
+tasks.register<JavaExec>("generateRefGuidePages") {
+    group = "documentation"
+    description = "Writes the ref guide's command reference pages from the CLI's help."
+    classpath = runtimeFiles
+    mainClass.set("org.apache.solr.cli.refguide.RefGuidePagesKt")
+    args("generate", deploymentGuide.asFile.path)
+}
+
+val checkRefGuidePages = tasks.register<JavaExec>("checkRefGuidePages") {
+    group = "verification"
+    description = "Fails when the ref guide's command reference pages differ from the CLI's help."
+    classpath = runtimeFiles
+    mainClass.set("org.apache.solr.cli.refguide.RefGuidePagesKt")
+    args("check", deploymentGuide.asFile.path)
+    inputs.files(runtimeFiles)
+    inputs.dir(deploymentGuide.dir("pages/cli"))
+    inputs.file(deploymentGuide.file("deployment-nav.adoc"))
+    val stamp = layout.buildDirectory.file("ref-guide-pages.checked")
+    outputs.file(stamp)
+    doLast { stamp.get().asFile.writeText("") }
+}
+
+tasks.named("check") { dependsOn(checkRefGuidePages) }

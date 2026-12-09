@@ -15,86 +15,51 @@
 // specific language governing permissions and limitations
 // under the License.
 //
-// DO NOT EDIT -- this page is auto-generated from picocli annotations.
-// To update: modify the @Command/@Option annotations in the Java source, then run:
-//   ./gradlew :solr:solr-ref-guide:generateCliDocs
+// DO NOT EDIT -- this page is generated from the help of the CLI in cli/.
+// To update it, change the help there and run:
+//   ./gradlew -p cli generateRefGuidePages
 
 = bin/solr status
 :page-toclevels: 2
 
-
-// tag::picocli-generated-man-section-synopsis[]
 == Synopsis
 
 ....
-bin/solr status [-hv] [--short] [--max-wait-secs=<maxWaitSecs>] [-u=<credentials>]
-                [-p=<port> | -s=<solrConnection> | --solr-url=<solrUrl> |
-                -z=<zkHost>]
+bin/solr status [<options>]
 ....
 
-// end::picocli-generated-man-section-synopsis[]
-
-// tag::picocli-generated-man-section-description[]
 == Description
 
-Get the status of a Solr server.
+Show the status of the Solr nodes on this machine, or of the Solr at a URL.
 
-// end::picocli-generated-man-section-description[]
-
-// tag::picocli-generated-man-section-options[]
 == Options
 
-*-h*, *--help*::
-  Print this help message and exit.
+*-p*, *--port*=_port_::
+  Show only the node on this port.
 
-*--max-wait-secs*=_<maxWaitSecs>_::
-  Wait up to the specified number of seconds to see Solr running.
+*-s*, *--solr-url*=_url_::
+  Show the status of the Solr at this URL, which may be remote.
 
-*-p*, *--port*=_<port>_::
-  Port on localhost to check status for
-
-*-s*, *--solr-connection*=_<solrConnection>_::
-  Zookeeper or HTTP(s) connection string; unnecessary if SOLR_CONNECTION is defined in solr.in.sh; otherwise, defaults to localhost:9983.
+*-u*, *--credentials*=_user:password_::
+  Credentials in the format username:password.
 
 *--short*::
-  Short format. Prints one URL per line for running instances
+  Print only the URLs of the nodes.
 
-*--solr-url*=_<solrUrl>_::
-  Base Solr URL, which can be used to determine the zk-host if that's not known
+*--max-wait-secs*=_seconds_::
+  Wait up to this many seconds for the Solr to come online; a node that asks for credentials counts as online. Default: `0`.
 
-*-u*, *--credentials*=_<credentials>_::
-  Credentials in the format username:password. Example: --credentials solr:SolrRocks
+*--server-dir*=_dir_::
+  Path to the Solr server directory. Defaults to server in the install directory.
 
-*-v*, *--verbose*::
-  Enable verbose mode.
+*--solr-home*=_dir_::
+  Solr creates core directories under this directory. Defaults to solr in the server directory.
 
-*-z*, *--zk-host*=_<zkHost>_::
-  Zookeeper connection string; unnecessary if ZK_HOST is defined in solr.in.sh; otherwise, defaults to localhost:9983.
+*--data-home*=_dir_::
+  Directory for index data. If not set, Solr keeps data in the Solr home.
 
-// end::picocli-generated-man-section-options[]
+*--logs-dir*=_dir_::
+  Directory for log files. Defaults to logs in the server directory.
 
-// tag::picocli-generated-man-section-exit-status[]
-== Exit Codes
-*0*::
-  Solr is running.
-
-*1*::
-  Solr is not running, or the URL/port could not be reached.
-
-// end::picocli-generated-man-section-exit-status[]
-
-// tag::picocli-generated-man-section-footer[]
-== Examples
-[%hardbreaks]
-  # Check status of Solr running on the default port
-  bin/solr status
-
-[%hardbreaks]
-  # Check status of a specific Solr instance by URL
-  bin/solr status -s http://localhost:8983
-
-[%hardbreaks]
-  # Wait up to 30 seconds for Solr to start
-  bin/solr status --max-wait-secs 30 -s http://localhost:8983
-
-// end::picocli-generated-man-section-footer[]
+*-h*, *--help*::
+  Show this message and exit

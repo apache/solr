@@ -15,63 +15,53 @@
 // specific language governing permissions and limitations
 // under the License.
 //
-// DO NOT EDIT -- this page is auto-generated from picocli annotations.
-// To update: modify the @Command/@Option annotations in the Java source, then run:
-//   ./gradlew :solr:solr-ref-guide:generateCliDocs
+// DO NOT EDIT -- this page is generated from the help of the CLI in cli/.
+// To update it, change the help there and run:
+//   ./gradlew -p cli generateRefGuidePages
 
 = bin/solr zk
 :page-toclevels: 2
 
-
-// tag::picocli-generated-man-section-synopsis[]
 == Synopsis
 
 ....
-bin/solr zk [-h] [COMMAND]
+bin/solr zk [<options>] <command> [<args>]...
 ....
 
-// end::picocli-generated-man-section-synopsis[]
-
-// tag::picocli-generated-man-section-description[]
 == Description
 
-Sub commands for working with ZooKeeper.
+Manage files and ACLs in ZooKeeper.
 
-// end::picocli-generated-man-section-description[]
-
-// tag::picocli-generated-man-section-options[]
 == Options
 
 *-h*, *--help*::
-  Print this help message and exit.
+  Show this message and exit
 
-// end::picocli-generated-man-section-options[]
-
-// tag::picocli-generated-man-section-commands[]
 == Commands
 
-xref:cli/solr-zk-downconfig.adoc[*downconfig*]::
-  Download a configset from ZooKeeper to the local filesystem.
+xref:cli/solr-zk-upload.adoc[upload]::
+  Upload a configset to ZooKeeper.
 
-xref:cli/solr-zk-upconfig.adoc[*upconfig*]::
-  Upload a configset from the local filesystem to ZooKeeper.
+xref:cli/solr-zk-download.adoc[download]::
+  Download a configset from ZooKeeper.
 
-xref:cli/solr-zk-cp.adoc[*cp*]::
-  Copy files or folders to/from ZooKeeper or ZooKeeper to ZooKeeper.
+xref:cli/solr-zk-rm.adoc[rm]::
+  Remove a ZooKeeper node.
 
-xref:cli/solr-zk-ls.adoc[*ls*]::
-  List the contents of a ZooKeeper node.
+xref:cli/solr-zk-mv.adoc[mv]::
+  Move (rename) a ZooKeeper node.
 
-xref:cli/solr-zk-mkroot.adoc[*mkroot*]::
-  Make a znode in ZooKeeper with no data. Can be used to make a path of arbitrary depth but primarily intended to create a 'chroot'.
+xref:cli/solr-zk-cp.adoc[cp]::
+  Copy files or directories to, from or within ZooKeeper.
 
-xref:cli/solr-zk-mv.adoc[*mv*]::
-  Move (rename) a znode on ZooKeeper.
+xref:cli/solr-zk-ls.adoc[ls]::
+  List the children of a ZooKeeper node.
 
-xref:cli/solr-zk-rm.adoc[*rm*]::
-  Remove a znode from ZooKeeper.
+xref:cli/solr-zk-mkroot.adoc[mkroot]::
+  Create a ZooKeeper path without data, such as a chroot.
 
-xref:cli/solr-zk-updateacls.adoc[*updateacls*]::
-  Recursively re-applies ZooKeeper ACLs to a znode and all its descendants. The ACLs are determined by the ZkACLProvider configured via the zkACLProvider system property (pass via SOLR_TOOL_OPTS). Without a custom provider, the default OPEN_ACL_UNSAFE ACLs are applied.
+xref:cli/solr-zk-updateacls.adoc[updateacls]::
+  Update the ACLs of a ZooKeeper path and everything below it.
 
-// end::picocli-generated-man-section-commands[]
+xref:cli/solr-zk-cluster.adoc[cluster]::
+  Set or remove a cluster property in ZooKeeper.

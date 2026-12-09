@@ -15,70 +15,53 @@
 // specific language governing permissions and limitations
 // under the License.
 //
-// DO NOT EDIT -- this page is auto-generated from picocli annotations.
-// To update: modify the @Command/@Option annotations in the Java source, then run:
-//   ./gradlew :solr:solr-ref-guide:generateCliDocs
+// DO NOT EDIT -- this page is generated from the help of the CLI in cli/.
+// To update it, change the help there and run:
+//   ./gradlew -p cli generateRefGuidePages
 
 = bin/solr zk updateacls
 :page-toclevels: 2
 
-
-// tag::picocli-generated-man-section-synopsis[]
 == Synopsis
 
 ....
-bin/solr zk updateacls [-hv] [-s=<solrConnection>] [--solr-url=<solrUrl>]
-                       [-u=<credentials>] [-z=<zkHost>] <path>
+bin/solr zk updateacls [<options>] <path>
 ....
 
-// end::picocli-generated-man-section-synopsis[]
-
-// tag::picocli-generated-man-section-description[]
 == Description
 
-Recursively re-applies ZooKeeper ACLs to a znode and all its descendants. The ACLs are determined by the ZkACLProvider configured via the zkACLProvider system property (pass via SOLR_TOOL_OPTS). Without a custom provider, the default OPEN_ACL_UNSAFE ACLs are applied.
+Update the ACLs of a ZooKeeper path and everything below it.
 
-// end::picocli-generated-man-section-description[]
-
-// tag::picocli-generated-man-section-options[]
 == Options
 
-*-h*, *--help*::
-  Print this help message and exit.
+*-z*, *--zk-host*=_host:port_::
+  ZooKeeper connection string, with an optional chroot. Overrides solr.zk.host.
 
-*-s*, *--solr-connection*=_<solrConnection>_::
-  Zookeeper or HTTP(s) connection string; unnecessary if SOLR_CONNECTION is defined in solr.in.sh; otherwise, defaults to localhost:9983.
+*-s*, *--solr-url*=_url_::
+  Base URL of a Solr node, such as http://localhost:8983. Overrides solr.url.
 
-*--solr-url*=_<solrUrl>_::
-  Base Solr URL, which can be used to determine the zk-host if --zk-host is not known
+*--solr-connection*=_url|zk-host_::
+  A Solr URL or a ZooKeeper connection string, whichever is at hand.
 
-*-u*, *--credentials*=_<credentials>_::
+*-u*, *--credentials*=_user:password_::
   Credentials in the format username:password. Example: --credentials solr:SolrRocks
 
+*--timeout*=_ms_::
+  Timeout in milliseconds to use for ZooKeeper client connections. Default: `30000`.
+
 *-v*, *--verbose*::
-  Enable verbose mode.
+  Print more about what is done.
 
-*-z*, *--zk-host*=_<zkHost>_::
-  Zookeeper connection string; unnecessary if ZK_HOST is defined in solr.in.sh; otherwise, defaults to localhost:9983.
+*-h*, *--help*::
+  Show this message and exit
 
-// end::picocli-generated-man-section-options[]
-
-// tag::picocli-generated-man-section-arguments[]
 == Arguments
 
 _<path>_::
-  *(required)* The ZooKeeper znode path to update ACLs for.
+  *(required)* The znode whose tree gets the ACLs.
 
-// end::picocli-generated-man-section-arguments[]
+== Notes
 
-// tag::picocli-generated-man-section-footer[]
-== Examples
-[%hardbreaks]
-  # Apply ACLs to the root Solr znode
-  bin/solr zk updateacls /solr -z localhost:9983
-
-[%hardbreaks]
-  # Apply ACLs to a specific configset
-  bin/solr zk updateacls /configs/myconfig -z localhost:9983
-
-// end::picocli-generated-man-section-footer[]
+....
+The ACLs come from the ACL provider and credentials set with -DzkACLProvider and -DzkCredentialsProvider.
+....

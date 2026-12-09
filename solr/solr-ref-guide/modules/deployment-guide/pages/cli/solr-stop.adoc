@@ -15,60 +15,57 @@
 // specific language governing permissions and limitations
 // under the License.
 //
-// DO NOT EDIT -- this page is auto-generated from picocli annotations.
-// To update: modify the @Command/@Option annotations in the Java source, then run:
-//   ./gradlew :solr:solr-ref-guide:generateCliDocs
+// DO NOT EDIT -- this page is generated from the help of the CLI in cli/.
+// To update it, change the help there and run:
+//   ./gradlew -p cli generateRefGuidePages
 
 = bin/solr stop
 :page-toclevels: 2
 
-
-// tag::picocli-generated-man-section-synopsis[]
 == Synopsis
 
 ....
-bin/solr stop [-h] [--all] [--verbose] [-k=<key>] [-p=<port>]
+bin/solr stop [<options>]
 ....
 
-// end::picocli-generated-man-section-synopsis[]
-
-// tag::picocli-generated-man-section-description[]
 == Description
 
-Stops Solr.
+Stop Solr nodes running on this machine.
 
-// end::picocli-generated-man-section-description[]
-
-// tag::picocli-generated-man-section-options[]
 == Options
+
+*--server-dir*=_dir_::
+  Path to the Solr server directory. Defaults to server in the install directory.
+
+*--solr-home*=_dir_::
+  Solr creates core directories under this directory. Defaults to solr in the server directory.
+
+*--data-home*=_dir_::
+  Directory for index data. If not set, Solr keeps data in the Solr home.
+
+*--logs-dir*=_dir_::
+  Directory for log files. Defaults to logs in the server directory.
+
+*-p*, *--port*=_port_::
+  Specify the port the Solr HTTP listener is bound to.
+
+*--wait*=_seconds_::
+  Seconds to wait for Solr to stop on its own before it is terminated.
 
 *--all*::
   Find and stop all running Solr servers on this host
 
-*-h*, *--help*::
-  Print this help message and exit.
-
-*-k*, *--key*=_<key>_::
-  Stop key; default is solrrocks
-
-*-p*, *--port*=_<port>_::
-  Specify the port the Solr HTTP listener is bound to.
-+
-The STOP_PORT is derived as ($SOLR_PORT-1000).
+*-f*, *--force*::
+  Force option in case Solr is run as root.
 
 *--verbose*::
-  Enable verbose mode.
+  Enable verbose command output.
 
-// end::picocli-generated-man-section-options[]
+*-h*, *--help*::
+  Show this message and exit
 
-// tag::picocli-generated-man-section-footer[]
-== Examples
-[%hardbreaks]
-  # Stop Solr running on the default port
-  bin/solr stop -p 8983
+== Notes
 
-[%hardbreaks]
-  # Stop all running Solr instances on this host
-  bin/solr stop --all
-
-// end::picocli-generated-man-section-footer[]
+....
+NOTE: To see if any Solr servers are running, do: solr status
+....

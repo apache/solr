@@ -15,81 +15,60 @@
 // specific language governing permissions and limitations
 // under the License.
 //
-// DO NOT EDIT -- this page is auto-generated from picocli annotations.
-// To update: modify the @Command/@Option annotations in the Java source, then run:
-//   ./gradlew :solr:solr-ref-guide:generateCliDocs
+// DO NOT EDIT -- this page is generated from the help of the CLI in cli/.
+// To update it, change the help there and run:
+//   ./gradlew -p cli generateRefGuidePages
 
 = bin/solr export
 :page-toclevels: 2
 
-
-// tag::picocli-generated-man-section-synopsis[]
 == Synopsis
 
 ....
-bin/solr export [-hv] [--compress] -c=NAME [--fields=FIELDA,FIELDB]
-                [--format=FORMAT] [--limit=#] [--output=PATH] [--query=QUERY]
-                [-u=<credentials>] (-s=<solrConnection> | --solr-url=<solrUrl> |
-                -z=<zkHost>)
+bin/solr export [<options>]
 ....
 
-// end::picocli-generated-man-section-synopsis[]
-
-// tag::picocli-generated-man-section-description[]
 == Description
 
-Exports documents from a collection to a local file.
+Export the documents of a collection to a local file.
 
-// end::picocli-generated-man-section-description[]
-
-// tag::picocli-generated-man-section-options[]
 == Options
 
-*-c*, *--name*=_NAME_::
+*-c*, *--name*=_collection_::
   *(required)* Name of the collection.
 
-*--compress*::
-  Compress the output. Defaults to false.
+*-z*, *--zk-host*=_host:port_::
+  ZooKeeper connection string, with an optional chroot. Overrides solr.zk.host.
 
-*--fields*=_FIELDA,FIELDB_::
-  Comma separated list of fields to export. By default all fields are fetched.
+*-s*, *--solr-url*=_url_::
+  Base URL of a Solr node, such as http://localhost:8983. Overrides solr.url.
 
-*--format*=_FORMAT_::
-  Output format for exported docs (json, jsonl, javabin), defaulting to json. A jsonl export can be posted back to /update/ndjson.
+*--solr-connection*=_url|zk-host_::
+  A Solr URL or a ZooKeeper connection string, whichever is at hand.
 
-*-h*, *--help*::
-  Print this help message and exit.
-
-*--limit*=_#_::
-  Maximum number of docs to download. Default is 100, use -1 for all docs.
-
-*--output*=_PATH_::
-  Path to output the exported data, and optionally the file name, defaults to 'collection-name'.
-
-*--query*=_QUERY_::
-  A custom query, default is '*:*'.
-
-*-s*, *--solr-connection*=_<solrConnection>_::
-  Zookeeper or HTTP(s) connection string; unnecessary if SOLR_CONNECTION is defined in solr.in.sh; otherwise, defaults to localhost:9983.
-
-*--solr-url*=_<solrUrl>_::
-  Base Solr URL, which can be used to determine the zk-host if that's not known.
-
-*-u*, *--credentials*=_<credentials>_::
+*-u*, *--credentials*=_user:password_::
   Credentials in the format username:password. Example: --credentials solr:SolrRocks
 
-*-v*, *--verbose*::
-  Enable verbose mode.
+*--timeout*=_ms_::
+  Timeout in milliseconds to use for ZooKeeper client connections. Default: `30000`.
 
-*-z*, *--zk-host*=_<zkHost>_::
-  Zookeeper connection string; unnecessary if ZK_HOST is defined in solr.in.sh; otherwise, defaults to localhost:9983.
+*--output*=_path_::
+  File to write, or a directory to write <collection>.<format> in; <collection>.<format> by default.
 
-// end::picocli-generated-man-section-options[]
+*--format*=_(json|jsonl|javabin)_::
+  Format of the file; a jsonl export can be posted back to /update/ndjson. Default: `json`.
 
-// tag::picocli-generated-man-section-footer[]
-== Examples
-[%hardbreaks]
-  # Export a collection's documents to gettingstarted.json
-  bin/solr export -c gettingstarted --solr-url http://localhost:8983
+*--compress*::
+  Compress the file with gzip.
 
-// end::picocli-generated-man-section-footer[]
+*--limit*=_count_::
+  Maximum number of documents to export, or -1 for all. Default: `100`.
+
+*--query*=_query_::
+  Query for the documents to export. Default: `*:*`.
+
+*--fields*=_field[,field...]_::
+  Fields to export; all by default.
+
+*-h*, *--help*::
+  Show this message and exit

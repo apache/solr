@@ -15,108 +15,80 @@
 // specific language governing permissions and limitations
 // under the License.
 //
-// DO NOT EDIT -- this page is auto-generated from picocli annotations.
-// To update: modify the @Command/@Option annotations in the Java source, then run:
-//   ./gradlew :solr:solr-ref-guide:generateCliDocs
+// DO NOT EDIT -- this page is generated from the help of the CLI in cli/.
+// To update it, change the help there and run:
+//   ./gradlew -p cli generateRefGuidePages
 
 = bin/solr start
 :page-toclevels: 2
 
-
-// tag::picocli-generated-man-section-synopsis[]
 == Synopsis
 
 ....
-bin/solr start [-fhqy] [--force] [--user-managed] [--verbose]
-               [--data-home=<dataHome>] [-e=<example>] [--example-dir=<exampleDir>]
-               [--host=<host>] [-j=<jettyParams>] [--jvm-opts=<jvmOpts>]
-               [-m=<memory>] [-p=<port>] [--script-inputs=<values>]
-               [--server-dir=<serverDir>] [--solr-home=<solrHome>] [-z=<zkHost>]
+bin/solr start [<options>] <command> [<args>]...
 ....
 
-// end::picocli-generated-man-section-synopsis[]
-
-// tag::picocli-generated-man-section-description[]
 == Description
 
-Starts Solr
+Start a Solr node, or one of the examples.
 
-// end::picocli-generated-man-section-description[]
-
-// tag::picocli-generated-man-section-options[]
 == Options
 
-*--data-home*=_<dataHome>_::
-  Set solr.data.home system property for index data storage; default is solr.solr.home
+*--server-dir*=_dir_::
+  Path to the Solr server directory. Defaults to server in the install directory.
 
-*-e*, *--example*=_<example>_::
-  Run an example: cloud, techproducts, schemaless, films
+*--solr-home*=_dir_::
+  Solr creates core directories under this directory. Defaults to solr in the server directory.
 
-*--example-dir*=_<exampleDir>_::
-  Override the directory containing example configurations used when running examples with --example
+*--data-home*=_dir_::
+  Directory for index data. If not set, Solr keeps data in the Solr home.
+
+*--logs-dir*=_dir_::
+  Directory for log files. Defaults to logs in the server directory.
+
+*-p*, *--port*=_port_::
+  Specify the port to start the Solr HTTP listener on.
+
+*--host*=_host_::
+  Specify the hostname for this Solr instance.
+
+*-z*, *--zk-host*=_url_::
+  ZooKeeper connection string; ignored in user-managed mode. Without it, an embedded ZooKeeper starts.
+
+*-m*, *--memory*=_size_::
+  Sets the min (-Xms) and max (-Xmx) heap size for the JVM, such as: -m 4g. Defaults to 512m.
+
+*--cloud*, *--user-managed*::
+  Start Solr in SolrCloud mode (default) or in user-managed (standalone) mode. Default: `Cloud`.
+
+*--jvm-opts*=_opts_::
+  Additional parameters for the JVM, quoted, such as: --jvm-opts "-Dfoo=bar -Xss512k".
+
+*-D*=_key=value_::
+  A Java system property for Solr, such as -Dsolr.modules=sql; may be repeated.
+
+*-j*, *--jetty-config*=_opts_::
+  Additional parameters for Jetty, quoted.
 
 *-f*, *--foreground*::
-  Start Solr in foreground; default is background with logs to solr-PORT-console.log
+  Start Solr in the foreground; default starts it in the background and writes its output to solr-<port>-console.log.
+
+*--wait*=_seconds_::
+  Seconds to wait for Solr to answer after it was started.
 
 *--force*::
-  Override warning when attempting to start Solr as root user
-
-*-h*, *--help*::
-  Print this help message and exit.
-
-*--host*=_<host>_::
-  Specify the hostname this Solr node will advertise to ZooKeeper and other cluster members (SOLR_HOST_ADVERTISE). Defaults to the canonical hostname of the local host.
-
-*-j*, *--jettyconfig*=_<jettyParams>_::
-  Additional Jetty parameters, e.g., -j "--include-jetty-dir=/etc/jetty/custom/server/"
-
-*--jvm-opts*=_<jvmOpts>_::
-  Additional JVM parameters, e.g., --jvm-opts "-verbose:gc"
-
-*-m*, *--memory*=_<memory>_::
-  Set JVM heap size, e.g., -m 4g sets -Xms4g -Xmx4g; default is 512m
-
-*-p*, *--port*=_<port>_::
-  Specify the Solr HTTP port; default is 8983. STOP_PORT=($SOLR_PORT-1000), RMI_PORT=($SOLR_PORT+10000)
-
-*-q*, *--quiet*::
-  Set log level to WARN (quiet); default is INFO
-
-*--script-inputs*=_<values>_::
-  Don't prompt for input; comma-delimited list of inputs to use when running examples that accept user input
-
-*--server-dir*=_<serverDir>_::
-  Specify the Solr server directory; default is 'server'
-
-*--solr-home*=_<solrHome>_::
-  Set solr.solr.home system property; default is 'server/solr'. Ignored in examples mode
-
-*--user-managed*::
-  Start Solr in standalone mode. Default is SolrCloud (ZooKeeper) mode.
+  Start Solr even if it is run as root.
 
 *--verbose*::
-  Set log level to DEBUG (verbose); default is INFO
+  Print what is being done.
 
-*-y*, *--no-prompt*::
-  Don't prompt for input; accept all defaults when running examples
+*-q*, *--quiet*::
+  Set the default log level of Solr to WARN instead of INFO.
 
-*-z*, *--zk-host*=_<zkHost>_::
-  Zookeeper connection string; default is to start an embedded ZooKeeper on PORT+10000
+*-h*, *--help*::
+  Show this message and exit
 
-// end::picocli-generated-man-section-options[]
+== Commands
 
-// tag::picocli-generated-man-section-footer[]
-== Examples
-[%hardbreaks]
-  # Start Solr in SolrCloud mode on the default port
-  bin/solr start
-
-[%hardbreaks]
-  # Start on a custom port with 2g heap
-  bin/solr start -p 8984 -m 2g
-
-[%hardbreaks]
-  # Start in user managed mode
-  bin/solr start --user-managed
-
-// end::picocli-generated-man-section-footer[]
+xref:cli/solr-start-example.adoc[example]::
+  Start Solr with one of the bundled examples.
