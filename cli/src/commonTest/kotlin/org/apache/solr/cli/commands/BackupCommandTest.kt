@@ -81,12 +81,13 @@ class BackupCommandTest {
 
     @Test
     fun deleteTakesExactlyOneWay() {
+        val v1 = "GET /solr/admin/collections?action=DELETEBACKUP&name=films&location=%2Fbackups"
         assertEquals(0, backup("delete", "--backup-id", "1").first)
-        assertEquals("DELETE /api/backups/films/versions/1?location=%2Fbackups", lastCall())
+        assertEquals("$v1&backupId=1", lastCall())
         assertEquals(0, backup("delete", "--keep-latest", "2").first)
-        assertEquals("DELETE /api/backups/films/versions?retainLatest=2&location=%2Fbackups", lastCall())
+        assertEquals("$v1&maxNumBackupPoints=2", lastCall())
         assertEquals(0, backup("delete", "--purge-unused").first)
-        assertEquals("""PUT /api/backups/films/purgeUnused {"location":"/backups"}""", lastCall())
+        assertEquals("$v1&purgeUnused=true", lastCall())
         val (code, _, err) = backup("delete", "--backup-id", "1", "--purge-unused")
         assertEquals(1, code)
         assertContains(err, "Give exactly one of --backup-id, --keep-latest and --purge-unused.")

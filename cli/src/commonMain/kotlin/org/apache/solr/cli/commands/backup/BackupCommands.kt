@@ -28,7 +28,6 @@ import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.required
 import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.restrictTo
-import io.ktor.http.ContentType
 import io.ktor.http.encodeURLParameter
 import io.ktor.http.encodeURLPathPart
 import kotlinx.serialization.json.JsonArray
@@ -42,6 +41,7 @@ import org.apache.solr.cli.collections.v2Url
 import org.apache.solr.cli.commands.CommandGroup
 import org.apache.solr.cli.http.SolrApiException
 import org.apache.solr.cli.http.SolrHttpClient
+import org.apache.solr.cli.http.normalizeSolrUrl
 import org.apache.solr.cli.options.ConnectionOptions
 import org.apache.solr.cli.options.OutputFormat
 import org.apache.solr.cli.options.confirm
@@ -72,11 +72,15 @@ internal abstract class BackupSubcommand(name: String) : SuspendingCliktCommand(
     protected val connection by ConnectionOptions(this)
 
     /** Runs [block] with a client and the v2 API root; a failed request ends with "[failure]: <reason>". */
-    protected suspend fun <T> withApi(failure: String, block: suspend (client: SolrHttpClient, api: String) -> T): T {
-        val api = v2Url(connection.solrUrl())
+    protected suspend fun <T> withApi(failure: String, block: suspend (client: SolrHttpClient, api: String) -> T): T =
+        withSolr(failure) { client, solrUrl -> block(client, v2Url(solrUrl)) }
+
+    /** Runs [block] with a client and the base URL of the Solr, such as `http://h:8983/solr`. */
+    protected suspend fun <T> withSolr(failure: String, block: suspend (client: SolrHttpClient, solrUrl: String) -> T): T {
+        val solrUrl = normalizeSolrUrl(connection.solrUrl())
         return connection.httpClient().use { client ->
             try {
-                block(client, api)
+                block(client, solrUrl)
             } catch (e: SolrApiException) {
                 throw CliktError("$failure: ${e.message}", e)
             }
@@ -185,26 +189,24 @@ internal class BackupDeleteCommand : BackupSubcommand(name = "delete") {
     override suspend fun run() {
         val chosen = listOfNotNull(backupId?.let { "--backup-id" }, keepLatest?.let { "--keep-latest" }, "--purge-unused".takeIf { purgeUnused })
         if (chosen.size != 1) throw UsageError("Give exactly one of --backup-id, --keep-latest and --purge-unused.")
-        withApi("Failed to delete from backup $backupName") { client, api ->
+        // the v1 API: the v2 DELETE of /backups/{name}/versions is answered with 405, as the listing's resource takes that path
+        withSolr("Failed to delete from backup $backupName") { client, solrUrl ->
             val id = backupId
             val keep = keepLatest
+            val url = "$solrUrl/admin/collections?action=DELETEBACKUP&name=${backupName.encodeURLParameter()}&${locationQuery()}"
             when {
                 id != null -> {
                     confirm("Delete backup point $id of backup $backupName?", yes)
-                    client.delete("$api/backups/$backupPath/versions/$id?${locationQuery()}")
+                    client.get("$url&backupId=$id")
                     echo("Deleted backup point $id of backup $backupName.")
                 }
                 keep != null -> {
                     confirm("Delete all but the $keep newest backup points of backup $backupName?", yes)
-                    client.delete("$api/backups/$backupPath/versions?retainLatest=$keep&${locationQuery()}")
+                    client.get("$url&maxNumBackupPoints=$keep")
                     echo("Deleted all but the $keep newest backup points of backup $backupName.")
                 }
                 else -> {
-                    val body = buildJsonObject {
-                        put("location", location)
-                        repository?.let { put("repository", it) }
-                    }
-                    client.put("$api/backups/$backupPath/purgeUnused", body.toString().encodeToByteArray(), ContentType.Application.Json)
+                    client.get("$url&purgeUnused=true")
                     echo("Deleted the unused files of backup $backupName.")
                 }
             }
