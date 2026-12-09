@@ -25,6 +25,8 @@ import java.io.File
 import kotlin.system.exitProcess
 import org.apache.solr.cli.platform.PlatformServices
 import org.apache.solr.cli.settings.CliSettings
+import org.apache.solr.cli.settings.SettingKey
+import org.apache.solr.cli.settings.SettingKeys
 import org.apache.solr.cli.solrCommand
 
 /** One command's reference page: its file name in `pages/cli/`, its command path and its AsciiDoc. */
@@ -150,6 +152,17 @@ private val RefGuidePage.summary: String
     get() = Regex("(?s)== Description\n\n(.*?)\n").find(content)?.groupValues?.get(1)?.substringBefore(". ")?.removeSuffix(".")
         ?.let { "$it." }.orEmpty()
 
+/** The table of every setting: its key, its environment variable and its default. */
+fun settingsTable(keys: List<SettingKey<*>> = SettingKeys.all): String = buildString {
+    append("[cols=\"3,3,2\",options=\"header\"]\n|===\n|Key |Environment variable |Default\n\n")
+    keys.sortedBy { it.key }.forEach { key ->
+        append("|`").append(key.key).append("` |`").append(key.envName).append("` |")
+        key.default?.let { append('`').append(it).append('`') }
+        append('\n')
+    }
+    append("|===")
+}
+
 /** Replaces the lines between `// <marker>-START` and `// <marker>-END` in [text] with [replacement]. */
 fun replaceBetweenMarkers(text: String, marker: String, replacement: String): String {
     val pattern = Regex("(?s)(// $marker-START\\n).*?(// $marker-END)")
@@ -165,9 +178,11 @@ private class RefGuide(guide: File) {
     val cliDir = File(guide, "pages/cli")
     private val index = File(cliDir, "index.adoc")
     val nav = File(guide, "deployment-nav.adoc")
+    private val controlScript = File(guide, "pages/solr-control-script-reference.adoc")
     val pages = refGuidePages(documentedTree())
     val expected = pages.associate { it.fileName to it.content } +
-        (index.name to replaceBetweenMarkers(index.readText(), "CLI-DOCS-TABLE", commandTable(pages)))
+        (index.name to replaceBetweenMarkers(index.readText(), "CLI-DOCS-TABLE", commandTable(pages))) +
+        ("../${controlScript.name}" to replaceBetweenMarkers(controlScript.readText(), "CLI-SETTINGS", settingsTable()))
     val expectedNav = replaceBetweenMarkers(nav.readText(), "CLI-DOCS", navEntries(pages))
     val stale = cliDir.listFiles { file -> file.name.startsWith("solr-") && file.name.endsWith(".adoc") }
         .orEmpty().map { it.name }.filter { it !in expected }.sorted()

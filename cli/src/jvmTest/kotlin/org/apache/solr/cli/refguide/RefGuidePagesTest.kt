@@ -32,6 +32,7 @@ import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import org.apache.solr.cli.settings.SettingKey
 import org.junit.jupiter.api.io.TempDir
 
 class RefGuidePagesTest {
@@ -106,6 +107,17 @@ class RefGuidePagesTest {
     }
 
     @Test
+    fun settingsTableListsKeysWithTheirVariablesAndDefaults() {
+        val table = settingsTable(listOf(SettingKey.int("solr.port", 8983), SettingKey.string("solr.home")))
+        assertEquals(
+            "[cols=\"3,3,2\",options=\"header\"]\n|===\n|Key |Environment variable |Default\n\n" +
+                "|`solr.home` |`SOLR_HOME` |\n" +
+                "|`solr.port` |`SOLR_PORT` |`8983`\n|===",
+            table,
+        )
+    }
+
+    @Test
     fun markersAreReplacedAndRequired() {
         val text = "a\n// X-START\nold\n// X-END\nb\n"
         assertEquals("a\n// X-START\nnew \$1\n// X-END\nb\n", replaceBetweenMarkers(text, "X", "new \$1"))
@@ -117,6 +129,7 @@ class RefGuidePagesTest {
         val guide = File(dir, "deployment-guide").apply { File(this, "pages/cli").mkdirs() }
         File(guide, "pages/cli/index.adoc").writeText("// CLI-DOCS-TABLE-START\n// CLI-DOCS-TABLE-END\n")
         File(guide, "deployment-nav.adoc").writeText("// CLI-DOCS-START\n// CLI-DOCS-END\n")
+        File(guide, "pages/solr-control-script-reference.adoc").writeText("// CLI-SETTINGS-START\n// CLI-SETTINGS-END\n")
         writeRefGuide(guide)
         assertEquals(emptyList(), refGuideIssues(guide))
 

@@ -27,24 +27,156 @@ More examples of SolrCLI in use are available throughout this Guide, particularl
 
 See xref:cli/index.adoc[] for every command and its options.
 
-== Setting Java System Properties
+== Settings
 
-The `bin/solr` script will pass any additional parameters that begin with `-D` to the JVM, which allows you to set arbitrary Java system properties.
+Every option of `bin/solr` that is also a setting, such as the port or the ZooKeeper connection string, can come from four places.
+In order of precedence:
 
-For example, to set the auto soft-commit frequency to 3 seconds, you can do:
+. The option on the command line, such as `--port 8984` or `-z zk1:2181`.
+. An environment variable, such as `SOLR_PORT=8984`.
+. The config file, a YAML file named by `--config` or `SOLR_CONFIG`.
+. The default.
 
-`bin/solr start -Dsolr.autoSoftCommit.maxTime=3000`
+The environment variable of a setting is its key in upper case, with `.` and `-` replaced by `_`: `solr.zk.host` is `SOLR_ZK_HOST`.
+Settings that switch something on or off end in `.enabled`, such as `solr.ssl.enabled`.
 
-Solr will also convert any environment variable on the format `SOLR_FOO_BAR` to
-system property `solr.foo.bar`, making it possible to inject most properties
-through the environment, e.g:
+The config file takes the place of the `solr.in.sh` and `solr.in.cmd` include scripts of earlier versions.
+It holds the keys either as they are or nested, and camelCase keys are read as kebab-case:
 
-`SOLR_LOG_LEVEL=debug bin/solr start`
+[source,yaml]
+----
+solr.port: 8983
+solr.zk.host: zk1:2181,zk2:2181,zk3:2181/solr
+solr:
+  heap: 4g
+  modules:
+    - extraction
+    - ltr
+----
 
-The `SOLR_OPTS` environment variable is also available to set additional System Properties for Solr.
+A list in the config file, such as `solr.modules` or `solr.opts`, keeps each item whole, spaces included.
+In an environment variable, the items of a list are separated by whitespace.
 
-In order to set custom System Properties when running any Solr utility other than `start` (e.g. `stop`, `create`, `auth`, `status`, `api`),
-the `SOLR_TOOL_OPTS` environment variable should be used.
+Point every invocation at the same file, for example with `export SOLR_CONFIG=/etc/default/solr.yaml`, so that `start`, `stop` and the other commands agree on the port, ZooKeeper and credentials.
+
+=== Java System Properties
+
+`bin/solr start` passes options that begin with `-D` to Solr as Java system properties.
+For example, to set the auto soft-commit frequency to 3 seconds:
+
+[source,bash]
+----
+bin/solr start -Dsolr.autoSoftCommit.maxTime=3000
+----
+
+Solr also converts any environment variable of the form `SOLR_FOO_BAR` to the system property `solr.foo.bar`, so most properties can be set through the environment:
+
+[source,bash]
+----
+SOLR_LOG_LEVEL=debug bin/solr start
+----
+
+`SOLR_OPTS` (`solr.opts`) holds further JVM options for the Solr nodes.
+`SOLR_TOOL_OPTS` (`solr.tool.opts`) holds the JVM options of `bin/solr` itself, which runs in a JVM of its own.
+
+=== All Settings
+
+// CLI-SETTINGS-START
+[cols="3,3,2",options="header"]
+|===
+|Key |Environment variable |Default
+
+|`solr.admin.enabled` |`SOLR_ADMIN_ENABLED` |`true`
+|`solr.advertise.host` |`SOLR_ADVERTISE_HOST` |
+|`solr.advertise.port` |`SOLR_ADVERTISE_PORT` |
+|`solr.auth.basic.user-as-password.enabled` |`SOLR_AUTH_BASIC_USER_AS_PASSWORD_ENABLED` |`false`
+|`solr.auth.client-config` |`SOLR_AUTH_CLIENT_CONFIG` |
+|`solr.auth.client.builder` |`SOLR_AUTH_CLIENT_BUILDER` |
+|`solr.auth.options` |`SOLR_AUTH_OPTIONS` |
+|`solr.auth.type` |`SOLR_AUTH_TYPE` |
+|`solr.bind.host` |`SOLR_BIND_HOST` |
+|`solr.config` |`SOLR_CONFIG` |
+|`solr.cores.delete-unknown.enabled` |`SOLR_CORES_DELETE_UNKNOWN_ENABLED` |`false`
+|`solr.credentials` |`SOLR_CREDENTIALS` |
+|`solr.data.home` |`SOLR_DATA_HOME` |
+|`solr.default.confdir` |`SOLR_DEFAULT_CONFDIR` |
+|`solr.features.experimental.new-ui.enabled` |`SOLR_FEATURES_EXPERIMENTAL_NEW_UI_ENABLED` |`true`
+|`solr.features.remote-streaming.enabled` |`SOLR_FEATURES_REMOTE_STREAMING_ENABLED` |`false`
+|`solr.features.remote-streaming.mode` |`SOLR_FEATURES_REMOTE_STREAMING_MODE` |
+|`solr.features.stream-body.enabled` |`SOLR_FEATURES_STREAM_BODY_ENABLED` |`false`
+|`solr.gzip.enabled` |`SOLR_GZIP_ENABLED` |`true`
+|`solr.heap` |`SOLR_HEAP` |
+|`solr.heap-dump.dir` |`SOLR_HEAP_DUMP_DIR` |
+|`solr.heap-dump.enabled` |`SOLR_HEAP_DUMP_ENABLED` |`false`
+|`solr.home` |`SOLR_HOME` |
+|`solr.host` |`SOLR_HOST` |`127.0.0.1`
+|`solr.http.timeout` |`SOLR_HTTP_TIMEOUT` |`30000`
+|`solr.install.dir` |`SOLR_INSTALL_DIR` |
+|`solr.install.sym-dir` |`SOLR_INSTALL_SYM_DIR` |
+|`solr.internal-opts` |`SOLR_INTERNAL_OPTS` |
+|`solr.java.gc.log.options` |`SOLR_JAVA_GC_LOG_OPTIONS` |
+|`solr.java.gc.options` |`SOLR_JAVA_GC_OPTIONS` |
+|`solr.java.home` |`SOLR_JAVA_HOME` |
+|`solr.java.memory` |`SOLR_JAVA_MEMORY` |
+|`solr.java.stack-size` |`SOLR_JAVA_STACK_SIZE` |`256k`
+|`solr.jetty.graceful.enabled` |`SOLR_JETTY_GRACEFUL_ENABLED` |`false`
+|`solr.jetty.home` |`SOLR_JETTY_HOME` |
+|`solr.jmx.enabled` |`SOLR_JMX_ENABLED` |`false`
+|`solr.jmx.rmi.port` |`SOLR_JMX_RMI_PORT` |
+|`solr.log.level` |`SOLR_LOG_LEVEL` |`INFO`
+|`solr.log4j.props` |`SOLR_LOG4J_PROPS` |
+|`solr.logs.dir` |`SOLR_LOGS_DIR` |
+|`solr.modules` |`SOLR_MODULES` |
+|`solr.opts` |`SOLR_OPTS` |
+|`solr.pid.dir` |`SOLR_PID_DIR` |
+|`solr.plugins.placement.enabled` |`SOLR_PLUGINS_PLACEMENT_ENABLED` |`false`
+|`solr.plugins.placement.mode` |`SOLR_PLUGINS_PLACEMENT_MODE` |`simple`
+|`solr.port` |`SOLR_PORT` |`8983`
+|`solr.requestlog.enabled` |`SOLR_REQUESTLOG_ENABLED` |`true`
+|`solr.security.acls.allow` |`SOLR_SECURITY_ACLS_ALLOW` |
+|`solr.security.acls.deny` |`SOLR_SECURITY_ACLS_DENY` |
+|`solr.security.manager.enabled` |`SOLR_SECURITY_MANAGER_ENABLED` |
+|`solr.server.dir` |`SOLR_SERVER_DIR` |
+|`solr.solr-xml.required.enabled` |`SOLR_SOLR_XML_REQUIRED_ENABLED` |`false`
+|`solr.ssl.check-peer-name.enabled` |`SOLR_SSL_CHECK_PEER_NAME_ENABLED` |
+|`solr.ssl.client.hostname-verification.enabled` |`SOLR_SSL_CLIENT_HOSTNAME_VERIFICATION_ENABLED` |`true`
+|`solr.ssl.client.key-store` |`SOLR_SSL_CLIENT_KEY_STORE` |
+|`solr.ssl.client.key-store-password` |`SOLR_SSL_CLIENT_KEY_STORE_PASSWORD` |
+|`solr.ssl.client.key-store-type` |`SOLR_SSL_CLIENT_KEY_STORE_TYPE` |
+|`solr.ssl.client.need-auth.enabled` |`SOLR_SSL_CLIENT_NEED_AUTH_ENABLED` |
+|`solr.ssl.client.trust-store` |`SOLR_SSL_CLIENT_TRUST_STORE` |
+|`solr.ssl.client.trust-store-password` |`SOLR_SSL_CLIENT_TRUST_STORE_PASSWORD` |
+|`solr.ssl.client.trust-store-type` |`SOLR_SSL_CLIENT_TRUST_STORE_TYPE` |
+|`solr.ssl.client.want-auth.enabled` |`SOLR_SSL_CLIENT_WANT_AUTH_ENABLED` |
+|`solr.ssl.enabled` |`SOLR_SSL_ENABLED` |`false`
+|`solr.ssl.key-store` |`SOLR_SSL_KEY_STORE` |
+|`solr.ssl.key-store-password` |`SOLR_SSL_KEY_STORE_PASSWORD` |
+|`solr.ssl.key-store-type` |`SOLR_SSL_KEY_STORE_TYPE` |`PKCS12`
+|`solr.ssl.port` |`SOLR_SSL_PORT` |
+|`solr.ssl.reload.enabled` |`SOLR_SSL_RELOAD_ENABLED` |`true`
+|`solr.ssl.trust-store` |`SOLR_SSL_TRUST_STORE` |
+|`solr.ssl.trust-store-password` |`SOLR_SSL_TRUST_STORE_PASSWORD` |
+|`solr.ssl.trust-store-type` |`SOLR_SSL_TRUST_STORE_TYPE` |`PKCS12`
+|`solr.start.wait` |`SOLR_START_WAIT` |`180`
+|`solr.stop.key` |`SOLR_STOP_KEY` |`SolrRocks`
+|`solr.stop.port` |`SOLR_STOP_PORT` |
+|`solr.stop.wait` |`SOLR_STOP_WAIT` |`180`
+|`solr.timezone` |`SOLR_TIMEZONE` |`UTC`
+|`solr.tool.opts` |`SOLR_TOOL_OPTS` |
+|`solr.ulimit.checks.enabled` |`SOLR_ULIMIT_CHECKS_ENABLED` |`true`
+|`solr.ulimit.recommended.max-memory` |`SOLR_ULIMIT_RECOMMENDED_MAX_MEMORY` |`-1`
+|`solr.ulimit.recommended.max-processes` |`SOLR_ULIMIT_RECOMMENDED_MAX_PROCESSES` |`65000`
+|`solr.ulimit.recommended.open-files` |`SOLR_ULIMIT_RECOMMENDED_OPEN_FILES` |`65000`
+|`solr.ulimit.recommended.virtual-memory` |`SOLR_ULIMIT_RECOMMENDED_VIRTUAL_MEMORY` |`-1`
+|`solr.url` |`SOLR_URL` |
+|`solr.zk.client-timeout` |`SOLR_ZK_CLIENT_TIMEOUT` |`30000`
+|`solr.zk.create-chroot.enabled` |`SOLR_ZK_CREATE_CHROOT_ENABLED` |`false`
+|`solr.zk.creds-and-acls` |`SOLR_ZK_CREDS_AND_ACLS` |
+|`solr.zk.embedded.enabled` |`SOLR_ZK_EMBEDDED_ENABLED` |`true`
+|`solr.zk.embedded.host` |`SOLR_ZK_EMBEDDED_HOST` |`127.0.0.1`
+|`solr.zk.host` |`SOLR_ZK_HOST` |
+|===
+// CLI-SETTINGS-END
 
 == SolrCloud Mode
 
