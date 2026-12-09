@@ -294,7 +294,8 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 ## `auth`
 
 - `auth enable --type basicAuth` is now `--type basic`, the default; `--prompt` is a flag instead of
-  taking `true` or `false`, and `--block-unknown` must be `true` or `false`
+  taking `true` or `false`, and `--block-unknown` must be `true` or `false`; it is `true` by default,
+  so requests without credentials are refused, where `bin/solr` left it `false`
 - `auth enable --update-include-file-only` and `auth disable --update-include-file-only` are now
   `--config-only`; `--solr-include-file` is gone: the CLI's config file (`--config`, `SOLR_CONFIG`)
   takes the place of `solr.in.sh`/`solr.in.cmd`, and gets `solr.auth.type` and

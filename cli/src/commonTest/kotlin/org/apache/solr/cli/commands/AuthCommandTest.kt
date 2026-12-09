@@ -86,16 +86,16 @@ class AuthCommandTest {
         assertEquals(0, result.code, result.all)
         val (hash, salt) = storedCredential("name")
         assertEquals(saltedSha256(password, salt), hash)
-        assertEquals(false, security()["authentication"]!!.jsonObject["blockUnknown"]!!.jsonPrimitive.boolean)
+        assertEquals(true, security()["authentication"]!!.jsonObject["blockUnknown"]!!.jsonPrimitive.boolean)
         assertContains(result.out, "Successfully enabled basic auth with username [name] assigned to all roles (superadmin, admin, index, search).")
         assertContains(result.out, "  - admin  (roles: admin, index, search)")
         assertEquals(listOf("zk1:2181"), platform.zkConnections)
     }
 
     @Test
-    fun enableCanBlockUnknownUsers() {
-        assertEquals(0, auth("enable", "-u", "name:$password", "-z", "zk1:2181", "--block-unknown", "true").code)
-        assertEquals(true, security()["authentication"]!!.jsonObject["blockUnknown"]!!.jsonPrimitive.boolean)
+    fun enableCanLetUnknownUsersIn() {
+        assertEquals(0, auth("enable", "-u", "name:$password", "-z", "zk1:2181", "--block-unknown", "false").code)
+        assertEquals(false, security()["authentication"]!!.jsonObject["blockUnknown"]!!.jsonPrimitive.boolean)
     }
 
     @Test
