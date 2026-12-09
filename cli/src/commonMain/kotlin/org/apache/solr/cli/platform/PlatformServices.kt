@@ -70,6 +70,9 @@ interface PlatformServices {
     /** [path] as an absolute, normalized path; relative paths are resolved against the working directory. */
     fun absolutePath(path: String): String
 
+    /** The MIME type of [file] by its first bytes, as Solr guesses it; `application/octet-stream` when unknown. */
+    fun guessMimeType(file: String): String
+
     /**
      * Major version of the Java at [javaExecutable] (`8` for `1.8`), or `null` if it cannot be
      * run or its output cannot be read.

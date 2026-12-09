@@ -189,6 +189,35 @@ class ZookeeperCommandTest {
     }
 
     @Test
+    fun uploadRefusesAForbiddenFileType() {
+        val conf = Path(install, "server", "solr", "configsets", "_default", "conf")
+        SystemFileSystem.createDirectories(Path(conf, "lib"))
+        SystemFileSystem.sink(Path(conf, "solrconfig.xml")).buffered().use { it.writeString("<config/>") }
+        SystemFileSystem.sink(Path(conf, "lib", "evil.jar")).buffered().use { it.writeString("PK") }
+        platform.mimeTypes = mapOf("evil.jar" to "application/zip")
+        val result = solr("zk", "upload", "--conf-name", "films", "--conf-dir", "_default", "-z", "h:2181")
+        assertEquals(1, result.code)
+        assertContains(result.err, "Not uploading file ${Path(conf, "lib", "evil.jar")} to configset")
+        assertContains(result.err, "forbidden mime type application/zip")
+        assertEquals(emptyList(), zk.operations)
+    }
+
+    @Test
+    fun uploadAllowsTypesTheSettingDoesNotForbid() {
+        val conf = Path(install, "server", "solr", "configsets", "_default", "conf")
+        SystemFileSystem.createDirectories(conf)
+        SystemFileSystem.sink(Path(conf, "solrconfig.xml")).buffered().use { it.writeString("<config/>") }
+        SystemFileSystem.sink(Path(conf, "data.zip")).buffered().use { it.writeString("PK") }
+        platform.mimeTypes = mapOf("data.zip" to "application/zip")
+        val result = solr(
+            "zk", "upload", "--conf-name", "films", "--conf-dir", "_default", "-z", "h:2181",
+            env = mapOf("SOLR_CONFIGSET_UPLOAD_MIMETYPES_FORBIDDEN" to "text/x-shellscript"),
+        )
+        assertEquals(0, result.code, result.all)
+        assertEquals(listOf("upload $conf as films"), zk.operations)
+    }
+
+    @Test
     fun uploadOfAMissingDirectoryIsRefused() {
         val result = solr("zk", "upload", "--conf-name", "films", "--conf-dir", "/asdf", "-z", "h:2181")
         assertEquals(1, result.code)

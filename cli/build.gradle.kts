@@ -83,6 +83,7 @@ kotlin {
             implementation(libs.solr.solrj)
             implementation(libs.solr.solrj.zookeeper)
             implementation(libs.solr.solrj.streaming)
+            implementation(rootLibs.j256.simplemagic)
             runtimeOnly(rootLibs.apache.log4j.slf4j2impl)
         }
 

@@ -96,6 +96,7 @@ SOLR_LOG_LEVEL=debug bin/solr start
 |`solr.auth.type` |`SOLR_AUTH_TYPE` |
 |`solr.bind.host` |`SOLR_BIND_HOST` |
 |`solr.config` |`SOLR_CONFIG` |
+|`solr.configset.upload.mimetypes.forbidden` |`SOLR_CONFIGSET_UPLOAD_MIMETYPES_FORBIDDEN` |`application/x-java-applet,application/zip,application/x-tar,text/x-shellscript`
 |`solr.cores.delete-unknown.enabled` |`SOLR_CORES_DELETE_UNKNOWN_ENABLED` |`false`
 |`solr.credentials` |`SOLR_CREDENTIALS` |
 |`solr.data.home` |`SOLR_DATA_HOME` |

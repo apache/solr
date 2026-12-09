@@ -76,6 +76,8 @@ object JvmPlatformServices : PlatformServices {
     }
     override val tempDir: String get() = Path.of(System.getProperty("java.io.tmpdir")).toRealPath().toString()
     override fun absolutePath(path: String): String = Path.of(path).toAbsolutePath().normalize().toString()
+
+    override fun guessMimeType(file: String): String = FileTypes.guessMimeType(Path.of(file))
     override suspend fun readStdin(): ByteArray = runInterruptible(Dispatchers.IO) { System.`in`.readBytes() }
 
     override fun readPassword(prompt: String): String? = System.console()?.readPassword("%s", prompt)?.let(::String)
