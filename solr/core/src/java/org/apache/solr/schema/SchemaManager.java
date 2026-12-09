@@ -26,7 +26,6 @@ import static org.apache.solr.schema.SchemaManagerUtils.convertToMapExcluding;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.StringWriter;
 import java.lang.invoke.MethodHandles;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -187,14 +186,7 @@ public class SchemaManager {
         }
         SolrResourceLoader loader = req.getCore().getResourceLoader();
         if (loader instanceof ZkSolrResourceLoader zkLoader) {
-          StringWriter sw = new StringWriter();
-          try {
-            managedIndexSchema.persist(sw);
-          } catch (IOException e) {
-            throw new SolrException(
-                SolrException.ErrorCode.SERVER_ERROR, "unable to serialize schema");
-            // unlikely
-          }
+          String schemaXml = managedIndexSchema.persistToString();
 
           try {
             SolrConfigHandler configHandler =
@@ -206,7 +198,7 @@ public class SchemaManager {
                         zkLoader,
                         managedIndexSchema.getSchemaZkVersion(),
                         managedIndexSchema.getResourceName(),
-                        sw.toString().getBytes(StandardCharsets.UTF_8),
+                        schemaXml.getBytes(StandardCharsets.UTF_8),
                         true);
                 req.getCore()
                     .getCoreContainer()

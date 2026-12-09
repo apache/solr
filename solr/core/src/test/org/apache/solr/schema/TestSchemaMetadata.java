@@ -181,6 +181,49 @@ public class TestSchemaMetadata extends SolrTestCase {
   }
 
   @Test
+  public void testWhitespaceInValuesIsStableAcrossSaves() throws IOException {
+    String whitespace = "a&#9;b&#10;c&#13;d&#13;&#10;e";
+    String xml =
+        """
+        <schema name="ws" version="1.7">
+          <meta>
+            <str name="dc:description">@WS@</str>
+          </meta>
+          <fieldType name="string" class="solr.StrField"/>
+          <field name="note" type="string" default="@WS@"/>
+          <field name="id" type="string">
+            <meta>
+              <str name="dc:description">@WS@</str>
+            </meta>
+          </field>
+          <dynamicField name="*_s" type="string">
+            <meta>
+              <str name="dc:description">@WS@</str>
+            </meta>
+          </dynamicField>
+          <uniqueKey>id</uniqueKey>
+        </schema>
+        """
+            .replace("@WS@", whitespace);
+    String expected = "a\tb\nc\rd\r\ne";
+
+    IndexSchema schema = load(xml);
+    String first = persist(schema);
+    IndexSchema reloaded = load(first);
+    String second = persist(reloaded);
+    assertEquals("a second save changed the file", first, second);
+
+    for (IndexSchema s : List.of(schema, reloaded)) {
+      assertEquals(expected, s.getField("note").getDefaultValue());
+      assertEquals(expected, s.getField("id").getMetadata().get("dc:description"));
+      assertEquals(expected, s.getField("x_s").getMetadata().get("dc:description"));
+      assertEquals(expected, s.getMetadata().get("dc:description"));
+    }
+    assertFalse("raw tab in an attribute", first.contains("default=\"a\tb"));
+    assertFalse("raw carriage return", first.contains("\r"));
+  }
+
+  @Test
   public void testFieldFormatsSurvivePersist() throws IOException {
     IndexSchema reloaded = load(persist(load(SCHEMA)));
     Map<String, ?> args = reloaded.getField("id").getArgs();

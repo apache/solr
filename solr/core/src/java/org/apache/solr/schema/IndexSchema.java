@@ -21,6 +21,7 @@ import static java.util.Arrays.asList;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import java.io.IOException;
+import java.io.StringWriter;
 import java.io.Writer;
 import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
@@ -452,7 +453,6 @@ public class IndexSchema {
 
   /** Writes the schema in schema.xml format to the given writer */
   void persist(Writer writer) throws IOException {
-    SchemaMetadata.validateTotalSize(this);
     final SolrQueryResponse response = new SolrQueryResponse();
     response.add(IndexSchema.SCHEMA, getNamedPropertyValues(true));
     final SolrParams args = (new ModifiableSolrParams()).set("indent", "on");
@@ -461,6 +461,24 @@ public class IndexSchema {
     schemaXmlWriter.setEmitManagedSchemaDoNotEditWarning(true);
     schemaXmlWriter.writeResponse();
     schemaXmlWriter.close();
+    // after writing, so that a value that XML cannot store is reported with the element that has it
+    SchemaMetadata.validateTotalSize(this);
+  }
+
+  /**
+   * Returns the schema in schema.xml format.
+   *
+   * @throws SolrException with code {@code BAD_REQUEST} if a value cannot be stored in XML, or if
+   *     the metadata is too large
+   */
+  String persistToString() {
+    StringWriter writer = new StringWriter();
+    try {
+      persist(writer);
+    } catch (IOException e) {
+      throw new SolrException(ErrorCode.SERVER_ERROR, "Error serializing managed schema", e);
+    }
+    return writer.toString();
   }
 
   public boolean isMutable() {
