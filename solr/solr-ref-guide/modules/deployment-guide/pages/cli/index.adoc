@@ -44,6 +44,7 @@ Each command has its own reference page.
 |xref:cli/solr-config-show.adoc[bin/solr config show] |Print every setting that has a value, where the value comes from (an environment variable, the config file or the default), and the config file keys passed to the nodes.
 |xref:cli/solr-create.adoc[bin/solr create] |Create a collection or core.
 |xref:cli/solr-delete.adoc[bin/solr delete] |Delete a collection or core.
+|xref:cli/solr-doctor.adoc[bin/solr doctor] |Check this machine and the settings for what Solr needs: Java, user limits, directories, the port, the node, ZooKeeper and authentication.
 |xref:cli/solr-export.adoc[bin/solr export] |Export the documents of a collection to a local file.
 |xref:cli/solr-healthcheck.adoc[bin/solr healthcheck] |Check the health of a SolrCloud collection.
 |xref:cli/solr-logs.adoc[bin/solr logs] |Print the last records of solr.log, of the node on a port or of the logs directory, and follow it with --follow.

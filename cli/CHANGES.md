@@ -357,6 +357,8 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - New `solr config schema` prints a JSON Schema of the config file for editors
 - `--output json` on `status`, `version`, `zk ls` and `package list-installed`/`list-available`
 - New `solr logs [-p port] [-n count] [--level level] [-f]` prints and follows `solr.log`
+- New `solr doctor [--bundle file.zip]` checks Java, settings, limits, directories, the port, the
+  node, ZooKeeper and auth, and writes a support bundle
 - New `solr config show [--only-set]` prints every setting that has a value, where the value comes
   from (an environment variable, the config file or the default) and the config file keys passed to
   the nodes; passwords, credentials and secret `-D` assignments are masked

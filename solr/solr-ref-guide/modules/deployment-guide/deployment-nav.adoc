@@ -34,6 +34,7 @@
 **** xref:cli/solr-config-show.adoc[show]
 *** xref:cli/solr-create.adoc[create]
 *** xref:cli/solr-delete.adoc[delete]
+*** xref:cli/solr-doctor.adoc[doctor]
 *** xref:cli/solr-export.adoc[export]
 *** xref:cli/solr-healthcheck.adoc[healthcheck]
 *** xref:cli/solr-logs.adoc[logs]

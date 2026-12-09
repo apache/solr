@@ -240,6 +240,14 @@ solr.autoSoftCommit.maxTime: 3000
 |===
 // CLI-SETTINGS-END
 
+== Diagnosing Problems
+
+`bin/solr doctor` checks what a node needs on this machine: the Java version, the settings, the user limits, the Solr home and logs directories, the port, whether the node on it answers, ZooKeeper if one is set, and whether `bin/solr` has credentials when authentication is on.
+Each check prints `[ OK ]`, `[WARN]` or `[FAIL]`, and the command exits with 1 if any check failed.
+
+`bin/solr doctor --bundle support.zip` also writes a zip file for a support request: the report, the settings with passwords masked, the end of each log and, of a running node, its system information and a thread dump.
+The logs are not masked; look through them before you share the file.
+
 == Reading the Log
 
 `bin/solr logs` prints the last records of `solr.log`; a record with a stack trace counts as one.

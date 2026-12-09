@@ -148,11 +148,7 @@ internal class NodeLauncher(
         return pid
     }
 
-    private fun javaExecutable(settings: Settings): String {
-        val home = settings.getOrNull(SettingKeys.JAVA_HOME) ?: cliEnv["JAVA_HOME"]?.takeIf { it.isNotEmpty() }
-        if (home != null) return Path(home, "bin", "java").toString()
-        return platform.executables.find("java") ?: "java"
-    }
+    private fun javaExecutable(settings: Settings): String = javaExecutable(settings, cliEnv, platform)
 
     private suspend fun checkJava(java: String): Int {
         val major = platform.javaMajorVersion(java) ?: throw CliktError(
@@ -253,4 +249,11 @@ internal class NodeLauncher(
         private val RESERVED_DIRECTORIES = setOf("contexts", "etc", "lib", "modules", "resources", "scripts", "solr", "solr-webapp")
         private val SECRET_ARGUMENT = Regex("(?i)(pass(word)?|secret|credentials?|token)[^=]*=")
     }
+}
+
+/** The java a node runs on: that of `solr.java.home`, else of `JAVA_HOME`, else the one on the `PATH`. */
+internal fun javaExecutable(settings: Settings, env: Map<String, String>, platform: PlatformServices): String {
+    val home = settings.getOrNull(SettingKeys.JAVA_HOME) ?: env["JAVA_HOME"]?.takeIf { it.isNotEmpty() }
+    if (home != null) return Path(home, "bin", "java").toString()
+    return platform.executables.find("java") ?: "java"
 }

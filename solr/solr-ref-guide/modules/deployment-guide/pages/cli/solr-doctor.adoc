@@ -1,0 +1,53 @@
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+//
+// DO NOT EDIT -- this page is generated from the help of the CLI in cli/.
+// To update it, change the help there and run:
+//   ./gradlew -p cli generateRefGuidePages
+
+= bin/solr doctor
+:page-toclevels: 2
+
+== Synopsis
+
+....
+bin/solr doctor [<options>]
+....
+
+== Description
+
+Check this machine and the settings for what Solr needs: Java, user limits, directories, the port, the node, ZooKeeper and authentication. With --bundle, write a zip file with the report, the settings with passwords masked, the end of the logs and, of a running node, its system information and a thread dump.
+
+== Options
+
+*--bundle*=_file_::
+  Write the support bundle to this zip file.
+
+*--server-dir*=_dir_::
+  Path to the Solr server directory. Defaults to server in the install directory.
+
+*--solr-home*=_dir_::
+  Solr creates core directories under this directory. Defaults to solr in the server directory.
+
+*--data-home*=_dir_::
+  Directory for index data. If not set, Solr keeps data in the Solr home.
+
+*--logs-dir*=_dir_::
+  Directory for log files. Defaults to logs in the server directory.
+
+*-h*, *--help*::
+  Show this message and exit

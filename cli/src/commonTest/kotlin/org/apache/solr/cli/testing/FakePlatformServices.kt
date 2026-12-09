@@ -164,4 +164,11 @@ class FakePlatformServices(
         }
     }
     override suspend fun javaMajorVersion(javaExecutable: String): Int? = javaVersion
+
+    /** Every [writeZip] call: file to its entries. */
+    val zips = mutableMapOf<String, Map<String, String>>()
+
+    override suspend fun writeZip(file: String, entries: List<Pair<String, ByteArray>>) {
+        zips[file] = entries.associate { (name, content) -> name to content.decodeToString() }
+    }
 }

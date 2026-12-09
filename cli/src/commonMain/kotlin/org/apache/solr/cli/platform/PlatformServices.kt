@@ -107,6 +107,10 @@ interface PlatformServices {
     suspend fun createSelfSignedStores(dir: String, password: String): String =
         throw UnsupportedOperationException("Creating certificates is not supported on this platform.")
 
+    /** Writes a zip [file] of [entries], name to content; an existing file is replaced. */
+    suspend fun writeZip(file: String, entries: List<Pair<String, ByteArray>>): Unit =
+        throw UnsupportedOperationException("Writing zip files is not supported on this platform.")
+
     /** Everything on standard input, read to its end. */
     suspend fun readStdin(): ByteArray = ByteArray(0)
 
