@@ -1,0 +1,68 @@
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+//
+// DO NOT EDIT -- this page is generated from the help of the CLI in cli/.
+// To update it, change the help there and run:
+//   ./gradlew -p cli generateRefGuidePages
+
+= bin/solr upgrade
+:page-toclevels: 2
+
+== Synopsis
+
+....
+bin/solr upgrade [<options>]
+....
+
+== Description
+
+Upgrade the Solr nodes of this host to another installation, one node at a time.
+
+== Options
+
+*--server-dir*=_dir_::
+  Path to the Solr server directory. Defaults to server in the install directory.
+
+*--solr-home*=_dir_::
+  Solr creates core directories under this directory. Defaults to solr in the server directory.
+
+*--data-home*=_dir_::
+  Directory for index data. If not set, Solr keeps data in the Solr home.
+
+*--logs-dir*=_dir_::
+  Directory for log files. Defaults to logs in the server directory.
+
+*--to*=_dir_::
+  *(required)* The directory of the new Solr installation.
+
+*--dry-run*::
+  Run the checks and show what would be done, without restarting anything.
+
+*--force*::
+  Upgrade even if the checks find an unhealthy cluster, a change of the major version or a service installation.
+
+*--recovery-wait*=_seconds_::
+  How long to wait for the replicas of a restarted node to become active before giving up. Default: `300`.
+
+*-h*, *--help*::
+  Show this message and exit
+
+== Notes
+
+....
+Unpack the new version next to the current one first. The nodes keep their Solr home, data and logs, which must therefore lie outside the current installation, and all their other options. For an installation made with solr service install, use solr service install --upgrade instead.
+....

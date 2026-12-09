@@ -92,6 +92,7 @@ Each command has its own reference page.
 |xref:cli/solr-tls-create.adoc[bin/solr tls create] |Create a self-signed certificate in a new PKCS12 key store, a trust store holding it and cert.pem for clients, and print the settings that turn TLS on with them.
 |xref:cli/solr-tls-import-ca.adoc[bin/solr tls import-ca] |Add the certificates of a PEM file, such as of your certificate authority, to the trust store of solr.ssl.trust-store, which is created if it does not exist.
 |xref:cli/solr-tls-info.adoc[bin/solr tls info] |Show the certificates of the key and trust stores of the settings, with when they expire.
+|xref:cli/solr-upgrade.adoc[bin/solr upgrade] |Upgrade the Solr nodes of this host to another installation, one node at a time.
 |xref:cli/solr-version.adoc[bin/solr version] |Print the version of the CLI's Solr installation and, with --solr-url, of a running Solr.
 |xref:cli/solr-zk.adoc[bin/solr zk] |Manage files and ACLs in ZooKeeper.
 |xref:cli/solr-zk-cluster.adoc[bin/solr zk cluster] |Set or remove a cluster property in ZooKeeper.

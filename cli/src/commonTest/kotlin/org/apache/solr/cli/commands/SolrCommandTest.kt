@@ -66,7 +66,7 @@ class SolrCommandTest {
         val names = commands.filter { it.startsWith("  ") && !it.startsWith("    ") }.map { it.trim().substringBefore(' ') }
         assertEquals(
             listOf(
-                "version", "start", "restart", "stop", "healthcheck", "status", "logs", "doctor", "api", "create", "delete",
+                "version", "start", "restart", "upgrade", "stop", "healthcheck", "status", "logs", "doctor", "api", "create", "delete",
                 "config", "zk", "backup", "snapshot", "assert", "export", "post", "postlogs", "stream", "package", "auth", "tls", "completion",
             ),
             names,
