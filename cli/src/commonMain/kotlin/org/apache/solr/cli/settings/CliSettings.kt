@@ -50,12 +50,19 @@ class CliSettings(
             yaml = null
         }
 
+    /** The profile of the config file in use, if any. */
+    var profile: String? = null
+        set(value) {
+            field = value
+            yaml = null
+        }
+
     private var yaml: YamlSource? = null
 
     private val fileSource = object : SettingsSource {
         override fun get(key: String): String? = loadedYaml().get(key)
         override fun unknownEntries(): Map<String, String> = loadedYaml().unknownEntries()
-        override fun origin(key: String) = CONFIG_FILE_ORIGIN
+        override fun origin(key: String) = loadedYaml().origin(key)
     }
 
     /** Keys of the config file that are neither settings of the CLI nor system properties for the node. */
@@ -73,6 +80,7 @@ class CliSettings(
     private fun loadedYaml(): YamlSource = yaml ?: run {
         val path = configPath
         val source = if (path == null) {
+            profile?.let { throw IllegalArgumentException("The profile '$it' needs a config file: name it with --config or SOLR_CONFIG.") }
             YamlSource("")
         } else {
             val text = try {
@@ -80,7 +88,7 @@ class CliSettings(
             } catch (e: Exception) {
                 throw CliktError("Cannot read config file '$path': ${e.message}")
             }
-            YamlSource(text)
+            YamlSource(text, profile = profile)
         }
         source.also { yaml = it }
     }

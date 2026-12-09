@@ -60,6 +60,26 @@ In an environment variable, the items of a list are separated by whitespace.
 
 Point every invocation at the same file, for example with `export SOLR_CONFIG=/etc/default/solr.yaml`, so that `start`, `stop` and the other commands agree on the port, ZooKeeper and credentials.
 
+=== Profiles
+
+A config file can hold profiles: named sets of settings, such as the ZooKeeper and credentials of each cluster you work with.
+The settings of the profile chosen with `--profile`, `SOLR_PROFILE` or `solr.profile` take precedence over those at the top level of the file, but not over environment variables and options.
+
+[source,yaml]
+----
+solr.port: 8983
+profiles:
+  prod:
+    solr.zk.host: zk1:2181,zk2:2181,zk3:2181/solr
+    solr.auth.client-config: /etc/solr/prod-basicAuth.conf
+  test:
+    solr.zk.host: zk-test:2181/solr
+----
+
+With this file, `bin/solr --profile prod zk ls /` lists the root of the production ZooKeeper.
+
+=== Inspecting the Settings
+
 `bin/solr config show` prints every setting that has a value and where the value comes from, with passwords and credentials masked; `--only-set` leaves out the defaults:
 
 [source,console]
@@ -159,6 +179,7 @@ solr.autoSoftCommit.maxTime: 3000
 |`solr.plugins.placement.enabled` |`SOLR_PLUGINS_PLACEMENT_ENABLED` |`false`
 |`solr.plugins.placement.mode` |`SOLR_PLUGINS_PLACEMENT_MODE` |`simple`
 |`solr.port` |`SOLR_PORT` |`8983`
+|`solr.profile` |`SOLR_PROFILE` |
 |`solr.requestlog.enabled` |`SOLR_REQUESTLOG_ENABLED` |`true`
 |`solr.security.acls.allow` |`SOLR_SECURITY_ACLS_ALLOW` |
 |`solr.security.acls.deny` |`SOLR_SECURITY_ACLS_DENY` |

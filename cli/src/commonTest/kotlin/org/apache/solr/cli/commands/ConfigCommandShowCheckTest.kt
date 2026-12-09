@@ -157,4 +157,25 @@ class ConfigCommandShowCheckTest {
             SystemFileSystem.delete(include)
         }
     }
+
+    @Test
+    fun theProfileComesFromTheFlagTheEnvironmentOrTheFile() {
+        val text = "solr.port: 8999\nprofiles:\n  prod:\n    solr.port: 9001\n  test:\n    solr.port: 9002\n"
+        val env = withConfig(text)
+        val solr = { args: List<String>, extra: Map<String, String> ->
+            runBlocking {
+                val out = StringBuilder()
+                val code = runCli(args, env = env + extra, out = { out.append(it) }, err = { out.append(it) }, platform = FakePlatformServices())
+                code to out.toString()
+            }
+        }
+        assertTrue(line(solr(listOf("--profile", "prod", "config", "show"), emptyMap()).second, "solr.port").endsWith("(config file, profile prod)"))
+        assertContains(line(solr(listOf("config", "show"), mapOf("SOLR_PROFILE" to "test")).second, "solr.port"), "9002")
+        assertContains(line(solr(listOf("config", "show"), emptyMap()).second, "solr.port"), "8999")
+        withConfig("solr.profile: test\n$text")
+        assertContains(line(solr(listOf("config", "show"), emptyMap()).second, "solr.port"), "9002")
+        val (code, output) = solr(listOf("--profile", "qa", "config", "show"), emptyMap())
+        assertEquals(1, code, output)
+        assertContains(output, "The config file has no profile 'qa'; its profiles are prod, test.")
+    }
 }

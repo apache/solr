@@ -44,6 +44,9 @@ class SolrCommand: SuspendingCliktCommand(name = "solr") {
     private val config by settingOption("--config", key = SettingKeys.CONFIG, metavar = "file")
         .help("YAML file with settings; flags and environment variables take precedence.")
 
+    private val profile by settingOption("--profile", key = SettingKeys.PROFILE, metavar = "name")
+        .help("Profile of the config file to use, such as the connection and credentials of one cluster.")
+
     init {
         eagerOption("--version", help = "Print the version of the Solr installation and exit.") {
             val installDir = InstanceResolver(settings(), platform().defaultInstallDir?.let(::Path)).local().installDir
@@ -54,6 +57,8 @@ class SolrCommand: SuspendingCliktCommand(name = "solr") {
     override suspend fun run() {
         // Subcommand options are parsed after this, so they see the config file.
         cliSettings().configPath = config
+        // the config file itself may name the profile
+        cliSettings().profile = profile ?: settings().getOrNull(SettingKeys.PROFILE)
         // the config group decides, as config show and check report them themselves
         if (currentContext.invokedSubcommand !is ConfigCommand) warnAboutIgnoredConfigKeys()
         if (currentContext.invokedSubcommand == null) {

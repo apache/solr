@@ -350,6 +350,8 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 
 - New `solr config migrate <solr.in.sh|solr.in.cmd> [--output <file>]` writes the YAML config file
   for an include script of earlier versions, with renamed variables under their keys
+- Profiles: the config file's `profiles` map holds named sets of settings; the one chosen with
+  `--profile`, `SOLR_PROFILE` or `solr.profile` wins over the file's top-level settings
 - New `solr config show [--only-set]` prints every setting that has a value, where the value comes
   from (an environment variable, the config file or the default) and the config file keys passed to
   the nodes; passwords, credentials and secret `-D` assignments are masked
