@@ -437,6 +437,7 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
 
           docFetcher.decorateDocValueFields(
               solrDoc, leafReaderContext.docBase + luceneDocId, nonStoredDVFields, dvICache);
+          DocumentBuilder.removeSubFields(solrDoc, indexSchema);
 
           AddUpdateCommand currDocCmd = new AddUpdateCommand(solrRequest);
           currDocCmd.solrDoc = solrDoc;
