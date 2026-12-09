@@ -129,7 +129,7 @@ docker run --name solr_demo -d -p 8983:8983 solr solr-demo
 
 == How the Image Works
 
-The container contains an installation of Solr, as installed by the xref:taking-solr-to-production.adoc#service-installation-script[service installation script].
+The container contains an installation of Solr, as installed by the xref:taking-solr-to-production.adoc#service-installation[service installer].
 This stores the Solr distribution in `/opt/solr`, and configures Solr to use `/var/solr` to store data and logs, using the `/etc/default/solr` file for configuration.
 If you want to persist the data, mount a volume or directory on `/var/solr`.
 Solr expects some files and directories in `/var/solr`; if you use your own directory or volume you can either pre-populate them, or let Solr docker copy them for you.
