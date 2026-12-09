@@ -227,7 +227,6 @@ public class TestManagedStopFilterFactory extends RestTestBase {
 
     assertJQ(endpoint, "/wordSet/managedList==['C++','a b','a+b']");
 
-    // URLUtil.buildURI percent-encodes '%', so use URI.create for %2B
     HttpClient httpClient = restTestHarness.getHttpClient();
     String base = restTestHarness.getBaseURL();
 

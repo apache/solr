@@ -250,7 +250,7 @@ public class RestManager {
       this.restManager = restManager;
     }
 
-    /** Determines the ManagedResource resourceId from the servlet path. */
+    /** Determines the ManagedResource resourceId from the request path. */
     public static String resolveResourceId(final String path) {
       return resolveResourceId(path, null);
     }
@@ -265,32 +265,33 @@ public class RestManager {
     }
 
     /**
-     * Resolves the resourceId from the servlet-decoded {@code path}. When {@code rawRequestUri} is
-     * present it is decoded once instead, so {@code %2B} stays {@code +} and a literal {@code +}
-     * still means a space.
+     * Resolves the resourceId from {@code path} and optional raw request URI.
+     *
+     * <p>With a raw URI (HTTP), decode that once so {@code %2B} stays {@code +} and a literal
+     * {@code +} still means a space. Without one (e.g. EmbeddedSolrServer), decode {@code path}
+     * once like before.
      */
     public static String resolveResourceId(final String path, final String rawRequestUri) {
       final String servletResourceId = extractResourceIdPath(path);
 
       if (rawRequestUri != null) {
-        final String rawResourceId = extractResourceIdPath(rawRequestUri);
-        final String decodedFromRaw;
+        final String rawResourceId = extractRawResourceId(rawRequestUri, servletResourceId);
         try {
-          decodedFromRaw = URLDecoder.decode(rawResourceId, StandardCharsets.UTF_8);
-        } catch (IllegalArgumentException e) {
-          return servletResourceId;
+          final String rawForCompare =
+              URLDecoder.decode(rawResourceId.replace("+", "%2B"), StandardCharsets.UTF_8);
+          if (ensureLeadingSlash(rawForCompare).equals(servletResourceId)) {
+            return ensureLeadingSlash(URLDecoder.decode(rawResourceId, StandardCharsets.UTF_8));
+          }
+        } catch (IllegalArgumentException ignored) {
         }
-        final String normalizedDecoded =
-            decodedFromRaw.startsWith("/") ? decodedFromRaw : "/" + decodedFromRaw;
-
-        final String servletPlusAsSpace = servletResourceId.replace('+', ' ');
-        if (normalizedDecoded.equals(servletResourceId)
-            || normalizedDecoded.equals(servletPlusAsSpace)) {
-          return normalizedDecoded;
-        }
+        return servletResourceId;
       }
 
-      return servletResourceId;
+      try {
+        return ensureLeadingSlash(URLDecoder.decode(servletResourceId, StandardCharsets.UTF_8));
+      } catch (IllegalArgumentException e) {
+        return servletResourceId;
+      }
     }
 
     private static String extractResourceIdPath(String path) {
@@ -302,10 +303,48 @@ public class RestManager {
       if (at > 0) {
         resourceId = resourceId.substring(at);
       }
-      if (!resourceId.startsWith("/")) {
-        resourceId = "/" + resourceId;
+      return ensureLeadingSlash(resourceId);
+    }
+
+    /** Last N segments of the raw URI, matching the servlet resource path segment count. */
+    private static String extractRawResourceId(String rawRequestUri, String servletResourceId) {
+      String raw = rawRequestUri;
+      int queryAt = raw.indexOf('?');
+      if (queryAt >= 0) {
+        raw = raw.substring(0, queryAt);
       }
-      return resourceId;
+
+      final int servletSegments = countPathSegments(servletResourceId);
+      if (servletSegments == 0) {
+        return extractResourceIdPath(raw);
+      }
+
+      String[] rawParts = raw.split("/", -1);
+      List<String> nonEmpty = new ArrayList<>();
+      for (String part : rawParts) {
+        if (!part.isEmpty()) {
+          nonEmpty.add(part);
+        }
+      }
+      if (nonEmpty.size() < servletSegments) {
+        return extractResourceIdPath(raw);
+      }
+      List<String> suffix = nonEmpty.subList(nonEmpty.size() - servletSegments, nonEmpty.size());
+      return "/" + String.join("/", suffix);
+    }
+
+    private static int countPathSegments(String path) {
+      int count = 0;
+      for (String part : path.split("/", -1)) {
+        if (!part.isEmpty()) {
+          count++;
+        }
+      }
+      return count;
+    }
+
+    private static String ensureLeadingSlash(String path) {
+      return path.startsWith("/") ? path : "/" + path;
     }
 
     protected ManagedResource managedResource;

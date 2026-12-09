@@ -147,6 +147,9 @@ curl -X DELETE 'http://localhost:8983/solr/techproducts/schema/analysis/stopword
 curl -X DELETE 'http://localhost:8983/solr/techproducts/schema/analysis/stopwords/english/hansestadt%20hamburg'
 ----
 
+Jetty still rejects `%`, `\`, an encoded `/`, and `//` in the path with HTTP 400.
+A segment that is `.` or `..`, or a trailing `/`, also does not reach the managed child resource as written.
+
 NOTE: PUT/POST is used to add terms to an existing list instead of replacing the list entirely.
 This is because it is more common to add a term to an existing list than it is to replace a list altogether, so the API favors the more common approach of incrementally adding terms especially since deleting individual terms is also supported.
 
