@@ -233,16 +233,39 @@ class JvmProcessManager : ProcessManager {
 /** Owner checks fail closed: a process whose owner cannot be read is not ours. */
 internal fun isOwnedBy(me: String?, owner: String?): Boolean = me != null && owner != null && owner == me
 
-/** Reads limits from `/proc/self/limits`, which only exists on Linux. */
-class JvmUserLimits : UserLimitsReader {
+/** Reads limits from `/proc/self/limits` on Linux and from the shell's `ulimit` on other Unix systems such as macOS. */
+class JvmUserLimits(
+    private val windows: Boolean = OperatingSystem.current == OperatingSystem.Windows,
+) : UserLimitsReader {
     override fun read(): UserLimits? {
         val file = File("/proc/self/limits")
-        if (!file.isFile) return null
         return try {
-            parseProcLimits(file.readText())
+            when {
+                file.isFile -> parseProcLimits(file.readText())
+                // macOS and other Unix systems without /proc: ask the shell, as bin/solr did
+                !windows -> parseUlimitOutput(shellLimits())
+                else -> null
+            }
         } catch (_: Exception) {
             null
         }
+    }
+
+    /** The output of `ulimit` for each [UserLimits.UserLimitType], one per line. */
+    private fun shellLimits(): String {
+        val script = UserLimits.UserLimitType.entries.joinToString("; ") { "ulimit -${it.flag}" }
+        val process = ProcessBuilder("/bin/sh", "-c", script).redirectError(Redirect.DISCARD).start()
+        process.outputStream.close()
+        val output = process.inputStream.bufferedReader().use { it.readText() }
+        if (!process.waitFor(LIMITS_TIMEOUT_SECONDS, TimeUnit.SECONDS) || process.exitValue() != 0) {
+            process.destroyForcibly()
+            throw IOException("ulimit failed")
+        }
+        return output
+    }
+
+    private companion object {
+        const val LIMITS_TIMEOUT_SECONDS = 10L
     }
 }
 
