@@ -186,8 +186,14 @@ public class SchemaManager {
         }
         SolrResourceLoader loader = req.getCore().getResourceLoader();
         if (loader instanceof ZkSolrResourceLoader zkLoader) {
-          String schemaXml = managedIndexSchema.persistToString();
-
+          String schemaXml;
+          try {
+            schemaXml = managedIndexSchema.persistToString();
+          } catch (SolrException e) {
+            log.warn(errorMsg);
+            errors = List.of(Map.of(CommandOperation.ERR_MSGS, errorMsg + e.getMessage()));
+            break;
+          }
           try {
             SolrConfigHandler configHandler =
                 ((SolrConfigHandler) req.getCore().getRequestHandler("/config"));

@@ -205,9 +205,12 @@ public class TestSchemaXmlWriter extends SolrTestCase {
     assertEquals(value, meta.getTextContent());
   }
 
-  /** What the writer wrote before, for every string it can still store without a change. */
+  /**
+   * Strings with no tab, newline, carriage return or character XML cannot store are escaped as
+   * {@link XML#escapeAttributeValue} and {@link XML#escapeCharData} escape them.
+   */
   @Test
-  public void testOtherStringsAreWrittenAsBefore() throws Exception {
+  public void testPlainStringsAreEscapedAsXmlUtilDoes() throws Exception {
     for (int iter = atLeast(200); iter > 0; iter--) {
       String value = randomStorableString();
       String xml = write(List.of(field("title", value)), Map.of("k", value));
