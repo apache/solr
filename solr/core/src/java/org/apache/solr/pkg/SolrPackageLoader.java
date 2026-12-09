@@ -82,12 +82,13 @@ public class SolrPackageLoader implements Closeable {
     return Collections.emptyMap();
   }
 
-  public void refreshPackageConf() {
-    log.debug(
-        "{} updated to version {}", ZkStateReader.SOLR_PKGS_PATH, packageAPI.pkgs.znodeVersion);
+  public synchronized void refreshPackageConf() {
+    // One snapshot for both the diff and myCopy; pkgs may be replaced concurrently
+    final PackageAPI.Packages snapshot = packageAPI.pkgs;
+    log.debug("{} updated to version {}", ZkStateReader.SOLR_PKGS_PATH, snapshot.znodeVersion);
 
     List<SolrPackage> updated = new ArrayList<>();
-    Map<String, List<PackageAPI.PkgVersion>> modified = getModified(myCopy, packageAPI.pkgs);
+    Map<String, List<PackageAPI.PkgVersion>> modified = getModified(myCopy, snapshot);
 
     for (Map.Entry<String, List<PackageAPI.PkgVersion>> e : modified.entrySet()) {
       if (e.getValue() != null) {
@@ -110,7 +111,7 @@ public class SolrPackageLoader implements Closeable {
     for (SolrCore core : coreContainer.getCores()) {
       core.getPackageListeners().packagesUpdated(updated);
     }
-    myCopy = packageAPI.pkgs;
+    myCopy = snapshot;
   }
 
   public Map<String, List<PackageAPI.PkgVersion>> getModified(
@@ -143,7 +144,7 @@ public class SolrPackageLoader implements Closeable {
     return changed;
   }
 
-  public void notifyListeners(String pkg) {
+  public synchronized void notifyListeners(String pkg) {
     SolrPackage p = packageClassLoaders.get(pkg);
     if (p != null) {
       List<SolrPackage> l = Collections.singletonList(p);
