@@ -333,25 +333,6 @@ public class OfflineIndexingManagerTest extends SolrCloudTestCase {
   }
 
   @Test
-  public void testPartiallyStoredConfigSetIsWrittenAgain() throws Exception {
-    final String backupName = newBackupName();
-    final OfflineIndexingManager manager = builder(backupName).shards(1).start();
-    final Path zkStateDir = collectionDir(backupName).resolve("zk_backup_0");
-    final Path storedConfig = zkStateDir.resolve("configs").resolve(CONFIG);
-    // What an upload that crashed partway through storing the configset leaves behind
-    Files.createDirectories(storedConfig);
-    Files.writeString(storedConfig.resolve("solrconfig.xml"), "<trunc");
-
-    final List<String> ids = ids("p", 20);
-    build(manager, ids);
-    assertEquals(
-        Files.readString(conf.resolve("solrconfig.xml")),
-        Files.readString(storedConfig.resolve("solrconfig.xml")));
-    restore(backupName, "partial_config", 1);
-    assertRestored("partial_config", ids, Map.of("shard1", (long) ids.size()));
-  }
-
-  @Test
   public void testInvalidBuilds() throws Exception {
     SolrException e =
         expectThrows(
@@ -386,6 +367,6 @@ public class OfflineIndexingManagerTest extends SolrCloudTestCase {
             () -> manager.indexCore(2, List.<SolrInputDocument>of().iterator()));
     assertTrue(e.getMessage(), e.getMessage().contains("No core 2"));
     e = expectThrows(SolrException.class, manager::finish);
-    assertTrue(e.getMessage(), e.getMessage().contains("not completely stored"));
+    assertTrue(e.getMessage(), e.getMessage().contains("has uploads for shards []"));
   }
 }

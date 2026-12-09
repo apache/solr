@@ -417,8 +417,6 @@ public final class OfflineIndexingManager implements Serializable {
                 .getShardBackupIdFor(shardName)
                 .orElse(null);
 
-    uploadConfigSetIfAbsent(repository);
-
     final IncrementalShardSnapshotResponse response =
         new IncrementalShardBackup(
                 repository,
@@ -441,11 +439,6 @@ public final class OfflineIndexingManager implements Serializable {
   public int finish() throws IOException {
     try (BackupRepository repository = repositorySupplier.get()) {
       ensureNotFinalized(repository);
-      if (!repository.exists(configSetCompleteMarker(repository))) {
-        throw new SolrException(
-            ErrorCode.BAD_REQUEST,
-            "Configset [" + configName + "] was not completely stored by any shard upload");
-      }
       final BackupFilePaths paths = new BackupFilePaths(repository, backupPath);
       final Set<String> uploadedShards = new HashSet<>();
       for (ShardBackupId id : shardBackupIdsOfThisPoint(repository, paths)) {
@@ -496,6 +489,7 @@ public final class OfflineIndexingManager implements Serializable {
       final BackupManager backupManager =
           BackupManager.forOfflineBackup(repository, backupPath, backupId);
       backupManager.createZkStateDir();
+      writeConfigSet(repository);
       backupManager.writeCollectionState(collection, buildCollectionState(shardNames));
       // Written last: a backup point only becomes visible once its properties file exists
       backupManager.writeBackupProperties(props);
@@ -521,32 +515,12 @@ public final class OfflineIndexingManager implements Serializable {
         configName);
   }
 
-  /**
-   * The marker written once the configset is completely stored. It sits beside the configset's
-   * directory, not in it, so a restore doesn't copy it into the configset.
-   */
-  private URI configSetCompleteMarker(BackupRepository repository) {
-    return repository.resolve(
-        backupPath,
-        BackupFilePaths.getZkStateDir(backupId),
-        "configset_" + configName + ".complete");
-  }
-
-  /**
-   * Stores the configset in the point, unless an upload already stored it completely. Without the
-   * marker, e.g. after an upload crashed partway, the configset is written again in full.
-   */
-  private void uploadConfigSetIfAbsent(BackupRepository repository) throws IOException {
-    final URI completeMarker = configSetCompleteMarker(repository);
-    if (repository.exists(completeMarker)) {
-      return;
-    }
-    final URI zkStateDir =
-        repository.resolveDirectory(backupPath, BackupFilePaths.getZkStateDir(backupId));
+  /** Stores the configset in the point, as RESTORE expects it. */
+  private void writeConfigSet(BackupRepository repository) throws IOException {
     final URI dest = configSetDir(repository);
-    repository.createDirectory(zkStateDir);
     repository.createDirectory(
-        repository.resolveDirectory(zkStateDir, BackupManager.CONFIG_STATE_DIR));
+        repository.resolveDirectory(
+            backupPath, BackupFilePaths.getZkStateDir(backupId), BackupManager.CONFIG_STATE_DIR));
     repository.createDirectory(dest);
     for (Map.Entry<String, byte[]> file : configSetFiles.entrySet()) {
       final String[] parts = file.getKey().split("/");
@@ -558,10 +532,6 @@ public final class OfflineIndexingManager implements Serializable {
       try (OutputStream out = repository.createOutput(repository.resolve(dest, parts))) {
         out.write(file.getValue());
       }
-    }
-    // Written last: the configset only counts as stored once every file is
-    try (OutputStream out = repository.createOutput(completeMarker)) {
-      out.write(configName.getBytes(StandardCharsets.UTF_8));
     }
     if (log.isInfoEnabled()) {
       log.info("Stored configset {} in backup point {}", configName, backupId.getId());
