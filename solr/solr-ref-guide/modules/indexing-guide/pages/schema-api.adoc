@@ -283,6 +283,7 @@ curl -X DELETE 'http://localhost:8983/api/collections/techproducts/schema/dynami
 The `replace-dynamic-field` command replaces a dynamic field rule in your schema.
 Note that you must supply the full definition for a dynamic field rule - this command will *not* partially modify a dynamic field rule's definition.
 If the dynamic field rule does not exist in the schema an error is thrown.
+The V2 `PUT` request is an upsert: it replaces the dynamic field rule if it exists and creates it otherwise.
 Unless the command has a `meta` object, the dynamic field keeps its metadata; see <<Metadata in Schema Changes>>.
 
 All of the properties available when editing the schema can be passed with the POST request.
@@ -436,6 +437,7 @@ curl -X DELETE 'http://localhost:8983/api/collections/techproducts/schema/fieldt
 The `replace-field-type` command replaces a field type in your schema.
 Note that you must supply the full definition for a field type - this command will *not* partially modify a field type's definition.
 If the field type does not exist in the schema an error is thrown.
+The V2 `PUT` request is an upsert: it replaces the field type if it exists and creates it otherwise.
 Unless the command has a `meta` object, the field type keeps its metadata; see <<Metadata in Schema Changes>>.
 
 All of the field type properties available when editing the schema by hand are available for use in a POST request.

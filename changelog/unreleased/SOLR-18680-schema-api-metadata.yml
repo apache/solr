@@ -1,5 +1,5 @@
 title: >
-  Schema metadata API: add, replace and read field, dynamic field and field type metadata.
+  Schema API reads and writes field, dynamic field and field type metadata. Reads return `meta` with `includeMetadata=true`. Replacing an element keeps its metadata unless the command has a `meta` object. A change to metadata only reports `reindexRequired: false` in the response header. The new `set-schema-meta` bulk command sets the schema-level metadata. The v2 PUT on dynamicfields/{name} and fieldtypes/{name} now replaces an existing element (upsert) instead of failing, as documented.
 type: added
 authors:
   - name: Andrzej Białecki
