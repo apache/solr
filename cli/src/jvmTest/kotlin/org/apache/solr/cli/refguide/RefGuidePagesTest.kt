@@ -52,6 +52,7 @@ class RefGuidePagesTest {
         val host by option("-z", "--zk-host", metavar = "host:port", help = "ZooKeeper to use.").required()
         val timeout by option("--timeout", metavar = "ms", help = "Timeout.").default("30000")
         val recursive by option("-r", "--recursive", help = "Recurse.").flag()
+        val user by option("--user", metavar = "name", help = "User; solr by default.").default("solr")
         val source by argument(help = "What to copy.")
         val target by argument(help = "Where to.").optional()
         override fun run() = Unit
@@ -81,6 +82,7 @@ class RefGuidePagesTest {
         assertContains(page, "*-z*, *--zk-host*=_host:port_::\n  *(required)* ZooKeeper to use.\n")
         assertContains(page, "*--timeout*=_ms_::\n  Timeout. Default: `30000`.\n")
         assertContains(page, "*-r*, *--recursive*::\n  Recurse.\n")
+        assertContains(page, "*--user*=_name_::\n  User; solr by default.\n")
         assertContains(page, "_<source>_::\n  *(required)* What to copy.\n")
         assertContains(page, "_<target>_::\n  Where to.\n")
         assertContains(page, "== Notes\n\n....\nCopy all:  solr zk cp -r zk:/ /dir\n....\n")

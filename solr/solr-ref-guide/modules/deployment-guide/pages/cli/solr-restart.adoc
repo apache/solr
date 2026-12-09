@@ -59,7 +59,7 @@ Stop the Solr node on the port, if any, and start it again.
   Sets the min (-Xms) and max (-Xmx) heap size for the JVM, such as: -m 4g. Defaults to 512m.
 
 *--cloud*, *--user-managed*::
-  Start Solr in SolrCloud mode (default) or in user-managed (standalone) mode. Default: `Cloud`.
+  Start Solr in SolrCloud mode (default) or in user-managed (standalone) mode.
 
 *--jvm-opts*=_opts_::
   Additional parameters for the JVM, quoted, such as: --jvm-opts "-Dfoo=bar -Xss512k".

@@ -62,7 +62,7 @@ Run a streaming expression in Solr or in the CLI and print its tuples, one per l
   Print a header line with the field names.
 
 *--delimiter*=_text_::
-  Text between fields; three spaces by default. Default: `   `.
+  Text between fields; three spaces by default.
 
 *--array-delimiter*=_text_::
   Text between the values of a multi-valued field. Default: `|`.

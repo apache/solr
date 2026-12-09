@@ -35,7 +35,7 @@ Stop and disable the service, and remove its unit and the symlink to the install
 == Options
 
 *--service-name*=_name_::
-  Name of the service; solr by default. Default: `solr`.
+  Name of the service; solr by default.
 
 *-h*, *--help*::
   Show this message and exit
