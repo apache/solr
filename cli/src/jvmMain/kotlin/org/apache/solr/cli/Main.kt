@@ -91,7 +91,7 @@ fun solrCommand(
     withService: Boolean = platform.serviceHost != null,
 ): SolrCommand = SolrCommand()
     .subcommands(
-        VersionCommand(), // TODO Validate usage of version command
+        VersionCommand(),
         StartCommand()
             .subcommands(
                 ExampleCommand(),

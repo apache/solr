@@ -17,8 +17,8 @@
 
 package org.apache.solr.cli.instance
 
-import org.apache.solr.cli.Constants
 import org.apache.solr.cli.domain.UrlScheme
+import org.apache.solr.cli.settings.SettingKeys
 
 /** Reads what the Jetty start command line of a running Solr says about its endpoint. */
 internal object SolrArguments {
@@ -29,7 +29,7 @@ internal object SolrArguments {
     fun portArgument(port: Int): String = "$PORT_PROPERTY$port"
 
     /** The value of `-Dsolr.port.listen`, or the default port if the arguments do not set it. */
-    fun port(arguments: List<String>?): Int = listenPort(arguments) ?: Constants.DEFAULT_SOLR_PORT
+    fun port(arguments: List<String>?): Int = listenPort(arguments) ?: SettingKeys.PORT.default!!
 
     /** The value of `-Dsolr.port.listen`, `null` if the arguments do not set it. */
     fun listenPort(arguments: List<String>?): Int? =
