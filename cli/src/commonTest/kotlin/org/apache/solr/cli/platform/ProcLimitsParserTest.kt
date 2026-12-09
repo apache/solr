@@ -19,6 +19,7 @@ package org.apache.solr.cli.platform
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class ProcLimitsParserTest {
 
@@ -44,5 +45,19 @@ class ProcLimitsParserTest {
     fun missingLinesAreUnlimited() {
         val limits = parseProcLimits("Limit Soft Hard Units\n")
         assertEquals(-1L, limits.openFiles)
+    }
+
+    @Test
+    fun parsesUlimitOutputWithMemoryInBytes() {
+        val limits = parseUlimitOutput("1048576\n2666\nunlimited\n4\n")
+        assertEquals(1048576L, limits.openFiles)
+        assertEquals(2666L, limits.maxProcesses)
+        assertEquals(-1L, limits.virtualMemory)
+        assertEquals(4096L, limits.maxMemory)
+    }
+
+    @Test
+    fun incompleteUlimitOutputIsRefused() {
+        assertFailsWith<IllegalArgumentException> { parseUlimitOutput("1024\n") }
     }
 }

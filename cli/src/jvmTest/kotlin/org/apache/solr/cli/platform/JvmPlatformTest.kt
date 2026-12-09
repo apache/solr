@@ -199,3 +199,18 @@ class ExecutableFinderTest {
         assertEquals(tool.path, finder.find("mytool"))
     }
 }
+
+class JvmUserLimitsTest {
+    @Test
+    fun limitsAreReadOnEveryUnix() {
+        assumeTrue(OperatingSystem.current != OperatingSystem.Windows, "Windows has no user limits")
+        val limits = assertNotNull(JvmUserLimits().read())
+        assertTrue(limits.isOpenFilesUnlimited || limits.openFiles > 0, limits.toString())
+    }
+
+    @Test
+    fun windowsHasNone() {
+        assumeTrue(!File("/proc/self/limits").isFile)
+        assertNull(JvmUserLimits(windows = true).read())
+    }
+}

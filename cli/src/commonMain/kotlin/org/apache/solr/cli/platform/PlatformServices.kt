@@ -136,6 +136,26 @@ interface PlatformServices {
 expect fun platformServices(): PlatformServices
 
 /**
+ * Parses the output of `ulimit -n; ulimit -u; ulimit -v; ulimit -m`, the order of
+ * [UserLimits.UserLimitType]: one value per line, `unlimited` or a number. The memory limits are
+ * in kilobytes there and in bytes in [UserLimits], as `/proc/self/limits` has them.
+ */
+fun parseUlimitOutput(text: String): UserLimits {
+    val values = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    require(values.size == UserLimits.UserLimitType.entries.size) { "Unexpected ulimit output: $text" }
+    fun value(type: UserLimits.UserLimitType, scale: Long = 1): Long {
+        val raw = values[type.ordinal]
+        return if (raw == "unlimited") -1 else requireNotNull(raw.toLongOrNull()) { "Unexpected ulimit value $raw" } * scale
+    }
+    return UserLimits(
+        openFiles = value(UserLimits.UserLimitType.OpenFiles),
+        maxProcesses = value(UserLimits.UserLimitType.MaxProcesses),
+        virtualMemory = value(UserLimits.UserLimitType.VirtualMemory, scale = 1024),
+        maxMemory = value(UserLimits.UserLimitType.MaxMemory, scale = 1024),
+    )
+}
+
+/**
  * Parses the content of Linux' `/proc/self/limits`. Missing and `unlimited` entries are -1.
  */
 fun parseProcLimits(text: String): UserLimits {

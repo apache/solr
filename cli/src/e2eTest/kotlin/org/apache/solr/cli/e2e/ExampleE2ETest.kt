@@ -24,7 +24,7 @@ import org.junit.jupiter.api.BeforeAll
 /** Port of the CATS `ExampleTest`: the cloud example started once for the class. */
 class ExampleE2ETest : SolrCliTestBase() {
 
-    private val linux = System.getProperty("os.name").startsWith("Linux")
+    private val windows = System.getProperty("os.name").startsWith("Windows")
 
     @BeforeAll
     fun startExample() {
@@ -62,8 +62,8 @@ class ExampleE2ETest : SolrCliTestBase() {
         )
         val server = " --server-dir \"\${TEST_DIR}/missing-server\""
         val start = session.runFail("start$server").assertContains("not found")
-        // the CLI reads the user limits from /proc, which only Linux has
-        if (linux) start.assertContains("Your open file limit")
+        // Windows has no user limits
+        if (!windows) start.assertContains("Your open file limit")
         session.runFail("start example films$server")
             .assertContains("not found")
             .assertNotContains("solr.ulimit.checks.enabled")
