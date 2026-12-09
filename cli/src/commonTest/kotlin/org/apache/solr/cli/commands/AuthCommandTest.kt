@@ -275,4 +275,17 @@ class AuthCommandTest {
         assertEquals(1, result.code, result.all)
         assertContains(result.err, "give the credentials of an admin with --prompt or --credentials, or ZooKeeper with --zk-host.")
     }
+
+    @Test
+    fun atATerminalDisableAsksFirst() {
+        zk.nodes["/security.json"] = """{"authentication":{}}"""
+        platform.interactive = true
+        platform.lines += "n"
+        val result = auth("disable", "-z", "zk1:2181")
+        assertEquals(1, result.code, result.all)
+        assertContains(result.out, "Disable authentication? Anyone who reaches Solr can then use it. [y/N] ")
+        assertEquals("""{"authentication":{}}""", zk.nodes["/security.json"])
+        assertEquals(0, auth("disable", "-z", "zk1:2181", "--yes").code)
+        assertEquals("{}", zk.nodes["/security.json"])
+    }
 }

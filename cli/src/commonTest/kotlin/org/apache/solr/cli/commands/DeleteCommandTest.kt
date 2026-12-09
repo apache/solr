@@ -21,6 +21,7 @@ import io.ktor.http.HttpStatusCode
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlinx.coroutines.runBlocking
 import org.apache.solr.cli.runCli
 import org.apache.solr.cli.testing.FakePlatformServices
@@ -110,5 +111,31 @@ class DeleteCommandTest {
         assertEquals(0, result.code, result.all)
         assertEquals(listOf("http://h:8983/api/cores/films/unload"), calls("POST"))
         assertContains(result.out, "Deleted core 'films'")
+    }
+
+    @Test
+    fun atATerminalDeleteAsksFirst() {
+        platform.interactive = true
+        platform.lines += "n"
+        val refused = delete("-c", "films", "--delete-config", "-s", "http://h:8983")
+        assertEquals(1, refused.code, refused.all)
+        assertContains(refused.out, "Delete collection 'films' and all its data, and its configset 'films_conf' if unused? [y/N] ")
+        assertContains(refused.err, "Aborted; nothing was changed.")
+        assertEquals(emptyList(), calls("DELETE"))
+
+        platform.lines += "y"
+        assertEquals(0, delete("-c", "films", "-s", "http://h:8983").code)
+        assertEquals(listOf("http://h:8983/api/collections/films"), calls("DELETE"))
+    }
+
+    @Test
+    fun yesAndScriptsAreNotAsked() {
+        platform.interactive = true
+        val result = delete("-c", "films", "--yes", "-s", "http://h:8983")
+        assertEquals(0, result.code, result.all)
+        assertFalse("[y/N]" in result.out)
+        platform.interactive = false
+        assertEquals(0, delete("-c", "films", "-s", "http://h:8983").code)
+        assertEquals(2, calls("DELETE").size)
     }
 }

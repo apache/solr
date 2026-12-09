@@ -19,6 +19,8 @@ package org.apache.solr.cli.commands.snapshot
 
 import com.github.ajalt.clikt.core.Context
 import org.apache.solr.cli.EchoUtils.success
+import org.apache.solr.cli.options.confirm
+import org.apache.solr.cli.options.yesOption
 
 /** Deletes a named snapshot of a collection. */
 internal class DeleteCommand : SnapshotSubcommand(name = "delete") {
@@ -27,7 +29,10 @@ internal class DeleteCommand : SnapshotSubcommand(name = "delete") {
 
     private val snapshot by snapshotNameOption()
 
+    private val yes by yesOption()
+
     override suspend fun run() {
+        confirm("Delete snapshot $snapshot of collection $collection?", yes)
         val deleted = withSnapshots("Failed to delete a snapshot with name $snapshot for collection $collection") { it.delete(collection, snapshot) }
         if (deleted) {
             success("Successfully deleted snapshot with name $snapshot for collection $collection")

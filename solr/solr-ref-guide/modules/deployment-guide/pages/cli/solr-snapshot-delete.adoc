@@ -55,5 +55,8 @@ Delete a snapshot of a collection.
 *--snapshot-name*=_name_::
   *(required)* Name of the snapshot.
 
+*--yes*::
+  Do not ask for confirmation; a command only asks when it runs at a terminal.
+
 *-h*, *--help*::
   Show this message and exit

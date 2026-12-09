@@ -55,6 +55,9 @@ Remove a ZooKeeper node.
 *-r*, *--recursive*::
   Also remove everything below the znode.
 
+*--yes*::
+  Do not ask for confirmation; a command only asks when it runs at a terminal.
+
 *-h*, *--help*::
   Show this message and exit
 

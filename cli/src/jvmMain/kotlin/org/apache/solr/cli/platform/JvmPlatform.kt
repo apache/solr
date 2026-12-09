@@ -80,6 +80,12 @@ object JvmPlatformServices : PlatformServices {
     override fun guessMimeType(file: String): String = FileTypes.guessMimeType(Path.of(file))
     override suspend fun readStdin(): ByteArray = runInterruptible(Dispatchers.IO) { System.`in`.readBytes() }
 
+    // From Java 22 on, there is a console even when the streams are redirected, and isTerminal says which
+    override val interactive: Boolean
+        get() = System.console()?.let { console ->
+            runCatching { console.javaClass.getMethod("isTerminal").invoke(console) as Boolean }.getOrDefault(true)
+        } ?: false
+
     override fun readPassword(prompt: String): String? = System.console()?.readPassword("%s", prompt)?.let(::String)
 
     override fun localStreams(connection: String, credentials: String?): StreamEngine = SolrJStreamEngine(connection, credentials)

@@ -172,6 +172,8 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
   `create` no longer overwrites the configset of an existing collection
 - `delete -f`/`--force`, a no-op since 11.0, is gone
 - `delete` of a core says `Deleted core '<name>'` when done
+- At a terminal, `delete` asks before it deletes, as do `snapshot delete`, `zk rm --recursive` and
+  `auth disable`; `--yes` skips the question, and nothing is asked when input or output is no terminal
 
 ## `healthcheck`
 

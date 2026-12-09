@@ -222,4 +222,14 @@ class SnapshotCommandTest {
                  "shardId":"shard1","leader":true,"files":["segments_2"]}],"shards":["shard1"]}}}
         """.trimIndent()
     }
+
+    @Test
+    fun atATerminalDeleteAsksFirst() {
+        platform.interactive = true
+        platform.lines += ""
+        val result = solr("snapshot", "delete", "-c", "films", "--snapshot-name", "snapshot1", "-s", "http://h:8983")
+        assertEquals(1, result.code, result.all)
+        assertContains(result.out, "Delete snapshot snapshot1 of collection films? [y/N] ")
+        assertTrue(platform.calls.none { it.method == "DELETE" })
+    }
 }

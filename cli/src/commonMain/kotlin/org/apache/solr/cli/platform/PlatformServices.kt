@@ -113,6 +113,9 @@ interface PlatformServices {
     /** The host's systemd, for `service`; `null` where there is none. */
     val serviceHost: ServiceHost? get() = null
 
+    /** Whether a person at a terminal runs the CLI: standard input and output are a terminal. */
+    val interactive: Boolean get() = false
+
     /** The next line the user types, `null` at the end of input. */
     fun readLine(): String? = readlnOrNull()
 
