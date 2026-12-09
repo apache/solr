@@ -17,6 +17,11 @@
 
 package org.apache.solr.cli.commands
 
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.Json
 import io.ktor.http.HttpStatusCode
 import kotlin.random.Random
 import kotlin.test.Test
@@ -85,6 +90,18 @@ class StatusCommandTest {
         assertContains(result.out, "\"liveNodes\": \"2\"")
         assertContains(result.out, "\"collections\": \"1\"")
         assertContains(result.out, "\"ZooKeeper\": \"127.0.0.1:9983\"")
+    }
+
+    @Test
+    fun jsonListsTheNodesWithTheirStatus() {
+        platform.processes.solr(100, 8983)
+        val result = status("--output", "json")
+        assertEquals(0, result.code, result.all)
+        val node = Json.parseToJsonElement(result.out).jsonArray.single().jsonObject
+        assertEquals(100, node["pid"]!!.jsonPrimitive.int)
+        assertEquals(8983, node["port"]!!.jsonPrimitive.int)
+        assertEquals("11.0.0", node["status"]!!.jsonObject["version"]!!.jsonPrimitive.content)
+        assertEquals("[]", status("--output", "json", "-p", "8985").out.trim())
     }
 
     @Test

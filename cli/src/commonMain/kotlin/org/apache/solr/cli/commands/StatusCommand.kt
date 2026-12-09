@@ -32,6 +32,10 @@ import com.github.ajalt.clikt.parameters.types.restrictTo
 import io.ktor.http.Url
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.io.files.Path
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.apache.solr.cli.EchoUtils.err
 import org.apache.solr.cli.EchoUtils.info
 import org.apache.solr.cli.domain.SolrProcess
@@ -42,6 +46,8 @@ import org.apache.solr.cli.http.normalizeSolrUrl
 import org.apache.solr.cli.instance.InstanceDiscovery
 import org.apache.solr.cli.instance.InstanceOptions
 import org.apache.solr.cli.instance.PidFiles
+import org.apache.solr.cli.options.OutputFormat
+import org.apache.solr.cli.options.outputFormatOption
 import org.apache.solr.cli.platform.platform
 import org.apache.solr.cli.services.SolrProbe
 import org.apache.solr.cli.settings.SettingKeys
@@ -69,6 +75,8 @@ internal class StatusCommand : SuspendingCliktCommand(name = "status") {
         .help("Credentials as username:password; at a terminal, a username alone asks for the password.")
 
     private val shortFormat by option("--short").help("Print only the URLs of the nodes.").flag()
+
+    private val output by outputFormatOption()
 
     private val maxWaitSecs by option("--max-wait-secs", metavar = "seconds")
         .help("Wait up to this many seconds for the Solr to come online; a node that asks for credentials counts as online.")
@@ -110,14 +118,40 @@ internal class StatusCommand : SuspendingCliktCommand(name = "status") {
     private suspend fun statusOfPort(probe: SolrProbe, port: Int) {
         val process = discovery().find(port)
         if (process == null) {
+            if (json) echo("[]")
             err(message = "Could not find a running Solr on port $port")
             throw ProgramResult(1)
         }
+        if (json) return printJson(probe, listOf(process))
         printProcess(probe, process)
+    }
+
+    private val json get() = output == OutputFormat.JSON && !shortFormat && maxWaitSecs == 0
+
+    /** The nodes as a JSON array of their pid, port, URL and status; `status` is missing for a node that is not online. */
+    private suspend fun printJson(probe: SolrProbe, processes: List<SolrProcess>) {
+        val nodes = processes.map { process ->
+            buildJsonObject {
+                put("pid", process.pid)
+                put("port", process.port)
+                put("url", process.localUrl)
+                statusOrNull(probe, process.localUrl)?.let { put("status", it) }
+            }
+        }
+        echo(JsonArray(nodes).toPrettyString<JsonArray>())
+    }
+
+    /** The status of the Solr at [baseUrl], `null` if it is not online; auth and TLS errors end the command. */
+    private suspend fun statusOrNull(probe: SolrProbe, baseUrl: String): JsonObject? = try {
+        probe.status(baseUrl)
+    } catch (e: SolrApiException) {
+        if (e.error is SolrApiError.Unauthorized || e.error is SolrApiError.Forbidden || e.error is SolrApiError.Tls) throw e
+        null
     }
 
     private suspend fun statusOfAll(probe: SolrProbe) {
         val processes = discovery().findAll().sortedBy { it.port }
+        if (json) return printJson(probe, processes)
         if (processes.isEmpty()) {
             if (!shortFormat) info("No Solr nodes are running.")
             return

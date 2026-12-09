@@ -52,5 +52,8 @@ Print the version of the CLI's Solr installation and, with --solr-url, of a runn
 *-u*, *--credentials*=_user[:password]_::
   Credentials as username:password; at a terminal, a username alone asks for the password.
 
+*--output*=_format_::
+  Print the result as text or as JSON, for scripts. Default: `TEXT`.
+
 *-h*, *--help*::
   Show this message and exit

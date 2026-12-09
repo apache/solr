@@ -46,6 +46,9 @@ Show the status of the Solr nodes on this machine, or of the Solr at a URL.
 *--short*::
   Print only the URLs of the nodes.
 
+*--output*=_format_::
+  Print the result as text or as JSON, for scripts. Default: `TEXT`.
+
 *--max-wait-secs*=_seconds_::
   Wait up to this many seconds for the Solr to come online; a node that asks for credentials counts as online. Default: `0`.
 
