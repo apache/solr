@@ -46,6 +46,8 @@
 *** xref:cli/solr-service.adoc[service]
 **** xref:cli/solr-service-install.adoc[install]
 **** xref:cli/solr-service-uninstall.adoc[uninstall]
+*** xref:cli/solr-settings.adoc[settings]
+**** xref:cli/solr-settings-show.adoc[show]
 *** xref:cli/solr-snapshot.adoc[snapshot]
 **** xref:cli/solr-snapshot-create.adoc[create]
 **** xref:cli/solr-snapshot-delete.adoc[delete]

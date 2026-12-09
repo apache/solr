@@ -24,6 +24,15 @@ class MissingSettingException(key: SettingKey<*>) :
 /** Prefix of the unknown config file keys that are passed to the node as system properties. */
 internal const val NODE_PROPERTY_PREFIX = "solr."
 
+/** [SettingValue.origin] of a value from the config file. */
+const val CONFIG_FILE_ORIGIN = "config file"
+
+/** [SettingValue.origin] of a key's default. */
+const val DEFAULT_ORIGIN = "default"
+
+/** The raw value of a setting and where it comes from: a source's [SettingsSource.origin], or [DEFAULT_ORIGIN]. */
+data class SettingValue(val raw: String, val origin: String)
+
 /** Resolves settings from [sources], in order of precedence, falling back to the key's default. */
 class Settings(private val sources: List<SettingsSource>) {
 
@@ -37,12 +46,28 @@ class Settings(private val sources: List<SettingsSource>) {
 
     operator fun <T> get(key: SettingKey<T>): T = getOrNull(key) ?: throw MissingSettingException(key)
 
+    /** The raw value of [key] and its origin, the default included; `null` if the key has no value. */
+    fun valueOf(key: SettingKey<*>): SettingValue? {
+        for (source in sources) {
+            val raw = source.get(key.key) ?: continue
+            return SettingValue(raw, source.origin(key.key))
+        }
+        val default = key.default ?: return null
+        return SettingValue(if (default is List<*>) default.joinToString(LIST_SEPARATOR) else default.toString(), DEFAULT_ORIGIN)
+    }
+
     /**
      * Entries of the sources that are not settings of the CLI and whose key starts with `solr.`,
      * by key as written: system properties for the node, such as `solr.autoSoftCommit.maxTime`.
      */
-    fun nodeProperties(): Map<String, String> = buildMap {
-        sources.asReversed().forEach { source -> putAll(source.unknownEntries().filterKeys { it.startsWith(NODE_PROPERTY_PREFIX) }) }
+    fun nodeProperties(): Map<String, String> = nodePropertyValues().mapValues { it.value.raw }
+
+    /** [nodeProperties] with the origin of each value. */
+    fun nodePropertyValues(): Map<String, SettingValue> = buildMap {
+        sources.asReversed().forEach { source ->
+            source.unknownEntries().filterKeys { it.startsWith(NODE_PROPERTY_PREFIX) }
+                .forEach { (key, raw) -> put(key, SettingValue(raw, source.origin(key))) }
+        }
     }
 
     /** These settings, with [values] (canonical key to raw value) taking precedence over every source. */

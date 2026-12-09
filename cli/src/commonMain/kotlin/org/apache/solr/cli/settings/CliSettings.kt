@@ -55,6 +55,7 @@ class CliSettings(
     private val fileSource = object : SettingsSource {
         override fun get(key: String): String? = loadedYaml().get(key)
         override fun unknownEntries(): Map<String, String> = loadedYaml().unknownEntries()
+        override fun origin(key: String) = CONFIG_FILE_ORIGIN
     }
 
     /** Keys of the config file that are neither settings of the CLI nor system properties for the node. */

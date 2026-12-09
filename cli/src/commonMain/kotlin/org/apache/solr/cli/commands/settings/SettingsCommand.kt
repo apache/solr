@@ -1,0 +1,77 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.apache.solr.cli.commands.settings
+
+import com.github.ajalt.clikt.command.SuspendingCliktCommand
+import com.github.ajalt.clikt.core.Context
+import com.github.ajalt.clikt.parameters.options.flag
+import com.github.ajalt.clikt.parameters.options.help
+import com.github.ajalt.clikt.parameters.options.option
+import org.apache.solr.cli.commands.CommandGroup
+import org.apache.solr.cli.settings.DEFAULT_ORIGIN
+import org.apache.solr.cli.settings.SettingKeys
+import org.apache.solr.cli.settings.SettingValue
+import org.apache.solr.cli.settings.cliSettings
+import org.apache.solr.cli.settings.displayValue
+import org.apache.solr.cli.settings.settings
+
+/** `solr settings`: the CLI's own settings, from environment variables and the config file. */
+internal class SettingsCommand : CommandGroup(name = "settings") {
+    override fun help(context: Context) = "Show and check the settings of bin/solr, from environment variables and the config file."
+}
+
+/** Prints every setting that has a value, with the value and where it comes from. */
+internal class ShowCommand : SuspendingCliktCommand(name = "show") {
+
+    override fun help(context: Context) =
+        "Print every setting that has a value, where the value comes from (an environment variable, the config file or the default), " +
+            "and the config file keys passed to the nodes. Passwords and credentials are masked."
+
+    private val onlySet by option("--only-set").help("Leave out the settings that have only their default.").flag()
+
+    override suspend fun run() {
+        val settings = settings()
+        echo("Config file: " + (cliSettings().configPath ?: "none (set --config or SOLR_CONFIG)"))
+        val rows = SettingKeys.all.mapNotNull { key -> settings.valueOf(key)?.let { key.key to it } }
+            .filterNot { onlySet && it.second.origin == DEFAULT_ORIGIN }
+        echo()
+        echoRows(rows)
+        val nodeProperties = settings.nodePropertyValues().toList()
+        if (nodeProperties.isNotEmpty()) {
+            echo("\nPassed to the nodes as system properties:")
+            echoRows(nodeProperties)
+        }
+    }
+
+    private fun echoRows(rows: List<Pair<String, SettingValue>>) {
+        if (rows.isEmpty()) {
+            echo("No settings.")
+            return
+        }
+        val shown = rows.map { (key, value) -> Triple(key, displayValue(key, value.raw), value.origin) }
+        val keyWidth = shown.maxOf { it.first.length }
+        val valueWidth = shown.maxOf { it.second.length }.coerceAtMost(MAX_VALUE_WIDTH)
+        shown.forEach { (key, value, origin) ->
+            echo("${key.padEnd(keyWidth)}  ${value.padEnd(valueWidth)}  ($origin)")
+        }
+    }
+
+    private companion object {
+        const val MAX_VALUE_WIDTH = 40
+    }
+}
