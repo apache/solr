@@ -149,6 +149,14 @@ public class Replica extends ZkNodeProps implements MapWriter {
       this.numReplicasPropertyName = numReplicasPropertyName;
     }
 
+    /**
+     * Whether a replica of this type can serve RealTimeGet (RTG), i.e. the latest data including
+     * uncommitted updates. That is an {@link #NRT} replica or the shard leader.
+     */
+    public boolean isRtgCapable(boolean isLeader) {
+      return this == NRT || isLeader;
+    }
+
     public static Type get(String name) {
       return StrUtils.isNullOrEmpty(name) ? NRT : Type.valueOf(name.toUpperCase(Locale.ROOT));
     }
