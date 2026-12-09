@@ -76,6 +76,17 @@ Solr also converts any environment variable of the form `SOLR_FOO_BAR` to the sy
 SOLR_LOG_LEVEL=debug bin/solr start
 ----
 
+The config file can set system properties too: a key that starts with `solr.` and is not one of the settings below reaches the nodes as a system property, spelled as written.
+List items are joined with commas.
+Options given with `-D` and in `solr.opts` take precedence.
+`bin/solr` warns about other keys it does not know, and ignores them.
+Values of these keys appear in the process list, so keep passwords in the settings meant for them.
+
+[source,yaml]
+----
+solr.autoSoftCommit.maxTime: 3000
+----
+
 `SOLR_OPTS` (`solr.opts`) holds further JVM options for the Solr nodes.
 `SOLR_TOOL_OPTS` (`solr.tool.opts`) holds the JVM options of `bin/solr` itself, which runs in a JVM of its own.
 

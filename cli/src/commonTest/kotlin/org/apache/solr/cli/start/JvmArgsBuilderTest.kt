@@ -30,6 +30,7 @@ import org.apache.solr.cli.instance.InstanceContext
 import org.apache.solr.cli.settings.EnvSource
 import org.apache.solr.cli.settings.MapSource
 import org.apache.solr.cli.settings.Settings
+import org.apache.solr.cli.settings.YamlSource
 
 class JvmArgsBuilderTest {
 
@@ -72,6 +73,28 @@ class JvmArgsBuilderTest {
             mode,
             JavaEnvironment(majorVersion = 21, tmpDir = "/tmp"),
         ).build().unixPaths()
+
+    @Test
+    fun unknownSolrKeysOfTheConfigFileComeBeforeSolrOpts() {
+        val args = JvmArgsBuilder(
+            Settings(listOf(EnvSource(mapOf("SOLR_OPTS" to "-Dsolr.autoSoftCommit.maxTime=1")), YamlSource("solr.autoSoftCommit.maxTime: 3000\n"))),
+            context(),
+            SolrMode.UserManaged,
+            JavaEnvironment(majorVersion = 21, tmpDir = "/tmp"),
+        ).build().javaArgs
+        val fromFile = args.indexOf("-Dsolr.autoSoftCommit.maxTime=3000")
+        assertTrue(fromFile >= 0, args.toString())
+        // the later one wins in Java, so solr.opts overrides the file
+        assertTrue(fromFile < args.indexOf("-Dsolr.autoSoftCommit.maxTime=1"), args.toString())
+    }
+
+    @Test
+    fun theForbiddenConfigsetTypesReachTheNode() {
+        assertContains(
+            settingsPlan("solr.configset.upload.mimetypes.forbidden" to "application/zip").javaArgs,
+            "-Dsolr.configset.upload.mimetypes.forbidden=application/zip",
+        )
+    }
 
     @Test
     fun defaultHeapIs512m() {

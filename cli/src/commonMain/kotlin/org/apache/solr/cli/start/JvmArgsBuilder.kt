@@ -98,6 +98,9 @@ internal class JvmArgsBuilder(
             settings.getOrNull(SettingKeys.LOG4J_PROPS)?.let { add("-Dlog4j.configurationFile=$it") }
             addAll(scriptOptions(sslEnabled, bindHost))
             addAll(securityManager())
+            // the CLI's zk upload and the node's configset API refuse the same types
+            add("-D${SettingKeys.CONFIGSET_FORBIDDEN_MIMETYPES.key}=${settings[SettingKeys.CONFIGSET_FORBIDDEN_MIMETYPES]}")
+            settings.nodeProperties().forEach { (key, value) -> add("-D$key=$value") }
             addAll(settings.getOrNull(SettingKeys.OPTS).orEmpty())
             addAll(extraJvmOpts)
         }

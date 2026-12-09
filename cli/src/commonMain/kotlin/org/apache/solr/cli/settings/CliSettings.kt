@@ -54,7 +54,11 @@ class CliSettings(
 
     private val fileSource = object : SettingsSource {
         override fun get(key: String): String? = loadedYaml().get(key)
+        override fun unknownEntries(): Map<String, String> = loadedYaml().unknownEntries()
     }
+
+    /** Keys of the config file that are neither settings of the CLI nor system properties for the node. */
+    fun ignoredConfigKeys(): List<String> = loadedYaml().unknownEntries().keys.filterNot { it.startsWith(NODE_PROPERTY_PREFIX) }
 
     /** All settings, in the order environment variable, config file, default. */
     val settings: Settings = Settings(listOf(EnvSource(env), fileSource))
