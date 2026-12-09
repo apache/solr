@@ -18,57 +18,15 @@
 package org.apache.solr.cli.options
 
 import com.github.ajalt.clikt.core.ParameterHolder
-import com.github.ajalt.clikt.parameters.groups.mutuallyExclusiveOptions
-import com.github.ajalt.clikt.parameters.groups.single
-import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.help
 import com.github.ajalt.clikt.parameters.options.option
-import com.github.ajalt.clikt.parameters.options.required
-import org.apache.solr.cli.Constants
 
+/** Options several commands share. */
 object CommonOptions {
 
     val ParameterHolder.verboseOption
         get() = option("-v", "--verbose")
             .help("Enable verbose command output.")
             .flag()
-
-    val ParameterHolder.zkHostOption
-        get() = option(
-            "-z", "--zk-host",
-            metavar = "url",
-            envvar = "ZK_HOST",
-            valueSourceKey = "solr.zk.host",
-        ).help("Zookeeper connection string.")
-
-    val ParameterHolder.solrUrlOption
-        get() = option(
-            "-s", "--solr-url",
-            metavar = "url",
-            // envvar = "SOLR_URL", // TODO See if these values are relevant
-            // valueSourceKey = "solr.url",
-        ).help("Base Solr URL, which can be used to determine the zk-host if that's not known.")
-
-    val ParameterHolder.recursiveOption
-        get() = option("-r", "--recursive")
-            .help("Apply the command recursively.")
-            .flag()
-
-    val ParameterHolder.credentialsOption
-        get() = option("-u", "--credentials")
-            .help {
-                """Credentials in the format username:password.
-                |Example: --credentials solr:SolrRocks
-                """.trimMargin()
-            }
-
-    val ParameterHolder.connectionOptions
-        get() = mutuallyExclusiveOptions(zkHostOption, solrUrlOption)
-            .single()
-
-    val ParameterHolder.collectionNameOption
-        get() = option("-c", "--name")
-            .help("Name of the collection.")
-
 }

@@ -55,7 +55,6 @@ import org.apache.solr.cli.settings.settingOption
 import org.apache.solr.cli.settings.settings
 import org.apache.solr.cli.utils.SolrJson
 
-// TODO Consider stop command for remote server as well?
 internal class StopCommand : SuspendingCliktCommand(name = "stop") {
 
     override fun help(context: Context) = "Stop Solr nodes running on this machine."
