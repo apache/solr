@@ -95,6 +95,18 @@ class BasicAuthE2ETest : SolrCliTestBase() {
     }
 
     @Test
+    fun usersAndRolesAreManagedThroughTheSecurityApis() {
+        cli.runWithStdin("secret\n", "auth user add bob --password-stdin --role search -u name:password")
+            .assertContains("Added the user bob with the roles search.")
+        cli.run("auth user list -u name:password").assertContains("bob  (search)")
+        val bob = mapOf("Authorization" to "Basic " + Base64.getEncoder().encodeToString("bob:secret".toByteArray()))
+        awaitTrue("bob can search") { request("/api/collections", headers = bob).status == 200 }
+        cli.run("auth role grant bob index -u name:password").assertContains("bob now has the roles search, index.")
+        cli.run("auth user remove bob --yes -u name:password").assertContains("Removed the user bob.")
+        awaitTrue("bob is gone") { request("/api/collections", headers = bob).status == 401 }
+    }
+
+    @Test
     fun adminUiStaticContentIsExceptedFromBasicAuth() {
         request("/solr/").assertStatus(200).assertHeaderContains("content-type", "text/html")
     }

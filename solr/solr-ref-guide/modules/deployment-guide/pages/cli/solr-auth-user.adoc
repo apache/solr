@@ -1,0 +1,52 @@
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+//
+// DO NOT EDIT -- this page is generated from the help of the CLI in cli/.
+// To update it, change the help there and run:
+//   ./gradlew -p cli generateRefGuidePages
+
+= bin/solr auth user
+:page-toclevels: 2
+
+== Synopsis
+
+....
+bin/solr auth user [<options>] <command> [<args>]...
+....
+
+== Description
+
+Add, list and remove the users of basic authentication, and change their passwords.
+
+== Options
+
+*-h*, *--help*::
+  Show this message and exit
+
+== Commands
+
+xref:cli/solr-auth-user-add.adoc[add]::
+  Add a user to basic authentication, with roles if given; asks for the password.
+
+xref:cli/solr-auth-user-list.adoc[list]::
+  List the users of basic authentication with their roles.
+
+xref:cli/solr-auth-user-passwd.adoc[passwd]::
+  Change the password of a user of basic authentication; asks for the new password.
+
+xref:cli/solr-auth-user-remove.adoc[remove]::
+  Remove a user from basic authentication, with its roles.

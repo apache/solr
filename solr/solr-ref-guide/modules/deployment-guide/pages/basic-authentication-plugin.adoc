@@ -173,6 +173,21 @@ If using basic authentication in combination with the new UI, it is recommended 
 
 == Editing Basic Authentication Plugin Configuration
 
+`bin/solr auth user` and `bin/solr auth role` make the most common edits through the APIs below, and ask for passwords instead of taking them on the command line:
+
+[source,bash]
+----
+bin/solr auth user add bob --role search,index -u admin
+bin/solr auth user list -u admin
+bin/solr auth user passwd bob -u admin
+bin/solr auth role grant bob admin -u admin
+bin/solr auth role revoke bob admin -u admin
+bin/solr auth user remove bob -u admin
+----
+
+Scripts give the new password on standard input with `--password-stdin`.
+The roles are those of the xref:rule-based-authorization-plugin.adoc[] plugin.
+
 An Authentication API allows modifying user IDs and passwords.
 The API provides an endpoint with specific commands to set user details or delete a user.
 

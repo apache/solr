@@ -23,5 +23,5 @@ import com.github.ajalt.clikt.core.Context
 class AuthCommand : CommandGroup(name = "auth") {
 
     override fun help(context: Context) =
-        "Enable or disable basic authentication in SolrCloud, and point the CLI's config file at the credentials."
+        "Enable or disable basic authentication in SolrCloud, point the CLI's config file at the credentials, and manage users and roles."
 }
