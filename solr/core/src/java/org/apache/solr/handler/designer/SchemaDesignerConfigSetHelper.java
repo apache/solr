@@ -73,7 +73,6 @@ import org.apache.solr.common.cloud.ZkMaintenanceUtils;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.EnvUtils;
-import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.ConfigSetService;
@@ -269,12 +268,14 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
       log.debug("Deleted and re-created existing collection: {}", mutableId);
     } else {
       // the Collections API reports replicas that failed to reload in the response, not by throwing
-      NamedList<String> failures =
+      Map<String, Object> failures =
           CollectionAdminRequest.reloadCollection(mutableId)
               .process(cloudClient())
               .getErrorMessages();
       if (failures != null && failures.size() > 0) {
-        throw new SolrException(SolrException.ErrorCode.SERVER_ERROR, failures.getVal(0));
+        throw new SolrException(
+            SolrException.ErrorCode.SERVER_ERROR,
+            "Failed to reload " + mutableId + ": " + failures);
       }
       log.debug("Reloaded existing collection: {}", mutableId);
     }
