@@ -198,7 +198,7 @@ suspend fun runCli(
         exitProcess = { exitCode = it }
     }
     try {
-        tree.main(legacyArguments(args, err))
+        tree.main(credentialArguments(legacyArguments(args, err), platform, err))
     } catch (e: IllegalArgumentException) {
         return failed(e, err)
     } catch (e: IllegalStateException) {
@@ -220,6 +220,38 @@ internal fun legacyArguments(args: List<String>, err: (String) -> Unit): List<St
     if (args.getOrNull(index) != "config" || option == null || !option.startsWith("-") || option in listOf("-h", "--help")) return args
     err("Warning: 'solr config <options>' is deprecated and will be removed; use 'solr config collection <options>'.\n")
     return args.take(index + 1) + "collection" + args.drop(index + 1)
+}
+
+/**
+ * [args] with the credentials of `-u`/`--credentials` completed at a terminal: a username alone
+ * gets the password the user types. A password given on the command line, which other users of
+ * the machine can see in the process list, is warned about at a terminal.
+ */
+internal fun credentialArguments(args: List<String>, platform: PlatformServices, err: (String) -> Unit): List<String> {
+    if (!platform.interactive) return args
+    val result = args.toMutableList()
+    var index = 0
+    while (index < result.size) {
+        val arg = result[index]
+        val (valueIndex, prefix) = when {
+            arg == "--" -> break
+            arg == "-u" || arg == "--credentials" -> index + 1 to ""
+            arg.startsWith("--credentials=") -> index to "--credentials="
+            else -> {
+                index++
+                continue
+            }
+        }
+        val value = result.getOrNull(valueIndex)?.removePrefix(prefix) ?: break
+        if (':' in value) {
+            err("Warning: other users of this machine can see a password given on the command line. Give only the username to be asked for the password, or use solr.auth.client-config.\n")
+        } else if (value.isNotEmpty()) {
+            val password = platform.readPassword("Password for $value: ") ?: break
+            result[valueIndex] = "$prefix$value:$password"
+        }
+        index = valueIndex + 1
+    }
+    return result
 }
 
 /** A bad setting or config file, reported as Clikt reports its own errors. */

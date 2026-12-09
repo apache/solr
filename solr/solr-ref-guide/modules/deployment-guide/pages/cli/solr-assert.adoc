@@ -67,8 +67,8 @@ Assert conditions about the user, directories and running Solr nodes.
 *--exit-code*::
   Exit with the number of failed assertions instead of a message.
 
-*-u*, *--credentials*=_user:password_::
-  Credentials in the format username:password.
+*-u*, *--credentials*=_user[:password]_::
+  Credentials as username:password; at a terminal, a username alone asks for the password.
 
 *-h*, *--help*::
   Show this message and exit

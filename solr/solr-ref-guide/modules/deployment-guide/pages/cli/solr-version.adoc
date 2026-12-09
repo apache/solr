@@ -49,8 +49,8 @@ Print the version of the CLI's Solr installation and, with --solr-url, of a runn
 *-s*, *--solr-url*=_url_::
   Also print the version of the Solr at this URL.
 
-*-u*, *--credentials*=_user:password_::
-  Credentials in the format username:password.
+*-u*, *--credentials*=_user[:password]_::
+  Credentials as username:password; at a terminal, a username alone asks for the password.
 
 *-h*, *--help*::
   Show this message and exit

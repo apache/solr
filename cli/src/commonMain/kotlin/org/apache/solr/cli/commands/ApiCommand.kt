@@ -40,8 +40,8 @@ internal class ApiCommand : SuspendingCliktCommand(name = "api") {
         .help("Full URL of the API, such as http://localhost:8983/solr/films/select?q=*:*")
         .required()
 
-    private val credentials by settingOption("-u", "--credentials", key = SettingKeys.CREDENTIALS, metavar = "user:password")
-        .help("Credentials in the format username:password.")
+    private val credentials by settingOption("-u", "--credentials", key = SettingKeys.CREDENTIALS, metavar = "user[:password]")
+        .help("Credentials as username:password; at a terminal, a username alone asks for the password.")
 
     override suspend fun run() {
         val settings = settings().withOverrides(listOfNotNull(credentials?.let { SettingKeys.CREDENTIALS.key to it }).toMap())

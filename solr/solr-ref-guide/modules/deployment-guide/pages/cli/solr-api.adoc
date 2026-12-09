@@ -37,8 +37,8 @@ Send a GET request to a Solr API and print the answer.
 *-s*, *--solr-url*=_url_::
   *(required)* Full URL of the API, such as http://localhost:8983/solr/films/select?q=*:*
 
-*-u*, *--credentials*=_user:password_::
-  Credentials in the format username:password.
+*-u*, *--credentials*=_user[:password]_::
+  Credentials as username:password; at a terminal, a username alone asks for the password.
 
 *-h*, *--help*::
   Show this message and exit
