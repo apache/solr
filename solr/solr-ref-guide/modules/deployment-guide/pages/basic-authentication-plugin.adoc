@@ -411,14 +411,6 @@ httpBasicAuthUser=solr
 httpBasicAuthPassword=SolrRocks
 ----
 
+This tells the nodes and the `bin/solr` command line to use "basic" as the type of authentication, and to pass credentials with the user-name "solr" and password "SolrRocks".
+
 Alternatively, set the environment variable `SOLR_CREDENTIALS=solr:SolrRocks` for `bin/solr` alone.
-
-This tells the `bin/solr` command line to use "basic" as the type of authentication, and to pass credentials with the user-name "solr" and password "SolrRocks".
-
-Alternatively, the `SOLR_AUTHENTICATION_OPTS` can take a path to a configuration file, as in:
-
-[source,bash,subs="attributes"]
-----
-SOLR_AUTH_TYPE="basic"
-SOLR_AUTHENTICATION_OPTS="-Dsolr.httpclient.config=/path/to/solr-{solr-full-version}/server/solr/basicAuth.conf"
-----

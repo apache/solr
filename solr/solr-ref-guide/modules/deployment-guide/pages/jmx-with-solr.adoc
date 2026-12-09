@@ -38,12 +38,12 @@ See Oracle's documentation for additional settings available to start and contro
 If you need to attach a JMX-enabled Java profiling tool, such as JConsole or VisualVM, to a remote Solr server, then you need to enable remote JMX access when starting the Solr server.
 Set `SOLR_JMX_ENABLED=true`, or `solr.jmx.enabled: true` in the config file of `bin/solr` (see xref:solr-control-script-reference.adoc#settings[Settings]).
 You’ll also need to choose a port for the JMX RMI connector to bind to, such as 18983.
-For example, if your Solr include script sets:
+For example, if you set:
 
 [source,bash]
 ----
-ENABLE_REMOTE_JMX_OPTS=true
-RMI_PORT=18983
+SOLR_JMX_ENABLED=true
+SOLR_JMX_RMI_PORT=18983
 ----
 
 The JMX RMI connector will allow Java profiling tools to attach to port 18983.

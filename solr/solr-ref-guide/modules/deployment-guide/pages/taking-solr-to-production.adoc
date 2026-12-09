@@ -19,11 +19,11 @@
 This section provides guidance on how to setup Solr to run in production on *nix platforms, such as Ubuntu.
 Specifically, we’ll walk through the process of setting up to run a single Solr instance on a Linux host and then provide tips on how to support multiple Solr nodes running on the same host.
 
-== Service Installation Script
+[#service-installation]
+== Installing Solr as a Service
 
-Solr includes a service installation script (`bin/install_solr_service.sh`) to help you install Solr as a service on Linux.
-Currently, the script only supports CentOS, Debian, Red Hat, SUSE and Ubuntu Linux distributions.
-Before running the script, you need to determine a few parameters about your setup.
+On Linux hosts with systemd, `bin/solr service install` installs Solr as a service.
+Before running it, you need to determine a few parameters about your setup.
 Specifically, you need to decide where to install Solr and which system user should be the owner of the Solr files and process.
 
 === Planning Your Directory Structure
@@ -32,10 +32,10 @@ We recommend separating your live Solr files, such as logs and index files, from
 
 ==== Solr Installation Directory
 
-By default, the service installation script will extract the distribution archive into `/opt`.
-You can change this location using the `-i` option when running the installation script.
-The script will also create a symbolic link to the versioned directory of Solr.
-For instance, if you run the installation script for Solr {solr-full-version}, then the following directory structure will be used:
+By default, `bin/solr service install` extracts the distribution archive into `/opt`.
+You can change this location using the `--extract-dir` option.
+It also creates a symbolic link, named after the service, to the versioned directory of Solr.
+For instance, if you install Solr {solr-full-version}, then the following directory structure will be used:
 
 [source,plain,subs="attributes"]
 ----
@@ -49,127 +49,125 @@ We’ll use `/opt/solr` to refer to the Solr installation directory in the remai
 
 ==== Separate Directory for Writable Files
 
-You should also separate writable Solr files into a different directory; by default, the installation script uses `/var/solr`, but you can override this location using the `-d` option.
+You should also separate writable Solr files into a different directory; by default, the installer uses `/var/solr` (`/var/<service-name>`), but you can override this location using the `--var-dir` option.
 With this approach, the files in `/opt/solr` will remain untouched and all files that change while Solr is running will live under `/var/solr`.
 
 === Create the Solr User
 
 Running Solr as `root` is not recommended for security reasons, and the xref:cli/solr-start.adoc[`bin/solr start`] command will refuse to do so.
 Consequently, you should determine the username of a system user that will own all of the Solr files and the running Solr process.
-By default, the installation script will create the *solr* user, but you can override this setting using the -u option.
-If your organization has specific requirements for creating new user accounts, then you should create the user before running the script.
-The installation script will make the Solr user the owner of the `/opt/solr` and `/var/solr` directories.
+By default, the installer creates the *solr* user, but you can override this setting using the `--user` option.
+If your organization has specific requirements for creating new user accounts, then you should create the user before running the installer.
+The installer makes the Solr user the owner of the `/opt/solr` and `/var/solr` directories.
 
-You are now ready to run the installation script.
+You are now ready to install the service.
 
-=== Run the Solr Installation Script
+=== Run the Installer
 
-To run the script, you'll need to download the latest Solr distribution archive and then do the following:
-
-[source,bash,subs="attributes"]
-----
-tar xzf solr-{solr-full-version}.tgz solr-{solr-full-version}/bin/install_solr_service.sh --strip-components=2
-----
-
-The previous command extracts the `install_solr_service.sh` script from the archive into the current directory.
-The installation script must be run as root:
+Download the Solr distribution archive, extract it anywhere, and run `bin/solr service install` of the extracted distribution as root, with the archive as its argument:
 
 [source,bash,subs="attributes"]
 ----
-sudo bash ./install_solr_service.sh solr-{solr-full-version}.tgz
+tar xzf solr-{solr-full-version}.tgz
+sudo solr-{solr-full-version}/bin/solr service install solr-{solr-full-version}.tgz
 ----
 
-By default, the script extracts the distribution archive into `/opt`, configures Solr to write files into `/var/solr`, and runs Solr as the `solr` user.
+By default, the installer extracts the archive into `/opt`, configures Solr to write files into `/var/solr`, and runs Solr as the `solr` user on port 8983.
 Consequently, the following command produces the same result as the previous command:
 
 [source,bash,subs="attributes"]
 ----
-sudo bash ./install_solr_service.sh solr-{solr-full-version}.tgz -i /opt -d /var/solr -u solr -s solr -p 8983
+sudo solr-{solr-full-version}/bin/solr service install solr-{solr-full-version}.tgz \
+  --extract-dir /opt --var-dir /var/solr --user solr --service-name solr --port 8983
 ----
 
-You can customize the service name, installation directories, port, and owner using options passed to the installation script.
-To see available options, simply do:
+See xref:cli/solr-service-install.adoc[] for every option.
 
-[source,bash]
-----
-sudo bash ./install_solr_service.sh --help
-----
-
-Once the script completes, Solr will be installed as a service and running in the background on your server (on port 8983).
+Once the installer completes, Solr will be installed as a service and running in the background on your server (on port 8983).
 To verify, you can do:
 
 [source,bash]
 ----
-sudo service solr status
+sudo systemctl status solr
 ----
 
-If you do not want to start the service immediately, pass the `-n` option.
+If you do not want to start the service immediately, pass the `--no-start` option.
 You can then start the service manually later, e.g., after completing the configuration setup.
 
+`bin/solr service uninstall` stops and disables the service and removes its unit and symbolic link; the installation, its config file and its data stay.
+
 We'll cover some additional configuration settings you can make to fine-tune your Solr setup in a moment.
-Before moving on, let's take a closer look at the steps performed by the installation script.
+Before moving on, let's take a closer look at the steps performed by the installer.
 This gives you a better overview and will help you understand important details about your Solr installation when reading other pages in this guide; such as when a page refers to Solr home, you'll know exactly where that is on your system.
 
 ==== Solr Home Directory
 
 The Solr home directory (not to be confused with the Solr installation directory) is where Solr manages core directories with index files.
-By default, the installation script uses `/var/solr/data`.
-If the `-d` option is used on the install script, then this will change to the `data` subdirectory in the location given to the -d option.
+By default, the installer uses `/var/solr/data`.
+If the `--var-dir` option is used, then this will change to the `data` subdirectory in the location given to `--var-dir`.
 Take a moment to inspect the contents of the Solr home directory on your system.
 If you do not xref:zookeeper-file-management.adoc[store `solr.xml` in ZooKeeper], the home directory must contain a `solr.xml` file.
-When Solr starts up, the Solr Control Script passes the location of the home directory using the `-Dsolr.solr.home=...` system property.
+When Solr starts up, `bin/solr` passes the location of the home directory using the `-Dsolr.solr.home=...` system property.
 
-==== Environment Overrides Include File
+[#environment-config-file]
+==== Config File
 
-The service installation script creates an environment specific include file that overrides defaults used by the `bin/solr` script.
-The main advantage of using an include file is that it provides a single location where all of your environment-specific overrides are defined.
-Take a moment to inspect the contents of the `/etc/default/solr.in.sh` file, which is the default path setup by the installation script.
-If you used the `-s` option on the install script to change the name of the service, then the first part of the filename will be different.
-For a service named `solr-demo`, the file will be named `/etc/default/solr-demo.in.sh`.
-There are many settings that you can override using this file.
-However, at a minimum, this script needs to define the `SOLR_PID_DIR` and `SOLR_HOME` variables, such as:
+The installer creates the config file of `bin/solr` for the service, the single location where all of your environment-specific settings are defined (see xref:solr-control-script-reference.adoc#settings[Settings]).
+Take a moment to inspect the contents of the `/etc/default/solr.yaml` file.
+If you used the `--service-name` option to change the name of the service, then the first part of the filename will be different.
+For a service named `solr-demo`, the file will be named `/etc/default/solr-demo.yaml`.
+There are many settings that you can set in this file.
+The installer writes the directories and the port into it, such as:
+
+[source,yaml]
+----
+solr.pid.dir: "/var/solr"
+solr.home: "/var/solr/data"
+solr.log4j.props: "/var/solr/log4j2.xml"
+solr.logs.dir: "/var/solr/logs"
+solr.port: 8983
+----
+
+`solr.pid.dir` sets the directory where `bin/solr` writes out a file containing the Solr server’s process ID.
+
+Commands you run yourself, such as `bin/solr status` or `bin/solr stop`, read the same file when you point them at it:
 
 [source,bash]
 ----
-SOLR_PID_DIR=/var/solr
-SOLR_HOME=/var/solr/data
+export SOLR_CONFIG=/etc/default/solr.yaml
 ----
-
-The `SOLR_PID_DIR` variable sets the directory where the xref:solr-control-script-reference.adoc[control script] will write out a file containing the Solr server’s process ID.
 
 ==== Log Settings
 
 Solr uses Apache Log4J for logging.
-The installation script copies `/opt/solr/server/resources/log4j2.xml` to `/var/solr/log4j2.xml`.
-Take a moment to verify that the Solr include file is configured to send logs to the correct location by checking the following settings in `/etc/default/solr.in.sh`:
-
-[source,bash]
-----
-LOG4J_PROPS=/var/solr/log4j2.xml
-SOLR_LOGS_DIR=/var/solr/logs
-----
+The installer copies `/opt/solr/server/resources/log4j2.xml` to `/var/solr/log4j2.xml`, and `solr.log4j.props` and `solr.logs.dir` in the config file send the logs to `/var/solr/logs`.
 
 For more information about Log4J configuration, please see: xref:configuring-logging.adoc[].
 
 ==== systemd Service
 
-The installation script creates a very basic systemd service to help you get started. Take a moment to inspect the `/etc/systemd/system/solr.service` file, which is the default service file setup by the installation script. If you used the `-s` option on the install script to change the name of the service, then the filename will be different. Notice that the following variables are setup for your environment based on the parameters passed to the installation script:
+The installer creates a basic systemd service to help you get started.
+Take a moment to inspect the `/etc/systemd/system/solr.service` file.
+If you used the `--service-name` option to change the name of the service, then the filename will be different.
+Notice the following lines, set up for your environment based on the options of the installer:
 
-[source,bash]
+[source,ini]
 ----
-SOLR_INSTALL_DIR=/opt/solr
-SOLR_INCLUDE=/etc/default/solr.in.sh
-RUNAS=solr
+User=solr
+Environment=SOLR_CONFIG=/etc/default/solr.yaml
+ExecStart=/opt/solr/bin/solr start
+ExecStop=/opt/solr/bin/solr stop
 ----
 
-The `SOLR_INSTALL_DIR` and `SOLR_INCLUDE` variables should be self-explanatory. The `RUNAS` variable sets the owner of the Solr process, such as `solr`; if you don’t set this value, the script will run Solr as **root**, which is not recommended for production. You can start Solr by doing the following as root:
+`User` sets the owner of the Solr process, and `SOLR_CONFIG` points `bin/solr` at the config file of the service.
+You can start Solr by doing the following as root:
 
 [source,bash]
 ----
 systemctl start solr
 ----
 
-Also, the installation script sets the Solr service to start automatically when the host machine initializes.
+Also, the installer sets the Solr service to start automatically when the host machine initializes.
 
 === Progress Check
 
@@ -202,7 +200,7 @@ Apr 16 20:42:01 localhost.localdomain systemd[1]: Started Apache Solr.
 
 If the `status` command is not successful, look for error messages in `/var/solr/logs/solr.log`.
 
-Additionally, if you can't connect to running Solr from an external location, check your `SOLR_HOST_BIND` setting to make sure Solr is accessible to the network.
+Additionally, if you can't connect to running Solr from an external location, check your `solr.bind.host` setting to make sure Solr is accessible to the network.
 
 Once Solr is running, see xref:healthcheck.adoc[] for how to wire up a load balancer or orchestrator health probe, and how to confirm a collection is actually serving data rather than just that the node is up.
 
@@ -222,11 +220,11 @@ If you have a spinning disk, it is best to explicitly set values for `maxThreadC
 
 By default, the `bin/solr` script sets the maximum Java heap size to 512M (-Xmx512m), which is fine for getting started with Solr.
 For production, you’ll want to increase the maximum heap size based on the memory requirements of your search application; values between 8 and 16 gigabytes are not uncommon for production servers.
-When you need to change the memory settings for your Solr server, use the `SOLR_HEAP` variable in the include file, such as:
+When you need to change the memory settings for your Solr server, set `solr.heap` in the config file, such as:
 
-[source,bash]
+[source,yaml]
 ----
-SOLR_HEAP="8g"
+solr.heap: 8g
 ----
 
 [NOTE]
@@ -237,7 +235,7 @@ See xref:jvm-settings.adoc#choosing-memory-heap-settings[Choosing Memory Heap Se
 
 Also, the xref:solr-control-script-reference.adoc[Solr Control Script] comes with a set of pre-configured Garbage First Garbage Collection settings that have shown to work well with Solr for a number of different workloads.
 However, these settings may not work well for your specific use of Solr.
-Consequently, you may need to change the GC settings, which should also be done with the `GC_TUNE` variable in the `/etc/default/solr.in.sh` include file.
+Consequently, you may need to change the GC settings, which should also be done with `solr.java.gc.options` in the config file `/etc/default/solr.yaml`.
 
 For more information about garbage collection settings refer to following articles:
 . https://cwiki.apache.org/confluence/display/solr/ShawnHeisey
@@ -259,24 +257,22 @@ Plus you get better API and additional features with SolrCloud.
 
 === Going to Production with Multi-Node SolrCloud
 
-For a production SolrCloud cluster with multiple Solr nodes, configure every node to use the same external ZooKeeper ensemble by setting `ZK_HOST` in each node's include file.
+For a production SolrCloud cluster with multiple Solr nodes, configure every node to use the same external ZooKeeper ensemble by setting `solr.zk.host` in each node's config file.
 For instance, if you have a ZooKeeper ensemble hosted on the following three hosts on the default client port 2181 (zk1, zk2, and zk3), set:
 
-[source,bash]
+[source,yaml]
 ----
-ZK_HOST=zk1,zk2,zk3
+solr.zk.host: zk1,zk2,zk3
 ----
-
-When the `ZK_HOST` variable is set, Solr will launch in "cloud" mode.
 
 ==== ZooKeeper chroot
 
 If you're using a ZooKeeper instance that is shared by other systems, it's recommended to isolate the SolrCloud znode tree using ZooKeeper's chroot support.
-For instance, to ensure all znodes created by SolrCloud are stored under `/solr`, you can put `/solr` on the end of your `ZK_HOST` connection string, such as:
+For instance, to ensure all znodes created by SolrCloud are stored under `/solr`, you can put `/solr` on the end of your `solr.zk.host` connection string, such as:
 
-[source,bash]
+[source,yaml]
 ----
-ZK_HOST=zk1,zk2,zk3/solr
+solr.zk.host: zk1,zk2,zk3/solr
 ----
 
 Before using a chroot for the first time, you need to create the root path (znode) in ZooKeeper by using the xref:solr-control-script-reference.adoc[Solr Control Script].
@@ -293,20 +289,20 @@ When Solr loads a core from a filesystem it will check for corresponding cluster
 This protects against misconfiguration (e.g. connecting to the wrong ZooKeeper instance or chroot) where the index would still be valid once the configuration is corrected. However you may
 need to manually delete unwanted cores that have not been removed successfully as part of intentional deletion of a collection.
 
-If you would prefer to automatically remove the orphaned files you can edit your include file to set `SOLR_DELETE_UNKNOWN_CORES` to `true`.
+If you would prefer to automatically remove the orphaned files you can set `solr.cores.delete-unknown.enabled` to `true` in your config file.
 
-[source,bash]
+[source,yaml]
 ----
-SOLR_DELETE_UNKNOWN_CORES=true
+solr.cores.delete-unknown.enabled: true
 ----
 
 === Solr Hostname
 
-Use the `SOLR_HOST_ADVERTISE` variable in the include file to set the hostname of the Solr server.
+Use `solr.advertise.host` in the config file to set the hostname of the Solr server.
 
-[source,bash]
+[source,yaml]
 ----
-SOLR_HOST_ADVERTISE=solr1.example.com
+solr.advertise.host: solr1.example.com
 ----
 
 Setting the hostname of the Solr server is recommended, especially when running in SolrCloud mode, as this determines the address of the node when it registers with ZooKeeper.
@@ -314,7 +310,7 @@ Setting the hostname of the Solr server is recommended, especially when running 
 === Environment Banner in Admin UI
 
 To guard against accidentally doing changes to the wrong cluster, you may configure a visual indication in the Admin UI of whether you currently work with a production environment or not.
-To do this, edit your `solr.in.sh` or `solr.in.cmd` file with a `-Dsolr.environment=prod` setting, or set the cluster property named `environment`.
+To do this, add `-Dsolr.environment=prod` to `solr.opts` in your config file, or set the cluster property named `environment`.
 Allowed values are `dev`, `test`, `stage` or `prod`. Each of these have default labels and colors predefined.
 To specify label and/or color, use a comma-delimited format as below. Label has to be defined before color.
 The `+` character can be used instead of space to avoid quoting.
@@ -347,12 +343,13 @@ bin/solr start -Dsolr.autoSoftCommit.maxTime=10000
 ----
 
 The `bin/solr` script simply passes options starting with `-D` on to the JVM during startup.
-For running in production, we recommend setting these properties in the `SOLR_OPTS` variable defined in the include file.
-Keeping with our soft-commit example, in `/etc/default/solr.in.sh`, you would do:
+For running in production, we recommend setting these properties in `solr.opts` of the config file.
+Keeping with our soft-commit example, in `/etc/default/solr.yaml`, you would do:
 
-[source,bash]
+[source,yaml]
 ----
-SOLR_OPTS="$SOLR_OPTS -Dsolr.autoSoftCommit.maxTime=10000"
+solr.opts:
+  - -Dsolr.autoSoftCommit.maxTime=10000
 ----
 
 === Ulimit Settings (*nix Operating Systems)
@@ -466,11 +463,11 @@ Below 32GB, Java is able to use compressed pointers, but above that point, large
 If your use case needs over 31GB of heap, then consider multiple nodes since they typically will perform better than one node with >32GB of heap.
 ====
 
-If your use case requires multiple instances, at a minimum you will need unique Solr home directories for each node you want to run; ideally, each home should be on a different physical disk so that multiple Solr nodes don’t have to compete with each other when accessing files on disk. Having different Solr home directories implies that you’ll need a different include file for each node. Moreover, if using `systemctl` to control Solr, then you’ll need a separate service for each node. The easiest approach is to use the service installation script to add multiple services on the same host, such as:
+If your use case requires multiple instances, at a minimum you will need unique Solr home directories for each node you want to run; ideally, each home should be on a different physical disk so that multiple Solr nodes don’t have to compete with each other when accessing files on disk. Having different Solr home directories implies that you’ll need a different config file for each node. Moreover, if using `systemctl` to control Solr, then you’ll need a separate service for each node. The easiest approach is to use `bin/solr service install` to add multiple services on the same host, such as:
 
 [source,bash,subs="attributes"]
 ----
-sudo bash ./install_solr_service.sh solr-{solr-full-version}.tgz -s solr2 -p 8984
+sudo solr-{solr-full-version}/bin/solr service install solr-{solr-full-version}.tgz --service-name solr2 --port 8984
 ----
 
 The command shown above will add a service named `solr2` running on port 8984 using `/var/solr2` for writable (aka "live") files; the second server will still be owned and run by the `solr` user and will use the Solr distribution files in `/opt`.
