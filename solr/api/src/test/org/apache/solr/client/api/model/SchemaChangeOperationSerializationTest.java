@@ -329,4 +329,37 @@ public class SchemaChangeOperationSerializationTest extends SolrTestCase {
     // Arbitrary properties are put in a map
     assertEquals(Boolean.TRUE, parsedSpecific.getAdditionalProperties().get("stored"));
   }
+
+  @Test
+  public void testSetSchemaMeta() throws Exception {
+    final var inputJson =
+        """
+            {
+              "operationType": "set-schema-meta",
+              "meta": {"dc:title": "Catalog", "ext:owner": {"team": "search"}}
+            }
+            """;
+
+    final var parsedGeneric = OBJECT_MAPPER.readValue(inputJson, SchemaChange.class);
+
+    assertThat(parsedGeneric, instanceOf(SetSchemaMetaOperation.class));
+    final var parsedSpecific = (SetSchemaMetaOperation) parsedGeneric;
+    assertEquals("set-schema-meta", parsedSpecific.operationType);
+    assertEquals("Catalog", parsedSpecific.meta.get("dc:title"));
+    assertEquals(Map.of("team", "search"), parsedSpecific.meta.get("ext:owner"));
+  }
+
+  @Test
+  public void testSetSchemaMetaWithoutMetaOrWithAnEmptyOne() throws Exception {
+    final var missing =
+        (SetSchemaMetaOperation)
+            OBJECT_MAPPER.readValue("{\"operationType\": \"set-schema-meta\"}", SchemaChange.class);
+    assertNull(missing.meta);
+
+    final var empty =
+        (SetSchemaMetaOperation)
+            OBJECT_MAPPER.readValue(
+                "{\"operationType\": \"set-schema-meta\", \"meta\": {}}", SchemaChange.class);
+    assertEquals(Map.of(), empty.meta);
+  }
 }

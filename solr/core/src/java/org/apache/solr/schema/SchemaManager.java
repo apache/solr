@@ -31,6 +31,8 @@ import java.lang.invoke.MethodHandles;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +46,7 @@ import org.apache.solr.client.api.model.DeleteDynamicFieldOperation;
 import org.apache.solr.client.api.model.DeleteFieldOperation;
 import org.apache.solr.client.api.model.DeleteFieldTypeOperation;
 import org.apache.solr.client.api.model.SchemaChange;
+import org.apache.solr.client.api.model.SetSchemaMetaOperation;
 import org.apache.solr.client.api.model.UpsertDynamicFieldOperation;
 import org.apache.solr.client.api.model.UpsertFieldOperation;
 import org.apache.solr.client.api.model.UpsertFieldTypeOperation;
@@ -52,6 +55,7 @@ import org.apache.solr.cloud.ZkSolrResourceLoader;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.util.CommandOperation;
+import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.core.CoreDescriptor;
 import org.apache.solr.core.SolrCore;
@@ -74,6 +78,7 @@ public class SchemaManager {
   final SolrQueryRequest req;
   ManagedIndexSchema managedIndexSchema;
   int updateTimeOut;
+  private Boolean reindexRequired;
 
   public SchemaManager(SolrQueryRequest req) {
     this.req = req;
@@ -90,6 +95,15 @@ public class SchemaManager {
     }
   }
 
+  /**
+   * Whether the operations last applied need a reindex. Returns {@code false} only when they left
+   * the schema unchanged except for metadata; otherwise returns {@code null}, because the manager
+   * does not decide in general whether a change needs a reindex.
+   */
+  public Boolean getReindexRequired() {
+    return reindexRequired;
+  }
+
   // TODO Replace the error-list used here with something more intuitive?
   /**
    * Take in a set of schema commands and execute them. It tries to capture as many errors as
@@ -98,6 +112,17 @@ public class SchemaManager {
    * @return List of errors. If the List is empty then the operation was successful.
    */
   public List<Map<String, Object>> performOperations(List<SchemaChange> ops) throws Exception {
+    for (SchemaChange op : ops) {
+      if (op == null || op.operationType == null) {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST,
+            "Every command needs an '" + OPERATION_TYPE_PROP + "'");
+      }
+      if (OpType.get(op.operationType) == null) {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST, "No such operation: " + op.operationType);
+      }
+    }
     IndexSchema schema = req.getCore().getLatestSchema();
     if (schema instanceof ManagedIndexSchema && schema.isMutable()) {
       return doOperations(ops);
@@ -122,6 +147,12 @@ public class SchemaManager {
       while (!timeOut.hasTimedOut()) {
         managedIndexSchema = getFreshManagedSchema(req.getCore());
         boolean additiveOnly = canApplyWithoutReload(operations, managedIndexSchema);
+        reindexRequired = null;
+        // a batch that only adds elements cannot be metadata-only
+        Object schemaBefore =
+            !additiveOnly && canChangeOnlyMetadata(operations)
+                ? withoutMetadata(managedIndexSchema)
+                : null;
         for (SchemaChange op : operations) {
           OpType opType = OpType.get(op.operationType);
           try {
@@ -136,6 +167,9 @@ public class SchemaManager {
           }
         }
         if (!errors.isEmpty()) break;
+        if (schemaBefore != null && schemaBefore.equals(withoutMetadata(managedIndexSchema))) {
+          reindexRequired = Boolean.FALSE;
+        }
         if (additiveOnly) {
           try {
             managedIndexSchema.persistManagedSchema(false);
@@ -218,6 +252,58 @@ public class SchemaManager {
   }
 
   /**
+   * Operations that can leave the schema unchanged except for metadata: those that replace an
+   * element, and {@code set-schema-meta}, which changes nothing else.
+   */
+  private static final Set<OpType> METADATA_ONLY_CANDIDATES =
+      EnumSet.of(
+          OpType.REPLACE_FIELD,
+          OpType.REPLACE_DYNAMIC_FIELD,
+          OpType.REPLACE_FIELD_TYPE,
+          OpType.UPSERT_FIELD,
+          OpType.UPSERT_DYNAMIC_FIELD,
+          OpType.UPSERT_FIELD_TYPE,
+          OpType.SET_SCHEMA_META);
+
+  /** Whether every operation in the batch is one of {@link #METADATA_ONLY_CANDIDATES}. */
+  private static boolean canChangeOnlyMetadata(List<SchemaChange> operations) {
+    return operations.stream()
+        .allMatch(op -> METADATA_ONLY_CANDIDATES.contains(OpType.get(op.operationType)));
+  }
+
+  /**
+   * The schema properties except metadata, as a copy that compares with {@code equals}. The order
+   * of properties within an element is not significant, but that of lists is, so a reordered
+   * analyzer chain is a change.
+   */
+  private static Object withoutMetadata(IndexSchema schema) {
+    return comparable(schema.getNamedPropertyValues(false));
+  }
+
+  private static Object comparable(Object value) {
+    if (value instanceof NamedList<?> list) {
+      Map<String, List<Object>> byName = new HashMap<>();
+      list.forEach(
+          e ->
+              byName
+                  .computeIfAbsent(e.getKey(), k -> new ArrayList<>())
+                  .add(comparable(e.getValue())));
+      return byName;
+    }
+    if (value instanceof Map<?, ?> map) {
+      Map<String, List<Object>> byName = new HashMap<>();
+      map.forEach(
+          (k, v) ->
+              byName.computeIfAbsent(String.valueOf(k), n -> new ArrayList<>()).add(comparable(v)));
+      return byName;
+    }
+    if (value instanceof Collection<?> collection) {
+      return collection.stream().map(SchemaManager::comparable).toList();
+    }
+    return value;
+  }
+
+  /**
    * Whether the batch only adds schema elements, so it can be applied without a core reload. The v2
    * single-field endpoint tags additions as upsert-field; such an operation is additive only when
    * its target is absent from the schema this round started with. Classification is against that
@@ -234,6 +320,12 @@ public class SchemaManager {
                 ? OpType.REPLACE_FIELD
                 : OpType.ADD_FIELD;
       }
+      if (opType == OpType.UPSERT_DYNAMIC_FIELD) {
+        opType =
+            hasDynamicField(schema, ((UpsertDynamicFieldOperation) op).name)
+                ? OpType.REPLACE_DYNAMIC_FIELD
+                : OpType.ADD_DYNAMIC_FIELD;
+      }
       if (opType != OpType.ADD_FIELD
           && opType != OpType.ADD_DYNAMIC_FIELD
           && opType != OpType.ADD_COPY_FIELD) {
@@ -241,6 +333,10 @@ public class SchemaManager {
       }
     }
     return true;
+  }
+
+  private static boolean hasDynamicField(IndexSchema schema, String regex) {
+    return Arrays.stream(schema.dynamicFields).anyMatch(df -> df.getRegex().equals(regex));
   }
 
   /**
@@ -467,10 +563,7 @@ public class SchemaManager {
         final var addDynFieldOp = (UpsertDynamicFieldOperation) op;
         String name = ensureNotNull("name", addDynFieldOp.name);
 
-        final boolean fieldExists =
-            Arrays.stream(mgr.managedIndexSchema.dynamicFields)
-                .anyMatch(df -> df.getRegex().equals(name));
-        if (fieldExists) {
+        if (hasDynamicField(mgr.managedIndexSchema, name)) {
           return OpType.REPLACE_DYNAMIC_FIELD.perform(op, mgr);
         } else {
           return OpType.ADD_DYNAMIC_FIELD.perform(op, mgr);
@@ -601,6 +694,20 @@ public class SchemaManager {
           return true;
         } catch (Exception e) {
           log.error("Could not replace field", e);
+          throw new SchemaOperationException(getErrorStr(e));
+        }
+      }
+    },
+    SET_SCHEMA_META("set-schema-meta") {
+      @Override
+      public boolean perform(SchemaChange op, SchemaManager mgr) throws SchemaOperationException {
+        final var setMetaOp = (SetSchemaMetaOperation) op;
+        Map<String, Object> meta = ensureNotNull(SchemaMetadata.META, setMetaOp.meta);
+        try {
+          mgr.managedIndexSchema = mgr.managedIndexSchema.replaceSchemaMetadata(meta);
+          return true;
+        } catch (Exception e) {
+          log.error("Could not set schema metadata", e);
           throw new SchemaOperationException(getErrorStr(e));
         }
       }

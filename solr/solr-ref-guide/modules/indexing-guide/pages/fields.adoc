@@ -139,7 +139,7 @@ Each value must be a positive whole number; Solr refuses to load schemas when on
 A schema over a limit fails to load, and a Schema API change that would go over a limit fails without changing the schema.
 The error message names the property to raise.
 
-Metadata is returned as a `meta` object in the field's properties, for example from the xref:schema-api.adoc[Schema API].
+The xref:schema-api.adoc[Schema API] returns metadata as a `meta` object in the field's properties when the request has `includeMetadata=true`, and can xref:schema-api.adoc#metadata-in-schema-changes[set it].
 
 `description`, `meta` and `metadata` are not field properties, so they cannot be used as attributes.
 

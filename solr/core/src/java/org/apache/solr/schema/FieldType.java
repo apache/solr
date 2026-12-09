@@ -1268,6 +1268,17 @@ public abstract class FieldType extends FieldProperties {
    * @param showDefaults if true, include default properties.
    */
   public SimpleOrderedMap<Object> getNamedPropertyValues(boolean showDefaults) {
+    return getNamedPropertyValues(showDefaults, true);
+  }
+
+  /**
+   * Get a map of property name -&gt; value for this field type.
+   *
+   * @param showDefaults if true, include default properties.
+   * @param includeMetadata if true, include the {@link SchemaMetadata#META} entry.
+   */
+  public SimpleOrderedMap<Object> getNamedPropertyValues(
+      boolean showDefaults, boolean includeMetadata) {
     SimpleOrderedMap<Object> namedPropertyValues = new SimpleOrderedMap<>();
     namedPropertyValues.add(TYPE_NAME, getTypeName());
     namedPropertyValues.add(CLASS_NAME, getClassArg());
@@ -1355,7 +1366,7 @@ public abstract class FieldType extends FieldProperties {
             MULTI_TERM_ANALYZER, getAnalyzerProperties(((TextField) this).getMultiTermAnalyzer()));
       }
     }
-    if (!metadata.isEmpty()) {
+    if (includeMetadata && !metadata.isEmpty()) {
       namedPropertyValues.add(SchemaMetadata.META, metadata.toMap());
     }
 

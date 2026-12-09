@@ -455,6 +455,15 @@ public final class SchemaField extends FieldProperties implements IndexableField
    * declaration).
    */
   public SimpleOrderedMap<Object> getNamedPropertyValues(boolean showDefaults) {
+    return getNamedPropertyValues(showDefaults, true);
+  }
+
+  /**
+   * Like {@link #getNamedPropertyValues(boolean)}, and includes the {@link SchemaMetadata#META}
+   * entry only if {@code includeMetadata} is true.
+   */
+  public SimpleOrderedMap<Object> getNamedPropertyValues(
+      boolean showDefaults, boolean includeMetadata) {
     SimpleOrderedMap<Object> properties = new SimpleOrderedMap<>();
     properties.add(FIELD_NAME, getName());
     properties.add(TYPE_NAME, getType().getTypeName());
@@ -500,7 +509,7 @@ public final class SchemaField extends FieldProperties implements IndexableField
         }
       }
     }
-    if (!metadata.isEmpty()) {
+    if (includeMetadata && !metadata.isEmpty()) {
       properties.add(SchemaMetadata.META, metadata.toMap());
     }
     return properties;
