@@ -120,8 +120,8 @@ We will describe these 3 steps in details before giving some ready to use exampl
 
 ** You control which credentials will be injected by configuring `zkCredentialsInjector` property in the `<solrcloud>` section of xref:configuration-guide:configuring-solr-xml.adoc[`solr.xml`] to the name of a class (on the classpath) implementing the {solr-solrj-zookeeper-javadocs}/org/apache/solr/common/cloud/ZkCredentialsInjector.html[`ZkCredentialsInjector`] interface. +
 `server/solr/solr.xml` file in the Solr distribution defines the`zkCredentialsInjector` such that it will take on the value
-of the same-named `zkCredentialsInjector` system property if it is defined (e.g., by uncommenting
-the `SOLR_ZK_CREDS_AND_ACLS` environment variable definition in `solr.in.sh/.cmd`- see below), or if not, default
+of the same-named `zkCredentialsInjector` system property if it is defined (e.g., in
+`solr.zk.creds-and-acls` of the config file of `bin/solr` - see below), or if not, default
 to the `DefaultZkCredentialsInjector` implementation.
 
 ==== Out of the Box Credentials Injector Implementations
@@ -177,8 +177,8 @@ After the credentials are injected they are then used in the `ZkCredentialsProvi
 
 ** You control which credentials will be used by configuring `zkCredentialsProvider` property in the `<solrcloud>` section of xref:configuration-guide:configuring-solr-xml.adoc[`solr.xml`] to the name of a class (on the classpath) implementing the {solr-solrj-zookeeper-javadocs}/org/apache/solr/common/cloud/ZkCredentialsProvider.html[`ZkCredentialsProvider`] interface. +
 `server/solr/solr.xml` file in the Solr distribution defines the`zkCredentialsProvider`such that it will take on the value
-of the same-named `zkCredentialsProvider` system property if it is defined (e.g., by uncommenting
-the `SOLR_ZK_CREDS_AND_ACLS` environment variable definition in `solr.in.sh/.cmd`- see below), or if not, default
+of the same-named `zkCredentialsProvider` system property if it is defined (e.g., in
+`solr.zk.creds-and-acls` of the config file of `bin/solr` - see below), or if not, default
 to the `DefaultZkCredentialsProvider` implementation.
 
 
@@ -206,8 +206,8 @@ back to default behavior and use the (empty) credentials list from `DefaultZkCre
 
 ** You control which ACLs will be added by configuring `zkACLProvider` property in the `<solrcloud>` section of xref:configuration-guide:configuring-solr-xml.adoc[`solr.xml`] to the name of a class (on the classpath) implementing the {solr-solrj-zookeeper-javadocs}/org/apache/solr/common/cloud/ZkACLProvider.html[`ZkACLProvider`] interface. +
 `server/solr/solr.xml` file in the Solr distribution defines the`zkACLProvider`such that it will take on the value
-of the same-named `zkACLProvider` system property if it is defined (e.g., by uncommenting
-the `SOLR_ZK_CREDS_AND_ACLS` environment variable definition in `solr.in.sh/.cmd`- see below), or if not, default
+of the same-named `zkACLProvider` system property if it is defined (e.g., in
+`solr.zk.creds-and-acls` of the config file of `bin/solr` - see below), or if not, default
 to the `DefaultZkACLProvider` implementation.
 
 
@@ -253,41 +253,18 @@ Below examples are for `digest` scheme.
 * ZK credentials are passed through System Properties via `DzkDigestUsername`, `DzkDigestPassword`, `DzkDigestReadonlyUsername`
 and `DzkDigestReadonlyPassword` properties names.
 
-[tabs#system-props]
-======
-*nix::
-+
-====
-.solr.in.sh
-[source,bash]
+[source,yaml]
 ----
-
 # Settings for ZK ACL
-SOLR_ZK_CREDS_AND_ACLS="-DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider \
-  -DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider \
-  -DzkCredentialsInjector=org.apache.solr.common.cloud.VMParamsZkCredentialsInjector \
-  -DzkDigestUsername=admin-user -DzkDigestPassword=CHANGEME-ADMIN-PASSWORD \
-  -DzkDigestReadonlyUsername=readonly-user -DzkDigestReadonlyPassword=CHANGEME-READONLY-PASSWORD"
-SOLR_OPTS="$SOLR_OPTS $SOLR_ZK_CREDS_AND_ACLS"
+solr.zk.creds-and-acls:
+  - -DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider
+  - -DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider
+  - -DzkCredentialsInjector=org.apache.solr.common.cloud.VMParamsZkCredentialsInjector
+  - -DzkDigestUsername=admin-user
+  - -DzkDigestPassword=CHANGEME-ADMIN-PASSWORD
+  - -DzkDigestReadonlyUsername=readonly-user
+  - -DzkDigestReadonlyPassword=CHANGEME-READONLY-PASSWORD
 ----
-====
-
-Windows::
-+
-====
-.solr.in.cmd
-[source,powershell]
-----
-REM Settings for ZK ACL
-set SOLR_ZK_CREDS_AND_ACLS=-DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider ^
- -DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider ^
- -DzkCredentialsInjector=org.apache.solr.common.cloud.VMParamsZkCredentialsInjector ^
- -DzkDigestUsername=admin-user -DzkDigestPassword=CHANGEME-ADMIN-PASSWORD ^
- -DzkDigestReadonlyUsername=readonly-user -DzkDigestReadonlyPassword=CHANGEME-READONLY-PASSWORD
-set SOLR_OPTS=%SOLR_OPTS% %SOLR_ZK_CREDS_AND_ACLS%
-----
-====
-======
 
 ==== Through a File
 
@@ -301,40 +278,15 @@ zkDigestReadonlyPassword=CHANGEME-READONLY-PASSWORD
 
 * Pass the file path via System Properties:
 
-[tabs#file-sytem-props]
-======
-*nix::
-+
-====
-.solr.in.sh
-[source,bash]
+[source,yaml]
 ----
-
 # Settings for ZK ACL
-SOLR_ZK_CREDS_AND_ACLS="-DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider \
-  -DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider \
-  -DzkCredentialsInjector=org.apache.solr.common.cloud.VMParamsZkCredentialsInjector \
-  -DzkDigestCredentialsFile=SOLR_HOME_DIR/server/etc/zookeepercredentials.properties"
-SOLR_OPTS="$SOLR_OPTS $SOLR_ZK_CREDS_AND_ACLS"
-
+solr.zk.creds-and-acls:
+  - -DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider
+  - -DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider
+  - -DzkCredentialsInjector=org.apache.solr.common.cloud.VMParamsZkCredentialsInjector
+  - -DzkDigestCredentialsFile=/var/solr/zookeepercredentials.properties
 ----
-====
-
-Windows::
-+
-====
-.solr.in.cmd
-[source,powershell]
-----
-REM Settings for ZK ACL
-set SOLR_ZK_CREDS_AND_ACLS=-DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider ^
- -DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider ^
- -DzkCredentialsInjector=org.apache.solr.common.cloud.VMParamsZkCredentialsInjector ^
- -DzkDigestCredentialsFile=SOLR_HOME_DIR/server/etc/zookeepercredentials.properties
-set SOLR_OPTS=%SOLR_OPTS% %SOLR_ZK_CREDS_AND_ACLS%
-----
-====
-======
 
 ==== Through a Custom Credentials Injector
 
@@ -342,80 +294,37 @@ set SOLR_OPTS=%SOLR_OPTS% %SOLR_ZK_CREDS_AND_ACLS%
 implementing {solr-solrj-zookeeper-javadocs}/org/apache/solr/common/cloud/ZkCredentialsInjector.html[`ZkCredentialsInjector`] and pass
 it through system props using DzkCredentialsInjector variable name.
 
-[tabs#custom-injector]
-======
-*nix::
-+
-====
-.solr.in.sh
-[source,bash]
+[source,yaml]
 ----
-
 # Settings for ZK ACL
-SOLR_ZK_CREDS_AND_ACLS="-DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider \
-  -DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider \
-  -DzkCredentialsInjector=fully.qualified.class.CustomInjectorClassName"
-SOLR_OPTS="$SOLR_OPTS $SOLR_ZK_CREDS_AND_ACLS"
+solr.zk.creds-and-acls:
+  - -DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider
+  - -DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider
+  - -DzkCredentialsInjector=fully.qualified.class.CustomInjectorClassName
 ----
-====
-Windows::
-+
-====
-.solr.in.cmd
-[source,powershell]
-----
-REM Settings for ZK ACL
-set SOLR_ZK_CREDS_AND_ACLS=-DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider ^
- -DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider ^
- -DzkCredentialsInjector=fully.qualified.class.CustomInjectorClassName
-set SOLR_OPTS=%SOLR_OPTS% %SOLR_ZK_CREDS_AND_ACLS%
-----
-====
-======
 
 === ZooKeeper ACLs in Solr CLI
 
-These Solr scripts can enable use of ZooKeeper ACLs by setting the appropriate system properties.
+`bin/solr` and the SolrCloud nodes it starts use ZooKeeper ACLs when `solr.zk.creds-and-acls` (`SOLR_ZK_CREDS_AND_ACLS`) names the credentials and ACL providers.
+Set it in the config file of `bin/solr` (see xref:solr-control-script-reference.adoc#settings[Settings]); a node gets it without adding it to `solr.opts`.
 
-* Example using VMParamsZkCredentialsInjector:
+* Example using VMParamsZkCredentialsInjector, with passwords you choose:
 
-Uncomment the following and replace the passwords with ones you choose to enable the parameters and ACL credentials providers
-in the following files:
-
-[tabs]
-======
-*nix::
-+
-====
-.solr.in.sh
-[source,bash]
+[source,yaml]
 ----
 # Settings for ZK ACL
-#SOLR_ZK_CREDS_AND_ACLS="-DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider \
-#  -DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider \
-#  -DzkCredentialsInjector=org.apache.solr.common.cloud.VMParamsZkCredentialsInjector \
-#  -DzkDigestUsername=admin-user -DzkDigestPassword=CHANGEME-ADMIN-PASSWORD \
-#  -DzkDigestReadonlyUsername=readonly-user -DzkDigestReadonlyPassword=CHANGEME-READONLY-PASSWORD"
-#SOLR_OPTS="$SOLR_OPTS $SOLR_ZK_CREDS_AND_ACLS"
+solr.zk.creds-and-acls:
+  - -DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider
+  - -DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider
+  - -DzkCredentialsInjector=org.apache.solr.common.cloud.VMParamsZkCredentialsInjector
+  - -DzkDigestUsername=admin-user
+  - -DzkDigestPassword=CHANGEME-ADMIN-PASSWORD
+  - -DzkDigestReadonlyUsername=readonly-user
+  - -DzkDigestReadonlyPassword=CHANGEME-READONLY-PASSWORD
 ----
-====
 
-Windows::
-+
-====
-.solr.in.cmd
-[source,powershell]
-----
-REM Settings for ZK ACL
-REM set SOLR_ZK_CREDS_AND_ACLS=-DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider ^
-REM  -DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider ^
-REM  -DzkCredentialsInjector=org.apache.solr.common.cloud.VMParamsZkCredentialsInjector ^
-REM  -DzkDigestUsername=admin-user -DzkDigestPassword=CHANGEME-ADMIN-PASSWORD ^
-REM  -DzkDigestReadonlyUsername=readonly-user -DzkDigestReadonlyPassword=CHANGEME-READONLY-PASSWORD
-REM set SOLR_OPTS=%SOLR_OPTS% %SOLR_ZK_CREDS_AND_ACLS%
-----
-====
-======
+Passwords given this way do not appear on the command line of the nodes: `bin/solr start` writes them to an owner-only `zk-digest-credentials.properties` in the Solr home and passes its path instead.
+A credentials file, as described in <<Through a File>>, keeps them out of the config file too.
 
 == Changing ACL Schemes
 
@@ -423,7 +332,7 @@ Over the lifetime of operating your Solr cluster, you may decide to move from an
 Changing the configured `zkACLProvider` in `solr.xml` will ensure that newly created nodes are secure, but will not protect the already existing data.
 
 To modify all existing ACLs, you can use the `bin/solr zk updateacls` command with Solr's CLI.
-First uncomment the `SOLR_ZK_CREDS_AND_ACLS` environment variable definition in `solr.in.*` and fill in the passwords for the admin-user and the readonly-user as described above in <<ZooKeeper ACLs in Solr CLI>>.
+First set `solr.zk.creds-and-acls` with the passwords for the admin-user and the readonly-user as described above in <<ZooKeeper ACLs in Solr CLI>>.
 
 Then run the command below appropriate for your operating system:
 
@@ -451,7 +360,7 @@ bin\solr.bat zk updateacls /zk-path
 Changing ACLs in ZooKeeper should only be done while your SolrCloud cluster is stopped.
 Attempting to do so while Solr is running may result in inconsistent state and some nodes becoming inaccessible.
 
-The VM properties `zkCredentialsInjector`, `zkACLProvider` and `zkCredentialsProvider`, included in the `SOLR_ZK_CREDS_AND_ACLS` environment variable in `solr.in.*`, control the conversion:
+The VM properties `zkCredentialsInjector`, `zkACLProvider` and `zkCredentialsProvider`, included in `solr.zk.creds-and-acls`, control the conversion:
 
 * The Credentials Injector reads the credentials and pass them to the Credentials Provider.
 When omitted, the process will use no credentials (suitable for an insecure configuration).
@@ -460,4 +369,4 @@ When omitted, the process will use no credentials (suitable for an insecure conf
 * The ACL Provider will be used to compute the new ACLs.
 When omitted, the process will set all permissions to all users, removing any security present.
 
-The uncommented `SOLR_ZK_CREDS_AND_ACLS` environment variable in `solr.in.*` sets the credentials and ACL providers to the `VMParamsZkCredentialsInjector`, `DigestZkCredentialsProvider` and `DigestZkACLProvider` implementations, described earlier in the page.
+The `solr.zk.creds-and-acls` above sets the credentials and ACL providers to the `VMParamsZkCredentialsInjector`, `DigestZkCredentialsProvider` and `DigestZkACLProvider` implementations, described earlier in the page.
