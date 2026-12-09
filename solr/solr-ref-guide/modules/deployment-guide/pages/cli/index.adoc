@@ -46,6 +46,7 @@ Each command has its own reference page.
 |xref:cli/solr-delete.adoc[bin/solr delete] |Delete a collection or core.
 |xref:cli/solr-export.adoc[bin/solr export] |Export the documents of a collection to a local file.
 |xref:cli/solr-healthcheck.adoc[bin/solr healthcheck] |Check the health of a SolrCloud collection.
+|xref:cli/solr-logs.adoc[bin/solr logs] |Print the last records of solr.log, of the node on a port or of the logs directory, and follow it with --follow.
 |xref:cli/solr-package.adoc[bin/solr package] |Install, deploy and manage Solr packages in SolrCloud.
 |xref:cli/solr-package-add-key.adoc[bin/solr package add-key] |Trust a public key (DER) for package signatures; it is written into the Solr node's home, which must be on this machine.
 |xref:cli/solr-package-add-repo.adoc[bin/solr package add-repo] |Add a package repository and trust its key (publickey.der); the key is written into the Solr node's home, which must be on this machine.
