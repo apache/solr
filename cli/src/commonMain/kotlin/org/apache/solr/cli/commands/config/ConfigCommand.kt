@@ -18,7 +18,10 @@
 package org.apache.solr.cli.commands.config
 
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
+import com.github.ajalt.clikt.core.CliktError
 import com.github.ajalt.clikt.core.Context
+import com.github.ajalt.clikt.parameters.arguments.argument
+import com.github.ajalt.clikt.parameters.arguments.help
 import com.github.ajalt.clikt.core.ProgramResult
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.help
@@ -32,8 +35,12 @@ import org.apache.solr.cli.settings.checkSettings
 import org.apache.solr.cli.settings.cliSettings
 import org.apache.solr.cli.settings.displayValue
 import org.apache.solr.cli.settings.settings
+import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
+import kotlinx.io.writeString
+import org.apache.solr.cli.settings.migrateIncludeFile
+import org.apache.solr.cli.settings.readTextFile
 
 /**
  * `solr config`: the CLI's own settings, from environment variables and the config file, and the
@@ -114,4 +121,31 @@ internal class CheckCommand : SuspendingCliktCommand(name = "check") {
     }
 
     private fun plural(count: Int, word: String) = if (count == 1) word else "${word}s"
+}
+
+/** Turns a `solr.in.sh` or `solr.in.cmd` of earlier versions into a config file. */
+internal class MigrateCommand : SuspendingCliktCommand(name = "migrate") {
+
+    override fun help(context: Context) =
+        "Turn the solr.in.sh or solr.in.cmd of an earlier Solr into a YAML config file, with renamed variables under their new keys. " +
+            "What has no setting is listed, also as comments in the file."
+
+    private val includeFile by argument("include-file").help("The solr.in.sh or solr.in.cmd to migrate.")
+
+    private val output by option("-o", "--output", metavar = "file").help("Write the config file here instead of printing it; an existing file is not replaced.")
+
+    override suspend fun run() {
+        val path = Path(includeFile)
+        if (!SystemFileSystem.exists(path)) throw CliktError("$includeFile does not exist.")
+        val migration = migrateIncludeFile(readTextFile(includeFile), path.name)
+        val target = output
+        if (target == null) {
+            echo(migration.yaml, trailingNewline = false)
+        } else {
+            if (SystemFileSystem.exists(Path(target))) throw CliktError("$target exists; choose another --output or remove it.")
+            SystemFileSystem.sink(Path(target)).buffered().use { it.writeString(migration.yaml) }
+            echo("Wrote $target. Point bin/solr at it with --config $target or SOLR_CONFIG=$target, and check it with 'bin/solr config check'.")
+        }
+        migration.notes.forEach { echo("Note: $it", err = true) }
+    }
 }

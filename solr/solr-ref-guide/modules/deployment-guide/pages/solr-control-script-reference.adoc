@@ -41,6 +41,7 @@ The environment variable of a setting is its key in upper case, with `.` and `-`
 Settings that switch something on or off end in `.enabled`, such as `solr.ssl.enabled`.
 
 The config file takes the place of the `solr.in.sh` and `solr.in.cmd` include scripts of earlier versions.
+`bin/solr config migrate /etc/default/solr.in.sh --output /etc/default/solr.yaml` turns such a script into a config file: renamed variables get their new keys, appended `SOLR_OPTS` add up to one list, and variables without a setting are listed and kept as comments.
 It holds the keys either as they are or nested, and camelCase keys are read as kebab-case:
 
 [source,yaml]

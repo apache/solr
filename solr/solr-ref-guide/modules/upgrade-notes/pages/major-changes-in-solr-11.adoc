@@ -37,6 +37,7 @@ See xref:deployment-guide:cli/index.adoc[] for every command and option.
 
 * `solr.in.sh` and `solr.in.cmd` are replaced by a YAML config file, named by `--config` or `SOLR_CONFIG`.
 `SOLR_INCLUDE` is gone.
+`bin/solr config migrate solr.in.sh --output solr.yaml` writes the config file for an existing include script, with renamed variables under their new keys, and lists what has no setting.
 See xref:deployment-guide:solr-control-script-reference.adoc#settings[Settings] for the format and the list of every setting.
 * Several environment variables have new names, following one rule: the key in upper case, with `.` and `-` replaced by `_`, and `_ENABLED` at the end of every switch.
 Among them: `ZK_HOST` is `SOLR_ZK_HOST`, `ZK_CLIENT_TIMEOUT` is `SOLR_ZK_CLIENT_TIMEOUT`, `SOLR_JAVA_MEM` is `SOLR_JAVA_MEMORY`, `LOG4J_PROPS` is `SOLR_LOG4J_PROPS`, `SOLR_JETTY_HOST` is `SOLR_BIND_HOST`, `SOLR_TIP` is `SOLR_INSTALL_DIR`, `STOP_KEY` and `STOP_PORT` are `SOLR_STOP_KEY` and `SOLR_STOP_PORT`, `ENABLE_REMOTE_JMX_OPTS` is `SOLR_JMX_ENABLED` and `SOLR_SSL_NEED_CLIENT_AUTH` is `SOLR_SSL_CLIENT_NEED_AUTH_ENABLED`.

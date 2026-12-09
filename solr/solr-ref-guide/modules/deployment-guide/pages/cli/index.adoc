@@ -39,6 +39,7 @@ Each command has its own reference page.
 |xref:cli/solr-config.adoc[bin/solr config] |Show and check the settings of bin/solr, from environment variables and the config file, or change a collection's configuration.
 |xref:cli/solr-config-check.adoc[bin/solr config check] |Check the settings: values of the wrong type, ports out of range, files that do not exist, HTTPS without a key store, config file keys nothing reads, and keys or environment variables spelled almost like a setting.
 |xref:cli/solr-config-collection.adoc[bin/solr config collection] |Set or unset a property of a collection's configuration with the Config API.
+|xref:cli/solr-config-migrate.adoc[bin/solr config migrate] |Turn the solr.in.sh or solr.in.cmd of an earlier Solr into a YAML config file, with renamed variables under their new keys.
 |xref:cli/solr-config-show.adoc[bin/solr config show] |Print every setting that has a value, where the value comes from (an environment variable, the config file or the default), and the config file keys passed to the nodes.
 |xref:cli/solr-create.adoc[bin/solr create] |Create a collection or core.
 |xref:cli/solr-delete.adoc[bin/solr delete] |Delete a collection or core.
