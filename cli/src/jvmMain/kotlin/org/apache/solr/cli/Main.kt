@@ -62,6 +62,8 @@ import org.apache.solr.cli.commands.PostLogsCommand
 import org.apache.solr.cli.commands.RestartCommand
 import org.apache.solr.cli.commands.UpgradeCommand
 import org.apache.solr.cli.commands.ServiceCommand
+import org.apache.solr.cli.commands.service.LaunchdInstallCommand
+import org.apache.solr.cli.commands.service.LaunchdUninstallCommand
 import org.apache.solr.cli.commands.SnapshotCommand
 import org.apache.solr.cli.commands.backup.BackupCommand
 import org.apache.solr.cli.commands.backup.BackupCreateCommand
@@ -106,11 +108,13 @@ import org.apache.solr.cli.commands.snapshot.ListCommand as SnapshotListCommand
 
 /**
  * The complete command tree; `service` only [withService], by default where [platform] has
- * systemd. A fresh tree is needed for every run, commands hold parsed state.
+ * systemd or launchd, and for a launchd agent if [launchd]. A fresh tree is needed for every run,
+ * commands hold parsed state.
  */
 fun solrCommand(
     platform: PlatformServices = platformServices(),
-    withService: Boolean = platform.serviceHost != null,
+    withService: Boolean = platform.serviceHost != null || platform.launchdHost != null,
+    launchd: Boolean = platform.serviceHost == null && platform.launchdHost != null,
 ): SolrCommand = SolrCommand()
     .subcommands(
         VersionCommand(),
@@ -187,7 +191,15 @@ fun solrCommand(
             name = "completion",
         ),
     ).apply {
-        if (withService) subcommands(ServiceCommand().subcommands(ServiceInstallCommand(), ServiceUninstallCommand()))
+        if (withService) {
+            val service = ServiceCommand()
+            if (launchd) {
+                service.subcommands(LaunchdInstallCommand(), LaunchdUninstallCommand())
+            } else {
+                service.subcommands(ServiceInstallCommand(), ServiceUninstallCommand())
+            }
+            subcommands(service)
+        }
     }
 
 /**

@@ -38,7 +38,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import org.apache.solr.cli.domain.UserLimits
+import org.apache.solr.cli.service.JvmLaunchdHost
 import org.apache.solr.cli.service.JvmServiceHost
+import org.apache.solr.cli.service.LaunchdHost
 import org.apache.solr.cli.service.ServiceHost
 import org.apache.solr.cli.settings.SettingKey
 import org.apache.solr.cli.settings.SettingKeys
@@ -58,6 +60,9 @@ object JvmPlatformServices : PlatformServices {
     override val serviceHost: ServiceHost? by lazy {
         // as sd_booted(3) tells
         if (Files.isDirectory(Path.of("/run/systemd/system"))) JvmServiceHost() else null
+    }
+    override val launchdHost: LaunchdHost? by lazy {
+        if (System.getProperty("os.name").startsWith("Mac")) JvmLaunchdHost() else null
     }
     override fun httpEngine(): HttpClientEngine = CIO.create()
 

@@ -20,6 +20,7 @@ package org.apache.solr.cli.platform
 import com.github.ajalt.clikt.core.CliktError
 import io.ktor.client.engine.HttpClientEngine
 import org.apache.solr.cli.domain.UserLimits
+import org.apache.solr.cli.service.LaunchdHost
 import org.apache.solr.cli.service.ServiceHost
 import org.apache.solr.cli.settings.Settings
 import org.apache.solr.cli.stream.StreamEngine
@@ -130,6 +131,9 @@ interface PlatformServices {
 
     /** The host's systemd, for `service`; `null` where there is none. */
     val serviceHost: ServiceHost? get() = null
+
+    /** The macOS host for a launchd agent of the current user; `null` elsewhere. */
+    val launchdHost: LaunchdHost? get() = null
 
     /** Whether a person at a terminal runs the CLI: standard input and output are a terminal. */
     val interactive: Boolean get() = false
