@@ -190,7 +190,7 @@ private class RefGuide(guide: File) {
 }
 
 /** The command tree the reference documents: `service` included, which exists only where systemd does. */
-private fun documentedTree() = solrCommand(withService = true).apply {
+private fun documentedTree() = solrCommand(withService = true, launchd = false).apply {
     val settings = CliSettings(emptyMap())
     configureContext {
         readEnvvar = { null }

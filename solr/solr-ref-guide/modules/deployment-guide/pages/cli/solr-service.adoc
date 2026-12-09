@@ -30,7 +30,7 @@ bin/solr service [<options>] <command> [<args>]...
 
 == Description
 
-Install Solr as a systemd service on this Linux host, or uninstall it. Must be run as root.
+Install Solr as a service, or uninstall it: a systemd service on Linux, run as root, or a launchd agent of the current user on macOS.
 
 == Options
 

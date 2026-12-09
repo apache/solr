@@ -19,8 +19,9 @@ package org.apache.solr.cli.commands
 
 import com.github.ajalt.clikt.core.Context
 
-/** The `service` group: install Solr as a systemd service, or remove it. Only on hosts with systemd. */
+/** The `service` group: install Solr as a systemd service or, on macOS, as a launchd agent, or remove it. */
 class ServiceCommand : CommandGroup(name = "service") {
 
-    override fun help(context: Context) = "Install Solr as a systemd service on this Linux host, or uninstall it. Must be run as root."
+    override fun help(context: Context) =
+        "Install Solr as a service, or uninstall it: a systemd service on Linux, run as root, or a launchd agent of the current user on macOS."
 }

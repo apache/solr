@@ -33,6 +33,7 @@ import org.apache.solr.cli.platform.ExecutableFinder
 import org.apache.solr.cli.platform.PlatformServices
 import org.apache.solr.cli.platform.Privileges
 import org.apache.solr.cli.platform.UserLimitsReader
+import org.apache.solr.cli.service.LaunchdHost
 import org.apache.solr.cli.service.ServiceHost
 import org.apache.solr.cli.stream.StreamEngine
 import org.apache.solr.cli.zk.ZkClient
@@ -95,6 +96,8 @@ class FakePlatformServices(
 
     /** The systemd host of `service`; `null` means the platform has no systemd. */
     override var serviceHost: ServiceHost? = null
+
+    override var launchdHost: LaunchdHost? = null
 
     override val executables = object : ExecutableFinder {
         override fun find(name: String): String? = "/usr/bin/$name".takeIf { name !in missingExecutables }
