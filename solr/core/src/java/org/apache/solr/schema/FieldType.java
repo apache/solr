@@ -135,11 +135,31 @@ public abstract class FieldType extends FieldProperties {
    * This is useful when hiding the implementation details of a field from the Solr end user. For
    * instance, a spatial point may be represented by multiple different fields.
    *
+   * <p>A type whose {@link #createFields(SchemaField, Object)} adds fields under other names than
+   * the field's own must return true here and override {@link #getSubFieldNames(SchemaField)}. The
+   * reverse does not hold: some polyFields (e.g. the spatial types) add several fields under the
+   * field's own name only and have no sub-field names.
+   *
    * @return true if the {@link #createFields(org.apache.solr.schema.SchemaField, Object)} method
    *     may return more than one field
    */
   public boolean isPolyField() {
     return false;
+  }
+
+  /**
+   * Returns the names of the separate fields that {@link #createFields(SchemaField, Object)} adds
+   * for {@code field} besides the field itself, such as the sub-fields of a {@link #isPolyField()
+   * polyField}. Solr regenerates them from the value of {@code field} when it reindexes a document
+   * (partial updates, index upgrades), so it must not carry their old values over.
+   *
+   * <p>A type that returns names here must return true from {@link #isPolyField()}; otherwise Solr
+   * does not ask for them.
+   *
+   * @return the sub-field names; empty by default
+   */
+  public List<String> getSubFieldNames(SchemaField field) {
+    return List.of();
   }
 
   public boolean isPointField() {

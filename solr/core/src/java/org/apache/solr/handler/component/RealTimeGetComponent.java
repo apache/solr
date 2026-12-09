@@ -912,6 +912,7 @@ public class RealTimeGetComponent extends SearchComponent {
         out.addField(fname, val);
       }
     }
+    DocumentBuilder.removeSubFields(out, schema);
     return out;
   }
 
