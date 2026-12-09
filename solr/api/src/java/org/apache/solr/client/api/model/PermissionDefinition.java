@@ -33,8 +33,12 @@ public class PermissionDefinition {
   @JsonProperty("name")
   public String name;
 
-  @Schema(description = "The role(s) this permission is granted to.")
+  @Schema(
+      description =
+          "The role(s) this permission is granted to. Use an empty list (or null) to require no"
+              + " role.")
   @JsonProperty("role")
+  @JsonSetter(nulls = Nulls.AS_EMPTY)
   public List<String> role;
 
   @Schema(
@@ -61,10 +65,10 @@ public class PermissionDefinition {
 
   @Schema(
       description =
-          "On creation only: place the new permission immediately before the permission "
-              + "currently at this index, instead of appending it at the end.")
+          "Place the permission immediately before the permission with this id. Creating"
+              + " without it appends at the end; updating with it moves the permission.")
   @JsonProperty("before")
-  public Integer before;
+  public String before;
 
   private final Map<String, Object> unknownFields = new LinkedHashMap<>();
 

@@ -20,9 +20,9 @@ package org.apache.solr.client.api.model;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 
-/** A permission as it exists in {@code security.json}, including its current list position. */
+/** A permission as it exists in {@code security.json}, with the id that addresses it. */
 public class PermissionDetails extends PermissionDefinition {
-  @Schema(description = "This permission's current position in the evaluated-top-down list.")
-  @JsonProperty("index")
-  public Integer index;
+  @Schema(description = "This permission's id, which stays the same until it is deleted.")
+  @JsonProperty("id")
+  public String id;
 }

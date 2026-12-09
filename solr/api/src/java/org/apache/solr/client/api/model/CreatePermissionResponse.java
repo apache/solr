@@ -21,7 +21,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 public class CreatePermissionResponse extends SolrJerseyResponse {
-  @Schema(description = "The index assigned to the newly created permission.")
-  @JsonProperty("index")
-  public Integer index;
+  @Schema(description = "The id assigned to the newly created permission.")
+  @JsonProperty("id")
+  public String id;
 }

@@ -71,14 +71,15 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
     return false;
   }
 
+  /** Builds a table row from a permission returned by the v2 list, at 1-based position i. */
   function permRow(perm, i) {
     var roles = asList(perm.role);
     var paths = asList(perm.path);
 
     var collectionNames = "";
     var collections = [];
-    if ("collection" in perm) {
-      if (perm["collection"] == null) {
+    if (perm.collection != null) {
+      if (perm.collection.length === 0) {
         collectionNames = "null";
       } else {
         collections = asList(perm.collection);
@@ -92,22 +93,8 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
 
     var method = asList(perm.method);
 
-    // perms don't always have an index ?!?
-    var index = "index" in perm ? perm["index"] : ""+i;
-
-    return { "index": index, "name": perm.name, "collectionNames": collectionNames, "collections": collections,
+    return { "id": perm.id, "index": i, "name": perm.name, "collectionNames": collectionNames, "collections": collections,
       "roles": roles, "paths": paths, "method": method, "params": perm.params };
-  }
-
-  function checkError(data) {
-    var cause = null;
-    if ("errorMessages" in data && Array.isArray(data["errorMessages"]) && data["errorMessages"].length > 0) {
-      cause = "?";
-      if ("errorMessages" in data["errorMessages"][0] && Array.isArray(data["errorMessages"][0]["errorMessages"]) && data["errorMessages"][0]["errorMessages"].length > 0) {
-        cause = data["errorMessages"][0]["errorMessages"][0];
-      }
-    }
-    return cause;
   }
 
   /** Polls until the node reloads a security change, with a timeout of about 10 seconds. */
@@ -320,6 +307,9 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
     $scope.permFilterOption = "";
     $scope.permFilterOptions = [];
     $scope.permFilterTypes = ["", "name", "role", "path", "collection"];
+    $scope.permissionsConfig = [];
+    $scope.permissionsTable = [];
+    $scope.filteredPerms = [];
 
     SystemV2.getNodeSystemInfo({}, function(error, data, response) {
       $timeout(function() {
@@ -396,15 +386,7 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
         $scope.roleNames = [];
       }
 
-      $scope.permissionsConfig = data.authorization["permissions"];
-      $scope.permissionsTable = [];
-      for (p in $scope.permissionsConfig) {
-        $scope.permissionsTable.push(permRow($scope.permissionsConfig[p], parseInt(p)+1));
-      }
-      $scope.filteredPerms = $scope.permissionsTable;
-
-      // check for issues with perm config
-      $scope.validatePermConfig();
+      $scope.loadPermissions();
 
       // use the current user's roles (obtained from SystemV2.getNodeSystemInfo) to check if they have the security permissions
       // Note: the backend will check too so this is only for display purposes
@@ -457,6 +439,19 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
         $scope.manageUsersEnabled = false;
       }
     }, $scope.errorHandler);
+  };
+
+  $scope.loadPermissions = function() {
+    AuthorizationV2.listPermissions(function (error, data, response) {
+      $timeout(function () {
+        if (error) { ApiErrorHandler.handle(response); return; }
+        $scope.permissionsConfig = data.permissions;
+        $scope.permissionsTable = data.permissions.map((p, i) => permRow(p, i + 1));
+        $scope.filteredPerms = $scope.permissionsTable;
+        // check for issues with perm config
+        $scope.validatePermConfig();
+      });
+    });
   };
 
   $scope.validatePassword = function() {
@@ -713,7 +708,6 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
   $scope.confirmDeletePerm = function() {
     var permName = $scope.selectedPredefinedPermission ? $scope.selectedPredefinedPermission : $scope.upsertPerm.name.trim();
     if (window.confirm("Confirm delete the '"+permName+"' permission?")) {
-      var index = parseInt($scope.upsertPerm.index);
 
       function afterDeleted() {
         $scope.togglePermDialog();
@@ -723,7 +717,7 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
       }
 
       // Permissions are shared across schemes.
-      AuthorizationV2.deletePermission(index, function (error, data, response) {
+      AuthorizationV2.deletePermission($scope.upsertPerm.id, function (error, data, response) {
         if (error) { ApiErrorHandler.handle(response); return; }
         afterDeleted();
       });
@@ -768,19 +762,16 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
       role = (manualRoles === "null") ? null : toList(manualRoles);
     }
 
-    var setPermJson = {"name": name, "role": role };
+    var setPermJson = {"name": name, "role": role == null ? [] : role };
 
     if ($scope.selectedPredefinedPermission) {
       $scope.params = [{"name":"","value":""}];
     } else {
-      // collection
-      var coll = null;
+      // collection: an empty list means "null" (requests not tied to a collection), blank means any
+      var coll = [];
       if ($scope.upsertPerm.collection != null && $scope.upsertPerm.collection !== "null") {
-        if ($scope.upsertPerm.collection === "*") {
-          coll = "*";
-        } else {
-          coll = $scope.upsertPerm.collection && $scope.upsertPerm.collection.trim() !== "" ? toList($scope.upsertPerm.collection) : "";
-        }
+        var collText = $scope.upsertPerm.collection.trim();
+        coll = collText === "" || collText === "*" ? ["*"] : toList(collText);
       }
       setPermJson["collection"] = coll;
 
@@ -822,67 +813,49 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
       setPermJson["params"] = params;
     }
 
-    var indexUpdated = false;
-    if ($scope.upsertPerm.index) {
-      var indexOrBefore = isAdd ? "before" : "index";
-      var indexInt = parseInt($scope.upsertPerm.index);
-      if (indexInt < 1) indexInt = 1;
-      if (indexInt >= $scope.permissionsConfig.length) indexInt = null;
-      if (indexInt != null) {
-        setPermJson[indexOrBefore] = indexInt;
-      }
-      indexUpdated = (!isAdd && indexInt !== parseInt($scope.upsertPerm.originalIndex));
+    function onSaved(error, response) {
+      if (error) { ApiErrorHandler.handle(response); return; }
+      $scope.togglePermDialog();
+      whenReflected("authorization", function (data2) {
+        var have = permissionRoles(data2, name);
+        var want = asList(setPermJson.role);
+        return have != null && have.length === want.length && want.every(r => have.includes(r));
+      }, $scope.refreshSecurityPanel);
     }
 
-    if (indexUpdated) {
-      // changing position is a delete + re-add in new position
-      Security.post({path: "authorization"}, { "delete-permission": parseInt($scope.upsertPerm.originalIndex) }, function (remData) {
-        if (setPermJson.index) {
-          var before = setPermJson.index;
-          delete setPermJson.index;
-          setPermJson["before"] = before;
-        }
+    if (isAdd) {
+      // if they have the "all" permission in the last position, then keep it there
+      var lastPerm = $scope.permissionsTable[$scope.permissionsTable.length - 1];
+      if (lastPerm && lastPerm.name === "all") {
+        setPermJson["before"] = lastPerm.id;
+      }
+      AuthorizationV2.createPermission(setPermJson, function (error, data, response) {
+        onSaved(error, response);
+      });
+      return;
+    }
 
-        // add perm back in new position
-        Security.post({path: "authorization"}, { "set-permission": setPermJson }, function (data) {
-          var errorCause = checkError(data);
-          if (errorCause != null) {
-            $scope.securityAPIError = "set-permission "+name+" failed due to: "+errorCause;
-            $scope.securityAPIErrorDetails = JSON.stringify(data);
-            return;
-          }
-          $scope.togglePermDialog();
-          whenReflected("authorization", function (data2) {
-            var have = permissionRoles(data2, setPermJson.name);
-            var want = asList(setPermJson.role);
-            return have != null && have.length === want.length && want.every(r => have.includes(r));
-          }, $scope.refreshSecurityPanel);
-        });
+    // The index field is the 1-based position the permission should end up at.
+    var id = $scope.upsertPerm.id;
+    var others = $scope.permissionsTable.filter(p => p.id !== id);
+    var position = parseInt($scope.upsertPerm.index);
+    var moving = !isNaN(position) && position !== parseInt($scope.upsertPerm.originalIndex) && others.length > 0;
+    if (moving && position <= others.length) {
+      setPermJson["before"] = others[Math.max(position, 1) - 1].id;
+    }
+    if (!moving || position <= others.length) {
+      AuthorizationV2.updatePermission(id, setPermJson, function (error, data, response) {
+        onSaved(error, response);
       });
     } else {
-      var action = isAdd ? "set-permission" : "update-permission";
-      var postBody = {};
-      postBody[action] = setPermJson;
-
-      // if they have the "all" permission in the last position, then keep it there when adding a new permission
-      if (!setPermJson["before"] && !setPermJson["index"] && $scope.permissionsTable && $scope.permissionsTable.length > 0 && $scope.permissionsTable[$scope.permissionsTable.length-1].name === "all") {
-        setPermJson["before"] = $scope.permissionsTable.length;
-      }
-
-      Security.post({path: "authorization"}, postBody, function (data) {
-        var errorCause = checkError(data);
-        if (errorCause != null) {
-          $scope.securityAPIError = action+" "+name+" failed due to: "+errorCause;
-          $scope.securityAPIErrorDetails = JSON.stringify(data);
-          return;
-        }
-
-        $scope.togglePermDialog();
-        whenReflected("authorization", function (data2) {
-          var have = permissionRoles(data2, setPermJson.name);
-          var want = asList(setPermJson.role);
-          return have != null && have.length === want.length && want.every(r => have.includes(r));
-        }, $scope.refreshSecurityPanel);
+      // Moving to the end: move ahead of the last permission, then move that one ahead of it.
+      var last = others[others.length - 1];
+      setPermJson["before"] = last.id;
+      AuthorizationV2.updatePermission(id, setPermJson, function (error, data, response) {
+        if (error) { onSaved(error, response); return; }
+        AuthorizationV2.updatePermission(last.id, {before: id}, function (error2, data2, response2) {
+          onSaved(error2, response2);
+        });
       });
     }
   };
@@ -1084,8 +1057,9 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
       delete $scope.selectedPredefinedPermission;
     }
 
-    $scope.upsertPerm.index = perm["index"];
-    $scope.upsertPerm.originalIndex = perm["index"];
+    $scope.upsertPerm.id = perm.id;
+    $scope.upsertPerm.index = perm.index;
+    $scope.upsertPerm.originalIndex = perm.index;
 
     // roles depending on authz plugin support
     if ($scope.manageUserRolesEnabled) {
@@ -1243,7 +1217,7 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
         if (!roles.includes(name)) {
           roles = roles.concat([name]);
         }
-        AuthorizationV2.updatePermission(existingPerm.index, {role: roles}, function (error, data, response) {
+        AuthorizationV2.updatePermission(existingPerm.id, {role: roles}, function (error, data, response) {
           afterGrant(error, response);
         });
       } else if ($scope.predefinedPermissions.includes(permName)) {

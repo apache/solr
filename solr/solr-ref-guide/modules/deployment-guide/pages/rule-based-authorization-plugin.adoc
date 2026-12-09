@@ -583,8 +583,8 @@ Use the Authorization API to see the existing permissions, their ids and their i
 
 Solr assigns each permission an `id` the first time permissions are edited, and keeps it until the permission is deleted.
 A permission read from the API can be sent back as is: an `id` is accepted when it matches the permission at the given `index`.
-Moving a permission in the Admin UI deletes and re-creates it, so it gets a new id.
 The index is the permission's current position, so it changes when a permission before it is added or deleted.
+To move a permission and keep its id, send `update-permission` with its `id` and a `before` index; the permission moves to just before the permission at that index.
 
 The following example updates the `'role'` attribute of permission at index `3`:
 
@@ -820,8 +820,11 @@ curl --user solr:SolrRocks -X DELETE http://localhost:8983/api/cluster/security/
 
 * v2: `\http://localhost:8983/api/cluster/security/authorization/permissions`
 
-A permission's `index` - its position in the evaluated-top-down list - is addressed as a path parameter (`/permissions/\{index}`) rather than a body field.
-Create and update requests reject unknown fields with a 400 error, and ignore an `index` in the body.
+A permission is addressed by its `id` as a path parameter (`/permissions/\{id}`); the id stays the same until the permission is deleted.
+Permissions are listed in evaluation order, and are positioned with `before`, which takes the id of the permission to go ahead of.
+Create and update requests reject unknown fields, including `index`, with a 400 error.
+A permission returned by the list request can be sent back as an update as is.
+An empty `role` or `collection` list is stored as `null`.
 
 ==== List Permissions
 
@@ -850,15 +853,16 @@ curl --user solr:SolrRocks http://localhost:8983/api/cluster/security/authorizat
 {
   "responseHeader": {"status": 0, "QTime": 1},
   "permissions": [
-    {"index": 1, "name": "security-edit", "role": ["admin"]},
-    {"index": 2, "name": "read", "role": ["guest"]}
+    {"id": "3f2a...", "name": "security-edit", "role": ["admin"]},
+    {"id": "9c41...", "name": "read", "role": ["guest"]}
   ]
 }
 ----
 
 ==== Create a Permission
 
-Creates a new permission, appending it at the end of the list unless `before` is supplied to place it immediately before an existing index. The server assigns and returns the new permission's `index`.
+Creates a new permission, appending it at the end of the list unless `before` is supplied with the id of the permission to place it immediately before. The server assigns and returns the new permission's `id`.
+A request that includes an `id` is rejected with a 400 error.
 
 [tabs#create-permission]
 ======
@@ -886,13 +890,15 @@ curl --user solr:SolrRocks -X POST http://localhost:8983/api/cluster/security/au
 ----
 {
   "responseHeader": {"status": 0, "QTime": 2},
-  "index": 2
+  "id": "9c41..."
 }
 ----
 
 ==== Update a Permission
 
-Updates the permission at the given index. This is the resource-oriented equivalent of the `update-permission` command above; the index moves from a body field to the URL path.
+Updates the permission with the given id. This is the resource-oriented equivalent of the `update-permission` command above; the id moves from a body field to the URL path.
+Fields left out of the request keep their values.
+Include `before` to also move the permission ahead of the permission with that id; it keeps its id.
 
 [tabs#update-permission-v2]
 ======
@@ -907,7 +913,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl --user solr:SolrRocks -X PUT http://localhost:8983/api/cluster/security/authorization/permissions/2 \
+curl --user solr:SolrRocks -X PUT http://localhost:8983/api/cluster/security/authorization/permissions/9c41... \
     -H 'Content-type:application/json' \
     -d '{"role": ["guest", "dev"]}'
 ----
@@ -916,7 +922,7 @@ curl --user solr:SolrRocks -X PUT http://localhost:8983/api/cluster/security/aut
 
 ==== Delete a Permission
 
-Deletes the permission at the given index, then re-numbers the remaining permissions. Returns a 404 if no permission exists at that index.
+Deletes the permission with the given id. Returns a 404 if no permission has that id.
 
 [tabs#delete-permission-v2]
 ======
@@ -931,7 +937,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl --user solr:SolrRocks -X DELETE http://localhost:8983/api/cluster/security/authorization/permissions/2
+curl --user solr:SolrRocks -X DELETE http://localhost:8983/api/cluster/security/authorization/permissions/9c41...
 ----
 ====
 ======

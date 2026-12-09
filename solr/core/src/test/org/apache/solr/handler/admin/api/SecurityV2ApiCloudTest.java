@@ -63,24 +63,23 @@ public class SecurityV2ApiCloudTest extends SolrCloudTestCase {
     create.setName("read");
     create.setRole(List.of("admin"));
     CreatePermissionResponse createResponse = create.process(client);
-    int index = createResponse.index;
+    String id = createResponse.id;
 
     ListPermissionsResponse afterCreate =
         authed(new AuthorizationApi.ListPermissions()).process(client);
-    assertTrue(
-        afterCreate.permissions.stream().anyMatch(p -> Integer.valueOf(index).equals(p.index)));
+    assertTrue(afterCreate.permissions.stream().anyMatch(p -> id.equals(p.id)));
 
-    var update = authed(new AuthorizationApi.UpdatePermission(index));
+    var update = authed(new AuthorizationApi.UpdatePermission(id));
     update.setRole(List.of("admin", "dev"));
     update.process(client);
 
-    authed(new AuthorizationApi.DeletePermission(index)).process(client);
+    authed(new AuthorizationApi.DeletePermission(id)).process(client);
 
     ListPermissionsResponse afterDelete =
         authed(new AuthorizationApi.ListPermissions()).process(client);
     assertTrue(
-        "permission " + index + " was not removed",
-        afterDelete.permissions.stream().noneMatch(p -> Integer.valueOf(index).equals(p.index)));
+        "permission " + id + " was not removed",
+        afterDelete.permissions.stream().noneMatch(p -> id.equals(p.id)));
   }
 
   @Test

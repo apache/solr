@@ -49,26 +49,26 @@ public interface AuthorizationPermissionsApi {
       throws Exception;
 
   @PUT
-  @Path("/{index}")
+  @Path("/{id}")
   @Operation(
-      summary = "Update an existing permission.",
+      summary = "Update an existing permission, or move it with 'before'.",
       tags = {"authorization"})
   SolrJerseyResponse updatePermission(
-      @Parameter(description = "The index of the permission to update.", required = true)
-          @PathParam("index")
-          int index,
+      @Parameter(description = "The id of the permission to update.", required = true)
+          @PathParam("id")
+          String id,
       @RequestBody(description = "The fields to update.", required = true)
           PermissionDefinition requestBody)
       throws Exception;
 
   @DELETE
-  @Path("/{index}")
+  @Path("/{id}")
   @Operation(
       summary = "Delete a permission.",
       tags = {"authorization"})
   SolrJerseyResponse deletePermission(
-      @Parameter(description = "The index of the permission to delete.", required = true)
-          @PathParam("index")
-          int index)
+      @Parameter(description = "The id of the permission to delete.", required = true)
+          @PathParam("id")
+          String id)
       throws Exception;
 }

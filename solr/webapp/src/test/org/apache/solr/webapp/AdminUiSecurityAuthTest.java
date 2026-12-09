@@ -128,6 +128,82 @@ public class AdminUiSecurityAuthTest extends AdminUiTestBase {
         "permission " + permission + " should be granted to " + newRole,
         () -> permissionRole(permission).contains(newRole));
     waitForPageContains(permission);
+    // a new permission is placed ahead of "all"
+    assertEquals(List.of("security-edit", permission, "all"), permissionNames());
+    Object permissionId = permissionValue(permission, "id");
+    assertNotNull(permissionId);
+
+    // moving it through the edit dialog keeps its id
+    movePermission(permission, 1);
+    waitUntil(
+        permission + " should move to the top",
+        () -> List.of(permission, "security-edit", "all").equals(permissionNames()));
+    movePermission(permission, 3);
+    waitUntil(
+        permission + " should move to the end",
+        () -> List.of("security-edit", "all", permission).equals(permissionNames()));
+    assertEquals(permissionId, permissionValue(permission, "id"));
+
+    // deleting it through the edit dialog
+    waitForPermissionsTable(permissionNames());
+    ((JavascriptExecutor) driver)
+        .executeScript(
+            "var scope = angular.element(document.getElementById('add-permission')).scope();"
+                + " window.confirm = function () { return true; };"
+                + " scope.editPerm(scope.permissionsTable.find(p => p.name === arguments[0]));"
+                + " scope.confirmDeletePerm(); scope.$apply();",
+            permission);
+    waitUntil(
+        permission + " should be deleted",
+        () -> List.of("security-edit", "all").equals(permissionNames()));
+  }
+
+  /** Opens the named permission's edit dialog and saves it at the given 1-based position. */
+  private void movePermission(String permission, int position) throws InterruptedException {
+    waitForPermissionsTable(permissionNames());
+    ((JavascriptExecutor) driver)
+        .executeScript(
+            "var scope = angular.element(document.getElementById('add-permission')).scope();"
+                + " scope.editPerm(scope.permissionsTable.find(p => p.name === arguments[0]));"
+                + " scope.upsertPerm.index = String(arguments[1]);"
+                + " scope.doUpsertPermission(); scope.$apply();",
+            permission,
+            position);
+  }
+
+  /** Waits until the screen's permissions table lists these names, in order. */
+  private void waitForPermissionsTable(List<Object> names) throws InterruptedException {
+    waitUntil(
+        "the permissions table should list " + names,
+        () ->
+            Boolean.TRUE.equals(
+                ((JavascriptExecutor) driver)
+                    .executeScript(
+                        "var t = angular.element(document.getElementById('add-permission'))"
+                            + ".scope().permissionsTable;"
+                            + " return JSON.stringify(t.map(p => p.name))"
+                            + " === JSON.stringify(arguments[0]);",
+                        names)));
+  }
+
+  /** Returns the permission names in evaluation order. */
+  @SuppressWarnings("unchecked")
+  private List<Object> permissionNames() {
+    Map<?, ?> authorization = (Map<?, ?>) authorizationApi().get("authorization");
+    return ((List<Map<?, ?>>) authorization.get("permissions"))
+        .stream().map(p -> (Object) p.get("name")).toList();
+  }
+
+  /** Returns a field of the named permission, or null when absent. */
+  @SuppressWarnings("unchecked")
+  private Object permissionValue(String permission, String field) {
+    Map<?, ?> authorization = (Map<?, ?>) authorizationApi().get("authorization");
+    for (Map<?, ?> perm : (List<Map<?, ?>>) authorization.get("permissions")) {
+      if (permission.equals(perm.get("name"))) {
+        return perm.get(field);
+      }
+    }
+    return null;
   }
 
   /** Returns the authorization config as fetched with credentials. */
