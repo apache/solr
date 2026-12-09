@@ -47,6 +47,8 @@ import org.apache.solr.cli.instance.InstanceDiscovery
 import org.apache.solr.cli.instance.InstanceOptions
 import org.apache.solr.cli.instance.PidFiles
 import org.apache.solr.cli.options.OutputFormat
+import org.apache.solr.cli.watch.WatchOptions
+import org.apache.solr.cli.watch.watchCluster
 import org.apache.solr.cli.options.outputFormatOption
 import org.apache.solr.cli.platform.platform
 import org.apache.solr.cli.services.SolrProbe
@@ -78,6 +80,8 @@ internal class StatusCommand : SuspendingCliktCommand(name = "status") {
 
     private val output by outputFormatOption()
 
+    private val watchOptions by WatchOptions()
+
     private val maxWaitSecs by option("--max-wait-secs", metavar = "seconds")
         .help("Wait up to this many seconds for the Solr to come online; a node that asks for credentials counts as online.")
         .int()
@@ -95,12 +99,24 @@ internal class StatusCommand : SuspendingCliktCommand(name = "status") {
         SolrHttpClient(platform().httpEngine(settings), settings).use { client ->
             val probe = SolrProbe(client)
             val url = solrUrl
+            if (watchOptions.watch) return watch(client, url)
             when {
                 url != null -> statusOfUrl(probe, url)
                 port != null -> statusOfPort(probe, port!!)
                 else -> statusOfAll(probe)
             }
         }
+    }
+
+    /** The live view of the cluster of the Solr at [url], of the node on --port, or of the first local node. */
+    private suspend fun watch(client: SolrHttpClient, url: String?) {
+        val baseUrl = when {
+            url != null -> normalizeSolrUrl(url)
+            port != null -> discovery().find(port!!)?.localUrl ?: throw CliktError("Could not find a running Solr on port $port.")
+            else -> discovery().findAll().minByOrNull { it.port }?.localUrl
+                ?: throw CliktError("No Solr nodes are running; give the Solr to watch with --solr-url.")
+        }
+        watchCluster(client, baseUrl, watchOptions)
     }
 
     private suspend fun statusOfUrl(probe: SolrProbe, url: String) {

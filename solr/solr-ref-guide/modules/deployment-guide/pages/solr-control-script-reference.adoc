@@ -240,6 +240,13 @@ solr.autoSoftCommit.maxTime: 3000
 |===
 // CLI-SETTINGS-END
 
+== Watching the Cluster
+
+`bin/solr status --watch` shows the cluster live: every node with its version, heap and requests per second, and every replica with its state, redrawn every two seconds (`--interval`) until you press kbd:[Ctrl+C].
+Nodes that are down and replicas that are not active stand out, and a replica whose state changed since the last refresh says what it was, which helps to follow a rolling restart or a recovery.
+`bin/solr healthcheck -c films --watch` shows only one collection.
+Without a terminal, such as in a pipe, each refresh is one line of JSON; `--count` stops after that many refreshes.
+
 == Diagnosing Problems
 
 `bin/solr doctor` checks what a node needs on this machine: the Java version, the settings, the user limits, the Solr home and logs directories, the port, whether the node on it answers, ZooKeeper if one is set, and whether `bin/solr` has credentials when authentication is on.

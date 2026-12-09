@@ -52,5 +52,14 @@ Check the health of a SolrCloud collection.
 *--timeout*=_ms_::
   Timeout in milliseconds to use for ZooKeeper client connections. Default: `30000`.
 
+*--watch*::
+  Keep showing the cluster, refreshed every --interval seconds, until interrupted.
+
+*--interval*=_seconds_::
+  Seconds between refreshes of --watch. Default: `2.0`.
+
+*--count*=_refreshes_::
+  Stop --watch after this many refreshes.
+
 *-h*, *--help*::
   Show this message and exit
