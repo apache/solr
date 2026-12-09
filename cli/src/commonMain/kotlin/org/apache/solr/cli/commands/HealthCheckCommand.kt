@@ -31,6 +31,8 @@ import org.apache.solr.cli.platform.platform
 import org.apache.solr.cli.services.CollectionHealth
 import org.apache.solr.cli.services.SolrProbe
 import org.apache.solr.cli.utils.toPrettyString
+import org.apache.solr.cli.watch.WatchOptions
+import org.apache.solr.cli.watch.watchCluster
 
 /** Prints the health of a SolrCloud collection, its shards and replicas as JSON. */
 internal class HealthCheckCommand : SuspendingCliktCommand(name = "healthcheck") {
@@ -43,11 +45,14 @@ internal class HealthCheckCommand : SuspendingCliktCommand(name = "healthcheck")
 
     private val connection by ConnectionOptions(this)
 
+    private val watchOptions by WatchOptions()
+
     override suspend fun run() {
         val settings = connection.effectiveSettings()
         val baseUrl = connection.solrUrl()
         val report = SolrHttpClient(platform().httpEngine(settings), settings).use { client ->
             if (!SolrProbe(client).mode(baseUrl).isCloud) throw CliktError("Healthcheck tool only works in Solr Cloud mode.")
+            if (watchOptions.watch) return watchCluster(client, baseUrl, watchOptions, collection)
             CollectionHealth(client).report(baseUrl, collection)
         }
         echo(report.toPrettyString<JsonObject>())

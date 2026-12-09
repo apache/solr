@@ -39,6 +39,10 @@ class HealthcheckE2ETest : SolrCliTestBase() {
             .assertNotContains("error")
         cli.run("healthcheck -c healthcheck_test -z localhost:\${ZK_PORT}")
             .assertContains("\"status\": \"healthy\"")
+        // without a terminal, every refresh of the live view is a line of JSON
+        cli.run("healthcheck -c healthcheck_test --watch --count 2 --interval 0.5")
+            .assertContains("\"collection\":\"healthcheck_test\"").assertContains("\"state\":\"active\"")
+        cli.run("status --watch --count 1").assertContains("\"live\":true")
 
         // The class shares one Solr home, so the collection goes before the user-managed test.
         cli.run("delete -c healthcheck_test")

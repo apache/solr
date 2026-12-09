@@ -49,6 +49,15 @@ Show the status of the Solr nodes on this machine, or of the Solr at a URL.
 *--output*=_format_::
   Print the result as text or as JSON, for scripts. Default: `TEXT`.
 
+*--watch*::
+  Keep showing the cluster, refreshed every --interval seconds, until interrupted.
+
+*--interval*=_seconds_::
+  Seconds between refreshes of --watch. Default: `2.0`.
+
+*--count*=_refreshes_::
+  Stop --watch after this many refreshes.
+
 *--max-wait-secs*=_seconds_::
   Wait up to this many seconds for the Solr to come online; a node that asks for credentials counts as online. Default: `0`.
 
