@@ -17,6 +17,8 @@
 
 package org.apache.solr.cli.commands
 
+import io.ktor.http.HttpStatusCode
+import kotlin.io.encoding.Base64
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -246,5 +248,31 @@ class AuthCommandTest {
         assertEquals("{}", zk.nodes["/security.json"])
         assertContains(result.out, "Security has been disabled.")
         assertContains(result.out, "solr.auth.type")
+    }
+
+    private fun solrNeedsCredentials() {
+        platform.failWith = { if (it.authorization == null) HttpStatusCode.Unauthorized else null }
+        platform.answer = { if (it.url.endsWith("/admin/info/system")) """{"zkHost":"zk1:2181"}""" else null }
+    }
+
+    @Test
+    fun disablePromptsForTheCredentialsThatFindZooKeeper() {
+        solrNeedsCredentials()
+        zk.nodes["/security.json"] = """{"authentication":{}}"""
+        platform.lines += "admin"
+        platform.passwords += password
+        val result = auth("disable", "--prompt", "-s", "http://h:8983/solr")
+        assertEquals(0, result.code, result.all)
+        assertEquals("{}", zk.nodes["/security.json"])
+        assertEquals("Basic " + Base64.encode("admin:$password".encodeToByteArray()), platform.calls.single().authorization)
+        assertFalse(password in result.all)
+    }
+
+    @Test
+    fun disableWithoutCredentialsSaysHowToGiveThem() {
+        solrNeedsCredentials()
+        val result = auth("disable", "-s", "http://h:8983/solr")
+        assertEquals(1, result.code, result.all)
+        assertContains(result.err, "give the credentials of an admin with --prompt or --credentials, or ZooKeeper with --zk-host.")
     }
 }
