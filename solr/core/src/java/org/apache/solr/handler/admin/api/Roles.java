@@ -20,11 +20,9 @@ import static org.apache.solr.security.PermissionNameProvider.Name.SECURITY_EDIT
 import static org.apache.solr.security.PermissionNameProvider.Name.SECURITY_READ_PERM;
 
 import jakarta.inject.Inject;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import org.apache.solr.client.api.endpoint.AuthorizationRolesApi;
 import org.apache.solr.client.api.model.GetUserRolesResponse;
@@ -32,7 +30,6 @@ import org.apache.solr.client.api.model.ListUserRolesResponse;
 import org.apache.solr.client.api.model.SetUserRolesRequestBody;
 import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.common.SolrException;
-import org.apache.solr.common.util.CommandOperation;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.handler.admin.SecurityConfHandler;
 import org.apache.solr.jersey.PermissionName;
@@ -45,6 +42,7 @@ import org.apache.solr.security.RuleBasedAuthorizationPlugin;
 /** V2 APIs for user role assignments, using the existing security configuration commands. */
 public class Roles extends AdminAPIBase implements AuthorizationRolesApi {
   private static final String AUTHORIZATION_KEY = "authorization";
+  private static final String SET_USER_ROLE = "set-user-role";
 
   private final SecurityConfHandler securityConfHandler;
 
@@ -60,7 +58,7 @@ public class Roles extends AdminAPIBase implements AuthorizationRolesApi {
   @Override
   @PermissionName(SECURITY_READ_PERM)
   public ListUserRolesResponse listUserRoles(String scheme) {
-    requireRoleStore(scheme);
+    scheme = requireRoleStore(scheme);
     final var response = instantiateJerseyResponse(ListUserRolesResponse.class);
     Map<String, List<String>> userRoles = new LinkedHashMap<>();
     fetchUserRoleMap(scheme).forEach((user, roles) -> userRoles.put(user, normalizeToList(roles)));
@@ -70,18 +68,20 @@ public class Roles extends AdminAPIBase implements AuthorizationRolesApi {
 
   @Override
   @PermissionName(SECURITY_READ_PERM)
-  public GetUserRolesResponse getUserRoles(String scheme, String username) {
-    requireRoleStore(scheme);
+  public GetUserRolesResponse getUserRoles(String username, String scheme) {
+    scheme = requireRoleStore(scheme);
+    Map<String, Object> userRoles = fetchUserRoleMap(scheme);
+    requireAssignment(userRoles, username);
     final var response = instantiateJerseyResponse(GetUserRolesResponse.class);
-    response.roles = normalizeToList(fetchUserRoleMap(scheme).get(username));
+    response.roles = normalizeToList(userRoles.get(username));
     return response;
   }
 
   @Override
   @PermissionName(SECURITY_EDIT_PERM)
   public SolrJerseyResponse setUserRoles(
-      String scheme, String username, SetUserRolesRequestBody requestBody) throws Exception {
-    requireRoleStore(scheme);
+      String username, String scheme, SetUserRolesRequestBody requestBody) throws Exception {
+    scheme = requireRoleStore(scheme);
     if (requestBody == null || requestBody.roles == null) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST, "Missing required field 'roles'");
@@ -90,77 +90,57 @@ public class Roles extends AdminAPIBase implements AuthorizationRolesApi {
     securityConfHandler.editSecurityConfig(
         solrQueryRequest,
         AUTHORIZATION_KEY,
-        List.of(buildCommand(scheme, Map.of(username, requestBody.roles))));
+        List.of(
+            SecuritySchemes.command(SET_USER_ROLE, scheme, Map.of(username, requestBody.roles))));
     return response;
   }
 
   @Override
   @PermissionName(SECURITY_EDIT_PERM)
-  public SolrJerseyResponse deleteUserRoles(String scheme, String username) throws Exception {
-    requireRoleStore(scheme);
+  public SolrJerseyResponse deleteUserRoles(String username, String scheme) throws Exception {
+    scheme = requireRoleStore(scheme);
+    requireAssignment(fetchUserRoleMap(scheme), username);
     final var response = instantiateJerseyResponse(SolrJerseyResponse.class);
     Map<String, Object> revokeRoles = new HashMap<>();
     revokeRoles.put(username, null);
     securityConfHandler.editSecurityConfig(
-        solrQueryRequest, AUTHORIZATION_KEY, List.of(buildCommand(scheme, revokeRoles)));
+        solrQueryRequest,
+        AUTHORIZATION_KEY,
+        List.of(SecuritySchemes.command(SET_USER_ROLE, scheme, revokeRoles)));
     return response;
   }
 
-  private void requireRoleStore(String scheme) {
+  /** Validates the scheme and that it stores role assignments, and returns the resolved scheme. */
+  private String requireRoleStore(String scheme) {
     AuthorizationPlugin plugin = coreContainer.getAuthorizationPlugin();
-    if (plugin instanceof MultiAuthRuleBasedAuthorizationPlugin multiAuth) {
-      plugin = multiAuth.getPlugin(scheme);
+    boolean multiAuth = plugin instanceof MultiAuthRuleBasedAuthorizationPlugin;
+    scheme = SecuritySchemes.resolve(scheme, multiAuth);
+    if (multiAuth) {
+      plugin = ((MultiAuthRuleBasedAuthorizationPlugin) plugin).getPlugin(scheme);
     }
     if (!(plugin instanceof RuleBasedAuthorizationPlugin)) {
       throw new SolrException(
-          SolrException.ErrorCode.NOT_FOUND, "Scheme [" + scheme + "] has no user roles in Solr");
+          SolrException.ErrorCode.NOT_FOUND,
+          multiAuth
+              ? "Scheme [" + scheme + "] has no user roles in Solr"
+              : "The authorization plugin has no user roles in Solr");
     }
+    return scheme;
   }
 
-  private boolean isMultiAuth() {
-    return coreContainer.getAuthorizationPlugin() instanceof MultiAuthRuleBasedAuthorizationPlugin;
-  }
-
-  private CommandOperation buildCommand(String scheme, Object data) {
-    if (isMultiAuth()) {
-      return new CommandOperation("set-user-role", Map.of(scheme.toLowerCase(Locale.ROOT), data));
+  private static void requireAssignment(Map<String, Object> userRoles, String username) {
+    if (!userRoles.containsKey(username)) {
+      throw new SolrException(
+          SolrException.ErrorCode.NOT_FOUND, "User [" + username + "] has no roles assigned");
     }
-    return new CommandOperation("set-user-role", data);
   }
 
   @SuppressWarnings("unchecked")
   private Map<String, Object> fetchUserRoleMap(String scheme) {
-    // Bypass the ZooKeeper cache so reads observe completed writes.
-    Map<String, Object> authorizationConf =
-        (Map<String, Object>)
-            securityConfHandler.getSecurityConfig(true).getData().get(AUTHORIZATION_KEY);
-    if (authorizationConf == null) {
-      return Map.of();
-    }
     Map<String, Object> pluginConf =
-        isMultiAuth() ? findScheme(authorizationConf, scheme) : authorizationConf;
-    if (pluginConf == null) {
-      return Map.of();
-    }
-    Map<String, Object> userRole = (Map<String, Object>) pluginConf.get("user-role");
-    return userRole == null ? Map.of() : userRole;
-  }
-
-  @SuppressWarnings("unchecked")
-  private static Map<String, Object> findScheme(Map<String, Object> pluginConf, String scheme) {
-    Object rawSchemes = pluginConf.get("schemes");
-    if (!(rawSchemes instanceof Collection)) {
-      return null;
-    }
-    for (Object s : (Collection<?>) rawSchemes) {
-      if (s instanceof Map) {
-        Map<String, Object> schemeMap = (Map<String, Object>) s;
-        if (scheme.equalsIgnoreCase(String.valueOf(schemeMap.get("scheme")))) {
-          return schemeMap;
-        }
-      }
-    }
-    return null;
+        SecuritySchemes.fetchPluginConfig(securityConfHandler, AUTHORIZATION_KEY, scheme);
+    Object userRole = pluginConf == null ? null : pluginConf.get("user-role");
+    return userRole == null ? Map.of() : (Map<String, Object>) userRole;
   }
 
   private static List<String> normalizeToList(Object rolesValue) {

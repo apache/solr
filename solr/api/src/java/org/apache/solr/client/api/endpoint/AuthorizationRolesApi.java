@@ -24,6 +24,7 @@ import jakarta.ws.rs.GET;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.QueryParam;
 import org.apache.solr.client.api.model.GetUserRolesResponse;
 import org.apache.solr.client.api.model.ListUserRolesResponse;
 import org.apache.solr.client.api.model.SetUserRolesRequestBody;
@@ -32,21 +33,22 @@ import org.apache.solr.client.api.model.SolrJerseyResponse;
 /**
  * V2 APIs for user role assignments.
  *
- * <p>The scheme selects a MultiAuthRuleBasedAuthorizationPlugin configuration. Otherwise, it is
- * ignored. Permissions are shared across schemes.
+ * <p>With MultiAuthRuleBasedAuthorizationPlugin, the {@code scheme} parameter selects which
+ * scheme's role assignments to act on, and is required. Otherwise it must be omitted. Permissions
+ * are shared across schemes.
  */
-@Path("/cluster/security/authorization/{scheme}/users")
+@Path("/cluster/security/authorization/users")
 public interface AuthorizationRolesApi {
+  String SCHEME_DESCRIPTION =
+      "The MultiAuthRuleBasedAuthorizationPlugin scheme these role assignments belong to. Required"
+          + " with MultiAuthRuleBasedAuthorizationPlugin; must be omitted otherwise.";
+
   @GET
   @Operation(
       summary = "List every user's role assignments.",
       tags = {"authorization"})
   ListUserRolesResponse listUserRoles(
-      @Parameter(
-              description = "The authentication scheme to list role mappings for.",
-              required = true)
-          @PathParam("scheme")
-          String scheme);
+      @Parameter(description = SCHEME_DESCRIPTION) @QueryParam("scheme") String scheme);
 
   @GET
   @Path("/{username}/roles")
@@ -54,11 +56,9 @@ public interface AuthorizationRolesApi {
       summary = "Get the roles assigned to a user.",
       tags = {"authorization"})
   GetUserRolesResponse getUserRoles(
-      @Parameter(description = "The authentication scheme this user belongs to.", required = true)
-          @PathParam("scheme")
-          String scheme,
       @Parameter(description = "The username to look up.", required = true) @PathParam("username")
-          String username);
+          String username,
+      @Parameter(description = SCHEME_DESCRIPTION) @QueryParam("scheme") String scheme);
 
   @PUT
   @Path("/{username}/roles")
@@ -66,12 +66,10 @@ public interface AuthorizationRolesApi {
       summary = "Assign roles to a user, replacing any roles it already has.",
       tags = {"authorization"})
   SolrJerseyResponse setUserRoles(
-      @Parameter(description = "The authentication scheme this user belongs to.", required = true)
-          @PathParam("scheme")
-          String scheme,
       @Parameter(description = "The username to assign roles to.", required = true)
           @PathParam("username")
           String username,
+      @Parameter(description = SCHEME_DESCRIPTION) @QueryParam("scheme") String scheme,
       @RequestBody(description = "The roles to assign.", required = true)
           SetUserRolesRequestBody requestBody)
       throws Exception;
@@ -82,11 +80,9 @@ public interface AuthorizationRolesApi {
       summary = "Revoke all roles from a user.",
       tags = {"authorization"})
   SolrJerseyResponse deleteUserRoles(
-      @Parameter(description = "The authentication scheme this user belongs to.", required = true)
-          @PathParam("scheme")
-          String scheme,
       @Parameter(description = "The username to revoke roles from.", required = true)
           @PathParam("username")
-          String username)
+          String username,
+      @Parameter(description = SCHEME_DESCRIPTION) @QueryParam("scheme") String scheme)
       throws Exception;
 }

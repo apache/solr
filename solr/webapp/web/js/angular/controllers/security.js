@@ -23,8 +23,21 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
 
   var strongPasswordRegex = /^(?=.*[0-9])(?=.*[!@#$%^&*\-_()[\]])[a-zA-Z0-9!@#$%^&*\-_()[\]]{8,30}$/;
 
-  // This panel manages the basic scheme. Single-plugin configurations ignore the scheme.
+  // This panel manages the basic scheme. The user and role APIs need the scheme named only when
+  // the plugin has multiple schemes, and reject it otherwise.
   var BASIC_SCHEME = "basic";
+
+  function authnOpts() {
+    return $scope.multiAuthWithBasic ? {scheme: BASIC_SCHEME} : {};
+  }
+
+  function authzOpts() {
+    return $scope.authzScheme ? {scheme: $scope.authzScheme} : {};
+  }
+
+  function isNotFound(response) {
+    return response && response.status === 404;
+  }
 
   function toList(str) {
     if (Array.isArray(str)) {
@@ -364,6 +377,7 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
       }
 
       var authz = $scope.findEditableAuthz(data);
+      $scope.authzScheme = authz && authz !== data.authorization ? authz.scheme : null;
       //console.log(">> authz: "+JSON.stringify(authz));
       
       if (authz) {
@@ -495,13 +509,13 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
     }
 
     if (userRoles.length > 0) {
-      AuthorizationV2.setUserRoles(BASIC_SCHEME, username, {roles: userRoles}, function (error, data, response) {
+      AuthorizationV2.setUserRoles(username, {roles: userRoles}, authzOpts(), function (error, data, response) {
         if (error) { ApiErrorHandler.handle(response); return; }
         onRolesUpdated();
       });
     } else {
-      AuthorizationV2.deleteUserRoles(BASIC_SCHEME, username, function (error, data, response) {
-        if (error) { ApiErrorHandler.handle(response); return; }
+      AuthorizationV2.deleteUserRoles(username, authzOpts(), function (error, data, response) {
+        if (error && !isNotFound(response)) { ApiErrorHandler.handle(response); return; }
         onRolesUpdated();
       });
     }
@@ -576,7 +590,7 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
         });
       }
 
-      AuthenticationV2.createOrUpdateUser(BASIC_SCHEME, username, {password: password}, function (error, data, response) {
+      AuthenticationV2.createOrUpdateUser(username, {password: password}, authnOpts(), function (error, data, response) {
         if (error) { ApiErrorHandler.handle(response); return; }
         onUserSet();
       });
@@ -596,15 +610,15 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
       }
 
       function afterRolesRemoved() {
-        AuthenticationV2.deleteUser(BASIC_SCHEME, username, function (error, data, response) {
+        AuthenticationV2.deleteUser(username, authnOpts(), function (error, data, response) {
           if (error) { ApiErrorHandler.handle(response); return; }
           afterUserDeleted();
         });
       }
 
       // remove all roles for the user, then delete the user
-      AuthorizationV2.deleteUserRoles(BASIC_SCHEME, username, function (error, data, response) {
-        if (error) { ApiErrorHandler.handle(response); return; }
+      AuthorizationV2.deleteUserRoles(username, authzOpts(), function (error, data, response) {
+        if (error && !isNotFound(response)) { ApiErrorHandler.handle(response); return; }
         afterRolesRemoved();
       });
     }
@@ -1194,10 +1208,11 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
     }
 
     function assignRoleToUser(user, done) {
-      AuthorizationV2.getUserRoles(BASIC_SCHEME, user, function (error, data, response) {
-        if (error) { ApiErrorHandler.handle(response); done(); return; }
-        var roles = data.roles.includes(name) ? data.roles : data.roles.concat([name]);
-        AuthorizationV2.setUserRoles(BASIC_SCHEME, user, {roles: roles}, function (error2, data2, response2) {
+      AuthorizationV2.getUserRoles(user, authzOpts(), function (error, data, response) {
+        if (error && !isNotFound(response)) { ApiErrorHandler.handle(response); done(); return; }
+        var current = error ? [] : data.roles;
+        var roles = current.includes(name) ? current : current.concat([name]);
+        AuthorizationV2.setUserRoles(user, {roles: roles}, authzOpts(), function (error2, data2, response2) {
           if (error2) { ApiErrorHandler.handle(response2); }
           done();
         });

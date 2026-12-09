@@ -21,6 +21,7 @@ import org.apache.solr.client.api.model.CreatePermissionResponse;
 import org.apache.solr.client.api.model.GetUserRolesResponse;
 import org.apache.solr.client.api.model.ListPermissionsResponse;
 import org.apache.solr.client.api.model.ListUserRolesResponse;
+import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.AuthorizationApi;
 import org.apache.solr.cloud.SolrCloudTestCase;
@@ -34,8 +35,6 @@ import org.junit.Test;
  * mode always reads from disk, so it cannot exercise the ZooKeeper cache behavior.
  */
 public class SecurityV2ApiCloudTest extends SolrCloudTestCase {
-
-  private static final String SCHEME = "basic";
 
   @Before
   public void setupCluster() throws Exception {
@@ -86,21 +85,20 @@ public class SecurityV2ApiCloudTest extends SolrCloudTestCase {
   public void testUserRolesReadFreshAfterWrite() throws Exception {
     var client = cluster.getSolrClient();
 
-    var setRoles = authed(new AuthorizationApi.SetUserRoles(SCHEME, "harry"));
+    var setRoles = authed(new AuthorizationApi.SetUserRoles("harry"));
     setRoles.setRoles(List.of("dev"));
     setRoles.process(client);
 
-    GetUserRolesResponse roles =
-        authed(new AuthorizationApi.GetUserRoles(SCHEME, "harry")).process(client);
+    GetUserRolesResponse roles = authed(new AuthorizationApi.GetUserRoles("harry")).process(client);
     assertEquals(List.of("dev"), roles.roles);
 
-    ListUserRolesResponse allRoles =
-        authed(new AuthorizationApi.ListUserRoles(SCHEME)).process(client);
+    ListUserRolesResponse allRoles = authed(new AuthorizationApi.ListUserRoles()).process(client);
     assertEquals(List.of("dev"), allRoles.userRoles.get("harry"));
 
-    authed(new AuthorizationApi.DeleteUserRoles(SCHEME, "harry")).process(client);
+    authed(new AuthorizationApi.DeleteUserRoles("harry")).process(client);
 
-    roles = authed(new AuthorizationApi.GetUserRoles(SCHEME, "harry")).process(client);
-    assertTrue(roles.roles.isEmpty());
+    var afterDelete = authed(new AuthorizationApi.GetUserRoles("harry"));
+    assertEquals(
+        404, expectThrows(RemoteSolrException.class, () -> afterDelete.process(client)).code());
   }
 }

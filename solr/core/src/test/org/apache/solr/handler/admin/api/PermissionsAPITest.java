@@ -18,7 +18,6 @@ package org.apache.solr.handler.admin.api;
 
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
-import static org.hamcrest.Matchers.hasItem;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -26,26 +25,16 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.client.api.model.CreatePermissionResponse;
-import org.apache.solr.client.api.model.GetUserRolesResponse;
 import org.apache.solr.client.api.model.ListPermissionsResponse;
-import org.apache.solr.client.api.model.ListUserRolesResponse;
-import org.apache.solr.client.api.model.ListUsersResponse;
 import org.apache.solr.client.api.model.PermissionDetails;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrRequest.METHOD;
-import org.apache.solr.client.solrj.request.AuthenticationApi;
 import org.apache.solr.client.solrj.request.AuthorizationApi;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.GenericV2SolrRequest;
-import org.apache.solr.common.util.ExecutorUtil;
-import org.apache.solr.common.util.SolrNamedThreadFactory;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.util.SecurityJson;
 import org.apache.solr.util.SolrJettyTestRule;
@@ -53,10 +42,8 @@ import org.junit.BeforeClass;
 import org.junit.ClassRule;
 import org.junit.Test;
 
-/** HTTP tests for user, role, and permission APIs with Basic Authentication in standalone mode. */
-public class SecurityV2ApiStandaloneTest extends SolrTestCase {
-
-  private static final String SCHEME = "basic";
+/** Tests the v2 Rule-Based Authorization permissions API, {@link Permissions}. */
+public class PermissionsAPITest extends SolrTestCase {
 
   @ClassRule public static final SolrJettyTestRule solrTestRule = new SolrJettyTestRule();
 
@@ -129,6 +116,11 @@ public class SecurityV2ApiStandaloneTest extends SolrTestCase {
         404,
         expectThrows(RemoteSolrException.class, () -> update.process(solrTestRule.getAdminClient()))
             .code());
+    var get = authed(new AuthorizationApi.GetPermission("no-such-id"));
+    assertEquals(
+        404,
+        expectThrows(RemoteSolrException.class, () -> get.process(solrTestRule.getAdminClient()))
+            .code());
     var delete = authed(new AuthorizationApi.DeletePermission("no-such-id"));
     assertEquals(
         404,
@@ -167,87 +159,6 @@ public class SecurityV2ApiStandaloneTest extends SolrTestCase {
   }
 
   @Test
-  public void testUsersLifecycle() throws Exception {
-    ListUsersResponse users =
-        authed(new AuthenticationApi.ListUsers(SCHEME)).process(solrTestRule.getAdminClient());
-    assertThat(users.users, containsInAnyOrder(SecurityJson.USER));
-
-    var createTom = authed(new AuthenticationApi.CreateOrUpdateUser(SCHEME, "tom"));
-    createTom.setPassword("TomIsCool");
-    createTom.process(solrTestRule.getAdminClient());
-
-    users = authed(new AuthenticationApi.ListUsers(SCHEME)).process(solrTestRule.getAdminClient());
-    assertThat(users.users, containsInAnyOrder(SecurityJson.USER, "tom"));
-
-    final RemoteSolrException unauth =
-        expectThrows(
-            RemoteSolrException.class,
-            () ->
-                new AuthenticationApi.DeleteUser(SCHEME, "tom")
-                    .process(solrTestRule.getAdminClient()));
-    assertEquals(401, unauth.code());
-
-    final RemoteSolrException notFound =
-        expectThrows(
-            RemoteSolrException.class,
-            () ->
-                authed(new AuthenticationApi.DeleteUser(SCHEME, "does-not-exist"))
-                    .process(solrTestRule.getAdminClient()));
-    assertEquals(404, notFound.code());
-
-    authed(new AuthenticationApi.DeleteUser(SCHEME, "tom")).process(solrTestRule.getAdminClient());
-
-    users = authed(new AuthenticationApi.ListUsers(SCHEME)).process(solrTestRule.getAdminClient());
-    assertThat(users.users, containsInAnyOrder(SecurityJson.USER));
-
-    final RemoteSolrException conflict =
-        expectThrows(
-            RemoteSolrException.class,
-            () ->
-                authed(new AuthenticationApi.DeleteUser(SCHEME, SecurityJson.USER))
-                    .process(solrTestRule.getAdminClient()));
-    assertEquals(409, conflict.code());
-  }
-
-  @Test
-  public void testRolesLifecycle() throws Exception {
-    GetUserRolesResponse roles =
-        authed(new AuthorizationApi.GetUserRoles(SCHEME, "harry"))
-            .process(solrTestRule.getAdminClient());
-    assertTrue(roles.roles.isEmpty());
-
-    ListUserRolesResponse initialList =
-        authed(new AuthorizationApi.ListUserRoles(SCHEME)).process(solrTestRule.getAdminClient());
-    assertFalse(initialList.userRoles.containsKey("harry"));
-
-    var setRoles = authed(new AuthorizationApi.SetUserRoles(SCHEME, "harry"));
-    setRoles.setRoles(List.of("dev"));
-    setRoles.process(solrTestRule.getAdminClient());
-
-    roles =
-        authed(new AuthorizationApi.GetUserRoles(SCHEME, "harry"))
-            .process(solrTestRule.getAdminClient());
-    assertThat(roles.roles, containsInAnyOrder("dev"));
-
-    ListUserRolesResponse afterSetList =
-        authed(new AuthorizationApi.ListUserRoles(SCHEME)).process(solrTestRule.getAdminClient());
-    assertThat(afterSetList.userRoles.get("harry"), containsInAnyOrder("dev"));
-    assertThat(afterSetList.userRoles.get(SecurityJson.USER), containsInAnyOrder("admin"));
-
-    authed(new AuthorizationApi.DeleteUserRoles(SCHEME, "harry"))
-        .process(solrTestRule.getAdminClient());
-
-    roles =
-        authed(new AuthorizationApi.GetUserRoles(SCHEME, "harry"))
-            .process(solrTestRule.getAdminClient());
-    assertTrue(roles.roles.isEmpty());
-
-    ListUserRolesResponse afterDeleteList =
-        authed(new AuthorizationApi.ListUserRoles(SCHEME)).process(solrTestRule.getAdminClient());
-    assertFalse(afterDeleteList.userRoles.containsKey("harry"));
-  }
-
-  @Test
   public void testPermissionsLifecycle() throws Exception {
     ListPermissionsResponse initial =
         authed(new AuthorizationApi.ListPermissions()).process(solrTestRule.getAdminClient());
@@ -266,6 +177,13 @@ public class SecurityV2ApiStandaloneTest extends SolrTestCase {
     PermissionDetails created = afterCreate.permissions.get(initialCount);
     assertEquals(newId, created.id);
     assertEquals("read", created.name);
+    PermissionDetails fetched =
+        authed(new AuthorizationApi.GetPermission(newId))
+            .process(solrTestRule.getAdminClient())
+            .permission;
+    assertEquals(newId, fetched.id);
+    assertEquals("read", fetched.name);
+    assertEquals(List.of("guest"), fetched.role);
 
     var update = authed(new AuthorizationApi.UpdatePermission(newId));
     update.setRole(List.of("guest", "dev"));
@@ -290,14 +208,6 @@ public class SecurityV2ApiStandaloneTest extends SolrTestCase {
                 authed(new AuthorizationApi.DeletePermission(newId))
                     .process(solrTestRule.getAdminClient()));
     assertEquals(404, notFound.code());
-  }
-
-  @Test
-  public void testOtherSchemeHasNoUsers() throws Exception {
-    var client = solrTestRule.getAdminClient();
-    var create = authed(new AuthenticationApi.CreateOrUpdateUser("jwt", "bob"));
-    create.setPassword("BobIsCool");
-    assertEquals(404, expectThrows(RemoteSolrException.class, () -> create.process(client)).code());
   }
 
   @Test
@@ -557,40 +467,5 @@ public class SecurityV2ApiStandaloneTest extends SolrTestCase {
         .filter(p -> List.of(path).equals(p.get("path")))
         .findFirst()
         .orElseThrow();
-  }
-
-  @Test
-  public void testConcurrentUserEdits() throws Exception {
-    int numEdits = 20;
-    CyclicBarrier barrier = new CyclicBarrier(numEdits);
-    ExecutorService executor =
-        ExecutorUtil.newMDCAwareFixedThreadPool(
-            numEdits, new SolrNamedThreadFactory("securityEdit"));
-    try {
-      List<Future<?>> futures = new ArrayList<>();
-      for (int i = 0; i < numEdits; i++) {
-        var create = authed(new AuthenticationApi.CreateOrUpdateUser(SCHEME, "user" + i));
-        create.setPassword("pass" + i);
-        futures.add(
-            executor.submit(
-                () -> {
-                  barrier.await(30, TimeUnit.SECONDS);
-                  return create.process(solrTestRule.getAdminClient());
-                }));
-      }
-      for (Future<?> future : futures) {
-        future.get();
-      }
-    } finally {
-      ExecutorUtil.shutdownAndAwaitTermination(executor);
-    }
-
-    ListUsersResponse users =
-        authed(new AuthenticationApi.ListUsers(SCHEME)).process(solrTestRule.getAdminClient());
-    for (int i = 0; i < numEdits; i++) {
-      assertThat(users.users, hasItem("user" + i));
-      authed(new AuthenticationApi.DeleteUser(SCHEME, "user" + i))
-          .process(solrTestRule.getAdminClient());
-    }
   }
 }

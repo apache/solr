@@ -14,55 +14,16 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
 package org.apache.solr.client.api.model;
 
 import com.fasterxml.jackson.annotation.JsonAnySetter;
-import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.annotation.JsonSetter;
-import com.fasterxml.jackson.annotation.Nulls;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
-/** The fields of a Rule-Based Authorization permission, as created or updated by a caller. */
-public class PermissionDefinition {
-  @Schema(description = "The name of a predefined permission, e.g. 'read', 'update', 'all'.")
-  @JsonProperty("name")
-  public String name;
-
-  @Schema(
-      description =
-          "The role(s) this permission is granted to. Use an empty list (or null) to require no"
-              + " role.")
-  @JsonProperty("role")
-  @JsonSetter(nulls = Nulls.AS_EMPTY)
-  public List<String> role;
-
-  @Schema(
-      description =
-          "The collection(s) this permission applies to. Omit to match any collection; use an"
-              + " empty list (or null) for requests not tied to a collection, such as the"
-              + " Collections API.")
-  @JsonProperty("collection")
-  @JsonInclude(JsonInclude.Include.NON_NULL)
-  @JsonSetter(nulls = Nulls.AS_EMPTY)
-  public List<String> collection;
-
-  @Schema(description = "The request path(s) this permission applies to.")
-  @JsonProperty("path")
-  public List<String> path;
-
-  @Schema(description = "The HTTP method(s) this permission applies to.")
-  @JsonProperty("method")
-  public List<String> method;
-
-  @Schema(description = "Request parameter values this permission is restricted to matching.")
-  @JsonProperty("params")
-  public Map<String, Object> params;
-
+/** A Rule-Based Authorization permission, as created or updated by a caller. */
+public class PermissionDefinition extends PermissionAttributes {
   @Schema(
       description =
           "Place the permission immediately before the permission with this id. Creating"
@@ -70,6 +31,8 @@ public class PermissionDefinition {
   @JsonProperty("before")
   public String before;
 
+  // Unknown fields are collected only so the server can reject them with a clear error; they are
+  // not part of the API, so the schema does not advertise additional properties.
   private final Map<String, Object> unknownFields = new LinkedHashMap<>();
 
   /** Request fields that match none of the above, kept so the server can reject them. */

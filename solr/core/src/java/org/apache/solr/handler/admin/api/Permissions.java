@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.Set;
 import org.apache.solr.client.api.endpoint.AuthorizationPermissionsApi;
 import org.apache.solr.client.api.model.CreatePermissionResponse;
+import org.apache.solr.client.api.model.GetPermissionResponse;
 import org.apache.solr.client.api.model.ListPermissionsResponse;
 import org.apache.solr.client.api.model.PermissionDefinition;
 import org.apache.solr.client.api.model.PermissionDetails;
@@ -68,6 +69,16 @@ public class Permissions extends AdminAPIBase implements AuthorizationPermission
       permissions.add(toPermissionDetails(permission));
     }
     response.permissions = permissions;
+    return response;
+  }
+
+  @Override
+  @PermissionName(SECURITY_READ_PERM)
+  public GetPermissionResponse getPermission(String id) {
+    List<Map<String, Object>> permissions = fetchPermissions();
+    ensurePermissionExists(permissions, id);
+    final var response = instantiateJerseyResponse(GetPermissionResponse.class);
+    response.permission = toPermissionDetails(permissions.get(positionOf(permissions, id)));
     return response;
   }
 

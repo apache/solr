@@ -699,10 +699,11 @@ In addition to the `set-user-role`/`set-permission`/`update-permission`/`delete-
 
 ==== Roles API Entry Point
 
-* v2: `\http://localhost:8983/api/cluster/security/authorization/\{scheme}/users`
+* v2: `\http://localhost:8983/api/cluster/security/authorization/users`
 
-The `scheme` path segment names the authentication scheme these role mappings belong to, as configured under `MultiAuthRuleBasedAuthorizationPlugin`'s `schemes` list (e.g. `basic`). It is ignored when that plugin isn't in use - a plain `RuleBasedAuthorizationPlugin` setup has only one set of role mappings; the examples below use `basic` by convention.
-A scheme using `ExternalRoleRuleBasedAuthorizationPlugin`, which takes roles from the request, returns 404. Unlike roles, permissions are shared across every scheme, so the Permissions API below has no such segment.
+When using `MultiAuthRuleBasedAuthorizationPlugin`, add a `scheme` query parameter naming the scheme the role mappings belong to, as configured in its `schemes` list (e.g. `?scheme=basic`).
+The parameter is required with that plugin, and is rejected with a 400 error otherwise, since a plain `RuleBasedAuthorizationPlugin` setup has only one set of role mappings.
+A scheme using `ExternalRoleRuleBasedAuthorizationPlugin`, which takes roles from the request, returns 404. Unlike roles, permissions are shared across every scheme, so the Permissions API below takes no `scheme` parameter.
 
 ==== List Every User's Roles
 
@@ -721,7 +722,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl --user solr:SolrRocks http://localhost:8983/api/cluster/security/authorization/basic/users
+curl --user solr:SolrRocks http://localhost:8983/api/cluster/security/authorization/users
 ----
 ====
 ======
@@ -751,7 +752,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl --user solr:SolrRocks http://localhost:8983/api/cluster/security/authorization/basic/users/solr/roles
+curl --user solr:SolrRocks http://localhost:8983/api/cluster/security/authorization/users/solr/roles
 ----
 ====
 ======
@@ -766,7 +767,7 @@ curl --user solr:SolrRocks http://localhost:8983/api/cluster/security/authorizat
 }
 ----
 
-A user with no roles assigned returns an empty `roles` array, rather than a 404 - the roles map is independent of whether the username exists as a Basic Authentication user.
+A user with no roles assigned returns a 404. Role assignments are independent of whether the username exists as a Basic Authentication user, so they can name users from other authentication plugins.
 
 ==== Assign Roles to a User
 
@@ -785,7 +786,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl --user solr:SolrRocks -X PUT http://localhost:8983/api/cluster/security/authorization/basic/users/solr/roles \
+curl --user solr:SolrRocks -X PUT http://localhost:8983/api/cluster/security/authorization/users/solr/roles \
     -H 'Content-type:application/json' \
     -d '{"roles": ["admin", "dev"]}'
 ----
@@ -794,7 +795,7 @@ curl --user solr:SolrRocks -X PUT http://localhost:8983/api/cluster/security/aut
 
 ==== Revoke a User's Roles
 
-Removes all roles from a user. This replaces the `set-user-role`-with-`null` idiom above with a real `DELETE`.
+Removes all roles from a user. This replaces the `set-user-role`-with-`null` idiom above with a real `DELETE`. Returns a 404 if the user has no roles assigned.
 
 [tabs#delete-user-roles]
 ======
@@ -809,7 +810,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl --user solr:SolrRocks -X DELETE http://localhost:8983/api/cluster/security/authorization/basic/users/harry/roles
+curl --user solr:SolrRocks -X DELETE http://localhost:8983/api/cluster/security/authorization/users/harry/roles
 ----
 ====
 ======
@@ -856,6 +857,38 @@ curl --user solr:SolrRocks http://localhost:8983/api/cluster/security/authorizat
     {"id": "3f2a...", "name": "security-edit", "role": ["admin"]},
     {"id": "9c41...", "name": "read", "role": ["guest"]}
   ]
+}
+----
+
+==== Get a Permission
+
+Returns the permission with the given id, or a 404 if no permission has that id.
+
+[tabs#get-permission-request]
+======
+V1 API::
++
+====
+There is no V1 equivalent of this action.
+====
+
+V2 API::
++
+====
+[source,bash]
+----
+curl --user solr:SolrRocks http://localhost:8983/api/cluster/security/authorization/permissions/9c41...
+----
+====
+======
+
+*Output*
+
+[source,json]
+----
+{
+  "responseHeader": {"status": 0, "QTime": 1},
+  "permission": {"id": "9c41...", "name": "read", "role": ["guest"]}
 }
 ----
 

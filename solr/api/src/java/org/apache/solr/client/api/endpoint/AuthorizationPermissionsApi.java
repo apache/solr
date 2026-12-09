@@ -26,11 +26,15 @@ import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import org.apache.solr.client.api.model.CreatePermissionResponse;
+import org.apache.solr.client.api.model.GetPermissionResponse;
 import org.apache.solr.client.api.model.ListPermissionsResponse;
 import org.apache.solr.client.api.model.PermissionDefinition;
 import org.apache.solr.client.api.model.SolrJerseyResponse;
 
-/** V2 APIs for Rule-Based Authorization permissions. Permission indexes follow evaluation order. */
+/**
+ * V2 APIs for Rule-Based Authorization permissions, listed in evaluation order and addressed by a
+ * stable id.
+ */
 @Path("/cluster/security/authorization/permissions")
 public interface AuthorizationPermissionsApi {
   @GET
@@ -47,6 +51,15 @@ public interface AuthorizationPermissionsApi {
       @RequestBody(description = "The permission to create.", required = true)
           PermissionDefinition requestBody)
       throws Exception;
+
+  @GET
+  @Path("/{id}")
+  @Operation(
+      summary = "Get a permission.",
+      tags = {"authorization"})
+  GetPermissionResponse getPermission(
+      @Parameter(description = "The id of the permission to get.", required = true) @PathParam("id")
+          String id);
 
   @PUT
   @Path("/{id}")

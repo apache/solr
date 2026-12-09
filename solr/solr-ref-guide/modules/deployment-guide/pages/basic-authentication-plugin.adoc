@@ -335,12 +335,13 @@ In addition to the `set-user`/`delete-user` commands above, Solr provides a reso
 
 === Users API Entry Point
 
-* v2: `\http://localhost:8983/api/cluster/security/authentication/\{scheme}/users`
+* v2: `\http://localhost:8983/api/cluster/security/authentication/users`
 
 This endpoint is not collection-specific, so users are created for the entire Solr cluster.
 
-The `scheme` path segment names the authentication scheme these users belong to, as configured under `MultiAuthPlugin`'s `schemes` list (e.g. `basic`) - see <<Edit Plugin Configuration Using the MultiAuthPlugin>> above. Without `MultiAuthPlugin`, use `basic`.
-A scheme whose users don't live in `security.json`, such as JWT, returns 404.
+When using `MultiAuthPlugin`, add a `scheme` query parameter naming the scheme the users belong to, as configured in its `schemes` list (e.g. `?scheme=basic`) - see <<Edit Plugin Configuration Using the MultiAuthPlugin>> above.
+The parameter is required with `MultiAuthPlugin`, and is rejected with a 400 error otherwise.
+A scheme whose users don't live in `security.json`, such as JWT, returns 404, as does an authentication plugin other than `BasicAuthPlugin`.
 
 === List Users
 
@@ -359,7 +360,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl --user solr:SolrRocks http://localhost:8983/api/cluster/security/authentication/basic/users
+curl --user solr:SolrRocks http://localhost:8983/api/cluster/security/authentication/users
 ----
 ====
 ======
@@ -373,6 +374,28 @@ curl --user solr:SolrRocks http://localhost:8983/api/cluster/security/authentica
   "users": ["solr", "tom"]
 }
 ----
+
+=== Check a User
+
+Returns the username if the user exists, or a 404 if it does not. The response never includes the password hash.
+
+[tabs#get-user-request]
+======
+V1 API::
++
+====
+There is no V1 equivalent of this action.
+====
+
+V2 API::
++
+====
+[source,bash]
+----
+curl --user solr:SolrRocks http://localhost:8983/api/cluster/security/authentication/users/tom
+----
+====
+======
 
 === Create a User or Change a Password
 
@@ -391,7 +414,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl --user solr:SolrRocks -X PUT http://localhost:8983/api/cluster/security/authentication/basic/users/tom \
+curl --user solr:SolrRocks -X PUT http://localhost:8983/api/cluster/security/authentication/users/tom \
     -H 'Content-type:application/json' \
     -d '{"password": "TomIsCool"}'
 ----
@@ -415,7 +438,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl --user solr:SolrRocks -X DELETE http://localhost:8983/api/cluster/security/authentication/basic/users/tom
+curl --user solr:SolrRocks -X DELETE http://localhost:8983/api/cluster/security/authentication/users/tom
 ----
 ====
 ======
