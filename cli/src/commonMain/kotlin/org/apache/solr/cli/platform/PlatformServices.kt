@@ -102,10 +102,24 @@ interface PlatformServices {
      * Creates, in the directory [dir], a self-signed certificate for localhost and 127.0.0.1 in the
      * PKCS12 key store `solr-ssl.keystore.p12`, a trust store `solr-ssl.truststore.p12` holding it,
      * and `cert.pem`, all readable by the owner only and protected by [password]. Returns the
-     * certificate's subject and validity, for display.
+     * certificate's subject and validity, for display. The certificate is valid for [hosts], names
+     * or IP addresses, for [validityDays].
      */
-    suspend fun createSelfSignedStores(dir: String, password: String): String =
+    suspend fun createSelfSignedStores(
+        dir: String,
+        password: String,
+        hosts: List<String> = listOf("localhost", "127.0.0.1"),
+        validityDays: Int = 365,
+    ): String =
         throw UnsupportedOperationException("Creating certificates is not supported on this platform.")
+
+    /** The certificates of the key or trust store at [path], `null` if it cannot be read. */
+    suspend fun certificates(path: String, type: String, password: String?): List<CertificateInfo> =
+        throw UnsupportedOperationException("Reading key stores is not supported on this platform.")
+
+    /** Adds the PEM certificates of [pemFile] to the trust store at [path], creating it; returns their subjects. */
+    suspend fun importCertificates(path: String, type: String, password: String, pemFile: String, alias: String): List<String> =
+        throw UnsupportedOperationException("Changing trust stores is not supported on this platform.")
 
     /** Writes a zip [file] of [entries], name to content; an existing file is replaced. */
     suspend fun writeZip(file: String, entries: List<Pair<String, ByteArray>>): Unit =
@@ -138,6 +152,17 @@ interface PlatformServices {
         const val CONTEXT_KEY = "solr.cli.platform"
     }
 }
+
+/** A certificate of a key or trust store. */
+data class CertificateInfo(
+    val alias: String,
+    val subject: String,
+    val issuer: String,
+    /** End of the validity, in milliseconds since the epoch. */
+    val notAfterMillis: Long,
+    /** Whether the entry holds a private key, as the certificate a node presents does. */
+    val hasKey: Boolean,
+)
 
 /** The services of the operating system the CLI runs on. */
 expect fun platformServices(): PlatformServices

@@ -67,6 +67,10 @@ import org.apache.solr.cli.commands.StartCommand
 import org.apache.solr.cli.commands.DoctorCommand
 import org.apache.solr.cli.commands.LogsCommand
 import org.apache.solr.cli.commands.StatusCommand
+import org.apache.solr.cli.commands.TlsCommand
+import org.apache.solr.cli.commands.TlsCreateCommand
+import org.apache.solr.cli.commands.TlsImportCaCommand
+import org.apache.solr.cli.commands.TlsInfoCommand
 import org.apache.solr.cli.commands.StopCommand
 import org.apache.solr.cli.commands.StreamCommand
 import org.apache.solr.cli.commands.VersionCommand
@@ -169,6 +173,7 @@ fun solrCommand(
                 UserCommand().subcommands(UserAddCommand(), UserListCommand(), UserPasswdCommand(), UserRemoveCommand()),
                 RoleCommand().subcommands(RoleGrantCommand(), RoleRevokeCommand()),
             ),
+        TlsCommand().subcommands(TlsCreateCommand(), TlsImportCaCommand(), TlsInfoCommand()),
         SuspendingCompletionCommand(
             help = "Print a tab completion script for bash, zsh or fish. In bash, for example, run: eval \"$(bin/solr completion bash)\"",
             name = "completion",

@@ -67,7 +67,7 @@ class SolrCommandTest {
         assertEquals(
             listOf(
                 "version", "start", "restart", "stop", "healthcheck", "status", "logs", "doctor", "api", "create", "delete",
-                "config", "zk", "snapshot", "assert", "export", "post", "postlogs", "stream", "package", "auth", "completion",
+                "config", "zk", "snapshot", "assert", "export", "post", "postlogs", "stream", "package", "auth", "tls", "completion",
             ),
             names,
         )
