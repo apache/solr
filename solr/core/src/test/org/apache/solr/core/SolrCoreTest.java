@@ -97,8 +97,6 @@ public class SolrCoreTest extends SolrTestCaseJ4 {
       ++ihCount;
       assertEquals(pathToClassMap.get("/admin/luke"), "solr.LukeRequestHandler");
       ++ihCount;
-      assertEquals(pathToClassMap.get("/admin/ping"), "solr.PingRequestHandler");
-      ++ihCount;
       assertEquals(pathToClassMap.get("/admin/segments"), "solr.SegmentsInfoRequestHandler");
       ++ihCount;
       assertEquals(pathToClassMap.get("/admin/info"), "solr.CoreInfoHandler");
@@ -130,6 +128,8 @@ public class SolrCoreTest extends SolrTestCaseJ4 {
       assertEquals(pathToClassMap.get("/update/json/docs"), "solr.UpdateRequestHandler");
       ++ihCount;
       assertEquals(pathToClassMap.get("/update/cbor"), "solr.UpdateRequestHandler");
+      ++ihCount;
+      assertEquals(pathToClassMap.get("/update/ndjson"), "solr.UpdateRequestHandler");
       ++ihCount;
       assertEquals(pathToClassMap.get("/analysis/document"), "solr.DocumentAnalysisRequestHandler");
       ++ihCount;

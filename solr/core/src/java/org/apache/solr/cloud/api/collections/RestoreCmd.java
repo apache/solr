@@ -276,7 +276,7 @@ public class RestoreCmd implements CollApiCmds.CollectionApiCommand {
       if (failures != null && ((SimpleOrderedMap<?>) failures).size() > 0) {
         log.error("Restore failed to create initial replicas.");
         CollectionHandlingUtils.cleanupCollection(
-            rc.adminCmdContext, rc.restoreCollectionName, new NamedList<>(), ccc);
+            rc.adminCmdContext, rc.restoreCollectionName, new SimpleOrderedMap<>(), ccc);
         return;
       }
 
@@ -389,7 +389,7 @@ public class RestoreCmd implements CollApiCmds.CollectionApiCommand {
           .call(
               adminCmdContext.subRequestContext(CREATE, null),
               new ZkNodeProps(propMap),
-              new NamedList<>());
+              new SimpleOrderedMap<>());
       // note: when createCollection() returns, the collection exists (no race)
     }
 
@@ -459,7 +459,7 @@ public class RestoreCmd implements CollApiCmds.CollectionApiCommand {
         }
 
         CollectionHandlingUtils.addPropertyParams(message, propMap);
-        final NamedList<Object> addReplicaResult = new NamedList<>();
+        final NamedList<Object> addReplicaResult = new SimpleOrderedMap<>();
         new AddReplicaCmd(ccc)
             .addReplica(
                 adminCmdContext.subRequestContext(ADDREPLICA),
@@ -470,26 +470,12 @@ public class RestoreCmd implements CollApiCmds.CollectionApiCommand {
                   NamedList<Object> addResultFailure =
                       (NamedList<Object>) addReplicaResult.get("failure");
                   if (addResultFailure != null) {
-                    @SuppressWarnings("unchecked")
-                    SimpleOrderedMap<Object> failure =
-                        (SimpleOrderedMap<Object>) results.get("failure");
-                    if (failure == null) {
-                      failure = new SimpleOrderedMap<>();
-                      results.add("failure", failure);
-                    }
-                    failure.addAll(addResultFailure);
+                    CollectionHandlingUtils.failureMap(results).addAll(addResultFailure);
                   } else {
-                    @SuppressWarnings("unchecked")
-                    SimpleOrderedMap<Object> success =
-                        (SimpleOrderedMap<Object>) results.get("success");
-                    if (success == null) {
-                      success = new SimpleOrderedMap<>();
-                      results.add("success", success);
-                    }
                     @SuppressWarnings("unchecked")
                     NamedList<Object> addReplicaSuccess =
                         (NamedList<Object>) addReplicaResult.get("success");
-                    success.addAll(addReplicaSuccess);
+                    CollectionHandlingUtils.successMap(results).addAll(addReplicaSuccess);
                   }
                   countDownLatch.countDown();
                 });
@@ -659,7 +645,10 @@ public class RestoreCmd implements CollApiCmds.CollectionApiCommand {
               ZkStateReader.COLLECTION_PROP, restoreCollection.getName(),
               ZkStateReader.READ_ONLY, null);
       new CollApiCmds.ModifyCollectionCmd(ccc)
-          .call(adminCmdContext.subRequestContext(MODIFYCOLLECTION), params, new NamedList<>());
+          .call(
+              adminCmdContext.subRequestContext(MODIFYCOLLECTION),
+              params,
+              new SimpleOrderedMap<>());
     }
 
     private void enableReadOnly(AdminCmdContext adminCmdContext, DocCollection restoreCollection)
@@ -671,7 +660,10 @@ public class RestoreCmd implements CollApiCmds.CollectionApiCommand {
               ZkStateReader.COLLECTION_PROP, restoreCollection.getName(),
               ZkStateReader.READ_ONLY, "true");
       new CollApiCmds.ModifyCollectionCmd(ccc)
-          .call(adminCmdContext.subRequestContext(MODIFYCOLLECTION), params, new NamedList<>());
+          .call(
+              adminCmdContext.subRequestContext(MODIFYCOLLECTION),
+              params,
+              new SimpleOrderedMap<>());
     }
   }
 }

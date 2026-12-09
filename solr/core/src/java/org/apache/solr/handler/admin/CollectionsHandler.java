@@ -152,6 +152,7 @@ import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.RequiredSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.CloudConfig;
@@ -190,11 +191,11 @@ import org.apache.solr.handler.admin.api.ListClusterNodes;
 import org.apache.solr.handler.admin.api.ListCollectionBackups;
 import org.apache.solr.handler.admin.api.ListCollectionSnapshots;
 import org.apache.solr.handler.admin.api.ListCollections;
-import org.apache.solr.handler.admin.api.MigrateDocsAPI;
+import org.apache.solr.handler.admin.api.MigrateDocs;
 import org.apache.solr.handler.admin.api.MigrateReplicas;
 import org.apache.solr.handler.admin.api.ModifyCollectionAPI;
 import org.apache.solr.handler.admin.api.MoveReplicaAPI;
-import org.apache.solr.handler.admin.api.RebalanceLeadersAPI;
+import org.apache.solr.handler.admin.api.RebalanceLeaders;
 import org.apache.solr.handler.admin.api.ReloadCollectionAPI;
 import org.apache.solr.handler.admin.api.RenameCollection;
 import org.apache.solr.handler.admin.api.ReplaceNode;
@@ -373,7 +374,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
       m = m.plus(additionalProps);
       if (adminCmdContext.getAsyncId() != null) {
         String asyncId = adminCmdContext.getAsyncId();
-        NamedList<Object> r = new NamedList<>();
+        NamedList<Object> r = new SimpleOrderedMap<>();
 
         if (zkController.claimAsyncId(asyncId)) {
           boolean success = false;
@@ -690,21 +691,12 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
           DeleteReplica.invokeWithV1Params(h.coreContainer, req, rsp);
           return null;
         }),
-    /**
-     * V2 equivalent: {@link MigrateDocsAPI} ({@code POST /collections/{collection}} with the {@code
-     * migrate-docs} command).
-     */
+    /** V2 equivalent: {@link MigrateDocs} ({@code POST /collections/{collection}/migrate}). */
     MIGRATE_OP(
         MIGRATE,
         (req, rsp, h) -> {
-          Map<String, Object> map =
-              copy(
-                  req.getParams().required(),
-                  null,
-                  COLLECTION_PROP,
-                  "split.key",
-                  "target.collection");
-          return copy(req.getParams(), map, "forward.timeout", FOLLOW_ALIASES);
+          MigrateDocs.invokeWithV1Params(h.coreContainer, req, rsp);
+          return null;
         }),
     CLUSTERPROP_OP(
         CLUSTERPROP,
@@ -845,13 +837,13 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
           return null;
         }),
     /**
-     * V2 equivalent: {@link RebalanceLeadersAPI} ({@code POST /collections/{collection}} with the
-     * {@code rebalance-leaders} command).
+     * V2 equivalent: {@link RebalanceLeaders} ({@code POST
+     * /collections/{collection}/rebalance-leaders}).
      */
     REBALANCELEADERS_OP(
         REBALANCELEADERS,
         (req, rsp, h) -> {
-          new RebalanceLeaders(req, rsp, h).execute();
+          RebalanceLeaders.invokeWithV1Params(h.coreContainer, req, rsp);
           return null;
         }),
     // XXX should this command support followAliases?
@@ -1227,6 +1219,8 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
         BalanceReplicas.class,
         RestoreCollection.class,
         SplitShard.class,
+        RebalanceLeaders.class,
+        MigrateDocs.class,
         SyncShard.class,
         CollectionProperty.class,
         DeleteNode.class,
@@ -1242,10 +1236,8 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
   @Override
   public Collection<Api> getApis() {
     final List<Api> apis = new ArrayList<>();
-    apis.addAll(AnnotatedApi.getApis(new MigrateDocsAPI(this)));
     apis.addAll(AnnotatedApi.getApis(new ModifyCollectionAPI(this)));
     apis.addAll(AnnotatedApi.getApis(new MoveReplicaAPI(this)));
-    apis.addAll(AnnotatedApi.getApis(new RebalanceLeadersAPI(this)));
     return apis;
   }
 
@@ -1270,7 +1262,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
   }
 
   /** Copy all params to the given map or if the given map is null create a new one */
-  static Map<String, Object> copy(
+  public static Map<String, Object> copy(
       SolrParams source, Map<String, Object> sink, String... paramNames) {
     return copy(source, sink, paramNames == null ? List.of() : Arrays.asList(paramNames));
   }
