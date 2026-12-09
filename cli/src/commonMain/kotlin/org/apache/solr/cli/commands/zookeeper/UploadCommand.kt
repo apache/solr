@@ -27,13 +27,18 @@ import org.apache.solr.cli.EchoUtils.info
 import org.apache.solr.cli.collections.configsetDir
 import org.apache.solr.cli.instance.InstanceResolver
 import org.apache.solr.cli.platform.platform
+import org.apache.solr.cli.settings.SettingKeys
 import org.apache.solr.cli.settings.settings
+import org.apache.solr.cli.utils.forbiddenFilesBelow
 import org.apache.solr.cli.utils.linksBelow
 
 /** Uploads a configset to `/configs/<name>`. */
 internal class UploadCommand : ZkSubcommand("upload") {
 
-    override fun help(context: Context) = "Upload a configset to ZooKeeper."
+    override fun help(context: Context) =
+        "Upload a configset to ZooKeeper. Like Solr's configset upload API, it refuses symbolic links and files " +
+            "whose type, by their first bytes, is in solr.configset.upload.mimetypes.forbidden: " +
+            "Java classes, zip and jar files, tar files and shell scripts by default."
 
     private val name by option("--conf-name", metavar = "name").help("Name of the configset in ZooKeeper.").required()
 
@@ -49,6 +54,13 @@ internal class UploadCommand : ZkSubcommand("upload") {
             // ZooKeeper has no links; SolrJ would follow them, or fail on a link to a directory
             linksBelow(dir).firstOrNull()?.let {
                 throw CliktError("Not uploading symbolic link $it to configset, as symbolic links are not supported in ZooKeeper")
+            }
+            // the checks of Solr's configset upload API, which writing to ZooKeeper directly bypasses
+            val forbidden = settings()[SettingKeys.CONFIGSET_FORBIDDEN_MIMETYPES].split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            forbiddenFilesBelow(dir, forbidden) { platform().guessMimeType(it.toString()) }.firstOrNull()?.let { (file, type) ->
+                throw CliktError(
+                    "Not uploading file $file to configset, as it matched the MAGIC signature of a forbidden mime type $type",
+                )
             }
             zk.uploadConfig(dir.toString(), name)
         }

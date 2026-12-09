@@ -44,6 +44,9 @@ class FakePlatformServices(
     var userLimits: UserLimits? = null
     var javaVersion: Int? = 21
 
+    /** MIME types by file name, for [guessMimeType]; other files are `application/octet-stream`. */
+    var mimeTypes: Map<String, String> = emptyMap()
+
     /** Status code of `/admin/info/system`; 200 means Solr is up. */
     var solrStatus: HttpStatusCode = HttpStatusCode.OK
 
@@ -133,6 +136,7 @@ class FakePlatformServices(
 
     override val tempDir = "/tmp"
     override fun absolutePath(path: String) = path
+    override fun guessMimeType(file: String) = mimeTypes[file.substringAfterLast('/')] ?: "application/octet-stream"
     override suspend fun readStdin(): ByteArray = stdin
 
     /** Lines the user types, in order; none left is the end of input. */

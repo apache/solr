@@ -38,6 +38,13 @@ internal fun filesBelow(dir: Path): List<Pair<String, Path>> {
     return result
 }
 
+/**
+ * The files below [dir] whose MIME type, by [mimeType], is one of [forbidden], with that type:
+ * code that a configset could get Solr to load or run.
+ */
+internal fun forbiddenFilesBelow(dir: Path, forbidden: Set<String>, mimeType: (Path) -> String): List<Pair<Path, String>> =
+    filesBelow(dir).map { (_, file) -> file to mimeType(file) }.filter { (_, type) -> type in forbidden }
+
 /** The links below [dir], sorted; links to directories are not followed. */
 internal fun linksBelow(dir: Path): List<Path> {
     val result = mutableListOf<Path>()

@@ -99,6 +99,7 @@ class StartStopTest {
         }
         override val tempDir = "/tmp"
         override fun absolutePath(path: String) = path
+        override fun guessMimeType(file: String) = "application/octet-stream"
         override suspend fun javaMajorVersion(javaExecutable: String): Int? = 21
         override suspend fun isPortInUse(port: Int): Boolean {
             val left = closingLater[port]

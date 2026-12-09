@@ -138,6 +138,17 @@ class ZkE2ETest : SolrCliTestBase() {
     }
 
     @Test
+    fun uploadFailsWithAShellScript() {
+        val configSet = File(testDir, "configset-with-script")
+        File(Distribution.dir, "server/solr/configsets/_default").copyRecursively(configSet)
+        File(configSet, "conf/run.sh").writeText("#!/bin/sh\necho hello\n")
+
+        cli.runFail("zk upload --conf-dir \"$configSet\" --conf-name with_script -z localhost:\${ZK_PORT}")
+            .assertContains("Not uploading file")
+            .assertContains("forbidden mime type text/x-shellscript")
+    }
+
+    @Test
     fun download() {
         cli.run("zk download -z localhost:\${ZK_PORT} --conf-name _default --conf-dir \"\${TEST_DIR}/downconfig\"")
             .assertContains("Downloading")

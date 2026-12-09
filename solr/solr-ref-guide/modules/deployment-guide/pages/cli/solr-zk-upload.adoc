@@ -30,7 +30,7 @@ bin/solr zk upload [<options>]
 
 == Description
 
-Upload a configset to ZooKeeper.
+Upload a configset to ZooKeeper. Like Solr's configset upload API, it refuses symbolic links and files whose type, by their first bytes, is in solr.configset.upload.mimetypes.forbidden: Java classes, zip and jar files, tar files and shell scripts by default.
 
 == Options
 

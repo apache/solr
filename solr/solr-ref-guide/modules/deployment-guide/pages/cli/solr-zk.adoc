@@ -40,7 +40,7 @@ Manage files and ACLs in ZooKeeper.
 == Commands
 
 xref:cli/solr-zk-upload.adoc[upload]::
-  Upload a configset to ZooKeeper.
+  Upload a configset to ZooKeeper. Like Solr's configset upload API, it refuses symbolic links and files whose type, by their first bytes, is in solr.configset.upload.mimetypes.forbidden: Java classes, zip and jar files, tar files and shell scripts by default.
 
 xref:cli/solr-zk-download.adoc[download]::
   Download a configset from ZooKeeper.
