@@ -82,6 +82,7 @@
 **** xref:cli/solr-tls-create.adoc[create]
 **** xref:cli/solr-tls-import-ca.adoc[import-ca]
 **** xref:cli/solr-tls-info.adoc[info]
+*** xref:cli/solr-upgrade.adoc[upgrade]
 *** xref:cli/solr-version.adoc[version]
 *** xref:cli/solr-zk.adoc[zk]
 **** xref:cli/solr-zk-cluster.adoc[cluster]

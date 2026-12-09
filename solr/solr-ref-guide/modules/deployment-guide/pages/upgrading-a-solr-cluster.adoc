@@ -115,3 +115,20 @@ For instance, if the newly upgraded node hosts a replica for the *MyDocuments* c
 Look for any problems reported about any of the replicas for the collection.
 
 Lastly, repeat Steps 1-5 for all nodes in your cluster.
+
+== Upgrading Nodes Not Installed as a Service
+
+For nodes started with `bin/solr start` from an unpacked distribution, `bin/solr upgrade` does steps 1 to 5 for every node of the host.
+Unpack the new version next to the current one, then run:
+
+[source,bash]
+----
+bin/solr upgrade --to /opt/solr-NEW_VERSION --dry-run
+bin/solr upgrade --to /opt/solr-NEW_VERSION
+----
+
+The first command only runs the checks: that the cluster is healthy, that the new version is not older and has the same major version, and that each node's Solr home, data and logs lie outside the current installation, so that they are kept.
+The second restarts the nodes one at a time from the new installation, with all their other options, and moves on to the next node only once the replicas of the restarted one are active again.
+It stops at the first node that does not come back.
+Run it on each host of the cluster in turn.
+

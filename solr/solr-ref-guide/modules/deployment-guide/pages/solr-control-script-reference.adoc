@@ -257,6 +257,12 @@ If a node does not come back, or its replicas are not active within `--recovery-
 Nodes on other hosts are not reached; run the command on each host in turn.
 The command needs to read the command lines of the Solr processes, which Windows does not show, and processes of another user.
 
+== Upgrading
+
+`bin/solr upgrade --to <dir>` moves the nodes of this host to the Solr installation in `<dir>`, one at a time, like `restart --all`.
+It checks first that the cluster is healthy, that the version is not a downgrade or a change of the major version, and that the nodes' Solr home, data and logs lie outside the current installation; `--dry-run` stops after the checks and `--force` ignores those that can be ignored.
+See xref:upgrading-a-solr-cluster.adoc#upgrading-nodes-not-installed-as-a-service[Upgrading Nodes Not Installed as a Service].
+
 == Diagnosing Problems
 
 `bin/solr doctor` checks what a node needs on this machine: the Java version, the settings, the user limits, the Solr home and logs directories, the port, whether the node on it answers, ZooKeeper if one is set, and whether `bin/solr` has credentials when authentication is on.

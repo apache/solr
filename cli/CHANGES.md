@@ -366,6 +366,8 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
   certificate expires
 - New `solr backup create|list|restore|delete` for incremental collection backups through the
   Collections API
+- New `solr upgrade --to <dir>`: checks the cluster and the versions, then moves the nodes of this
+  host to the new installation one by one, keeping their homes, data, logs and options
 - `restart --all` restarts the nodes of this host one by one, each with its own command line,
   waiting for its replicas to be active before the next
 - `status --watch` and `healthcheck --watch` show nodes and replica states live, with heap and

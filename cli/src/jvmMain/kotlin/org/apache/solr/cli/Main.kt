@@ -60,6 +60,7 @@ import org.apache.solr.cli.commands.packages.UninstallCommand
 import org.apache.solr.cli.commands.PostCommand
 import org.apache.solr.cli.commands.PostLogsCommand
 import org.apache.solr.cli.commands.RestartCommand
+import org.apache.solr.cli.commands.UpgradeCommand
 import org.apache.solr.cli.commands.ServiceCommand
 import org.apache.solr.cli.commands.SnapshotCommand
 import org.apache.solr.cli.commands.backup.BackupCommand
@@ -118,6 +119,7 @@ fun solrCommand(
                 ExampleCommand(),
             ),
         RestartCommand(),
+        UpgradeCommand(),
         StopCommand(),
         HealthCheckCommand(),
         StatusCommand(),
