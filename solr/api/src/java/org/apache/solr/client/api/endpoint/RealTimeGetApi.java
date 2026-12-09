@@ -19,27 +19,56 @@ package org.apache.solr.client.api.endpoint;
 import static org.apache.solr.client.api.util.Constants.INDEX_PATH_PREFIX;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.QueryParam;
 import java.util.List;
-import org.apache.solr.client.api.model.GetDocumentsResponse;
+import org.apache.solr.client.api.model.GetDocumentResponse;
+import org.apache.solr.client.api.model.ListDocumentsResponse;
 import org.apache.solr.client.api.util.StoreApiParameters;
 
 /**
- * V2 API definition for fetching the latest (possibly uncommitted) version of one or more
- * documents.
+ * V2 API definition for "real-time get": fetching the latest, possibly uncommitted, version of
+ * documents by their unique id.
  *
- * <p>This API (GET /v2/c/collectionName/get) is analogous to the v1 /solr/collectionName/get API.
+ * <p>Analogous to the v1 {@code /solr/indexName/get} API.
  */
-@Path(INDEX_PATH_PREFIX + "/get")
+@Path(INDEX_PATH_PREFIX + "/documents")
 public interface RealTimeGetApi {
+
+  @GET
+  @Path("/{id}")
+  @StoreApiParameters
+  @Operation(
+      summary = "Fetch the latest (possibly uncommitted) version of a document by its unique id.",
+      tags = {"documents"})
+  GetDocumentResponse getDocument(
+      @Parameter(description = "The unique id of the document to fetch.", required = true)
+          @PathParam("id")
+          String id,
+      @Parameter(description = "Comma-separated list of fields to return.") @QueryParam("fl")
+          String fieldList)
+      throws Exception;
 
   @GET
   @StoreApiParameters
   @Operation(
-      summary = "Fetch the latest version of one or more documents by their unique id.",
+      summary =
+          "Fetch the latest (possibly uncommitted) versions of several documents by their unique ids.",
       tags = {"documents"})
-  GetDocumentsResponse getDocuments(
-      @QueryParam("id") String id, @QueryParam("ids") List<String> ids) throws Exception;
+  ListDocumentsResponse listDocuments(
+      @Parameter(
+              description =
+                  "Unique ids of the documents to fetch. Each value may itself be a comma-separated list.",
+              required = true)
+          @QueryParam("ids")
+          List<String> ids,
+      @Parameter(description = "Comma-separated list of fields to return.") @QueryParam("fl")
+          String fieldList,
+      @Parameter(description = "Filter queries; documents not matching all of them are omitted.")
+          @QueryParam("fq")
+          List<String> filterQueries)
+      throws Exception;
 }

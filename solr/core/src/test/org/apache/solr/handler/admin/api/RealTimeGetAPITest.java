@@ -18,78 +18,173 @@ package org.apache.solr.handler.admin.api;
 
 import static org.apache.solr.core.CoreContainer.ALLOW_PATHS_SYSPROP;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.Date;
 import java.util.List;
-import org.apache.solr.SolrTestCaseJ4;
-import org.apache.solr.client.api.model.GetDocumentsResponse;
+import java.util.Map;
+import java.util.stream.Collectors;
+import org.apache.commons.io.file.PathUtils;
+import org.apache.solr.SolrTestCase;
 import org.apache.solr.client.api.model.IndexType;
+import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.DocumentsApi;
+import org.apache.solr.client.solrj.request.schema.SchemaRequest;
 import org.apache.solr.common.SolrInputDocument;
+import org.apache.solr.common.util.EnvUtils;
+import org.apache.solr.util.ExternalPaths;
 import org.apache.solr.util.SolrJettyTestRule;
 import org.junit.BeforeClass;
 import org.junit.ClassRule;
 import org.junit.Test;
 
-/** Integration test for the {@link RealTimeGetAPI} JAX-RS endpoint. */
-public class RealTimeGetAPITest extends SolrTestCaseJ4 {
+/** Tests the v2 real-time get APIs ({@link RealTimeGetAPI}) via the generated SolrJ client. */
+public class RealTimeGetAPITest extends SolrTestCase {
 
-  private static final String COLLECTION = "rtgTestCollection";
+  private static final String CORE = "rtg";
+  private static final String DATE = "2024-01-02T03:04:05Z";
+  private static final byte[] BINARY = "binary value".getBytes(StandardCharsets.UTF_8);
 
   @ClassRule public static SolrJettyTestRule solrTestRule = new SolrJettyTestRule();
 
   @BeforeClass
-  public static void beforeTest() throws Exception {
-    System.setProperty(
-        ALLOW_PATHS_SYSPROP, configset("cloud-minimal").getParent().toAbsolutePath().toString());
+  public static void beforeClass() throws Exception {
+    // The test adds a field via the Schema API, so use a writable copy of the configset
+    final Path configSet = createTempDir("configSet");
+    PathUtils.copyDirectory(ExternalPaths.DEFAULT_CONFIGSET, configSet);
+    EnvUtils.setProperty(ALLOW_PATHS_SYSPROP, configSet.toAbsolutePath().toString());
     solrTestRule.startSolr(createTempDir());
-    solrTestRule.newCollection(COLLECTION).withConfigSet(configset("cloud-minimal")).create();
+    solrTestRule.newCollection(CORE).withConfigSet(configSet).create();
 
-    SolrClient client = solrTestRule.getSolrClient(COLLECTION);
-    SolrInputDocument doc = new SolrInputDocument();
-    doc.setField("id", "1");
-    doc.setField("name", "test document");
-    client.add(doc);
+    final SolrClient client = solrTestRule.getSolrClient(CORE);
+    new SchemaRequest.AddField(Map.of("name", "data_bin", "type", "binary", "stored", true))
+        .process(client);
+
+    final var typed = new SolrInputDocument();
+    typed.setField("id", "typed");
+    typed.setField("name_s", "typed document");
+    typed.setField("count_i", 42);
+    typed.setField("flag_b", true);
+    typed.setField("published_dt", Date.from(Instant.parse(DATE)));
+    typed.setField("data_bin", BINARY);
+    typed.setField("tags_ss", List.of("a", "b"));
+    client.add(typed);
+
+    final var other = new SolrInputDocument();
+    other.setField("id", "other");
+    other.setField("name_s", "other document");
+    client.add(other);
     client.commit();
   }
 
   @Test
-  public void testGetDocumentById() throws Exception {
-    SolrClient client = solrTestRule.getSolrClient(null);
-
-    var request = new DocumentsApi.GetDocuments(IndexType.CORE, COLLECTION);
-    request.setId("1");
-    GetDocumentsResponse response = request.process(client);
+  public void testGetDocument() throws Exception {
+    final var response =
+        new DocumentsApi.GetDocument(IndexType.CORE, CORE, "other").process(client());
 
     assertEquals(0, response.responseHeader.status);
-    assertNotNull("Expected document to be returned", response.doc);
+    assertEquals("other", response.document.get("id"));
+    assertEquals("other document", response.document.get("name_s"));
   }
 
   @Test
-  public void testGetDocumentsByIds() throws Exception {
-    SolrClient client = solrTestRule.getSolrClient(null);
+  public void testGetDocumentConvertsFieldTypes() throws Exception {
+    final var doc =
+        new DocumentsApi.GetDocument(IndexType.CORE, CORE, "typed").process(client()).document;
 
-    var request = new DocumentsApi.GetDocuments(IndexType.CORE, COLLECTION);
-    request.setIds(List.of("1"));
-    GetDocumentsResponse response = request.process(client);
-
-    assertEquals(0, response.responseHeader.status);
-    assertNotNull("Expected response field", response.response);
-    assertEquals("Expected exactly one document", 1, response.response.numFound);
-    assertNotNull("Expected docs list", response.response.docs);
-    assertFalse("Expected non-empty docs list", response.response.docs.isEmpty());
-    Object idValue = response.response.docs.get(0).get("id");
-    assertEquals("Expected document with id '1'", "1", idValue);
+    assertEquals(42, ((Number) doc.get("count_i")).intValue());
+    assertEquals(Boolean.TRUE, doc.get("flag_b"));
+    assertEquals(DATE, doc.get("published_dt"));
+    assertEquals(Base64.getEncoder().encodeToString(BINARY), doc.get("data_bin"));
+    assertEquals(List.of("a", "b"), doc.get("tags_ss"));
   }
 
   @Test
-  public void testGetNonExistentDocument() throws Exception {
-    SolrClient client = solrTestRule.getSolrClient(null);
+  public void testGetDocumentWithFieldList() throws Exception {
+    final var request = new DocumentsApi.GetDocument(IndexType.CORE, CORE, "typed");
+    request.setFl("id,count_i");
 
-    var request = new DocumentsApi.GetDocuments(IndexType.CORE, COLLECTION);
-    request.setId("nonexistent");
-    GetDocumentsResponse response = request.process(client);
+    assertEquals(Map.of("id", "typed", "count_i", 42), request.process(client()).document);
+  }
+
+  @Test
+  public void testGetMissingDocumentReturns404() {
+    final var request = new DocumentsApi.GetDocument(IndexType.CORE, CORE, "missing");
+
+    final var ex = expectThrows(RemoteSolrException.class, () -> request.process(client()));
+    assertEquals(404, ex.code());
+    assertTrue(ex.getMessage(), ex.getMessage().contains("missing"));
+  }
+
+  @Test
+  public void testGetUncommittedDocument() throws Exception {
+    final var doc = new SolrInputDocument();
+    doc.setField("id", "uncommitted");
+    doc.setField("published_dt", Date.from(Instant.parse(DATE)));
+    solrTestRule.getSolrClient(CORE).add(doc);
+
+    final var response =
+        new DocumentsApi.GetDocument(IndexType.CORE, CORE, "uncommitted").process(client());
+    assertEquals("uncommitted", response.document.get("id"));
+    assertEquals(DATE, response.document.get("published_dt"));
+  }
+
+  @Test
+  public void testListDocumentsOmitsMissingIds() throws Exception {
+    final var request =
+        new DocumentsApi.ListDocuments(IndexType.CORE, CORE, List.of("typed", "missing", "other"));
+    final var response = request.process(client());
 
     assertEquals(0, response.responseHeader.status);
-    assertNull("Expected null for non-existent document", response.doc);
+    assertEquals(2, response.numFound);
+    assertEquals(List.of("typed", "other"), ids(response.documents));
+  }
+
+  @Test
+  public void testListDocumentsAcceptsCommaSeparatedIds() throws Exception {
+    final var request =
+        new DocumentsApi.ListDocuments(IndexType.CORE, CORE, List.of("typed,other"));
+
+    assertEquals(List.of("typed", "other"), ids(request.process(client()).documents));
+  }
+
+  @Test
+  public void testListDocumentsWithFilterQuery() throws Exception {
+    final var request =
+        new DocumentsApi.ListDocuments(IndexType.CORE, CORE, List.of("typed", "other"));
+    request.setFq(List.of("flag_b:true"));
+    final var response = request.process(client());
+
+    assertEquals(1, response.numFound);
+    assertEquals(List.of("typed"), ids(response.documents));
+  }
+
+  @Test
+  public void testListDocumentsWithNoMatchesReturnsEmptyList() throws Exception {
+    final var request = new DocumentsApi.ListDocuments(IndexType.CORE, CORE, List.of("missing"));
+    final var response = request.process(client());
+
+    assertEquals(0, response.numFound);
+    assertEquals(List.of(), response.documents);
+  }
+
+  @Test
+  public void testListDocumentsRequiresIds() {
+    final var request = new DocumentsApi.ListDocuments(IndexType.CORE, CORE, List.of());
+
+    final var ex = expectThrows(RemoteSolrException.class, () -> request.process(client()));
+    assertEquals(400, ex.code());
+    assertTrue(ex.getMessage(), ex.getMessage().contains("ids"));
+  }
+
+  private static SolrClient client() {
+    return solrTestRule.getSolrClient(null);
+  }
+
+  private static List<Object> ids(List<Map<String, Object>> documents) {
+    return documents.stream().map(doc -> doc.get("id")).collect(Collectors.toList());
   }
 }

@@ -1,4 +1,4 @@
-title: Migrate RealTimeGetAPI to JAX-RS. RealTimeGetAPI now has OpenAPI and SolrJ support.
+title: The v2 real-time get API moved from /get to /documents/{id} (one document, 404 if missing) and /documents?ids= (several documents), with OpenAPI and generated SolrJ support. The v1 /get handler is unchanged.
 type: changed
 authors:
   - name: Eric Pugh

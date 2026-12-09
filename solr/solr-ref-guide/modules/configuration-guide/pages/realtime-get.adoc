@@ -92,23 +92,29 @@ V2 API::
 ====
 [source,bash]
 ----
-http://localhost:8983/api/collections/techproducts/get?id=mydoc
+http://localhost:8983/api/collections/techproducts/documents/mydoc
 ----
 
 [source,json]
 ----
-{"doc": {
-  "id": "mydoc",
-  "name": "realtime-get test!",
-  "_version_": 1487137811571146752
+{
+  "responseHeader": {"status": 0, "QTime": 0},
+  "document": {
+    "id": "mydoc",
+    "name": "realtime-get test!",
+    "_version_": 1487137811571146752
   }
 }
 ----
+
+If the document does not exist, the V2 API returns HTTP 404.
+To fetch a document whose id contains a `/`, use the `ids` parameter described below.
 ====
 ======
 
 You can also specify multiple documents at once via the `ids` parameter and a comma separated list of ids, or by using multiple `id` parameters.
-If you specify multiple ids, or use the `ids` parameter, the response will mimic a normal query response to make it easier for existing clients to parse.
+In the V1 API, if you specify multiple ids, or use the `ids` parameter, the response will mimic a normal query response to make it easier for existing clients to parse.
+The V2 API returns the documents found as a `documents` list.
 
 For example:
 
@@ -145,25 +151,26 @@ V2 API::
 ====
 [source,bash]
 ----
-http://localhost:8983/api/collections/techproducts/get?ids=mydoc,IW-02
-http://localhost:8983/api/collections/techproducts/get?id=mydoc&id=IW-02
+http://localhost:8983/api/collections/techproducts/documents?ids=mydoc,IW-02
+http://localhost:8983/api/collections/techproducts/documents?ids=mydoc&ids=IW-02
 ----
 
 [source,json]
 ----
-{"response":
-  {"numFound":2,"start":0,"docs":
-    [ { "id":"mydoc",
-        "name":"realtime-get test!",
-        "_version_":1487137811571146752},
-      {
-        "id":"IW-02",
-        "name":"iPod & iPod Mini USB 2.0 Cable"
-      }
-    ]
- }
+{
+  "responseHeader": {"status": 0, "QTime": 0},
+  "numFound": 2,
+  "documents": [
+    { "id": "mydoc",
+      "name": "realtime-get test!",
+      "_version_": 1487137811571146752},
+    { "id": "IW-02",
+      "name": "iPod & iPod Mini USB 2.0 Cable"}
+  ]
 }
 ----
+
+Ids that do not exist are omitted from `documents`.
 ====
 ======
 
@@ -197,18 +204,19 @@ V2 API::
 ====
 [source,bash]
 ----
-http://localhost:8983/api/collections/techproducts/get?id=mydoc&id=IW-02&fq=name:realtime-get
+http://localhost:8983/api/collections/techproducts/documents?ids=mydoc,IW-02&fq=name:realtime-get
 ----
 
 [source,json]
 ----
-{"response":
-  {"numFound":1,"start":0,"docs":
-    [ { "id":"mydoc",
-        "name":"realtime-get test!",
-        "_version_":1487137811571146752}
-    ]
- }
+{
+  "responseHeader": {"status": 0, "QTime": 0},
+  "numFound": 1,
+  "documents": [
+    { "id": "mydoc",
+      "name": "realtime-get test!",
+      "_version_": 1487137811571146752}
+  ]
 }
 ----
 ====

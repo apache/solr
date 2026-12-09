@@ -17,142 +17,192 @@
 package org.apache.solr.handler.admin.api;
 
 import jakarta.inject.Inject;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collection;
-import java.util.HashMap;
+import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.apache.lucene.index.IndexableField;
 import org.apache.lucene.util.BytesRef;
 import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.api.endpoint.RealTimeGetApi;
-import org.apache.solr.client.api.model.GetDocumentsResponse;
+import org.apache.solr.client.api.model.GetDocumentResponse;
+import org.apache.solr.client.api.model.ListDocumentsResponse;
+import org.apache.solr.common.EnumFieldValue;
 import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.SolrDocumentList;
-import org.apache.solr.common.util.ByteArrayUtf8CharSequence;
+import org.apache.solr.common.SolrException;
+import org.apache.solr.common.SolrException.ErrorCode;
+import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.handler.RealTimeGetHandler;
 import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.request.SolrQueryRequest;
+import org.apache.solr.request.SolrRequestHandler;
 import org.apache.solr.response.SolrQueryResponse;
+import org.apache.solr.schema.IndexSchema;
+import org.apache.solr.schema.SchemaField;
+import org.apache.solr.search.ReturnFields;
 import org.apache.solr.security.PermissionNameProvider;
 
 /**
- * V2 API for fetching the latest (possibly uncommitted) version of one or more documents.
+ * V2 APIs for fetching the latest, possibly uncommitted, version of documents by id.
  *
- * <p>This API (GET /v2/collections/collectionName/get) is analogous to the v1
- * /solr/collectionName/get API.
+ * <p>Delegates to the core's {@link RealTimeGetHandler} registered at {@code /get}, and converts
+ * its results into typed v2 responses.
  */
 public class RealTimeGetAPI extends JerseyResource implements RealTimeGetApi {
 
-  private final RealTimeGetHandler rtgHandler;
+  private static final String RTG_HANDLER_PATH = "/get";
+
+  private final SolrCore solrCore;
   private final SolrQueryRequest solrQueryRequest;
   private final SolrQueryResponse solrQueryResponse;
 
   @Inject
   public RealTimeGetAPI(
       SolrCore solrCore, SolrQueryRequest solrQueryRequest, SolrQueryResponse solrQueryResponse) {
-    this.rtgHandler = (RealTimeGetHandler) solrCore.getRequestHandler("/get");
+    this.solrCore = solrCore;
     this.solrQueryRequest = solrQueryRequest;
     this.solrQueryResponse = solrQueryResponse;
   }
 
   /**
-   * Fetches the latest (possibly uncommitted) version of one or more documents.
+   * {@inheritDoc}
    *
-   * <p>The {@code id} and {@code ids} parameters are declared here to satisfy the interface
-   * contract and to drive OpenAPI spec and client code generation. They are not used directly in
-   * this method body because {@link #solrQueryRequest} is populated from the full HTTP request
-   * (including all query parameters) before Jersey dispatches to this method, and {@link
-   * RealTimeGetHandler#handleRequestBody} reads {@code id}/{@code ids} from there.
+   * <p>{@code fieldList} is read by the handler from the request's parameters; it is declared on
+   * the interface for the OpenAPI spec and generated clients.
    */
   @Override
   @PermissionName(PermissionNameProvider.Name.READ_PERM)
-  public GetDocumentsResponse getDocuments(String id, List<String> ids) throws Exception {
-    final var response = instantiateJerseyResponse(GetDocumentsResponse.class);
-    rtgHandler.handleRequestBody(solrQueryRequest, solrQueryResponse);
-    populateResponse(response);
+  public GetDocumentResponse getDocument(String id, String fieldList) throws Exception {
+    final var response = instantiateJerseyResponse(GetDocumentResponse.class);
+    final var params = new ModifiableSolrParams(solrQueryRequest.getParams());
+    params.remove("ids");
+    params.set("id", id);
+    solrQueryRequest.setParams(params);
+
+    getHandler().handleRequestBody(solrQueryRequest, solrQueryResponse);
+
+    if (!(solrQueryResponse.getValues().get("doc") instanceof SolrDocument doc)) {
+      throw new SolrException(ErrorCode.NOT_FOUND, "No document found with id: " + id);
+    }
+    response.document =
+        toMap(doc, solrQueryRequest.getSchema(), solrQueryResponse.getReturnFields());
     return response;
   }
 
   /**
-   * Copies the results written by {@link RealTimeGetHandler} into {@code solrQueryResponse} into
-   * the typed fields of the {@link GetDocumentsResponse}.
+   * {@inheritDoc}
    *
-   * <p>When the {@code id} parameter is used, the handler places a single {@link SolrDocument}
-   * under the {@code "doc"} key. When the {@code ids} parameter is used, it places a {@link
-   * SolrDocumentList} under the {@code "response"} key.
+   * <p>{@code ids}, {@code fieldList} and {@code filterQueries} are read by the handler from the
+   * request's parameters; they are declared on the interface for the OpenAPI spec and generated
+   * clients.
    */
-  private void populateResponse(GetDocumentsResponse response) {
-    final Object doc = solrQueryResponse.getValues().get("doc");
-    if (doc instanceof SolrDocument) {
-      final var docMap = new HashMap<String, Object>();
-      for (var entry : ((SolrDocument) doc).entrySet()) {
-        docMap.put(entry.getKey(), convertFieldValue(entry.getValue()));
-      }
-      response.doc = docMap;
+  @Override
+  @PermissionName(PermissionNameProvider.Name.READ_PERM)
+  public ListDocumentsResponse listDocuments(
+      List<String> ids, String fieldList, List<String> filterQueries) throws Exception {
+    if (ids == null || ids.isEmpty()) {
+      throw new SolrException(ErrorCode.BAD_REQUEST, "Missing required parameter: ids");
     }
+    final var response = instantiateJerseyResponse(ListDocumentsResponse.class);
 
-    final Object docList = solrQueryResponse.getValues().get("response");
-    if (docList instanceof SolrDocumentList) {
-      final SolrDocumentList list = (SolrDocumentList) docList;
-      final var result = new GetDocumentsResponse.DocumentsResult();
-      result.numFound = list.getNumFound();
-      result.start = list.getStart();
-      result.numFoundExact = list.getNumFoundExact();
-      result.maxScore = list.getMaxScore();
-      result.docs = new ArrayList<>();
-      for (SolrDocument solrDoc : list) {
-        final var docMap = new HashMap<String, Object>();
-        for (var entry : solrDoc.entrySet()) {
-          docMap.put(entry.getKey(), convertFieldValue(entry.getValue()));
-        }
-        result.docs.add(docMap);
+    getHandler().handleRequestBody(solrQueryRequest, solrQueryResponse);
+
+    final var schema = solrQueryRequest.getSchema();
+    final var returnFields = solrQueryResponse.getReturnFields();
+    response.documents = new ArrayList<>();
+    if (solrQueryResponse.getValues().get("response") instanceof SolrDocumentList docs) {
+      response.numFound = docs.getNumFound();
+      for (SolrDocument doc : docs) {
+        response.documents.add(toMap(doc, schema, returnFields));
       }
-      response.response = result;
     }
+    return response;
+  }
+
+  private RealTimeGetHandler getHandler() {
+    final SolrRequestHandler handler = solrCore.getRequestHandler(RTG_HANDLER_PATH);
+    if (handler instanceof RealTimeGetHandler rtgHandler) {
+      return rtgHandler;
+    }
+    throw new SolrException(
+        ErrorCode.SERVER_ERROR,
+        "No RealTimeGetHandler registered at '"
+            + RTG_HANDLER_PATH
+            + "' for core "
+            + solrCore.getName());
   }
 
   /**
-   * Converts a field value from a SolrDocument to a JSON-serializable type. Handles IndexableField,
-   * Utf8CharSequence, and Collection types.
+   * Converts a document to a map, keeping only the fields selected by {@code returnFields} (all
+   * fields if {@code null}), as the v1 JSON response writer does.
    */
-  private Object convertFieldValue(Object value) {
-    if (value == null) {
-      return null;
+  private static Map<String, Object> toMap(
+      SolrDocument doc, IndexSchema schema, ReturnFields returnFields) {
+    final var map = new LinkedHashMap<String, Object>();
+    for (Map.Entry<String, Object> entry : doc) {
+      if (returnFields == null || returnFields.returnsField(entry.getKey())) {
+        map.put(entry.getKey(), toJsonValue(entry.getValue(), schema, returnFields));
+      }
     }
+    if (doc.hasChildDocuments()) {
+      final List<Object> children = new ArrayList<>();
+      for (SolrDocument child : doc.getChildDocuments()) {
+        children.add(toMap(child, schema, null));
+      }
+      map.put("_childDocuments_", children);
+    }
+    return map;
+  }
 
-    // Handle Lucene IndexableField objects
+  /**
+   * Converts a field value into a type Jackson serializes the same way the v1 JSON response writer
+   * does: Lucene fields via their schema type, dates as ISO-8601 strings and binary values as
+   * Base64.
+   */
+  private static Object toJsonValue(Object value, IndexSchema schema, ReturnFields returnFields) {
     if (value instanceof IndexableField field) {
-      // Try numeric value first
-      Number numericValue = field.numericValue();
-      if (numericValue != null) {
-        return numericValue;
-      }
-      // Fall back to string value
-      String stringValue = field.stringValue();
-      if (stringValue != null) {
-        return stringValue;
-      }
-      // If neither, try binary value
-      BytesRef binaryValue = field.binaryValue();
-      if (binaryValue != null) {
-        return binaryValue.utf8ToString();
-      }
-      return null;
+      final SchemaField schemaField = schema.getFieldOrNull(field.name());
+      return schemaField == null
+          ? field.stringValue()
+          : toJsonValue(schemaField.getType().toObject(field), schema, returnFields);
     }
-
-    // Handle Utf8CharSequence
-    value = ByteArrayUtf8CharSequence.convertCharSeq(value);
-
-    // Recursively handle collections
-    if (value instanceof Collection<?> collection) {
-      List<Object> converted = new ArrayList<>(collection.size());
-      for (Object item : collection) {
-        converted.add(convertFieldValue(item));
+    if (value instanceof CharSequence || value instanceof EnumFieldValue) {
+      return value.toString();
+    }
+    if (value instanceof Date date) {
+      return date.toInstant().toString();
+    }
+    if (value instanceof byte[] bytes) {
+      return Base64.getEncoder().encodeToString(bytes);
+    }
+    if (value instanceof ByteBuffer buffer) {
+      return toBase64(buffer);
+    }
+    if (value instanceof BytesRef ref) {
+      return toBase64(ByteBuffer.wrap(ref.bytes, ref.offset, ref.length));
+    }
+    if (value instanceof SolrDocument child) {
+      return toMap(child, schema, returnFields);
+    }
+    if (value instanceof Collection<?> values) {
+      final List<Object> converted = new ArrayList<>(values.size());
+      for (Object item : values) {
+        converted.add(toJsonValue(item, schema, returnFields));
       }
       return converted;
     }
-
     return value;
+  }
+
+  private static String toBase64(ByteBuffer buffer) {
+    final byte[] bytes = new byte[buffer.remaining()];
+    buffer.duplicate().get(bytes);
+    return Base64.getEncoder().encodeToString(bytes);
   }
 }

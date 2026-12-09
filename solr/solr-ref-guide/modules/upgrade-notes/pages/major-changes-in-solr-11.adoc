@@ -38,6 +38,14 @@ The v2 snapshot APIs return HTTP 404 for missing collections, and v2 snapshot de
 The v1 response formats and error codes are unchanged.
 See xref:deployment-guide:collection-management.adoc#createsnapshot[collection snapshots] for examples.
 
+=== V2 real-time get
+
+The V2 real-time get API has moved from `GET /api/collections/{name}/get` to two endpoints:
+`GET /api/collections/{name}/documents/{id}` returns a single document under `document`, or HTTP 404 if it does not exist, and `GET /api/collections/{name}/documents?ids=...` returns the documents found under `documents`.
+The `/api/cores/{name}/...` forms move the same way.
+The V1 `/get` handler is unchanged.
+See xref:configuration-guide:realtime-get.adoc[] for examples.
+
 === Collections API: one `success` and one `failure` entry per response
 
 Commands that act on several replicas reported the outcome of each replica under its own `success` or `failure` key, so the response could contain the same key several times.
