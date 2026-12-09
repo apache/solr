@@ -343,12 +343,15 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - New `solr service uninstall [--service-name <name>]` stops and disables the service and removes its
   unit and symlink; the installation, its config file and its data stay
 
-## `settings`
+## `config`
 
-- New `solr settings show [--only-set]` prints every setting that has a value, where the value comes
+- `solr config` (the Config API) is now `solr config collection`; `solr config -c ...` still works, with
+  a deprecation warning
+
+- New `solr config show [--only-set]` prints every setting that has a value, where the value comes
   from (an environment variable, the config file or the default) and the config file keys passed to
   the nodes; passwords, credentials and secret `-D` assignments are masked
-- New `solr settings check` reports values of the wrong type, ports out of range, missing files, HTTPS
+- New `solr config check` reports values of the wrong type, ports out of range, missing files, HTTPS
   without a key store, ignored config file keys, and config file keys and `SOLR_*` environment
   variables within two edits of a setting; it exits with 1 on errors
 

@@ -59,18 +59,18 @@ In an environment variable, the items of a list are separated by whitespace.
 
 Point every invocation at the same file, for example with `export SOLR_CONFIG=/etc/default/solr.yaml`, so that `start`, `stop` and the other commands agree on the port, ZooKeeper and credentials.
 
-`bin/solr settings show` prints every setting that has a value and where the value comes from, with passwords and credentials masked; `--only-set` leaves out the defaults:
+`bin/solr config show` prints every setting that has a value and where the value comes from, with passwords and credentials masked; `--only-set` leaves out the defaults:
 
 [source,console]
 ----
-$ bin/solr settings show --only-set
+$ bin/solr config show --only-set
 Config file: /etc/default/solr.yaml
 
 solr.port     8984            (env SOLR_PORT)
 solr.zk.host  zk1:2181/solr   (config file)
 ----
 
-`bin/solr settings check` reports values of the wrong type, ports out of range, files that do not exist, HTTPS without a key store, config file keys that nothing reads, and keys or environment variables spelled almost like a setting, such as `solr.prot`.
+`bin/solr config check` reports values of the wrong type, ports out of range, files that do not exist, HTTPS without a key store, config file keys that nothing reads, and keys or environment variables spelled almost like a setting, such as `solr.prot`.
 It exits with 1 if any setting is unusable, so it can run before `start` in a deployment script.
 
 === Java System Properties
@@ -332,5 +332,5 @@ Consequently, we recommend that you do not share data-driven configsets between 
 You can turn off schemaless functionality for a collection with the following command, assuming the collection name is `mycollection`.
 
 [source,bash]
-$ bin/solr config -c mycollection --action set-user-property --property update.autoCreateFields --value false
+$ bin/solr config collection -c mycollection --action set-user-property --property update.autoCreateFields --value false
 

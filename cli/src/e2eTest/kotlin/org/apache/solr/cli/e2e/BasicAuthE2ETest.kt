@@ -53,7 +53,7 @@ class BasicAuthE2ETest : SolrCliTestBase() {
     fun createConfigApiAndDeleteWithBasicAuth() {
         cli.run("create -u name:password -c COLL_NAME").assertContains("Created collection 'COLL_NAME'")
         cli.run(
-            "config -u name:password -c COLL_NAME --action set-property --property updateHandler.autoCommit.maxDocs" +
+            "config collection -u name:password -c COLL_NAME --action set-property --property updateHandler.autoCommit.maxDocs" +
                 " --value 100 --solr-url http://localhost:\${SOLR_PORT}/solr",
         ).assertContains("Successfully set-property updateHandler.autoCommit.maxDocs to 100")
         cli.run("api -u name:password --solr-url \"http://localhost:\${SOLR_PORT}/solr/COLL_NAME/select?q=*:*\"")

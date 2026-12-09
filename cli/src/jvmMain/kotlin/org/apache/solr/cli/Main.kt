@@ -32,7 +32,6 @@ import org.apache.solr.cli.settings.CliSettings
 import org.apache.solr.cli.commands.ApiCommand
 import org.apache.solr.cli.commands.AssertCommand
 import org.apache.solr.cli.commands.AuthCommand
-import org.apache.solr.cli.commands.ConfigCommand
 import org.apache.solr.cli.commands.CreateCommand
 import org.apache.solr.cli.commands.DeleteCommand
 import org.apache.solr.cli.commands.ExampleCommand
@@ -71,9 +70,10 @@ import org.apache.solr.cli.commands.zookeeper.MoveCommand
 import org.apache.solr.cli.commands.zookeeper.RemoveCommand
 import org.apache.solr.cli.commands.zookeeper.UpdateAclsCommand
 import org.apache.solr.cli.commands.zookeeper.UploadCommand
-import org.apache.solr.cli.commands.settings.SettingsCommand
-import org.apache.solr.cli.commands.settings.CheckCommand as SettingsCheckCommand
-import org.apache.solr.cli.commands.settings.ShowCommand as SettingsShowCommand
+import org.apache.solr.cli.commands.config.CollectionConfigCommand
+import org.apache.solr.cli.commands.config.ConfigCommand
+import org.apache.solr.cli.commands.config.CheckCommand as ConfigCheckCommand
+import org.apache.solr.cli.commands.config.ShowCommand as ConfigShowCommand
 import org.apache.solr.cli.commands.service.InstallCommand as ServiceInstallCommand
 import org.apache.solr.cli.commands.service.UninstallCommand as ServiceUninstallCommand
 import org.apache.solr.cli.commands.snapshot.CreateCommand as SnapshotCreateCommand
@@ -103,7 +103,12 @@ fun solrCommand(
         ApiCommand(),
         CreateCommand(),
         DeleteCommand(),
-        ConfigCommand(),
+        ConfigCommand()
+            .subcommands(
+                ConfigShowCommand(),
+                ConfigCheckCommand(),
+                CollectionConfigCommand(),
+            ),
         ZookeeperCommand()
             .subcommands(
                 UploadCommand(),
@@ -150,11 +155,6 @@ fun solrCommand(
             help = "Print a tab completion script for bash, zsh or fish. In bash, for example, run: eval \"$(bin/solr completion bash)\"",
             name = "completion",
         ),
-        SettingsCommand()
-            .subcommands(
-                SettingsShowCommand(),
-                SettingsCheckCommand(),
-            ),
     ).apply {
         if (withService) subcommands(ServiceCommand().subcommands(ServiceInstallCommand(), ServiceUninstallCommand()))
     }
@@ -194,7 +194,7 @@ suspend fun runCli(
         exitProcess = { exitCode = it }
     }
     try {
-        tree.main(args)
+        tree.main(legacyArguments(args, err))
     } catch (e: IllegalArgumentException) {
         return failed(e, err)
     } catch (e: IllegalStateException) {
@@ -203,6 +203,19 @@ suspend fun runCli(
         return failed(e, err)
     }
     return exitCode
+}
+
+/**
+ * [args] with the Config API form of earlier versions, `config -c <collection> ...`, turned into
+ * `config collection -c <collection> ...`, which [err] is warned about.
+ */
+internal fun legacyArguments(args: List<String>, err: (String) -> Unit): List<String> {
+    var index = 0
+    while (index < args.size && args[index].startsWith("-")) index += if (args[index] == "--config") 2 else 1
+    val option = args.getOrNull(index + 1)
+    if (args.getOrNull(index) != "config" || option == null || !option.startsWith("-") || option in listOf("-h", "--help")) return args
+    err("Warning: 'solr config <options>' is deprecated and will be removed; use 'solr config collection <options>'.\n")
+    return args.take(index + 1) + "collection" + args.drop(index + 1)
 }
 
 /** A bad setting or config file, reported as Clikt reports its own errors. */

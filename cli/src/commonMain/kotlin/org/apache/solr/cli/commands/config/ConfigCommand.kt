@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-package org.apache.solr.cli.commands.settings
+package org.apache.solr.cli.commands.config
 
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
 import com.github.ajalt.clikt.core.Context
@@ -24,6 +24,7 @@ import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.help
 import com.github.ajalt.clikt.parameters.options.option
 import org.apache.solr.cli.commands.CommandGroup
+import org.apache.solr.cli.commands.warnAboutIgnoredConfigKeys
 import org.apache.solr.cli.settings.DEFAULT_ORIGIN
 import org.apache.solr.cli.settings.SettingKeys
 import org.apache.solr.cli.settings.SettingValue
@@ -34,9 +35,19 @@ import org.apache.solr.cli.settings.settings
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 
-/** `solr settings`: the CLI's own settings, from environment variables and the config file. */
-internal class SettingsCommand : CommandGroup(name = "settings") {
-    override fun help(context: Context) = "Show and check the settings of bin/solr, from environment variables and the config file."
+/**
+ * `solr config`: the CLI's own settings, from environment variables and the config file, and the
+ * configuration of a collection (`config collection`).
+ */
+internal class ConfigCommand : CommandGroup(name = "config") {
+    override fun help(context: Context) =
+        "Show and check the settings of bin/solr, from environment variables and the config file, or change a collection's configuration."
+
+    override suspend fun run() {
+        // show and check report ignored keys themselves; the root command leaves them to this group
+        if (currentContext.invokedSubcommand is CollectionConfigCommand) warnAboutIgnoredConfigKeys()
+        super.run()
+    }
 }
 
 /** Prints every setting that has a value, with the value and where it comes from. */

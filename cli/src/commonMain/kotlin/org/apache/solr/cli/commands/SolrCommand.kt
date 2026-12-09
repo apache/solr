@@ -27,7 +27,7 @@ import com.github.ajalt.clikt.parameters.options.help
 import io.github.oshai.kotlinlogging.KLogger
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.io.files.Path
-import org.apache.solr.cli.commands.settings.SettingsCommand
+import org.apache.solr.cli.commands.config.ConfigCommand
 import org.apache.solr.cli.instance.InstanceResolver
 import org.apache.solr.cli.platform.platform
 import org.apache.solr.cli.settings.SettingKeys
@@ -54,10 +54,8 @@ class SolrCommand: SuspendingCliktCommand(name = "solr") {
     override suspend fun run() {
         // Subcommand options are parsed after this, so they see the config file.
         cliSettings().configPath = config
-        // settings show and check report them themselves
-        if (currentContext.invokedSubcommand !is SettingsCommand) cliSettings().ignoredConfigKeys().forEach {
-            warn("Ignoring '$it' of the config file $config: it is no setting, and only keys starting with 'solr.' reach the node.")
-        }
+        // the config group decides, as config show and check report them themselves
+        if (currentContext.invokedSubcommand !is ConfigCommand) warnAboutIgnoredConfigKeys()
         if (currentContext.invokedSubcommand == null) {
             throw PrintHelpMessage(currentContext, error = true, statusCode = INCOMPLETE_COMMAND)
         }
@@ -65,5 +63,13 @@ class SolrCommand: SuspendingCliktCommand(name = "solr") {
 
     override fun helpEpilog(context: Context): String {
         return "For more help on how to use Solr, head to https://solr.apache.org/"
+    }
+}
+
+/** Warns about every key of the config file that neither the CLI nor the nodes read. */
+internal fun SuspendingCliktCommand.warnAboutIgnoredConfigKeys() {
+    val config = cliSettings().configPath
+    cliSettings().ignoredConfigKeys().forEach {
+        warn("Ignoring '$it' of the config file $config: it is no setting, and only keys starting with 'solr.' reach the node.")
     }
 }

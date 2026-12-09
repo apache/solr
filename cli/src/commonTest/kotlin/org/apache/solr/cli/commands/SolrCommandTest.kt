@@ -67,7 +67,7 @@ class SolrCommandTest {
         assertEquals(
             listOf(
                 "version", "start", "restart", "stop", "healthcheck", "status", "api", "create", "delete",
-                "config", "zk", "snapshot", "assert", "export", "post", "postlogs", "stream", "package", "auth", "completion", "settings",
+                "config", "zk", "snapshot", "assert", "export", "post", "postlogs", "stream", "package", "auth", "completion",
             ),
             names,
         )
@@ -81,11 +81,11 @@ class SolrCommandTest {
         val (bashCode, bash) = solr("completion", "bash")
         assertEquals(0, bashCode, bash)
         assertContains(bash, "complete -F _solr solr")
-        listOf("settings", "snapshot", "--zk-host", "--only-set").forEach { assertContains(bash, it) }
+        listOf("config", "show", "snapshot", "--zk-host", "--only-set").forEach { assertContains(bash, it) }
         listOf("zsh", "fish").forEach { shell ->
             val (code, script) = solr("completion", shell)
             assertEquals(0, code, script)
-            assertContains(script, "settings")
+            assertContains(script, "snapshot")
         }
         val (code, output) = solr("completion", "tcsh")
         assertEquals(1, code, output)

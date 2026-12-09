@@ -26,7 +26,7 @@ import kotlinx.serialization.json.JsonObject
 import org.apache.solr.cli.runCli
 import org.apache.solr.cli.testing.FakePlatformServices
 
-class ConfigCommandTest {
+class CollectionConfigCommandTest {
 
     private val platform = FakePlatformServices().apply {
         answer = { """{"responseHeader":{"status":0}}""" }
@@ -36,11 +36,13 @@ class ConfigCommandTest {
         val all get() = out + err
     }
 
-    private fun config(vararg args: String): Result = runBlocking {
+    private fun config(vararg args: String): Result = solr("config", "collection", *args)
+
+    private fun solr(vararg args: String): Result = runBlocking {
         val out = StringBuilder()
         val err = StringBuilder()
         val code = runCli(
-            args = listOf("config") + args,
+            args = args.toList(),
             env = mapOf("SOLR_PORT" to "8999"),
             out = { out.append(it) },
             err = { err.append(it) },
@@ -93,5 +95,13 @@ class ConfigCommandTest {
         assertEquals(1, result.code)
         assertContains(result.err, "Failed to set-property property")
         assertContains(result.err, "no such property")
+    }
+
+    @Test
+    fun theFormOfEarlierVersionsStillWorksWithAWarning() {
+        val result = solr("config", "-c", "films", "--property", "updateHandler.autoCommit.maxDocs", "--value", "100", "-s", "http://h:8983/solr")
+        assertEquals(0, result.code, result.all)
+        assertContains(result.err, "'solr config <options>' is deprecated and will be removed; use 'solr config collection <options>'.")
+        assertEquals("http://h:8983/solr/films/config", platform.calls.single().url)
     }
 }

@@ -49,6 +49,8 @@ The default stop key is `SolrRocks`.
 
 === Commands and options
 
+* `bin/solr config`, which set a property of a collection's configuration, is `bin/solr config collection`; `bin/solr config` now groups the commands for the settings of `bin/solr`, such as `config show` and `config check`.
+The form `bin/solr config -c <collection> ...` still works, with a warning, and will be removed.
 * `bin/solr start -e <name>` is `bin/solr start example <name>`, with the options of `start` after the example name.
 * `bin/solr zk upconfig` and `zk downconfig` are `zk upload` and `zk download`, and `bin/solr cluster` is `bin/solr zk cluster`.
 * The `snapshot-*` commands are the subcommands of `bin/solr snapshot`, such as `bin/solr snapshot create`.
