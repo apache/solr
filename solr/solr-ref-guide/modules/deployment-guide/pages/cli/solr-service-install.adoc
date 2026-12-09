@@ -35,19 +35,19 @@ Install Solr from a distribution archive as a systemd service: extract it, creat
 == Options
 
 *--service-name*=_name_::
-  Name of the service; solr by default. Default: `solr`.
+  Name of the service; solr by default.
 
 *--var-dir*=_dir_::
   Directory for live / writable Solr files, such as logs, pid files, and index data; /var/<service-name> by default.
 
 *--extract-dir*=_dir_::
-  Directory to extract the archive into; it must exist. /opt by default. Default: `/opt`.
+  Directory to extract the archive into; it must exist. /opt by default.
 
 *-p*, *--port*=_int_::
-  Port Solr should bind to; 8983 by default. Default: `8983`.
+  Port Solr should bind to; 8983 by default.
 
 *--user*=_name_::
-  User to own the Solr files and run Solr as, created if it does not exist; solr by default. Default: `solr`.
+  User to own the Solr files and run Solr as, created if it does not exist; solr by default.
 
 *--upgrade*::
   Upgrade Solr: replace the unit and the symlink of an earlier installation.

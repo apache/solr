@@ -123,11 +123,12 @@ private fun argumentEntry(argument: ParameterHelp.Argument): String {
     return "_${escape(argumentUsage(argument).removeSurrounding("[", "]"))}_::\n  ${describe(argument.help, tags)}\n"
 }
 
-/** The help text of a parameter, with its required marker and default value. */
+/** The help text of a parameter, with its required marker, and its default value unless the help names one. */
 private fun describe(help: String, tags: Map<String, String>): String = buildList {
     if (Tags.REQUIRED in tags) add("*(required)*")
     help.trim().takeIf { it.isNotEmpty() }?.let { add(escape(it)) }
-    tags[Tags.DEFAULT]?.takeIf { it.isNotEmpty() }?.let { add("Default: `${it.replace("`", "\\`")}`.") }
+    tags[Tags.DEFAULT]?.takeIf { it.isNotEmpty() && !help.contains("default", ignoreCase = true) }
+        ?.let { add("Default: `${it.replace("`", "\\`")}`.") }
 }.joinToString(" ").ifEmpty { "{empty}" }
 
 /** Keeps help text literal: no attribute references, and line breaks of the help stay one paragraph. */
