@@ -247,9 +247,10 @@ internal class NodeLauncher(
     private fun redacted(argument: String): String =
         if (SECRET_ARGUMENT.containsMatchIn(argument)) argument.substringBefore('=') + "=***" else argument
 
-    private companion object {
+    internal companion object {
+        /** The oldest Java of the nodes; the launcher's `Launcher.MIN_JAVA_VERSION` for the CLI is the same. */
         const val MIN_JAVA_VERSION = 21
-        val RESERVED_DIRECTORIES = setOf("contexts", "etc", "lib", "modules", "resources", "scripts", "solr", "solr-webapp")
-        val SECRET_ARGUMENT = Regex("(?i)(pass(word)?|secret|credentials?|token)[^=]*=")
+        private val RESERVED_DIRECTORIES = setOf("contexts", "etc", "lib", "modules", "resources", "scripts", "solr", "solr-webapp")
+        private val SECRET_ARGUMENT = Regex("(?i)(pass(word)?|secret|credentials?|token)[^=]*=")
     }
 }
