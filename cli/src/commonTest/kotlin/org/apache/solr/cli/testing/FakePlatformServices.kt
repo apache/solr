@@ -140,6 +140,8 @@ class FakePlatformServices(
     override suspend fun readStdin(): ByteArray = stdin
 
     /** Lines the user types, in order; none left is the end of input. */
+    override var interactive = false
+
     val lines = ArrayDeque<String>()
 
     override fun readLine(): String? = lines.removeFirstOrNull()

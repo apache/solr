@@ -58,5 +58,8 @@ Delete a collection or core.
 *-v*, *--verbose*::
   Print the requests made.
 
+*--yes*::
+  Do not ask for confirmation; a command only asks when it runs at a terminal.
+
 *-h*, *--help*::
   Show this message and exit

@@ -17,6 +17,8 @@
 
 package org.apache.solr.cli.commands
 
+import org.apache.solr.cli.options.confirm
+import org.apache.solr.cli.options.yesOption
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
 import com.github.ajalt.clikt.core.CliktError
 import com.github.ajalt.clikt.core.Context
@@ -55,6 +57,8 @@ internal class DeleteCommand : SuspendingCliktCommand(name = "delete") {
 
     private val verbose by option("-v", "--verbose").help("Print the requests made.").flag()
 
+    private val yes by yesOption()
+
     override suspend fun run() {
         val settings = connection.effectiveSettings()
         val baseUrl = connection.solrUrl()
@@ -71,6 +75,7 @@ internal class DeleteCommand : SuspendingCliktCommand(name = "delete") {
             if ((e.error as? SolrApiError.Http)?.code == NOT_FOUND) throw CliktError("Collection $name not found!")
             throw e
         }
+        confirm("Delete collection '$name' and all its data" + (if (deleteConfig && config != null) ", and its configset '$config' if unused" else "") + "?", yes)
         debug(verbose) { "Deleting collection '$name' using the V2 Collections API" }
         collections.delete(name)
         if (deleteConfig && config != null) {
@@ -84,6 +89,7 @@ internal class DeleteCommand : SuspendingCliktCommand(name = "delete") {
     }
 
     private suspend fun deleteCore(client: SolrHttpClient, baseUrl: String) {
+        confirm("Delete core '$name' with its index, data and instance directories?", yes)
         debug(verbose) { "Deleting core '$name' using the V2 Cores API" }
         Cores(client, baseUrl).unload(name)
         success("Deleted core '$name'")

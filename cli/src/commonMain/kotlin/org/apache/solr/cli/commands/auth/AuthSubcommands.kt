@@ -44,6 +44,8 @@ import org.apache.solr.cli.http.SolrApiError
 import org.apache.solr.cli.http.SolrApiException
 import org.apache.solr.cli.options.CommonOptions.verboseOption
 import org.apache.solr.cli.options.ConnectionOptions
+import org.apache.solr.cli.options.confirm
+import org.apache.solr.cli.options.yesOption
 import org.apache.solr.cli.platform.platform
 import org.apache.solr.cli.settings.SettingKeys
 import org.apache.solr.cli.settings.cliSettings
@@ -204,8 +206,11 @@ internal class DisableCommand : AuthSubcommand(name = "disable") {
         )
         .flag()
 
+    private val yes by yesOption()
+
     override suspend fun run() {
         val config = rewritableConfigFile()
+        if (!configOnly) confirm("Disable authentication? Anyone who reaches Solr can then use it.", yes)
         if (prompt) connection.promptedCredentials = ask().let { (user, password) -> "$user:$password" }
         if (!configOnly) {
             try {

@@ -17,6 +17,8 @@
 
 package org.apache.solr.cli.commands.zookeeper
 
+import org.apache.solr.cli.options.confirm
+import org.apache.solr.cli.options.yesOption
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.parameters.arguments.argument
 import com.github.ajalt.clikt.parameters.arguments.help
@@ -35,8 +37,11 @@ internal class RemoveCommand : ZkSubcommand("rm") {
 
     private val recursive by option("-r", "--recursive").help("Also remove everything below the znode.").flag()
 
+    private val yes by yesOption()
+
     override suspend fun run() {
         val znode = ZkTarget.znode(path, "rm")
+        if (recursive) confirm("Remove $znode and everything below it from ZooKeeper?", yes)
         withZk { zk, host ->
             info("Removing ZooKeeper node $znode from ZooKeeper at $host recursive: $recursive")
             zk.rm(znode, recursive)

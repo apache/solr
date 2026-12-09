@@ -275,4 +275,15 @@ class ZookeeperCommandTest {
         assertEquals(0, result.code, result.all)
         assertTrue(platform.calls.all { it.url.startsWith("https://n1:8983/") }, platform.calls.joinToString { it.url })
     }
+
+    @Test
+    fun atATerminalOnlyARecursiveRemoveAsksFirst() {
+        platform.interactive = true
+        platform.lines += "no"
+        val refused = solr("zk", "rm", "-r", "/configs/films", "-z", "h:2181")
+        assertEquals(1, refused.code, refused.all)
+        assertContains(refused.out, "Remove /configs/films and everything below it from ZooKeeper? [y/N] ")
+        assertEquals(0, solr("zk", "rm", "/a.txt", "-z", "h:2181").code)
+        assertEquals(listOf("rm /a.txt recursive=false"), zk.operations)
+    }
 }
