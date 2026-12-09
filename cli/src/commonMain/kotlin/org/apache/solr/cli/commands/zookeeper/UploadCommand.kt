@@ -28,6 +28,7 @@ import org.apache.solr.cli.collections.configsetDir
 import org.apache.solr.cli.instance.InstanceResolver
 import org.apache.solr.cli.platform.platform
 import org.apache.solr.cli.settings.settings
+import org.apache.solr.cli.utils.linksBelow
 
 /** Uploads a configset to `/configs/<name>`. */
 internal class UploadCommand : ZkSubcommand("upload") {
@@ -45,6 +46,10 @@ internal class UploadCommand : ZkSubcommand("upload") {
         val dir = configsetDir(confDir, serverDir) ?: throw CliktError("Specified configuration directory $confDir not found!")
         withZk { zk, host ->
             info("Uploading $dir for config $name to ZooKeeper at $host")
+            // ZooKeeper has no links; SolrJ would follow them, or fail on a link to a directory
+            linksBelow(dir).firstOrNull()?.let {
+                throw CliktError("Not uploading symbolic link $it to configset, as symbolic links are not supported in ZooKeeper")
+            }
             zk.uploadConfig(dir.toString(), name)
         }
     }

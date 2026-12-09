@@ -38,6 +38,21 @@ internal fun filesBelow(dir: Path): List<Pair<String, Path>> {
     return result
 }
 
+/** The links below [dir], sorted; links to directories are not followed. */
+internal fun linksBelow(dir: Path): List<Path> {
+    val result = mutableListOf<Path>()
+    fun walk(current: Path) {
+        SystemFileSystem.list(current).sortedBy { it.name }.forEach { child ->
+            when {
+                isLink(child) -> result += child
+                SystemFileSystem.metadataOrNull(child)?.isDirectory == true -> walk(child)
+            }
+        }
+    }
+    walk(dir)
+    return result
+}
+
 internal fun readBytes(file: Path): ByteArray = SystemFileSystem.source(file).buffered().use { it.readByteArray() }
 
 /** Copies the file [source] to [target], replacing it, and creates the parent directories. */
