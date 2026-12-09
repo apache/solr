@@ -167,7 +167,7 @@ class ExecutableFinderTest {
 
     @Test
     fun windowsAppendsPathExtensions() {
-        val tool = File(dir, "mytool.CMD").apply { writeText("x") }
+        val tool = File(dir, "mytool.CMD").apply { writeText("x"); setExecutable(true) }
         val finder = JvmExecutableFinder(path = dir.path, pathExt = ".COM;.EXE;.CMD", windows = true)
         assertEquals(tool.path, finder.find("mytool"))
     }
