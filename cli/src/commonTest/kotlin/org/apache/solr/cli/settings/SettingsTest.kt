@@ -150,4 +150,21 @@ class SettingsTest {
         assertEquals("-Dbasicauth=$MASK -DzkDigestPassword=$MASK -Xss1m", displayValue("solr.opts", "-Dbasicauth=a:b\n-DzkDigestPassword=x\n-Xss1m\n"))
         assertEquals("8983", displayValue("solr.port", "8983"))
     }
+
+    @Test
+    fun aProfileWinsOverTheTopLevel() {
+        val text = "solr.port: 1\nsolr.zk.host: zk0\nprofiles:\n  prod:\n    solr.zk.host: zk1\n    solr.autoSoftCommit.maxTime: 5\n  test:\n    solr:\n      zk:\n        host: zk2\n"
+        val prod = YamlSource(text, profile = "prod")
+        assertEquals("zk1", prod.get("solr.zk.host"))
+        assertEquals("1", prod.get("solr.port"))
+        assertEquals("config file, profile prod", prod.origin("solr.zk.host"))
+        assertEquals(CONFIG_FILE_ORIGIN, prod.origin("solr.port"))
+        assertEquals(mapOf("solr.autoSoftCommit.maxTime" to "5"), prod.unknownEntries())
+        assertEquals("zk2", YamlSource(text, profile = "test").get("solr.zk.host"))
+        assertEquals("zk0", YamlSource(text).get("solr.zk.host"))
+        assertEquals(emptyMap(), YamlSource(text).unknownEntries(), "profiles are no unknown keys")
+        assertEquals(setOf("prod", "test"), YamlSource(text).profileNames)
+        val missing = assertFailsWith<IllegalArgumentException> { YamlSource(text, profile = "qa") }
+        assertEquals("The config file has no profile 'qa'; its profiles are prod, test.", missing.message)
+    }
 }

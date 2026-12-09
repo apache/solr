@@ -30,8 +30,16 @@ import com.charleskorn.kaml.YamlScalar
  * normalized to kebab-case and lists become whitespace separated values.
  *
  * Keys that are no setting of the CLI ([knownKeys]) are kept as written, for [unknownEntries].
+ *
+ * The map `profiles` holds named sets of entries; those of [profile] take precedence over the
+ * entries at the top level, such as the ZooKeeper and credentials of one cluster.
  */
-class YamlSource(text: String, private val knownKeys: Set<String> = SettingKeys.all.map { it.key }.toSet()) : SettingsSource {
+class YamlSource(
+    text: String,
+    private val knownKeys: Set<String> = SettingKeys.all.map { it.key }.toSet(),
+    /** The profile whose entries win over the top-level ones; it must exist. */
+    private val profile: String? = null,
+) : SettingsSource {
 
     /** Values by normalized key, and by key as written. */
     private val entries: List<Entry> = try {
@@ -41,17 +49,40 @@ class YamlSource(text: String, private val knownKeys: Set<String> = SettingKeys.
         emptyList()
     }
 
-    private val values: Map<String, String> = entries.associate { it.key to it.value }
+    /** The profiles of the file by name, with their entries; the profile's name dropped from each key. */
+    private val profiles: Map<String, List<Entry>> = entries.filter { it.written.startsWith(PROFILES_PREFIX) }
+        .groupBy({ it.written.removePrefix(PROFILES_PREFIX).substringBefore('.') }) {
+            Entry(it.key.removePrefix(PROFILES_PREFIX).substringAfter('.'), it.written.removePrefix(PROFILES_PREFIX).substringAfter('.'), it.value, it.list)
+        }
 
-    override fun get(key: String): String? = values[key]
+    /** Names of the profiles of the file. */
+    val profileNames: Set<String> get() = profiles.keys
 
-    override fun origin(key: String) = CONFIG_FILE_ORIGIN
+    private val topLevel = entries.filterNot { it.written.startsWith(PROFILES_PREFIX) }
+
+    private val profileEntries: List<Entry> = profile?.let {
+        profiles[it] ?: throw IllegalArgumentException(
+            "The config file has no profile '$it'" + (if (profiles.isEmpty()) "." else "; its profiles are ${profiles.keys.sorted().joinToString()}."),
+        )
+    }.orEmpty()
+
+    private val profileValues: Map<String, String> = profileEntries.associate { it.key to it.value }
+
+    private val values: Map<String, String> = topLevel.associate { it.key to it.value }
+
+    override fun get(key: String): String? = profileValues[key] ?: values[key]
+
+    override fun origin(key: String) = if (key in profileValues) "$CONFIG_FILE_ORIGIN, profile $profile" else CONFIG_FILE_ORIGIN
 
     /** List items are joined with commas, the separator of Solr's list properties. */
-    override fun unknownEntries(): Map<String, String> = entries.filter { it.key !in knownKeys }
+    override fun unknownEntries(): Map<String, String> = (topLevel + profileEntries).filter { it.key !in knownKeys }
         .associate { it.written to if (it.list) it.value.split(LIST_SEPARATOR).filter(String::isNotEmpty).joinToString(",") else it.value }
 
     private class Entry(val key: String, val written: String, val value: String, val list: Boolean = false)
+
+    private companion object {
+        const val PROFILES_PREFIX = "profiles."
+    }
 
     private fun MutableList<Entry>.flatten(prefix: String, writtenPrefix: String, node: YamlNode) {
         when (node) {

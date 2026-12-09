@@ -35,6 +35,9 @@ object SettingKeys {
 
     // region CLI behavior and connection
     val CONFIG = reg(SettingKey.string("solr.config"))
+
+    /** The profile of the config file to use: its entries win over the file's top-level ones. */
+    val PROFILE = reg(SettingKey.string("solr.profile"))
     val URL = reg(SettingKey.string("solr.url"))
     val CREDENTIALS = reg(SettingKey.string("solr.credentials"))
     val HTTP_TIMEOUT_MS = reg(SettingKey.int("solr.http.timeout", 30_000))
