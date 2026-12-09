@@ -76,7 +76,7 @@ public class UpdateSchema extends JerseyResource implements UpdateSchemaApi {
     requestBody.name = fieldName;
     requestBody.operationType = "upsert-field";
 
-    runWithSchemaManager(List.of(requestBody));
+    runWithSchemaManager(List.of(requestBody), response);
 
     return response;
   }
@@ -108,9 +108,9 @@ public class UpdateSchema extends JerseyResource implements UpdateSchemaApi {
     ensureRequiredParameterProvided("dynamicFieldName", dynamicFieldName);
     ensureRequiredParameterProvided("type", requestBody.type);
     requestBody.name = dynamicFieldName;
-    requestBody.operationType = "add-dynamic-field";
+    requestBody.operationType = "upsert-dynamic-field";
 
-    runWithSchemaManager(List.of(requestBody));
+    runWithSchemaManager(List.of(requestBody), response);
 
     return response;
   }
@@ -139,9 +139,10 @@ public class UpdateSchema extends JerseyResource implements UpdateSchemaApi {
     ensureRequiredRequestBodyProvided(requestBody);
     ensureRequiredParameterProvided("fieldTypeName", fieldTypeName);
     ensureRequiredParameterProvided("class", requestBody.propertyClass);
-    requestBody.operationType = "add-field-type";
+    requestBody.name = fieldTypeName;
+    requestBody.operationType = "upsert-field-type";
 
-    runWithSchemaManager(List.of(requestBody));
+    runWithSchemaManager(List.of(requestBody), response);
 
     return response;
   }
@@ -322,7 +323,7 @@ public class UpdateSchema extends JerseyResource implements UpdateSchemaApi {
         operations.add(change);
       }
     }
-    runWithSchemaManager(operations);
+    runWithSchemaManager(operations, response);
 
     return response;
   }
@@ -335,7 +336,19 @@ public class UpdateSchema extends JerseyResource implements UpdateSchemaApi {
     }
   }
 
-  private void runWithSchemaManager(List<SchemaChange> operations) throws Exception {
+  /**
+   * Applies the operations, and adds {@code reindexRequired} to the response header when {@link
+   * SchemaManager#getReindexRequired()} has a value, which is false when only metadata changed.
+   */
+  private void runWithSchemaManager(List<SchemaChange> operations, SolrJerseyResponse response)
+      throws Exception {
+    final Boolean reindexRequired = runWithSchemaManager(operations);
+    if (reindexRequired != null) {
+      response.responseHeader.setUnknownProperty("reindexRequired", reindexRequired);
+    }
+  }
+
+  private Boolean runWithSchemaManager(List<SchemaChange> operations) throws Exception {
     final var schemaManager = new SchemaManager(solrQueryRequest);
     final var errorDetails = schemaManager.performOperations(operations);
     if (errorDetails != null && !errorDetails.isEmpty()) {
@@ -347,6 +360,7 @@ public class UpdateSchema extends JerseyResource implements UpdateSchemaApi {
       throw new SolrErrorWrappingException(
           SolrException.ErrorCode.BAD_REQUEST, summarizeSchemaErrors(errorDetails), errorDetails);
     }
+    return schemaManager.getReindexRequired();
   }
 
   private static String summarizeSchemaErrors(List<Map<String, Object>> errorDetails) {

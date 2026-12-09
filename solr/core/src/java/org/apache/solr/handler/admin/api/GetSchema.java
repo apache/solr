@@ -35,6 +35,7 @@ import org.apache.solr.core.SolrCore;
 import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.schema.ManagedIndexSchema;
+import org.apache.solr.schema.SchemaMetadata;
 import org.apache.solr.schema.ZkIndexSchemaReader;
 import org.apache.solr.security.PermissionNameProvider;
 import org.slf4j.Logger;
@@ -55,8 +56,8 @@ public class GetSchema extends JerseyResource implements GetSchemaApi {
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaInfoResponse getSchemaInfo() {
-    final var response = getSchemaInfoForV1();
+  public SchemaInfoResponse getSchemaInfo(Boolean includeMetadata) {
+    final var response = getSchemaInfoForV1(includeMetadata);
     response.schema = new LinkedHashMap<>(response.schema);
     if (response.schema.get("copyFields") instanceof List<?> rules) {
       response.schema.put("copyFields", GetSchemaField.copyFieldsForV2(rules));
@@ -65,10 +66,12 @@ public class GetSchema extends JerseyResource implements GetSchemaApi {
   }
 
   /** Returns the schema using the v1 copy-field names. */
-  public SchemaInfoResponse getSchemaInfoForV1() {
+  public SchemaInfoResponse getSchemaInfoForV1(Boolean includeMetadata) {
     final var response = instantiateJerseyResponse(SchemaInfoResponse.class);
 
-    response.schema = indexSchema.getNamedPropertyValues();
+    response.schema =
+        indexSchema.getNamedPropertyValues(
+            includeMetadata != null ? includeMetadata : SchemaMetadata.INCLUDE_METADATA_DEFAULT);
 
     return response;
   }

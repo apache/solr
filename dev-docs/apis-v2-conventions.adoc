@@ -107,6 +107,27 @@ Please use the following conventions when implementing similar endpoints:
 
 See the `fetchFile()` method in `ReplicationApis.java` for a concrete example.
 
+== Operation Names
+
+Each interface method name becomes the operation's OpenAPI `operationId`, which names the generated SolrJ request class (e.g. `CoreSnapshotsApi.ListSnapshots`) and the JS and Python client methods.
+OpenAPI requires operationIds to be unique across *all* v2 APIs; when two methods share a name, swagger renames one to `name_1`, which leaks into the client names (e.g. `Query1`).
+
+Name methods verb plus noun, e.g. `listSnapshots` or `createCollection`, rather than a bare verb like `list`; tags often group several resources, and bare verbs collide with reserved words in the generated clients.
+
+Use the natural method name even if another API already has it.
+If another API already uses it, set an `operationId` of `<tag>_<methodName>` on the `@Operation`, using the camel-cased tag:
+
+```
+  @Operation(
+      operationId = "coreSnapshots_listSnapshots",
+      summary = "List existing snapshots for the specified core.",
+      tags = {"core-snapshots"})
+  ListCoreSnapshotsResponse listSnapshots(...);
+```
+The client generators run with `removeOperationIdPrefix`, which drops everything up to the first `_`, so the client name is still `ListSnapshots`.
+Clients are grouped into one class per tag, so the same name in two tags doesn't clash.
+Don't use `_` in an `operationId` otherwise.
+
 == Dynamic and Partially-Dynamic Request POJOs
 
 Many Solr APIs have a request body that is fully dynamic or open-ended, with users able to specify any property name and value.
@@ -160,7 +181,7 @@ Don't settle for a bare `SolrJerseyResponse` if the underlying operation actuall
 
 When an API exposes both a "list all" endpoint and a "get one by name" endpoint for the same kind of resource, give each its own response type rather than reusing the list's shape for a single item:
 
-* `List<Resource>Response` - the collection endpoint's response. Its data is a map or list keyed/indexed across every matching resource (e.g. `ListAliasesResponse.aliases: Map<String, String>`).
+* `List<Resource>Response` - the collection endpoint's response. Its data is a map or list keyed/indexed across every matching resource (e.g. `ListAliasesResponse.aliases: Map<String, GetAliasByNameResponse>`).
 * `Get<Resource>Response` (or `Get<Resource>ByNameResponse`) - the single-resource endpoint's response. Its data is a flat object describing just that one resource, with no collection wrapper (e.g. `GetAliasByNameResponse.collections`, `GetAliasByNameResponse.properties`).
 
 Don't have the single-resource endpoint return the list type filtered down to one entry (e.g. a `Map<String, ...>` with one key) - that forces callers to re-extract by name something they already specified in the request, and conveys no information once only one key is possible.

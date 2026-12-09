@@ -25,6 +25,11 @@ Tokens are delimited by white space and/or a relatively small set of punctuation
 In other languages the tokenization rules are often not so simple.
 Some European languages may also require special tokenization rules, such as rules for decompounding German words.
 
+Ready-to-use field types for many of the languages below, such as `text_en`, `text_fr`, and `text_de`, along with their dynamic fields (`*_txt_en`, `*_txt_fr`, ...) and stopword, synonym, and stemming files, are in the `_multilingual` configset at `server/solr/configsets/_multilingual`.
+You can create a collection from it directly, or copy the field types and `lang/` files you need into your own configset.
+Alternatively, use the xref:schema-designer.adoc[Schema Designer] to add only the languages your application needs using a visual UI.
+See xref:configuration-guide:config-sets.adoc[] for more details.
+
 For information about language detection at index time, see xref:language-detection.adoc[].
 
 == KeywordMarkerFilterFactory
