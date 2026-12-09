@@ -56,6 +56,8 @@ Each command has its own reference page.
 |xref:cli/solr-service.adoc[bin/solr service] |Install Solr as a systemd service on this Linux host, or uninstall it.
 |xref:cli/solr-service-install.adoc[bin/solr service install] |Install Solr from a distribution archive as a systemd service: extract it, create the user, write the unit and the config file /etc/default/<service-name>.yaml, then enable and start the service.
 |xref:cli/solr-service-uninstall.adoc[bin/solr service uninstall] |Stop and disable the service, and remove its unit and the symlink to the installation.
+|xref:cli/solr-settings.adoc[bin/solr settings] |Show and check the settings of bin/solr, from environment variables and the config file.
+|xref:cli/solr-settings-show.adoc[bin/solr settings show] |Print every setting that has a value, where the value comes from (an environment variable, the config file or the default), and the config file keys passed to the nodes.
 |xref:cli/solr-snapshot.adoc[bin/solr snapshot] |Create, list, describe, export and delete collection snapshots.
 |xref:cli/solr-snapshot-create.adoc[bin/solr snapshot create] |Create a snapshot of a collection.
 |xref:cli/solr-snapshot-delete.adoc[bin/solr snapshot delete] |Delete a snapshot of a collection.

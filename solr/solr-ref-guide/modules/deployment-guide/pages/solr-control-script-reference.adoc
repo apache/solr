@@ -59,6 +59,17 @@ In an environment variable, the items of a list are separated by whitespace.
 
 Point every invocation at the same file, for example with `export SOLR_CONFIG=/etc/default/solr.yaml`, so that `start`, `stop` and the other commands agree on the port, ZooKeeper and credentials.
 
+`bin/solr settings show` prints every setting that has a value and where the value comes from, with passwords and credentials masked; `--only-set` leaves out the defaults:
+
+[source,console]
+----
+$ bin/solr settings show --only-set
+Config file: /etc/default/solr.yaml
+
+solr.port     8984            (env SOLR_PORT)
+solr.zk.host  zk1:2181/solr   (config file)
+----
+
 === Java System Properties
 
 `bin/solr start` passes options that begin with `-D` to Solr as Java system properties.

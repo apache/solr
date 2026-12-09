@@ -45,6 +45,8 @@ class YamlSource(text: String, private val knownKeys: Set<String> = SettingKeys.
 
     override fun get(key: String): String? = values[key]
 
+    override fun origin(key: String) = CONFIG_FILE_ORIGIN
+
     /** List items are joined with commas, the separator of Solr's list properties. */
     override fun unknownEntries(): Map<String, String> = entries.filter { it.key !in knownKeys }
         .associate { it.written to if (it.list) it.value.split(LIST_SEPARATOR).filter(String::isNotEmpty).joinToString(",") else it.value }

@@ -70,6 +70,8 @@ import org.apache.solr.cli.commands.zookeeper.MoveCommand
 import org.apache.solr.cli.commands.zookeeper.RemoveCommand
 import org.apache.solr.cli.commands.zookeeper.UpdateAclsCommand
 import org.apache.solr.cli.commands.zookeeper.UploadCommand
+import org.apache.solr.cli.commands.settings.SettingsCommand
+import org.apache.solr.cli.commands.settings.ShowCommand as SettingsShowCommand
 import org.apache.solr.cli.commands.service.InstallCommand as ServiceInstallCommand
 import org.apache.solr.cli.commands.service.UninstallCommand as ServiceUninstallCommand
 import org.apache.solr.cli.commands.snapshot.CreateCommand as SnapshotCreateCommand
@@ -141,6 +143,10 @@ fun solrCommand(
             .subcommands(
                 EnableCommand(),
                 DisableCommand(),
+            ),
+        SettingsCommand()
+            .subcommands(
+                SettingsShowCommand(),
             ),
     ).apply {
         if (withService) subcommands(ServiceCommand().subcommands(ServiceInstallCommand(), ServiceUninstallCommand()))

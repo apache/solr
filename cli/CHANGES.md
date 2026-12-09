@@ -336,6 +336,12 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - New `solr service uninstall [--service-name <name>]` stops and disables the service and removes its
   unit and symlink; the installation, its config file and its data stay
 
+## `settings`
+
+- New `solr settings show [--only-set]` prints every setting that has a value, where the value comes
+  from (an environment variable, the config file or the default) and the config file keys passed to
+  the nodes; passwords, credentials and secret `-D` assignments are masked
+
 ## Tests
 
 Every CATS suite of `solr/packaging/src/test/org/apache/solr/shell` (removed with this CLI) has an end-to-end test in

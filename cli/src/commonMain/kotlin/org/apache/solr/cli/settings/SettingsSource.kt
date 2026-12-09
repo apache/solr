@@ -25,11 +25,15 @@ interface SettingsSource {
 
     /** Entries that are not settings of the CLI, by their key as written: Java system properties for the node. */
     fun unknownEntries(): Map<String, String> = emptyMap()
+
+    /** Where the value of [key] comes from, for display, such as `env SOLR_PORT`. */
+    fun origin(key: String): String
 }
 
 /** Values keyed by canonical key, for example the command line flags that were given. */
-class MapSource(private val values: Map<String, String>) : SettingsSource {
+class MapSource(private val values: Map<String, String>, private val origin: String = "flag") : SettingsSource {
     override fun get(key: String): String? = values[key]
+    override fun origin(key: String) = origin
 }
 
 /**
@@ -38,4 +42,5 @@ class MapSource(private val values: Map<String, String>) : SettingsSource {
  */
 class EnvSource(private val env: Map<String, String>) : SettingsSource {
     override fun get(key: String): String? = env[envNameOf(key)]?.takeIf { it.isNotEmpty() }
+    override fun origin(key: String) = "env ${envNameOf(key)}"
 }

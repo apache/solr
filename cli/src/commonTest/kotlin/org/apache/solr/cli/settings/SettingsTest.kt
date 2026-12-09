@@ -132,4 +132,22 @@ class SettingsTest {
         }
         assertEquals(true, "solr.port" in error.message.orEmpty() && "SOLR_PORT" in error.message.orEmpty())
     }
+
+    @Test
+    fun valueOfNamesTheSourceOrTheDefault() {
+        val settings = Settings(listOf(MapSource(mapOf("solr.ssl.key-store" to "k.p12")), EnvSource(mapOf("SOLR_PORT" to "2")), YamlSource("solr.java.gc.options: [-a, -b]\n")))
+        assertEquals(SettingValue("k.p12", "flag"), settings.valueOf(keyStore))
+        assertEquals(SettingValue("2", "env SOLR_PORT"), settings.valueOf(port))
+        assertEquals(SettingValue("-a\n-b\n", CONFIG_FILE_ORIGIN), settings.valueOf(gcOptions))
+        assertEquals(SettingValue("8983", DEFAULT_ORIGIN), Settings(emptyList()).valueOf(port))
+        assertNull(Settings(emptyList()).valueOf(keyStore))
+    }
+
+    @Test
+    fun displayValueMasksSecrets() {
+        assertEquals(MASK, displayValue("solr.ssl.key-store-password", "pw"))
+        assertEquals(MASK, displayValue("solr.credentials", "a:b"))
+        assertEquals("-Dbasicauth=$MASK -DzkDigestPassword=$MASK -Xss1m", displayValue("solr.opts", "-Dbasicauth=a:b\n-DzkDigestPassword=x\n-Xss1m\n"))
+        assertEquals("8983", displayValue("solr.port", "8983"))
+    }
 }
