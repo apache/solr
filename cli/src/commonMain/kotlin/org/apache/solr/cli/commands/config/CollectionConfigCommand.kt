@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-package org.apache.solr.cli.commands
+package org.apache.solr.cli.commands.config
 
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
 import com.github.ajalt.clikt.core.CliktError
@@ -44,7 +44,7 @@ import org.apache.solr.cli.platform.platform
 import org.apache.solr.cli.utils.SolrJson
 
 /** Sets or unsets a property of a collection's configuration through the Config API. */
-internal class ConfigCommand : SuspendingCliktCommand(name = "config") {
+internal class CollectionConfigCommand : SuspendingCliktCommand(name = "collection") {
 
     override fun help(context: Context) = "Set or unset a property of a collection's configuration with the Config API."
 

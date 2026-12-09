@@ -19,13 +19,13 @@
 // To update it, change the help there and run:
 //   ./gradlew -p cli generateRefGuidePages
 
-= bin/solr settings show
+= bin/solr config show
 :page-toclevels: 2
 
 == Synopsis
 
 ....
-bin/solr settings show [<options>]
+bin/solr config show [<options>]
 ....
 
 == Description

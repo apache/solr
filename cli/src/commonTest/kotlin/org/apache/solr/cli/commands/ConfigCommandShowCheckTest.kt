@@ -33,9 +33,9 @@ import kotlinx.io.writeString
 import org.apache.solr.cli.runCli
 import org.apache.solr.cli.testing.FakePlatformServices
 
-class SettingsCommandTest {
+class ConfigCommandShowCheckTest {
 
-    private val config = Path(SystemTemporaryDirectory, "solr-cli-settings-${Random.nextLong().toULong()}.yaml")
+    private val config = Path(SystemTemporaryDirectory, "solr-cli-config-${Random.nextLong().toULong()}.yaml")
 
     private class Result(val code: Int, val out: String, val err: String) {
         val all get() = out + err
@@ -49,7 +49,7 @@ class SettingsCommandTest {
     private fun settings(vararg args: String, env: Map<String, String> = emptyMap()): Result = runBlocking {
         val out = StringBuilder()
         val err = StringBuilder()
-        val code = runCli(listOf("settings") + args, env = env, out = { out.append(it) }, err = { err.append(it) }, platform = FakePlatformServices())
+        val code = runCli(listOf("config") + args, env = env, out = { out.append(it) }, err = { err.append(it) }, platform = FakePlatformServices())
         Result(code, out.toString(), err.toString())
     }
 

@@ -35,15 +35,15 @@ class ConfigE2ETest : SolrCliTestBase() {
     fun settingProperty() {
         createCollection("config_set_property")
         cli.runFail(
-            "config -c config_set_property --action set-property --property updateHandler.autoCommit.maxDocs" +
+            "config collection -c config_set_property --action set-property --property updateHandler.autoCommit.maxDocs" +
                 " --solr-url http://localhost:\${SOLR_PORT}",
         ).assertContains("'value' is a required option.")
         cli.run(
-            "config -c config_set_property --action set-property --property updateHandler.autoCommit.maxDocs" +
+            "config collection -c config_set_property --action set-property --property updateHandler.autoCommit.maxDocs" +
                 " --value 100 --solr-url http://localhost:\${SOLR_PORT}",
         ).assertContains("Successfully set-property updateHandler.autoCommit.maxDocs to 100")
         cli.run(
-            "config -c config_set_property --action unset-property --property updateHandler.autoCommit.maxDocs" +
+            "config collection -c config_set_property --action unset-property --property updateHandler.autoCommit.maxDocs" +
                 " --solr-url http://localhost:\${SOLR_PORT}",
         ).assertContains("Successfully unset-property updateHandler.autoCommit.maxDocs")
     }
@@ -54,12 +54,13 @@ class ConfigE2ETest : SolrCliTestBase() {
         cli.run("config -c config_short_form --property updateHandler.autoCommit.maxDocs --value 100")
             .assertContains("Successfully set-property updateHandler.autoCommit.maxDocs to 100")
             .assertContains("assuming solr url is http://127.0.0.1:\${SOLR_PORT}.")
+            .assertContains("use 'solr config collection <options>'")
     }
 
     @Test
     fun connectingToSolrViaVariousConnectionTypes() {
         createCollection("config_connection_types")
-        val set = "config -c config_connection_types --property updateHandler.autoCommit.maxDocs --value 100"
+        val set = "config collection -c config_connection_types --property updateHandler.autoCommit.maxDocs --value 100"
         val done = "Successfully set-property updateHandler.autoCommit.maxDocs to 100"
         cli.run("$set -s http://localhost:\${SOLR_PORT}").assertContains(done)
         cli.run("$set --solr-url http://localhost:\${SOLR_PORT}/solr").assertContains(done)

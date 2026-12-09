@@ -25,44 +25,25 @@
 == Synopsis
 
 ....
-bin/solr config [<options>]
+bin/solr config [<options>] <command> [<args>]...
 ....
 
 == Description
 
-Set or unset a property of a collection's configuration with the Config API.
+Show and check the settings of bin/solr, from environment variables and the config file, or change a collection's configuration.
 
 == Options
 
-*-c*, *--name*=_collection_::
-  *(required)* Name of the collection.
-
-*--action*=_action_::
-  Config API action: set-property, unset-property, set-user-property or unset-user-property. Default: `set-property`.
-
-*--property*=_name_::
-  *(required)* Name of the property, such as updateHandler.autoCommit.maxDocs.
-
-*--value*=_value_::
-  Value of the property; not needed for the unset actions.
-
-*-z*, *--zk-host*=_host:port_::
-  ZooKeeper connection string, with an optional chroot. Overrides solr.zk.host.
-
-*-s*, *--solr-url*=_url_::
-  Base URL of a Solr node, such as http://localhost:8983. Overrides solr.url.
-
-*--solr-connection*=_url|zk-host_::
-  A Solr URL or a ZooKeeper connection string, whichever is at hand.
-
-*-u*, *--credentials*=_user:password_::
-  Credentials in the format username:password. Example: --credentials solr:SolrRocks
-
-*--timeout*=_ms_::
-  Timeout in milliseconds to use for ZooKeeper client connections. Default: `30000`.
-
-*-v*, *--verbose*::
-  Print the request body.
-
 *-h*, *--help*::
   Show this message and exit
+
+== Commands
+
+xref:cli/solr-config-show.adoc[show]::
+  Print every setting that has a value, where the value comes from (an environment variable, the config file or the default), and the config file keys passed to the nodes. Passwords and credentials are masked.
+
+xref:cli/solr-config-check.adoc[check]::
+  Check the settings: values of the wrong type, ports out of range, files that do not exist, HTTPS without a key store, config file keys nothing reads, and keys or environment variables spelled almost like a setting. Exits with 1 on errors.
+
+xref:cli/solr-config-collection.adoc[collection]::
+  Set or unset a property of a collection's configuration with the Config API.
