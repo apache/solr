@@ -126,8 +126,13 @@ class SnapshotsE2ETest : SolrCliTestBase() {
         awaitTrue("the restored collection has the documents") {
             request("/solr/films_restored/select?q=*:*").let { it.status == 200 && it.body.contains("\"numFound\":10") }
         }
+        cli.run("backup create -c films $where")
+        cli.run("backup delete --backup-id 0 $where").assertContains("Deleted backup point 0 of backup films_backup.")
         cli.run("backup delete --keep-latest 1 $where")
-        cli.run("backup list $where --output json").assertContains("\"backupId\": 1")
+        cli.run("backup delete --purge-unused $where")
+        val left = cli.run("backup list $where --output json")
+        left.assertContains("\"backupId\": 2")
+        check("\"backupId\": 1" !in left.output) { left.output }
         cli.run("delete -c films_restored --yes")
     }
 }
