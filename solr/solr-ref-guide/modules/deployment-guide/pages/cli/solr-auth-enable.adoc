@@ -62,7 +62,7 @@ Enable basic authentication: write security.json with a user holding every role,
   Ask for the username and password instead of taking --credentials.
 
 *--block-unknown*=_true|false_::
-  Whether to refuse requests without credentials; false by default.
+  Whether to refuse requests without credentials; true by default. With false, the anonymous user may use what no permission covers.
 
 *--auth-conf-dir*=_dir_::
   Where to write basicAuth.conf, which the Solr nodes read the credentials from; the config file's directory by default.

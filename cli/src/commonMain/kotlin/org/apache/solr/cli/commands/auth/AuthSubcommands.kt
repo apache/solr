@@ -120,8 +120,9 @@ internal class EnableCommand : AuthSubcommand(name = "enable") {
     override val prompt by option("--prompt").help("Ask for the username and password instead of taking --credentials.").flag()
 
     private val blockUnknown by option("--block-unknown", metavar = "true|false")
-        .help("Whether to refuse requests without credentials; false by default.")
+        .help("Whether to refuse requests without credentials; true by default. With false, the anonymous user may use what no permission covers.")
         .boolean()
+        .default(true)
 
     private val authConfDir by option("--auth-conf-dir", metavar = "dir")
         .help("Where to write basicAuth.conf, which the Solr nodes read the credentials from; the config file's directory by default.")

@@ -57,6 +57,7 @@ For example, `create -sh`, `-rf`, `-d` and `-n` are `--shards`, `--replication-f
 * `bin/solr -v` and `bin/solr -V` are `bin/solr --version`; on a command, `-v` is `--verbose`.
 * Some long options are spelled with a hyphen: `--jetty-config`, `--exit-code`, `--file-types`, `--root-dir`.
 * `auth enable --update-include-file-only` is `--config-only`, `--type basicAuth` is `--type basic`, and `--solr-include-file` is gone: `auth enable` writes its settings into the config file.
+* `bin/solr auth enable` sets `blockUnknown` to `true` unless `--block-unknown false` is given, so requests without credentials are refused.
 * `install_solr_service.sh` is `bin/solr service install`, on Linux hosts with systemd.
 The service reads `/etc/default/<service-name>.yaml` instead of `/etc/default/<service-name>.in.sh`.
 * A failed command exits with a non-zero code where the old tools often exited with 0, and errors start with `Error:`.
