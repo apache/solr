@@ -40,8 +40,8 @@ Show the status of the Solr nodes on this machine, or of the Solr at a URL.
 *-s*, *--solr-url*=_url_::
   Show the status of the Solr at this URL, which may be remote.
 
-*-u*, *--credentials*=_user:password_::
-  Credentials in the format username:password.
+*-u*, *--credentials*=_user[:password]_::
+  Credentials as username:password; at a terminal, a username alone asks for the password.
 
 *--short*::
   Print only the URLs of the nodes.

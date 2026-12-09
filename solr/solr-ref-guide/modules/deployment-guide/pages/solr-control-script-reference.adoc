@@ -69,6 +69,11 @@ bin/solr config schema > /etc/default/solr-config.schema.json
 
 Name the schema in the first line of the config file: `# yaml-language-server: $schema=solr-config.schema.json`.
 
+=== Credentials
+
+Commands that talk to a Solr with basic authentication send the credentials of `--credentials` (`-u`), `SOLR_CREDENTIALS` or `solr.credentials`, else those of the file `solr.auth.client-config` names, which `bin/solr auth enable` writes.
+Other users of the machine can see a password given on the command line, so at a terminal `bin/solr` warns about it; give only the username, as in `-u admin`, and it asks for the password.
+
 === Profiles
 
 A config file can hold profiles: named sets of settings, such as the ZooKeeper and credentials of each cluster you work with.

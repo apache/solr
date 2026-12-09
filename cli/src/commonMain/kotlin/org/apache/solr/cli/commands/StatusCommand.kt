@@ -65,8 +65,8 @@ internal class StatusCommand : SuspendingCliktCommand(name = "status") {
     private val solrUrl by option("-s", "--solr-url", metavar = "url")
         .help("Show the status of the Solr at this URL, which may be remote.")
 
-    private val credentials by settingOption("-u", "--credentials", key = SettingKeys.CREDENTIALS, metavar = "user:password")
-        .help("Credentials in the format username:password.")
+    private val credentials by settingOption("-u", "--credentials", key = SettingKeys.CREDENTIALS, metavar = "user[:password]")
+        .help("Credentials as username:password; at a terminal, a username alone asks for the password.")
 
     private val shortFormat by option("--short").help("Print only the URLs of the nodes.").flag()
 

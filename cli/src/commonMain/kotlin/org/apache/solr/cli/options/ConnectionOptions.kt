@@ -59,8 +59,8 @@ internal class ConnectionOptions(
     private val connectionFlag by option("--solr-connection", metavar = "url|zk-host")
         .help("A Solr URL or a ZooKeeper connection string, whichever is at hand.")
 
-    private val credentials by settingOption("-u", "--credentials", key = SettingKeys.CREDENTIALS, metavar = "user:password")
-        .help("Credentials in the format username:password. Example: --credentials solr:SolrRocks")
+    private val credentials by settingOption("-u", "--credentials", key = SettingKeys.CREDENTIALS, metavar = "user[:password]")
+        .help("Credentials as username:password; at a terminal, a username alone asks for the password.")
 
     /** Timeout in milliseconds for ZooKeeper client connections. */
     val timeout: Int by settingOption("--timeout", key = SettingKeys.ZK_CLIENT_TIMEOUT_MS, metavar = "ms")

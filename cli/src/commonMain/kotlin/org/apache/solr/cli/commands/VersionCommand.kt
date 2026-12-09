@@ -50,8 +50,8 @@ internal class VersionCommand : SuspendingCliktCommand(name = "version") {
     private val solrUrl by settingOption("-s", "--solr-url", key = SettingKeys.URL, metavar = "url")
         .help("Also print the version of the Solr at this URL.")
 
-    private val credentials by settingOption("-u", "--credentials", key = SettingKeys.CREDENTIALS, metavar = "user:password")
-        .help("Credentials in the format username:password.")
+    private val credentials by settingOption("-u", "--credentials", key = SettingKeys.CREDENTIALS, metavar = "user[:password]")
+        .help("Credentials as username:password; at a terminal, a username alone asks for the password.")
 
     override suspend fun run() {
         echo(clientVersionLine(instance.context().installDir))

@@ -82,8 +82,8 @@ internal class AssertCommand : SuspendingCliktCommand(name = "assert") {
         .help("Exit with the number of failed assertions instead of a message.")
         .flag()
 
-    private val credentials by settingOption("-u", "--credentials", key = SettingKeys.CREDENTIALS, metavar = "user:password")
-        .help("Credentials in the format username:password.")
+    private val credentials by settingOption("-u", "--credentials", key = SettingKeys.CREDENTIALS, metavar = "user[:password]")
+        .help("Credentials as username:password; at a terminal, a username alone asks for the password.")
 
     private var failures = 0
 

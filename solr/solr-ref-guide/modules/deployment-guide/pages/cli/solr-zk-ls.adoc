@@ -43,8 +43,8 @@ List the children of a ZooKeeper node.
 *--solr-connection*=_url|zk-host_::
   A Solr URL or a ZooKeeper connection string, whichever is at hand.
 
-*-u*, *--credentials*=_user:password_::
-  Credentials in the format username:password. Example: --credentials solr:SolrRocks
+*-u*, *--credentials*=_user[:password]_::
+  Credentials as username:password; at a terminal, a username alone asks for the password.
 
 *--timeout*=_ms_::
   Timeout in milliseconds to use for ZooKeeper client connections. Default: `30000`.
