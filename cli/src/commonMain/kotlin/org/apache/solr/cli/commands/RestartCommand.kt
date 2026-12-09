@@ -20,6 +20,12 @@ package org.apache.solr.cli.commands
 import com.github.ajalt.clikt.command.SuspendingCliktCommand
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.ProgramResult
+import com.github.ajalt.clikt.parameters.options.default
+import com.github.ajalt.clikt.parameters.options.flag
+import com.github.ajalt.clikt.parameters.options.help
+import com.github.ajalt.clikt.parameters.options.option
+import com.github.ajalt.clikt.parameters.types.int
+import com.github.ajalt.clikt.parameters.types.restrictTo
 import com.github.ajalt.clikt.parameters.groups.provideDelegate
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.io.files.Path
@@ -30,6 +36,8 @@ import org.apache.solr.cli.instance.InstanceStopper
 import org.apache.solr.cli.instance.PidFiles
 import org.apache.solr.cli.instance.stopSignal
 import org.apache.solr.cli.platform.platform
+import org.apache.solr.cli.rolling.localNodes
+import org.apache.solr.cli.rolling.rollingRelaunch
 import org.apache.solr.cli.settings.SettingKeys
 import org.apache.solr.cli.settings.cliSettings
 import org.apache.solr.cli.settings.settings
@@ -42,6 +50,10 @@ internal class RestartCommand : SuspendingCliktCommand(name = "restart") {
 
     override fun help(context: Context) = "Stop the Solr node on the port, if any, and start it again."
 
+    override fun helpEpilog(context: Context) =
+        "With --all, every node of this host is restarted in turn, with the options it was started with, and the next only once " +
+            "the one before answers and its replicas are active again: a rolling restart that keeps the collections available."
+
     private val instance by InstanceOptions(
         settings = { settings() },
         defaultInstallDir = { platform().defaultInstallDir?.let(::Path) },
@@ -49,10 +61,17 @@ internal class RestartCommand : SuspendingCliktCommand(name = "restart") {
 
     private val options by StartOptions()
 
+    private val all by option("--all").help("Restart every Solr node of this host, one after the other, each with the options it was started with; start options are ignored.").flag()
+
+    private val recoveryWait by option("--recovery-wait", metavar = "seconds")
+        .help("With --all, how long to wait for the replicas of a restarted node to become active before giving up.")
+        .int().restrictTo(min = 1).default(DEFAULT_RECOVERY_WAIT_SECONDS)
+
     override suspend fun run() {
         val platform = platform()
         val launcher = NodeLauncher(this, platform, cliSettings().env, options.verbose)
         launcher.checkPrivileges(options.force)
+        if (all) return restartAll()
 
         val settings = instance.effectiveSettings(options.overrides())
         val (context, layout) = launcher.resolve(instance.context(options.overrides()))
@@ -82,4 +101,15 @@ internal class RestartCommand : SuspendingCliktCommand(name = "restart") {
             ),
         )
     }
+
+    private suspend fun restartAll() {
+        val settings = instance.effectiveSettings()
+        val pidDir = instance.context().pidDir
+        rollingRelaunch(localNodes(pidDir), settings, pidDir, recoveryWait)
+    }
+
+    private companion object {
+        const val DEFAULT_RECOVERY_WAIT_SECONDS = 300
+    }
 }
+

@@ -366,6 +366,8 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
   certificate expires
 - New `solr backup create|list|restore|delete` for incremental collection backups through the
   Collections API
+- `restart --all` restarts the nodes of this host one by one, each with its own command line,
+  waiting for its replicas to be active before the next
 - `status --watch` and `healthcheck --watch` show nodes and replica states live, with heap and
   request rates; one JSON line per refresh without a terminal
 - New `solr config show [--only-set]` prints every setting that has a value, where the value comes

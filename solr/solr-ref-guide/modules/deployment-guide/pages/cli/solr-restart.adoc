@@ -85,5 +85,17 @@ Stop the Solr node on the port, if any, and start it again.
 *-q*, *--quiet*::
   Set the default log level of Solr to WARN instead of INFO.
 
+*--all*::
+  Restart every Solr node of this host, one after the other, each with the options it was started with; start options are ignored.
+
+*--recovery-wait*=_seconds_::
+  With --all, how long to wait for the replicas of a restarted node to become active before giving up. Default: `300`.
+
 *-h*, *--help*::
   Show this message and exit
+
+== Notes
+
+....
+With --all, every node of this host is restarted in turn, with the options it was started with, and the next only once the one before answers and its replicas are active again: a rolling restart that keeps the collections available.
+....
