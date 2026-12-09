@@ -173,7 +173,7 @@ Index a CSV file into `gettingstarted` collection.
 
 [,bash]
 ----
-cat example/exampledocs/books.csv | bin/solr stream -e local 'update(gettingstarted,parseCSV(stdin()))'
+cat example/exampledocs/books.csv | bin/solr stream --execution local 'update(gettingstarted,parseCSV(stdin()))'
 ----
 
 === Variable interpolation

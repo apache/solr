@@ -72,7 +72,7 @@ Using the `bin/solr post` tool:
 
 [,bash]
 ----
-bin/solr post -t "application/json" --solr-url http://localhost:8983 --name mycollection --params "format=geojson" /path/to/geojson.file
+bin/solr post --type "application/json" --solr-url http://localhost:8983 --name mycollection --params "format=geojson" /path/to/geojson.file
 ----
 
 The key parameter to pass in with your request is:

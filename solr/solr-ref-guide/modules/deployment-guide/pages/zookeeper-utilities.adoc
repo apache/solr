@@ -41,13 +41,13 @@ This means if you have `ZK_HOST` configured in your environment, you do not need
 
 == Solr CLI Examples
 
-Below are some examples of using the `bin/solr` CLI which assume you have already started the SolrCloud example (`bin/solr start -e cloud --no-prompt`)
+Below are some examples of using the `bin/solr` CLI which assume you have already started the SolrCloud example (`bin/solr start example cloud --no-prompt`)
 
 === Upload a Configuration Directory
 
 [source,bash]
 ----
-bin/solr zk upconfig -z 127.0.0.1:9983 -n my_new_config -d server/solr/configsets/_default/conf
+bin/solr zk upload -z 127.0.0.1:9983 --conf-name my_new_config --conf-dir server/solr/configsets/_default/conf
 ----
 
 === Put a Local File into a New ZooKeeper File
@@ -74,7 +74,7 @@ Unlike the xref:cluster-node-management.adoc#clusterprop[CLUSTERPROP] command on
 
 [source,bash]
 ----
-bin/solr cluster --property urlScheme --value https -z 127.0.0.1:9983
+bin/solr zk cluster --property urlScheme --value https -z 127.0.0.1:9983
 ----
 
 NOTE: This command is not nested under `bin/solr zk` like the others.

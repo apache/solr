@@ -101,7 +101,7 @@ The commands below will start Solr, create a core/collection named `gettingstart
 
 [source,bash]
 ----
-bin/solr start -e schemaless -Dsolr.modules=extraction
+bin/solr start example schemaless -Dsolr.modules=extraction
 
 # Configure the handler
 curl 'http://localhost:8983/solr/gettingstarted/config' -H 'Content-type:application/json' -d '{

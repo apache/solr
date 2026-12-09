@@ -483,7 +483,7 @@ Clear the manual tutorial's include file setting so the shortcut starts with its
 [source,bash]
 ----
 unset SOLR_INCLUDE
-bin/solr start -e secure
+bin/solr start example secure
 ----
 
 The shortcut uses `example/secure`, independently of the tutorial's `tutorial/secure` directory.
@@ -502,7 +502,7 @@ For unattended startup, a different first port, or a separate cluster directory,
 
 [source,bash]
 ----
-bin/solr start -e secure --no-prompt -p 8993 \
+bin/solr start example secure --no-prompt -p 8993 \
   --solr-home "$PWD/example/secure/another-cluster"
 ----
 

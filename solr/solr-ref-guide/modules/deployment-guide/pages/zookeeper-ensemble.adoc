@@ -398,14 +398,14 @@ For example, to point the Solr instance to the ZooKeeper you've started on port 
 
 [source,bash]
 ----
-bin/solr start -e cloud -z zk1:2181,zk2:2181,zk3:2181/solr
+bin/solr start example cloud -z zk1:2181,zk2:2181,zk3:2181/solr
 ----
 
 If the znode does not exist, you can set the ZK_CREATE_CHROOT environment variable to true to create it automatically on start-up:
 
 [source,bash]
 ----
-ZK_CREATE_CHROOT=true bin/solr start -e cloud -z zk1:2181,zk2:2181,zk3:2181/solr
+SOLR_ZK_CREATE_CHROOT_ENABLED=true bin/solr start example cloud -z zk1:2181,zk2:2181,zk3:2181/solr
 ----
 
 === Updating Solr Include Files

@@ -120,7 +120,7 @@ There is a JavaScript example `update-script.js` as part of the "techproducts" c
 
 To try out scripting, enable the `<updateRequestProcessorChain name="script">` configuration in the
 file `./server/solr/configsets/sample_techproducts_configs/conf/solrconfig.xml`. Then start Solr via
-`bin/solr start -e techproducts -Dsolr.modules=scripting`.
+`bin/solr start example techproducts -Dsolr.modules=scripting`.
 
 This URL demonstrates specifying the "script" update chain:
 

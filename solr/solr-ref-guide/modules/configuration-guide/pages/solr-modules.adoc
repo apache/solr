@@ -42,7 +42,7 @@ You can also specify the modules to include when using the Solr CLI to start Sol
 
 [source,bash]
 ----
-bin/solr start -e techproducts -Dsolr.modules=scripting
+bin/solr start example techproducts -Dsolr.modules=scripting
 ----
 
 Some modules may have been made available as packages for the xref:configuration-guide:package-manager.adoc[Package Manager],

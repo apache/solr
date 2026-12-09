@@ -209,7 +209,7 @@ For more information about the different modes, see the section xref:getting-sta
 
 == Running with Example Configurations
 
-`bin/solr start -e <name>`
+`bin/solr start example <name>`
 
 The example configurations allow you to get started quickly with a configuration that mirrors what you hope to accomplish with Solr.
 
@@ -273,17 +273,17 @@ Any changes you make to the configset for the `contacts` collection will not aff
 Put simply, the default behavior creates a unique copy of the configset for each collection you create.
 
 You can override the name given to the uploaded configset by using the `-n` option.
-For instance, the command `bin/solr create -c logs -d _default -n basic` will upload the `server/solr/configsets/_default/conf` directory to ZooKeeper as `/configs/basic`.
+For instance, the command `bin/solr create -c logs --conf-dir _default --conf-name basic` will upload the `server/solr/configsets/_default/conf` directory to ZooKeeper as `/configs/basic`.
 
 Notice that we used the `-d` option to specify a different configset than the default.
 Solr provides several built-in configsets under `server/solr/configsets`.
 However you can also provide the path to your own using the `-d` option.
-For instance, the command `bin/solr create -c mycoll -d /tmp/myconfigs`, will upload `/tmp/myconfigs` into ZooKeeper under `/configs/mycoll`.
+For instance, the command `bin/solr create -c mycoll --conf-dir /tmp/myconfigs`, will upload `/tmp/myconfigs` into ZooKeeper under `/configs/mycoll`.
 
 To reiterate, the configset is named after the collection unless you override it using the `-n` option.
 
 Other collections can share the same configset by using the `-n` option.
-For instance, the following command will create a new collection that shares the `basic` configset created previously: `bin/solr create -c logs2 -n basic`.
+For instance, the following command will create a new collection that shares the `basic` configset created previously: `bin/solr create -c logs2 --conf-name basic`.
 
 == Data-driven Schema and Shared Configsets
 

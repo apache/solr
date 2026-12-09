@@ -34,7 +34,7 @@ All of the examples in this section assume you are running the "techproducts" So
 
 [source,bash]
 ----
-bin/solr start --user-managed -e techproducts
+bin/solr start example techproducts --user-managed
 ----
 
 The `sample_techproducts_configs` configset used to create new cores in the examples below is found in the default `configsets` directory of the Solr home.
