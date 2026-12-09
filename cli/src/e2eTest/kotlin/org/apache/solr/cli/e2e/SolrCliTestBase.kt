@@ -83,7 +83,8 @@ abstract class SolrCliTestBase {
     fun startClass() {
         val dist = Distribution.dir
         block = PortBlocks.acquire()
-        classDir = Files.createTempDirectory("solr-cli-e2e-").toFile()
+        // the real path: the security policy grants the logs dir as given, but files resolve through links (/var on macOS)
+        classDir = Files.createTempDirectory("solr-cli-e2e-").toRealPath().toFile()
         val home = File(classDir, "home")
         // zoo_data of a distribution that was run before must not leak into the tests
         File(dist, "server/solr").listFiles().orEmpty().filter { it.name != "zoo_data" }
