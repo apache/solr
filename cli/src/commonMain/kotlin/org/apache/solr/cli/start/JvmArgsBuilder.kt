@@ -380,3 +380,11 @@ internal class JvmArgsBuilder(
         )
     }
 }
+
+/** The passwords a node reads from its environment, as [JvmArgsBuilder] hands them over. */
+internal fun nodeSecretEnvironment(settings: Settings): Map<String, String> = listOf(
+    SettingKeys.SSL_KEY_STORE_PASSWORD,
+    SettingKeys.SSL_TRUST_STORE_PASSWORD,
+    SettingKeys.SSL_CLIENT_KEY_STORE_PASSWORD,
+    SettingKeys.SSL_CLIENT_TRUST_STORE_PASSWORD,
+).mapNotNull { key -> settings.getOrNull(key)?.takeIf { it.isNotEmpty() }?.let { key.envName to it } }.toMap()

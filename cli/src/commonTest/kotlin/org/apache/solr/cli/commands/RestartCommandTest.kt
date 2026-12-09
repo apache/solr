@@ -108,6 +108,69 @@ class RestartCommandTest {
         return Result(code, out.toString(), err.toString())
     }
 
+    /** A Solr on [port] started from [installDir], as `start` writes its command line. */
+    private fun startedSolr(pid: Long, port: Int, installDir: String = install.toString()) {
+        processes.solr(
+            pid,
+            port,
+            extraArguments = listOf(
+                "-DSTOP.PORT=${port - 1000}", "-DSTOP.KEY=key$port", "-Djetty.home=$installDir/server",
+                "-Dsolr.install.dir=$installDir", "-Dsolr.solr.home=/var/solr/$port", "-Dsolr.logs.dir=/var/solr/logs",
+            ),
+        )
+        PidFiles(pidDir).write(port, pid, 1_000L)
+    }
+
+    /** CLUSTERSTATUS with one replica on each running node, in [state]. */
+    private fun cluster(state: () -> String = { "active" }) {
+        platform.answer = { call ->
+            if ("CLUSTERSTATUS" in call.url) {
+                val ports = processes.processes.values.mapNotNull { SolrArguments.listenPort(it.arguments) }.sorted()
+                val live = ports.joinToString(",") { "\"localhost:${it}_solr\"" }
+                val replicas = ports.joinToString(",") { "\"r$it\":{\"node_name\":\"localhost:${it}_solr\",\"state\":\"${state()}\"}" }
+                """{"cluster":{"live_nodes":[$live],"collections":{"c":{"shards":{"shard1":{"replicas":{$replicas}}}}}}}"""
+            } else {
+                null
+            }
+        }
+    }
+
+    @Test
+    fun restartAllRestartsEveryNodeInTurnWithItsOwnCommandLine() = runBlocking {
+        installSolr()
+        startedSolr(100, 8984)
+        startedSolr(101, 8983)
+        cluster()
+        val result = restart("--all")
+
+        assertEquals(0, result.code, result.all)
+        assertEquals(listOf(7983 to "key8983", 7984 to "key8984"), signalled)
+        assertEquals(listOf("8983", "8984"), processes.launched.map { SolrArguments.listenPort(it.command)!!.toString() })
+        val first = processes.launched.first()
+        assertEquals("$install/server", first.workDir)
+        assertEquals("/usr/bin/java", first.command.first())
+        assertContains(first.command, "-Dsolr.solr.home=/var/solr/8983")
+        assertEquals("/var/solr/logs/solr-8983-console.log", first.logFile)
+        assertContains(result.out, "[1/2] Restarting the Solr node on port 8983 (pid 101)")
+        assertContains(result.out, "Solr on port 8984 is back")
+        assertEquals(processes.launched.size, 2)
+    }
+
+    @Test
+    fun restartAllStopsAtANodeWhoseReplicasDoNotRecover() = runBlocking {
+        installSolr()
+        startedSolr(100, 8983)
+        startedSolr(101, 8984)
+        cluster { "recovering" }
+        val result = restart("--all", "--recovery-wait", "1")
+
+        assertEquals(1, result.code, result.all)
+        assertEquals(1, processes.launched.size)
+        assertContains(result.err, "these replicas did not become active within 1 seconds: c/r8983 (recovering)")
+        assertContains(result.err, "Stopped before the nodes on port(s) 8984, which were not touched.")
+        assertTrue(101L in processes.processes)
+    }
+
     @Test
     fun restartStopsTheRunningNodeAndStartsItWithTheStartOptions() = runBlocking {
         installSolr()

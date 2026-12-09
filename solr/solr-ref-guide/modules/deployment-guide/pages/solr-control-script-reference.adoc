@@ -247,6 +247,16 @@ Nodes that are down and replicas that are not active stand out, and a replica wh
 `bin/solr healthcheck -c films --watch` shows only one collection.
 Without a terminal, such as in a pipe, each refresh is one line of JSON; `--count` stops after that many refreshes.
 
+== Rolling Restarts
+
+`bin/solr restart --all` restarts every Solr node running on this host, one after the other.
+Each node is stopped and started again with the command line it was started with, so start options such as `-m` do not apply.
+The next node is only stopped once the one before answers again and all of its replicas are active, so collections with more than one replica stay available.
+If a node does not come back, or its replicas are not active within `--recovery-wait` seconds (300 by default), the restart stops there and leaves the remaining nodes running.
+
+Nodes on other hosts are not reached; run the command on each host in turn.
+The command needs to read the command lines of the Solr processes, which Windows does not show, and processes of another user.
+
 == Diagnosing Problems
 
 `bin/solr doctor` checks what a node needs on this machine: the Java version, the settings, the user limits, the Solr home and logs directories, the port, whether the node on it answers, ZooKeeper if one is set, and whether `bin/solr` has credentials when authentication is on.
