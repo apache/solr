@@ -344,8 +344,9 @@ public final class OfflineIndexingManager implements Serializable {
    */
   public IncrementalShardSnapshotResponse mergeAndUpload(int shard) throws Exception {
     checkIndex(shard, numShards, "shard");
-    try (LocalCore local = new LocalCore(shardName(shard));
-        BackupRepository repository = repositorySupplier.get()) {
+    try (BackupRepository repository = repositorySupplier.get();
+        LocalCore local = new LocalCore(shardName(shard))) {
+      ensureNotFinalized(repository);
       final List<Path> downloaded = new ArrayList<>();
       long expectedDocs = 0;
       for (int core = firstCoreOf(shard); core < firstCoreOf(shard) + numCoresOf(shard); core++) {

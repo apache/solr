@@ -97,6 +97,8 @@ RESTORE uses the latest point of the backup, and creates the collection with the
 
 * The cluster that restores the collection must run a Solr version that can read indexes written by the version used for the build.
 * The configset must use a file-system `DirectoryFactory`, as the default one does, since the staged indexes are read from disk.
+* Keep Spark's speculative execution off (`spark.speculation=false`, the default), so that two attempts of the same task don't run at once.
+Retried tasks are fine.
 * Build only one backup point at a time for a given backup name.
 Starting a build discards what an unfinished earlier build left behind.
 * Don't purge the backup with DELETEBACKUP while a build runs: until the build finishes, its files look unused.

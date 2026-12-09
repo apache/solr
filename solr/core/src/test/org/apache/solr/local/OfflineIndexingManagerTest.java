@@ -226,6 +226,9 @@ public class OfflineIndexingManagerTest extends SolrCloudTestCase {
 
     assertEquals(0, manager.finish());
     assertFalse("staged cores are removed", hasStagingDirs(backupName));
+    // An upload that comes after finish() can't change the published point
+    final SolrException e = expectThrows(SolrException.class, () -> manager.mergeAndUpload(0));
+    assertTrue(e.getMessage(), e.getMessage().contains("already finalized"));
     restore(backupName, "restored", 2);
     assertRestored("restored", ids, perShard);
   }
