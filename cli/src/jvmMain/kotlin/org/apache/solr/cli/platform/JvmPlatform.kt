@@ -30,6 +30,8 @@ import java.nio.file.Path
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.util.concurrent.TimeUnit
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
 import kotlinx.coroutines.Dispatchers
@@ -78,6 +80,16 @@ object JvmPlatformServices : PlatformServices {
     override fun absolutePath(path: String): String = Path.of(path).toAbsolutePath().normalize().toString()
 
     override fun guessMimeType(file: String): String = FileTypes.guessMimeType(Path.of(file))
+    override suspend fun writeZip(file: String, entries: List<Pair<String, ByteArray>>) = runInterruptible(Dispatchers.IO) {
+        ZipOutputStream(File(file).outputStream().buffered()).use { zip ->
+            entries.forEach { (name, content) ->
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(content)
+                zip.closeEntry()
+            }
+        }
+    }
+
     override suspend fun readStdin(): ByteArray = runInterruptible(Dispatchers.IO) { System.`in`.readBytes() }
 
     // From Java 22 on, there is a console even when the streams are redirected, and isTerminal says which

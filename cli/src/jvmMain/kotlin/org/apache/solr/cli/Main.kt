@@ -56,6 +56,7 @@ import org.apache.solr.cli.commands.ServiceCommand
 import org.apache.solr.cli.commands.SnapshotCommand
 import org.apache.solr.cli.commands.SolrCommand
 import org.apache.solr.cli.commands.StartCommand
+import org.apache.solr.cli.commands.DoctorCommand
 import org.apache.solr.cli.commands.LogsCommand
 import org.apache.solr.cli.commands.StatusCommand
 import org.apache.solr.cli.commands.StopCommand
@@ -104,6 +105,7 @@ fun solrCommand(
         HealthCheckCommand(),
         StatusCommand(),
         LogsCommand(),
+        DoctorCommand(),
         ApiCommand(),
         CreateCommand(),
         DeleteCommand(),
