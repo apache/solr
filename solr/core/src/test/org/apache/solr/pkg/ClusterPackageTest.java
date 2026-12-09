@@ -66,13 +66,13 @@ public class ClusterPackageTest extends SolrCloudTestCase {
     String FILE1 = "/pkgapitestpkg/runtimelibs.jar";
 
     // Upload a key and a signed jar file to the filestore
-    byte[] derFile = TestDistribFileStore.readFile("cryptokeys/pub_key512.der");
-    uploadKey(derFile, ClusterFileStore.KEYS_DIR + "/pub_key512.der", cluster);
+    byte[] derFile = TestDistribFileStore.readFile("cryptokeys/pub_key2048.der");
+    uploadKey(derFile, ClusterFileStore.KEYS_DIR + "/pub_key2048.der", cluster);
     TestDistribFileStore.postFileAndWait(
         cluster,
         "runtimecode/runtimelibs.jar.bin",
         FILE1,
-        "L3q/qIGs4NaF6JiO0ZkMUFa88j0OmYc+I6O7BOdNuMct/xoZ4h73aZHZGc0+nmI1f/U3bOlMPINlSOM6LK3JpQ==");
+        TestDistribFileStore.sign("runtimecode/runtimelibs.jar.bin"));
 
     try (HttpJettySolrClient client =
         new HttpJettySolrClient.Builder(cluster.getJettySolrRunner(0).getBaseUrl().toString())

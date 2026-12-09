@@ -82,6 +82,8 @@ NOTE: Properties marked with "!" indicate inverted meaning between pre Solr 10 a
 
 |solr.packages.enabled|enable.packages|false|Controls whether the package management system is enabled.
 
+|solr.packages.sha1.enabled| |false|Deprecated. Accept legacy SHA1 package signatures and RSA keys shorter than 2048 bits.
+
 |solr.port.advertise| | Default to `solr.port.listen` if not defined.  | This is the port that is advertised by the Solr node in the ZK live nodes.
 
 |solr.port.listen| jetty.port| 8983 or solr.jetty.https.port if defined and SSL | This is the port that Solr's Jetty binds to, and accepts requests to.

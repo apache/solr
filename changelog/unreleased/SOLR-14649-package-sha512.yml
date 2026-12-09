@@ -1,0 +1,10 @@
+title: >
+  Package manager and file store signatures must now be SHA512withRSA with a key of at least 2048 bits.
+  Legacy SHA1 signatures are only accepted with the deprecated solr.packages.sha1.enabled=true.
+type: security
+authors:
+  - name: Jan Høydahl
+    nick: janhoy
+links:
+  - name: SOLR-14649
+    url: https://issues.apache.org/jira/browse/SOLR-14649

@@ -71,20 +71,20 @@ public class PackageSchemaReloadTest extends SolrCloudTestCase {
     IndexSchema[] schemas = new IndexSchema[2]; // tracks schemas for a selected core
 
     String FILE1 = "/schemapkg/schema-plugins.jar";
-    byte[] derFile = readFile("cryptokeys/pub_key512.der");
-    uploadKey(derFile, ClusterFileStore.KEYS_DIR + "/pub_key512.der", cluster);
+    byte[] derFile = readFile("cryptokeys/pub_key2048.der");
+    uploadKey(derFile, ClusterFileStore.KEYS_DIR + "/pub_key2048.der", cluster);
     postFileAndWait(
         cluster,
         "runtimecode/schema-plugins.jar.bin",
         FILE1,
-        "U+AdO/jgY3DtMpeFRGoTQk72iA5g/qjPvdQYPGBaXB5+ggcTZk4FoIWiueB0bwGJ8Mg3V/elxOqEbD2JR8R0tA==");
+        TestDistribFileStore.sign("runtimecode/schema-plugins.jar.bin"));
 
     String FILE2 = "/schemapkg/payload-component.jar";
     postFileAndWait(
         cluster,
         "runtimecode/payload-component.jar.bin",
         FILE2,
-        "gI6vYUDmSXSXmpNEeK1cwqrp4qTeVQgizGQkd8A4Prx2K8k7c5QlXbcs4lxFAAbbdXz9F4esBqTCiLMjVDHJ5Q==");
+        TestDistribFileStore.sign("runtimecode/payload-component.jar.bin"));
 
     // upload package v1.0
     PackageApi.AddPackageVersion addReq = new PackageApi.AddPackageVersion("schemapkg");

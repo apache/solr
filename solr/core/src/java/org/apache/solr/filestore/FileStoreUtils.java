@@ -120,8 +120,10 @@ public class FileStoreUtils {
           () ->
               "Signature does not match any public key : "
                   + sig
-                  + "sha256 "
-                  + entry.getMetaData().sha512;
+                  + " sha512 "
+                  + entry.getMetaData().sha512
+                  + "."
+                  + CryptoKeys.SIGNATURE_HINT;
       if (entry.getBuffer() != null) {
         if (cryptoKeys.verify(sig, entry.getBuffer()) == null) {
           if (isFirstAttempt) {
