@@ -21,6 +21,7 @@ import java.util.List;
 import org.apache.solr.client.solrj.request.SchemaDesignerApi;
 import org.junit.Test;
 import org.openqa.selenium.By;
+import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.StaleElementReferenceException;
 import org.openqa.selenium.WebElement;
 
@@ -52,7 +53,7 @@ public class AdminUiSchemaDesignerTest extends AdminUiTestBase {
     WebElement sampleDocs = waitFor(By.cssSelector("#sample-docs textarea#document"));
     sampleDocs.clear();
     sampleDocs.sendKeys(
-        "[{\"id\":\"1\",\"designer_title\":\"Hello Designer\",\"designer_genre_s\":\"drama\"}]");
+        "[{\"id\":\"1\",\"designer_title\":\"Hello Designer\",\"designer_released\":\"2004-02-20\",\"designer_genre_s\":\"drama\"}]");
     click(By.cssSelector("#analyze:not([disabled])"));
 
     waitForPageContains("designer_title");
@@ -64,6 +65,28 @@ public class AdminUiSchemaDesignerTest extends AdminUiTestBase {
     click(genreNode);
     assertTrue(waitFor(By.id("dynamicFieldMatchNote")).isDisplayed());
     assertFalse(driver.findElement(By.id("deleteSelected")).isDisplayed());
+
+    // configoverlay.json is listed under Files, but can't be edited
+    ((JavascriptExecutor) driver)
+        .executeScript("$('#schemaJsTree').jstree(true).open_node('files');");
+    click(By.id("files/configoverlay.json_anchor"));
+    assertTrue(waitFor(By.id("read-only-file-note")).isDisplayed());
+    assertNotNull(driver.findElement(By.id("file-node-text")).getAttribute("readonly"));
+    assertFalse(driver.findElement(By.id("save-file")).isDisplayed());
+
+    // the date-only value needs a parse processor, which Show Changes lists
+    click(By.cssSelector("button.diff-button"));
+    String configChanges =
+        waitForTextContains(By.id("config-diff"), "updateProcessor/schema-designer-parse-date");
+    assertTrue(configChanges.contains("Field guessing (update.autoCreateFields)"));
+    // the sample has no child documents, so nested documents are off
+    assertTrue(
+        waitForTextContains(By.id("fields-removed"), "_root_")
+            .contains("_root_: string (removed because nested documents are off)"));
+    click(By.xpath("//div[@id='show-diff-dialog']//button[@ng-click='toggleDiff()']"));
+    waitUntil(
+        "the Show Changes dialog is closed",
+        () -> !driver.findElement(By.id("show-diff-dialog")).isDisplayed());
 
     click(By.cssSelector("#schemaJsTree > ul > li > .jstree-anchor"));
     var languages = waitFor(By.id("languages"));
