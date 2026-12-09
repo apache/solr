@@ -40,6 +40,8 @@ import org.apache.solr.cli.auth.enableAuthInConfig
 import org.apache.solr.cli.auth.securityJson
 import org.apache.solr.cli.auth.unrewritableAuthSettings
 import org.apache.solr.cli.auth.writeOwnerOnly
+import org.apache.solr.cli.http.SolrApiError
+import org.apache.solr.cli.http.SolrApiException
 import org.apache.solr.cli.options.CommonOptions.verboseOption
 import org.apache.solr.cli.options.ConnectionOptions
 import org.apache.solr.cli.platform.platform
@@ -58,6 +60,24 @@ internal abstract class AuthSubcommand(name: String) : SuspendingCliktCommand(na
         .flag()
 
     protected val verbose by verboseOption
+
+    protected abstract val prompt: Boolean
+
+    /** Asks for a username and a password, until neither is empty. */
+    protected fun ask(): Pair<String, String> {
+        val services = platform()
+        var user: String
+        do {
+            echo("Enter username: ", trailingNewline = false)
+            user = services.readLine()?.trim() ?: throw CliktError("No username given.")
+        } while (user.isEmpty())
+        var password: String
+        do {
+            password = services.readPassword("Enter password: ")
+                ?: throw CliktError("Cannot read a password without a terminal; use --credentials instead.")
+        } while (password.isEmpty())
+        return user to password
+    }
 
     /** The config file in use (`--config`, `SOLR_CONFIG`), if any. */
     protected val configFile: Path? get() = cliSettings().configPath?.let { Path(platform().absolutePath(it)) }
@@ -97,7 +117,7 @@ internal class EnableCommand : AuthSubcommand(name = "enable") {
 
     private val type by option("--type").help("The authentication mechanism; only basic.").choice("basic").default("basic")
 
-    private val prompt by option("--prompt").help("Ask for the username and password instead of taking --credentials.").flag()
+    override val prompt by option("--prompt").help("Ask for the username and password instead of taking --credentials.").flag()
 
     private val blockUnknown by option("--block-unknown", metavar = "true|false")
         .help("Whether to refuse requests without credentials; false by default.")
@@ -148,21 +168,6 @@ internal class EnableCommand : AuthSubcommand(name = "enable") {
         return result.also { asked = it }
     }
 
-    private fun ask(): Pair<String, String> {
-        val services = platform()
-        var user: String
-        do {
-            echo("Enter username: ", trailingNewline = false)
-            user = services.readLine()?.trim() ?: throw CliktError("No username given.")
-        } while (user.isEmpty())
-        var password: String
-        do {
-            password = services.readPassword("Enter password: ")
-                ?: throw CliktError("Cannot read a password without a terminal; use --credentials instead.")
-        } while (password.isEmpty())
-        return user to password
-    }
-
     private fun updateConfig(config: Path?, user: String, password: String) {
         if (config == null) {
             echo(
@@ -191,9 +196,27 @@ internal class DisableCommand : AuthSubcommand(name = "disable") {
 
     override fun help(context: Context) = "Disable authentication: empty security.json and comment out the auth settings of the config file."
 
+    override val prompt by option("--prompt")
+        .help(
+            "Ask for the username and password of an admin, which reach Solr to find its ZooKeeper; " +
+                "without --zk-host, needed when Solr refuses requests without credentials and none are configured.",
+        )
+        .flag()
+
     override suspend fun run() {
         val config = rewritableConfigFile()
-        if (!configOnly) writeSecurityJson { "{}" }
+        if (prompt) connection.promptedCredentials = ask().let { (user, password) -> "$user:$password" }
+        if (!configOnly) {
+            try {
+                writeSecurityJson { "{}" }
+            } catch (e: SolrApiException) {
+                if (e.error !is SolrApiError.Unauthorized) throw e
+                throw CliktError(
+                    "${e.message} To disable auth, give the credentials of an admin with --prompt or --credentials, " +
+                        "or ZooKeeper with --zk-host.",
+                )
+            }
+        }
         echo("Security has been disabled.")
         if (config == null) {
             echo("Remove any solr.auth.type, solr.auth.client-config, solr.auth.options and solr.credentials settings from your config file and environment.")

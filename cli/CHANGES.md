@@ -316,6 +316,8 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
   `solr.auth.basic.user-as-password.enabled` (`SOLR_AUTH_BASIC_USER_AS_PASSWORD_ENABLED`) is true,
   which `start` passes to the node as `solr.security.auth.basicauth.allowuseraspassword`; a failed
   `auth enable` or `auth disable` exits with 1
+- `auth disable --prompt` asks for the credentials of an admin, which reach Solr when the command
+  finds ZooKeeper through `--solr-url` or the local Solr; a refused request says how to give them
 
 ## `service`
 

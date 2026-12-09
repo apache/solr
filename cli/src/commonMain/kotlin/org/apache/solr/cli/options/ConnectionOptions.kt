@@ -85,9 +85,12 @@ internal class ConnectionOptions(
         }
     }
 
-    /** The command's settings with the credentials flag applied. */
+    /** Credentials the user typed in, which win over `--credentials`; set before the first connection. */
+    var promptedCredentials: String? = null
+
+    /** The command's settings with the typed in credentials or the credentials flag applied. */
     fun effectiveSettings(): Settings =
-        command.settings().withOverrides(listOfNotNull(credentials?.let { SettingKeys.CREDENTIALS.key to it }).toMap())
+        command.settings().withOverrides(listOfNotNull((promptedCredentials ?: credentials)?.let { SettingKeys.CREDENTIALS.key to it }).toMap())
 
     /** A client for Solr's HTTP APIs; the caller closes it. */
     fun httpClient(): SolrHttpClient = effectiveSettings().let { SolrHttpClient(command.platform().httpEngine(it), it) }

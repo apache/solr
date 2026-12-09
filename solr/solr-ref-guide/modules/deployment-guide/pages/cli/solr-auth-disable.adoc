@@ -55,5 +55,8 @@ Disable authentication: empty security.json and comment out the auth settings of
 *-v*, *--verbose*::
   Enable verbose command output.
 
+*--prompt*::
+  Ask for the username and password of an admin, which reach Solr to find its ZooKeeper; without --zk-host, needed when Solr refuses requests without credentials and none are configured.
+
 *-h*, *--help*::
   Show this message and exit
