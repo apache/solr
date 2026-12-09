@@ -445,6 +445,10 @@
   <fieldType name="tenD" class="solr.PointType" dimension="10" subFieldType="double"/>
   <fieldType name="xyd" class="solr.PointType" dimension="2" subFieldSuffix="_d1"/>
 
+  <!-- BBoxField sub-fields with docValues used as stored, the default since schema version 1.6 -->
+  <fieldType name="bbox_number" class="solr.DoublePointField" docValues="true" useDocValuesAsStored="true"/>
+  <fieldType name="bbox" class="solr.BBoxField" numberType="bbox_number" distanceUnits="degrees"/>
+
   <!-- Currency type --> 
   <fieldType name="currency" class="solr.CurrencyFieldType" amountLongSuffix="_l1_ns" codeStrSuffix="_s1"
              currencyConfig="currency.xml" multiValued="false"/>
@@ -739,6 +743,7 @@
   <dynamicField name="*_d" type="double" indexed="true" stored="true"/>
   <dynamicField name="*_d1" type="double" indexed="true" stored="true" multiValued="false"/>
   <dynamicField name="*_d1_dv" type="double" indexed="true" docValues="true" stored="true" multiValued="false"/>
+  <dynamicField name="*_bbox" type="bbox" indexed="true" stored="true" multiValued="false"/>
   <dynamicField name="*_dt" type="date" indexed="true" stored="true"/>
   <dynamicField name="*_dt1" type="date" indexed="true" stored="true" multiValued="false"/>
 
