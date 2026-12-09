@@ -34,11 +34,11 @@ class FakeProcessManager : ProcessManager {
     /** Decides whether a [terminate] request ends the process. Ends it by default. */
     var terminateEndsProcess: (pid: Long, force: Boolean) -> Boolean = { _, _ -> true }
 
-    fun solr(pid: Long, port: Int, startTimeMillis: Long? = 1_000L) {
+    fun solr(pid: Long, port: Int, startTimeMillis: Long? = 1_000L, extraArguments: List<String> = emptyList()) {
         processes[pid] = ProcessInfo(
             pid = pid,
             command = "/usr/bin/java",
-            arguments = listOf(SolrArguments.portArgument(port), "-jar", "start.jar"),
+            arguments = listOf(SolrArguments.portArgument(port)) + extraArguments + listOf("-jar", "start.jar"),
             startTimeMillis = startTimeMillis,
         )
     }

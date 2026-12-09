@@ -36,6 +36,7 @@
 *** xref:cli/solr-delete.adoc[delete]
 *** xref:cli/solr-export.adoc[export]
 *** xref:cli/solr-healthcheck.adoc[healthcheck]
+*** xref:cli/solr-logs.adoc[logs]
 *** xref:cli/solr-package.adoc[package]
 **** xref:cli/solr-package-add-key.adoc[add-key]
 **** xref:cli/solr-package-add-repo.adoc[add-repo]

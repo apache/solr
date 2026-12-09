@@ -45,6 +45,10 @@ internal object SolrArguments {
         return if ("https" in modules) UrlScheme.https else UrlScheme.http
     }
 
+    /** The value of `-Dsolr.logs.dir`, `null` if the arguments do not set it. */
+    fun logsDir(arguments: List<String>?): String? =
+        arguments.orEmpty().firstNotNullOfOrNull { it.removePrefixOrNull("-Dsolr.logs.dir=") }
+
     private fun String.removePrefixOrNull(prefix: String): String? =
         if (startsWith(prefix)) removePrefix(prefix) else null
 }

@@ -240,6 +240,16 @@ solr.autoSoftCommit.maxTime: 3000
 |===
 // CLI-SETTINGS-END
 
+== Reading the Log
+
+`bin/solr logs` prints the last records of `solr.log`; a record with a stack trace counts as one.
+`-p <port>` reads the log of the node on that port, `--level WARN` keeps only warnings and errors, `-n` sets how many records to print, and `-f` keeps printing what is logged until you press kbd:[Ctrl+C]:
+
+[source,bash]
+----
+bin/solr logs -p 8983 --level WARN -f
+----
+
 == Scripting
 
 `bin/solr` exits with 0 when a command succeeded and with a non-zero code when it failed, such as when a Solr is not online, a request returned an error or an option is wrong; messages for people go to standard error.
