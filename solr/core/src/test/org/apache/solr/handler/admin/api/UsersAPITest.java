@@ -29,7 +29,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.apache.solr.SolrTestCase;
-import org.apache.solr.client.api.model.ListUsersResponse;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.AuthenticationApi;
@@ -63,6 +62,14 @@ public class UsersAPITest extends SolrTestCase {
     return authed(new AuthenticationApi.ListUsers()).process(solrTestRule.getAdminClient()).users;
   }
 
+  private static void assertStatus(int code, SolrRequest<?> request) {
+    assertEquals(
+        code,
+        expectThrows(
+                RemoteSolrException.class, () -> request.process(solrTestRule.getAdminClient()))
+            .code());
+  }
+
   @Test
   public void testUsersLifecycle() throws Exception {
     var client = solrTestRule.getAdminClient();
@@ -74,42 +81,29 @@ public class UsersAPITest extends SolrTestCase {
     assertThat(listUsers(), containsInAnyOrder(SecurityJson.USER, "tom"));
     assertEquals("tom", authed(new AuthenticationApi.GetUser("tom")).process(client).username);
 
-    final RemoteSolrException unauth =
-        expectThrows(
-            RemoteSolrException.class,
-            () -> new AuthenticationApi.DeleteUser("tom").process(client));
-    assertEquals(401, unauth.code());
-
+    assertStatus(401, new AuthenticationApi.DeleteUser("tom"));
     authed(new AuthenticationApi.DeleteUser("tom")).process(client);
     assertThat(listUsers(), containsInAnyOrder(SecurityJson.USER));
 
-    final RemoteSolrException conflict =
-        expectThrows(
-            RemoteSolrException.class,
-            () -> authed(new AuthenticationApi.DeleteUser(SecurityJson.USER)).process(client));
-    assertEquals(409, conflict.code());
+    assertStatus(409, authed(new AuthenticationApi.DeleteUser(SecurityJson.USER)));
   }
 
   @Test
   public void testUnknownUserIsNotFound() throws Exception {
-    var client = solrTestRule.getAdminClient();
-    var get = authed(new AuthenticationApi.GetUser("does-not-exist"));
-    assertEquals(404, expectThrows(RemoteSolrException.class, () -> get.process(client)).code());
-    var delete = authed(new AuthenticationApi.DeleteUser("does-not-exist"));
-    assertEquals(404, expectThrows(RemoteSolrException.class, () -> delete.process(client)).code());
+    assertStatus(404, authed(new AuthenticationApi.GetUser("does-not-exist")));
+    assertStatus(404, authed(new AuthenticationApi.DeleteUser("does-not-exist")));
   }
 
   @Test
   public void testSchemeRejectedWithoutMultiAuth() throws Exception {
-    var client = solrTestRule.getAdminClient();
     var list = authed(new AuthenticationApi.ListUsers());
     list.setScheme("basic");
-    assertEquals(400, expectThrows(RemoteSolrException.class, () -> list.process(client)).code());
+    assertStatus(400, list);
 
     var create = authed(new AuthenticationApi.CreateOrUpdateUser("bob"));
     create.setScheme("basic");
     create.setPassword("BobIsCool");
-    assertEquals(400, expectThrows(RemoteSolrException.class, () -> create.process(client)).code());
+    assertStatus(400, create);
     assertFalse(listUsers().contains("bob"));
   }
 
@@ -139,10 +133,9 @@ public class UsersAPITest extends SolrTestCase {
       ExecutorUtil.shutdownAndAwaitTermination(executor);
     }
 
-    ListUsersResponse users =
-        authed(new AuthenticationApi.ListUsers()).process(solrTestRule.getAdminClient());
+    List<String> users = listUsers();
     for (int i = 0; i < numEdits; i++) {
-      assertThat(users.users, hasItem("user" + i));
+      assertThat(users, hasItem("user" + i));
       authed(new AuthenticationApi.DeleteUser("user" + i)).process(solrTestRule.getAdminClient());
     }
   }

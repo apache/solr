@@ -35,10 +35,6 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
     return $scope.authzScheme ? {scheme: $scope.authzScheme} : {};
   }
 
-  function isNotFound(response) {
-    return response && response.status === 404;
-  }
-
   function toList(str) {
     if (Array.isArray(str)) {
       return str; // already a list
@@ -514,8 +510,12 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
         onRolesUpdated();
       });
     } else {
+      if (!($scope.userRoles || {})[username]) {
+        onRolesUpdated();
+        return;
+      }
       AuthorizationV2.deleteUserRoles(username, authzOpts(), function (error, data, response) {
-        if (error && !isNotFound(response)) { ApiErrorHandler.handle(response); return; }
+        if (error) { ApiErrorHandler.handle(response); return; }
         onRolesUpdated();
       });
     }
@@ -617,8 +617,12 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
       }
 
       // remove all roles for the user, then delete the user
+      if (!($scope.userRoles || {})[username]) {
+        afterRolesRemoved();
+        return;
+      }
       AuthorizationV2.deleteUserRoles(username, authzOpts(), function (error, data, response) {
-        if (error && !isNotFound(response)) { ApiErrorHandler.handle(response); return; }
+        if (error) { ApiErrorHandler.handle(response); return; }
         afterRolesRemoved();
       });
     }
@@ -1207,15 +1211,12 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
       perms = $scope.upsertRole.grantedPerms;
     }
 
-    function assignRoleToUser(user, done) {
-      AuthorizationV2.getUserRoles(user, authzOpts(), function (error, data, response) {
-        if (error && !isNotFound(response)) { ApiErrorHandler.handle(response); done(); return; }
-        var current = error ? [] : data.roles;
-        var roles = current.includes(name) ? current : current.concat([name]);
-        AuthorizationV2.setUserRoles(user, {roles: roles}, authzOpts(), function (error2, data2, response2) {
-          if (error2) { ApiErrorHandler.handle(response2); }
-          done();
-        });
+    function assignRoleToUser(user, userRoles, done) {
+      var current = asList(userRoles[user]);
+      var roles = current.includes(name) ? current : current.concat([name]);
+      AuthorizationV2.setUserRoles(user, {roles: roles}, authzOpts(), function (error, data, response) {
+        if (error) { ApiErrorHandler.handle(response); }
+        done();
       });
     }
 
@@ -1272,10 +1273,13 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
       }, $scope.refreshSecurityPanel);
     }
 
-    var userTasks = usersForRole.map(u => cb => assignRoleToUser(u, cb));
-    if (perms.length === 0) {
-      runTasks(userTasks, () => finishUp([]));
-    } else {
+    AuthorizationV2.listUserRoles(authzOpts(), function (rolesError, rolesData, rolesResponse) {
+      if (rolesError) { ApiErrorHandler.handle(rolesResponse); return; }
+      var userTasks = usersForRole.map(u => cb => assignRoleToUser(u, rolesData.userRoles, cb));
+      if (perms.length === 0) {
+        runTasks(userTasks, () => finishUp([]));
+        return;
+      }
       AuthorizationV2.listPermissions(function (error, permsData, response) {
         if (error) { ApiErrorHandler.handle(response); runTasks(userTasks, () => finishUp([])); return; }
         var existingPerms = permsData.permissions;
@@ -1284,7 +1288,7 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
         var permTasks = attemptedPerms.map(p => cb => grantPermissionToRole(p, existingPerms, cb));
         runTasks(userTasks.concat(permTasks), () => finishUp(attemptedPerms));
       });
-    }
+    });
   };
 
   $scope.editRole = function(row) {

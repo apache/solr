@@ -76,9 +76,9 @@ public class Permissions extends AdminAPIBase implements AuthorizationPermission
   @PermissionName(SECURITY_READ_PERM)
   public GetPermissionResponse getPermission(String id) {
     List<Map<String, Object>> permissions = fetchPermissions();
-    ensurePermissionExists(permissions, id);
+    int position = ensurePermissionExists(permissions, id);
     final var response = instantiateJerseyResponse(GetPermissionResponse.class);
-    response.permission = toPermissionDetails(permissions.get(positionOf(permissions, id)));
+    response.permission = toPermissionDetails(permissions.get(position));
     return response;
   }
 
@@ -139,11 +139,14 @@ public class Permissions extends AdminAPIBase implements AuthorizationPermission
     }
   }
 
-  private static void ensurePermissionExists(List<Map<String, Object>> permissions, String id) {
-    if (positionOf(permissions, id) < 0) {
+  /** Returns the position of the permission with this id, or throws a 404. */
+  private static int ensurePermissionExists(List<Map<String, Object>> permissions, String id) {
+    int position = positionOf(permissions, id);
+    if (position < 0) {
       throw new SolrException(
           SolrException.ErrorCode.NOT_FOUND, "No permission exists with id [" + id + "]");
     }
+    return position;
   }
 
   private static int positionOf(List<Map<String, Object>> permissions, String id) {
@@ -177,14 +180,9 @@ public class Permissions extends AdminAPIBase implements AuthorizationPermission
   /** Reads the permissions with the index and id that edit commands address them by. */
   @SuppressWarnings("unchecked")
   private List<Map<String, Object>> fetchPermissions() {
-    // Bypass the ZooKeeper cache so reads observe completed writes.
     Map<String, Object> authorizationConf =
-        (Map<String, Object>)
-            securityConfHandler.getSecurityConfig(true).getData().get(AUTHORIZATION_KEY);
-    if (authorizationConf == null) {
-      return List.of();
-    }
-    Object permissions = authorizationConf.get("permissions");
+        SecuritySchemes.fetchPluginConfig(securityConfHandler, AUTHORIZATION_KEY, null);
+    Object permissions = authorizationConf == null ? null : authorizationConf.get("permissions");
     return permissions == null
         ? List.of()
         : RuleBasedAuthorizationPluginBase.addressablePermissions(

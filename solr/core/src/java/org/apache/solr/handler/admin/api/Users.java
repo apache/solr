@@ -110,15 +110,14 @@ public class Users extends AdminAPIBase implements AuthenticationUsersApi {
   /** Validates the scheme and that it stores users in Solr, and returns the resolved scheme. */
   private String requireUserStore(String scheme) {
     AuthenticationPlugin plugin = coreContainer.getAuthenticationPlugin();
-    boolean multiAuth = plugin instanceof MultiAuthPlugin;
-    scheme = SecuritySchemes.resolve(scheme, multiAuth);
-    if (multiAuth) {
-      plugin = ((MultiAuthPlugin) plugin).getPlugin(scheme);
+    scheme = SecuritySchemes.resolve(scheme, plugin instanceof MultiAuthPlugin);
+    if (plugin instanceof MultiAuthPlugin multiAuth) {
+      plugin = multiAuth.getPlugin(scheme);
     }
     if (!(plugin instanceof BasicAuthPlugin)) {
       throw new SolrException(
           SolrException.ErrorCode.NOT_FOUND,
-          multiAuth
+          scheme != null
               ? "Scheme [" + scheme + "] has no users in Solr"
               : "The authentication plugin has no users in Solr");
     }
@@ -131,11 +130,8 @@ public class Users extends AdminAPIBase implements AuthenticationUsersApi {
     }
   }
 
-  @SuppressWarnings("unchecked")
   private Map<String, Object> fetchCredentials(String scheme) {
-    Map<String, Object> pluginConf =
-        SecuritySchemes.fetchPluginConfig(securityConfHandler, AUTHENTICATION_KEY, scheme);
-    Object credentials = pluginConf == null ? null : pluginConf.get("credentials");
-    return credentials == null ? Map.of() : (Map<String, Object>) credentials;
+    return SecuritySchemes.fetchPluginMap(
+        securityConfHandler, AUTHENTICATION_KEY, scheme, "credentials");
   }
 }

@@ -42,7 +42,6 @@ import org.apache.solr.security.RuleBasedAuthorizationPlugin;
 /** V2 APIs for user role assignments, using the existing security configuration commands. */
 public class Roles extends AdminAPIBase implements AuthorizationRolesApi {
   private static final String AUTHORIZATION_KEY = "authorization";
-  private static final String SET_USER_ROLE = "set-user-role";
 
   private final SecurityConfHandler securityConfHandler;
 
@@ -91,7 +90,7 @@ public class Roles extends AdminAPIBase implements AuthorizationRolesApi {
         solrQueryRequest,
         AUTHORIZATION_KEY,
         List.of(
-            SecuritySchemes.command(SET_USER_ROLE, scheme, Map.of(username, requestBody.roles))));
+            SecuritySchemes.command("set-user-role", scheme, Map.of(username, requestBody.roles))));
     return response;
   }
 
@@ -106,22 +105,22 @@ public class Roles extends AdminAPIBase implements AuthorizationRolesApi {
     securityConfHandler.editSecurityConfig(
         solrQueryRequest,
         AUTHORIZATION_KEY,
-        List.of(SecuritySchemes.command(SET_USER_ROLE, scheme, revokeRoles)));
+        List.of(SecuritySchemes.command("set-user-role", scheme, revokeRoles)));
     return response;
   }
 
   /** Validates the scheme and that it stores role assignments, and returns the resolved scheme. */
   private String requireRoleStore(String scheme) {
     AuthorizationPlugin plugin = coreContainer.getAuthorizationPlugin();
-    boolean multiAuth = plugin instanceof MultiAuthRuleBasedAuthorizationPlugin;
-    scheme = SecuritySchemes.resolve(scheme, multiAuth);
-    if (multiAuth) {
-      plugin = ((MultiAuthRuleBasedAuthorizationPlugin) plugin).getPlugin(scheme);
+    scheme =
+        SecuritySchemes.resolve(scheme, plugin instanceof MultiAuthRuleBasedAuthorizationPlugin);
+    if (plugin instanceof MultiAuthRuleBasedAuthorizationPlugin multiAuth) {
+      plugin = multiAuth.getPlugin(scheme);
     }
     if (!(plugin instanceof RuleBasedAuthorizationPlugin)) {
       throw new SolrException(
           SolrException.ErrorCode.NOT_FOUND,
-          multiAuth
+          scheme != null
               ? "Scheme [" + scheme + "] has no user roles in Solr"
               : "The authorization plugin has no user roles in Solr");
     }
@@ -135,12 +134,9 @@ public class Roles extends AdminAPIBase implements AuthorizationRolesApi {
     }
   }
 
-  @SuppressWarnings("unchecked")
   private Map<String, Object> fetchUserRoleMap(String scheme) {
-    Map<String, Object> pluginConf =
-        SecuritySchemes.fetchPluginConfig(securityConfHandler, AUTHORIZATION_KEY, scheme);
-    Object userRole = pluginConf == null ? null : pluginConf.get("user-role");
-    return userRole == null ? Map.of() : (Map<String, Object>) userRole;
+    return SecuritySchemes.fetchPluginMap(
+        securityConfHandler, AUTHORIZATION_KEY, scheme, "user-role");
   }
 
   private static List<String> normalizeToList(Object rolesValue) {

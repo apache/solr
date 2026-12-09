@@ -31,11 +31,12 @@ public class PermissionDefinition extends PermissionAttributes {
   @JsonProperty("before")
   public String before;
 
-  // Unknown fields are collected only so the server can reject them with a clear error; they are
-  // not part of the API, so the schema does not advertise additional properties.
   private final Map<String, Object> unknownFields = new LinkedHashMap<>();
 
-  /** Request fields that match none of the above, kept so the server can reject them. */
+  /**
+   * Request fields that match none of the above, kept only so the server can reject them. They are
+   * not part of the API, so the schema does not advertise additional properties.
+   */
   public Map<String, Object> unknownProperties() {
     return unknownFields;
   }

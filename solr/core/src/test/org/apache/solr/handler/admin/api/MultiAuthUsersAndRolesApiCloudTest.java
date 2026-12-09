@@ -20,8 +20,6 @@ import static org.apache.solr.security.Sha256AuthenticationProvider.getSaltedHas
 
 import java.util.List;
 import java.util.Map;
-import org.apache.solr.client.api.model.GetUserRolesResponse;
-import org.apache.solr.client.api.model.ListUserRolesResponse;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.AuthenticationApi;
@@ -110,45 +108,54 @@ public class MultiAuthUsersAndRolesApiCloudTest extends SolrCloudTestCase {
     return request;
   }
 
-  private static List<String> listUsers(String scheme) throws Exception {
-    var list = asAdmin(new AuthenticationApi.ListUsers());
-    list.setScheme(scheme);
-    return sorted(list.process(cluster.getSolrClient()).users);
+  private static AuthenticationApi.ListUsers listUsers(String scheme) {
+    var request = asAdmin(new AuthenticationApi.ListUsers());
+    request.setScheme(scheme);
+    return request;
   }
 
-  private static ListUserRolesResponse listUserRoles(String scheme) throws Exception {
-    var list = asAdmin(new AuthorizationApi.ListUserRoles());
-    list.setScheme(scheme);
-    return list.process(cluster.getSolrClient());
+  private static AuthorizationApi.ListUserRoles listUserRoles(String scheme) {
+    var request = asAdmin(new AuthorizationApi.ListUserRoles());
+    request.setScheme(scheme);
+    return request;
   }
 
-  private static AuthorizationApi.GetUserRoles getUserRoles(String scheme, String username) {
-    var get = asAdmin(new AuthorizationApi.GetUserRoles(username));
-    get.setScheme(scheme);
-    return get;
+  private static List<String> users(String scheme) throws Exception {
+    return listUsers(scheme).process(cluster.getSolrClient()).users.stream().sorted().toList();
+  }
+
+  private static Map<String, List<String>> userRoles(String scheme) throws Exception {
+    return listUserRoles(scheme).process(cluster.getSolrClient()).userRoles;
+  }
+
+  private static void assertStatus(int code, SolrRequest<?> request) {
+    assertEquals(
+        code,
+        expectThrows(RemoteSolrException.class, () -> request.process(cluster.getSolrClient()))
+            .code());
   }
 
   @Test
   public void testUsersAreIsolatedPerScheme() throws Exception {
     var client = cluster.getSolrClient();
-    assertEquals(List.of(ADMIN_USER), listUsers("basic"));
-    assertEquals(List.of(SEED_USER), listUsers("other"));
+    assertEquals(List.of(ADMIN_USER), users("basic"));
+    assertEquals(List.of(SEED_USER), users("other"));
 
     var create = asAdmin(new AuthenticationApi.CreateOrUpdateUser("newuser"));
     create.setScheme("other");
     create.setPassword("NewUserPass123");
     create.process(client);
-    assertEquals(List.of("newuser", SEED_USER), listUsers("other"));
-    assertEquals(List.of(ADMIN_USER), listUsers("basic"));
+    assertEquals(List.of("newuser", SEED_USER), users("other"));
+    assertEquals(List.of(ADMIN_USER), users("basic"));
 
     var get = asAdmin(new AuthenticationApi.GetUser("newuser"));
     get.setScheme("basic");
-    assertEquals(404, expectThrows(RemoteSolrException.class, () -> get.process(client)).code());
+    assertStatus(404, get);
 
     var delete = asAdmin(new AuthenticationApi.DeleteUser("newuser"));
     delete.setScheme("other");
     delete.process(client);
-    assertEquals(List.of(SEED_USER), listUsers("other"));
+    assertEquals(List.of(SEED_USER), users("other"));
   }
 
   @Test
@@ -160,48 +167,34 @@ public class MultiAuthUsersAndRolesApiCloudTest extends SolrCloudTestCase {
     setRoles.setRoles(List.of("dev"));
     setRoles.process(client);
 
-    GetUserRolesResponse otherRoles = getUserRoles("other", SEED_USER).process(client);
-    assertEquals(List.of("dev"), otherRoles.roles);
-    var basicRoles = getUserRoles("basic", SEED_USER);
-    assertEquals(
-        404, expectThrows(RemoteSolrException.class, () -> basicRoles.process(client)).code());
+    var getOther = asAdmin(new AuthorizationApi.GetUserRoles(SEED_USER));
+    getOther.setScheme("other");
+    assertEquals(List.of("dev"), getOther.process(client).roles);
+    var getBasic = asAdmin(new AuthorizationApi.GetUserRoles(SEED_USER));
+    getBasic.setScheme("basic");
+    assertStatus(404, getBasic);
 
-    assertEquals(List.of("dev"), listUserRoles("other").userRoles.get(SEED_USER));
-    assertFalse(listUserRoles("basic").userRoles.containsKey(SEED_USER));
+    assertEquals(List.of("dev"), userRoles("other").get(SEED_USER));
+    assertFalse(userRoles("basic").containsKey(SEED_USER));
 
     var delete = asAdmin(new AuthorizationApi.DeleteUserRoles(SEED_USER));
     delete.setScheme("other");
     delete.process(client);
-    assertFalse(listUserRoles("other").userRoles.containsKey(SEED_USER));
-  }
-
-  private static List<String> sorted(List<String> values) {
-    return values.stream().sorted().toList();
+    assertFalse(userRoles("other").containsKey(SEED_USER));
   }
 
   @Test
   public void testUnknownSchemeIsNotFound() throws Exception {
-    var client = cluster.getSolrClient();
-    var listUsers = asAdmin(new AuthenticationApi.ListUsers());
-    listUsers.setScheme("nope");
-    assertEquals(
-        404, expectThrows(RemoteSolrException.class, () -> listUsers.process(client)).code());
-
+    assertStatus(404, listUsers("nope"));
     var setRoles = asAdmin(new AuthorizationApi.SetUserRoles(SEED_USER));
     setRoles.setScheme("nope");
     setRoles.setRoles(List.of("admin"));
-    assertEquals(
-        404, expectThrows(RemoteSolrException.class, () -> setRoles.process(client)).code());
+    assertStatus(404, setRoles);
   }
 
   @Test
   public void testMissingSchemeIsBadRequest() throws Exception {
-    var client = cluster.getSolrClient();
-    var listUsers = asAdmin(new AuthenticationApi.ListUsers());
-    assertEquals(
-        400, expectThrows(RemoteSolrException.class, () -> listUsers.process(client)).code());
-    var listRoles = asAdmin(new AuthorizationApi.ListUserRoles());
-    assertEquals(
-        400, expectThrows(RemoteSolrException.class, () -> listRoles.process(client)).code());
+    assertStatus(400, listUsers(null));
+    assertStatus(400, listUserRoles(null));
   }
 }

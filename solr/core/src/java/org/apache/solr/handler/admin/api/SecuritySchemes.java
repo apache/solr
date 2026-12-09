@@ -21,7 +21,9 @@ import java.util.Locale;
 import java.util.Map;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.util.CommandOperation;
+import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.handler.admin.SecurityConfHandler;
+import org.apache.solr.security.MultiAuthPlugin;
 
 /**
  * Resolves the optional {@code scheme} parameter of the user and role APIs.
@@ -35,7 +37,7 @@ final class SecuritySchemes {
 
   /** Validates {@code scheme} against whether the plugin is multi-scheme, and returns it. */
   static String resolve(String scheme, boolean multiScheme) {
-    if (multiScheme && (scheme == null || scheme.isBlank())) {
+    if (multiScheme && StrUtils.isBlank(scheme)) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST,
           "Missing required parameter 'scheme'; the configured plugin has multiple schemes");
@@ -67,15 +69,25 @@ final class SecuritySchemes {
     if (conf == null || scheme == null) {
       return conf;
     }
-    Object schemes = conf.get("schemes");
+    Object schemes = conf.get(MultiAuthPlugin.PROPERTY_SCHEMES);
     if (schemes instanceof Collection<?> schemeList) {
       for (Object s : schemeList) {
         if (s instanceof Map<?, ?> schemeConf
-            && scheme.equalsIgnoreCase(String.valueOf(schemeConf.get("scheme")))) {
+            && scheme.equalsIgnoreCase(
+                String.valueOf(schemeConf.get(MultiAuthPlugin.PROPERTY_SCHEME)))) {
           return (Map<String, Object>) schemeConf;
         }
       }
     }
     return null;
+  }
+
+  /** Reads a map-valued key of the plugin configuration for {@code scheme}, or an empty map. */
+  @SuppressWarnings("unchecked")
+  static Map<String, Object> fetchPluginMap(
+      SecurityConfHandler securityConfHandler, String section, String scheme, String key) {
+    Map<String, Object> pluginConf = fetchPluginConfig(securityConfHandler, section, scheme);
+    Object value = pluginConf == null ? null : pluginConf.get(key);
+    return value == null ? Map.of() : (Map<String, Object>) value;
   }
 }

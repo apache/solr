@@ -22,8 +22,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import org.apache.solr.SolrTestCase;
-import org.apache.solr.client.api.model.ListUserRolesResponse;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.AuthorizationApi;
@@ -51,12 +51,24 @@ public class UserRolesAPITest extends SolrTestCase {
     return request;
   }
 
+  private static Map<String, List<String>> userRoles() throws Exception {
+    return authed(new AuthorizationApi.ListUserRoles())
+        .process(solrTestRule.getAdminClient())
+        .userRoles;
+  }
+
+  private static void assertStatus(int code, SolrRequest<?> request) {
+    assertEquals(
+        code,
+        expectThrows(
+                RemoteSolrException.class, () -> request.process(solrTestRule.getAdminClient()))
+            .code());
+  }
+
   @Test
   public void testRolesLifecycle() throws Exception {
     var client = solrTestRule.getAdminClient();
-    ListUserRolesResponse initialList =
-        authed(new AuthorizationApi.ListUserRoles()).process(client);
-    assertFalse(initialList.userRoles.containsKey("harry"));
+    assertFalse(userRoles().containsKey("harry"));
 
     var setRoles = authed(new AuthorizationApi.SetUserRoles("harry"));
     setRoles.setRoles(List.of("dev"));
@@ -65,39 +77,25 @@ public class UserRolesAPITest extends SolrTestCase {
     assertThat(
         authed(new AuthorizationApi.GetUserRoles("harry")).process(client).roles,
         containsInAnyOrder("dev"));
-    ListUserRolesResponse afterSetList =
-        authed(new AuthorizationApi.ListUserRoles()).process(client);
-    assertThat(afterSetList.userRoles.get("harry"), containsInAnyOrder("dev"));
-    assertThat(afterSetList.userRoles.get(SecurityJson.USER), containsInAnyOrder("admin"));
+    assertThat(userRoles().get("harry"), containsInAnyOrder("dev"));
+    assertThat(userRoles().get(SecurityJson.USER), containsInAnyOrder("admin"));
 
     authed(new AuthorizationApi.DeleteUserRoles("harry")).process(client);
-
-    ListUserRolesResponse afterDeleteList =
-        authed(new AuthorizationApi.ListUserRoles()).process(client);
-    assertFalse(afterDeleteList.userRoles.containsKey("harry"));
+    assertFalse(userRoles().containsKey("harry"));
   }
 
   @Test
   public void testUserWithoutRolesIsNotFound() throws Exception {
-    var client = solrTestRule.getAdminClient();
-    var get = authed(new AuthorizationApi.GetUserRoles("no-roles"));
-    assertEquals(404, expectThrows(RemoteSolrException.class, () -> get.process(client)).code());
-    var delete = authed(new AuthorizationApi.DeleteUserRoles("no-roles"));
-    assertEquals(404, expectThrows(RemoteSolrException.class, () -> delete.process(client)).code());
+    assertStatus(404, authed(new AuthorizationApi.GetUserRoles("no-roles")));
+    assertStatus(404, authed(new AuthorizationApi.DeleteUserRoles("no-roles")));
   }
 
   @Test
   public void testSchemeRejectedWithoutMultiAuth() throws Exception {
-    var client = solrTestRule.getAdminClient();
     var setRoles = authed(new AuthorizationApi.SetUserRoles("harry"));
     setRoles.setScheme("basic");
     setRoles.setRoles(List.of("dev"));
-    assertEquals(
-        400, expectThrows(RemoteSolrException.class, () -> setRoles.process(client)).code());
-    assertFalse(
-        authed(new AuthorizationApi.ListUserRoles())
-            .process(client)
-            .userRoles
-            .containsKey("harry"));
+    assertStatus(400, setRoles);
+    assertFalse(userRoles().containsKey("harry"));
   }
 }
