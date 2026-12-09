@@ -516,6 +516,15 @@ public class CollectionHandlingUtils {
     failureMap(results).add(requestKey(nodeName, coreNodeName), value);
   }
 
+  static Object getRequestFailure(NamedList<Object> results, String nodeName, String coreNodeName) {
+    @SuppressWarnings("unchecked")
+    SimpleOrderedMap<Object> failure = (SimpleOrderedMap<Object>) results.get("failure");
+    if (failure == null) {
+      return null;
+    }
+    return failure.get(requestKey(nodeName, coreNodeName));
+  }
+
   static void addSuccess(
       NamedList<Object> results, String nodeName, String coreNodeName, Object value) {
     successMap(results).add(requestKey(nodeName, coreNodeName), value);
@@ -812,11 +821,8 @@ public class CollectionHandlingUtils {
 
     private void waitForAsyncCallsToComplete(NamedList<Object> results) {
       for (AsyncCmdInfo asyncCmdInfo : shardAsyncCmds) {
-        Object failure =
-            results._get("failure/" + requestKey(asyncCmdInfo.nodeName, asyncCmdInfo.coreNodeName));
-        // Do not wait for Async calls that have already failed
-        if (failure != null) {
-          return;
+        if (getRequestFailure(results, asyncCmdInfo.nodeName, asyncCmdInfo.coreNodeName) != null) {
+          continue;
         }
         final String node = asyncCmdInfo.nodeName;
         final String coreNodeName = asyncCmdInfo.coreNodeName;
