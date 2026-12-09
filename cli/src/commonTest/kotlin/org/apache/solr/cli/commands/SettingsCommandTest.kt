@@ -99,4 +99,42 @@ class SettingsCommandTest {
         val nodeSection = result.out.substringAfter("Passed to the nodes as system properties:")
         assertTrue(line(nodeSection.trimStart(), "solr.autoSoftCommit.maxTime").matches(Regex("""\S+\s+3000\s+\(config file\)""")), result.out)
     }
+
+    @Test
+    fun checkPassesValidSettings() {
+        val result = settings("check", env = withConfig("solr.port: 8999\nsolr.autoSoftCommit.maxTime: 3000\n"))
+        assertEquals(0, result.code, result.all)
+        assertContains(result.out, "The settings are valid.")
+    }
+
+    @Test
+    fun checkFailsOnUnusableValues() {
+        val env = withConfig("solr.port: 70000\nsolr.ssl.enabled: yes\nsolr.ssl.key-store: /no/such/keystore.p12\nlogging: true\n") +
+            mapOf("SOLR_HEAP_DUMP_ENABLED" to "1")
+        val result = settings("check", env = env)
+        assertEquals(1, result.code, result.all)
+        assertContains(result.err, "Error: solr.port (config file): 70000 is no port")
+        assertContains(result.err, "Error: solr.ssl.enabled (config file): Invalid value 'yes'")
+        assertContains(result.err, "Error: solr.heap-dump.enabled (env SOLR_HEAP_DUMP_ENABLED): Invalid value '1'")
+        assertContains(result.err, "Error: solr.ssl.key-store (config file): /no/such/keystore.p12 does not exist.")
+        assertContains(result.err, "Error: logging (config file): no setting")
+        assertContains(result.err, "5 errors, 0 warnings.")
+        assertFalse("Ignoring 'logging'" in result.all, "reported once, as an error")
+    }
+
+    @Test
+    fun checkWarnsAboutAlmostSettings() {
+        val result = settings("check", env = withConfig("solr.prot: 8999\n") + mapOf("SOLR_ZK_HOTS" to "zk:2181", "SOLR_INCLUDE" to "x"))
+        assertEquals(0, result.code, result.all)
+        assertContains(result.out, "Warning: solr.prot (config file): passed to the nodes as a system property; did you mean solr.port?")
+        assertContains(result.out, "Warning: SOLR_ZK_HOTS (env): no setting; did you mean SOLR_ZK_HOST?")
+        assertContains(result.out, "The settings are valid, with 2 warnings.")
+    }
+
+    @Test
+    fun httpsNeedsAKeyStore() {
+        val result = settings("check", env = mapOf("SOLR_SSL_ENABLED" to "true"))
+        assertEquals(1, result.code, result.all)
+        assertContains(result.err, "solr.ssl.enabled is true, but solr.ssl.key-store names no key store.")
+    }
 }

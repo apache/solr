@@ -41,3 +41,6 @@ Show and check the settings of bin/solr, from environment variables and the conf
 
 xref:cli/solr-settings-show.adoc[show]::
   Print every setting that has a value, where the value comes from (an environment variable, the config file or the default), and the config file keys passed to the nodes. Passwords and credentials are masked.
+
+xref:cli/solr-settings-check.adoc[check]::
+  Check the settings: values of the wrong type, ports out of range, files that do not exist, HTTPS without a key store, config file keys nothing reads, and keys or environment variables spelled almost like a setting. Exits with 1 on errors.

@@ -341,6 +341,9 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - New `solr settings show [--only-set]` prints every setting that has a value, where the value comes
   from (an environment variable, the config file or the default) and the config file keys passed to
   the nodes; passwords, credentials and secret `-D` assignments are masked
+- New `solr settings check` reports values of the wrong type, ports out of range, missing files, HTTPS
+  without a key store, ignored config file keys, and config file keys and `SOLR_*` environment
+  variables within two edits of a setting; it exits with 1 on errors
 
 ## Tests
 
