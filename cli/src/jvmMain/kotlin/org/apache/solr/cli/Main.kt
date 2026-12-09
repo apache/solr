@@ -32,6 +32,14 @@ import org.apache.solr.cli.settings.CliSettings
 import org.apache.solr.cli.commands.ApiCommand
 import org.apache.solr.cli.commands.AssertCommand
 import org.apache.solr.cli.commands.AuthCommand
+import org.apache.solr.cli.commands.auth.RoleCommand
+import org.apache.solr.cli.commands.auth.RoleGrantCommand
+import org.apache.solr.cli.commands.auth.RoleRevokeCommand
+import org.apache.solr.cli.commands.auth.UserAddCommand
+import org.apache.solr.cli.commands.auth.UserCommand
+import org.apache.solr.cli.commands.auth.UserListCommand
+import org.apache.solr.cli.commands.auth.UserPasswdCommand
+import org.apache.solr.cli.commands.auth.UserRemoveCommand
 import org.apache.solr.cli.commands.CreateCommand
 import org.apache.solr.cli.commands.DeleteCommand
 import org.apache.solr.cli.commands.ExampleCommand
@@ -158,6 +166,8 @@ fun solrCommand(
             .subcommands(
                 EnableCommand(),
                 DisableCommand(),
+                UserCommand().subcommands(UserAddCommand(), UserListCommand(), UserPasswdCommand(), UserRemoveCommand()),
+                RoleCommand().subcommands(RoleGrantCommand(), RoleRevokeCommand()),
             ),
         SuspendingCompletionCommand(
             help = "Print a tab completion script for bash, zsh or fish. In bash, for example, run: eval \"$(bin/solr completion bash)\"",

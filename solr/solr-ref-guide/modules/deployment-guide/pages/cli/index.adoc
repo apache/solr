@@ -32,9 +32,17 @@ Each command has its own reference page.
 
 |xref:cli/solr-api.adoc[bin/solr api] |Send a GET request to a Solr API and print the answer.
 |xref:cli/solr-assert.adoc[bin/solr assert] |Assert conditions about the user, directories and running Solr nodes.
-|xref:cli/solr-auth.adoc[bin/solr auth] |Enable or disable basic authentication in SolrCloud, and point the CLI's config file at the credentials.
+|xref:cli/solr-auth.adoc[bin/solr auth] |Enable or disable basic authentication in SolrCloud, point the CLI's config file at the credentials, and manage users and roles.
 |xref:cli/solr-auth-disable.adoc[bin/solr auth disable] |Disable authentication: empty security.json and comment out the auth settings of the config file.
 |xref:cli/solr-auth-enable.adoc[bin/solr auth enable] |Enable basic authentication: write security.json with a user holding every role, the credentials into basicAuth.conf, and the auth settings into the config file.
+|xref:cli/solr-auth-role.adoc[bin/solr auth role] |Grant roles to users and revoke them, for the rule-based authorization plugin.
+|xref:cli/solr-auth-role-grant.adoc[bin/solr auth role grant] |Grant roles to a user.
+|xref:cli/solr-auth-role-revoke.adoc[bin/solr auth role revoke] |Revoke roles of a user.
+|xref:cli/solr-auth-user.adoc[bin/solr auth user] |Add, list and remove the users of basic authentication, and change their passwords.
+|xref:cli/solr-auth-user-add.adoc[bin/solr auth user add] |Add a user to basic authentication, with roles if given; asks for the password.
+|xref:cli/solr-auth-user-list.adoc[bin/solr auth user list] |List the users of basic authentication with their roles.
+|xref:cli/solr-auth-user-passwd.adoc[bin/solr auth user passwd] |Change the password of a user of basic authentication; asks for the new password.
+|xref:cli/solr-auth-user-remove.adoc[bin/solr auth user remove] |Remove a user from basic authentication, with its roles.
 |xref:cli/solr-completion.adoc[bin/solr completion] |Print a tab completion script for bash, zsh or fish.
 |xref:cli/solr-config.adoc[bin/solr config] |Show and check the settings of bin/solr, from environment variables and the config file, or change a collection's configuration.
 |xref:cli/solr-config-check.adoc[bin/solr config check] |Check the settings: values of the wrong type, ports out of range, files that do not exist, HTTPS without a key store, config file keys nothing reads, and keys or environment variables spelled almost like a setting.
