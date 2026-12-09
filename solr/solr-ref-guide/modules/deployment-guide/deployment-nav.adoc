@@ -30,6 +30,7 @@
 **** xref:cli/solr-config-check.adoc[check]
 **** xref:cli/solr-config-collection.adoc[collection]
 **** xref:cli/solr-config-migrate.adoc[migrate]
+**** xref:cli/solr-config-schema.adoc[schema]
 **** xref:cli/solr-config-show.adoc[show]
 *** xref:cli/solr-create.adoc[create]
 *** xref:cli/solr-delete.adoc[delete]

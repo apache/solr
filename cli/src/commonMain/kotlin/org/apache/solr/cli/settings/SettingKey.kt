@@ -36,13 +36,18 @@ fun envNameOf(key: String): String {
 class SettingKey<T> private constructor(
     val key: String,
     val default: T?,
-    val isBoolean: Boolean,
-    /** Whether the value is a list of items. */
-    val isList: Boolean = false,
+    /** What kind of value the setting takes. */
+    val type: SettingType,
     // a list's separators may be whitespace that trimming would lose; its parser drops blank items
     private val trimmed: Boolean = true,
     private val parser: (String) -> T,
 ) {
+
+    /** Whether the setting switches something on or off. */
+    val isBoolean: Boolean get() = type == SettingType.BOOLEAN
+
+    /** Whether the value is a list of items. */
+    val isList: Boolean get() = type == SettingType.LIST
 
     /** Environment variable that carries this setting. */
     val envName: String = envNameOf(key)
@@ -61,16 +66,16 @@ class SettingKey<T> private constructor(
 
     companion object {
         fun string(key: String, default: String? = null) =
-            SettingKey(key, default, false) { it }
+            SettingKey(key, default, SettingType.STRING) { it }
 
         fun int(key: String, default: Int? = null) =
-            SettingKey(key, default, false) { it.toInt() }
+            SettingKey(key, default, SettingType.INTEGER) { it.toInt() }
 
         fun long(key: String, default: Long? = null) =
-            SettingKey(key, default, false) { it.toLong() }
+            SettingKey(key, default, SettingType.INTEGER) { it.toLong() }
 
         fun boolean(key: String, default: Boolean? = null) =
-            SettingKey(key, default, true) {
+            SettingKey(key, default, SettingType.BOOLEAN) {
                 when (it.lowercase()) {
                     "true" -> true
                     "false" -> false
@@ -79,9 +84,12 @@ class SettingKey<T> private constructor(
             }
 
         /** A whitespace separated list; a list of the config file keeps its items, spaces and all. */
-        fun list(key: String, default: List<String>? = null) = SettingKey(key, default, false, isList = true, trimmed = false, parser = ::listItems)
+        fun list(key: String, default: List<String>? = null) = SettingKey(key, default, SettingType.LIST, trimmed = false, parser = ::listItems)
     }
 }
+
+/** The kinds of setting values. */
+enum class SettingType { STRING, INTEGER, BOOLEAN, LIST }
 
 /** What separates the items of a config file list in its raw value. */
 internal const val LIST_SEPARATOR = "\n"

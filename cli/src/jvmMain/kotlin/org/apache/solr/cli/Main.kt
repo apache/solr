@@ -74,6 +74,7 @@ import org.apache.solr.cli.commands.config.CollectionConfigCommand
 import org.apache.solr.cli.commands.config.ConfigCommand
 import org.apache.solr.cli.commands.config.CheckCommand as ConfigCheckCommand
 import org.apache.solr.cli.commands.config.MigrateCommand as ConfigMigrateCommand
+import org.apache.solr.cli.commands.config.SchemaCommand as ConfigSchemaCommand
 import org.apache.solr.cli.commands.config.ShowCommand as ConfigShowCommand
 import org.apache.solr.cli.commands.service.InstallCommand as ServiceInstallCommand
 import org.apache.solr.cli.commands.service.UninstallCommand as ServiceUninstallCommand
@@ -109,6 +110,7 @@ fun solrCommand(
                 ConfigShowCommand(),
                 ConfigCheckCommand(),
                 ConfigMigrateCommand(),
+                ConfigSchemaCommand(),
                 CollectionConfigCommand(),
             ),
         ZookeeperCommand()

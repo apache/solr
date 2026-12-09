@@ -48,5 +48,8 @@ xref:cli/solr-config-check.adoc[check]::
 xref:cli/solr-config-migrate.adoc[migrate]::
   Turn the solr.in.sh or solr.in.cmd of an earlier Solr into a YAML config file, with renamed variables under their new keys. What has no setting is listed, also as comments in the file.
 
+xref:cli/solr-config-schema.adoc[schema]::
+  Print a JSON Schema of the config file, for editors that complete and check YAML, such as with the comment # yaml-language-server: $schema=solr-config.schema.json
+
 xref:cli/solr-config-collection.adoc[collection]::
   Set or unset a property of a collection's configuration with the Config API.

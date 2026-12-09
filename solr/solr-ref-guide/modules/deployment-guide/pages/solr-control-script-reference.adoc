@@ -60,6 +60,15 @@ In an environment variable, the items of a list are separated by whitespace.
 
 Point every invocation at the same file, for example with `export SOLR_CONFIG=/etc/default/solr.yaml`, so that `start`, `stop` and the other commands agree on the port, ZooKeeper and credentials.
 
+Editors that check YAML against a JSON Schema, such as VS Code with the YAML extension or IntelliJ IDEA, complete and check the keys of the config file with the schema that `bin/solr config schema` prints:
+
+[source,bash]
+----
+bin/solr config schema > /etc/default/solr-config.schema.json
+----
+
+Name the schema in the first line of the config file: `# yaml-language-server: $schema=solr-config.schema.json`.
+
 === Profiles
 
 A config file can hold profiles: named sets of settings, such as the ZooKeeper and credentials of each cluster you work with.

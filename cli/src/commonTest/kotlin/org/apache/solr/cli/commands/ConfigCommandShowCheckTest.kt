@@ -30,7 +30,13 @@ import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.files.SystemTemporaryDirectory
 import kotlinx.io.writeString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.apache.solr.cli.runCli
+import org.apache.solr.cli.settings.SettingKeys
 import org.apache.solr.cli.testing.FakePlatformServices
 
 class ConfigCommandShowCheckTest {
@@ -177,5 +183,21 @@ class ConfigCommandShowCheckTest {
         val (code, output) = solr(listOf("--profile", "qa", "config", "show"), emptyMap())
         assertEquals(1, code, output)
         assertContains(output, "The config file has no profile 'qa'; its profiles are prod, test.")
+    }
+
+    @Test
+    fun schemaDescribesEverySetting() {
+        val result = settings("schema")
+        assertEquals(0, result.code, result.all)
+        val schema = Json.parseToJsonElement(result.out).jsonObject
+        val properties = schema["properties"]!!.jsonObject
+        assertEquals("integer", properties["solr.port"]!!.jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals(8983, properties["solr.port"]!!.jsonObject["default"]!!.jsonPrimitive.int)
+        assertEquals("boolean", properties["solr.ssl.enabled"]!!.jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals("Environment variable SOLR_ZK_HOST.", properties["solr.zk.host"]!!.jsonObject["description"]!!.jsonPrimitive.content)
+        assertTrue(SettingKeys.all.all { it.key in properties })
+        assertEquals("#/\$defs/profile", properties["profiles"]!!.jsonObject["additionalProperties"]!!.jsonObject["\$ref"]!!.jsonPrimitive.content)
+        assertEquals(false, schema["additionalProperties"]!!.jsonPrimitive.boolean)
+        assertTrue("profiles" !in schema["\$defs"]!!.jsonObject["profile"]!!.jsonObject["properties"]!!.jsonObject)
     }
 }
