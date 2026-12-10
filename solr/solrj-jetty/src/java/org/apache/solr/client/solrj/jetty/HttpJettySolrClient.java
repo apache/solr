@@ -296,14 +296,11 @@ public class HttpJettySolrClient extends HttpSolrClient {
       HTTP2Client http2client = new HTTP2Client(clientConnector);
       transport = new HttpClientTransportOverHTTP2(http2client);
       httpClient = new HttpClient(transport);
-      httpClient.setMaxConnectionsPerDestination(
-          builder.maxHttp2ConnectionsPerHost != null
-              ? builder.maxHttp2ConnectionsPerHost
-              : DEFAULT_MAX_HTTP2_CONNECTIONS_PER_HOST);
+      httpClient.setMaxConnectionsPerDestination(builder.getMaxHttp2ConnectionsPerHost());
     }
 
-    if (builder.connectionMaxDurationMillis != null && builder.connectionMaxDurationMillis > 0) {
-      long maxDurationMillis = builder.connectionMaxDurationMillis;
+    long maxDurationMillis = builder.getConnectionMaxDurationMillis();
+    if (maxDurationMillis > 0) {
       ConnectionPool.Factory poolFactory = transport.getConnectionPoolFactory();
       transport.setConnectionPoolFactory(
           destination -> {
@@ -327,8 +324,8 @@ public class HttpJettySolrClient extends HttpSolrClient {
         asyncTracker.getMaxRequestsQueuedPerDestination());
     httpClient.setUserAgentField(new HttpField(HttpHeader.USER_AGENT, USER_AGENT));
     httpClient.setConnectTimeout(builder.getConnectionTimeoutMillis());
-    if (builder.connectionIdleTimeoutMillis != null && builder.connectionIdleTimeoutMillis > 0) {
-      long connectionIdleTimeoutMillis = builder.connectionIdleTimeoutMillis;
+    long connectionIdleTimeoutMillis = builder.getConnectionIdleTimeoutMillis();
+    if (connectionIdleTimeoutMillis > 0) {
       httpClient.setIdleTimeout(connectionIdleTimeoutMillis);
       if (!builder.shouldUseHttp1_1()
           && connectionIdleTimeoutMillis <= builder.getIdleTimeoutMillis()) {
@@ -1194,6 +1191,13 @@ public class HttpJettySolrClient extends HttpSolrClient {
       return this;
     }
 
+    /** The maximum connection lifetime in milliseconds, or 0 if connections do not expire. */
+    public long getConnectionMaxDurationMillis() {
+      return connectionMaxDurationMillis != null && connectionMaxDurationMillis > 0
+          ? connectionMaxDurationMillis
+          : 0;
+    }
+
     /**
      * Set the maximum number of HTTP/2 connections opened per destination. Requests are multiplexed
      * over these connections. Has no effect when using HTTP/1.1; see {@link
@@ -1210,6 +1214,13 @@ public class HttpJettySolrClient extends HttpSolrClient {
       }
       this.maxHttp2ConnectionsPerHost = max;
       return this;
+    }
+
+    /** The maximum number of HTTP/2 connections per destination. */
+    public int getMaxHttp2ConnectionsPerHost() {
+      return maxHttp2ConnectionsPerHost != null
+          ? maxHttp2ConnectionsPerHost
+          : DEFAULT_MAX_HTTP2_CONNECTIONS_PER_HOST;
     }
 
     /**
@@ -1231,6 +1242,13 @@ public class HttpJettySolrClient extends HttpSolrClient {
         this.connectionIdleTimeoutMillis = 1L;
       }
       return this;
+    }
+
+    /** The connection idle timeout in milliseconds, or 0 if idle connections are not closed. */
+    public long getConnectionIdleTimeoutMillis() {
+      return connectionIdleTimeoutMillis != null && connectionIdleTimeoutMillis > 0
+          ? connectionIdleTimeoutMillis
+          : 0;
     }
 
     private HttpCookieStore getCookieStore() {
@@ -1306,9 +1324,9 @@ public class HttpJettySolrClient extends HttpSolrClient {
           || sslConfig != null
           || cookieStore != null
           || keyStoreReloadIntervalSecs != null
-          || (connectionMaxDurationMillis != null && connectionMaxDurationMillis > 0)
+          || getConnectionMaxDurationMillis() > 0
           || maxHttp2ConnectionsPerHost != null
-          || (connectionIdleTimeoutMillis != null && connectionIdleTimeoutMillis > 0);
+          || getConnectionIdleTimeoutMillis() > 0;
     }
   }
 
