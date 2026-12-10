@@ -62,8 +62,9 @@ class SelfSignedStoresTest {
       files.forEach { assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(it)), it.toString()) }
       assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(dir)))
     } else {
-      val owner = Files.getOwner(dir)
-      // keytool writes the key store with what the directory hands down: the owner alone
+      // the user, not the owner: Windows makes the Administrators group the owner of an admin's files
+      val owner = dir.fileSystem.userPrincipalLookupService.lookupPrincipalByName(System.getProperty("user.name"))
+      // keytool writes the key store with what the directory hands down: the user alone
       assertEquals(
         listOf(owner),
         Files.getFileAttributeView(dir, AclFileAttributeView::class.java).acl
