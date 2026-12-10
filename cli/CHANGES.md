@@ -132,6 +132,8 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - `start` in the foreground stops the node when the CLI is ended by a signal (`SIGTERM`, Ctrl+C)
 - Discovery only takes a process for a Solr node if it names its port with `-Dsolr.port.listen`, so
   `stop --all` leaves other Jetty applications alone
+- On Linux the command line of a process is read from `/proc/<pid>/cmdline`, so a node whose command
+  line is longer than the 4096 bytes the JDK reads is still found (the fix of #5466 for the Java tools)
 
 ## `start example`
 
@@ -354,6 +356,9 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
   for an include script of earlier versions, with renamed variables under their keys
 - Profiles: the config file's `profiles` map holds named sets of settings; the one chosen with
   `--profile`, `SOLR_PROFILE` or `solr.profile` wins over the file's top-level settings
+- A config file key that is no setting of the CLI and starts with `solr.` reaches the nodes as a system
+  property, before `solr.opts` and `-D` options so that those still win; other unknown keys are
+  reported
 - New `solr config schema` prints a JSON Schema of the config file for editors
 - `--output json` on `status`, `version`, `zk ls` and `package list-installed`/`list-available`
 - New `solr logs [-p port] [-n count] [--level level] [-f]` prints and follows `solr.log`
