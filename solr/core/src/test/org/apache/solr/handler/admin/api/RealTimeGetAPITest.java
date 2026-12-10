@@ -47,6 +47,9 @@ public class RealTimeGetAPITest extends SolrTestCase {
   private static final String CORE = "rtg";
   private static final String DATE = "2024-01-02T03:04:05Z";
   private static final byte[] BINARY = "binary value".getBytes(StandardCharsets.UTF_8);
+  private static final String JSON = "{\"color\":\"red\",\"sizes\":[1,2]}";
+  private static final Map<String, Object> PARSED_JSON =
+      Map.of("color", "red", "sizes", List.of(1, 2));
 
   @ClassRule public static SolrJettyTestRule solrTestRule = new SolrJettyTestRule();
 
@@ -77,6 +80,16 @@ public class RealTimeGetAPITest extends SolrTestCase {
     other.setField("id", "other");
     other.setField("name_s", "other document");
     client.add(other);
+
+    final var json = new SolrInputDocument();
+    json.setField("id", "json");
+    json.setField("meta_s", JSON);
+    client.add(json);
+
+    final var notJson = new SolrInputDocument();
+    notJson.setField("id", "notJson");
+    notJson.setField("meta_s", "not json");
+    client.add(notJson);
     client.commit();
   }
 
@@ -108,6 +121,41 @@ public class RealTimeGetAPITest extends SolrTestCase {
     request.setFl("id,count_i");
 
     assertEquals(Map.of("id", "typed", "count_i", 42), request.process(client()).document);
+  }
+
+  @Test
+  public void testGetDocumentWithJsonTransformer() throws Exception {
+    final var request = new DocumentsApi.GetDocument(IndexType.CORE, CORE, "json");
+    request.setFl("id,meta_s:[json]");
+
+    assertEquals(PARSED_JSON, request.process(client()).document.get("meta_s"));
+  }
+
+  @Test
+  public void testGetDocumentWithoutJsonTransformerReturnsString() throws Exception {
+    final var doc =
+        new DocumentsApi.GetDocument(IndexType.CORE, CORE, "json").process(client()).document;
+
+    assertEquals(JSON, doc.get("meta_s"));
+  }
+
+  @Test
+  public void testJsonTransformerOnInvalidJsonReturnsString() throws Exception {
+    final var request = new DocumentsApi.GetDocument(IndexType.CORE, CORE, "notJson");
+    request.setFl("id,meta_s:[json]");
+
+    assertEquals("not json", request.process(client()).document.get("meta_s"));
+  }
+
+  @Test
+  public void testListDocumentsWithJsonTransformer() throws Exception {
+    final var request =
+        new DocumentsApi.ListDocuments(IndexType.CORE, CORE, List.of("json", "other"));
+    request.setFl("id,meta_s:[json]");
+    final var documents = request.process(client()).documents;
+
+    assertEquals(Map.of("id", "json", "meta_s", PARSED_JSON), documents.get(0));
+    assertEquals(Map.of("id", "other"), documents.get(1));
   }
 
   @Test

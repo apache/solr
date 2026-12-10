@@ -249,10 +249,6 @@ Both APIs use the same `/get` handler and return the same documents, but their r
 |Ids containing `/`
 |Supported
 |Use the `ids` parameter, since the path form cannot contain an encoded `/`
-
-|Raw-output transformers such as `[json]`
-|Value is embedded as JSON
-|Value is returned as a string
 |===
 
 [WARNING]
