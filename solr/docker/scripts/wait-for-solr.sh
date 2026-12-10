@@ -14,17 +14,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# A helper script to wait for solr
-#
-# Usage: wait-for-solr.sh [--max-attempts count] [--wait-seconds seconds] [--solr-url url]
-# Deprecated usage: wait-for-solr.sh [ max_attempts [ wait_seconds ] ]
+# Waits until Solr answers on its URL; 'solr assert --started' does the work.
 
 set -euo pipefail
 
 SCRIPT="$0"
 
 if [[ "${VERBOSE:-}" == "yes" ]]; then
-    set -x
+  set -x
 fi
 
 function usage {
@@ -60,17 +57,14 @@ EOM
      solr_url="$2";
      shift 2
      ;;
-
    --max-attempts)
      max_attempts="$2";
      shift 2;
      ;;
-
    --wait-seconds)
      wait_seconds="$2";
      shift 2;
      ;;
-
   * )
     # deprecated invocation, kept for backwards compatibility
     max_attempts=$1;
@@ -79,7 +73,6 @@ EOM
     shift 2;
     break;
     ;;
-
   esac
 done
 
@@ -91,22 +84,8 @@ fi
 grep -q -E '^[0-9]+$' <<<"$wait_seconds" || usage "--wait-seconds $wait_seconds: not a number"
 grep -q -E '^https?://' <<<"$solr_url" || usage "--solr-url $solr_url: not a URL"
 
-((attempts_left=max_attempts))
-while (( attempts_left > 0 )); do
-  if wget -q -O - "$solr_url" | grep -i solr >/dev/null; then
-    break
-  fi
-  (( attempts_left-- ))
-  if (( attempts_left == 0 )); then
-    echo "Solr is still not running; giving up"
-    exit 1
-  fi
-  if (( attempts_left == 1 )); then
-    attempts=attempt
-  else
-    attempts=attempts
-  fi
-  echo "Solr is not running yet on $solr_url. $attempts_left $attempts left"
-  sleep "$wait_seconds"
-done
+if ! solr assert --started "$solr_url" --timeout "$(( max_attempts * wait_seconds * 1000 ))" >/dev/null; then
+  echo "Solr is still not running on $solr_url; giving up"
+  exit 1
+fi
 echo "Solr is running on $solr_url"

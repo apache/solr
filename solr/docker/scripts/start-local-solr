@@ -23,10 +23,12 @@ if [[ "${VERBOSE:-}" == "yes" ]]; then
 fi
 
 echo "Running solr in the background. Logs are in /var/solr/logs"
-SOLR_BIND_HOST="${SOLR_LOCAL_HOST:-localhost}" solr start --user-managed
-max_try=${MAX_TRY:-12}
-wait_seconds=${WAIT_SECONDS:-5}
-if ! wait-for-solr.sh --max-attempts "$max_try" --wait-seconds "$wait_seconds"; then
+# solr start returns once Solr answers; MAX_TRY times WAIT_SECONDS bounds the wait if given
+wait_args=()
+if [[ -n "${MAX_TRY:-}" || -n "${WAIT_SECONDS:-}" ]]; then
+  wait_args=(--wait "$(( ${MAX_TRY:-12} * ${WAIT_SECONDS:-5} ))")
+fi
+if ! SOLR_BIND_HOST="${SOLR_LOCAL_HOST:-localhost}" solr start --user-managed "${wait_args[@]}"; then
     echo "Could not start Solr."
     if [ -f "/var/solr/logs/solr.log" ]; then
         echo "Here is the log:"
