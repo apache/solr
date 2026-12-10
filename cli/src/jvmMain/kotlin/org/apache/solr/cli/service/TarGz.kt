@@ -51,24 +51,28 @@ internal object TarGz {
           'g', 'K' -> input.readBody(size)
 
           '0', '\u0000', '5' -> {
-            val name = longName ?: headerName(header)
+            extractEntry(input, archive, dir, root, longName ?: headerName(header), type, size)
             longName = null
-            val target = root.resolve(name).normalize()
-            if (name.startsWith("/") || !target.startsWith(root) || target == root && type != '5') {
-              throw CliktError("The archive entry $name would be extracted outside $dir; not extracting $archive.")
-            }
-            if (type == '5') {
-              Files.createDirectories(target)
-            } else {
-              Files.createDirectories(target.parent)
-              Files.copy(Bounded(input, size), target, StandardCopyOption.REPLACE_EXISTING)
-              input.skipFully(padding(size))
-            }
           }
 
           else -> throw CliktError("The archive entry ${longName ?: headerName(header)} is a link or a special file; not extracting $archive.")
         }
       }
+    }
+  }
+
+  /** Writes the directory or regular file [name] of [archive], whose body [input] is at, below [root]. */
+  private fun extractEntry(input: InputStream, archive: Path, dir: Path, root: Path, name: String, type: Char, size: Long) {
+    val target = root.resolve(name).normalize()
+    if (name.startsWith("/") || !target.startsWith(root) || target == root && type != '5') {
+      throw CliktError("The archive entry $name would be extracted outside $dir; not extracting $archive.")
+    }
+    if (type == '5') {
+      Files.createDirectories(target)
+    } else {
+      Files.createDirectories(target.parent)
+      Files.copy(Bounded(input, size), target, StandardCopyOption.REPLACE_EXISTING)
+      input.skipFully(padding(size))
     }
   }
 
