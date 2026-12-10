@@ -101,6 +101,17 @@ Javadocs published for earlier releases are unaffected, so existing links to tho
 
 Searching from any Javadoc page now covers the whole API rather than the one module.
 
+=== CurrencyFieldType sub-fields get docValues
+
+With `luceneMatchVersion` 10.6 or later, `CurrencyFieldType` indexes its amount and currency code sub-fields with docValues when their dynamic fields declare them (SOLR-15358).
+It never wrote them before, so with the defaults of schema version 1.7 (docValues on, `uninvertible="false"`), as in `sample_techproducts_configs`, range queries, existence queries, sorting and `currency()` on a currency field failed.
+
+Configsets with an older `luceneMatchVersion` index as before.
+To fix these queries there, raise `luceneMatchVersion` to 10.6 and reindex into a new collection, or set `docValues="false"` and `uninvertible="true"` on the sub-field dynamic fields.
+Raising `luceneMatchVersion` without reindexing makes Lucene reject new documents, because the documents already in the index have no docValues on those fields.
+
+From schema version 1.6, `fl=*` also returns sub-fields with docValues; set `useDocValuesAsStored="false"` on them, as `sample_techproducts_configs` now does.
+
 == Configuration Changes
 
 === Language-Specific Fields Moved to `_multilingual`

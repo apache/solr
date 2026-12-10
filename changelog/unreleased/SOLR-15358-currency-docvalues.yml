@@ -1,7 +1,7 @@
 title: >
-  CurrencyFieldType now writes docValues for its sub-fields when they declare them; with schema 1.7
-  defaults, range queries, sorting and currency() on currency fields failed. Indexes whose currency
-  sub-fields declare docValues must be reindexed.
+  CurrencyFieldType now writes docValues for its sub-fields when they declare them and
+  luceneMatchVersion is 10.6 or later; with schema 1.7 defaults, range queries, sorting and
+  currency() on currency fields failed. Configsets with an older luceneMatchVersion index as before.
 type: fixed
 authors:
   - name: Adrian Antal
