@@ -21,7 +21,7 @@ import io.ktor.network.selector.SelectorManager
 import io.ktor.network.sockets.aSocket
 import io.ktor.network.sockets.openReadChannel
 import io.ktor.network.sockets.openWriteChannel
-import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.readBuffer
 import io.ktor.utils.io.writeStringUtf8
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.seconds
@@ -42,7 +42,7 @@ internal suspend fun fourLetterWord(host: String, port: Int, word: String): Stri
       try {
         socket.openWriteChannel(autoFlush = true).writeStringUtf8(word)
         // the server answers and closes the connection
-        socket.openReadChannel().readRemaining().readString()
+        socket.openReadChannel().readBuffer().readString()
       } finally {
         socket.close()
       }

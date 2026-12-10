@@ -61,7 +61,7 @@ internal class VersionCommand : SuspendingCliktCommand(name = "version") {
   private val output by outputFormatOption()
 
   override suspend fun run() {
-    val client = SolrVersion.require(instance.context().installDir).toString()
+    val client = SolrVersion.require(instance.context().installDir)
     val url = solrUrl
     if (output == OutputFormat.JSON) {
       val server = url?.let { serverVersion(it) }

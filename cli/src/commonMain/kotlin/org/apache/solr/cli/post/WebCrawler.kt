@@ -33,7 +33,7 @@ import io.ktor.http.contentLength
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLParameter
 import io.ktor.http.takeFrom
-import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.readBuffer
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.io.readByteArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -218,7 +218,7 @@ internal class WebCrawler(
         return Page(UNSUPPORTED_MEDIA_TYPE, redirect = redirect)
       }
       val length = response.contentLength()
-      val content = if (length != null && length > maxPageBytes) null else response.bodyAsChannel().readRemaining(maxPageBytes + 1).readByteArray()
+      val content = if (length != null && length > maxPageBytes) null else response.bodyAsChannel().readBuffer(maxPageBytes + 1).readByteArray()
       if (content == null || content.size > maxPageBytes) {
         warn("Skipping $current, which is larger than $maxPageBytes bytes")
         return Page(PAYLOAD_TOO_LARGE, redirect = redirect)
