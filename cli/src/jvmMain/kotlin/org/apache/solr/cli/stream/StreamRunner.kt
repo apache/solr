@@ -49,7 +49,7 @@ import org.apache.solr.client.solrj.io.stream.expr.StreamFactory
 internal class SolrJStreamEngine(connection: String, credentials: String?) : StreamEngine {
 
   private val http = HttpJdkSolrClient.Builder().withOptionalBasicAuthCredentials(credentials).build()
-  private val cache = SolrClientCache(http).apply { if (credentials != null) setBasicAuthCredentials(credentials) }
+  private val cache = SolrClientCache(http) // its clients take the credentials of http
   private val factory: StreamFactory = DefaultStreamFactory()
     .withDefaultSolrConnection(CloudSolrClient.CloudSolrClientConnection.parse(connection))
     .withFunctionName("stdin", StandardInStream::class.java)

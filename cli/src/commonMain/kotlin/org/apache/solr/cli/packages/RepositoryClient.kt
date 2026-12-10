@@ -27,7 +27,7 @@ import io.ktor.http.URLBuilder
 import io.ktor.http.Url
 import io.ktor.http.isSuccess
 import io.ktor.http.takeFrom
-import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.readBuffer
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.io.readByteArray
 
@@ -60,7 +60,7 @@ internal class RepositoryClient(engine: HttpClientEngine, timeoutMillis: Long) :
       throw CliktError("Could not read $url: ${e.message}", e)
     }
     if (!response.status.isSuccess()) throw CliktError("Could not read $url: HTTP ${response.status.value}")
-    val bytes = response.bodyAsChannel().readRemaining(MAX_REPOSITORY_FILE_BYTES + 1).readByteArray()
+    val bytes = response.bodyAsChannel().readBuffer(MAX_REPOSITORY_FILE_BYTES + 1).readByteArray()
     if (bytes.size > MAX_REPOSITORY_FILE_BYTES) throw CliktError("$url is larger than $MAX_REPOSITORY_FILE_BYTES bytes")
     return bytes
   }

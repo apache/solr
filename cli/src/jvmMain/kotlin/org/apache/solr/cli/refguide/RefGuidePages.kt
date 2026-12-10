@@ -69,7 +69,7 @@ private fun renderPage(command: BaseCliktCommand<*>, context: Context, path: Lis
 
     append("\n== Synopsis\n\n....\n").append(synopsis(title, options, arguments, subcommands)).append("\n....\n")
 
-    command.commandHelp(context).trim().takeIf { it.isNotEmpty() }?.let {
+    command.help(context).trim().takeIf { it.isNotEmpty() }?.let {
       append("\n== Description\n\n").append(escape(it)).append('\n')
     }
     if (options.isNotEmpty()) {
@@ -87,7 +87,7 @@ private fun renderPage(command: BaseCliktCommand<*>, context: Context, path: Lis
         append("  ").append(escape(sub.help.trim())).append('\n')
       }
     }
-    command.commandHelpEpilog(context).trimIndent().trim().takeIf { it.isNotEmpty() }?.let {
+    command.helpEpilog(context).trimIndent().trim().takeIf { it.isNotEmpty() }?.let {
       append("\n== Notes\n\n....\n").append(it).append("\n....\n")
     }
   }
