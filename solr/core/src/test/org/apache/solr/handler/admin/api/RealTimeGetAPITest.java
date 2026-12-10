@@ -284,23 +284,79 @@ public class RealTimeGetAPITest extends SolrTestCase {
     assertTrue(ex.getMessage(), ex.getMessage().contains("ids"));
   }
 
+  @Test
+  public void testAcceptHeaderSelectsResponseFormat() throws Exception {
+    final HttpResponse<String> xml = get("/documents/json?fl=id,meta_s:[json]", "application/xml");
+    assertEquals(xml.body(), 200, xml.statusCode());
+    assertTrue(
+        xml.headers().firstValue("Content-Type").orElse(""),
+        xml.headers().firstValue("Content-Type").orElse("").startsWith("application/xml"));
+    assertTrue(xml.body(), xml.body().contains("<str name=\"id\">json</str>"));
+
+    final HttpResponse<String> json = get("/documents/json", "application/json");
+    assertTrue(
+        json.headers().firstValue("Content-Type").orElse(""),
+        json.headers().firstValue("Content-Type").orElse("").startsWith("application/json"));
+  }
+
+  @Test
+  public void testAppliesParamSets() throws Exception {
+    // useParams is applied with the handler's configured defaults, appends and invariants
+    final URI configUri =
+        URI.create(solrTestRule.getJetty().getBaseUrl() + "/" + CORE + "/config/params");
+    final HttpResponse<String> created =
+        send(
+            HttpRequest.newBuilder(configUri)
+                .header("Content-Type", "application/json")
+                .POST(
+                    HttpRequest.BodyPublishers.ofString(
+                        "{\"set\":{\"hideOther\":{\"fq\":\"-id:other\"}}}"))
+                .build());
+    assertEquals(created.body(), 200, created.statusCode());
+
+    assertEquals(200, get("/documents/other", "application/json").statusCode());
+    assertEquals(404, get("/documents/other?useParams=hideOther", "application/json").statusCode());
+  }
+
+  @Test
+  public void testListDocumentsIgnoresIdParam() throws Exception {
+    final HttpResponse<String> response = get("/documents?ids=typed&id=other", "application/json");
+    assertEquals(response.body(), 200, response.statusCode());
+    final Map<?, ?> body = new ObjectMapper().readValue(response.body(), Map.class);
+    assertEquals(1, ((Number) body.get("numFound")).intValue());
+    assertEquals("typed", ((Map<?, ?>) ((List<?>) body.get("documents")).get(0)).get("id"));
+  }
+
+  @Test
+  public void testRejectsInternalRtgParams() throws Exception {
+    final HttpResponse<String> response =
+        get("/documents/typed?getInputDocument=typed", "application/json");
+    assertEquals(response.body(), 400, response.statusCode());
+    assertTrue(response.body(), response.body().contains("getInputDocument"));
+  }
+
   /** Fetches a document via plain HTTP, without the {@code wt} param the generated client adds. */
   private static Map<?, ?> getWithoutWt(String id, String query) throws Exception {
+    final HttpResponse<String> response = get("/documents/" + id + "?" + query, "*/*");
+    assertEquals(response.body(), 200, response.statusCode());
+    return (Map<?, ?>)
+        ((Map<?, ?>) new ObjectMapper().readValue(response.body(), Map.class)).get("document");
+  }
+
+  /** Sends a v2 GET for {@code path} under the core, with the given {@code Accept} header. */
+  private static HttpResponse<String> get(String path, String accept) throws Exception {
     final URI uri =
         URI.create(
             solrTestRule.getJetty().getBaseURLV2()
                 + "/cores/"
                 + CORE
-                + "/documents/"
-                + id
-                + "?"
-                + query.replace("[", "%5B").replace("]", "%5D").replace(" ", "%20"));
+                + path.replace("[", "%5B").replace("]", "%5D").replace(" ", "%20"));
+    return send(HttpRequest.newBuilder(uri).header("Accept", accept).build());
+  }
+
+  private static HttpResponse<String> send(HttpRequest request) throws Exception {
     try (HttpClient http = HttpClient.newHttpClient()) {
-      final HttpResponse<String> response =
-          http.send(HttpRequest.newBuilder(uri).build(), HttpResponse.BodyHandlers.ofString());
-      assertEquals(response.body(), 200, response.statusCode());
-      return (Map<?, ?>)
-          ((Map<?, ?>) new ObjectMapper().readValue(response.body(), Map.class)).get("document");
+      return http.send(request, HttpResponse.BodyHandlers.ofString());
     }
   }
 

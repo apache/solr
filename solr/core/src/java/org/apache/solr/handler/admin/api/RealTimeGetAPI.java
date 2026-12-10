@@ -16,8 +16,13 @@
  */
 package org.apache.solr.handler.admin.api;
 
+import static org.apache.solr.client.api.util.Constants.JAVABIN_CONTENT_TYPE_V2;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.core.Context;
+import jakarta.ws.rs.core.HttpHeaders;
+import jakarta.ws.rs.core.MediaType;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -41,6 +46,7 @@ import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrException.ErrorCode;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.handler.RealTimeGetHandler;
 import org.apache.solr.jersey.PermissionName;
@@ -71,6 +77,19 @@ public class RealTimeGetAPI extends JerseyResource implements RealTimeGetApi {
 
   private static final String RTG_HANDLER_PATH = "/get";
 
+  /**
+   * RTG params for internal use (e.g. by SolrCloud recovery), only supported by v1 {@code /get}.
+   */
+  private static final List<String> UNSUPPORTED_PARAMS =
+      List.of(
+          "getInputDocument",
+          "getVersions",
+          "getFingerprint",
+          "getUpdates",
+          "checkCanHandleVersionRanges");
+
+  @Context private HttpHeaders httpHeaders;
+
   private final SolrCore solrCore;
   private final SolrQueryRequest solrQueryRequest;
   private final SolrQueryResponse solrQueryResponse;
@@ -93,17 +112,15 @@ public class RealTimeGetAPI extends JerseyResource implements RealTimeGetApi {
   @PermissionName(PermissionNameProvider.Name.READ_PERM)
   public GetDocumentResponse getDocument(String id, String fieldList) throws Exception {
     final var response = instantiateJerseyResponse(GetDocumentResponse.class);
-    final var params = jsonParams();
+    final var params = requestParams();
     params.remove("ids");
     params.set("id", id);
-    solrQueryRequest.setParams(params);
-
-    getHandler().handleRequestBody(solrQueryRequest, solrQueryResponse);
+    final DocumentConverter converter = handle(params);
 
     if (!(solrQueryResponse.getValues().get("doc") instanceof SolrDocument doc)) {
       throw new SolrException(ErrorCode.NOT_FOUND, "No document found with id: " + id);
     }
-    response.document = documentConverter().toMap(doc, solrQueryResponse.getReturnFields());
+    response.document = converter.toMap(doc, solrQueryResponse.getReturnFields());
     return response;
   }
 
@@ -122,11 +139,10 @@ public class RealTimeGetAPI extends JerseyResource implements RealTimeGetApi {
       throw new SolrException(ErrorCode.BAD_REQUEST, "Missing required parameter: ids");
     }
     final var response = instantiateJerseyResponse(ListDocumentsResponse.class);
-    solrQueryRequest.setParams(jsonParams());
+    final var params = requestParams();
+    params.remove("id");
+    final DocumentConverter converter = handle(params);
 
-    getHandler().handleRequestBody(solrQueryRequest, solrQueryResponse);
-
-    final var converter = documentConverter();
     response.documents = new ArrayList<>();
     if (solrQueryResponse.getValues().get("response") instanceof SolrDocumentList docs) {
       response.numFound = docs.getNumFound();
@@ -150,29 +166,68 @@ public class RealTimeGetAPI extends JerseyResource implements RealTimeGetApi {
             + solrCore.getName());
   }
 
-  /**
-   * Copies the request's params, defaulting {@code wt} to {@code json}: v2 responses are JSON
-   * unless another format is requested, and transformers such as {@code [json]} and {@code [geo]}
-   * choose their output based on {@code wt}.
-   */
-  private ModifiableSolrParams jsonParams() {
+  /** Copies the request's params, rejecting the RTG params that the v2 API doesn't support. */
+  private ModifiableSolrParams requestParams() {
     final var params = new ModifiableSolrParams(solrQueryRequest.getParams());
-    if (params.get(CommonParams.WT) == null) {
-      params.set(CommonParams.WT, "json");
+    for (String name : UNSUPPORTED_PARAMS) {
+      if (params.get(name) != null) {
+        throw new SolrException(
+            ErrorCode.BAD_REQUEST, "Parameter '" + name + "' is not supported by this API");
+      }
     }
     return params;
   }
 
-  private DocumentConverter documentConverter() {
-    final String wt = solrQueryRequest.getParams().get(CommonParams.WT);
+  /**
+   * Runs the RTG handler with {@code params} plus the handler's configured params, then restores
+   * the request's original params, and returns a converter for the handler's documents.
+   *
+   * <p>While the handler runs, {@code wt} is set to the response format, since transformers such as
+   * {@code [json]} and {@code [geo]} choose their output based on it. It is removed afterwards so
+   * that it doesn't override the client's {@code Accept} header.
+   */
+  private DocumentConverter handle(ModifiableSolrParams params) throws Exception {
+    final RealTimeGetHandler handler = getHandler();
+    final SolrParams originalParams = solrQueryRequest.getParams();
+    final String format = responseFormat(originalParams);
+    params.set(CommonParams.WT, format);
+    solrQueryRequest.setParams(params);
+    try {
+      handler.applyConfiguredParams(solrQueryRequest);
+      handler.handleRequestBody(solrQueryRequest, solrQueryResponse);
+    } finally {
+      solrQueryRequest.setParams(originalParams);
+    }
+
     final ReturnFields returnFields = solrQueryResponse.getReturnFields();
     final DocTransformer transformer = returnFields.getTransformer();
     // Raw fields (e.g. fl=meta:[json]) hold serialized JSON, embedded as-is in JSON responses only
     final Collection<String> rawFields =
-        transformer == null || (wt != null && !"json".equals(wt))
-            ? Set.of()
-            : transformer.getRawFields();
+        transformer == null || !"json".equals(format) ? Set.of() : transformer.getRawFields();
     return new DocumentConverter(solrQueryRequest.getSchema(), returnFields, rawFields);
+  }
+
+  /** The response format: {@code wt} if given, else from the {@code Accept} header, else JSON. */
+  private String responseFormat(SolrParams params) {
+    final String wt = params.get(CommonParams.WT);
+    if (wt != null) {
+      return wt;
+    }
+    if (httpHeaders != null) {
+      for (MediaType type : httpHeaders.getAcceptableMediaTypes()) {
+        if (type.isCompatible(MediaType.APPLICATION_JSON_TYPE)) {
+          return "json";
+        }
+        if (type.isCompatible(MediaType.APPLICATION_XML_TYPE)
+            || type.isCompatible(MediaType.TEXT_XML_TYPE)) {
+          return "xml";
+        }
+        if (JAVABIN_CONTENT_TYPE_V2.equals(type.getType() + "/" + type.getSubtype())) {
+          return "javabin";
+        }
+      }
+    }
+    return "json";
   }
 
   /**
