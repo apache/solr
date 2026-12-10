@@ -17,9 +17,12 @@
 package org.apache.solr.handler.component;
 
 import java.util.Arrays;
+import java.util.Map;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -103,7 +106,8 @@ public class SearchRequestListenerManagerTest extends SolrTestCase {
     manager.add(recorder);
     blockWorker();
     offer("event2", recorder);
-    offer("event3", recorder);
+    CompletableFuture.runAsync(() -> offer("event3", recorder), ForkJoinPool.commonPool())
+        .get(DELIVERY_TIMEOUT_MS, TimeUnit.MILLISECONDS);
     release.countDown();
     assertEquals("event2", recorder.next());
     assertEquals(1, manager.lost());
@@ -111,57 +115,33 @@ public class SearchRequestListenerManagerTest extends SolrTestCase {
   }
 
   @Test
-  public void testOfferDoesNotBlockWhenFull() throws Exception {
-    manager = new SearchRequestListenerManager(1);
-    Recorder recorder = new Recorder();
-    manager.add(recorder);
-    blockWorker();
-    offer("event2", recorder);
-    ExecutorService executor =
-        ExecutorUtil.newMDCAwareSingleThreadExecutor(new SolrNamedThreadFactory("offer"));
-    try {
-      Future<?> full = executor.submit(() -> offer("event3", recorder));
-      full.get(DELIVERY_TIMEOUT_MS, TimeUnit.MILLISECONDS);
-    } finally {
-      release.countDown();
-      ExecutorUtil.shutdownAndAwaitTermination(executor);
+  public void testFailingListenerKeepsWorker() throws Exception {
+    Map<String, SearchRequestListener> failing =
+        Map.of(
+            "AssertionError",
+            (info, captured) -> {
+              throw new AssertionError("listener error");
+            },
+            "StackOverflowError",
+            (info, captured) -> {
+              throw new StackOverflowError("listener error");
+            },
+            "interrupt",
+            (info, captured) -> Thread.currentThread().interrupt());
+    for (Map.Entry<String, SearchRequestListener> entry : failing.entrySet()) {
+      manager = new SearchRequestListenerManager(10);
+      Recorder recorder = new Recorder();
+      manager.add(entry.getValue());
+      manager.add(recorder);
+      offer("event1", entry.getValue(), recorder);
+      assertEquals(entry.getKey(), "event1", recorder.next());
+      offer("event2", entry.getValue(), recorder);
+      assertEquals(entry.getKey(), "event2", recorder.next());
+      Thread first = recorder.threads.take();
+      assertSame(entry.getKey(), first, recorder.threads.take());
+      assertNotSame(entry.getKey(), Thread.currentThread(), first);
+      manager.close();
     }
-    assertEquals(1, manager.lost());
-  }
-
-  @Test
-  public void testListenerErrorKeepsWorker() throws Exception {
-    manager = new SearchRequestListenerManager(10);
-    SearchRequestListener failing =
-        (info, captured) -> {
-          throw new AssertionError("listener error");
-        };
-    Recorder recorder = new Recorder();
-    manager.add(failing);
-    manager.add(recorder);
-    offer("event1", failing, recorder);
-    offer("event2", failing, recorder);
-    assertEquals("event1", recorder.next());
-    assertEquals("event2", recorder.next());
-    Thread first = recorder.threads.take();
-    assertSame(first, recorder.threads.take());
-    assertNotSame(Thread.currentThread(), first);
-  }
-
-  @Test
-  public void testStackOverflowInListenerKeepsWorker() throws Exception {
-    manager = new SearchRequestListenerManager(10);
-    SearchRequestListener failing =
-        (info, captured) -> {
-          throw new StackOverflowError("listener error");
-        };
-    Recorder recorder = new Recorder();
-    manager.add(failing);
-    manager.add(recorder);
-    offer("event1", failing, recorder);
-    offer("event2", failing, recorder);
-    assertEquals("event1", recorder.next());
-    assertEquals("event2", recorder.next());
   }
 
   @Test
@@ -172,36 +152,6 @@ public class SearchRequestListenerManagerTest extends SolrTestCase {
     manager.add(recorder);
     assertTrue(manager.remove(recorder));
     assertFalse(manager.hasListeners());
-  }
-
-  @Test
-  public void testInterruptFromListenerKeepsWorker() throws Exception {
-    manager = new SearchRequestListenerManager(10);
-    SearchRequestListener interrupting = (info, captured) -> Thread.currentThread().interrupt();
-    Recorder recorder = new Recorder();
-    manager.add(interrupting);
-    manager.add(recorder);
-    offer("event1", interrupting, recorder);
-    assertEquals("event1", recorder.next());
-    offer("event2", interrupting, recorder);
-    assertEquals("event2", recorder.next());
-  }
-
-  @Test
-  public void testCloseDuringEventCountsIt() throws Exception {
-    manager = new SearchRequestListenerManager(10);
-    Recorder recorder = new Recorder();
-    manager.add(blocker);
-    manager.add(recorder);
-    offer("event1", blocker, recorder);
-    assertTrue(started.await(DELIVERY_TIMEOUT_MS, TimeUnit.MILLISECONDS));
-    Thread worker = manager.worker();
-    manager.close();
-    release.countDown();
-    worker.join(DELIVERY_TIMEOUT_MS);
-    assertFalse(worker.isAlive());
-    assertTrue(recorder.delivered.isEmpty());
-    assertEquals(1, manager.lost());
   }
 
   @Test
@@ -243,8 +193,10 @@ public class SearchRequestListenerManagerTest extends SolrTestCase {
   public void testCloseDiscardsAndRejectsAdd() throws Exception {
     manager = new SearchRequestListenerManager(10);
     Recorder recorder = new Recorder();
+    manager.add(blocker);
     manager.add(recorder);
-    blockWorker();
+    offer("event1", blocker, recorder);
+    assertTrue(started.await(DELIVERY_TIMEOUT_MS, TimeUnit.MILLISECONDS));
     offer("event2", recorder);
     Thread worker = manager.worker();
     assertNotNull(worker);
@@ -257,9 +209,9 @@ public class SearchRequestListenerManagerTest extends SolrTestCase {
     worker.join(DELIVERY_TIMEOUT_MS);
     assertFalse(worker.isAlive());
     assertTrue(recorder.delivered.isEmpty());
-    assertEquals(1, manager.lost());
-    offer("event3", recorder);
     assertEquals(2, manager.lost());
+    offer("event3", recorder);
+    assertEquals(3, manager.lost());
     expectThrows(IllegalStateException.class, () -> manager.add(new Recorder()));
   }
 }

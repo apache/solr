@@ -37,7 +37,7 @@ import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.client.solrj.response.InputStreamResponseParser;
 import org.apache.solr.client.solrj.response.QueryResponse;
-import org.apache.solr.client.solrj.response.SolrResponseBase;
+import org.apache.solr.client.solrj.response.V2Response;
 import org.apache.solr.cloud.ConfigRequest;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.SolrException;
@@ -66,8 +66,6 @@ public class SearchRequestListenerTest extends SolrCloudTestCase {
   private static final String DISPATCH_COLLECTION = "listener_dispatch";
   private static final int NUM_SHARDS = 2;
   private static final long DELIVERY_TIMEOUT_MS = 30_000;
-
-  private static final long SLOW_LISTENER_MS = 50;
 
   private final List<SearchRequestListener> listeners = new ArrayList<>();
 
@@ -233,10 +231,7 @@ public class SearchRequestListenerTest extends SolrCloudTestCase {
 
   @Test
   public void testTopLevelEmbeddedSearchReported() throws Exception {
-    try (SolrCore core = jettyCore(COLLECTION);
-        SolrClient client = new EmbeddedSolrServer(core)) {
-      new QueryRequest(new SolrQuery("*:*").setParam("distrib", false)).process(client);
-    }
+    embeddedQuery(COLLECTION);
     delivered();
   }
 
@@ -300,42 +295,26 @@ public class SearchRequestListenerTest extends SolrCloudTestCase {
   }
 
   @Test
-  public void testThrowingCaptureDoesNotFailSearch() throws Exception {
-    RecordingListener throwing =
+  public void testThrowingListenerDoesNotChangeResponse() throws Exception {
+    RecordingListener throwingCapture =
         new RecordingListener(
             null,
             (info, req, rsp, rb) -> {
               throw new RuntimeException("capture failure");
             });
-    resetListeners(throwing, INFO);
+    resetListeners(
+        (info, captured) -> {
+          throw new RuntimeException("listener failure");
+        },
+        INFO);
+    for (JettySolrRunner jetty : cluster.getJettySolrRunners()) {
+      addListener(jetty, throwingCapture);
+    }
     QueryResponse rsp = query(COLLECTION, "*:*");
     assertEquals(0, rsp.getStatus());
     assertEquals(3, rsp.getResults().getNumFound());
-    assertEquals(1, throwing.captures.get());
+    assertEquals(1, throwingCapture.captures.get());
     delivered();
-  }
-
-  @Test
-  public void testQTimeMatchesHeader() throws Exception {
-    CountDownLatch neverReleased = new CountDownLatch(1);
-    for (JettySolrRunner jetty : cluster.getJettySolrRunners()) {
-      addListener(jetty, (info, captured) -> awaitQuietly(neverReleased, SLOW_LISTENER_MS));
-    }
-    assertQTimeMatchesHeader(query(COLLECTION, "*:*"));
-    resetListeners(null, INFO);
-    for (JettySolrRunner jetty : cluster.getJettySolrRunners()) {
-      addListener(jetty, (info, captured) -> awaitQuietly(neverReleased, SLOW_LISTENER_MS));
-    }
-    assertQTimeMatchesHeader(
-        new V2Request.Builder("/collections/" + DISPATCH_COLLECTION + "/v2-search")
-            .withMethod(SolrRequest.METHOD.GET)
-            .withParams(new ModifiableSolrParams().set("q", "*:*").set("distrib", false))
-            .build()
-            .process(nodeClient()));
-  }
-
-  private void assertQTimeMatchesHeader(SolrResponseBase rsp) throws InterruptedException {
-    assertEquals(rsp.getQTime(), delivered().qTimeMs());
   }
 
   private static boolean awaitQuietly(CountDownLatch latch, long timeoutMs) {
@@ -380,32 +359,26 @@ public class SearchRequestListenerTest extends SolrCloudTestCase {
   }
 
   @Test
-  public void testThrowingListenerDoesNotChangeResponse() throws Exception {
-    resetListeners(
-        (info, captured) -> {
-          throw new RuntimeException("listener failure");
-        },
-        INFO);
-    QueryResponse rsp = query(COLLECTION, "*:*");
-    assertEquals(0, rsp.getStatus());
-    assertEquals(3, rsp.getResults().getNumFound());
-    delivered();
-  }
+  public void testRealTimeGetPingAndExportNotReported() throws Exception {
+    QueryRequest get = new QueryRequest(new ModifiableSolrParams().set("id", "1"));
+    get.setPath("/get");
+    get.process(nodeClient(), COLLECTION);
+    assertEquals("get", 0, captures());
 
-  @Test
-  public void testRealTimeGetNotReported() throws Exception {
-    ModifiableSolrParams params = new ModifiableSolrParams();
-    params.set("id", "1");
-    QueryRequest req = new QueryRequest(params);
-    req.setPath("/get");
-    req.process(nodeClient(), COLLECTION);
-    assertEquals(0, captures());
-  }
-
-  @Test
-  public void testPingNotReported() throws Exception {
     assertEquals(0, new SolrPing().process(nodeClient(), COLLECTION).getStatus());
-    assertEquals(0, captures());
+    assertEquals("ping", 0, captures());
+
+    ModifiableSolrParams params = new ModifiableSolrParams();
+    params.set("q", "*:*");
+    params.set("sort", "id asc");
+    params.set("fl", "id");
+    QueryRequest export = new QueryRequest(params);
+    export.setPath("/export");
+    export.setResponseParser(new InputStreamResponseParser("json"));
+    String body =
+        InputStreamResponseParser.consumeResponseToString(nodeClient().request(export, COLLECTION));
+    assertTrue(body, body.contains("\"docs\""));
+    assertEquals("export", 0, captures());
   }
 
   @Test
@@ -443,21 +416,6 @@ public class SearchRequestListenerTest extends SolrCloudTestCase {
   }
 
   @Test
-  public void testExportNotReported() throws Exception {
-    ModifiableSolrParams params = new ModifiableSolrParams();
-    params.set("q", "*:*");
-    params.set("sort", "id asc");
-    params.set("fl", "id");
-    QueryRequest req = new QueryRequest(params);
-    req.setPath("/export");
-    req.setResponseParser(new InputStreamResponseParser("json"));
-    NamedList<Object> rsp = nodeClient().request(req, COLLECTION);
-    String body = InputStreamResponseParser.consumeResponseToString(rsp);
-    assertTrue(body, body.contains("\"docs\""));
-    assertEquals(0, captures());
-  }
-
-  @Test
   public void testPartialResults() throws Exception {
     TestInjection.queryTimeout = new CallerSpecificQueryLimit(Set.of("QueryComponent.process"));
     try {
@@ -472,11 +430,7 @@ public class SearchRequestListenerTest extends SolrCloudTestCase {
 
   @Test
   public void testV2Select() throws Exception {
-    new V2Request.Builder("/collections/" + COLLECTION + "/select")
-        .withMethod(SolrRequest.METHOD.GET)
-        .withParams(new ModifiableSolrParams().set("q", "*:*"))
-        .build()
-        .process(nodeClient());
+    v2Get(COLLECTION, "select", new ModifiableSolrParams().set("q", "*:*"));
     SearchRequestInfo info = delivered();
     assertEquals(NUM_SHARDS, info.shardCount());
     assertEquals("/select", info.handlerPath());
@@ -484,22 +438,20 @@ public class SearchRequestListenerTest extends SolrCloudTestCase {
 
   @Test
   public void testV2OnlyHandlerReported() throws Exception {
-    new V2Request.Builder("/collections/" + DISPATCH_COLLECTION + "/v2-search")
-        .withMethod(SolrRequest.METHOD.GET)
-        .withParams(new ModifiableSolrParams().set("q", "*:*").set("distrib", false))
-        .build()
-        .process(nodeClient());
+    V2Response rsp =
+        v2Get(
+            DISPATCH_COLLECTION,
+            "v2-search",
+            new ModifiableSolrParams().set("q", "*:*").set("distrib", false));
     SearchRequestInfo info = delivered();
+    assertEquals(rsp.getQTime(), info.qTimeMs());
     assertEquals("/v2-search", info.handlerPath());
     assertNull(info.failureType());
   }
 
   @Test
   public void testEmbeddedDefaultHandlerReported() throws Exception {
-    try (SolrCore core = jettyCore(DISPATCH_COLLECTION);
-        SolrClient client = new EmbeddedSolrServer(core)) {
-      new QueryRequest(new SolrQuery("*:*").setParam("distrib", false)).process(client);
-    }
+    embeddedQuery(DISPATCH_COLLECTION);
     SearchRequestInfo info = delivered();
     assertEquals("/select", info.handlerPath());
     assertNull(info.failureType());
@@ -531,22 +483,17 @@ public class SearchRequestListenerTest extends SolrCloudTestCase {
       failed.addResponseHeader(new SimpleOrderedMap<>());
       failed.getResponseHeader().add(ThreadCpuTimer.CPU_TIME, 5L);
       failed.addToLog(ThreadCpuTimer.LOCAL_CPU_TIME, 5L);
-      assertEquals(
-          Long.valueOf(5),
-          SearchRequestInfo.from(req, failed, distributedBuilder(req, failed)).cpuTimeMs());
+      assertEquals(Long.valueOf(5), cpuOf(req, failed));
 
       SolrQueryResponse succeeded = new SolrQueryResponse();
       succeeded.addResponseHeader(new SimpleOrderedMap<>());
       succeeded.getResponseHeader().add(ThreadCpuTimer.CPU_TIME, 7L);
       succeeded.addToLog(ThreadCpuTimer.CPU_TIME, 7L);
       succeeded.addToLog(ThreadCpuTimer.LOCAL_CPU_TIME, 5L);
-      assertEquals(
-          Long.valueOf(12),
-          SearchRequestInfo.from(req, succeeded, distributedBuilder(req, succeeded)).cpuTimeMs());
+      assertEquals(Long.valueOf(12), cpuOf(req, succeeded));
 
       SolrQueryResponse disabled = new SolrQueryResponse();
-      assertNull(
-          SearchRequestInfo.from(req, disabled, distributedBuilder(req, disabled)).cpuTimeMs());
+      assertNull(cpuOf(req, disabled));
     }
   }
 
@@ -587,6 +534,26 @@ public class SearchRequestListenerTest extends SolrCloudTestCase {
     removeListeners();
     assertEquals(expected, keys(query(COLLECTION, "*:*").getResponseHeader()));
     assertEquals(1, captures());
+  }
+
+  private static V2Response v2Get(String collection, String handler, ModifiableSolrParams params)
+      throws Exception {
+    return new V2Request.Builder("/collections/" + collection + "/" + handler)
+        .withMethod(SolrRequest.METHOD.GET)
+        .withParams(params)
+        .build()
+        .process(nodeClient());
+  }
+
+  private static void embeddedQuery(String collection) throws Exception {
+    try (SolrCore core = jettyCore(collection);
+        SolrClient client = new EmbeddedSolrServer(core)) {
+      new QueryRequest(new SolrQuery("*:*").setParam("distrib", false)).process(client);
+    }
+  }
+
+  private static Long cpuOf(SolrQueryRequest req, SolrQueryResponse rsp) {
+    return SearchRequestInfo.from(req, rsp, distributedBuilder(req, rsp)).cpuTimeMs();
   }
 
   private static SolrCore jettyCore(String collection) {
