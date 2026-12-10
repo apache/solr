@@ -21,6 +21,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import org.apache.solr.cli.testing.FakeProcessManager
 
@@ -74,6 +75,7 @@ class InstanceStopperTest {
     assertEquals(listOf(10L to false, 10L to true), processes.terminated)
   }
 
+  @OptIn(ExperimentalCoroutinesApi::class) // testScheduler.currentTime
   @Test
   fun terminatesAtOnceWhenTheStopPortCannotBeReached() = runTest {
     val result = stopper(FakeSignal { false }).stop(10, 7983, "k", wait = 180.seconds)

@@ -22,7 +22,7 @@ import io.ktor.network.sockets.InetSocketAddress
 import io.ktor.network.sockets.aSocket
 import io.ktor.network.sockets.openReadChannel
 import io.ktor.network.sockets.openWriteChannel
-import io.ktor.utils.io.readUTF8Line
+import io.ktor.utils.io.readLine
 import io.ktor.utils.io.writeStringUtf8
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -44,7 +44,7 @@ class StopSignalTest {
     val serving = launch(Dispatchers.Default) {
       server.accept().let { socket ->
         val input = socket.openReadChannel()
-        val lines = listOf(input.readUTF8Line(), input.readUTF8Line())
+        val lines = listOf(input.readLine(), input.readLine())
         received.complete(lines)
         socket.openWriteChannel(autoFlush = true).writeStringUtf8("Stopping\n")
         socket.close()
