@@ -124,22 +124,17 @@ public class ZkDistributedLockTest extends ApiLockingTestBase {
   /** Lock nodes record the Solr node that holds them. */
   @Test
   public void testLockNodeHoldsNodeName() throws Exception {
-    DistributedLock collLock = collectionLock(collectionLockFactory(), true, null);
-    collLock.waitUntilAcquired();
-    assertEquals(
-        "testNode",
-        new String(zkClient.getData(collLock.getLockId(), null, null), StandardCharsets.UTF_8));
-    collLock.release();
-
-    DistributedLock configSetLock =
-        new ZkDistributedConfigSetLockFactory(zkClient, configSetRoot, "testNode")
-            .createLock(false, CONFIG_SET_NAME);
-    configSetLock.waitUntilAcquired();
-    assertEquals(
-        "testNode",
-        new String(
-            zkClient.getData(configSetLock.getLockId(), null, null), StandardCharsets.UTF_8));
-    configSetLock.release();
+    for (DistributedLock lock :
+        List.of(
+            collectionLock(collectionLockFactory(), true, null),
+            new ZkDistributedConfigSetLockFactory(zkClient, configSetRoot, "testNode")
+                .createLock(false, CONFIG_SET_NAME))) {
+      lock.waitUntilAcquired();
+      assertEquals(
+          "testNode",
+          new String(zkClient.getData(lock.getLockId(), null, null), StandardCharsets.UTF_8));
+      lock.release();
+    }
   }
 
   /** Lock dirs left as persistent nodes by older versions get removed, live locks are kept. */
