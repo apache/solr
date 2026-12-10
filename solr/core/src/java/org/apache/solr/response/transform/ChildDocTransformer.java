@@ -22,11 +22,16 @@ import static org.apache.solr.response.transform.ChildDocTransformerFactory.PATH
 import static org.apache.solr.schema.IndexSchema.NEST_PATH_FIELD_NAME;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -41,17 +46,30 @@ import org.apache.lucene.index.Terms;
 import org.apache.lucene.index.TermsEnum;
 import org.apache.lucene.index.VectorEncoding;
 import org.apache.lucene.search.DocIdSetIterator;
+import org.apache.lucene.search.LeafCollector;
+import org.apache.lucene.search.Scorable;
+import org.apache.lucene.search.ScoreDoc;
+import org.apache.lucene.search.ScorerSupplier;
+import org.apache.lucene.search.Sort;
+import org.apache.lucene.search.TopFieldCollector;
+import org.apache.lucene.search.TopFieldCollectorManager;
+import org.apache.lucene.search.Weight;
 import org.apache.lucene.search.join.BitSetProducer;
 import org.apache.lucene.util.BitSet;
 import org.apache.lucene.util.Bits;
 import org.apache.lucene.util.BytesRef;
+import org.apache.lucene.util.SparseFixedBitSet;
 import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.common.util.CollectionUtil;
+import org.apache.solr.response.ResultContext;
 import org.apache.solr.schema.DenseVectorField;
 import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.schema.SchemaField;
 import org.apache.solr.search.BitsFilteredPostingsEnum;
 import org.apache.solr.search.DocIterationInfo;
+import org.apache.solr.search.DocIterator;
+import org.apache.solr.search.DocList;
 import org.apache.solr.search.DocSet;
 import org.apache.solr.search.SolrDocumentFetcher;
 import org.apache.solr.search.SolrIndexSearcher;
@@ -67,7 +85,13 @@ class ChildDocTransformer extends DocTransformer {
   private final String name;
   private final BitSetProducer parentsFilter; // if null; resolve parent via uniqueKey instead
   private final DocSet childDocSet;
+  private final Weight childFilterWeight; // for a childFilter not to be cached; else null
+  // for such a filter: the docs of the result page, and the matches within their blocks
+  private SparseFixedBitSet pageDocs;
+  private SparseFixedBitSet pageChildFilterMatches;
   private final int limit;
+  private final Sort sort; // null: index order
+  private final int start;
   private final boolean isNestedSchema;
   private final SolrReturnFields childReturnFields;
   private final String[] extraRequestedFields;
@@ -76,14 +100,20 @@ class ChildDocTransformer extends DocTransformer {
       String name,
       BitSetProducer parentsFilter,
       DocSet childDocSet,
+      Weight childFilterWeight,
       SolrReturnFields returnFields,
       boolean isNestedSchema,
       int limit,
+      Sort sort,
+      int start,
       String uniqueKeyField) {
     this.name = name;
     this.parentsFilter = parentsFilter;
     this.childDocSet = childDocSet;
+    this.childFilterWeight = childFilterWeight;
     this.limit = limit;
+    this.sort = sort;
+    this.start = start;
     this.isNestedSchema = isNestedSchema;
     this.childReturnFields = returnFields != null ? returnFields : new SolrReturnFields();
     this.extraRequestedFields = parentsFilter == null ? new String[] {uniqueKeyField} : null;
@@ -197,9 +227,25 @@ class ChildDocTransformer extends DocTransformer {
 
       SolrDocumentFetcher docFetcher = context.getDocFetcher();
       final int firstChildId = segBaseId + segPrevRootId + 1;
+      final DocIdSetIterator childFilterIterator =
+          pageDocs != null && pageDocs.get(rootDocId)
+              ? null // matched beforehand, with the rest of the page
+              : childFilterIterator(leafReaderContext, segRootId - segPrevRootId - 1);
+      // with a sort or a start, the page of matched descendants is chosen first, by rank
+      final Map<Integer, Integer> ranks =
+          sort == null && start == 0
+              ? null
+              : rankMatches(
+                  leafReaderContext, firstChildId, rootDocId, rootDocPath, childFilterIterator);
+      final Map<SolrDocument, Integer> docRanks = ranks == null ? null : new IdentityHashMap<>();
+      if (ranks != null && ranks.isEmpty()) {
+        return;
+      }
+      // an ancestor follows its descendants: nothing before the first chosen doc is needed
+      final int firstDocId = ranks == null ? firstChildId : Collections.min(ranks.keySet());
       int matches = 0;
       // Loop each child ID up to the parent (exclusive).
-      for (int docId = firstChildId; docId < rootDocId; ++docId) {
+      for (int docId = firstDocId; docId < rootDocId; ++docId) {
         final int segDocId = docId - segBaseId;
 
         // check whether doc is "live"
@@ -221,10 +267,14 @@ class ChildDocTransformer extends DocTransformer {
         boolean isAncestor = pendingParentPathsToChildren.containsKey(fullDocPath);
 
         // Do we need to do anything with this doc (either ancestor or matched the child query)
-        if (isAncestor || childDocSet == null || childDocSet.exists(docId)) {
+        boolean selected =
+            ranks == null
+                ? matchesChildFilter(docId, segDocId, childFilterIterator)
+                : ranks.containsKey(docId);
+        if (isAncestor || selected) {
 
           // If we reached the limit, only add if it's an ancestor
-          if (limit != -1 && matches >= limit && !isAncestor) {
+          if (ranks == null && limit != -1 && matches >= limit && !isAncestor) {
             continue;
           }
           ++matches; // note: includes ancestors that are not necessarily in childDocSet
@@ -236,6 +286,19 @@ class ChildDocTransformer extends DocTransformer {
               childReturnFields.getTransformer().setContext(context);
             }
             childReturnFields.getTransformer().transform(doc, docId, docInfo);
+          }
+
+          if (docRanks != null) {
+            // an ancestor ranks as its best ranked descendant, and its children are put in order
+            int rank = ranks.getOrDefault(docId, Integer.MAX_VALUE);
+            if (isAncestor) {
+              for (List<SolrDocument> children :
+                  pendingParentPathsToChildren.get(fullDocPath).values()) {
+                children.sort(Comparator.comparingInt(docRanks::get));
+                rank = Math.min(rank, docRanks.get(children.get(0)));
+              }
+            }
+            docRanks.put(doc, rank);
           }
 
           if (isAncestor) {
@@ -282,6 +345,12 @@ class ChildDocTransformer extends DocTransformer {
       assert pendingParentPathsToChildren.keySet().size() == 1;
 
       // size == 1, so get the last remaining entry
+      if (docRanks != null) {
+        for (List<SolrDocument> children :
+            pendingParentPathsToChildren.values().iterator().next().values()) {
+          children.sort(Comparator.comparingInt(docRanks::get));
+        }
+      }
       if (!multiValuedFLoatVectorFields.isEmpty() || !multiValuedByteVectorFields.isEmpty()) {
         addFlatMultiValuedVectorsToParent(
             rootDoc,
@@ -302,6 +371,166 @@ class ChildDocTransformer extends DocTransformer {
       log.warn("Could not fetch child documents", e);
       rootDoc.put(getName(), "Could not fetch child documents");
     }
+  }
+
+  @Override
+  public void setContext(ResultContext context) {
+    super.setContext(context);
+    pageDocs = null;
+    pageChildFilterMatches = null;
+    if (childFilterWeight != null
+        && parentsFilter != null
+        && context != null
+        && context.getDocList() != null) {
+      try {
+        matchChildFilterInPageBlocks(context.getSearcher(), context.getDocList());
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+    }
+  }
+
+  /**
+   * Matches a childFilter that is not cached within the blocks of the result page, in doc order
+   * with one iterator per segment: creating one for each doc would cost more than the matching.
+   */
+  private void matchChildFilterInPageBlocks(SolrIndexSearcher searcher, DocList page)
+      throws IOException {
+    int[] docs = new int[page.size()];
+    DocIterator iterator = page.iterator();
+    for (int i = 0; i < docs.length; i++) {
+      docs[i] = iterator.nextDoc();
+    }
+    Arrays.sort(docs);
+    SparseFixedBitSet matches = new SparseFixedBitSet(searcher.maxDoc());
+    SparseFixedBitSet matchedDocs = new SparseFixedBitSet(searcher.maxDoc());
+    List<LeafReaderContext> leaves = searcher.getIndexReader().leaves();
+    for (int i = 0; i < docs.length; ) {
+      LeafReaderContext leaf = leaves.get(ReaderUtil.subIndex(docs[i], leaves));
+      int leafEnd = leaf.docBase + leaf.reader().maxDoc();
+      int end = i;
+      while (end < docs.length && docs[end] < leafEnd) {
+        end++;
+      }
+      // where each block starts, and how many docs the blocks hold
+      BitSet roots = parentsFilter.getBitSet(leaf);
+      int[] firsts = new int[end - i];
+      long blockDocs = 0;
+      int covered = 0;
+      for (int k = i; k < end; k++) {
+        int segDoc = docs[k] - leaf.docBase;
+        firsts[k - i] = roots == null || segDoc == 0 ? 0 : roots.prevSetBit(segDoc - 1) + 1;
+        blockDocs += Math.max(0, segDoc - Math.max(firsts[k - i], covered));
+        covered = Math.max(covered, segDoc);
+      }
+      ScorerSupplier supplier = blockDocs == 0 ? null : childFilterWeight.scorerSupplier(leaf);
+      if (supplier != null) {
+        DocIdSetIterator leafMatches = supplier.get(blockDocs).iterator();
+        int position = 0;
+        for (int k = i; k < end; k++) {
+          int segDoc = docs[k] - leaf.docBase;
+          int from = Math.max(firsts[k - i], position);
+          int match = leafMatches.docID() < from ? leafMatches.advance(from) : leafMatches.docID();
+          while (match < segDoc) {
+            matches.set(leaf.docBase + match);
+            match = leafMatches.nextDoc();
+          }
+          position = Math.max(position, segDoc);
+        }
+      }
+      for (int k = i; k < end; k++) {
+        matchedDocs.set(docs[k]);
+      }
+      i = end;
+    }
+    pageDocs = matchedDocs;
+    pageChildFilterMatches = matches;
+  }
+
+  /**
+   * The ranks of the descendants of the doc on the requested page ({@code start} and {@code limit})
+   * of its matched descendants in {@code sort} order, by doc id.
+   */
+  private Map<Integer, Integer> rankMatches(
+      LeafReaderContext leafReaderContext,
+      int firstChildId,
+      int rootDocId,
+      String rootDocPath,
+      DocIdSetIterator childFilterIterator)
+      throws IOException {
+    long numHits = Math.min((long) start + limit, rootDocId - firstChildId);
+    if (numHits <= 0) {
+      return Map.of();
+    }
+    TopFieldCollector collector =
+        new TopFieldCollectorManager(
+                sort == null ? Sort.INDEXORDER : sort, (int) numHits, null, Integer.MAX_VALUE)
+            .newCollector();
+    LeafCollector leafCollector = collector.getLeafCollector(leafReaderContext);
+    leafCollector.setScorer(NO_SCORE);
+    final int segBaseId = leafReaderContext.docBase;
+    final Bits liveDocs = leafReaderContext.reader().getLiveDocs();
+    final SortedDocValues segPathDocValues =
+        DocValues.getSorted(leafReaderContext.reader(), NEST_PATH_FIELD_NAME);
+    // every doc of a root's block descends from it
+    final boolean checkPath = isNestedSchema && !rootDocPath.isEmpty();
+    for (int docId = firstChildId; docId < rootDocId; ++docId) {
+      final int segDocId = docId - segBaseId;
+      if ((liveDocs != null && !liveDocs.get(segDocId))
+          || (checkPath && !getPathByDocId(segDocId, segPathDocValues).startsWith(rootDocPath))
+          || !matchesChildFilter(docId, segDocId, childFilterIterator)) {
+        continue;
+      }
+      leafCollector.collect(segDocId);
+    }
+    ScoreDoc[] page = collector.topDocs(start, limit).scoreDocs;
+    Map<Integer, Integer> ranks = CollectionUtil.newHashMap(page.length);
+    for (int rank = 0; rank < page.length; rank++) {
+      ranks.put(page[rank].doc, rank);
+    }
+    return ranks;
+  }
+
+  /** The children are sorted by fields and functions only: a childFilter does not score. */
+  private static final Scorable NO_SCORE =
+      new Scorable() {
+        @Override
+        public float score() {
+          return 0f;
+        }
+      };
+
+  /**
+   * Iterates the docs of this segment matching a childFilter that is not cached, for a block of
+   * {@code blockSize} docs; null when there is no such filter.
+   */
+  private DocIdSetIterator childFilterIterator(LeafReaderContext leafReaderContext, int blockSize)
+      throws IOException {
+    if (childFilterWeight == null) {
+      return null;
+    }
+    ScorerSupplier supplier = childFilterWeight.scorerSupplier(leafReaderContext);
+    // the block is what leads: a query that can check docs one at a time need not visit the segment
+    return supplier == null ? DocIdSetIterator.empty() : supplier.get(blockSize).iterator();
+  }
+
+  /** Whether the doc matches the childFilter; docs are asked in increasing order. */
+  private boolean matchesChildFilter(int docId, int segDocId, DocIdSetIterator childFilterIterator)
+      throws IOException {
+    if (childDocSet != null) {
+      return childDocSet.exists(docId);
+    }
+    if (childFilterWeight == null) {
+      return true;
+    }
+    if (childFilterIterator == null) {
+      return pageChildFilterMatches.get(docId);
+    }
+    int match = childFilterIterator.docID();
+    if (match < segDocId) {
+      match = childFilterIterator.advance(segDocId);
+    }
+    return match == segDocId;
   }
 
   private Set<String> getMultiValuedVectorFields(

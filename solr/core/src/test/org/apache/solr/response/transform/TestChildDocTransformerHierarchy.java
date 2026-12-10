@@ -101,6 +101,110 @@ public class TestChildDocTransformerHierarchy extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void testUncachedChildFilterMatchesCachedChildFilter() throws Exception {
+    indexSampleData(numberOfDocsPerNestedTest);
+    String[] filters = {
+      "type_s:Regular",
+      "name_s:cocoa",
+      "type_s:Regular OR type_s:Chocolate",
+      "*:* -type_s:Regular",
+      "toppings/type_s:Regular",
+      "toppings/ingredients/name_s:cocoa"
+    };
+    for (String query : new String[] {"type_s:donut", "type_s:Regular"}) {
+      for (String filter : filters) {
+        for (String limit :
+            new String[] {
+              "",
+              " limit=1",
+              " limit=2",
+              " sort='id_i desc'",
+              " sort='id_i asc' start=1",
+              " sort='id_i desc' start=1 limit=1"
+            }) {
+          assertEquals(
+              query + " " + filter + limit,
+              h.query(childFilterRequest(query, "'" + filter + "'" + limit)),
+              h.query(childFilterRequest(query, "'{!cache=false}" + filter + "'" + limit)));
+        }
+      }
+    }
+  }
+
+  @Test
+  public void testSortAndStart() throws Exception {
+    indexSampleData(numberOfDocsPerNestedTest);
+    // root 1: lonely 2 (lonelyGrandChild 3), toppings Regular 4 (cocoa 5), Chocolate 6 (cocoa 7, 8)
+
+    // siblings in sort order
+    assertJQ(
+        sortRequest("childFilter='toppings/type_s:*' sort='id_i desc'"),
+        "/response/docs/[0]/toppings/[0]/id=='6'",
+        "/response/docs/[0]/toppings/[1]/id=='4'");
+
+    // start skips matched descendants in sort order
+    assertJQ(
+        sortRequest("childFilter='toppings/type_s:*' sort='id_i desc' start=1"),
+        "/response/docs/[0]/toppings==[{'id':'4'}]");
+
+    // the page is taken over every matched descendant; ancestors are added, and not counted
+    assertJQ(
+        sortRequest("sort='id_i desc' start=1 limit=2"),
+        "/response/docs/[0]/toppings==[{'id':'6','ingredients':[{'id':'7'}]}]",
+        "!/response/docs/[0]/lonely/id=='2'");
+    assertJQ(
+        sortRequest("childFilter='name_s:cocoa' sort='id_i asc' limit=1"),
+        "/response/docs/[0]/toppings==[{'id':'4','ingredients':[{'id':'5'}]}]");
+
+    // an ancestor is placed as its best ranked descendant
+    assertJQ(
+        sortRequest("childFilter='name_s:cocoa' sort='id_i desc'"),
+        "/response/docs/[0]/toppings=="
+            + "[{'id':'6','ingredients':[{'id':'8'},{'id':'7'}]},{'id':'4','ingredients':[{'id':'5'}]}]");
+
+    // start alone keeps index order
+    assertJQ(
+        sortRequest("childFilter='name_s:cocoa' start=1"),
+        "/response/docs/[0]/toppings==[{'id':'6','ingredients':[{'id':'7'},{'id':'8'}]}]");
+  }
+
+  @Test
+  public void testSortAndStartRefusals() {
+    assertQEx(
+        "a childFilter does not score",
+        sortRequest("sort='score desc'"),
+        SolrException.ErrorCode.BAD_REQUEST);
+    assertQEx(
+        "start must not be negative", sortRequest("start=-1"), SolrException.ErrorCode.BAD_REQUEST);
+  }
+
+  private static SolrQueryRequest sortRequest(String childParams) {
+    return req(
+        "q",
+        "id:1",
+        "fl",
+        "id, toppings, ingredients, lonely, [child " + childParams + " fl=id]",
+        "fq",
+        fqToExcludeNonTestedDocs);
+  }
+
+  private static SolrQueryRequest childFilterRequest(String query, String childFilter) {
+    return req(
+        "q",
+        query,
+        "sort",
+        "id asc",
+        "fl",
+        "*, [child childFilter=" + childFilter + "]",
+        "fq",
+        fqToExcludeNonTestedDocs,
+        "wt",
+        "json",
+        "omitHeader",
+        "true");
+  }
+
+  @Test
   public void testParentFilterJSON() throws Exception {
     indexSampleData(numberOfDocsPerNestedTest);
     String[] tests =
