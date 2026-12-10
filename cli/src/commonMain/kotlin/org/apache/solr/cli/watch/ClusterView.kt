@@ -41,59 +41,65 @@ internal fun renderSnapshot(
 ): String = buildString {
   val time = Instant.fromEpochMilliseconds(snapshot.timeMillis).toString().replace('T', ' ').substringBefore('.').removeSuffix("Z")
   append(colors.bold(title)).append(" · ").append(time).append(" UTC\n\n")
+  append(nodeTable(snapshot, previous, colors))
+  if (snapshot.cloud) {
+    append('\n')
+    append(if (snapshot.replicas.isEmpty()) "No collections.\n" else replicaTable(snapshot, previous, colors))
+  }
+  append('\n').append(summaryLine(snapshot)).append('\n')
+}
 
+private fun nodeTable(snapshot: ClusterSnapshot, previous: ClusterSnapshot?, colors: Colors): String {
   val seconds = previous?.let { (snapshot.timeMillis - it.timeMillis) / MILLIS_PER_SECOND }
-  val nodeRows = snapshot.nodes.map { node ->
+  val rows = snapshot.nodes.map { node ->
     val before = previous?.nodes?.firstOrNull { it.name == node.name }?.requests
-    val rate = if (node.requests != null && before != null && seconds != null && seconds > 0) {
-      formatRate((node.requests - before).coerceAtLeast(0) / seconds)
-    } else {
-      ""
-    }
     listOf(
       node.name,
       if (node.live) "live" else colors.red("DOWN"),
       node.version.orEmpty(),
       if (node.heapUsed != null) "${node.heapUsed} / ${node.heapMax ?: "?"}" else "",
-      rate,
+      requestRate(node.requests, before, seconds),
     )
   }
-  append(table(listOf("NODE", "STATE", "VERSION", "HEAP", "REQ/S"), nodeRows))
+  return table(listOf("NODE", "STATE", "VERSION", "HEAP", "REQ/S"), rows)
+}
 
-  if (snapshot.cloud) {
-    append('\n')
-    if (snapshot.replicas.isEmpty()) {
-      append("No collections.\n")
-    } else {
-      val replicaRows = snapshot.replicas.map { replica ->
-        val was = previous?.replicas?.firstOrNull { it.collection == replica.collection && it.name == replica.name }?.state
-        val state = when (replica.state) {
-          "active" -> "active"
-          "recovering" -> colors.yellow("RECOVERING")
-          else -> colors.red(replica.state.uppercase().ifEmpty { "UNKNOWN" })
-        }
-        listOf(
-          replica.collection,
-          replica.shard,
-          replica.name + if (replica.leader) " *" else "",
-          replica.node,
-          state + if (was != null && was != replica.state) "  (was $was)" else "",
-        )
-      }
-      append(table(listOf("COLLECTION", "SHARD", "REPLICA", "NODE", "STATE"), replicaRows))
-    }
+/** The requests per second between two counts [seconds] apart, or nothing without both. */
+private fun requestRate(requests: Long?, before: Long?, seconds: Double?): String =
+  if (requests != null && before != null && seconds != null && seconds > 0) {
+    formatRate((requests - before).coerceAtLeast(0) / seconds)
+  } else {
+    ""
   }
 
-  append('\n')
-  val live = snapshot.nodes.count { it.live }
-  append("${snapshot.nodes.size} node(s), $live live")
+private fun replicaTable(snapshot: ClusterSnapshot, previous: ClusterSnapshot?, colors: Colors): String {
+  val rows = snapshot.replicas.map { replica ->
+    val was = previous?.replicas?.firstOrNull { it.collection == replica.collection && it.name == replica.name }?.state
+    listOf(
+      replica.collection,
+      replica.shard,
+      replica.name + if (replica.leader) " *" else "",
+      replica.node,
+      replicaState(replica.state, colors) + if (was != null && was != replica.state) "  (was $was)" else "",
+    )
+  }
+  return table(listOf("COLLECTION", "SHARD", "REPLICA", "NODE", "STATE"), rows)
+}
+
+private fun replicaState(state: String, colors: Colors): String = when (state) {
+  "active" -> "active"
+  "recovering" -> colors.yellow("RECOVERING")
+  else -> colors.red(state.uppercase().ifEmpty { "UNKNOWN" })
+}
+
+private fun summaryLine(snapshot: ClusterSnapshot): String = buildString {
+  append("${snapshot.nodes.size} node(s), ${snapshot.nodes.count { it.live }} live")
   if (snapshot.cloud) {
     val byState = snapshot.replicas.groupingBy { it.state }.eachCount().toSortedMap()
     append(" · ${snapshot.replicas.map { it.collection }.distinct().size} collection(s) · ${snapshot.replicas.size} replica(s)")
     if (byState.isNotEmpty()) append(": ").append(byState.entries.joinToString { "${it.value} ${it.key}" })
     append(" · * marks leaders")
   }
-  append('\n')
 }
 
 /** Whether every node is live and every replica active. */
