@@ -495,9 +495,7 @@ public class SolrAndKafkaIntegrationTest extends SolrCloudTestCase {
     for (int i = 1; i <= 800; i++) {
       final String id = "gen_" + i;
       final String group = "g" + (i % 20);
-      commands.add(
-          String.format(
-              Locale.ROOT, "\"add\":{\"doc\":{\"id\":\"%s\",\"grp_s\":\"%s\"}}", id, group));
+      commands.add(addCommand(id, group));
       expected.put(id, group);
       if (commitsInRequests && i % 50 == 25) {
         // a single commit per request, because the log of a request can't have two of them
@@ -515,32 +513,21 @@ public class SolrAndKafkaIntegrationTest extends SolrCloudTestCase {
         commands.add(
             String.format(
                 Locale.ROOT, "\"delete\":{\"query\":\"id:gen_* AND grp_s:%s\"}", deletedGroup));
-        final List<String> deletedByDbq =
+        final String readded =
             expected.entrySet().stream()
                 .filter(e -> deletedGroup.equals(e.getValue()))
                 .map(Map.Entry::getKey)
-                .sorted()
-                .toList();
+                .min(Comparator.naturalOrder())
+                .orElseThrow();
         expected.values().removeIf(deletedGroup::equals);
 
         // commands that follow the DBQ in the same request: a re-add of a doc that it deleted,
         // new docs that match it and must survive, a delete by id of one of them, and a commit
-        final String readded = deletedByDbq.get(0);
-        commands.add(
-            String.format(
-                Locale.ROOT,
-                "\"add\":{\"doc\":{\"id\":\"%s\",\"grp_s\":\"%s\"}}",
-                readded,
-                deletedGroup));
+        commands.add(addCommand(readded, deletedGroup));
         expected.put(readded, deletedGroup);
         for (int k = 0; k < 3; k++) {
           final String tailId = "gen_t" + i + "_" + k;
-          commands.add(
-              String.format(
-                  Locale.ROOT,
-                  "\"add\":{\"doc\":{\"id\":\"%s\",\"grp_s\":\"%s\"}}",
-                  tailId,
-                  deletedGroup));
+          commands.add(addCommand(tailId, deletedGroup));
           expected.put(tailId, deletedGroup);
         }
         commands.add(String.format(Locale.ROOT, "\"delete\":{\"id\":\"gen_t%d_1\"}", i));
@@ -596,6 +583,11 @@ public class SolrAndKafkaIntegrationTest extends SolrCloudTestCase {
         "commits must be mirrored",
         updates.stream().anyMatch(u -> u.request.getParams().getBool("commit", false)));
     assertEquals("replay of the topic in offset order", expected, replayed);
+  }
+
+  private static String addCommand(String id, String group) {
+    return String.format(
+        Locale.ROOT, "\"add\":{\"doc\":{\"id\":\"%s\",\"grp_s\":\"%s\"}}", id, group);
   }
 
   private record MirroredUpdate(int partition, long offset, UpdateRequest request) {}

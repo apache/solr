@@ -203,70 +203,72 @@ public class MirroringUpdateProcessor extends UpdateRequestProcessor {
 
   @Override
   public void processDelete(final DeleteUpdateCommand cmd) throws IOException {
-    if (doMirroring && isExpandedDbq(cmd) && appliesLocallyAsLeader(cmd)) {
-      processExpandedDbq(cmd);
+    final boolean shouldExpandDbq = shouldExpandDbq(cmd);
+    if (doMirroring && shouldExpandDbq && appliesLocallyAsLeader(cmd)) {
+      processExpandDbq(cmd);
       return;
     }
     super.processDelete(cmd); // let this throw to prevent mirroring invalid requests
     producerMetrics.getLocal().inc();
-    if (doMirroring) {
-      boolean isLeader;
-      UpdateRequest mirrorRequest = createMirrorRequest();
-      if (cmd.isDeleteById()) {
-        // deleteById requests runs once per leader, so we just submit the request from the leader
-        // shard
-        isLeader =
-            isLeader(
-                cmd.getReq(),
-                cmd.getId(),
-                null != cmd.getRoute()
-                    ? cmd.getRoute()
-                    : cmd.getReq().getParams().get(ShardParams._ROUTE_),
-                null);
-        if (isLeader) {
+    if (!doMirroring || shouldExpandDbq) {
+      // a DBQ to be expanded is mirrored only by the shard leaders that apply it
+      return;
+    }
+    UpdateRequest mirrorRequest = createMirrorRequest();
+    if (cmd.isDeleteById()) {
+      // deleteById requests runs once per leader, so we just submit the request from the leader
+      // shard
+      boolean isLeader =
+          isLeader(
+              cmd.getReq(),
+              cmd.getId(),
+              null != cmd.getRoute()
+                  ? cmd.getRoute()
+                  : cmd.getReq().getParams().get(ShardParams._ROUTE_),
+              null);
+      if (isLeader) {
 
-          mirrorRequest.deleteById(cmd.getId()); // strip versions from deletes
+        mirrorRequest.deleteById(cmd.getId()); // strip versions from deletes
 
-          try {
-            requestMirroringHandler.mirror(mirrorRequest);
-            producerMetrics.getSubmitted().inc();
-            producerMetrics.getSubmittedDeleteById().inc();
-          } catch (Exception e) {
-            log.error("mirror submit failed", e);
-            producerMetrics.getSubmittedDeleteByIdError().inc();
-            producerMetrics.getSubmitError().inc();
-            throw new SolrException(SERVER_ERROR, "mirror submit failed", e);
-          }
+        try {
+          requestMirroringHandler.mirror(mirrorRequest);
+          producerMetrics.getSubmitted().inc();
+          producerMetrics.getSubmittedDeleteById().inc();
+        } catch (Exception e) {
+          log.error("mirror submit failed", e);
+          producerMetrics.getSubmittedDeleteByIdError().inc();
+          producerMetrics.getSubmitError().inc();
+          throw new SolrException(SERVER_ERROR, "mirror submit failed", e);
         }
-        if (log.isDebugEnabled())
-          log.debug("processDelete doMirroring={} isLeader={} cmd={}", true, isLeader, cmd);
-      } else if (!isExpandedDbq(cmd)) {
-        // A DBQ that is not expanded is mirrored as-is from the original node, to mirror it only
-        // once. It acts on all shards, so it is not ordered relative to the updates that the
-        // other shard leaders mirror: see "Limitations" in the Cross DC reference guide page.
-        if (distribPhase == DistributedUpdateProcessor.DistribPhase.NONE) {
-          mirrorRequest.deleteByQuery(cmd.query);
+      }
+      if (log.isDebugEnabled())
+        log.debug("processDelete doMirroring={} isLeader={} cmd={}", true, isLeader, cmd);
+    } else {
+      // A DBQ that should not be expanded is mirrored as-is from the original node, to mirror it only
+      // once. It acts on all shards, so it is not ordered relative to the updates that the
+      // other shard leaders mirror: see "Limitations" in the Cross DC reference guide page.
+      if (distribPhase == DistributedUpdateProcessor.DistribPhase.NONE) {
+        mirrorRequest.deleteByQuery(cmd.query);
 
-          try {
-            requestMirroringHandler.mirror(mirrorRequest);
-            producerMetrics.getSubmitted().inc();
-            producerMetrics.getSubmittedDeleteByQuery().inc();
-          } catch (Exception e) {
-            log.error("mirror submit failed", e);
-            producerMetrics.getSubmitError().inc();
-            producerMetrics.getSubmittedDeleteByQueryError().inc();
-            throw new SolrException(SERVER_ERROR, "mirror submit failed", e);
-          }
+        try {
+          requestMirroringHandler.mirror(mirrorRequest);
+          producerMetrics.getSubmitted().inc();
+          producerMetrics.getSubmittedDeleteByQuery().inc();
+        } catch (Exception e) {
+          log.error("mirror submit failed", e);
+          producerMetrics.getSubmitError().inc();
+          producerMetrics.getSubmittedDeleteByQueryError().inc();
+          throw new SolrException(SERVER_ERROR, "mirror submit failed", e);
         }
-        if (log.isDebugEnabled()) {
-          log.debug("processDelete doMirroring={} cmd={}", true, cmd);
-        }
+      }
+      if (log.isDebugEnabled()) {
+        log.debug("processDelete doMirroring={} cmd={}", true, cmd);
       }
     }
   }
 
   /** Whether the Delete-By-Query is mirrored as Delete-By-Id commands instead of as-is. */
-  private boolean isExpandedDbq(DeleteUpdateCommand cmd) {
+  private boolean shouldExpandDbq(DeleteUpdateCommand cmd) {
     return expandDbq != CrossDcConf.ExpandDbq.NONE
         && !cmd.isDeleteById()
         && !"*:*".equals(cmd.query);
@@ -278,27 +280,38 @@ public class MirroringUpdateProcessor extends UpdateRequestProcessor {
    * addressed by the command.
    */
   private boolean appliesLocallyAsLeader(DeleteUpdateCommand cmd) {
-    switch (distribPhase) {
-      case TOLEADER:
-        return true;
-      case FROMLEADER:
-        return false;
-      default:
-        SolrQueryRequest req = cmd.getReq();
-        CloudDescriptor cloudDesc = req.getCore().getCoreDescriptor().getCloudDescriptor();
-        String collection = cloudDesc.getCollectionName();
-        DocCollection coll =
-            req.getCore()
-                .getCoreContainer()
-                .getZkController()
-                .getClusterState()
-                .getCollection(collection);
-        SolrParams params = req.getParams();
-        Collection<Slice> slices =
-            coll.getRouter().getSearchSlices(params.get(ShardParams._ROUTE_), params, coll);
-        return slices.stream().anyMatch(s -> s.getName().equals(cloudDesc.getShardId()))
-            && isShardLeader(req, collection, cloudDesc.getShardId());
+    final Boolean fromPhase = leaderFromPhase();
+    if (fromPhase != null) {
+      return fromPhase;
     }
+    SolrQueryRequest req = cmd.getReq();
+    CloudDescriptor cloudDesc = req.getCore().getCoreDescriptor().getCloudDescriptor();
+    DocCollection coll =
+        req.getCore()
+            .getCoreContainer()
+            .getZkController()
+            .getClusterState()
+            .getCollection(cloudDesc.getCollectionName());
+    SolrParams params = req.getParams();
+    Collection<Slice> slices =
+        coll.getRouter().getSearchSlices(params.get(ShardParams._ROUTE_), params, coll);
+    return slices.stream().anyMatch(s -> s.getName().equals(cloudDesc.getShardId()))
+        && isShardLeader(req, cloudDesc.getShardId());
+  }
+
+  /**
+   * Whether this core leads the shard that the command targets, if the distribution phase of the
+   * command tells: the distributed update processor has verified that a core receiving a command in
+   * the {@code TOLEADER} phase is the leader, and a core in the {@code FROMLEADER} phase is not.
+   *
+   * @return null if the phase does not tell
+   */
+  private Boolean leaderFromPhase() {
+    return switch (distribPhase) {
+      case TOLEADER -> Boolean.TRUE;
+      case FROMLEADER -> Boolean.FALSE;
+      default -> null;
+    };
   }
 
   /**
@@ -310,10 +323,9 @@ public class MirroringUpdateProcessor extends UpdateRequestProcessor {
    * are mirrored, so a failing delete is not mirrored. All mirrored commands for the documents of
    * this shard are sent by this core, in the order in which it applied them.
    */
-  private void processExpandedDbq(DeleteUpdateCommand cmd) throws IOException {
+  private void processExpandDbq(DeleteUpdateCommand cmd) throws IOException {
     SolrQueryRequest req = cmd.getReq();
     SolrCore core = req.getCore();
-    String uniqueField = req.getSchema().getUniqueKeyField().getName();
 
     // make the documents that are not yet visible to a searcher visible to the snapshot
     UpdateLog ulog = core.getUpdateHandler().getUpdateLog();
@@ -328,7 +340,7 @@ public class MirroringUpdateProcessor extends UpdateRequestProcessor {
       super.processDelete(cmd); // let this throw to prevent mirroring invalid requests
       producerMetrics.getLocal().inc();
 
-      mirrorDeleteByIds(searcher, matches, uniqueField);
+      mirrorDeleteByIds(searcher, matches);
     } finally {
       searcherRef.decref();
     }
@@ -348,25 +360,25 @@ public class MirroringUpdateProcessor extends UpdateRequestProcessor {
   }
 
   /** Mirrors the ids of the documents as one Delete-By-Id request per page. */
-  private void mirrorDeleteByIds(SolrIndexSearcher searcher, DocSet docs, String uniqueField)
-      throws IOException {
+  private void mirrorDeleteByIds(SolrIndexSearcher searcher, DocSet docs) throws IOException {
+    final String uniqueKey = searcher.getSchema().getUniqueKeyField().getName();
     final int pageSize = Math.max(1, Integer.getInteger("solr.crossdc.dbq_rows", 1000));
-    final SolrReturnFields returnFields = new SolrReturnFields(List.of(uniqueField), null);
+    final SolrReturnFields returnFields = new SolrReturnFields(List.of(uniqueKey), null);
     final SolrDocumentFetcher fetcher = searcher.getDocFetcher();
-    List<String> ids = new ArrayList<>(Math.min(pageSize, docs.size()));
+    final List<String> ids = new ArrayList<>(Math.min(pageSize, docs.size()));
     for (DocIterator it = docs.iterator(); it.hasNext(); ) {
-      ids.add(fetcher.solrDoc(it.nextDoc(), returnFields).getFirstValue(uniqueField).toString());
+      ids.add(fetcher.solrDoc(it.nextDoc(), returnFields).getFirstValue(uniqueKey).toString());
       if (ids.size() == pageSize) {
-        mirrorDeleteByIds(ids);
-        ids = new ArrayList<>(pageSize);
+        sendDeleteByIds(ids);
+        ids.clear();
       }
     }
     if (!ids.isEmpty()) {
-      mirrorDeleteByIds(ids);
+      sendDeleteByIds(ids);
     }
   }
 
-  private void mirrorDeleteByIds(List<String> ids) {
+  private void sendDeleteByIds(List<String> ids) {
     UpdateRequest mirrorRequest = createMirrorRequest();
     mirrorRequest.deleteById(ids);
     try {
@@ -383,15 +395,12 @@ public class MirroringUpdateProcessor extends UpdateRequestProcessor {
 
   /** Whether this core leads the shard that the command targets. */
   boolean isLeader(SolrQueryRequest req, String id, String route, SolrInputDocument doc) {
-    switch (distribPhase) {
-      case TOLEADER:
-        // the distributed update processor has verified that this core leads the target shard
-        return true;
-      case FROMLEADER:
-        return false;
-      default:
-        break;
+    // if req params already say so
+    final Boolean fromPhase = leaderFromPhase();
+    if (fromPhase != null) {
+      return fromPhase;
     }
+    // discover if we're the leader
     CloudDescriptor cloudDesc = req.getCore().getCoreDescriptor().getCloudDescriptor();
     String collection = cloudDesc.getCollectionName();
     ClusterState clusterState =
@@ -411,11 +420,11 @@ public class MirroringUpdateProcessor extends UpdateRequestProcessor {
             SolrException.ErrorCode.BAD_REQUEST, "No shard " + shardId + " in " + coll);
       }
     }
-    return isShardLeader(req, collection, slice.getName());
+    return isShardLeader(req, slice.getName());
   }
 
   /** Check if we're the shard leader, if it's not apparent from the req params. */
-  private static boolean isShardLeader(SolrQueryRequest req, String collection, String shardId) {
+  private static boolean isShardLeader(SolrQueryRequest req, String shardId) {
     CloudDescriptor cloudDesc = req.getCore().getCoreDescriptor().getCloudDescriptor();
     Replica leaderReplica;
     try {
@@ -424,7 +433,7 @@ public class MirroringUpdateProcessor extends UpdateRequestProcessor {
               .getCoreContainer()
               .getZkController()
               .getZkStateReader()
-              .getLeaderRetry(collection, shardId);
+              .getLeaderRetry(cloudDesc.getCollectionName(), shardId);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new ZooKeeperException(SolrException.ErrorCode.SERVER_ERROR, "", e);
@@ -449,7 +458,7 @@ public class MirroringUpdateProcessor extends UpdateRequestProcessor {
       if (!shardId.equals(firstShard)) {
         return false;
       }
-      return isShardLeader(req, cd.getCollectionName(), shardId);
+      return isShardLeader(req, shardId);
     } else {
       return false;
     }

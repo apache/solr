@@ -604,7 +604,6 @@ public class MirroringUpdateProcessorTest extends SolrTestCaseJ4 {
 
   @Test
   public void testAddFromLeaderIsNotMirrored() throws Exception {
-    when(cloudDesc.getCoreNodeName()).thenReturn("replica1");
     processorInPhase(DistributedUpdateProcessor.DistribPhase.FROMLEADER)
         .processAdd(addUpdateCommand);
     verify(requestMirroringHandler, never()).mirror(any());

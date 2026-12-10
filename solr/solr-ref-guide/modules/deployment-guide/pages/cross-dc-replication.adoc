@@ -138,7 +138,7 @@ Optional configuration properties:
 `solr.crossdc.mirrorCommits` _<boolean>_:: If `true` then standalone commit requests will be mirrored, otherwise they will be processed only locally.
 `solr.crossdc.expandDbq` _<enum>_ :: If set to `expand` (default) then Delete-By-Query will be expanded before mirroring into series of Delete-By-Id, which may help with correct processing of out-of-order requests on the consumer side.
 If set to `none` then Delete-By-Query requests will be mirrored as-is.
-`solr.crossdc.dbq_rows` _<integer>_:: Page size used when `solr.crossdc.expandDbq` is `expand`: the number of matching document ids fetched per query page, which is also the maximum number of ids in each mirrored Delete-By-Id request. Default is `1000`.
+`solr.crossdc.dbq_rows` _<integer>_:: The maximum number of document ids in each mirrored Delete-By-Id request, when `solr.crossdc.expandDbq` is `expand`. Default is `1000`.
 This can only be set as a Java system property.
 
 Additional configuration specific to the Kafka client library can be passed through using either
@@ -222,7 +222,7 @@ Setting the `solr.crossdc.enabled` system property or xref:collection-management
 == Limitations
 
 - When `solr.crossdc.expandDbq` property is set to `expand` (default) then each shard leader mirrors a Delete-By-Query as a series of Delete-By-Id of the documents of its shard that match the query, which can be much less efficient for queries matching large numbers of documents.
-The matching documents include those that were added but are not yet visible to a searcher, and they are fetched in pages of `solr.crossdc.dbq_rows` ids.
+The matching documents include those that were added but are not yet visible to a searcher, and they are mirrored in requests of at most `solr.crossdc.dbq_rows` ids.
 Each page is mirrored as a separate Delete-By-Id request after the Delete-By-Query has been applied, so a single Delete-By-Query results in several mirrored requests and the deletion is not atomic.
 The leader of each shard mirrors all the commands for the documents of its shard, so the commands for one document reach the topic in the order in which the source cluster applied them.
 - Setting `solr.crossdc.expandDbq` to `none` results in forwarding a real Delete-By-Query - this reduces the amount of data to mirror but may cause different results due to the potential re-ordering of failed & re-submitted requests between Consumer and the target Solr.
