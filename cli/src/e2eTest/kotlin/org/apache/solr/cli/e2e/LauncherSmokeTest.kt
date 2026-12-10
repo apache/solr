@@ -18,10 +18,12 @@
 package org.apache.solr.cli.e2e
 
 import java.io.File
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.junit.jupiter.api.Assumptions.assumeFalse
 
 /** Runs the commands through the generated launcher scripts, as users do, not in-process. */
 class LauncherSmokeTest : SolrCliTestBase() {
@@ -50,18 +52,47 @@ class LauncherSmokeTest : SolrCliTestBase() {
 
   @Test
   fun launcherFindsTheDistributionItIsBundledWith() {
+    val result = launcherAt(fakeInstall(), setOf("SOLR_INSTALL_DIR"), "--version")
+
+    assertEquals("Client version: 7.8.9", result.output.trim(), result.toString())
+  }
+
+  /** A bin/solr linked from elsewhere, as in /usr/local/bin, still finds its distribution. */
+  @Test
+  fun launcherFollowsASymbolicLink() {
+    assumeFalse(windows, "symbolic links of bin/solr are a Unix setup")
+    val install = fakeInstall()
+    val linkDir = File(testDir, "links/bin").apply { mkdirs() }
+    Files.createSymbolicLink(File(linkDir, "solr").toPath(), File(install, "bin/solr").toPath())
+
+    val result = launcherAt(linkDir.parentFile, setOf("SOLR_INSTALL_DIR"), "--version")
+
+    assertEquals("Client version: 7.8.9", result.output.trim(), result.toString())
+  }
+
+  /** With CDPATH set, `cd` prints the directory it changed to; the launcher must neither print it nor go astray. */
+  @Test
+  fun launcherIgnoresCdPath() {
+    assumeFalse(windows, "CDPATH is a Unix shell variable")
+    val install = fakeInstall()
+
+    val result = launcherAt(install, setOf("SOLR_INSTALL_DIR"), "--version", extra = mapOf("CDPATH" to testDir.path))
+
+    assertEquals("Client version: 7.8.9", result.output.trim(), result.toString())
+  }
+
+  /** A copy of the launcher in the distribution's layout, bin/solr, bin/solr.bat and lib/cli, with Solr 7.8.9. */
+  private fun fakeInstall(): File {
     val install = File(testDir, "dist")
-    // the distribution's layout: bin/solr, bin/solr.bat and lib/cli
     Distribution.launcherDir.copyRecursively(install)
     // copying drops the executable bit, which only Windows does without
     check(File(install, "bin/solr").setExecutable(true)) { "Could not make bin/solr executable" }
     val lib = File(install, "server/solr-webapp/webapp/WEB-INF/lib").apply { mkdirs() }
     File(lib, "solr-core-7.8.9.jar").writeText("x")
-
-    val result = launcherAt(install, setOf("SOLR_INSTALL_DIR"), "--version")
-
-    assertEquals("Client version: 7.8.9", result.output.trim(), result.toString())
+    return install
   }
+
+  private val windows = System.getProperty("os.name").startsWith("Windows")
 
   @Test
   fun theDistributionShipsTheLauncherAsBinSolr() {
