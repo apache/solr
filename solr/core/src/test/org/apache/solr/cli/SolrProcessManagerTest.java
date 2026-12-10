@@ -92,6 +92,7 @@ public class SolrProcessManagerTest extends SolrTestCase {
     ProcessBuilder processBuilder =
         new ProcessBuilder(
             System.getProperty("java.home") + "/bin/java",
+            "-Dpadding=" + "x".repeat(5000), // Linux truncates ProcessHandle info at 4096 bytes
             "-Djetty.port=" + port,
             "-DisHttps=" + https,
             "-DmockSolr=true",
