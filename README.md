@@ -53,17 +53,18 @@ Please refer to the [Solr Operator](https://solr.apache.org/operator) home for d
 Solr includes a few examples to help you get started. To run a specific example, enter:
 
 ```
-  bin/solr start -e <EXAMPLE> where <EXAMPLE> is one of:
+  bin/solr start example <EXAMPLE> where <EXAMPLE> is one of:
     cloud:         SolrCloud example
     techproducts:  Comprehensive example illustrating many of Solr's core capabilities
     schemaless:    Schema-less example (schema is inferred from data during indexing)
-    films:         Example of starting with _default configset and adding explicit fields dynamically    
+    films:         Example of starting with _default configset and adding explicit fields dynamically
+    secure:        Two HTTPS nodes with authentication and ZooKeeper ACLs
 ```
 
 For instance, if you want to run the techproducts example, enter:
 
 ```
-  bin/solr start -e techproducts
+  bin/solr start example techproducts
 ```
 
 For a more in-depth introduction, please check out the [tutorials in the Solr Reference
