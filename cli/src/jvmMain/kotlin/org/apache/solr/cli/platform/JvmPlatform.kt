@@ -257,7 +257,8 @@ class JvmProcessManager : ProcessManager {
 
   private fun ProcessHandle.toInfo(): ProcessInfo {
     val info = info()
-    val arguments = info.arguments().map { it.toList() }.orElse(null)
+    val arguments = procArguments(pid())
+      ?: info.arguments().map { it.toList() }.orElse(null)
       ?: info.commandLine().map { line -> line.split(Regex("""\s+""")).filter { it.isNotEmpty() } }.orElse(null)
     return ProcessInfo(
       pid = pid(),
@@ -267,6 +268,25 @@ class JvmProcessManager : ProcessManager {
     )
   }
 }
+
+/**
+ * The arguments of process [pid] from `/proc/<pid>/cmdline` on Linux, or null elsewhere and when the
+ * process is gone. The JDK reads at most 4096 bytes of it and then reports no arguments at all, which
+ * a node's command line can exceed.
+ */
+internal fun procArguments(pid: Long, proc: File = File("/proc")): List<String>? {
+  val cmdline = File(proc, "$pid/cmdline")
+  val bytes = try {
+    cmdline.readBytes()
+  } catch (_: IOException) {
+    return null
+  }
+  return parseCmdline(bytes)
+}
+
+/** The arguments in the NUL-separated [cmdline] of a process, without the program itself. */
+internal fun parseCmdline(cmdline: ByteArray): List<String>? =
+  String(cmdline, Charsets.UTF_8).split('\u0000').dropLastWhile { it.isEmpty() }.takeIf { it.isNotEmpty() }?.drop(1)
 
 /** Owner checks fail closed: a process whose owner cannot be read is not ours. */
 internal fun isOwnedBy(me: String?, owner: String?): Boolean = me != null && owner != null && owner == me

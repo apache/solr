@@ -129,6 +129,37 @@ class JvmProcessManagerTest {
       awaitStopped(pid) // the temporary directory cannot be deleted while the child runs in it
     }
   }
+
+  /** A command line longer than the 4096 bytes the JDK reads on Linux is still found. */
+  @Test
+  fun findJavaProcessesFindsALongCommandLine() = runBlocking {
+    val long = "-Dtest.padding=" + "x".repeat(5000)
+    val pid = processes.launch(LaunchSpec(child(long, "-Dtest.port=89832"), tmp.path, emptyMap(), logFile = null))
+    try {
+      assumeTrue(processes.info(pid)?.arguments != null, "OS does not expose arguments")
+      awaitArguments(pid, "-Dtest.port=89832")
+      assertContains(processes.findJavaProcesses("-Dtest.port=89832"), pid)
+    } finally {
+      processes.terminate(pid, force = true)
+      awaitStopped(pid)
+    }
+  }
+}
+
+class ProcCmdlineTest {
+  @Test
+  fun argumentsLeaveOutTheProgram() {
+    assertEquals(listOf("-Da=1", "Main"), parseCmdline("/usr/bin/java\u0000-Da=1\u0000Main\u0000".toByteArray()))
+    assertNull(parseCmdline(ByteArray(0)))
+  }
+
+  @Test
+  fun aMissingProcessHasNoArguments(@TempDir proc: File) {
+    File(proc, "42").mkdirs()
+    File(proc, "42/cmdline").writeBytes("java\u0000-Dsolr.port.listen=8983\u0000".toByteArray())
+    assertEquals(listOf("-Dsolr.port.listen=8983"), procArguments(42, proc))
+    assertNull(procArguments(43, proc))
+  }
 }
 
 class ProcessOwnershipTest {
