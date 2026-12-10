@@ -38,10 +38,11 @@ import org.apache.solr.cli.start.nodeSecretEnvironment
 /** The Solr nodes running on this host, lowest port first, with their command lines. */
 internal suspend fun SuspendingCliktCommand.localNodes(pidDir: Path?): List<NodeCommandLine> {
   val processes = platform().processes
-  val running = InstanceDiscovery(processes, pidDir?.let(::PidFiles)).findAll().sortedBy { it.port }
+  val pidFiles = pidDir?.let(::PidFiles)
+  val running = InstanceDiscovery(processes, pidFiles).findAll().sortedBy { it.port }
   if (running.isEmpty()) throw CliktError("No Solr nodes are running on this host.")
   return running.map { process ->
-    NodeCommandLine.of(process, processes) ?: throw CliktError(
+    NodeCommandLine.of(process, processes, pidFiles) ?: throw CliktError(
       "Cannot read the command line of the Solr process ${process.pid} on port ${process.port}, so it cannot be " +
         "started again the same way. Restart it with: solr restart -p ${process.port}",
     )

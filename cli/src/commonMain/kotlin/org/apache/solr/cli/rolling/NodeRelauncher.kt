@@ -72,12 +72,20 @@ internal data class NodeCommandLine(
   }
 
   companion object {
-    /** Reads the command line of [process]; `null` where the operating system does not show it. */
-    suspend fun of(process: SolrProcess, processes: ProcessManager): NodeCommandLine? {
+    /**
+     * Reads the command line of [process] from the operating system, or where it hides it (Windows)
+     * from what [pidFiles] recorded at the start of that very process; `null` if neither has it.
+     */
+    suspend fun of(process: SolrProcess, processes: ProcessManager, pidFiles: PidFiles? = null): NodeCommandLine? {
       val info = processes.info(process.pid) ?: return null
-      val arguments = info.arguments?.takeIf { "-Djetty.home=" in it.joinToString(" ") } ?: return null
-      return NodeCommandLine(process, info.command ?: return null, arguments)
+      val arguments = info.arguments?.takeIf { it.isSolrCommandLine() }
+      if (arguments != null) return NodeCommandLine(process, info.command ?: return null, arguments)
+      if (pidFiles?.verifiedPid(process.port, processes) != process.pid) return null
+      val recorded = pidFiles.readCommandLine(process.port)?.takeIf { it.drop(1).isSolrCommandLine() } ?: return null
+      return NodeCommandLine(process, recorded.first(), recorded.drop(1))
     }
+
+    private fun List<String>.isSolrCommandLine() = any { it.startsWith("-Djetty.home=") }
   }
 }
 
@@ -117,7 +125,7 @@ internal class NodeRelauncher(
     )
     pidDir?.let {
       SystemFileSystem.createDirectories(it)
-      PidFiles(it).write(node.port, pid, processes.info(pid)?.startTimeMillis)
+      PidFiles(it).write(node.port, pid, processes.info(pid)?.startTimeMillis, listOf(target.java) + target.arguments)
     }
     if (!waitUntilReady(client, node.baseUrl, startWaitSeconds, stillRunning = { processes.isRunning(pid) })) {
       return RelaunchResult.NotReady(pid, logFile)
