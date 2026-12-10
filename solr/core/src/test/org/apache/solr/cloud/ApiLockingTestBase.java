@@ -25,38 +25,61 @@ import java.util.concurrent.TimeUnit;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.common.cloud.SolrZkClient;
 import org.junit.After;
+import org.junit.AfterClass;
 import org.junit.Before;
+import org.junit.BeforeClass;
 
-/** Shared ZooKeeper setup and thread-bound lock helpers for the API locking tests. */
+/**
+ * Shared ZooKeeper setup and thread-bound lock helpers for the lock tests. One ZooKeeper server is
+ * started per class, and each test gets its own {@link #lockRoot}.
+ */
 public abstract class ApiLockingTestBase extends SolrTestCaseJ4 {
 
-  protected static final String LOCK_ROOT = "/apiLockTestRoot";
+  private static ZkTestServer server;
+  protected static SolrZkClient zkClient;
 
-  private final IdentityHashMap<DistributedMultiLock, ThreadBoundLock> boundLocks =
-      new IdentityHashMap<>();
-  private ZkTestServer server;
-  protected SolrZkClient zkClient;
+  private final IdentityHashMap<Object, ThreadBoundLock> boundLocks = new IdentityHashMap<>();
+  protected String lockRoot;
 
-  @Before
-  public void startZk() throws Exception {
+  @BeforeClass
+  public static void startZk() throws Exception {
     server = new ZkTestServer(createTempDir("zkData"));
     server.run();
     zkClient =
         new SolrZkClient.Builder()
-            .withUrl(server.getZkAddress())
+            .withUrl(server.getZkHost())
             .withTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .build();
   }
 
-  @After
-  public void stopZk() throws Exception {
-    boundLocks.values().forEach(ThreadBoundLock::close);
+  @AfterClass
+  public static void stopZk() throws Exception {
     zkClient.close();
     server.shutdown();
   }
 
+  @Before
+  public void setLockRoot() {
+    lockRoot = "/" + getTestName();
+  }
+
+  @After
+  public void closeBoundLocks() {
+    boundLocks.values().forEach(ThreadBoundLock::close);
+  }
+
+  protected static boolean isContainer(String path) {
+    return server.getZKDatabase().getDataTree().getContainers().contains(path);
+  }
+
+  protected ThreadBoundLock bound(DistributedLock lock) {
+    return boundLocks.computeIfAbsent(
+        lock, l -> new ThreadBoundLock(lock::waitUntilAcquired, lock::release));
+  }
+
   protected ThreadBoundLock bound(DistributedMultiLock lock) {
-    return ThreadBoundLock.bound(boundLocks, lock);
+    return boundLocks.computeIfAbsent(
+        lock, l -> new ThreadBoundLock(lock::waitUntilAcquired, lock::release));
   }
 
   protected void assertAcquired(String message, DistributedMultiLock lock) throws Exception {

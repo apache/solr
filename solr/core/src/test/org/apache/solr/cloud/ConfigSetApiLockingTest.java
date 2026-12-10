@@ -36,7 +36,7 @@ public class ConfigSetApiLockingTest extends ApiLockingTestBase {
   public void monothreadedApiLockTests() throws Exception {
     ConfigSetApiLockFactory apiLockFactory =
         new ConfigSetApiLockFactory(
-            new ZkDistributedConfigSetLockFactory(zkClient, LOCK_ROOT, "testNode"));
+            new ZkDistributedConfigSetLockFactory(zkClient, lockRoot, "testNode"));
 
     monothreadedTests(apiLockFactory);
     multithreadedTests(apiLockFactory);
@@ -62,7 +62,7 @@ public class ConfigSetApiLockingTest extends ApiLockingTestBase {
         apiLockingHelper.createConfigSetApiLock(BASE_CONFIG_SET_NAME, null);
     Future<?> csBaseAcquisition =
         bound(csBaseLock)
-            .acquireBlocked("csBaseLock should not have been acquired", zkClient, LOCK_ROOT, 1);
+            .acquireBlocked("csBaseLock should not have been acquired", zkClient, lockRoot, 1);
 
     release(cs2Lock);
     assertFalse(
@@ -78,7 +78,7 @@ public class ConfigSetApiLockingTest extends ApiLockingTestBase {
             .acquireBlocked(
                 "cs2Lock should not have been acquired, csBaseLock still held",
                 zkClient,
-                LOCK_ROOT,
+                lockRoot,
                 2);
 
     release(csBaseLock);
@@ -98,7 +98,7 @@ public class ConfigSetApiLockingTest extends ApiLockingTestBase {
         apiLockingHelper.createConfigSetApiLock(BASE_CONFIG_SET_NAME, null);
     Future<?> csBaseAcquisition =
         bound(csBaseLock)
-            .acquireBlocked("csBaseLock should not have been acquired", zkClient, LOCK_ROOT, 1);
+            .acquireBlocked("csBaseLock should not have been acquired", zkClient, lockRoot, 1);
 
     release(cs2Lock);
     awaitAcquired(

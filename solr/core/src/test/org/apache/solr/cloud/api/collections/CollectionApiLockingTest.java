@@ -43,7 +43,7 @@ public class CollectionApiLockingTest extends ApiLockingTestBase {
   public void monothreadedApiLockTests() throws Exception {
     CollectionApiLockFactory apiLockFactory =
         new CollectionApiLockFactory(
-            new ZkDistributedCollectionLockFactory(zkClient, LOCK_ROOT, "testNode"));
+            new ZkDistributedCollectionLockFactory(zkClient, lockRoot, "testNode"));
 
     monothreadedTests(apiLockFactory);
     multithreadedTests(apiLockFactory);
@@ -53,7 +53,7 @@ public class CollectionApiLockingTest extends ApiLockingTestBase {
   @Test
   public void testBlockedMultiLockHoldsNoLowerLevelNode() throws Exception {
     ZkDistributedCollectionLockFactory factory =
-        new ZkDistributedCollectionLockFactory(zkClient, LOCK_ROOT, "testNode");
+        new ZkDistributedCollectionLockFactory(zkClient, lockRoot, "testNode");
     CollectionApiLockFactory apiLockFactory = new CollectionApiLockFactory(factory);
 
     DistributedMultiLock collWrite =
@@ -72,29 +72,19 @@ public class CollectionApiLockingTest extends ApiLockingTestBase {
             null);
     Future<?> splitAcquisition =
         bound(split)
-            .acquireBlocked("Split should be blocked by collection write", zkClient, LOCK_ROOT, 1);
+            .acquireBlocked("Split should be blocked by collection write", zkClient, lockRoot, 1);
 
     DistributedLock shardWrite =
         factory.createLock(
             true, CollectionParams.LockLevel.SHARD, COLLECTION_NAME, SHARD1_NAME, null, null);
-    ThreadBoundLock shardWriteThread =
-        new ThreadBoundLock(shardWrite::waitUntilAcquired, shardWrite::release);
-    try {
-      awaitAcquired(
-          "Plain shard write should acquire while the split is blocked",
-          shardWriteThread.acquire());
-      shardWriteThread.release();
-    } finally {
-      shardWriteThread.close();
-    }
+    ThreadBoundLock shardWriteThread = bound(shardWrite);
+    awaitAcquired(
+        "Plain shard write should acquire while the split is blocked", shardWriteThread.acquire());
+    shardWriteThread.release();
 
     release(collWrite);
     awaitAcquired("Split should acquire once the collection write is released", splitAcquisition);
     release(split);
-  }
-
-  private void abandon(DistributedMultiLock lock) throws Exception {
-    bound(lock).abandon();
   }
 
   private void monothreadedTests(CollectionApiLockFactory apiLockingHelper) throws Exception {
@@ -122,7 +112,7 @@ public class CollectionApiLockingTest extends ApiLockingTestBase {
             null);
     Future<?> shard1Acquisition =
         bound(shard1Lock)
-            .acquireBlocked("Shard1 should not have been acquired", zkClient, LOCK_ROOT, 1);
+            .acquireBlocked("Shard1 should not have been acquired", zkClient, lockRoot, 1);
     assertEquals(
         "Lock at shard level expected to need two distributed locks",
         2,
@@ -138,7 +128,7 @@ public class CollectionApiLockingTest extends ApiLockingTestBase {
             null);
     Future<?> shard2Acquisition =
         bound(shard2Lock)
-            .acquireBlocked("Shard2 should not have been acquired", zkClient, LOCK_ROOT, 1);
+            .acquireBlocked("Shard2 should not have been acquired", zkClient, lockRoot, 1);
 
     assertTrue("Collection lock node should still exist", zkClient.exists(collLock.getLockId()));
 
@@ -161,7 +151,7 @@ public class CollectionApiLockingTest extends ApiLockingTestBase {
             .acquireBlocked(
                 "replicaShard1Lock should not have been acquired, shard1 is locked",
                 zkClient,
-                LOCK_ROOT,
+                lockRoot,
                 2);
 
     // Now ask for a new lock on the collection
@@ -177,7 +167,7 @@ public class CollectionApiLockingTest extends ApiLockingTestBase {
             .acquireBlocked(
                 "Collection should not have been acquired, shard1 and shard2 locks preventing it",
                 zkClient,
-                LOCK_ROOT,
+                lockRoot,
                 1);
 
     release(shard1Lock);
@@ -202,7 +192,7 @@ public class CollectionApiLockingTest extends ApiLockingTestBase {
             .acquireBlocked(
                 "replicaShard2Lock should not have been acquired, shard2 is locked",
                 zkClient,
-                LOCK_ROOT,
+                lockRoot,
                 1);
 
     release(shard2Lock);
@@ -245,7 +235,7 @@ public class CollectionApiLockingTest extends ApiLockingTestBase {
             .acquireBlocked(
                 "replicaShard1Lock should not have been acquired, because collection is locked",
                 zkClient,
-                LOCK_ROOT,
+                lockRoot,
                 1);
 
     release(collLock);
@@ -271,9 +261,9 @@ public class CollectionApiLockingTest extends ApiLockingTestBase {
         .acquireBlocked(
             "Should not be able to lock coll1 without using a callingLockId",
             zkClient,
-            LOCK_ROOT,
+            lockRoot,
             1);
-    abandon(coll1Lock2);
+    bound(coll1Lock2).abandon();
     coll1Lock2 =
         apiLockingHelper.createCollectionApiLock(
             new AdminCmdContext(CollectionParams.CollectionAction.RELOAD)
@@ -308,9 +298,9 @@ public class CollectionApiLockingTest extends ApiLockingTestBase {
         .acquireBlocked(
             "Should not be able to lock coll1/shard1 since our callingLockId is only coll1, not shard1, since shard1 is already locked",
             zkClient,
-            LOCK_ROOT,
+            lockRoot,
             1);
-    abandon(shard1Lock2);
+    bound(shard1Lock2).abandon();
     DistributedMultiLock shard2Lock =
         apiLockingHelper.createCollectionApiLock(
             new AdminCmdContext(CollectionParams.CollectionAction.ADDREPLICA)
@@ -349,9 +339,9 @@ public class CollectionApiLockingTest extends ApiLockingTestBase {
         .acquireBlocked(
             "Should not be able to lock coll1/shard1/replica1 since our callingLockId is only coll1, not replica1, which is already locked",
             zkClient,
-            LOCK_ROOT,
+            lockRoot,
             2);
-    abandon(replica2Lock);
+    bound(replica2Lock).abandon();
     shard1Lock =
         apiLockingHelper.createCollectionApiLock(
             new AdminCmdContext(CollectionParams.CollectionAction.ADDREPLICA)
@@ -364,9 +354,9 @@ public class CollectionApiLockingTest extends ApiLockingTestBase {
         .acquireBlocked(
             "Should not be able to lock coll1/shard1 since our callingLockId is only coll1, not shard1, which is locked because of a replica task",
             zkClient,
-            LOCK_ROOT,
+            lockRoot,
             1);
-    abandon(shard1Lock);
+    bound(shard1Lock).abandon();
     replica2Lock =
         apiLockingHelper.createCollectionApiLock(
             new AdminCmdContext(CollectionParams.CollectionAction.MOCK_REPLICA_TASK)
@@ -436,9 +426,9 @@ public class CollectionApiLockingTest extends ApiLockingTestBase {
         .acquireBlocked(
             "Should not be able to lock coll1 since we have no callingLockId and shard1 is already locked. Cannot move up",
             zkClient,
-            LOCK_ROOT,
+            lockRoot,
             1);
-    abandon(coll1Lock2);
+    bound(coll1Lock2).abandon();
     assertExceptionThrownWithMessageContaining(
         SolrException.class,
         List.of("Cannot mirror lock"),

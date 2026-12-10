@@ -20,7 +20,6 @@ package org.apache.solr.cloud;
 import static org.junit.Assert.assertFalse;
 
 import java.io.Closeable;
-import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -95,12 +94,6 @@ public class ThreadBoundLock implements Closeable {
       return count;
     }
     return count;
-  }
-
-  public static ThreadBoundLock bound(
-      Map<DistributedMultiLock, ThreadBoundLock> boundLocks, DistributedMultiLock lock) {
-    return boundLocks.computeIfAbsent(
-        lock, l -> new ThreadBoundLock(l::waitUntilAcquired, l::release));
   }
 
   public static void awaitAcquired(String message, Future<?> acquisition) throws Exception {

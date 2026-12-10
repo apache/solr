@@ -20,55 +20,32 @@ package org.apache.solr.cloud;
 import static org.apache.solr.cloud.ThreadBoundLock.TIMEOUT_MS;
 
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import org.apache.solr.SolrTestCaseJ4;
+import java.util.stream.Stream;
 import org.apache.solr.common.SolrException;
-import org.apache.solr.common.cloud.SolrZkClient;
+import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.CollectionParams;
-import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-public class ZkDistributedLockTest extends SolrTestCaseJ4 {
+public class ZkDistributedLockTest extends ApiLockingTestBase {
 
   private static final String COLLECTION_NAME = "lockColl";
   private final String SHARD_NAME = "lockShard";
   private final String REPLICA_NAME = "lockReplica";
 
   private static final String CONFIG_SET_NAME = "lockConfigSet";
-  private static final String COLLECTION_ROOT = "/lockTestCollectionRoot";
-  private static final String CONFIG_SET_ROOT = "/lockTestConfigSetRoot";
 
-  private final List<ThreadBoundLock> boundLocks = new ArrayList<>();
-
-  private ZkTestServer server;
-  private SolrZkClient zkClient;
+  private String collectionRoot;
+  private String configSetRoot;
 
   @Before
-  public void startZk() throws Exception {
-    server = new ZkTestServer(createTempDir("zkData"));
-    server.run();
-    zkClient =
-        new SolrZkClient.Builder()
-            .withUrl(server.getZkHost())
-            .withTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            .build();
-  }
-
-  @After
-  public void stopZk() throws Exception {
-    boundLocks.forEach(ThreadBoundLock::close);
-    zkClient.close();
-    server.shutdown();
-  }
-
-  private ThreadBoundLock bind(DistributedLock lock) {
-    ThreadBoundLock bound = new ThreadBoundLock(lock::waitUntilAcquired, lock::release);
-    boundLocks.add(bound);
-    return bound;
+  public void setRoots() {
+    collectionRoot = lockRoot + ZkStateReader.COLLECTIONS_ZKNODE;
+    configSetRoot = lockRoot + ZkStateReader.CONFIGS_ZKNODE;
   }
 
   /**
@@ -84,13 +61,13 @@ public class ZkDistributedLockTest extends SolrTestCaseJ4 {
   @Test
   public void testSingleLocks() throws Exception {
     DistributedCollectionLockFactory collLockFactory =
-        new ZkDistributedCollectionLockFactory(zkClient, COLLECTION_ROOT, "testNode");
+        new ZkDistributedCollectionLockFactory(zkClient, collectionRoot, "testNode");
 
     monothreadedCollectionTests(collLockFactory);
     multithreadedCollectionTests(collLockFactory);
 
     DistributedConfigSetLockFactory configSetLockFactory =
-        new ZkDistributedConfigSetLockFactory(zkClient, CONFIG_SET_ROOT, "testNode");
+        new ZkDistributedConfigSetLockFactory(zkClient, configSetRoot, "testNode");
 
     monothreadedConfigSetTests(configSetLockFactory);
     multithreadedConfigSetTests(configSetLockFactory);
@@ -102,45 +79,41 @@ public class ZkDistributedLockTest extends SolrTestCaseJ4 {
    */
   @Test
   public void testLockDirsAreContainers() throws Exception {
-    DistributedCollectionLockFactory collLockFactory =
-        new ZkDistributedCollectionLockFactory(zkClient, COLLECTION_ROOT, "testNode");
-    DistributedLock replicaLock =
-        collLockFactory.createLock(
-            true,
-            CollectionParams.LockLevel.REPLICA,
-            COLLECTION_NAME,
-            SHARD_NAME,
-            REPLICA_NAME,
-            null);
-    replicaLock.waitUntilAcquired();
-    String replicaLockId = replicaLock.getLockId();
-    replicaLock.release();
-    DistributedLock shardLock =
-        collLockFactory.createLock(
-            true, CollectionParams.LockLevel.SHARD, COLLECTION_NAME, SHARD_NAME, null, null);
-    shardLock.waitUntilAcquired();
-    String shardLockId = shardLock.getLockId();
-    shardLock.release();
-    DistributedLock collLock =
-        collLockFactory.createLock(
-            true, CollectionParams.LockLevel.COLLECTION, COLLECTION_NAME, null, null, null);
-    collLock.waitUntilAcquired();
-    String collLockId = collLock.getLockId();
-    collLock.release();
-    assertLockDirsAreContainers(server, replicaLockId, COLLECTION_ROOT);
-    assertLockDirsAreContainers(server, shardLockId, COLLECTION_ROOT);
-    assertLockDirsAreContainers(server, collLockId, COLLECTION_ROOT);
-
-    DistributedConfigSetLockFactory configSetLockFactory =
-        new ZkDistributedConfigSetLockFactory(zkClient, CONFIG_SET_ROOT, "testNode");
-    DistributedLock configSetLock = configSetLockFactory.createLock(true, CONFIG_SET_NAME);
-    configSetLock.waitUntilAcquired();
-    String configSetLockId = configSetLock.getLockId();
-    configSetLock.release();
-    assertLockDirsAreContainers(server, configSetLockId, CONFIG_SET_ROOT);
+    DistributedCollectionLockFactory collLockFactory = collectionLockFactory();
+    String collDir = lockDir(collectionLock(collLockFactory, true, null));
+    for (Map.Entry<String, String> dirAndRoot :
+        List.of(
+            Map.entry(
+                lockDir(
+                    collLockFactory.createLock(
+                        true,
+                        CollectionParams.LockLevel.REPLICA,
+                        COLLECTION_NAME,
+                        SHARD_NAME,
+                        REPLICA_NAME,
+                        null)),
+                collectionRoot),
+            Map.entry(
+                lockDir(
+                    collLockFactory.createLock(
+                        true,
+                        CollectionParams.LockLevel.SHARD,
+                        COLLECTION_NAME,
+                        SHARD_NAME,
+                        null,
+                        null)),
+                collectionRoot),
+            Map.entry(collDir, collectionRoot),
+            Map.entry(
+                lockDir(
+                    new ZkDistributedConfigSetLockFactory(zkClient, configSetRoot, "testNode")
+                        .createLock(true, CONFIG_SET_NAME)),
+                configSetRoot))) {
+      assertLockDirsAreContainers(dirAndRoot.getKey(), dirAndRoot.getValue());
+    }
 
     // Simulate ZooKeeper removing the empty containers
-    zkClient.clean(parent(parent(collLockId)));
+    zkClient.clean(parent(collDir));
     DistributedLock lock =
         collLockFactory.createLock(
             true, CollectionParams.LockLevel.SHARD, COLLECTION_NAME, SHARD_NAME, null, null);
@@ -159,7 +132,7 @@ public class ZkDistributedLockTest extends SolrTestCaseJ4 {
     collLock.release();
 
     DistributedLock configSetLock =
-        new ZkDistributedConfigSetLockFactory(zkClient, CONFIG_SET_ROOT, "testNode")
+        new ZkDistributedConfigSetLockFactory(zkClient, configSetRoot, "testNode")
             .createLock(false, CONFIG_SET_NAME);
     configSetLock.waitUntilAcquired();
     assertEquals(
@@ -173,31 +146,34 @@ public class ZkDistributedLockTest extends SolrTestCaseJ4 {
   @Test
   public void testDeleteEmptyLockDirs() throws Exception {
     ZkDistributedCollectionLockFactory factory =
-        new ZkDistributedCollectionLockFactory(zkClient, COLLECTION_ROOT, "testNode");
-    String collLockDir =
-        lockDir(
-            factory.createLock(
-                true, CollectionParams.LockLevel.COLLECTION, COLLECTION_NAME, null, null, null));
-    String replicaLockDir =
-        lockDir(
-            factory.createLock(
-                true,
-                CollectionParams.LockLevel.REPLICA,
-                COLLECTION_NAME,
-                SHARD_NAME,
-                REPLICA_NAME,
-                null));
-    String shardLockDir =
-        lockDir(
-            factory.createLock(
-                true, CollectionParams.LockLevel.SHARD, COLLECTION_NAME, SHARD_NAME, null, null));
-    String otherCollLockDir =
-        lockDir(
-            factory.createLock(
-                true, CollectionParams.LockLevel.COLLECTION, "otherColl", null, null, null));
+        new ZkDistributedCollectionLockFactory(zkClient, collectionRoot, "testNode");
+    List<String> lockDirs =
+        Stream.of(
+                collectionLock(factory, true, null),
+                factory.createLock(
+                    true,
+                    CollectionParams.LockLevel.REPLICA,
+                    COLLECTION_NAME,
+                    SHARD_NAME,
+                    REPLICA_NAME,
+                    null),
+                factory.createLock(
+                    true,
+                    CollectionParams.LockLevel.SHARD,
+                    COLLECTION_NAME,
+                    SHARD_NAME,
+                    null,
+                    null),
+                factory.createLock(
+                    true, CollectionParams.LockLevel.COLLECTION, "otherColl", null, null, null))
+            .map(ZkDistributedLockTest::lockDir)
+            .toList();
+    String collLockDir = lockDirs.get(0);
+    String replicaLockDir = lockDirs.get(1);
+    String otherCollLockDir = lockDirs.get(3);
     String coll = parent(collLockDir);
-    zkClient.clean(COLLECTION_ROOT);
-    for (String dir : List.of(collLockDir, shardLockDir, replicaLockDir, otherCollLockDir)) {
+    zkClient.clean(collectionRoot);
+    for (String dir : lockDirs) {
       zkClient.makePath(dir, false);
     }
 
@@ -218,7 +194,7 @@ public class ZkDistributedLockTest extends SolrTestCaseJ4 {
   }
 
   private DistributedCollectionLockFactory collectionLockFactory() {
-    return new ZkDistributedCollectionLockFactory(zkClient, COLLECTION_ROOT, "testNode");
+    return new ZkDistributedCollectionLockFactory(zkClient, collectionRoot, "testNode");
   }
 
   private DistributedLock collectionLock(
@@ -227,21 +203,24 @@ public class ZkDistributedLockTest extends SolrTestCaseJ4 {
         write, CollectionParams.LockLevel.COLLECTION, COLLECTION_NAME, null, null, callingLockId);
   }
 
+  private ThreadBoundLock acquired(DistributedLock lock) throws Exception {
+    ThreadBoundLock bound = bound(lock);
+    bound.acquire().get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+    return bound;
+  }
+
   private void assertWriteAcquirable(DistributedCollectionLockFactory factory) throws Exception {
-    ThreadBoundLock next = bind(collectionLock(factory, true, null));
-    next.acquire().get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
-    next.release();
+    acquired(collectionLock(factory, true, null)).release();
   }
 
   @Test
   public void testInterruptedWaiterLeavesNoNode() throws Exception {
     DistributedCollectionLockFactory factory = collectionLockFactory();
     DistributedLock read = collectionLock(factory, false, null);
-    ThreadBoundLock readThread = bind(read);
-    readThread.acquire().get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+    ThreadBoundLock readThread = acquired(read);
     String readId = read.getLockId();
 
-    ThreadBoundLock waiter = bind(collectionLock(factory, true, null));
+    ThreadBoundLock waiter = bound(collectionLock(factory, true, null));
     waiter.acquire();
     ThreadBoundLock.waitForLockNodes(zkClient, readId, 2);
 
@@ -262,8 +241,7 @@ public class ZkDistributedLockTest extends SolrTestCaseJ4 {
   public void testMirrorOfReleasedLockFails() throws Exception {
     DistributedCollectionLockFactory factory = collectionLockFactory();
     DistributedLock write = collectionLock(factory, true, null);
-    ThreadBoundLock writeThread = bind(write);
-    writeThread.acquire().get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+    ThreadBoundLock writeThread = acquired(write);
     String releasedId = write.getLockId();
     writeThread.release();
 
@@ -276,8 +254,7 @@ public class ZkDistributedLockTest extends SolrTestCaseJ4 {
   public void testReleaseOnOtherThreadFails() throws Exception {
     DistributedCollectionLockFactory factory = collectionLockFactory();
     DistributedLock write = collectionLock(factory, true, null);
-    ThreadBoundLock holder = bind(write);
-    holder.acquire().get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+    ThreadBoundLock holder = acquired(write);
 
     SolrException e = expectThrows(SolrException.class, write::release);
     assertTrue(e.getCause() instanceof IllegalMonitorStateException);
@@ -296,14 +273,10 @@ public class ZkDistributedLockTest extends SolrTestCaseJ4 {
     assertWriteAcquirable(factory);
   }
 
-  /**
-   * Asserts every node from the lock node's parent up to and including {@code root} is a container.
-   */
-  private static void assertLockDirsAreContainers(ZkTestServer server, String lockId, String root) {
-    for (String dir = parent(lockId); dir.startsWith(root); dir = parent(dir)) {
-      assertTrue(
-          dir + " should be a container node",
-          server.getZKDatabase().getDataTree().getContainers().contains(dir));
+  /** Asserts every node from {@code dir} up to and including {@code root} is a container. */
+  private static void assertLockDirsAreContainers(String dir, String root) {
+    for (; dir.startsWith(root); dir = parent(dir)) {
+      assertTrue(dir + " should be a container node", isContainer(dir));
     }
   }
 
@@ -322,42 +295,32 @@ public class ZkDistributedLockTest extends SolrTestCaseJ4 {
   private void monothreadedCollectionTests(DistributedCollectionLockFactory factory)
       throws Exception {
     // Collection level locks
-    DistributedLock collRL1 =
-        factory.createLock(
-            false, CollectionParams.LockLevel.COLLECTION, COLLECTION_NAME, null, null, null);
-    ThreadBoundLock collRL1Thread = bind(collRL1);
-    collRL1Thread.acquire().get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+    DistributedLock collRL1 = collectionLock(factory, false, null);
+    ThreadBoundLock collRL1Thread = acquired(collRL1);
 
-    DistributedLock collRL2 =
-        factory.createLock(
-            false, CollectionParams.LockLevel.COLLECTION, COLLECTION_NAME, null, null, null);
-    ThreadBoundLock collRL2Thread = bind(collRL2);
-    collRL2Thread.acquire().get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+    DistributedLock collRL2 = collectionLock(factory, false, null);
+    ThreadBoundLock collRL2Thread = acquired(collRL2);
 
-    DistributedLock collWL3 =
-        factory.createLock(
-            true, CollectionParams.LockLevel.COLLECTION, COLLECTION_NAME, null, null, null);
-    ThreadBoundLock collWL3Thread = bind(collWL3);
+    DistributedLock collWL3 = collectionLock(factory, true, null);
+    ThreadBoundLock collWL3Thread = bound(collWL3);
     Future<?> collWL3Acquired =
         collWL3Thread.acquireBlocked(
             "collWL3 should not have been acquired, due to collRL1 and collRL2",
             zkClient,
-            COLLECTION_ROOT,
+            collectionRoot,
             1);
 
     collRL1Thread.release();
     collRL2Thread.release();
     collWL3Acquired.get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
 
-    DistributedLock collRL4 =
-        factory.createLock(
-            false, CollectionParams.LockLevel.COLLECTION, COLLECTION_NAME, null, null, null);
-    ThreadBoundLock collRL4Thread = bind(collRL4);
+    DistributedLock collRL4 = collectionLock(factory, false, null);
+    ThreadBoundLock collRL4Thread = bound(collRL4);
     Future<?> collRL4Acquired =
         collRL4Thread.acquireBlocked(
             "collRL4 should not have been acquired, due to collWL3 locking the collection",
             zkClient,
-            COLLECTION_ROOT,
+            collectionRoot,
             1);
 
     // Collection is write locked by collWL3 and collRL4 read lock waiting behind. Now moving to
@@ -366,18 +329,17 @@ public class ZkDistributedLockTest extends SolrTestCaseJ4 {
     DistributedLock shardWL5 =
         factory.createLock(
             true, CollectionParams.LockLevel.SHARD, COLLECTION_NAME, SHARD_NAME, null, null);
-    ThreadBoundLock shardWL5Thread = bind(shardWL5);
-    shardWL5Thread.acquire().get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+    ThreadBoundLock shardWL5Thread = acquired(shardWL5);
 
     DistributedLock shardWL6 =
         factory.createLock(
             true, CollectionParams.LockLevel.SHARD, COLLECTION_NAME, SHARD_NAME, null, null);
-    ThreadBoundLock shardWL6Thread = bind(shardWL6);
+    ThreadBoundLock shardWL6Thread = bound(shardWL6);
     Future<?> shardWL6Acquired =
         shardWL6Thread.acquireBlocked(
             "shardWL6 should not have been acquired, shardWL5 is locking that shard",
             zkClient,
-            COLLECTION_ROOT,
+            collectionRoot,
             1);
 
     // Get a lock on a Replica. Again this is independent of collection or shard level
@@ -389,8 +351,7 @@ public class ZkDistributedLockTest extends SolrTestCaseJ4 {
             SHARD_NAME,
             REPLICA_NAME,
             null);
-    ThreadBoundLock replicaRL7Thread = bind(replicaRL7);
-    replicaRL7Thread.acquire().get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+    ThreadBoundLock replicaRL7Thread = acquired(replicaRL7);
 
     DistributedLock replicaWL8 =
         factory.createLock(
@@ -400,12 +361,12 @@ public class ZkDistributedLockTest extends SolrTestCaseJ4 {
             SHARD_NAME,
             REPLICA_NAME,
             null);
-    ThreadBoundLock replicaWL8Thread = bind(replicaWL8);
+    ThreadBoundLock replicaWL8Thread = bound(replicaWL8);
     Future<?> replicaWL8Acquired =
         replicaWL8Thread.acquireBlocked(
             "replicaWL8 should not have been acquired, replicaRL7 is read locking that replica",
             zkClient,
-            COLLECTION_ROOT,
+            collectionRoot,
             1);
 
     replicaRL7Thread.release();
@@ -425,20 +386,15 @@ public class ZkDistributedLockTest extends SolrTestCaseJ4 {
   private void multithreadedCollectionTests(DistributedCollectionLockFactory factory)
       throws Exception {
     // Acquiring right away a read lock
-    DistributedLock readLock =
-        factory.createLock(
-            false, CollectionParams.LockLevel.COLLECTION, COLLECTION_NAME, null, null, null);
-    ThreadBoundLock readLockThread = bind(readLock);
-    readLockThread.acquire().get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+    DistributedLock readLock = collectionLock(factory, false, null);
+    ThreadBoundLock readLockThread = acquired(readLock);
 
     // And now creating a write lock, that can't be acquired just yet, because of the read lock
-    DistributedLock writeLock =
-        factory.createLock(
-            true, CollectionParams.LockLevel.COLLECTION, COLLECTION_NAME, null, null, null);
-    ThreadBoundLock writeLockThread = bind(writeLock);
+    DistributedLock writeLock = collectionLock(factory, true, null);
+    ThreadBoundLock writeLockThread = bound(writeLock);
     Future<?> writeLockAcquired =
         writeLockThread.acquireBlocked(
-            "writeLock should not have been acquired", zkClient, COLLECTION_ROOT, 1);
+            "writeLock should not have been acquired", zkClient, collectionRoot, 1);
 
     readLockThread.release();
     writeLockAcquired.get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
@@ -448,20 +404,18 @@ public class ZkDistributedLockTest extends SolrTestCaseJ4 {
   private void monothreadedConfigSetTests(DistributedConfigSetLockFactory factory)
       throws Exception {
     DistributedLock configSetRL1 = factory.createLock(false, CONFIG_SET_NAME);
-    ThreadBoundLock configSetRL1Thread = bind(configSetRL1);
-    configSetRL1Thread.acquire().get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+    ThreadBoundLock configSetRL1Thread = acquired(configSetRL1);
 
     DistributedLock configSetRL2 = factory.createLock(false, CONFIG_SET_NAME);
-    ThreadBoundLock configSetRL2Thread = bind(configSetRL2);
-    configSetRL2Thread.acquire().get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+    ThreadBoundLock configSetRL2Thread = acquired(configSetRL2);
 
     DistributedLock configSetWL1 = factory.createLock(true, CONFIG_SET_NAME);
-    ThreadBoundLock configSetWL1Thread = bind(configSetWL1);
+    ThreadBoundLock configSetWL1Thread = bound(configSetWL1);
     Future<?> configSetWL1Acquired =
         configSetWL1Thread.acquireBlocked(
             "configSetWL1 should not have been acquired due to configSetRL1 and configSetRL2",
             zkClient,
-            CONFIG_SET_ROOT,
+            configSetRoot,
             1);
 
     configSetRL1Thread.release();
@@ -469,12 +423,12 @@ public class ZkDistributedLockTest extends SolrTestCaseJ4 {
     configSetWL1Acquired.get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
 
     DistributedLock configSetRL3 = factory.createLock(false, CONFIG_SET_NAME);
-    ThreadBoundLock configSetRL3Thread = bind(configSetRL3);
+    ThreadBoundLock configSetRL3Thread = bound(configSetRL3);
     Future<?> configSetRL3Acquired =
         configSetRL3Thread.acquireBlocked(
             "configSetRL3 should not have been acquired due to configSetWL1",
             zkClient,
-            CONFIG_SET_ROOT,
+            configSetRoot,
             1);
 
     configSetWL1Thread.release();
@@ -487,17 +441,16 @@ public class ZkDistributedLockTest extends SolrTestCaseJ4 {
       throws Exception {
     // Acquiring right away a read lock
     DistributedLock configSetRL1 = factory.createLock(false, CONFIG_SET_NAME);
-    ThreadBoundLock configSetRL1Thread = bind(configSetRL1);
-    configSetRL1Thread.acquire().get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+    ThreadBoundLock configSetRL1Thread = acquired(configSetRL1);
 
     // And now creating a write lock, that can't be acquired just yet, because of the read lock
     DistributedLock configSetWL1 = factory.createLock(true, CONFIG_SET_NAME);
-    ThreadBoundLock configSetWL1Thread = bind(configSetWL1);
+    ThreadBoundLock configSetWL1Thread = bound(configSetWL1);
     Future<?> configSetWL1Acquired =
         configSetWL1Thread.acquireBlocked(
             "configSetWL1 should not have been acquired due to configSetRL1",
             zkClient,
-            CONFIG_SET_ROOT,
+            configSetRoot,
             1);
 
     configSetRL1Thread.release();
