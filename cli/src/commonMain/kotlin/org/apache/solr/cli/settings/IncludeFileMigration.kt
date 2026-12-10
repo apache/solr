@@ -85,45 +85,53 @@ private val REFERENCE = Regex("""\$\{?([A-Za-z_][A-Za-z0-9_]*)}?|%([A-Za-z_][A-Z
  * and values that refer to other variables, are listed in the notes and as comments.
  */
 fun migrateIncludeFile(text: String, source: String): IncludeFileMigration {
-  val byEnv = SettingKeys.all.associateBy { it.envName }
-  val values = linkedMapOf<SettingKey<*>, MutableList<String>>()
-  val notes = mutableListOf<String>()
+  val migration = Migration()
   text.lineSequence().map { it.trim() }.forEachIndexed { index, line ->
-    if (line.isEmpty() || line.startsWith("#") || line.startsWith("::") || line.startsWith("@") ||
-      line.startsWith("REM ", ignoreCase = true) || line.equals("REM", ignoreCase = true)
-    ) {
-      return@forEachIndexed
-    }
-    val match = ASSIGNMENT.matchEntire(line.substringBefore(" #").trim()) ?: run {
-      notes += "line ${index + 1}: not an assignment, left out: $line"
-      return@forEachIndexed
+    if (!isComment(line)) migration.add(index + 1, line)
+  }
+  return IncludeFileMigration(migration.yaml(source), migration.notes)
+}
+
+/** Whether [line] of an include file is empty or a comment, in shell or Windows syntax. */
+private fun isComment(line: String) = line.isEmpty() || line.startsWith("#") || line.startsWith("::") || line.startsWith("@") ||
+  line.startsWith("REM ", ignoreCase = true) || line.equals("REM", ignoreCase = true)
+
+/** The settings and notes of an include file, as its lines are added. */
+private class Migration {
+  private val byEnv = SettingKeys.all.associateBy { it.envName }
+  private val values = linkedMapOf<SettingKey<*>, MutableList<String>>()
+  val notes = mutableListOf<String>()
+
+  fun add(number: Int, line: String) {
+    val match = ASSIGNMENT.matchEntire(line.substringBefore(" #").trim())
+    if (match == null) {
+      notes += "line $number: not an assignment, left out: $line"
+      return
     }
     val name = match.groupValues[1].uppercase()
     var value = unquote(match.groupValues[2])
-    val envName = RENAMED_VARIABLES[name] ?: name
-    GONE_VARIABLES[name]?.let {
-      notes += "$name: no setting any more; $it."
-      return@forEachIndexed
-    }
-    val key = byEnv[envName] ?: run {
-      notes += "$name: no setting of bin/solr; the nodes still see it if it is in their environment."
-      return@forEachIndexed
-    }
+    val key = keyOf(name) ?: return
     // SOLR_OPTS="$SOLR_OPTS -Dx=y" adds to the value so far
     val selfReference = REFERENCE.find(value)?.takeIf { it.range.first == 0 && (it.groupValues[1].ifEmpty { it.groupValues[2] }).uppercase() == name }
-    val appending = selfReference != null
     if (selfReference != null) value = value.substring(selfReference.range.last + 1).trim()
     REFERENCE.find(value)?.let { notes += "$name: refers to ${it.value}, which was copied as it is; replace it with its value." }
-    value = when (name) {
-      "SOLR_JAVA_STACK_SIZE" -> value.removePrefix("-Xss")
-      "SOLR_HEAP_DUMP", "ENABLE_REMOTE_JMX_OPTS" -> value.lowercase()
-      else -> value
-    }
-    if (name == "SOLR_ADMIN_UI_DISABLED") value = (!value.equals("true", ignoreCase = true)).toString()
-    val items = if (key.isList) value.split(if (key == SettingKeys.MODULES) Regex("""[\s,]+""") else Regex("""\s+""")).filter { it.isNotEmpty() } else listOf(value)
-    if (appending && key.isList) values.getOrPut(key) { mutableListOf() } += items else values[key] = items.toMutableList()
+    val items = items(key, converted(name, value))
+    if (selfReference != null && key.isList) values.getOrPut(key) { mutableListOf() } += items else values[key] = items.toMutableList()
   }
-  val yaml = buildString {
+
+  /** The setting of the variable [name], or null with a note why there is none. */
+  private fun keyOf(name: String): SettingKey<*>? {
+    GONE_VARIABLES[name]?.let {
+      notes += "$name: no setting any more; $it."
+      return null
+    }
+    return byEnv[RENAMED_VARIABLES[name] ?: name] ?: run {
+      notes += "$name: no setting of bin/solr; the nodes still see it if it is in their environment."
+      null
+    }
+  }
+
+  fun yaml(source: String) = buildString {
     append("# Migrated from $source by 'bin/solr config migrate'.\n")
     notes.forEach { append("# ").append(it).append('\n') }
     if (values.isNotEmpty()) append('\n')
@@ -136,8 +144,19 @@ fun migrateIncludeFile(text: String, source: String): IncludeFileMigration {
       }
     }
   }
-  return IncludeFileMigration(yaml, notes)
 }
+
+/** [value] of the variable [name] as its setting takes it. */
+private fun converted(name: String, value: String) = when (name) {
+  "SOLR_JAVA_STACK_SIZE" -> value.removePrefix("-Xss")
+  "SOLR_HEAP_DUMP", "ENABLE_REMOTE_JMX_OPTS" -> value.lowercase()
+  "SOLR_ADMIN_UI_DISABLED" -> (!value.equals("true", ignoreCase = true)).toString()
+  else -> value
+}
+
+/** The items of [value]: one, or the words of a list setting (the modules also split at commas). */
+private fun items(key: SettingKey<*>, value: String) =
+  if (key.isList) value.split(if (key == SettingKeys.MODULES) Regex("""[\s,]+""") else Regex("""\s+""")).filter { it.isNotEmpty() } else listOf(value)
 
 private fun unquote(value: String): String {
   val trimmed = value.trim()
