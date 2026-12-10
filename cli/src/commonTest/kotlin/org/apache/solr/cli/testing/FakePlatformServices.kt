@@ -27,6 +27,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.io.IOException
+import kotlinx.io.files.Path
 import org.apache.solr.cli.domain.UserLimits
 import org.apache.solr.cli.platform.CertificateInfo
 import org.apache.solr.cli.platform.ExecutableFinder
@@ -169,7 +170,7 @@ class FakePlatformServices(
 
   override val tempDir = "/tmp"
   override fun absolutePath(path: String) = path
-  override fun guessMimeType(file: String) = mimeTypes[file.substringAfterLast('/')] ?: "application/octet-stream"
+  override fun guessMimeType(file: String) = mimeTypes[Path(file).name] ?: "application/octet-stream"
   override suspend fun readStdin(): ByteArray = stdin
 
   /** Lines the user types, in order; none left is the end of input. */
