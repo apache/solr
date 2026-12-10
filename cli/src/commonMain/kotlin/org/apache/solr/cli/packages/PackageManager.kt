@@ -205,11 +205,11 @@ internal class PackageManager(
   // install
 
   suspend fun install(name: String, version: String?) {
-    val (_, latest) = availablePackages()[name]?.let { (repo, pkg) -> repo to newest(pkg) }
+    val (repository, pkg) = availablePackages()[name]
       ?: throw CliktError("Package $name not found in any repository. Check list of available packages via \"solr package list-available\".")
     val pegged = deployedCollections(name).filterValues { it == PEGGED_TO_LATEST }.keys.toList()
     if (pegged.isNotEmpty()) out("Collections that will be affected (since they are configured to use \$LATEST): $pegged")
-    installPackage(name, if (version == null || version == LATEST) latest.version else version)
+    installPackage(repository, pkg, if (version == null || version == LATEST) newest(pkg).version else version)
     if (pegged.isNotEmpty()) {
       val updated = instance(name, LATEST)!!
       val verified = verify(updated, pegged, cluster = false, overrides = emptyMap())
@@ -221,9 +221,9 @@ internal class PackageManager(
 
   private fun newest(pkg: RepositoryPackage): PackageRelease = pkg.versions.maxWithOrNull { a, b -> SemVer.compare(a.version, b.version) } ?: throw CliktError("Package ${pkg.name} has no versions.")
 
-  private suspend fun installPackage(name: String, version: String) {
+  private suspend fun installPackage(repository: PackageRepository, pkg: RepositoryPackage, version: String) {
+    val name = pkg.name
     if (instance(name, version)?.version == version) throw CliktError("Package $name:$version is already installed.")
-    val (repository, pkg) = availablePackages()[name]!!
     val release = pkg.versions.firstOrNull { it.version == version || sameVersion(it.version, version) }
       ?: throw CliktError("Package $name:$version does not exist in any repository.")
     val artifacts = release.artifacts.map { artifact ->
