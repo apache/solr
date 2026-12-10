@@ -1560,8 +1560,9 @@ public abstract class CloudSolrClient extends SolrClient {
     /**
      * Whether cached cluster state expires when it cannot be refreshed. If {@code false}, the
      * client keeps using the last known collection state, live nodes and aliases while refreshes
-     * fail (e.g. while ZooKeeper is down), and retries after another cache TTL. Live nodes and
-     * aliases follow this setting only when the builder creates the HTTP cluster state provider.
+     * fail (e.g. while ZooKeeper is down), and retries after another cache TTL. The setting is
+     * applied to the cluster state provider the builder creates; a provider passed to the builder
+     * keeps its own setting.
      *
      * <p>Defaults to the {@code solr.solrj.cache.expire.on.error} system property, or {@code true}.
      */

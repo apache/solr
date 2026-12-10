@@ -454,10 +454,12 @@ public abstract class BaseHttpClusterStateProvider implements ClusterStateProvid
   }
 
   /**
-   * Whether cached live nodes and aliases expire when they cannot be refreshed. If {@code false},
-   * the last known values are used while refreshes fail, and retried after another cache timeout.
-   * Defaults to the {@code solr.solrj.cache.expire.on.error} system property, or {@code true}.
+   * {@inheritDoc}
+   *
+   * <p>When {@code false}, refreshes are retried after another cache timeout. Defaults to the
+   * {@code solr.solrj.cache.expire.on.error} system property, or {@code true}.
    */
+  @Override
   public void setExpireStateOnError(boolean expireStateOnError) {
     this.expireStateOnError = expireStateOnError;
   }

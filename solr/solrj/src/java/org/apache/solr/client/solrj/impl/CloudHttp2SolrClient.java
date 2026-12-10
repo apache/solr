@@ -75,15 +75,13 @@ public class CloudHttp2SolrClient extends CloudSolrClient {
   private ClusterStateProvider createClusterStateProvider(Builder builder) {
     if (builder.stateProvider != null) {
       return builder.stateProvider;
-    } else if (builder.zkHosts.isEmpty()) {
-      ClusterStateProvider provider = builder.createHttpClusterStateProvider(this.myClient);
-      if (provider instanceof BaseHttpClusterStateProvider httpProvider) {
-        httpProvider.setExpireStateOnError(builder.expireStateOnError);
-      }
-      return provider;
-    } else {
-      return builder.createZkClusterStateProvider();
     }
+    ClusterStateProvider provider =
+        builder.zkHosts.isEmpty()
+            ? builder.createHttpClusterStateProvider(this.myClient)
+            : builder.createZkClusterStateProvider();
+    provider.setExpireStateOnError(builder.expireStateOnError);
+    return provider;
   }
 
   @Override
