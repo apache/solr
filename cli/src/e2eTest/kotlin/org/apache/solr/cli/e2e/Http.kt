@@ -82,6 +82,6 @@ object Http {
   private fun sslContext(trustStore: File, password: String): SSLContext {
     val store = KeyStore.getInstance("PKCS12").apply { trustStore.inputStream().use { load(it, password.toCharArray()) } }
     val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
-    return SSLContext.getInstance("TLS").apply { init(null, trust.trustManagers, null) }
+    return SSLContext.getInstance("TLSv1.3").apply { init(null, trust.trustManagers, null) }
   }
 }

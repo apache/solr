@@ -46,7 +46,8 @@ class PackageE2ETest : SolrCliTestBase() {
     }
   }.toByteArray()
 
-  private fun sign(data: ByteArray): String = Signature.getInstance("SHA1withRSA").run {
+  // Solr verifies package signatures with SHA1withRSA (CryptoKeys), so the test must sign the same way.
+  private fun sign(data: ByteArray): String = Signature.getInstance("SHA1withRSA").run { // NOSONAR
     initSign(keys.private)
     update(data)
     Base64.getEncoder().encodeToString(sign())
