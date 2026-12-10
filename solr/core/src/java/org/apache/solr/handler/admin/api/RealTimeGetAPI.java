@@ -61,6 +61,11 @@ import org.apache.solr.security.PermissionNameProvider;
  *
  * <p>Delegates to the core's {@link RealTimeGetHandler} registered at {@code /get}, and converts
  * its results into typed v2 responses.
+ *
+ * <p>Unlike most v2 APIs, this delegates to the v1 handler rather than the reverse: the logic lives
+ * in {@code RealTimeGetComponent}, the handler's components are configurable in solrconfig, and
+ * {@code /get} also serves internal requests (distributed lookups, and version and fingerprint
+ * checks during recovery) that don't fit these typed responses.
  */
 public class RealTimeGetAPI extends JerseyResource implements RealTimeGetApi {
 
