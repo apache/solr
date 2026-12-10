@@ -40,15 +40,15 @@ class WaitCommandTest {
 
   @Test
   fun theLeaderBehindAHeadlessServiceIsFound() {
-    platform.addresses["zk-headless"] = listOf("10.0.0.1", "10.0.0.2")
+    platform.addresses["zk-headless"] = listOf("192.0.2.1", "192.0.2.2")
     platform.zkAnswer = { host, port, word ->
       check(word == "srvr" && port == 2181)
-      if (host == "10.0.0.2") srvr("leader") else srvr("follower")
+      if (host == "192.0.2.2") srvr("leader") else srvr("follower")
     }
     val (code, out) = wait("-z", "zk-headless:2181/solr", "--verbose")
     assertEquals(0, code, out)
-    assertContains(out, "zk-headless:2181 (10.0.0.1:2181) is a follower.")
-    assertContains(out, "ZooKeeper is ready: 10.0.0.2:2181 of zk-headless:2181 is the leader.")
+    assertContains(out, "zk-headless:2181 (192.0.2.1:2181) is a follower.")
+    assertContains(out, "ZooKeeper is ready: 192.0.2.2:2181 of zk-headless:2181 is the leader.")
   }
 
   @Test

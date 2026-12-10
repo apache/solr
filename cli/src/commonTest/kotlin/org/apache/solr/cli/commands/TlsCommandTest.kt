@@ -61,9 +61,9 @@ class TlsCommandTest {
 
   @Test
   fun createMakesStoresForTheHostsAndPrintsTheSettings() {
-    val (code, out, err) = tls("create", "--dir", "/tmp/never-${Random.nextLong().toULong()}", "--hosts", "solr1.example.com,10.0.0.5", "--days", "90")
+    val (code, out, err) = tls("create", "--dir", "/tmp/never-${Random.nextLong().toULong()}", "--hosts", "solr1.example.com,192.0.2.5", "--days", "90")
     assertEquals(0, code, out + err)
-    assertEquals(listOf(listOf("solr1.example.com", "10.0.0.5")), platform.selfSignedHosts)
+    assertEquals(listOf(listOf("solr1.example.com", "192.0.2.5")), platform.selfSignedHosts)
     assertContains(out, "subject=CN=solr1.example.com")
     assertContains(out, "solr.ssl.enabled: true")
     assertTrue(Regex("""solr\.ssl\.key-store-password: "[A-Za-z0-9]{20}"""").containsMatchIn(out), out)
