@@ -78,8 +78,9 @@ class CredentialsFileTest {
       assertEquals("rw-------", PosixFilePermissions.toString(posix.readAttributes().permissions()))
     } else {
       val acl = Files.getFileAttributeView(file, AclFileAttributeView::class.java)
-      val owner = acl.owner
-      assertEquals(listOf(owner), acl.acl.filter { it.type() == AclEntryType.ALLOW }.map { it.principal() }.distinct())
+      // the user, not the owner: Windows makes the Administrators group the owner of an admin's files
+      val user = file.fileSystem.userPrincipalLookupService.lookupPrincipalByName(System.getProperty("user.name"))
+      assertEquals(listOf(user), acl.acl.filter { it.type() == AclEntryType.ALLOW }.map { it.principal() }.distinct())
     }
   }
 }
