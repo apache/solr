@@ -155,17 +155,17 @@ internal class DoctorCommand : SuspendingCliktCommand(name = "doctor") {
     val home = context.solrHome
     add(
       when {
-        home == null -> Finding(Level.FAIL, "Solr home", "The Solr home is unknown; set solr.home.")
-        !SystemFileSystem.exists(home) -> Finding(Level.FAIL, "Solr home", "$home does not exist.")
-        else -> Finding(Level.OK, "Solr home", "$home")
+        home == null -> Finding(Level.FAIL, SOLR_HOME_CHECK, "The Solr home is unknown; set solr.home.")
+        !SystemFileSystem.exists(home) -> Finding(Level.FAIL, SOLR_HOME_CHECK, "$home does not exist.")
+        else -> Finding(Level.OK, SOLR_HOME_CHECK, "$home")
       },
     )
     val logs = context.logsDir
     add(
       when {
-        logs == null -> Finding(Level.WARN, "Logs directory", "The logs directory is unknown; set solr.logs.dir.")
-        SystemFileSystem.exists(logs) -> Finding(Level.OK, "Logs directory", "$logs")
-        else -> Finding(Level.OK, "Logs directory", "$logs, which a node creates when it starts.")
+        logs == null -> Finding(Level.WARN, LOGS_DIR_CHECK, "The logs directory is unknown; set solr.logs.dir.")
+        SystemFileSystem.exists(logs) -> Finding(Level.OK, LOGS_DIR_CHECK, "$logs")
+        else -> Finding(Level.OK, LOGS_DIR_CHECK, "$logs, which a node creates when it starts.")
       },
     )
   }
@@ -241,3 +241,9 @@ internal class DoctorCommand : SuspendingCliktCommand(name = "doctor") {
     const val LOG_RECORDS = 5_000
   }
 }
+
+/** The name of the Solr home check. */
+private const val SOLR_HOME_CHECK = "Solr home"
+
+/** The name of the logs directory check. */
+private const val LOGS_DIR_CHECK = "Logs directory"

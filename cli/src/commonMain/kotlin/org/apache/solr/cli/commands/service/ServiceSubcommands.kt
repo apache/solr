@@ -56,7 +56,7 @@ internal abstract class ServiceSubcommand(name: String) : SuspendingCliktCommand
 
   protected val unitFile get() = "/etc/systemd/system/$serviceName.service"
 
-  protected val configFile get() = "/etc/default/$serviceName.yaml"
+  protected val configFile get() = "$DEFAULTS_DIR/$serviceName.yaml"
 
   /** The host, once the command was found to run as root. */
   protected fun rootHost(): ServiceHost {
@@ -184,10 +184,10 @@ internal class InstallCommand : ServiceSubcommand(name = "install") {
   }
 
   private fun writeConfig(host: ServiceHost, varDir: String) {
-    if (!host.isDirectory("/etc/default")) {
-      host.createDirectories("/etc/default")
-      host.chown("/etc/default", "root", null, recursive = false)
-      host.chmod("/etc/default", DIR_PUBLIC, FILE_PUBLIC)
+    if (!host.isDirectory(DEFAULTS_DIR)) {
+      host.createDirectories(DEFAULTS_DIR)
+      host.chown(DEFAULTS_DIR, "root", null, recursive = false)
+      host.chmod(DEFAULTS_DIR, DIR_PUBLIC, FILE_PUBLIC)
     }
     if (host.exists(configFile)) {
       echo("\n$configFile already exists. Skipping install ...\n")
@@ -234,3 +234,6 @@ internal class UninstallCommand : ServiceSubcommand(name = "uninstall") {
     )
   }
 }
+
+/** Where the service configuration lives. */
+private const val DEFAULTS_DIR = "/etc/default"
