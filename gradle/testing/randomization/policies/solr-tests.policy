@@ -150,8 +150,6 @@ grant {
   // needed for kafka mockito
   permission java.lang.RuntimePermission "manageProcess";
   permission java.io.FilePermission "${/}proc${/}self${/}io", "read";
-  // SolrProcessManager reads command lines of other processes
-  permission java.io.FilePermission "${/}proc${/}-", "read";
   permission java.io.FilePermission "${java.home}${/}bin${/}java", "execute";
   permission java.io.FilePermission "${java.home}${/}bin${/}java.exe", "execute";
 
