@@ -219,7 +219,8 @@ Only requests from users having a JWT token with role "admin" will be granted th
 If your `security.json` config uses the `MultiAuthPlugin`, you want to use the `MultiAuthRuleBasedAuthorizationPlugin` to use a different authorization plugin for each authentication plugin.
 
 You can also configure a single scheme with `MultiAuthRuleBasedAuthorizationPlugin`.
-Define user roles within the scheme and permissions at the top level of the authorization configuration.
+For `RuleBasedAuthorizationPlugin`, define the `user-role` mapping inside the scheme.
+Define permissions at the top level of the authorization configuration.
 
 The following example illustrates using the `MultiAuthRuleBasedAuthorizationPlugin` to configure an authorization plugin for the `Basic` and `Bearer` schemes:
 [source,json]

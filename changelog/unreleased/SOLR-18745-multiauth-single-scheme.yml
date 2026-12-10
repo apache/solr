@@ -1,0 +1,10 @@
+title: >
+  MultiAuthRuleBasedAuthorizationPlugin now accepts a single authorization scheme,
+  so a security.json can use one Basic scheme in both the authentication and
+  authorization sections. Empty scheme lists are still rejected.
+type: added
+authors:
+  - name: Nick Shanin
+links:
+  - name: SOLR-18745
+    url: https://issues.apache.org/jira/browse/SOLR-18745
