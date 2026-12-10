@@ -27,6 +27,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Consumer;
+import org.apache.lucene.index.IndexableField;
+import org.apache.lucene.queries.function.ValueSource;
+import org.apache.lucene.search.BooleanClause.Occur;
+import org.apache.lucene.search.BooleanQuery;
 import org.apache.lucene.search.Query;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.cloud.CloudDescriptor;
@@ -52,12 +56,14 @@ import org.apache.solr.schema.SchemaField;
 import org.apache.solr.search.DocIterator;
 import org.apache.solr.search.DocSet;
 import org.apache.solr.search.DocSetCollector;
+import org.apache.solr.search.FunctionRangeQuery;
 import org.apache.solr.search.QParser;
 import org.apache.solr.search.QueryUtils;
 import org.apache.solr.search.SolrDocumentFetcher;
 import org.apache.solr.search.SolrIndexSearcher;
 import org.apache.solr.search.SolrReturnFields;
 import org.apache.solr.search.SyntaxError;
+import org.apache.solr.search.function.ValueSourceRangeFilter;
 import org.apache.solr.update.AddUpdateCommand;
 import org.apache.solr.update.CommitUpdateCommand;
 import org.apache.solr.update.DeleteUpdateCommand;
@@ -287,7 +293,7 @@ public class MirroringUpdateProcessor extends UpdateRequestProcessor {
    * addressed by the command.
    */
   private boolean appliesLocallyAsLeader(DeleteUpdateCommand cmd) {
-    final Boolean fromPhase = leaderFromPhase(0);
+    final Boolean fromPhase = leaderFromPhase(cmd.getFlags());
     if (fromPhase != null) {
       return fromPhase;
     }
@@ -368,14 +374,28 @@ public class MirroringUpdateProcessor extends UpdateRequestProcessor {
     return searcherRef;
   }
 
+  /**
+   * The documents that the command deletes, apart from the descendants of nested documents. Like
+   * {@code DirectUpdateHandler2}, it keeps the documents that are newer than a versioned command,
+   * such as one replayed from the update log.
+   */
   private static DocSet findMatches(SolrIndexSearcher searcher, DeleteUpdateCommand cmd)
       throws IOException {
     Query query;
-    // same as in DirectUpdateHandler2
     try {
       query = QueryUtils.makeQueryable(QParser.getParser(cmd.getQuery(), cmd.getReq()).getQuery());
     } catch (SyntaxError e) {
       throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, e);
+    }
+    UpdateLog ulog = cmd.getReq().getCore().getUpdateHandler().getUpdateLog();
+    if (ulog != null && cmd.getVersion() != 0 && cmd.getVersion() != -Long.MAX_VALUE) {
+      SchemaField versionField = ulog.getVersionInfo().getVersionField();
+      ValueSource vs = versionField.getType().getValueSource(versionField, null);
+      Query newer =
+          new FunctionRangeQuery(
+              new ValueSourceRangeFilter(
+                  vs, Long.toString(Math.abs(cmd.getVersion())), null, true, true));
+      query = new BooleanQuery.Builder().add(query, Occur.MUST).add(newer, Occur.MUST_NOT).build();
     }
     DocSetCollector collector = new DocSetCollector(searcher.maxDoc());
     searcher.search(query, collector);
@@ -418,6 +438,10 @@ public class MirroringUpdateProcessor extends UpdateRequestProcessor {
       return string;
     }
     FieldType type = uniqueKey.getType();
+    if (value instanceof IndexableField field) {
+      // types that the document fetcher does not convert to a Java object
+      return type.toExternal(field);
+    }
     return type.toExternal(uniqueKey.createFields(value).getFirst());
   }
 

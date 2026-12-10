@@ -19,19 +19,24 @@ package org.apache.solr.crossdc.update.processor;
 import static org.apache.solr.update.processor.DistributingUpdateProcessorFactory.DISTRIB_UPDATE_PARAM;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
+import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.SolrQuery;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.cloud.SolrCloudTestCase;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.params.ShardParams;
 import org.apache.solr.core.CloseHook;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.crossdc.common.CrossDcConf;
@@ -63,7 +68,31 @@ public class MirroringDbqExpansionCloudTest extends SolrCloudTestCase {
         "solr.crossdc.processorFactory", RecordingMirroringProcessorFactory.class.getName());
     configureCluster(3)
         .addConfig("conf", getFile("configs/cloud-minimal/conf").toAbsolutePath())
+        .addConfig("conf-uuid-id", configWithUuidId())
         .configure();
+  }
+
+  /** A copy of the test config in which the unique key is a UUID, which is not a string. */
+  private static Path configWithUuidId() throws IOException {
+    Path conf = createTempDir("conf-uuid-id");
+    Path source = getFile("configs/cloud-minimal/conf").toAbsolutePath();
+    try (var files = Files.list(source)) {
+      for (Path file : files.toList()) {
+        Files.write(conf.resolve(file.getFileName().toString()), Files.readAllBytes(file));
+      }
+    }
+    Path schema = conf.resolve("schema.xml");
+    String xml = Files.readString(schema);
+    String uuidId =
+        xml.replace("<field name=\"id\" type=\"string\"", "<field name=\"id\" type=\"uuid\"")
+            .replace(
+                "<field name=\"_root_\" type=\"string\"", "<field name=\"_root_\" type=\"uuid\"")
+            .replace(
+                "<fieldType name=\"int\"",
+                "<fieldType name=\"uuid\" class=\"solr.UUIDField\"/>\n<fieldType name=\"int\"");
+    assertNotEquals("the id field was not found in the schema", xml, uuidId);
+    Files.writeString(schema, uuidId);
+    return conf;
   }
 
   @After
@@ -172,6 +201,87 @@ public class MirroringDbqExpansionCloudTest extends SolrCloudTestCase {
     assertTrue("DBQ must not be mirrored as-is", mirroredDeleteQueries().isEmpty());
   }
 
+  @Test
+  public void testQuerySyntaxErrorIsBadRequestAndNothingIsMirrored() throws Exception {
+    System.setProperty(CrossDcConf.EXPAND_DBQ, CrossDcConf.ExpandDbq.EXPAND.name());
+    indexDocs();
+    Replica leader = getCollectionState(COLLECTION).getSlice("shard1").getLeader();
+
+    RemoteSolrException e =
+        expectThrows(RemoteSolrException.class, () -> deleteByQueryOnLeader(leader, "text:["));
+
+    assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, e.code());
+    cluster.getSolrClient().commit(COLLECTION);
+    assertEquals(5, numDocs());
+    assertTrue(mirroredDeleteIds().isEmpty());
+    assertTrue(mirroredDeleteQueries().isEmpty());
+  }
+
+  @Test
+  public void testRouteLimitsExpansionToTheAddressedShard() throws Exception {
+    System.setProperty(CrossDcConf.EXPAND_DBQ, CrossDcConf.ExpandDbq.EXPAND.name());
+    createCollection("conf");
+    UpdateRequest add = new UpdateRequest();
+    for (int prefix = 0; prefix < 10; prefix++) {
+      for (int i = 0; i < 3; i++) {
+        add.add("id", "key" + prefix + "!doc" + i, "text", "remove me");
+      }
+    }
+    add.commit(cluster.getSolrClient(), COLLECTION);
+    RecordingMirroringProcessorFactory.MIRRORED.clear();
+    List<String> before = ids();
+    assertEquals(30, before.size());
+
+    try (SolrClient client = cluster.getJettySolrRunner(0).newSolrClient(COLLECTION)) {
+      UpdateRequest delete = new UpdateRequest().deleteByQuery("text:remove");
+      delete.setParam(ShardParams._ROUTE_, "key3!");
+      delete.commit(client, COLLECTION);
+    }
+
+    List<String> remaining = ids();
+    List<String> deleted = new ArrayList<>(before);
+    deleted.removeAll(remaining);
+    assertFalse("the addressed shard should have deleted its documents", deleted.isEmpty());
+    assertFalse("the other shards should keep their documents", remaining.isEmpty());
+    assertTrue(
+        "all documents of the route key are in the addressed shard", deleted.contains("key3!doc0"));
+    // each deleted document is mirrored once, and nothing else is
+    assertEquals(deleted, mirroredDeleteIds());
+  }
+
+  @Test
+  public void testEachLeaderMirrorsOnlyItsOwnDocumentsWhateverNodeReceivesTheRequest()
+      throws Exception {
+    System.setProperty(CrossDcConf.EXPAND_DBQ, CrossDcConf.ExpandDbq.EXPAND.name());
+    for (JettySolrRunner node : cluster.getJettySolrRunners()) {
+      indexDocs();
+      try (SolrClient client = node.newSolrClient(COLLECTION)) {
+        new UpdateRequest().deleteByQuery("text:remove").commit(client, COLLECTION);
+      }
+      assertEquals(List.of("doc00", "doc01", "doc02"), mirroredDeleteIds());
+      assertEquals(2, numDocs());
+      cluster.deleteAllCollections();
+      RecordingMirroringProcessorFactory.MIRRORED.clear();
+    }
+  }
+
+  @Test
+  public void testExpandMirrorsNonStringUniqueKeyAsItIsSentByClients() throws Exception {
+    System.setProperty(CrossDcConf.EXPAND_DBQ, CrossDcConf.ExpandDbq.EXPAND.name());
+    createCollection("conf-uuid-id");
+    UpdateRequest add = new UpdateRequest();
+    for (int i = 1; i <= 5; i++) {
+      add.add("id", uuid(i), "text", i <= 3 ? "remove me" : "keep me");
+    }
+    add.commit(cluster.getSolrClient(), COLLECTION);
+    RecordingMirroringProcessorFactory.MIRRORED.clear();
+
+    deleteByQuery("text:remove");
+
+    assertEquals(2, numDocs());
+    assertEquals(List.of(uuid(1), uuid(2), uuid(3)), mirroredDeleteIds());
+  }
+
   private void assertDbqExpanded() throws Exception {
     indexDocs();
 
@@ -213,9 +323,7 @@ public class MirroringDbqExpansionCloudTest extends SolrCloudTestCase {
   }
 
   private void indexDocs(int matching, int others, boolean commit) throws Exception {
-    CollectionAdminRequest.createCollection(COLLECTION, "conf", 3, 2)
-        .process(cluster.getSolrClient());
-    cluster.waitForActiveCollection(COLLECTION, 3, 6);
+    createCollection("conf");
 
     UpdateRequest add = new UpdateRequest();
     for (int i = 0; i < matching + others; i++) {
@@ -231,6 +339,26 @@ public class MirroringDbqExpansionCloudTest extends SolrCloudTestCase {
       add.process(cluster.getSolrClient(), COLLECTION);
     }
     RecordingMirroringProcessorFactory.MIRRORED.clear();
+  }
+
+  private static String uuid(int i) {
+    return String.format(Locale.ROOT, "00000000-0000-0000-0000-%012d", i);
+  }
+
+  private void createCollection(String config) throws Exception {
+    CollectionAdminRequest.createCollection(COLLECTION, config, 3, 2)
+        .process(cluster.getSolrClient());
+    cluster.waitForActiveCollection(COLLECTION, 3, 6);
+  }
+
+  /** The sorted ids of all documents. */
+  private List<String> ids() throws Exception {
+    SolrQuery query = new SolrQuery("*:*");
+    query.setRows(1000);
+    return cluster.getSolrClient().query(COLLECTION, query).getResults().stream()
+        .map(d -> (String) d.getFirstValue("id"))
+        .sorted()
+        .collect(Collectors.toList());
   }
 
   private long numDocs() throws Exception {
