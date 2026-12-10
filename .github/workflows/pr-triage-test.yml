@@ -5,7 +5,7 @@ on:
     paths:
       - '.github/pr-triage/**'
       - '.github/workflows/pr-triage-*.yml'
-      - '.github/workflows/pr-merge-ready.yml'
+      - '.github/workflows/pr-merge-ready*.yml'
       - 'dev-tools/scripts/pr-triage-llm.py'
       - 'dev-tools/scripts/pr-merge-msg.py'
       - 'dev-tools/scripts/pr_llm_common.py'

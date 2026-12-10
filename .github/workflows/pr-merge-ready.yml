@@ -1,16 +1,22 @@
 name: PR Merge Ready (LLM)
 
-# Run by hand (Actions tab, or `gh workflow run pr-merge-ready.yml -f pr_number=1234`) when a PR
-# looks ready to merge. Posts one comment, edited in place on later runs, with an LLM-proposed
-# squash-merge message (dev-tools/scripts/pr-merge-msg.py) followed by the PR readiness
-# judgments (dev-tools/scripts/pr-triage-llm.py) computed against the PR as it is now.
-# Advisory only. The same scripts run stand-alone; see their headers.
+# Posts one comment, edited in place on later runs, with an LLM-proposed squash-merge message
+# (dev-tools/scripts/pr-merge-msg.py) followed by the PR readiness judgements
+# (dev-tools/scripts/pr-triage-llm.py) computed against the PR as it is now. Advisory only.
+# The same scripts run stand-alone; see their headers.
 #
-# No pull_request_target: only users with write access can dispatch, the scripts come from the
-# dispatched ref of this repository, and the PR is only ever read through the API and handed to
-# the model as text; no PR code is checked out or executed.
+# Two ways to run it:
+# - By hand (Actions tab, or `gh workflow run pr-merge-ready.yml -f pr_number=1234`), any time.
+# - Automatically when a committer first approves a PR: pr-merge-ready-trigger.yml (which has no
+#   secrets, so it works for fork PRs) hands over the PR number, and this workflow, running
+#   from the default branch with the secrets, re-checks it through the API. It skips PRs that
+#   already have the comment, so later approvals don't repeat the work.
 #
-# Two jobs, so the one holding the LLM key has a read-only token, and the one that can comment
+# No pull_request_target: the scripts come from the dispatched ref or the default branch of this
+# repository, and the PR is only ever read through the API and handed to the model as text; no
+# PR code is checked out or executed.
+#
+# Three jobs, so the one holding the LLM key has a read-only token, and the one that can comment
 # never sees the key or talks to the model.
 #
 # Setup: repository secret ASF_LLM_API_KEY (an automation key from llm.apache.org), and
@@ -22,15 +28,65 @@ on:
         description: Number of the pull request
         required: true
         type: string
+  workflow_run:
+    workflows:
+      - PR Merge Ready Trigger
+    types:
+      - completed
 
 concurrency:
-  group: ${{ github.workflow }}-${{ inputs.pr_number }}
+  group: ${{ github.workflow }}-${{ inputs.pr_number || github.event.workflow_run.head_sha }}
 
 permissions: {}
 
 jobs:
+  resolve:
+    name: Find the PR
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    permissions:
+      actions: read  # the trigger run's artifact
+      pull-requests: read
+
+    outputs:
+      pr_number: ${{ steps.pr.outputs.pr_number }}
+
+    steps:
+      - name: Find the PR, if it needs the comment
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          INPUT_PR: ${{ inputs.pr_number }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = workflow_dispatch ]; then
+            n="$INPUT_PR"
+          else
+            gh run download "$RUN_ID" --repo "$REPO" --name pr-number --dir "$RUNNER_TEMP/pr"
+            n=$(head -c 20 "$RUNNER_TEMP/pr/pr_number")
+          fi
+          [[ "$n" =~ ^[0-9]+$ ]] || { echo "::error::Not a PR number: $n"; exit 1; }
+          if [ "$EVENT" != workflow_dispatch ]; then
+            # The number comes from a workflow a fork's PR could have edited: check it ourselves.
+            [ "$(gh api "repos/${REPO}/pulls/${n}" --jq .state)" = open ] || { echo "Not open"; exit 0; }
+            approvals=$(gh api --paginate "repos/${REPO}/pulls/${n}/reviews" \
+              --jq '.[] | select(.state == "APPROVED" and (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR"))) | .id' | wc -l)
+            [ "$approvals" -gt 0 ] || { echo "No committer approval"; exit 0; }
+            existing=$(gh api --paginate "repos/${REPO}/issues/${n}/comments" \
+              --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- pr-merge-ready -->"))) | .id' | sed -n 1p)
+            [ -z "$existing" ] || { echo "Already commented"; exit 0; }
+          fi
+          echo "pr_number=$n" >> "$GITHUB_OUTPUT"
+
   judge:
     name: Ask the model
+    needs: resolve
+    if: needs.resolve.outputs.pr_number != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -44,7 +100,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REPO: ${{ github.repository }}
-      PR_NUMBER: ${{ inputs.pr_number }}
+      PR_NUMBER: ${{ needs.resolve.outputs.pr_number }}
       LLM_BASE_URL: https://llm.apache.org/v1
       LLM_API_KEY: ${{ secrets.ASF_LLM_API_KEY }}
       LLM_MODEL: ${{ vars.LLM_MODEL || 'qwen3.8-27b' }}
@@ -104,7 +160,7 @@ jobs:
 
   comment:
     name: Post the comment
-    needs: judge
+    needs: [resolve, judge]
     if: needs.judge.outputs.comment != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -117,7 +173,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ inputs.pr_number }}
+          PR_NUMBER: ${{ needs.resolve.outputs.pr_number }}
           COMMENT: ${{ needs.judge.outputs.comment }}
         run: |
           set -euo pipefail
@@ -128,7 +184,7 @@ jobs:
             mv comment-marked.md comment.md
           fi
           id=$(gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments" \
-            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"${marker}\"))) | .id" | head -1)
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"${marker}\"))) | .id" | sed -n 1p)
           if [ -n "$id" ]; then
             gh api --method PATCH "repos/${REPO}/issues/comments/${id}" -F body=@comment.md
           else

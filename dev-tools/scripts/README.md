@@ -20,8 +20,8 @@ Advisory LLM-based triage comment on new PRs, run from GitHub Actions. See the s
 
 ### pr-merge-msg.py
 
-Proposes the squash-merge commit message for a PR (prompt: `.github/pr-triage/merge-message.md`). Run from GitHub Actions by hand via
-`pr-merge-ready.yml` (`gh workflow run pr-merge-ready.yml -f pr_number=1234`), which also adds the PR triage judgements to one comment.
+Proposes the squash-merge commit message for a PR (prompt: `.github/pr-triage/merge-message.md`). Run from GitHub Actions by `pr-merge-ready.yml`, which also adds the PR triage judgements to one comment: by hand
+(`gh workflow run pr-merge-ready.yml -f pr_number=1234`), and automatically when a committer first approves a PR.
 It can also run stand-alone with `--number`; see the script's header.
 
 ### smokeTestRelease.py
