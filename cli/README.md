@@ -51,6 +51,36 @@ This module is one implementation for Linux, macOS and Windows:
 - **Documented from the code.** The ref guide's command pages are generated from the help, and the
   build fails when they differ.
 
+## Limitations of the old CLI
+
+What reviewers who do not know the removed code should know about it (Solr 10 and `main` before this
+module):
+
+- **Three implementations to keep in step.** `bin/solr` (bash, 1400 lines) and `bin/solr.cmd` (batch,
+  1300 lines) each parsed options, read settings, and started, found and stopped nodes on their own.
+  Everything else ran as one of 77 Java tools in `solr-core`, started by `run_tool` with the whole
+  server on the class path (`lib`, `WEB-INF/lib`, `server/lib`, `server/lib/ext`).
+- **Settings were scripts.** `solr.in.sh` was sourced (`. "$SOLR_INCLUDE"`) and `solr.in.cmd` was
+  `CALL`ed: code rather than data, a different file per OS, nothing validated, and no way to see
+  which value a node actually got or where it came from.
+- **Platform gaps.** The `secure` example refused to run on Windows ("requires Unix or macOS") and
+  built its key stores with `keytool -storepass <password>` and `openssl`, so the password was
+  visible in the process list. `install_solr_service.sh` was Linux only, picked `adduser` options by
+  matching the distribution's name (Debian, Red Hat, ...), and had no uninstall; macOS had no service
+  at all.
+- **Finding nodes was fragile.** `bin/solr` found nodes with `ps auxww | grep start.jar`, the Java
+  tools read the command line through the JDK, which gives up beyond 4096 bytes on Linux (fixed late,
+  in #5466), and Windows needed WMI through JNA. `stop` fell back to `kill -9`.
+- **Failures that looked like success.** `snapshot`, `export` and the `package` commands printed an
+  error and exited with 0, so scripts could not rely on exit codes.
+- **Defaults and checks.** `auth enable` left `blockUnknown` false, so requests without credentials
+  still went through. A failed `create` could overwrite the configset of an existing collection,
+  deploying a package replaced the whole `PKG_VERSIONS` paramset, and `post --mode web` followed links
+  to other hosts.
+- **Tests covered the scripts, not the platforms.** The BATS and CATS shell suites started real nodes
+  on Linux (bash) and Windows (`cmd.exe`) only; macOS was not tested, and the Java tools had their own
+  unit tests in `solr-core`.
+
 ## What is new
 
 Beyond the commands of the old CLI:
