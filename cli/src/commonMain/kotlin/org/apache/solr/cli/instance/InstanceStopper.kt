@@ -21,6 +21,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
+import org.apache.solr.cli.platform.LOOPBACK_IP
 import org.apache.solr.cli.platform.ProcessManager
 
 /** How [InstanceStopper.stop] ended. */
@@ -42,7 +43,7 @@ internal class InstanceStopper(
     stopPort: Int,
     stopKey: String,
     wait: Duration,
-    host: String = "127.0.0.1",
+    host: String = LOOPBACK_IP,
   ): StopResult {
     if (!processes.isRunning(pid)) return StopResult.NotRunning
     if (signal.send(stopPort, stopKey, host) && awaitExit(pid, wait)) return StopResult.Graceful

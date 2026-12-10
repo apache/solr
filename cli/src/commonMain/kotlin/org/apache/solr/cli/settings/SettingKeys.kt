@@ -17,6 +17,8 @@
 
 package org.apache.solr.cli.settings
 
+import org.apache.solr.cli.platform.LOOPBACK_IP
+
 /**
  * Every setting of the CLI. Keys and environment variables follow one rule set (see [SettingKey]):
  * the environment variable is the key upper-cased with `.`/`-` replaced by `_`, boolean keys end
@@ -56,7 +58,7 @@ object SettingKeys {
   // endregion
 
   // region Network
-  val HOST = reg(SettingKey.string("solr.host", "127.0.0.1"))
+  val HOST = reg(SettingKey.string("solr.host", LOOPBACK_IP))
   val PORT = reg(SettingKey.int("solr.port", 8983))
   val BIND_HOST = reg(SettingKey.string("solr.bind.host"))
   val ADVERTISE_HOST = reg(SettingKey.string("solr.advertise.host"))
@@ -88,7 +90,7 @@ object SettingKeys {
   val ZK_HOST = reg(SettingKey.string("solr.zk.host"))
   val ZK_CLIENT_TIMEOUT_MS = reg(SettingKey.int("solr.zk.client-timeout", 30_000))
   val ZK_CREATE_CHROOT_ENABLED = reg(SettingKey.boolean("solr.zk.create-chroot.enabled", false))
-  val ZK_EMBEDDED_HOST = reg(SettingKey.string("solr.zk.embedded.host", "127.0.0.1"))
+  val ZK_EMBEDDED_HOST = reg(SettingKey.string("solr.zk.embedded.host", LOOPBACK_IP))
   val ZK_EMBEDDED_ENABLED = reg(SettingKey.boolean("solr.zk.embedded.enabled", true))
 
   /**

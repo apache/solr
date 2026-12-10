@@ -31,6 +31,7 @@ import org.apache.solr.cli.auth.hashPassword
 import org.apache.solr.cli.auth.secureRandomBytes
 import org.apache.solr.cli.auth.securityJson
 import org.apache.solr.cli.auth.yamlString
+import org.apache.solr.cli.platform.LOOPBACK_IP
 import org.apache.solr.cli.settings.LIST_SEPARATOR
 import org.apache.solr.cli.settings.SettingKeys
 
@@ -115,8 +116,8 @@ internal object SecureExample {
       SettingKeys.SSL_CLIENT_NEED_AUTH_ENABLED.key to "false",
       SettingKeys.SSL_CLIENT_WANT_AUTH_ENABLED.key to "false",
       SettingKeys.SSL_CHECK_PEER_NAME_ENABLED.key to "true",
-      SettingKeys.BIND_HOST.key to LOOPBACK,
-      SettingKeys.ADVERTISE_HOST.key to LOOPBACK,
+      SettingKeys.BIND_HOST.key to LOOPBACK_IP,
+      SettingKeys.ADVERTISE_HOST.key to LOOPBACK_IP,
       SettingKeys.PID_DIR.key to home.toString(),
       SettingKeys.ULIMIT_CHECKS_ENABLED.key to "false",
       SettingKeys.AUTH_TYPE.key to "basic",
@@ -153,7 +154,6 @@ internal object SecureExample {
   /** The client config of the CLI and the nodes: the admin account. */
   fun clientConfig(password: String) = "httpBasicAuthUser=admin\nhttpBasicAuthPassword=$password\n"
 
-  private const val LOOPBACK = "127.0.0.1"
   private val LIST_KEYS = setOf(SettingKeys.OPTS.key, SettingKeys.ZK_CREDS_AND_ACLS.key)
   private val prettyJson = Json { prettyPrint = true }
 }

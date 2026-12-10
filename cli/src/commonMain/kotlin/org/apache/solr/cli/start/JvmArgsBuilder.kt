@@ -20,6 +20,7 @@ package org.apache.solr.cli.start
 import kotlinx.io.files.Path
 import org.apache.solr.cli.domain.SolrMode
 import org.apache.solr.cli.instance.InstanceContext
+import org.apache.solr.cli.platform.LOOPBACK_IP
 import org.apache.solr.cli.settings.SettingKeys
 import org.apache.solr.cli.settings.Settings
 import org.apache.solr.cli.settings.listItems
@@ -211,7 +212,7 @@ internal class JvmArgsBuilder(
 
   /** A node that only listens on localhost must not tell others to reach it elsewhere. */
   private fun advertisedHost(bindHost: String?): String? = settings.getOrNull(SettingKeys.ADVERTISE_HOST)
-    ?: "localhost".takeIf { (bindHost ?: LOCALHOST_IP) == LOCALHOST_IP }
+    ?: "localhost".takeIf { (bindHost ?: LOOPBACK_IP) == LOOPBACK_IP }
 
   private fun scriptOptions(sslEnabled: Boolean, bindHost: String?): List<String> = buildList {
     if (settings[SettingKeys.PLACEMENT_PLUGIN_ENABLED]) {
@@ -366,7 +367,6 @@ internal class JvmArgsBuilder(
       "zkDigestReadonlyPassword",
     )
     const val NO_SECURITY_MANAGER_FROM_JAVA = 24
-    const val LOCALHOST_IP = "127.0.0.1"
     const val BASIC_AUTH_CUSTOMIZER = "org.apache.solr.client.solrj.jetty.PreemptiveBasicAuthClientCustomizer"
     val PLAIN_GC_LOG = Regex("""^-Xlog:gc[^:]*$""")
     val DEFAULT_GC_OPTIONS = listOf(

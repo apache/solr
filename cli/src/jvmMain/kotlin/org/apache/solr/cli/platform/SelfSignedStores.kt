@@ -87,7 +87,7 @@ internal fun importCertificates(path: Path, type: String, password: String, pemF
 internal fun createSelfSignedStores(
   dir: Path,
   password: String,
-  hosts: List<String> = listOf("localhost", "127.0.0.1"),
+  hosts: List<String> = listOf("localhost", LOOPBACK_IP),
   validityDays: Int = 365,
 ): String {
   require(hosts.isNotEmpty()) { "The certificate needs at least one host" }

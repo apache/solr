@@ -34,6 +34,7 @@ import org.apache.solr.cli.http.SolrHttpClient
 import org.apache.solr.cli.instance.InstanceContext
 import org.apache.solr.cli.instance.PidFiles
 import org.apache.solr.cli.instance.SolrArguments
+import org.apache.solr.cli.platform.LOOPBACK_IP
 import org.apache.solr.cli.platform.LaunchSpec
 import org.apache.solr.cli.platform.PlatformServices
 import org.apache.solr.cli.services.UserLimitsChecker.checkUserLimits
@@ -218,7 +219,7 @@ internal class NodeLauncher(
     val ready = SolrHttpClient(platform.httpEngine(settings), settings).use { client ->
       waitUntilReady(
         client = client,
-        baseUrl = "${context.scheme.name}://127.0.0.1:$port/solr",
+        baseUrl = "${context.scheme.name}://$LOOPBACK_IP:$port/solr",
         timeoutSeconds = wait,
         stillRunning = { platform.processes.isRunning(pid) },
       )

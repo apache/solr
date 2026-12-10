@@ -48,6 +48,7 @@ import org.apache.solr.cli.instance.InstanceStopper
 import org.apache.solr.cli.instance.PidFiles
 import org.apache.solr.cli.instance.StopResult
 import org.apache.solr.cli.instance.stopSignal
+import org.apache.solr.cli.platform.LOOPBACK_IP
 import org.apache.solr.cli.platform.platform
 import org.apache.solr.cli.settings.SettingKeys
 import org.apache.solr.cli.settings.Settings
@@ -179,7 +180,7 @@ internal class StopCommand : SuspendingCliktCommand(name = "stop") {
     val scheme = if (settings[SettingKeys.SSL_ENABLED]) "https" else "http"
     return try {
       SolrHttpClient(platform().httpEngine(settings), settings, anonymous = true).use { client ->
-        val info = SolrJson.parseToJsonElement(client.get("$scheme://127.0.0.1:$port/solr/admin/info/system").body)
+        val info = SolrJson.parseToJsonElement(client.get("$scheme://$LOOPBACK_IP:$port/solr/admin/info/system").body)
         (info as? JsonObject)?.containsKey("lucene") == true
       }
     } catch (e: SolrApiException) {
