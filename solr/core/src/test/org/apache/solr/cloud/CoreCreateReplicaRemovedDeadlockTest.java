@@ -17,20 +17,19 @@
 package org.apache.solr.cloud;
 
 import java.lang.invoke.MethodHandles;
-import java.lang.management.ManagementFactory;
-import java.lang.management.ThreadInfo;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.CoreAdminRequest;
 import org.apache.solr.cloud.overseer.OverseerAction;
 import org.apache.solr.common.cloud.ZkNodeProps;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.util.TimeSource;
+import org.apache.solr.core.Diagnostics;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.embedded.JettySolrRunner;
 import org.apache.solr.update.UpdateHandler;
@@ -52,7 +51,6 @@ public class CoreCreateReplicaRemovedDeadlockTest extends SolrCloudTestCase {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
   private static final int COMPLETION_TIMEOUT_SEC = 45;
-  private static final AtomicInteger RUN = new AtomicInteger();
 
   private static final AtomicBoolean ARMED = new AtomicBoolean(false);
   private static volatile String targetCollection;
@@ -60,7 +58,6 @@ public class CoreCreateReplicaRemovedDeadlockTest extends SolrCloudTestCase {
   private static volatile CountDownLatch release;
   private static volatile String blockedCoreName;
   private static volatile String blockedCoreNodeName;
-  private static volatile long createThreadId;
 
   /**
    * Pauses the first {@code recoverFromLog()} call on a core of {@link #targetCollection} once
@@ -90,7 +87,6 @@ public class CoreCreateReplicaRemovedDeadlockTest extends SolrCloudTestCase {
           && ARMED.compareAndSet(true, false)) {
         blockedCoreName = coreName;
         blockedCoreNodeName = coreNodeName;
-        createThreadId = Thread.currentThread().threadId();
         log.info("Pausing register of core {} ({}) in recoverFromLog", coreName, coreNodeName);
         reached.countDown();
         try {
@@ -119,7 +115,6 @@ public class CoreCreateReplicaRemovedDeadlockTest extends SolrCloudTestCase {
     release = new CountDownLatch(1);
     blockedCoreName = null;
     blockedCoreNodeName = null;
-    createThreadId = -1;
   }
 
   /**
@@ -129,15 +124,7 @@ public class CoreCreateReplicaRemovedDeadlockTest extends SolrCloudTestCase {
    */
   @Test
   public void testCollectionAlreadyWatched() throws Exception {
-    JettySolrRunner nodeA = cluster.getJettySolrRunner(0);
-    JettySolrRunner nodeB = cluster.getJettySolrRunner(1);
-    String collection = "watchedColl" + RUN.incrementAndGet();
-    CollectionAdminRequest.createCollection(collection, "conf", 1, 2)
-        .setCreateNodeSet(nodeA.getNodeName() + "," + nodeB.getNodeName())
-        .process(cluster.getSolrClient());
-    cluster.waitForActiveCollection(collection, 1, 2);
-
-    runScenario(collection, nodeB);
+    run(2);
   }
 
   /**
@@ -147,22 +134,25 @@ public class CoreCreateReplicaRemovedDeadlockTest extends SolrCloudTestCase {
    */
   @Test
   public void testFirstReplicaOnNode() throws Exception {
-    JettySolrRunner nodeA = cluster.getJettySolrRunner(0);
-    JettySolrRunner nodeB = cluster.getJettySolrRunner(1);
-    String collection = "unwatchedColl" + RUN.incrementAndGet();
-    CollectionAdminRequest.createCollection(collection, "conf", 1, 1)
-        .setCreateNodeSet(nodeA.getNodeName())
-        .process(cluster.getSolrClient());
-    cluster.waitForActiveCollection(collection, 1, 1);
-
-    runScenario(collection, nodeB);
+    run(1);
   }
 
-  private void runScenario(String collection, JettySolrRunner nodeB) throws Exception {
+  private void run(int existingReplicas) throws Exception {
+    String collection = getSaferTestName();
+    JettySolrRunner nodeB = cluster.getJettySolrRunner(1);
+    CollectionAdminRequest.createCollection(collection, "conf", 1, existingReplicas)
+        .setCreateNodeSet(
+            cluster.getJettySolrRunners().stream()
+                .limit(existingReplicas)
+                .map(JettySolrRunner::getNodeName)
+                .collect(Collectors.joining(",")))
+        .process(cluster.getSolrClient());
+    cluster.waitForActiveCollection(collection, 1, existingReplicas);
+
     targetCollection = collection;
     ARMED.set(true);
     // async, since ADDREPLICA keeps waiting for the removed replica to show up in cluster state,
-    // holding its lock; hence a new collection per run
+    // holding its lock; hence a new collection per test
     CollectionAdminRequest.addReplicaToShard(collection, "shard1")
         .setNode(nodeB.getNodeName())
         .processAsync(cluster.getSolrClient());
@@ -170,10 +160,6 @@ public class CoreCreateReplicaRemovedDeadlockTest extends SolrCloudTestCase {
       assertTrue(
           "Core create on node B never reached recoverFromLog",
           reached.await(60, TimeUnit.SECONDS));
-      log.info(
-          "Core {} ({}) paused inside ZkController.register, removing replica from state.json",
-          blockedCoreName,
-          blockedCoreNodeName);
       removeReplicaFromClusterState(nodeB, collection);
       cluster
           .getZkStateReader()
@@ -190,13 +176,13 @@ public class CoreCreateReplicaRemovedDeadlockTest extends SolrCloudTestCase {
       new TimeOut(COMPLETION_TIMEOUT_SEC, TimeUnit.SECONDS, TimeSource.NANO_TIME)
           .waitFor("", () -> !coreListed(nodeB, blockedCoreName));
     } catch (TimeoutException e) {
+      Diagnostics.logThreadDumps("Core create hung, thread dump:");
       fail(
           "Core "
               + blockedCoreName
               + " still listed by CoreAdmin STATUS on node B after "
               + COMPLETION_TIMEOUT_SEC
-              + "s. Threads:\n"
-              + threadDump());
+              + "s");
     }
   }
 
@@ -232,38 +218,5 @@ public class CoreCreateReplicaRemovedDeadlockTest extends SolrCloudTestCase {
     } else {
       cluster.getOpenOverseer().getStateUpdateQueue().offer(m);
     }
-  }
-
-  private static String threadDump() {
-    StringBuilder sb = new StringBuilder();
-    for (ThreadInfo ti : ManagementFactory.getThreadMXBean().dumpAllThreads(true, true)) {
-      String frames = solrFrames(ti.getStackTrace());
-      if (ti.getThreadId() == createThreadId || frames.contains("UnloadCoreOnDeletedWatcher")) {
-        sb.append(header(ti)).append(frames);
-      }
-    }
-    return sb.toString();
-  }
-
-  private static String header(ThreadInfo ti) {
-    StringBuilder sb = new StringBuilder();
-    sb.append('"').append(ti.getThreadName()).append("\" ").append(ti.getThreadState());
-    if (ti.getLockName() != null) {
-      sb.append(" on ").append(ti.getLockName());
-    }
-    if (ti.getLockOwnerName() != null) {
-      sb.append(" owned by \"").append(ti.getLockOwnerName()).append('"');
-    }
-    return sb.append('\n').toString();
-  }
-
-  private static String solrFrames(StackTraceElement[] frames) {
-    StringBuilder sb = new StringBuilder();
-    for (StackTraceElement f : frames) {
-      if (f.getClassName().startsWith("org.apache.solr.")) {
-        sb.append("\tat ").append(f).append('\n');
-      }
-    }
-    return sb.toString();
   }
 }
