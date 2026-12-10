@@ -133,6 +133,12 @@ A request with no other parameters returns every collection.
 
 The v1 `CLUSTERSTATUS` command is unchanged, and `includeAll` still defaults to true.
 
+The V2 real-time get API has moved from `GET /api/collections/<collection>/get` to two endpoints:
+`GET /api/collections/<collection>/documents/<id>` returns a single document under `document`, or HTTP 404 if it does not exist, and `GET /api/collections/<collection>/documents?ids=...` returns the documents found under `documents`.
+The `/api/cores/<core>/...` forms move the same way.
+The V1 `/get` handler is unchanged.
+See xref:configuration-guide:realtime-get.adoc[] for examples.
+
 === Delete-by-Query Deletes Nested Descendants
 
 When the schema has the `\_nest_path_` field, a delete-by-query now also deletes all nested descendants of the documents it matches, at any depth.
