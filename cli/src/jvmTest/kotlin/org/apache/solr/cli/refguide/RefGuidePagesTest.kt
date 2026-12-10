@@ -127,6 +127,12 @@ class RefGuidePagesTest {
   }
 
   @Test
+  fun markersAreFoundInAWindowsCheckout() {
+    val text = "a\r\n// X-START\r\nold\r\n// X-END\r\nb\r\n"
+    assertEquals("a\r\n// X-START\r\nnew\n// X-END\r\nb\r\n", replaceBetweenMarkers(text, "X", "new"))
+  }
+
+  @Test
   fun checkFindsNoIssueInGeneratedPagesAndReportsStaleOnes(@TempDir dir: File) {
     val guide = File(dir, "deployment-guide").apply { File(this, "pages/cli").mkdirs() }
     File(guide, "pages/cli/index.adoc").writeText("// CLI-DOCS-TABLE-START\n// CLI-DOCS-TABLE-END\n")
