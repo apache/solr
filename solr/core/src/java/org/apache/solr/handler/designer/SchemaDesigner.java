@@ -18,7 +18,10 @@
 package org.apache.solr.handler.designer;
 
 import static org.apache.solr.common.params.CommonParams.JSON_MIME;
+import static org.apache.solr.common.params.CommonParams.VERSION_FIELD;
 import static org.apache.solr.handler.admin.ConfigSetsHandler.DEFAULT_CONFIGSET_NAME;
+import static org.apache.solr.schema.IndexSchema.NEST_PATH_FIELD_NAME;
+import static org.apache.solr.schema.IndexSchema.ROOT_FIELD_NAME;
 import static org.apache.solr.security.PermissionNameProvider.Name.CONFIG_EDIT_PERM;
 import static org.apache.solr.security.PermissionNameProvider.Name.CONFIG_READ_PERM;
 
@@ -79,17 +82,18 @@ import org.apache.solr.common.cloud.Slice;
 import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.cloud.ZkMaintenanceUtils;
 import org.apache.solr.common.cloud.ZkStateReader;
-import org.apache.solr.common.util.ContentStream;
-import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrConfig;
 import org.apache.solr.core.SolrResourceLoader;
+import org.apache.solr.handler.designer.SchemaDesignerConfigSetHelper.SchemaObjectType;
 import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.request.SolrQueryRequest;
+import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.schema.ManagedIndexSchema;
 import org.apache.solr.schema.SchemaField;
+import org.apache.solr.util.ContentStream;
 import org.apache.solr.util.RTimer;
 import org.apache.zookeeper.KeeperException;
 import org.noggit.JSONParser;
@@ -101,7 +105,8 @@ import org.slf4j.LoggerFactory;
 public class SchemaDesigner extends JerseyResource
     implements SchemaDesignerApi, SchemaDesignerConstants {
 
-  private static final Set<String> excludeConfigSetNames = Set.of(DEFAULT_CONFIGSET_NAME);
+  private static final Set<String> excludeConfigSetNames =
+      Set.of(DEFAULT_CONFIGSET_NAME, MULTILINGUAL_CONFIGSET_NAME);
 
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
@@ -109,6 +114,7 @@ public class SchemaDesigner extends JerseyResource
   private final SchemaSuggester schemaSuggester;
   private final SampleDocumentsLoader sampleDocLoader;
   private final SchemaDesignerSettingsDAO settingsDAO;
+  private final SchemaDesignerUpdateProcessors updateProcessors;
   private final SchemaDesignerConfigSetHelper configSetHelper;
 
   private final SolrQueryRequest solrQueryRequest;
@@ -134,17 +140,18 @@ public class SchemaDesigner extends JerseyResource
     this.configSetHelper =
         new SchemaDesignerConfigSetHelper(this.coreContainer, this.schemaSuggester);
     this.settingsDAO = new SchemaDesignerSettingsDAO(coreContainer, configSetHelper);
+    this.updateProcessors = new SchemaDesignerUpdateProcessors(configSetHelper);
   }
 
   public static SchemaSuggester newSchemaSuggester() {
     DefaultSchemaSuggester suggester = new DefaultSchemaSuggester();
-    suggester.init(new NamedList<>());
+    suggester.init(SimpleOrderedMap.of());
     return suggester;
   }
 
   public static SampleDocumentsLoader newSampleDocumentsLoader() {
     SampleDocumentsLoader loader = new DefaultSampleDocumentsLoader();
-    loader.init(new NamedList<>());
+    loader.init(SimpleOrderedMap.of());
     return loader;
   }
 
@@ -222,9 +229,10 @@ public class SchemaDesigner extends JerseyResource
     // tricky: if there's a mutable config, prefer the settings from that first but fallback to the
     // original if not found
     SolrConfig srcConfig = exists ? configSetHelper.loadSolrConfig(configSet) : null;
-    SolrConfig solrConfig =
-        configExists(mutableId) ? configSetHelper.loadSolrConfig(mutableId) : srcConfig;
-    addSettingsToResponse(settingsDAO.getSettings(solrConfig), response);
+    boolean mutableExists = configExists(mutableId);
+    SolrConfig solrConfig = mutableExists ? configSetHelper.loadSolrConfig(mutableId) : srcConfig;
+    SchemaDesignerSettings settings = settingsDAO.getSettings(solrConfig);
+    addSettingsToResponse(settings, response);
 
     response.schemaVersion = configSetHelper.getCurrentSchemaVersion(mutableId);
     response.collections = exists ? configSetHelper.listCollectionsForConfig(configSet) : List.of();
@@ -278,6 +286,13 @@ public class SchemaDesigner extends JerseyResource
       String configSet, String file, InputStream fileContents) throws Exception {
     requireNotEmpty(CONFIG_SET_PARAM, configSet);
     requireNotEmpty("file", file);
+    if (ConfigFilesDiff.FILES.contains(file)) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST,
+          "'"
+              + file
+              + "' is maintained by the Schema Designer and Solr's Config API, so it can't be edited here.");
+    }
     if (fileContents == null) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST, "Request body with file contents is required!");
@@ -295,8 +310,6 @@ public class SchemaDesigner extends JerseyResource
     try (InputStream in = fileContents) {
       data = in.readAllBytes();
     }
-    Exception updateFileError = null;
-
     if (SOLR_CONFIG_XML.equals(file)) {
       // verify the updated solrconfig.xml is valid before saving to ZK (to avoid things blowing up
       // later)
@@ -305,30 +318,27 @@ public class SchemaDesigner extends JerseyResource
             new InMemoryResourceLoader(coreContainer, mutableId, SOLR_CONFIG_XML, data);
         SolrConfig.readFromResourceLoader(loader, SOLR_CONFIG_XML, null);
       } catch (Exception exc) {
-        updateFileError = exc;
+        // haven't impacted the configSet yet, so just return the error directly
+        return fileUpdateErrorResponse(SolrException.getRootCause(exc).getMessage(), data);
       }
-    }
-
-    if (updateFileError != null) {
-      // solrconfig.xml update failed, but haven't impacted the configSet yet, so just return the
-      // error directly
-      Throwable causedBy = SolrException.getRootCause(updateFileError);
-      final var errorResponse = instantiateJerseyResponse(SchemaDesignerFileContentsResponse.class);
-      errorResponse.updateFileError = causedBy.getMessage();
-      errorResponse.fileContent = new String(data, StandardCharsets.UTF_8);
-      return errorResponse;
     }
 
     // apply the update and reload the temp collection / re-index sample docs
     SolrZkClient zkClient = zkStateReader().getZkClient();
+    byte[] previousData = setZkData(zkClient, zkPath, data);
     try {
-      zkClient.setData(zkPath, data);
-    } catch (KeeperException | InterruptedException e) {
-      throw new IOException(
-          "Failed to save data in ZK at path: " + zkPath, SolrZkClient.checkInterrupted(e));
+      configSetHelper.reloadTempCollection(mutableId, false);
+    } catch (Exception exc) {
+      // other files (e.g. synonyms) are only checked when the collection loads them
+      String cause = describeLoadFailure(mutableId, exc);
+      setZkData(zkClient, zkPath, previousData);
+      try {
+        configSetHelper.reloadTempCollection(mutableId, false);
+      } catch (Exception reloadExc) {
+        log.error("Failed to reload {} after restoring {}", mutableId, file, reloadExc);
+      }
+      return fileUpdateErrorResponse(cause, data);
     }
-
-    configSetHelper.reloadTempCollection(mutableId, false);
 
     ManagedIndexSchema schema = loadLatestSchema(mutableId);
     Map<Object, Throwable> errorsDuringIndexing = null;
@@ -336,11 +346,10 @@ public class SchemaDesigner extends JerseyResource
     List<SolrInputDocument> docs = configSetHelper.retrieveSampleDocs(configSet);
     String[] analysisErrorHolder = new String[1];
     if (!docs.isEmpty()) {
-      String idField = schema.getUniqueKeyField().getName();
       try {
         errorsDuringIndexing =
             indexSampleDocsWithRebuildOnAnalysisError(
-                idField, docs, mutableId, true, analysisErrorHolder);
+                schema, docs, mutableId, true, analysisErrorHolder);
       } catch (SolrException exc) {
         solrExc = exc;
       }
@@ -391,7 +400,9 @@ public class SchemaDesigner extends JerseyResource
     } else {
       final String idFilter = docId;
       Optional<SolrInputDocument> doc =
-          docs.stream().filter(d -> idFilter.equals(d.getFieldValue(idField))).findFirst();
+          docs.stream()
+              .filter(d -> idFilter.equals(String.valueOf(d.getFieldValue(idField))))
+              .findFirst();
       if (doc.isPresent()) {
         SolrInputField field = doc.get().getField(fieldName);
         textValue =
@@ -423,6 +434,7 @@ public class SchemaDesigner extends JerseyResource
   public SchemaDesignerConfigsResponse listDesignerConfigs() throws Exception {
     final var response = instantiateJerseyResponse(SchemaDesignerConfigsResponse.class);
     response.configSets = listEnabledConfigs();
+    response.availableLanguages = configSetHelper.listAvailableLanguages();
     return response;
   }
 
@@ -539,7 +551,7 @@ public class SchemaDesigner extends JerseyResource
       try {
         errorsDuringIndexing =
             indexSampleDocsWithRebuildOnAnalysisError(
-                schema.getUniqueKeyField().getName(), docs, mutableId, false, analysisErrorHolder);
+                schema, docs, mutableId, false, analysisErrorHolder);
       } catch (SolrException exc) {
         solrExc = exc;
         updateError =
@@ -569,6 +581,107 @@ public class SchemaDesigner extends JerseyResource
     addErrorToResponse(mutableId, solrExc, errorsDuringIndexing, response, updateError);
 
     response.rebuild = needsRebuild;
+    return response;
+  }
+
+  @Override
+  @PermissionName(CONFIG_EDIT_PERM)
+  public SchemaDesignerResponse deleteField(
+      String configSet, String fieldName, Integer schemaVersion) throws Exception {
+    return deleteSchemaObject(configSet, schemaVersion, SchemaObjectType.FIELD, fieldName);
+  }
+
+  @Override
+  @PermissionName(CONFIG_EDIT_PERM)
+  public SchemaDesignerResponse deleteDynamicField(
+      String configSet, String dynamicFieldName, Integer schemaVersion) throws Exception {
+    return deleteSchemaObject(
+        configSet, schemaVersion, SchemaObjectType.DYNAMIC_FIELD, dynamicFieldName);
+  }
+
+  @Override
+  @PermissionName(CONFIG_EDIT_PERM)
+  public SchemaDesignerResponse deleteFieldType(
+      String configSet, String fieldTypeName, Integer schemaVersion) throws Exception {
+    return deleteSchemaObject(configSet, schemaVersion, SchemaObjectType.FIELD_TYPE, fieldTypeName);
+  }
+
+  private SchemaDesignerResponse deleteSchemaObject(
+      String configSet, Integer schemaVersion, SchemaObjectType objectType, String name)
+      throws Exception {
+    requireNotEmpty(CONFIG_SET_PARAM, configSet);
+    requireSchemaVersion(schemaVersion);
+    requireNotEmpty("name", name);
+    final String mutableId = checkMutable(configSet, schemaVersion);
+
+    SchemaDesignerSettings settings = getMutableSchemaForConfigSet(configSet, -1, null);
+    ManagedIndexSchema schema = settings.getSchema();
+    if (objectType == SchemaObjectType.FIELD) {
+      if (name.equals(schema.getUniqueKeyField().getName())) {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST,
+            "Can't delete the uniqueKey field '" + name + "'; choose a different one first.");
+      }
+      if (VERSION_FIELD.equals(name)) {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST, "Can't delete the '" + name + "' field.");
+      }
+      if (ROOT_FIELD_NAME.equals(name) || NEST_PATH_FIELD_NAME.equals(name)) {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST,
+            "Can't delete the '" + name + "' field; disable nested documents instead.");
+      }
+    }
+
+    boolean exists =
+        switch (objectType) {
+          case FIELD -> schema.hasExplicitField(name);
+          case DYNAMIC_FIELD -> SchemaDesignerConfigSetHelper.isDynamicFieldPattern(schema, name);
+          case FIELD_TYPE -> schema.getFieldTypes().containsKey(name);
+        };
+    if (!exists) {
+      throw new SolrException(
+          SolrException.ErrorCode.NOT_FOUND,
+          "No "
+              + objectType.name().toLowerCase(Locale.ROOT).replace('_', ' ')
+              + " named '"
+              + name
+              + "' in the "
+              + configSet
+              + " schema.");
+    }
+
+    configSetHelper.deleteSchemaObject(configSet, objectType, name, schema);
+
+    // re-index the sample docs, which may add the field back if field guessing is enabled
+    List<SolrInputDocument> docs = configSetHelper.retrieveSampleDocs(configSet);
+    Map<Object, Throwable> errorsDuringIndexing = null;
+    SolrException solrExc = null;
+    String updateError = null;
+    String[] analysisErrorHolder = new String[1];
+    if (!docs.isEmpty()) {
+      try {
+        errorsDuringIndexing =
+            indexSampleDocsWithRebuildOnAnalysisError(
+                loadLatestSchema(mutableId), docs, mutableId, false, analysisErrorHolder);
+      } catch (SolrException exc) {
+        solrExc = exc;
+        updateError =
+            "Failed to re-index sample documents after deleting "
+                + name
+                + " due to: "
+                + exc.getMessage();
+      }
+    }
+
+    schema = loadLatestSchema(mutableId);
+    SchemaDesignerResponse response =
+        buildSchemaDesignerResponse(
+            SchemaDesignerResponse.class, configSet, schema, settings, docs);
+    if (analysisErrorHolder[0] != null) {
+      response.analysisError = analysisErrorHolder[0];
+    }
+    addErrorToResponse(mutableId, solrExc, errorsDuringIndexing, response, updateError);
     return response;
   }
 
@@ -702,12 +815,10 @@ public class SchemaDesigner extends JerseyResource
     requireNotEmpty(CONFIG_SET_PARAM, configSet);
 
     // don't let the user edit the _default configSet with the designer (for now)
-    if (DEFAULT_CONFIGSET_NAME.equals(configSet)) {
+    if (excludeConfigSetNames.contains(configSet)) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST,
-          "'"
-              + DEFAULT_CONFIGSET_NAME
-              + "' is a reserved configSet name! Please choose a different name.");
+          "'" + configSet + "' is a reserved configSet name! Please choose a different name.");
     }
     validateNewConfigSetName(configSet);
 
@@ -764,6 +875,10 @@ public class SchemaDesigner extends JerseyResource
       dynamicUpdated = true;
     }
 
+    // language sync also adds and removes files, so those need to be part of the snapshot
+    SchemaDesignerConfigSetHelper.ConfigSnapshot snapshot =
+        configSetHelper.snapshotConfig(mutableId, schema.getResourceName(), langsUpdated);
+
     if (langsUpdated) {
       schema =
           configSetHelper.syncLanguageSpecificObjectsAndFiles(
@@ -774,16 +889,31 @@ public class SchemaDesigner extends JerseyResource
       if (!enableDynamicFields) {
         schema = configSetHelper.removeDynamicFields(schema);
       } else {
-        schema = configSetHelper.restoreDynamicFields(schema, langs, copyFrom);
+        schema = configSetHelper.restoreDynamicFields(mutableId, schema, langs, copyFrom);
       }
     }
 
     List<SolrInputDocument> docs = sampleDocuments.parsed;
+    // documents with children can't be indexed without the nested docs fields
+    if (docs.stream().anyMatch(SchemaDesigner::hasChildDocuments)) {
+      enableNestedDocs = true;
+    }
+    if (enableNestedDocs != null && enableNestedDocs != settings.nestedDocsEnabled()) {
+      settings.setNestedDocsEnabled(enableNestedDocs);
+      schema =
+          enableNestedDocs
+              ? configSetHelper.enableNestedDocsFields(schema, false)
+              : configSetHelper.deleteNestedDocsFieldsIfNeeded(schema, false);
+    }
+
     if (!docs.isEmpty()) {
       if (sampleDocLoader.ensureUniqueKey(schema.getUniqueKeyField(), docs)) {
         configSetHelper.storeSampleDocs(configSet, docs);
       }
-      schema = analyzeInputDocs(schemaSuggester.transposeDocs(docs), schema, langs);
+      Map<String, List<Object>> sampleValues = schemaSuggester.transposeDocs(docs);
+      schema = analyzeInputDocs(sampleValues, schema, langs);
+      // before the reload below, so it picks up the processors
+      updateProcessors.sync(mutableId, sampleValues, schema);
     }
 
     // persist the updated schema
@@ -793,33 +923,37 @@ public class SchemaDesigner extends JerseyResource
       settings.setFieldGuessingEnabled(enableFieldGuessing);
     }
 
-    // make sure the temp collection for this analysis exists
-    if (!zkStateReader().getClusterState().hasCollection(mutableId)) {
-      configSetHelper.createCollection(mutableId, mutableId);
-      removeIndexedVersion(mutableId);
-    } else {
-      // already created in the prep step ... reload it to pull in the updated schema
-      CollectionAdminRequest.reloadCollection(mutableId).process(cloudClient());
-    }
-
-    // nested docs
-    if (enableNestedDocs != null && enableNestedDocs != settings.nestedDocsEnabled()) {
-      settings.setNestedDocsEnabled(enableNestedDocs);
-      configSetHelper.toggleNestedDocsFields(schema, enableNestedDocs);
+    // make sure the temp collection for this analysis exists and can load the updated schema
+    try {
+      if (!zkStateReader().getClusterState().hasCollection(mutableId)) {
+        configSetHelper.createCollection(mutableId, mutableId);
+        removeIndexedVersion(mutableId);
+      } else {
+        configSetHelper.reloadTempCollection(mutableId, false);
+      }
+    } catch (Exception exc) {
+      String cause = describeLoadFailure(mutableId, exc);
+      rollback(snapshot);
+      throw new SolrException(
+          SolrException.ErrorCode.SERVER_ERROR,
+          "Changes were not applied because the "
+              + mutableId
+              + " collection could not load the updated schema: "
+              + cause,
+          exc);
     }
 
     // index the sample docs using the suggested schema
     String[] analysisErrorHolder = new String[1];
     Map<Object, Throwable> errorsDuringIndexing = null;
     if (!docs.isEmpty()) {
-      String idField = schema.getUniqueKeyField().getName();
       errorsDuringIndexing =
           indexSampleDocsWithRebuildOnAnalysisError(
-              idField, docs, mutableId, false, analysisErrorHolder);
+              schema, docs, mutableId, false, analysisErrorHolder);
     }
 
     if (settingsDAO.persistIfChanged(mutableId, settings)) {
-      CollectionAdminRequest.reloadCollection(mutableId).process(cloudClient());
+      configSetHelper.reloadTempCollection(mutableId, false);
     }
 
     SchemaDesignerAnalyzeResponse response =
@@ -837,19 +971,77 @@ public class SchemaDesigner extends JerseyResource
     return response;
   }
 
+  private static boolean hasChildDocuments(SolrInputDocument doc) {
+    return doc.hasChildDocuments()
+        || doc.values().stream().anyMatch(f -> f.getFirstValue() instanceof SolrInputDocument);
+  }
+
+  /**
+   * A reload failure only says the core couldn't reload, so try loading the schema here to find out
+   * why.
+   */
+  private String describeLoadFailure(String mutableId, Exception loadFailure) {
+    try {
+      loadLatestSchema(mutableId);
+    } catch (Exception exc) {
+      return describeCauses(exc);
+    }
+    return describeCauses(loadFailure);
+  }
+
+  /**
+   * The distinct messages along the cause chain, since the root cause alone can be meaningless,
+   * e.g. a NullPointerException for a missing resource.
+   */
+  static String describeCauses(Throwable exc) {
+    List<String> messages = new ArrayList<>();
+    for (Throwable t = exc; t != null; t = t.getCause()) {
+      String msg = t.getMessage() != null ? t.getMessage().strip() : "";
+      if (!msg.isEmpty() && messages.stream().noneMatch(m -> m.contains(msg))) {
+        messages.add(msg);
+      }
+    }
+    return String.join("; ", messages);
+  }
+
+  private SchemaDesignerFileContentsResponse fileUpdateErrorResponse(
+      String updateFileError, byte[] data) {
+    final var errorResponse = instantiateJerseyResponse(SchemaDesignerFileContentsResponse.class);
+    errorResponse.updateFileError = updateFileError;
+    errorResponse.fileContent = new String(data, StandardCharsets.UTF_8);
+    return errorResponse;
+  }
+
+  /** Sets the data of an existing znode, returning its previous data. */
+  private static byte[] setZkData(SolrZkClient zkClient, String zkPath, byte[] data)
+      throws IOException {
+    try {
+      byte[] previous = zkClient.getData(zkPath, null, null);
+      zkClient.setData(zkPath, data);
+      return previous;
+    } catch (KeeperException | InterruptedException e) {
+      throw new IOException(
+          "Failed to save data in ZK at path: " + zkPath, SolrZkClient.checkInterrupted(e));
+    }
+  }
+
+  private void rollback(SchemaDesignerConfigSetHelper.ConfigSnapshot snapshot) {
+    String mutableId = snapshot.configSet();
+    try {
+      configSetHelper.restoreConfig(snapshot);
+      if (zkStateReader().getClusterState().hasCollection(mutableId)) {
+        configSetHelper.reloadTempCollection(mutableId, false);
+      }
+    } catch (Exception exc) {
+      log.error("Failed to roll back changes to {}", mutableId, exc);
+    }
+  }
+
   @Override
   @PermissionName(CONFIG_READ_PERM)
   public FlexibleSolrJerseyResponse query(String configSet) throws Exception {
     requireNotEmpty(CONFIG_SET_PARAM, configSet);
-    String mutableId = getMutableId(configSet);
-    if (!configExists(mutableId)) {
-      throw new SolrException(
-          SolrException.ErrorCode.BAD_REQUEST,
-          mutableId
-              + " configSet not found! Are you sure "
-              + configSet
-              + " was being edited by the schema designer?");
-    }
+    String mutableId = requireMutableConfigSet(configSet);
 
     if (!zkStateReader().getClusterState().hasCollection(mutableId)) {
       removeIndexedVersion(mutableId);
@@ -870,8 +1062,7 @@ public class SchemaDesigner extends JerseyResource
       if (!docs.isEmpty()) {
         ManagedIndexSchema schema = loadLatestSchema(mutableId);
         errorsDuringIndexing =
-            indexSampleDocsWithRebuildOnAnalysisError(
-                schema.getUniqueKeyField().getName(), docs, mutableId, true, null);
+            indexSampleDocsWithRebuildOnAnalysisError(schema, docs, mutableId, true, null);
         // the version changes when you index (due to field guessing URP)
         currentVersion = configSetHelper.getCurrentSchemaVersion(mutableId);
       }
@@ -931,6 +1122,9 @@ public class SchemaDesigner extends JerseyResource
     String sourceSchema = configExists(configSet) ? configSet : settings.getCopyFrom();
     final var response = instantiateJerseyResponse(SchemaDesignerSchemaDiffResponse.class);
     response.diff = ManagedSchemaDiff.diff(loadLatestSchema(sourceSchema), settings.getSchema());
+    response.configDiff =
+        ConfigFilesDiff.diff(
+            coreContainer.getConfigSetService(), sourceSchema, getMutableId(configSet));
     response.diffSource = sourceSchema;
     addSettingsToResponse(settings, response);
     return response;
@@ -986,11 +1180,25 @@ public class SchemaDesigner extends JerseyResource
     for (String field : docs.keySet()) {
       List<Object> sampleValues = docs.getOrDefault(field, List.of());
 
-      // Collapse all whitespace in fields to a single underscore
-      String normalizedField = field.trim().replaceAll("\\s+", "_");
+      String normalizedField = normalizeFieldName(field);
       if (schema.hasExplicitField(normalizedField)) {
         SchemaField existing = schema.getField(normalizedField);
         schema = schemaSuggester.adaptExistingFieldToData(existing, sampleValues, schema);
+        continue;
+      }
+
+      if (dynamicBase(normalizedField, schema) != null) {
+        SchemaField dynamicMatch = schema.getField(normalizedField);
+        if (dynamicMatch.multiValued() || !hasMultipleValues(sampleValues)) {
+          continue;
+        }
+        // the dynamic field can't hold this field's values, so add it as a multi-valued field
+        SimpleOrderedMap<Object> props = dynamicMatch.getNamedPropertyValues(false);
+        props.remove("name");
+        props.remove("type");
+        props.put("multiValued", true);
+        fieldsToAdd.add(
+            schema.newField(normalizedField, dynamicMatch.getType().getTypeName(), props));
         continue;
       }
 
@@ -1002,6 +1210,51 @@ public class SchemaDesigner extends JerseyResource
       schema = (ManagedIndexSchema) schema.addFields(fieldsToAdd);
     }
     return schema;
+  }
+
+  /**
+   * The pattern of the dynamic field that defines {@code name}, or null if there's none that's
+   * useful to design with. A catch-all {@code *} dynamic field, or one that neither indexes nor
+   * stores its values, doesn't count, so field guessing still adds explicit fields for what it
+   * would match.
+   */
+  static String dynamicBase(String name, IndexSchema schema) {
+    if (schema.getFields().containsKey(name)) {
+      return null;
+    }
+    String pattern = schema.getDynamicPattern(name);
+    if (pattern == null || "*".equals(pattern)) {
+      return null;
+    }
+    SchemaField field = schema.getField(name);
+    return field.indexed() || field.stored() || field.hasDocValues() ? pattern : null;
+  }
+
+  private static boolean hasMultipleValues(List<Object> sampleValues) {
+    return sampleValues.stream().anyMatch(v -> v instanceof Collection);
+  }
+
+  /** Collapses all whitespace in a sample document's field name to a single underscore. */
+  private static String normalizeFieldName(String field) {
+    return field.trim().replaceAll("\\s+", "_");
+  }
+
+  /**
+   * Lists the fields in the sample docs that only a dynamic field defines, with the pattern of that
+   * dynamic field as {@code dynamicBase}.
+   */
+  List<Map<String, Object>> dynamicFieldMatches(
+      List<SolrInputDocument> docs, ManagedIndexSchema schema) {
+    if (docs == null || docs.isEmpty()) {
+      return List.of();
+    }
+    return schemaSuggester.transposeDocs(docs).keySet().stream()
+        .map(SchemaDesigner::normalizeFieldName)
+        .distinct()
+        .filter(name -> dynamicBase(name, schema) != null)
+        .sorted()
+        .<Map<String, Object>>map(name -> fieldToMap(schema.getField(name), schema))
+        .toList();
   }
 
   SchemaDesignerSettings getMutableSchemaForConfigSet(
@@ -1040,15 +1293,35 @@ public class SchemaDesigner extends JerseyResource
     }
 
     SolrConfig solrConfig = configSetHelper.loadSolrConfig(mutableId);
-    schema = configSetHelper.loadLatestSchema(solrConfig);
+    try {
+      schema = configSetHelper.loadLatestSchema(solrConfig);
+    } catch (SolrException exc) {
+      throw new SolrException(
+          SolrException.ErrorCode.SERVER_ERROR,
+          "Failed to load the schema of " + mutableId + ": " + describeCauses(exc),
+          exc);
+    }
     if (!isNew) {
       // schema is not new, so the provided version must match, otherwise, we're trying to edit
       // dirty data
       configSetHelper.checkSchemaVersion(mutableId, schemaVersion, schema.getSchemaZkVersion());
     }
 
-    SchemaDesignerSettings settings = settingsDAO.getSettings(solrConfig);
+    SchemaDesignerSettings settings =
+        isNew && publishedVersion == -1
+            ? settingsDAO.getNewDesignSettings(solrConfig)
+            : settingsDAO.getSettings(solrConfig, schema);
     if (isNew) {
+      if (DEFAULT_CONFIGSET_NAME.equals(copyFrom)
+          && configSetHelper.ensureMultilingualConfigSet()) {
+        schema =
+            configSetHelper.restoreLanguageSpecificObjectsAndFiles(
+                mutableId,
+                schema,
+                settings.getLanguages(),
+                settings.dynamicFieldsEnabled(),
+                MULTILINGUAL_CONFIGSET_NAME);
+      }
       if (!configSet.equals(copyFrom)) {
         settings.setDisabled(false);
       }
@@ -1103,13 +1376,22 @@ public class SchemaDesigner extends JerseyResource
     return coreContainer.getZkController().getZkStateReader();
   }
 
+  /**
+   * Indexes the sample docs into the temp collection, first installing the parse processors their
+   * values need for {@code schema}, the collection's current schema.
+   */
   protected Map<Object, Throwable> indexSampleDocsWithRebuildOnAnalysisError(
-      String idField,
+      ManagedIndexSchema schema,
       List<SolrInputDocument> docs,
       final String collectionName,
       boolean asBatch,
       String[] analysisErrorHolder)
       throws IOException, SolrServerException {
+    if (updateProcessors.sync(collectionName, schemaSuggester.transposeDocs(docs), schema)) {
+      configSetHelper.reloadTempCollection(collectionName, false);
+    }
+    String idField = schema.getUniqueKeyField().getName();
+
     Map<Object, Throwable> results;
     try {
       results = indexSampleDocs(idField, docs, collectionName, asBatch);
@@ -1258,6 +1540,8 @@ public class SchemaDesigner extends JerseyResource
             .sorted(Comparator.comparing(map -> ((String) map.get("name"))))
             .collect(Collectors.toList());
 
+    response.dynamicFieldMatches = dynamicFieldMatches(docs, schema);
+
     if (settings == null) {
       settings = settingsDAO.getSettings(mutableId);
     }
@@ -1296,20 +1580,21 @@ public class SchemaDesigner extends JerseyResource
             .collect(Collectors.toSet());
     stripPrefix.remove(schema.getResourceName());
     stripPrefix.remove("lang");
-    stripPrefix.remove(CONFIGOVERLAY_JSON); // treat this file as private
     stripPrefix.remove(INDEXED_VERSION_ZNODE); // treat this file as private
 
     List<String> sortedFiles = new ArrayList<>(stripPrefix);
     Collections.sort(sortedFiles);
     response.files = sortedFiles;
+    response.readOnlyFiles = ConfigFilesDiff.FILES;
 
     // info about the sample docs
     if (docs != null) {
       final String uniqueKeyField = schema.getUniqueKeyField().getName();
       response.docIds =
           docs.stream()
-              .map(d -> (String) d.getFieldValue(uniqueKeyField))
+              .map(d -> d.getFieldValue(uniqueKeyField))
               .filter(Objects::nonNull)
+              .map(String::valueOf)
               .limit(100)
               .collect(Collectors.toList());
     }
@@ -1471,6 +1756,12 @@ public class SchemaDesigner extends JerseyResource
             .collect(Collectors.toList());
     map.add("copyDest", String.join(",", copyFieldNames));
 
+    // a field that only a dynamic field defines carries that field's pattern
+    String dynamicBase = dynamicBase(f.getName(), schema);
+    if (dynamicBase != null) {
+      map.add("dynamicBase", dynamicBase);
+    }
+
     return map;
   }
 
@@ -1500,17 +1791,26 @@ public class SchemaDesigner extends JerseyResource
     response.copyFrom = settings.getCopyFrom();
   }
 
-  protected String checkMutable(String configSet, int clientSchemaVersion) throws IOException {
-    // an apply just copies over the temp config to the "live" location
+  /**
+   * Returns the id of the configSet's mutable copy, or throws a 404 if the designer isn't editing
+   * the configSet.
+   */
+  protected String requireMutableConfigSet(String configSet) throws IOException {
     String mutableId = getMutableId(configSet);
     if (!configExists(mutableId)) {
       throw new SolrException(
-          SolrException.ErrorCode.BAD_REQUEST,
+          SolrException.ErrorCode.NOT_FOUND,
           mutableId
               + " configSet not found! Are you sure "
               + configSet
               + " was being edited by the schema designer?");
     }
+    return mutableId;
+  }
+
+  protected String checkMutable(String configSet, int clientSchemaVersion) throws IOException {
+    // an apply just copies over the temp config to the "live" location
+    String mutableId = requireMutableConfigSet(configSet);
 
     final int schemaVersionInZk = configSetHelper.getCurrentSchemaVersion(mutableId);
     if (schemaVersionInZk != -1) {

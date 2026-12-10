@@ -73,11 +73,8 @@ All data in copyField destinations fields must originate from ONLY copyField sou
 If `<copyField/>` destinations are configured as stored, then Solr will attempt to index both the current value of the field as well as an additional copy from any source fields.
 If such fields contain some information that comes from the indexing program and some information that comes from copyField, then the information which originally came from the indexing program will be lost when an atomic update is made.
 
-There are other kinds of derived fields that must also be set so they aren't stored, just as mentioned above for `<copyField/>` destinations.
-Some spatial field types, such as BBoxField and LatLonSpatialFieldType, use derived fields.
-CurrencyFieldType also uses derived fields.
-These types create additional fields which are normally specified by a dynamic field definition.
-That dynamic field definition must be not stored, or indexing will fail.
+Some field types, such as BBoxField, PointType and CurrencyFieldType, create additional sub-fields, which are normally specified by a dynamic field definition.
+Solr regenerates them from the field's value, so they may be stored or have docValues.
 
 === Example Updating Part of a Document
 
@@ -490,7 +487,7 @@ For more information, please also see Yonik Seeley's presentation on https://www
 
 Optimistic Concurrency is extremely powerful, and works very efficiently because it uses an internally assigned, globally unique values for the `\_version_` field.
 However, in some situations users may want to configure their own document specific version field, where the version values are assigned on a per-document basis by an external system, and have Solr reject updates that attempt to replace a document with an "older" version.
-In situations like this the {solr-javadocs}/core/org/apache/solr/update/processor/DocBasedVersionConstraintsProcessorFactory.html[`DocBasedVersionConstraintsProcessorFactory`] can be useful.
+In situations like this the {solr-core-javadocs}/org/apache/solr/update/processor/DocBasedVersionConstraintsProcessorFactory.html[`DocBasedVersionConstraintsProcessorFactory`] can be useful.
 
 The basic usage of `DocBasedVersionConstraintsProcessorFactory` is to configure it in `solrconfig.xml` as part of the xref:configuration-guide:update-request-processors.adoc#update-request-processor-configuration[UpdateRequestProcessorChain] and specify the name of your custom `versionField` in your schema that should be checked when validating updates:
 
@@ -546,4 +543,4 @@ If `versionField` is specified as a list, then this parameter too must be specif
 +
 If set to `true`, allows any document written *before* this feature is enabled and are missing the `versionField`, to be overwritten.
 
-Please consult the {solr-javadocs}/core/org/apache/solr/update/processor/DocBasedVersionConstraintsProcessorFactory.html[DocBasedVersionConstraintsProcessorFactory javadocs] and https://github.com/apache/solr/blob/releases/solr/{solr-full-version}/solr/core/src/test-files/solr/collection1/conf/solrconfig-externalversionconstraint.xml[test solrconfig.xml file] for additional information and example usages.
+Please consult the {solr-core-javadocs}/org/apache/solr/update/processor/DocBasedVersionConstraintsProcessorFactory.html[DocBasedVersionConstraintsProcessorFactory javadocs] and https://github.com/apache/solr/blob/releases/solr/{solr-full-version}/solr/core/src/test-files/solr/collection1/conf/solrconfig-externalversionconstraint.xml[test solrconfig.xml file] for additional information and example usages.

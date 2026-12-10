@@ -31,10 +31,14 @@ import java.lang.invoke.MethodHandles;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.apache.solr.client.api.model.AddCopyFieldOperation;
 import org.apache.solr.client.api.model.DeleteCopyFieldOperation;
@@ -42,6 +46,7 @@ import org.apache.solr.client.api.model.DeleteDynamicFieldOperation;
 import org.apache.solr.client.api.model.DeleteFieldOperation;
 import org.apache.solr.client.api.model.DeleteFieldTypeOperation;
 import org.apache.solr.client.api.model.SchemaChange;
+import org.apache.solr.client.api.model.SetSchemaMetaOperation;
 import org.apache.solr.client.api.model.UpsertDynamicFieldOperation;
 import org.apache.solr.client.api.model.UpsertFieldOperation;
 import org.apache.solr.client.api.model.UpsertFieldTypeOperation;
@@ -50,6 +55,7 @@ import org.apache.solr.cloud.ZkSolrResourceLoader;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.util.CommandOperation;
+import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.core.CoreDescriptor;
 import org.apache.solr.core.SolrCore;
@@ -72,6 +78,7 @@ public class SchemaManager {
   final SolrQueryRequest req;
   ManagedIndexSchema managedIndexSchema;
   int updateTimeOut;
+  private Boolean reindexRequired;
 
   public SchemaManager(SolrQueryRequest req) {
     this.req = req;
@@ -88,6 +95,15 @@ public class SchemaManager {
     }
   }
 
+  /**
+   * Whether the operations last applied need a reindex. Returns {@code false} only when they left
+   * the schema unchanged except for metadata; otherwise returns {@code null}, because the manager
+   * does not decide in general whether a change needs a reindex.
+   */
+  public Boolean getReindexRequired() {
+    return reindexRequired;
+  }
+
   // TODO Replace the error-list used here with something more intuitive?
   /**
    * Take in a set of schema commands and execute them. It tries to capture as many errors as
@@ -96,6 +112,17 @@ public class SchemaManager {
    * @return List of errors. If the List is empty then the operation was successful.
    */
   public List<Map<String, Object>> performOperations(List<SchemaChange> ops) throws Exception {
+    for (SchemaChange op : ops) {
+      if (op == null || op.operationType == null) {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST,
+            "Every command needs an '" + OPERATION_TYPE_PROP + "'");
+      }
+      if (OpType.get(op.operationType) == null) {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST, "No such operation: " + op.operationType);
+      }
+    }
     IndexSchema schema = req.getCore().getLatestSchema();
     if (schema instanceof ManagedIndexSchema && schema.isMutable()) {
       return doOperations(ops);
@@ -106,15 +133,26 @@ public class SchemaManager {
 
   private List<Map<String, Object>> doOperations(List<SchemaChange> operations)
       throws InterruptedException, IOException, KeeperException {
+    if (operations.isEmpty()) {
+      return List.of();
+    }
     TimeOut timeOut = new TimeOut(updateTimeOut, TimeUnit.SECONDS, TimeSource.NANO_TIME);
     SolrCore core = req.getCore();
     String errorMsg = "Unable to persist managed schema. ";
     List<Map<String, Object>> errors = new ArrayList<>();
     int latestVersion = -1;
+    boolean appliedWithoutReload = false;
 
     synchronized (req.getSchema().getSchemaUpdateLock()) {
       while (!timeOut.hasTimedOut()) {
         managedIndexSchema = getFreshManagedSchema(req.getCore());
+        boolean additiveOnly = canApplyWithoutReload(operations, managedIndexSchema);
+        reindexRequired = null;
+        // a batch that only adds elements cannot be metadata-only
+        Object schemaBefore =
+            !additiveOnly && canChangeOnlyMetadata(operations)
+                ? withoutMetadata(managedIndexSchema)
+                : null;
         for (SchemaChange op : operations) {
           OpType opType = OpType.get(op.operationType);
           try {
@@ -129,6 +167,24 @@ public class SchemaManager {
           }
         }
         if (!errors.isEmpty()) break;
+        if (schemaBefore != null && schemaBefore.equals(withoutMetadata(managedIndexSchema))) {
+          reindexRequired = Boolean.FALSE;
+        }
+        if (additiveOnly) {
+          try {
+            managedIndexSchema.persistManagedSchema(false);
+            latestVersion = managedIndexSchema.getSchemaZkVersion();
+            core.setLatestSchema(managedIndexSchema);
+            appliedWithoutReload = true;
+          } catch (ManagedIndexSchema.SchemaChangedInZkException e) {
+            log.info("Schema was modified by another node. Retrying..");
+            continue;
+          } catch (SolrException e) {
+            log.warn(errorMsg);
+            errors = List.of(Map.of(CommandOperation.ERR_MSGS, errorMsg + e.getMessage()));
+          }
+          break;
+        }
         SolrResourceLoader loader = req.getCore().getResourceLoader();
         if (loader instanceof ZkSolrResourceLoader zkLoader) {
           StringWriter sw = new StringWriter();
@@ -184,12 +240,122 @@ public class SchemaManager {
       // replicas. This reduces the likelihood of a (time-limited) distributed deadlock during
       // concurrent schema updates.
       waitForOtherReplicasToUpdate(timeOut, latestVersion);
+    } else if (appliedWithoutReload) {
+      // Outside the schema update lock: autowarming can take a long time.
+      openSearcherWithLatestSchema(core);
     }
     if (errors.isEmpty() && timeOut.hasTimedOut()) {
       log.warn("{} Timed out", errorMsg);
       errors = List.of(Map.of(CommandOperation.ERR_MSGS, errorMsg + "Timed out."));
     }
     return errors;
+  }
+
+  /**
+   * Operations that can leave the schema unchanged except for metadata: those that replace an
+   * element, and {@code set-schema-meta}, which changes nothing else.
+   */
+  private static final Set<OpType> METADATA_ONLY_CANDIDATES =
+      EnumSet.of(
+          OpType.REPLACE_FIELD,
+          OpType.REPLACE_DYNAMIC_FIELD,
+          OpType.REPLACE_FIELD_TYPE,
+          OpType.UPSERT_FIELD,
+          OpType.UPSERT_DYNAMIC_FIELD,
+          OpType.UPSERT_FIELD_TYPE,
+          OpType.SET_SCHEMA_META);
+
+  /** Whether every operation in the batch is one of {@link #METADATA_ONLY_CANDIDATES}. */
+  private static boolean canChangeOnlyMetadata(List<SchemaChange> operations) {
+    return operations.stream()
+        .allMatch(op -> METADATA_ONLY_CANDIDATES.contains(OpType.get(op.operationType)));
+  }
+
+  /**
+   * The schema properties except metadata, as a copy that compares with {@code equals}. The order
+   * of properties within an element is not significant, but that of lists is, so a reordered
+   * analyzer chain is a change.
+   */
+  private static Object withoutMetadata(IndexSchema schema) {
+    return comparable(schema.getNamedPropertyValues(false));
+  }
+
+  private static Object comparable(Object value) {
+    if (value instanceof NamedList<?> list) {
+      Map<String, List<Object>> byName = new HashMap<>();
+      list.forEach(
+          e ->
+              byName
+                  .computeIfAbsent(e.getKey(), k -> new ArrayList<>())
+                  .add(comparable(e.getValue())));
+      return byName;
+    }
+    if (value instanceof Map<?, ?> map) {
+      Map<String, List<Object>> byName = new HashMap<>();
+      map.forEach(
+          (k, v) ->
+              byName.computeIfAbsent(String.valueOf(k), n -> new ArrayList<>()).add(comparable(v)));
+      return byName;
+    }
+    if (value instanceof Collection<?> collection) {
+      return collection.stream().map(SchemaManager::comparable).toList();
+    }
+    return value;
+  }
+
+  /**
+   * Whether the batch only adds schema elements, so it can be applied without a core reload. The v2
+   * single-field endpoint tags additions as upsert-field; such an operation is additive only when
+   * its target is absent from the schema this round started with. Classification is against that
+   * round-start schema, not the batch's intermediate state: what matters for the reload decision is
+   * the net effect on the schema the core had before the request.
+   */
+  private static boolean canApplyWithoutReload(List<SchemaChange> operations, IndexSchema schema) {
+    for (SchemaChange op : operations) {
+      OpType opType = OpType.get(op.operationType);
+      if (opType == OpType.UPSERT_FIELD) {
+        // note: explicit includes dynamic fields
+        opType =
+            schema.hasExplicitField(((UpsertFieldOperation) op).name)
+                ? OpType.REPLACE_FIELD
+                : OpType.ADD_FIELD;
+      }
+      if (opType == OpType.UPSERT_DYNAMIC_FIELD) {
+        opType =
+            hasDynamicField(schema, ((UpsertDynamicFieldOperation) op).name)
+                ? OpType.REPLACE_DYNAMIC_FIELD
+                : OpType.ADD_DYNAMIC_FIELD;
+      }
+      if (opType != OpType.ADD_FIELD
+          && opType != OpType.ADD_DYNAMIC_FIELD
+          && opType != OpType.ADD_COPY_FIELD) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static boolean hasDynamicField(IndexSchema schema, String regex) {
+    return Arrays.stream(schema.dynamicFields).anyMatch(df -> df.getRegex().equals(regex));
+  }
+
+  /**
+   * Lets queries see the new schema without a commit in standalone mode (SOLR-13795). In SolrCloud,
+   * replicas pick it up on their next searcher reopen.
+   */
+  private static void openSearcherWithLatestSchema(SolrCore core) throws InterruptedException {
+    Future<?>[] waitSearcher = new Future<?>[1];
+    try {
+      core.getSearcher(true, false, waitSearcher);
+      if (waitSearcher[0] != null) {
+        waitSearcher[0].get();
+      }
+    } catch (ExecutionException | SolrException e) {
+      throw new SolrException(
+          SolrException.ErrorCode.SERVER_ERROR,
+          "Schema was persisted, but the searcher could not be reopened",
+          e);
+    }
   }
 
   private void waitForOtherReplicasToUpdate(TimeOut timeOut, int latestVersion) {
@@ -223,6 +389,45 @@ public class SchemaManager {
 
     public SchemaOperationException(String message) {
       super(message);
+    }
+  }
+
+  /**
+   * Destinations of the copy-field rules that the in-progress schema declares for the given source.
+   *
+   * <p>Covers dynamic (i.e. glob) rules as well as explicit ones.
+   */
+  private List<String> destinationsOf(String source) {
+    return managedIndexSchema.getCopyFieldProperties(false, Set.of(source), null).stream()
+        .map(properties -> (String) properties.get(IndexSchema.DESTINATION))
+        .toList();
+  }
+
+  private static DeleteCopyFieldOperation deleteCopyFieldOp(
+      String source, List<String> destinations) {
+    final var op = new DeleteCopyFieldOperation();
+    op.operationType = "delete-copy-field";
+    op.source = source;
+    op.destinations = destinations;
+    return op;
+  }
+
+  private boolean deleteCopyFields(
+      DeleteCopyFieldOperation operation, SolrException.ErrorCode missingRuleErrorCode)
+      throws SchemaOperationException {
+    String source = ensureNotNull("source", operation.source);
+    List<String> destinations = ensureNotNull("dest", operation.destinations);
+    try {
+      managedIndexSchema =
+          managedIndexSchema.deleteCopyFields(Map.of(source, destinations), missingRuleErrorCode);
+      return true;
+    } catch (Exception e) {
+      if (e instanceof SolrException exception
+          && exception.code() == SolrException.ErrorCode.NOT_FOUND.code) {
+        throw exception;
+      }
+      log.error("Could not delete copy field", e);
+      throw new SchemaOperationException(getErrorStr(e));
     }
   }
 
@@ -275,6 +480,49 @@ public class SchemaManager {
         }
       }
     },
+    UPSERT_COPY_FIELD("upsert-copy-field") { // Internal only, to support v2 API
+      @Override
+      public boolean perform(SchemaChange op, SchemaManager mgr) throws SchemaOperationException {
+        final var upsertOp = (AddCopyFieldOperation) op;
+        String source = ensureNotNull("source", upsertOp.source);
+        ensureNotNull("dest", upsertOp.destinations);
+
+        // Runs against mgr.managedIndexSchema, which doOperations refreshes under the schema
+        // update lock, so the rules being replaced are the ones actually in effect.  Computing
+        // this outside would go stale whenever doOperations retries.
+        final var existing = mgr.destinationsOf(source);
+        if (!existing.isEmpty()) {
+          DELETE_COPY_FIELD.perform(deleteCopyFieldOp(source, existing), mgr);
+        }
+        return ADD_COPY_FIELD.perform(op, mgr);
+      }
+    },
+    APPEND_COPY_FIELD("append-copy-field") { // Internal only, to support v2 API
+      @Override
+      public boolean perform(SchemaChange op, SchemaManager mgr) throws SchemaOperationException {
+        final var appendOp = (AddCopyFieldOperation) op;
+        String source = ensureNotNull("source", appendOp.source);
+        List<String> dests = ensureNotNull("dest", appendOp.destinations);
+
+        // 'add-copy-field' does not check for duplicates, so a destination the source already
+        // copies to would be registered twice and copied twice at index time.
+        final var existing = Set.copyOf(mgr.destinationsOf(source));
+        final var toAdd =
+            dests.stream().distinct().filter(dest -> !existing.contains(dest)).toList();
+        if (toAdd.isEmpty()) {
+          return true;
+        }
+
+        // A fresh op rather than mutating the caller's: doOperations replays the same op objects
+        // when it retries, and a narrowed list must not leak into the next attempt.
+        final var addOp = new AddCopyFieldOperation();
+        addOp.operationType = "add-copy-field";
+        addOp.source = source;
+        addOp.destinations = toAdd;
+        addOp.maxChars = appendOp.maxChars;
+        return ADD_COPY_FIELD.perform(addOp, mgr);
+      }
+    },
     UPSERT_FIELD("upsert-field") { // Internal only
       @Override
       public boolean perform(SchemaChange op, SchemaManager mgr) throws SchemaOperationException {
@@ -315,10 +563,7 @@ public class SchemaManager {
         final var addDynFieldOp = (UpsertDynamicFieldOperation) op;
         String name = ensureNotNull("name", addDynFieldOp.name);
 
-        final boolean fieldExists =
-            Arrays.stream(mgr.managedIndexSchema.dynamicFields)
-                .anyMatch(df -> df.getRegex().equals(name));
-        if (fieldExists) {
+        if (hasDynamicField(mgr.managedIndexSchema, name)) {
           return OpType.REPLACE_DYNAMIC_FIELD.perform(op, mgr);
         } else {
           return OpType.ADD_DYNAMIC_FIELD.perform(op, mgr);
@@ -362,16 +607,15 @@ public class SchemaManager {
     DELETE_COPY_FIELD("delete-copy-field") {
       @Override
       public boolean perform(SchemaChange op, SchemaManager mgr) throws SchemaOperationException {
-        final var deleteCopyField = (DeleteCopyFieldOperation) op;
-        String source = ensureNotNull("source", deleteCopyField.source);
-        List<String> dests = ensureNotNull("dest", deleteCopyField.destinations);
-        try {
-          mgr.managedIndexSchema = mgr.managedIndexSchema.deleteCopyFields(Map.of(source, dests));
-          return true;
-        } catch (Exception e) {
-          log.error("Could not delete copy field", e);
-          throw new SchemaOperationException(getErrorStr(e));
-        }
+        return mgr.deleteCopyFields(
+            (DeleteCopyFieldOperation) op, SolrException.ErrorCode.BAD_REQUEST);
+      }
+    },
+    DELETE_COPY_FIELD_BY_DESTINATION("delete-copy-field-by-destination") {
+      @Override
+      public boolean perform(SchemaChange op, SchemaManager mgr) throws SchemaOperationException {
+        return mgr.deleteCopyFields(
+            (DeleteCopyFieldOperation) op, SolrException.ErrorCode.NOT_FOUND);
       }
     },
     DELETE_FIELD("delete-field") {
@@ -450,6 +694,20 @@ public class SchemaManager {
           return true;
         } catch (Exception e) {
           log.error("Could not replace field", e);
+          throw new SchemaOperationException(getErrorStr(e));
+        }
+      }
+    },
+    SET_SCHEMA_META("set-schema-meta") {
+      @Override
+      public boolean perform(SchemaChange op, SchemaManager mgr) throws SchemaOperationException {
+        final var setMetaOp = (SetSchemaMetaOperation) op;
+        Map<String, Object> meta = ensureNotNull(SchemaMetadata.META, setMetaOp.meta);
+        try {
+          mgr.managedIndexSchema = mgr.managedIndexSchema.replaceSchemaMetadata(meta);
+          return true;
+        } catch (Exception e) {
+          log.error("Could not set schema metadata", e);
           throw new SchemaOperationException(getErrorStr(e));
         }
       }

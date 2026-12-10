@@ -64,7 +64,6 @@ import org.apache.solr.common.SolrException.ErrorCode;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.cloud.SolrClassLoader;
 import org.apache.solr.common.params.CommonParams;
-import org.apache.solr.common.params.MapSolrParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.NamedList;
@@ -124,6 +123,7 @@ public class IndexSchema {
   protected String name;
   protected final Version luceneVersion;
   protected float version;
+  protected SchemaMetadata metadata = SchemaMetadata.EMPTY;
   protected final SolrResourceLoader loader;
   protected final SolrClassLoader solrClassLoader;
   protected final Properties substitutableProperties;
@@ -229,6 +229,11 @@ public class IndexSchema {
   /** Sets the name of the resource used to instantiate this schema. */
   public void setResourceName(String resourceName) {
     this.resourceName = resourceName;
+  }
+
+  /** Descriptive metadata of the whole schema, never null. */
+  public SchemaMetadata getMetadata() {
+    return metadata;
   }
 
   /** Gets the name of the schema as specified in the schema resource. */
@@ -447,8 +452,9 @@ public class IndexSchema {
 
   /** Writes the schema in schema.xml format to the given writer */
   void persist(Writer writer) throws IOException {
+    SchemaMetadata.validateTotalSize(this);
     final SolrQueryResponse response = new SolrQueryResponse();
-    response.add(IndexSchema.SCHEMA, getNamedPropertyValues());
+    response.add(IndexSchema.SCHEMA, getNamedPropertyValues(true));
     final SolrParams args = (new ModifiableSolrParams()).set("indent", "on");
     final SolrQueryRequestBase req = new SolrQueryRequestBase(null, args);
     final SchemaXmlWriter schemaXmlWriter = new SchemaXmlWriter(writer, req, response);
@@ -512,6 +518,7 @@ public class IndexSchema {
       name = rootNode.attributes().get("name");
 
       version = Float.parseFloat(rootNode.attributes().getOrDefault("version", "1.0f"));
+      metadata = SchemaMetadata.fromConfigNode(rootNode, "schema");
 
       // load the Field Types
       final FieldTypePluginLoader typeLoader =
@@ -641,6 +648,8 @@ public class IndexSchema {
       dynamicCopyFields = new DynamicCopy[] {};
       loadCopyFields(rootNode);
 
+      SchemaMetadata.validateTotalSize(this);
+
       postReadInform();
     } catch (SolrException e) {
       throw new SolrException(
@@ -705,8 +714,9 @@ public class IndexSchema {
       if (null != args.get(REQUIRED)) {
         explicitRequiredProp.put(name, Boolean.valueOf(args.get(REQUIRED)));
       }
+      SchemaMetadata metadata = SchemaMetadata.fromConfigNode(node, "field '" + name + "'");
 
-      SchemaField f = SchemaField.create(name, ft, args);
+      SchemaField f = SchemaField.create(name, ft, args, metadata);
 
       if (node.name().equals(FIELD)) {
         SchemaField old = fields.put(f.getName(), f);
@@ -1555,9 +1565,20 @@ public class IndexSchema {
     return copyFieldTargetCounts.containsKey(f);
   }
 
-  /** Get a map of property name -&gt; value for the whole schema. */
+  /**
+   * Get a map of property name -&gt; value for the whole schema, without metadata.
+   *
+   * @deprecated use {@link #getNamedPropertyValues(boolean)}
+   */
+  @Deprecated
   public Map<String, Object> getNamedPropertyValues() {
-    return getNamedPropertyValues(null, new MapSolrParams(Map.of()));
+    return getNamedPropertyValues(false);
+  }
+
+  /** Get a map of property name -&gt; value for the whole schema. */
+  public Map<String, Object> getNamedPropertyValues(boolean includeMetadata) {
+    return getNamedPropertyValues(
+        null, SolrParams.of(SchemaMetadata.INCLUDE_METADATA, String.valueOf(includeMetadata)));
   }
 
   public static class SchemaProps implements MapWriter {
@@ -1567,7 +1588,7 @@ public class IndexSchema {
     public final String name;
     private final SolrParams params;
     private final IndexSchema schema;
-    boolean showDefaults, includeDynamic;
+    boolean showDefaults, includeDynamic, includeMetadata;
     Set<String> requestedFields;
     private Set<String> requestedSourceFields;
     private Set<String> requestedDestinationFields;
@@ -1576,6 +1597,12 @@ public class IndexSchema {
     public enum Handler {
       NAME(IndexSchema.NAME, sp -> sp.schema.getSchemaName()),
       VERSION(IndexSchema.VERSION, sp -> sp.schema.getVersion()),
+      META(
+          SchemaMetadata.META,
+          sp ->
+              !sp.includeMetadata || sp.schema.metadata.isEmpty()
+                  ? null
+                  : sp.schema.metadata.toMap()),
       UNIQUE_KEY(IndexSchema.UNIQUE_KEY, sp -> sp.schema.uniqueKeyFieldName),
       SIMILARITY(
           IndexSchema.SIMILARITY,
@@ -1587,9 +1614,7 @@ public class IndexSchema {
           IndexSchema.FIELD_TYPES,
           sp ->
               new TreeMap<>(sp.schema.fieldTypes)
-                  .values().stream()
-                      .map(it -> it.getNamedPropertyValues(sp.showDefaults))
-                      .collect(Collectors.toList())),
+                  .values().stream().map(sp::getProperties).collect(Collectors.toList())),
 
       FIELDS(
           IndexSchema.FIELDS,
@@ -1651,6 +1676,8 @@ public class IndexSchema {
       this.schema = schema;
       showDefaults = params.getBool("showDefaults", false);
       includeDynamic = params.getBool("includeDynamic", false);
+      includeMetadata =
+          params.getBool(SchemaMetadata.INCLUDE_METADATA, SchemaMetadata.INCLUDE_METADATA_DEFAULT);
       requestedSourceFields = readMultiVals(SOURCE_FIELD_LIST);
       requestedDestinationFields = readMultiVals(DESTINATION_FIELD_LIST);
       requestedFields = readMultiVals(CommonParams.FL);
@@ -1673,8 +1700,12 @@ public class IndexSchema {
       return null;
     }
 
+    SimpleOrderedMap<Object> getProperties(FieldType ft) {
+      return ft.getNamedPropertyValues(showDefaults, includeMetadata);
+    }
+
     SimpleOrderedMap<Object> getProperties(SchemaField sf) {
-      SimpleOrderedMap<Object> result = sf.getNamedPropertyValues(showDefaults);
+      SimpleOrderedMap<Object> result = sf.getNamedPropertyValues(showDefaults, includeMetadata);
       if (schema.isDynamicField(sf.name)) {
         String dynamicBase = schema.getDynamicPattern(sf.getName());
         // Add dynamicBase property if it's different from the field name.

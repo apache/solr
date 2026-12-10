@@ -36,7 +36,7 @@ import org.apache.solr.client.api.model.FileListResponse;
 import org.apache.solr.client.api.model.IndexVersionResponse;
 import org.apache.solr.client.api.model.ReplicationDetailsResponse;
 import org.apache.solr.client.api.model.ReplicationEnabledRequestBody;
-import org.apache.solr.client.api.model.RestoreStatusResponse;
+import org.apache.solr.client.api.model.ReplicationPollingRequestBody;
 import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.client.api.util.CoreApiParameters;
 
@@ -55,14 +55,6 @@ public interface ReplicationApis {
           @QueryParam("follower")
           @DefaultValue("true")
           Boolean follower);
-
-  @GET
-  @CoreApiParameters
-  @Path("/restore/status")
-  @Operation(
-      summary = "Return the status of the most recent restore operation.",
-      tags = {"replication"})
-  RestoreStatusResponse fetchRestoreStatus();
 
   @GET
   @CoreApiParameters
@@ -91,9 +83,13 @@ public interface ReplicationApis {
           @QueryParam("generation")
           long gen);
 
+  // TODO: give this an explicit, unique operationId (e.g. "fetchReplicationFile"). It collides
+  // with ClusterFileStoreApis.fetchFile, so codegen suffixes it ("_1") and the generated SolrJ
+  // class is named ReplicationApi.FetchFile1. Renaming it changes that public class.
   @GET
   @CoreApiParameters
   @Operation(
+      operationId = "replication_fetchFile",
       summary = "Get a stream of a specific file path of a core",
       tags = {"replication"},
       extensions = {
@@ -136,4 +132,13 @@ public interface ReplicationApis {
       tags = {"replication"})
   SolrJerseyResponse setReplicationEnabled(
       @RequestBody(required = true) ReplicationEnabledRequestBody requestBody);
+
+  @PUT
+  @CoreApiParameters
+  @Path("/polling")
+  @Operation(
+      summary = "Enable or disable polling of the leader by a follower.",
+      tags = {"replication"})
+  SolrJerseyResponse setReplicationPolling(
+      @RequestBody(required = true) ReplicationPollingRequestBody requestBody);
 }

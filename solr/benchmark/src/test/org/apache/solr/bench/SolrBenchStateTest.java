@@ -125,7 +125,7 @@ public class SolrBenchStateTest extends SolrTestCaseJ4 {
 
   @After
   public void after() throws Exception {
-    BaseBenchState.doTearDown(benchParams);
+    baseBenchState.doTearDown(benchParams);
 
     solrBenchState.tearDown(benchParams);
     solrBenchState.shutdownSolr(benchParams, baseBenchState);

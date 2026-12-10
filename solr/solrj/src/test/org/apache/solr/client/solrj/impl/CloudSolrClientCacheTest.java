@@ -20,6 +20,9 @@ package org.apache.solr.client.solrj.impl;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
@@ -138,6 +141,23 @@ public class CloudSolrClientCacheTest extends SolrTestCaseJ4 {
     }
   }
 
+  public void testMissingCollectionIsCheckedOncePerRequest() throws Exception {
+    String collection = "gettingstarted";
+    Map<String, ClusterState.CollectionRef> refs = new HashMap<>();
+    try (ClusterStateProvider provider = spy(getStateProvider(Set.of(), refs));
+        RecordingCloudSolrClient client = new RecordingCloudSolrClient(provider, 2)) {
+      SolrException error =
+          expectThrows(
+              SolrException.class, () -> client.request(new DummyRequest(collection), collection));
+      assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, error.code());
+      verify(provider, times(1)).getState(collection);
+
+      refs.put(collection, new ClusterState.CollectionRef(loadCollection(collection, 1)));
+      assertNotNull(client.request(new DummyRequest(collection), collection));
+      verify(provider, times(2)).getState(collection);
+    }
+  }
+
   public void testStaleStateRetrySkipsStateVersionBeforeWait() throws Exception {
     String collName = "gettingstarted";
     Set<String> liveNodes = new HashSet<>(Set.of("192.168.1.108:8983_solr"));
@@ -162,6 +182,26 @@ public class CloudSolrClientCacheTest extends SolrTestCaseJ4 {
       assertTrue(history.get(0).startsWith(collName + ":"));
       assertNull("Second attempt should skip _stateVer_", history.get(1));
       assertTrue("Expected refresh to be triggered", refGets.get() >= 1);
+    }
+  }
+
+  public void testStaleStateVersionsParsedAsLong() throws Exception {
+    String collName = "gettingstarted";
+    Set<String> liveNodes = new HashSet<>(Set.of("192.168.1.108:8983_solr"));
+    AtomicInteger refGets = new AtomicInteger();
+    AtomicReference<DocCollection> currentDoc = new AtomicReference<>(loadCollection(collName, 1));
+    Map<String, ClusterState.CollectionRef> refs =
+        Map.of(collName, new TestCollectionRef(currentDoc::get, refGets, null, null, -1));
+    try (ClusterStateProvider provider = getStateProvider(liveNodes, refs);
+        RecordingCloudSolrClient client = new RecordingCloudSolrClient(provider, 3)) {
+      // a JSON response parser reads the stale state versions as Longs
+      NamedList<Object> staleResponse = new NamedList<>();
+      staleResponse.add("responseHeader", new NamedList<>(Map.of("status", 0)));
+      staleResponse.add(CloudSolrClient.STATE_VERSION, Map.of(collName, 2L));
+      client.enqueue((req, cols) -> staleResponse);
+
+      NamedList<Object> resp = client.request(new DummyRequest(collName), collName);
+      assertNull(resp.get(CloudSolrClient.STATE_VERSION));
     }
   }
 
