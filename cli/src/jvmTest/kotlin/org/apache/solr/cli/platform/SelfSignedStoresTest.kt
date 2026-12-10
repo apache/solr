@@ -80,9 +80,9 @@ class SelfSignedStoresTest {
   @Test
   fun theHostsAndValidityAreThoseGiven() = runBlocking {
     val dir = tmp.resolve("hosts")
-    JvmPlatformServices.createSelfSignedStores(dir.toString(), "Passw0rdOfTheTest", listOf("solr1.example.com", "10.0.0.5"), 30)
+    JvmPlatformServices.createSelfSignedStores(dir.toString(), "Passw0rdOfTheTest", listOf("solr1.example.com", "192.0.2.5"), 30)
     val certificate = load(dir.resolve("solr-ssl.keystore.p12"), "Passw0rdOfTheTest").getCertificate("solr-ssl") as X509Certificate
-    assertEquals(setOf("solr1.example.com", "10.0.0.5"), certificate.subjectAlternativeNames.map { it[1].toString() }.toSet())
+    assertEquals(setOf("solr1.example.com", "192.0.2.5"), certificate.subjectAlternativeNames.map { it[1].toString() }.toSet())
     val days = (certificate.notAfter.time - certificate.notBefore.time) / 86_400_000
     assertEquals(30, days)
   }

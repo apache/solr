@@ -340,9 +340,9 @@ class JvmArgsBuilderTest {
 
   @Test
   fun ipAccessListsAreAlwaysPassed() {
-    val args = plan("SOLR_SECURITY_ACLS_ALLOW" to "10.0.0.0/8", "SOLR_SECURITY_ACLS_DENY" to "10.1.0.0/16").javaArgs
-    assertContains(args, "-Dsolr.jetty.inetaccess.includes=10.0.0.0/8")
-    assertContains(args, "-Dsolr.jetty.inetaccess.excludes=10.1.0.0/16")
+    val args = plan("SOLR_SECURITY_ACLS_ALLOW" to "198.51.100.0/24", "SOLR_SECURITY_ACLS_DENY" to "198.51.100.128/25").javaArgs
+    assertContains(args, "-Dsolr.jetty.inetaccess.includes=198.51.100.0/24")
+    assertContains(args, "-Dsolr.jetty.inetaccess.excludes=198.51.100.128/25")
     assertContains(plan().javaArgs, "-Dsolr.jetty.inetaccess.includes=")
   }
 
