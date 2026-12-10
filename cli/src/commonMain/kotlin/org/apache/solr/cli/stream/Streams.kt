@@ -37,7 +37,9 @@ interface StreamEngine : AutoCloseable {
   /** Runs [expression]; fails with the message of an exception tuple. */
   suspend fun run(expression: String, emit: (Map<String, Any?>) -> Unit)
 
-  override fun close() {}
+  override fun close() {
+    // nothing to release by default; engines that hold clients override it
+  }
 }
 
 /**

@@ -28,7 +28,9 @@ public final class Launcher {
   /** The oldest Java the CLI and the Solr nodes run on. */
   static final int MIN_JAVA_VERSION = 21;
 
-  private Launcher() {}
+  private Launcher() {
+    // only the static main method is used
+  }
 
   public static void main(String[] args) throws Throwable {
     String problem = problem(System.getProperty("java.specification.version"), System.getProperty("java.home"));

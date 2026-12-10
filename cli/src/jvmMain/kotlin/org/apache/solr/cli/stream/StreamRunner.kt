@@ -101,7 +101,9 @@ internal class StandardInStream(
 
   private var reader: BufferedReader? = null
 
-  override fun setStreamContext(context: StreamContext) {}
+  override fun setStreamContext(context: StreamContext) {
+    // reads local input only, so it needs no clients or other state of the context
+  }
 
   override fun children(): List<TupleStream> = emptyList()
 
@@ -109,8 +111,9 @@ internal class StandardInStream(
     reader = System.`in`.bufferedReader(Charsets.UTF_8)
   }
 
-  // standard input stays open: the CLI does not own it
-  override fun close() {}
+  override fun close() {
+    // standard input stays open: the CLI does not own it
+  }
 
   override fun read(): Tuple = reader?.readLine()?.let { Tuple("line", it, "file", "cat") } ?: Tuple.EOF()
 
@@ -142,7 +145,9 @@ internal class LocalCatStream(expression: StreamExpression, factory: StreamFacto
   private var reader: BufferedReader? = null
   private var linesReturned = 0
 
-  override fun setStreamContext(context: StreamContext) {}
+  override fun setStreamContext(context: StreamContext) {
+    // reads local input only, so it needs no clients or other state of the context
+  }
 
   override fun children(): List<TupleStream> = emptyList()
 
