@@ -40,9 +40,9 @@ See xref:deployment-guide:collection-management.adoc#createsnapshot[collection s
 
 === V2 real-time get
 
-The V2 real-time get API has moved from `GET /api/collections/{name}/get` to two endpoints:
-`GET /api/collections/{name}/documents/{id}` returns a single document under `document`, or HTTP 404 if it does not exist, and `GET /api/collections/{name}/documents?ids=...` returns the documents found under `documents`.
-The `/api/cores/{name}/...` forms move the same way.
+The V2 real-time get API has moved from `GET /api/collections/<collection>/get` to two endpoints:
+`GET /api/collections/<collection>/documents/<id>` returns a single document under `document`, or HTTP 404 if it does not exist, and `GET /api/collections/<collection>/documents?ids=...` returns the documents found under `documents`.
+The `/api/cores/<core>/...` forms move the same way.
 The V1 `/get` handler is unchanged.
 See xref:configuration-guide:realtime-get.adoc[] for examples.
 

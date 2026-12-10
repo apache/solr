@@ -112,7 +112,8 @@ To fetch a document whose id contains a `/`, use the `ids` parameter described b
 ====
 ======
 
-You can also specify multiple documents at once via the `ids` parameter and a comma separated list of ids, or by using multiple `id` parameters.
+You can also specify multiple documents at once via the `ids` parameter and a comma separated list of ids, or by repeating the parameter.
+The V1 API also accepts multiple `id` parameters.
 In the V1 API, if you specify multiple ids, or use the `ids` parameter, the response will mimic a normal query response to make it easier for existing clients to parse.
 The V2 API returns the documents found as a `documents` list.
 
@@ -221,6 +222,38 @@ http://localhost:8983/api/collections/techproducts/documents?ids=mydoc,IW-02&fq=
 ----
 ====
 ======
+
+== Differences Between the V1 and V2 APIs
+
+Both APIs use the same `/get` handler and return the same documents, but their requests and responses differ:
+
+[cols="1,2,2",options="header"]
+|===
+| |V1 API |V2 API
+|Fetch one document
+|`solr/<collection>/get?id=mydoc`, returned under `doc`
+|`api/collections/<collection>/documents/mydoc`, returned under `document`
+
+|Document not found
+|HTTP 200 with `"doc": null`
+|HTTP 404
+
+|Fetch several documents
+|`ids=a,b`, repeated `ids`, or repeated `id` parameters; returned as a query-style `response` with `numFound`, `start` and `docs`
+|`ids=a,b` or repeated `ids` parameters; returned as `numFound` and `documents`
+
+|Response header
+|Omitted by default, because the `/get` handler sets `omitHeader=true`
+|Always included
+
+|Ids containing `/`
+|Supported
+|Use the `ids` parameter, since the path form cannot contain an encoded `/`
+
+|Raw-output transformers such as `[json]`
+|Value is embedded as JSON
+|Value is returned as a string
+|===
 
 [WARNING]
 ====
