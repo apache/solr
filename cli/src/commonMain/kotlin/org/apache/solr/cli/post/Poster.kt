@@ -34,7 +34,7 @@ import org.apache.solr.cli.http.SolrHttpClient
 internal const val DEFAULT_FILE_TYPES =
   "xml,json,jsonl,ndjson,csv,pdf,doc,docx,ppt,pptx,xls,xlsx,odt,odp,ods,ott,otp,ots,rtf,htm,html,txt,log"
 
-internal const val DEFAULT_CONTENT_TYPE = "application/json"
+internal val DEFAULT_CONTENT_TYPE = ContentType.Application.Json.toString()
 
 /** Content type of newline-delimited JSON, which Solr's update handler reads one document per line. */
 internal const val NDJSON_CONTENT_TYPE = "application/x-ndjson"
@@ -43,7 +43,7 @@ internal const val NDJSON_CONTENT_TYPE = "application/x-ndjson"
 internal val MIME_TYPES = mapOf(
   "xml" to "application/xml",
   "csv" to "text/csv",
-  "json" to "application/json",
+  "json" to DEFAULT_CONTENT_TYPE,
   "jsonl" to NDJSON_CONTENT_TYPE,
   "ndjson" to NDJSON_CONTENT_TYPE,
   "pdf" to "application/pdf",
@@ -250,7 +250,7 @@ internal class Poster(
     var suffix = ""
     var url = updateUrl
     if (auto) {
-      if (type == "application/json" && !options.solrFormat) {
+      if (type == DEFAULT_CONTENT_TYPE && !options.solrFormat) {
         suffix = "/json/docs"
         url = "$updateUrl$suffix"
       } else if (type !in SOLR_TYPES) {
@@ -280,7 +280,7 @@ internal class Poster(
 
   private companion object {
     /** Types Solr's update handler reads itself; the others go to the extracting handler. */
-    val SOLR_TYPES = setOf("application/xml", "text/csv", "application/json", NDJSON_CONTENT_TYPE)
+    val SOLR_TYPES = setOf("application/xml", "text/csv", DEFAULT_CONTENT_TYPE, NDJSON_CONTENT_TYPE)
   }
 }
 
