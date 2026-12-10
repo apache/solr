@@ -18,28 +18,24 @@ package org.apache.solr.handler.admin.api;
 
 import static org.apache.solr.client.api.util.Constants.JAVABIN_CONTENT_TYPE_V2;
 
+import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.PrettyPrinter;
+import com.fasterxml.jackson.databind.SerializerProvider;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.StdSerializer;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
-import java.nio.ByteBuffer;
+import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Base64;
-import java.util.Collection;
-import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import org.apache.lucene.index.IndexableField;
-import org.apache.lucene.search.TotalHits;
-import org.apache.lucene.util.BytesRef;
 import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.api.endpoint.RealTimeGetApi;
 import org.apache.solr.client.api.model.GetDocumentResponse;
 import org.apache.solr.client.api.model.ListDocumentsResponse;
-import org.apache.solr.common.EnumFieldValue;
 import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.SolrDocumentList;
 import org.apache.solr.common.SolrException;
@@ -53,20 +49,15 @@ import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.jersey.SolrJacksonMapper;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.request.SolrRequestHandler;
-import org.apache.solr.response.ResultContext;
+import org.apache.solr.response.JacksonJsonWriter;
 import org.apache.solr.response.SolrQueryResponse;
-import org.apache.solr.response.transform.DocTransformer;
-import org.apache.solr.schema.IndexSchema;
-import org.apache.solr.schema.SchemaField;
-import org.apache.solr.search.DocList;
-import org.apache.solr.search.ReturnFields;
 import org.apache.solr.security.PermissionNameProvider;
 
 /**
  * V2 APIs for fetching the latest, possibly uncommitted, version of documents by id.
  *
- * <p>Delegates to the core's {@link RealTimeGetHandler} registered at {@code /get}, and converts
- * its results into typed v2 responses.
+ * <p>Delegates to the core's {@link RealTimeGetHandler} registered at {@code /get}, and returns its
+ * documents as {@link RtgDocument}s, which are written by the same response writers as v1.
  *
  * <p>Unlike most v2 APIs, this delegates to the v1 handler rather than the reverse: the logic lives
  * in {@code RealTimeGetComponent}, the handler's components are configurable in solrconfig, and
@@ -115,12 +106,12 @@ public class RealTimeGetAPI extends JerseyResource implements RealTimeGetApi {
     final var params = requestParams();
     params.remove("ids");
     params.set("id", id);
-    final DocumentConverter converter = handle(params);
+    handle(params);
 
     if (!(solrQueryResponse.getValues().get("doc") instanceof SolrDocument doc)) {
       throw new SolrException(ErrorCode.NOT_FOUND, "No document found with id: " + id);
     }
-    response.document = converter.toMap(doc, solrQueryResponse.getReturnFields());
+    response.document = new RtgDocument(doc, solrQueryRequest, solrQueryResponse);
     return response;
   }
 
@@ -141,13 +132,13 @@ public class RealTimeGetAPI extends JerseyResource implements RealTimeGetApi {
     final var response = instantiateJerseyResponse(ListDocumentsResponse.class);
     final var params = requestParams();
     params.remove("id");
-    final DocumentConverter converter = handle(params);
+    handle(params);
 
     response.documents = new ArrayList<>();
     if (solrQueryResponse.getValues().get("response") instanceof SolrDocumentList docs) {
       response.numFound = docs.getNumFound();
       for (SolrDocument doc : docs) {
-        response.documents.add(converter.toMap(doc, solrQueryResponse.getReturnFields()));
+        response.documents.add(new RtgDocument(doc, solrQueryRequest, solrQueryResponse));
       }
     }
     return response;
@@ -180,17 +171,16 @@ public class RealTimeGetAPI extends JerseyResource implements RealTimeGetApi {
 
   /**
    * Runs the RTG handler with {@code params} plus the handler's configured params, then restores
-   * the request's original params, and returns a converter for the handler's documents.
+   * the request's original params.
    *
    * <p>While the handler runs, {@code wt} is set to the response format, since transformers such as
    * {@code [json]} and {@code [geo]} choose their output based on it. It is removed afterwards so
    * that it doesn't override the client's {@code Accept} header.
    */
-  private DocumentConverter handle(ModifiableSolrParams params) throws Exception {
+  private void handle(ModifiableSolrParams params) throws Exception {
     final RealTimeGetHandler handler = getHandler();
     final SolrParams originalParams = solrQueryRequest.getParams();
-    final String format = responseFormat(originalParams);
-    params.set(CommonParams.WT, format);
+    params.set(CommonParams.WT, responseFormat(originalParams));
     solrQueryRequest.setParams(params);
     try {
       handler.applyConfiguredParams(solrQueryRequest);
@@ -198,13 +188,6 @@ public class RealTimeGetAPI extends JerseyResource implements RealTimeGetApi {
     } finally {
       solrQueryRequest.setParams(originalParams);
     }
-
-    final ReturnFields returnFields = solrQueryResponse.getReturnFields();
-    final DocTransformer transformer = returnFields.getTransformer();
-    // Raw fields (e.g. fl=meta:[json]) hold serialized JSON, embedded as-is in JSON responses only
-    final Collection<String> rawFields =
-        transformer == null || !"json".equals(format) ? Set.of() : transformer.getRawFields();
-    return new DocumentConverter(solrQueryRequest.getSchema(), returnFields, rawFields);
   }
 
   /** The response format: {@code wt} if given, else from the {@code Accept} header, else JSON. */
@@ -231,144 +214,60 @@ public class RealTimeGetAPI extends JerseyResource implements RealTimeGetApi {
   }
 
   /**
-   * Converts RTG documents into maps that Jackson serializes the same way the v1 JSON response
-   * writer does.
+   * A document from the RTG handler, serialized as JSON by Solr's own JSON response writer so that
+   * v2 output matches v1 {@code /get}.
+   *
+   * <p>Other formats need no special handling: their v2 writers are Solr's response writers, which
+   * render it as any {@link SolrDocument}.
    */
-  private record DocumentConverter(
-      IndexSchema schema, ReturnFields returnFields, Collection<String> rawFields) {
+  @JsonSerialize(using = V1JsonSerializer.class)
+  static class RtgDocument extends SolrDocument {
+    private final transient SolrQueryRequest req;
+    private final transient SolrQueryResponse rsp;
 
-    /**
-     * Converts a document to a map, keeping only the fields selected by {@code fields} (all fields
-     * if {@code null}).
-     */
-    @SuppressWarnings("ReferenceEquality") // identity, as in TextResponseWriter.shouldWriteRaw
-    Map<String, Object> toMap(SolrDocument doc, ReturnFields fields) {
-      final var map = new LinkedHashMap<String, Object>();
-      for (Map.Entry<String, Object> entry : doc) {
-        final String name = entry.getKey();
-        if (fields == null || fields.returnsField(name)) {
-          final Object value = toJsonValue(entry.getValue(), fields);
-          // As in v1, raw fields apply only to the top-level documents' own fields
-          final boolean raw = fields == returnFields && rawFields.contains(name);
-          map.put(name, raw ? parseRaw(value) : value);
-        }
-      }
+    RtgDocument(SolrDocument doc, SolrQueryRequest req, SolrQueryResponse rsp) {
+      super(new LinkedHashMap<>(doc));
       if (doc.hasChildDocuments()) {
-        final List<Object> children = new ArrayList<>();
-        for (SolrDocument child : doc.getChildDocuments()) {
-          children.add(toMap(child, null));
-        }
-        map.put("_childDocuments_", children);
+        addChildDocuments(doc.getChildDocuments());
       }
-      return map;
+      this.req = req;
+      this.rsp = rsp;
+    }
+  }
+
+  /** Writes an {@link RtgDocument} with {@link JacksonJsonWriter}, the v1 {@code json} writer. */
+  static class V1JsonSerializer extends StdSerializer<RtgDocument> {
+    V1JsonSerializer() {
+      super(RtgDocument.class);
     }
 
-    /**
-     * Converts a field value: Lucene fields via their schema type, dates as ISO-8601 strings and
-     * binary values as Base64.
-     */
-    private Object toJsonValue(Object value, ReturnFields fields) {
-      if (value instanceof IndexableField field) {
-        final SchemaField schemaField = schema.getFieldOrNull(field.name());
-        return schemaField == null
-            ? field.stringValue()
-            : toJsonValue(schemaField.getType().toObject(field), fields);
-      }
-      if (value instanceof CharSequence || value instanceof EnumFieldValue) {
-        return value.toString();
-      }
-      if (value instanceof Date date) {
-        return date.toInstant().toString();
-      }
-      if (value instanceof byte[] bytes) {
-        return Base64.getEncoder().encodeToString(bytes);
-      }
-      if (value instanceof ByteBuffer buffer) {
-        return toBase64(buffer);
-      }
-      if (value instanceof BytesRef ref) {
-        return toBase64(ByteBuffer.wrap(ref.bytes, ref.offset, ref.length));
-      }
-      if (value instanceof ResultContext results) {
-        final DocList docList = results.getDocList();
-        final List<Object> docs = new ArrayList<>();
-        results
-            .getProcessedDocuments()
-            .forEachRemaining(doc -> docs.add(toMap(doc, results.getReturnFields())));
-        return toDocumentList(
-            docList.matches(),
-            docList.offset(),
-            results.wantsScores() ? docList.maxScore() : null,
-            docList.hitCountRelation() == TotalHits.Relation.EQUAL_TO,
-            docs);
-      }
-      if (value instanceof SolrDocumentList docList) {
-        final List<Object> docs = new ArrayList<>(docList.size());
-        for (SolrDocument doc : docList) {
-          docs.add(toMap(doc, null));
-        }
-        return toDocumentList(
-            docList.getNumFound(),
-            docList.getStart(),
-            docList.getMaxScore(),
-            docList.getNumFoundExact(),
-            docs);
-      }
-      if (value instanceof SolrDocument child) {
-        return toMap(child, fields);
-      }
-      if (value instanceof Collection<?> values) {
-        final List<Object> converted = new ArrayList<>(values.size());
-        for (Object item : values) {
-          converted.add(toJsonValue(item, fields));
-        }
-        return converted;
-      }
-      return value;
+    @Override
+    public void serialize(RtgDocument doc, JsonGenerator gen, SerializerProvider provider)
+        throws IOException {
+      // The writer replaces the generator's pretty printer unless indent=false; keep the response's
+      final PrettyPrinter prettyPrinter = gen.getPrettyPrinter();
+      final var writer = new Writer(doc.req, doc.rsp, gen);
+      gen.setPrettyPrinter(prettyPrinter);
+      writer.writeSolrDocument(null, doc, doc.rsp.getReturnFields(), 0);
+    }
+  }
+
+  /**
+   * Writes a raw field value (e.g. from {@code [json]}) as a string when it isn't valid JSON, so
+   * that the response stays valid; v1 writes it as-is.
+   */
+  private static class Writer extends JacksonJsonWriter.WriterImpl {
+    Writer(SolrQueryRequest req, SolrQueryResponse rsp, JsonGenerator gen) {
+      super(req, rsp, gen);
     }
 
-    /**
-     * Parses the serialized JSON of a raw field (each value, if multi-valued). A value that isn't
-     * valid JSON is returned unchanged.
-     */
-    private static Object parseRaw(Object value) {
-      if (value instanceof List<?> values) {
-        final List<Object> parsed = new ArrayList<>(values.size());
-        for (Object item : values) {
-          parsed.add(parseRaw(item));
-        }
-        return parsed;
+    @Override
+    public void writeStrRaw(String name, String val) throws IOException {
+      try {
+        gen.writeTree(SolrJacksonMapper.getObjectMapper().readTree(val));
+      } catch (JsonProcessingException e) {
+        gen.writeString(val);
       }
-      if (value instanceof String json) {
-        try {
-          return SolrJacksonMapper.getObjectMapper().readValue(json, Object.class);
-        } catch (JsonProcessingException e) {
-          return value;
-        }
-      }
-      return value;
-    }
-
-    /** A document list in the shape the v1 JSON response writer uses. */
-    private static Map<String, Object> toDocumentList(
-        long numFound, long start, Float maxScore, Boolean numFoundExact, List<Object> docs) {
-      final var map = new LinkedHashMap<String, Object>();
-      map.put("numFound", numFound);
-      map.put("start", start);
-      if (maxScore != null) {
-        map.put("maxScore", maxScore);
-      }
-      if (numFoundExact != null) {
-        map.put("numFoundExact", numFoundExact);
-      }
-      map.put("docs", docs);
-      return map;
-    }
-
-    private static String toBase64(ByteBuffer buffer) {
-      final byte[] bytes = new byte[buffer.remaining()];
-      buffer.duplicate().get(bytes);
-      return Base64.getEncoder().encodeToString(bytes);
     }
   }
 }
