@@ -57,12 +57,6 @@ public abstract class BaseHttpClusterStateProvider implements ClusterStateProvid
 
   protected static final String SYS_PROP_CACHE_TIMEOUT_SECONDS = "solr.solrj.cache.timeout.sec";
 
-  /**
-   * Default for whether cached cluster state expires when it cannot be refreshed; see {@link
-   * #setExpireStateOnError(boolean)}.
-   */
-  protected static final String SYS_PROP_EXPIRE_STATE_ON_ERROR = "solr.solrj.cache.expire.on.error";
-
   private String urlScheme;
   private List<URL> configuredNodes;
   volatile Set<String> liveNodes; // initially null then never null
@@ -74,8 +68,7 @@ public abstract class BaseHttpClusterStateProvider implements ClusterStateProvid
   // the liveNodes and aliases cache will be invalidated after 5 secs
   private int cacheTimeout = EnvUtils.getPropertyAsInteger(SYS_PROP_CACHE_TIMEOUT_SECONDS, 5);
 
-  volatile boolean expireStateOnError =
-      EnvUtils.getPropertyAsBool(SYS_PROP_EXPIRE_STATE_ON_ERROR, true);
+  volatile boolean expireStateOnError = true;
 
   volatile boolean liveNodeReloadingScheduled = false;
   private final ScheduledExecutorService liveNodeReloadingService =
@@ -456,8 +449,8 @@ public abstract class BaseHttpClusterStateProvider implements ClusterStateProvid
   /**
    * {@inheritDoc}
    *
-   * <p>When {@code false}, refreshes are retried after another cache timeout. Defaults to the
-   * {@code solr.solrj.cache.expire.on.error} system property, or {@code true}.
+   * <p>When {@code false}, refreshes are retried after another cache timeout. Defaults to {@code
+   * true}.
    */
   @Override
   public void setExpireStateOnError(boolean expireStateOnError) {

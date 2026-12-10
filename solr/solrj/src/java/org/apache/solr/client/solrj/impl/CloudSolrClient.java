@@ -72,7 +72,6 @@ import org.apache.solr.common.params.ShardParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.params.UpdateParams;
 import org.apache.solr.common.util.CollectionUtil;
-import org.apache.solr.common.util.EnvUtils;
 import org.apache.solr.common.util.ExecutorUtil;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
@@ -126,8 +125,7 @@ public abstract class CloudSolrClient extends SolrClient {
   private final int stateRefreshParallelism;
   protected long retryExpiryTimeNano =
       TimeUnit.NANOSECONDS.convert(3, TimeUnit.SECONDS); // 3 seconds or 3 million nanos
-  protected boolean expireStateOnError =
-      EnvUtils.getPropertyAsBool(BaseHttpClusterStateProvider.SYS_PROP_EXPIRE_STATE_ON_ERROR, true);
+  protected boolean expireStateOnError = true;
   private volatile boolean closed;
 
   protected CloudSolrClient(
@@ -1336,9 +1334,7 @@ public abstract class CloudSolrClient extends SolrClient {
 
     protected String defaultCollection;
     protected long timeToLiveSeconds = 60;
-    protected boolean expireStateOnError =
-        EnvUtils.getPropertyAsBool(
-            BaseHttpClusterStateProvider.SYS_PROP_EXPIRE_STATE_ON_ERROR, true);
+    protected boolean expireStateOnError = true;
     protected int parallelCacheRefreshesLocks = DEFAULT_STATE_REFRESH_PARALLELISM;
     protected int zkConnectTimeout = SolrZkClientTimeout.DEFAULT_ZK_CONNECT_TIMEOUT;
     protected int zkClientTimeout = SolrZkClientTimeout.DEFAULT_ZK_CLIENT_TIMEOUT;
@@ -1564,7 +1560,7 @@ public abstract class CloudSolrClient extends SolrClient {
      * applied to the cluster state provider the builder creates; a provider passed to the builder
      * keeps its own setting.
      *
-     * <p>Defaults to the {@code solr.solrj.cache.expire.on.error} system property, or {@code true}.
+     * <p>Defaults to {@code true}.
      */
     public Builder withExpireStateOnError(boolean expireStateOnError) {
       this.expireStateOnError = expireStateOnError;

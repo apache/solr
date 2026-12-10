@@ -80,24 +80,6 @@ public class BaseHttpClusterStateProviderTest extends SolrTestCase {
     }
   }
 
-  public void testExpireStateOnErrorDefaultsFromSystemProperty() throws Exception {
-    try (FakeProvider provider = new FakeProvider(3600)) {
-      assertTrue(provider.expireStateOnError);
-    }
-    String key = BaseHttpClusterStateProvider.SYS_PROP_EXPIRE_STATE_ON_ERROR;
-    String previous = System.getProperty(key);
-    System.setProperty(key, "false");
-    try (FakeProvider provider = new FakeProvider(3600)) {
-      assertFalse(provider.expireStateOnError);
-    } finally {
-      if (previous == null) {
-        System.clearProperty(key);
-      } else {
-        System.setProperty(key, previous);
-      }
-    }
-  }
-
   public void testInitialLiveNodesFetchFailureThrows() throws Exception {
     try (FakeProvider provider = new FakeProvider(3600)) {
       provider.setExpireStateOnError(false);

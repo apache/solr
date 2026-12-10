@@ -208,32 +208,6 @@ public class CloudHttp2SolrClientBuilderTest extends SolrCloudTestCase {
     }
   }
 
-  public void testExpireStateOnErrorDefaultsFromSystemProperty() throws IOException {
-    List<String> solrUrls = List.of(cluster.getJettySolrRunner(0).getBaseUrl().toString());
-    String key = BaseHttpClusterStateProvider.SYS_PROP_EXPIRE_STATE_ON_ERROR;
-    String previous = System.getProperty(key);
-    System.setProperty(key, "false");
-    try {
-      try (CloudHttp2SolrClient client = new CloudSolrClient.Builder(solrUrls).build()) {
-        assertFalse(client.expireStateOnError);
-        assertFalse(
-            ((BaseHttpClusterStateProvider) client.getClusterStateProvider()).expireStateOnError);
-      }
-      try (CloudHttp2SolrClient client =
-          new CloudSolrClient.Builder(solrUrls).withExpireStateOnError(true).build()) {
-        assertTrue(client.expireStateOnError);
-        assertTrue(
-            ((BaseHttpClusterStateProvider) client.getClusterStateProvider()).expireStateOnError);
-      }
-    } finally {
-      if (previous == null) {
-        System.clearProperty(key);
-      } else {
-        System.setProperty(key, previous);
-      }
-    }
-  }
-
   public void testExpireStateOnErrorWithZkStateProvider() throws IOException {
     try (CloudHttp2SolrClient client =
         new CloudSolrClient.Builder(ANY_ZK_HOST + ANY_CHROOT)
