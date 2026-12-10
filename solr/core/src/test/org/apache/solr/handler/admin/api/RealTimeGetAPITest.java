@@ -16,9 +16,11 @@
  */
 package org.apache.solr.handler.admin.api;
 
+import static org.apache.solr.client.api.util.Constants.JAVABIN_CONTENT_TYPE_V2;
 import static org.apache.solr.core.CoreContainer.ALLOW_PATHS_SYSPROP;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -38,8 +40,11 @@ import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.DocumentsApi;
 import org.apache.solr.client.solrj.request.schema.SchemaRequest;
+import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.util.EnvUtils;
+import org.apache.solr.common.util.JavaBinCodec;
+import org.apache.solr.common.util.NamedList;
 import org.apache.solr.util.ExternalPaths;
 import org.apache.solr.util.SolrJettyTestRule;
 import org.junit.BeforeClass;
@@ -300,6 +305,25 @@ public class RealTimeGetAPITest extends SolrTestCase {
   }
 
   @Test
+  public void testJavabinResponseFormat() throws Exception {
+    final NamedList<?> response = getJavabin("/documents/typed");
+    final SolrDocument doc = (SolrDocument) response.get("document");
+
+    assertEquals("typed", doc.getFieldValue("id"));
+    assertEquals(42, ((Number) doc.getFieldValue("count_i")).intValue());
+    assertEquals(Instant.parse(DATE), ((Date) doc.getFieldValue("published_dt")).toInstant());
+    assertArrayEquals(BINARY, (byte[]) doc.getFieldValue("data_bin"));
+    assertEquals(List.of("a", "b"), doc.getFieldValue("tags_ss"));
+
+    final NamedList<?> list = getJavabin("/documents?ids=typed,other,missing");
+    assertEquals(2L, ((Number) list.get("numFound")).longValue());
+    final List<?> docs = (List<?>) list.get("documents");
+    assertEquals(
+        List.of("typed", "other"),
+        docs.stream().map(d -> ((SolrDocument) d).getFieldValue("id")).toList());
+  }
+
+  @Test
   public void testAppliesParamSets() throws Exception {
     // useParams is applied with the handler's configured defaults, appends and invariants
     final URI configUri =
@@ -352,6 +376,28 @@ public class RealTimeGetAPITest extends SolrTestCase {
                 + CORE
                 + path.replace("[", "%5B").replace("]", "%5D").replace(" ", "%20"));
     return send(HttpRequest.newBuilder(uri).header("Accept", accept).build());
+  }
+
+  /** Sends a v2 GET for {@code path} under the core, and decodes the javabin response. */
+  private static NamedList<?> getJavabin(String path) throws Exception {
+    final URI uri = URI.create(solrTestRule.getJetty().getBaseURLV2() + "/cores/" + CORE + path);
+    final HttpRequest request =
+        HttpRequest.newBuilder(uri).header("Accept", JAVABIN_CONTENT_TYPE_V2).build();
+    final HttpResponse<byte[]> response;
+    try (HttpClient http = HttpClient.newHttpClient()) {
+      response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+    }
+    assertEquals(200, response.statusCode());
+    assertTrue(
+        response.headers().firstValue("Content-Type").orElse(""),
+        response
+            .headers()
+            .firstValue("Content-Type")
+            .orElse("")
+            .startsWith(JAVABIN_CONTENT_TYPE_V2));
+    try (JavaBinCodec codec = new JavaBinCodec()) {
+      return (NamedList<?>) codec.unmarshal(new ByteArrayInputStream(response.body()));
+    }
   }
 
   private static HttpResponse<String> send(HttpRequest request) throws Exception {
