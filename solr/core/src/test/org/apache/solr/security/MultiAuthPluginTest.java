@@ -324,7 +324,7 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
 
     verifySecurityStatus(httpClient, baseUrl + authcPrefix, "/errorMessages", null, 5);
 
-    // Initialize security.json with a single plugin configured
+    // Configure a single Basic scheme for authentication and authorization
     String multiAuthPluginSecurityJson =
         Files.readString(
             TEST_PATH()
@@ -339,11 +339,21 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
     // verify "WWW-Authenticate" headers are returned
     verifyWWWAuthenticateHeaders(httpClient, baseUrl);
 
-    // Command that does not update anything in the current config
-    String command = "{ 'set-property': { 'basic': { 'blockUnknown': true } } }";
+    String addUser = "{ 'set-user': { 'basic': { 'reader': 'ReadOnly' } } }";
+    doHttpPost(httpClient, baseUrl + authcPrefix, addUser, user, pass, 200);
 
-    // verify that a single plugin configuration is allowed and works
-    doHttpPost(httpClient, baseUrl + authcPrefix, command, user, pass, 200);
+    String setRole = "{ 'set-user-role': { 'basic': { 'reader': ['reader'] } } }";
+    doHttpPost(httpClient, baseUrl + authzPrefix, setRole, user, pass, 200);
+    verifySecurityStatus(
+        httpClient,
+        baseUrl + authzPrefix,
+        "authorization/schemes[0]/user-role/reader",
+        new ExpectedValuePredicate(List.of("reader")),
+        5,
+        user,
+        pass);
+
+    doHttpPost(httpClient, baseUrl + authzPrefix, setRole, "reader", "ReadOnly", 403);
   }
 
   @Test

@@ -60,10 +60,10 @@ public class MultiAuthRuleBasedAuthorizationPlugin extends RuleBasedAuthorizatio
     }
 
     List<Object> schemeList = (List<Object>) o;
-    if (schemeList.size() < 2) {
+    if (schemeList.isEmpty()) {
       throw new SolrException(
           SolrException.ErrorCode.SERVER_ERROR,
-          "Invalid config: " + getClass().getName() + " requires at least two schemes!");
+          "Invalid config: " + getClass().getName() + " requires at least one scheme!");
     }
 
     for (Object s : schemeList) {
