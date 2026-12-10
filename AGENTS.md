@@ -47,7 +47,7 @@ When adding a test to a suite that already exists, match the design choices of t
 
 ## Documentation
 
-- For major or breaking changes, add a prominent note in reference guide major-changes-in-solr-X.adoc
+- For major or breaking changes, add a prominent note in reference guide major-changes-in-solr-X.adoc; ask the user what X version to use.
 - Always consider whether a reference-guide page needs updating due to the new/changed features. Target audience is end user. To write or edit a page, see `dev-docs/ref-guide/` and the "About This Guide" page (`solr/solr-ref-guide/modules/getting-started/pages/about-this-guide.adoc`), which says how examples are presented to readers
 - For changes to build system and other developer-focused changes, consider updating or adding docs in dev-docs/ folder
 - Keep all documentation including javadoc concise
@@ -97,6 +97,7 @@ Solr issues are tracked at https://issues.apache.org/jira (project key `SOLR`). 
 - Exclude `releases/lucene/*` (pure Lucene releases, not Solr), and `grafts/*` / `history/branches/*` refs (historical/graft markers, not real releases) from any version lookup.
 - Example pattern to find the earliest release containing a commit: `git tag --contains <hash> | grep -E '^releases/(solr|lucene-solr)/[0-9]+\.[0-9]+(\.[0-9]+)?$' | sed -E 's#^releases/(solr|lucene-solr)/##' | sort -V | head -1`
 - The active development branch is `main`; its in-progress version is the `baseVersion` string in the root `build.gradle`. Maintenance branches for prior lines follow the `branch_9x`, `branch_10x`, etc. naming pattern.
+- Never rebase, amend, or force-push a PR branch, especially one that has received review: it rewrites commits and breaks reviewers' incremental diffs and inline comments. To bring a PR up to date with `main`, merge `main` into the branch instead. PRs are squash-merged, so extra merge commits are harmless. If unsure, ask first.
 
 ## Security
 
