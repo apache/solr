@@ -65,6 +65,11 @@ class JvmProcessManagerTest {
     while (processes.isRunning(pid)) delay(50)
   }
 
+  /** Waits until [pid] shows its own arguments: right after the launch it may still show the launcher's. */
+  private suspend fun awaitArguments(pid: Long, argument: String) = withTimeout(15_000) {
+    while (processes.info(pid)?.arguments?.contains(argument) == false) delay(50)
+  }
+
   @Test
   fun launchedProcessIsRunningUntilTerminated() = runBlocking {
     val pid = processes.launch(LaunchSpec(child(), tmp.path, emptyMap(), logFile = null))
@@ -114,6 +119,7 @@ class JvmProcessManagerTest {
     val pid = processes.launch(LaunchSpec(child("-Dtest.port=89831"), tmp.path, emptyMap(), logFile = null))
     try {
       assumeTrue(processes.info(pid)?.arguments != null, "OS does not expose arguments")
+      awaitArguments(pid, "-Dtest.port=89831")
       assertContains(processes.findJavaProcesses("org.apache.solr.cli.platform.ChildMain"), pid)
       assertContains(processes.findJavaProcesses("-Dtest.port=89831"), pid)
       assertFalse(pid in processes.findJavaProcesses("-Dtest.port=8983"))
