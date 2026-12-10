@@ -103,6 +103,8 @@ tasks.withType<Test>().configureEach {
 // The main class of the launcher is compiled for Java 8, so that an older Java gets a message
 // instead of a class version error.
 val compileLauncher = tasks.register<JavaCompile>("compileLauncher") {
+  group = "build"
+  description = "Compiles the launcher's main class for Java 8."
   source = fileTree("src/launcher/java")
   classpath = files()
   destinationDirectory = layout.buildDirectory.dir("classes/java/launcher")
@@ -125,6 +127,8 @@ val runtimeFiles = files(tasks.named("jvmJar"), jvmMainCompilation.runtimeDepend
 val APP_HOME_PLACEHOLDER = "__APP_HOME__"
 
 val startScripts = tasks.register<CreateStartScripts>("startScripts") {
+  group = "distribution"
+  description = "Generates the bin/solr and bin/solr.bat launcher scripts."
   applicationName = "solr"
   // SOLR_OPTS, which the name would pick, is for the nodes; the CLI's own JVM takes SOLR_TOOL_OPTS, as with bin/solr
   optsEnvironmentVar = "SOLR_TOOL_OPTS"
@@ -150,6 +154,8 @@ val startScripts = tasks.register<CreateStartScripts>("startScripts") {
 }
 
 tasks.register<Sync>("installDist") {
+  group = "distribution"
+  description = "Installs the launcher scripts and the CLI's jars into build/install/solr."
   destinationDir = layout.buildDirectory.dir("install/solr").get().asFile
   into("bin") {
     from(startScripts)
@@ -162,6 +168,8 @@ tasks.register<Sync>("installDist") {
 // The external jars of lib/cli, one `group:name:version file` line each, for the license and
 // checksum checks of the Solr build (gradle/validation/jar-checks.gradle).
 tasks.register("runtimeArtifacts") {
+  group = "build"
+  description = "Lists the external jars of lib/cli for the license and checksum checks."
   val artifacts = configurations.named(requireNotNull(jvmMainCompilation.runtimeDependencyConfigurationName))
     .flatMap { it.incoming.artifacts.resolvedArtifacts }
   val output = layout.buildDirectory.file("runtime-artifacts.txt")
