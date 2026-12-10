@@ -89,12 +89,17 @@ class ChildDocTransformer extends DocTransformer {
   // for such a filter: the docs of the result page, and the matches within their blocks
   private SparseFixedBitSet pageDocs;
   private SparseFixedBitSet pageChildFilterMatches;
+  // the paths of the docs of the page's blocks, by page doc, as ords of the nest path
+  private Map<Integer, int[]> pagePathOrds;
+  private final Map<Integer, LeafPaths> leafPaths = new HashMap<>(); // by segment ord
   private final int limit;
   private final Sort sort; // null: index order
   private final int start;
   private final boolean isNestedSchema;
   private final SolrReturnFields childReturnFields;
   private final String[] extraRequestedFields;
+  private Set<String> multiValuedFloatVectorFieldsOfRequest;
+  private Set<String> multiValuedByteVectorFieldsOfRequest;
 
   ChildDocTransformer(
       String name,
@@ -175,12 +180,17 @@ class ChildDocTransformer extends DocTransformer {
       final Bits liveDocs = leafReaderContext.reader().getLiveDocs();
       final int segBaseId = leafReaderContext.docBase;
       final int segRootId = rootDocId - segBaseId;
-      Set<String> multiValuedFLoatVectorFields =
-          this.getMultiValuedVectorFields(
-              searcher.getSchema(), childReturnFields, VectorEncoding.FLOAT32);
-      Set<String> multiValuedByteVectorFields =
-          this.getMultiValuedVectorFields(
-              searcher.getSchema(), childReturnFields, VectorEncoding.BYTE);
+      if (multiValuedFloatVectorFieldsOfRequest == null) {
+        // the same for every doc of the request
+        multiValuedFloatVectorFieldsOfRequest =
+            getMultiValuedVectorFields(
+                searcher.getSchema(), childReturnFields, VectorEncoding.FLOAT32);
+        multiValuedByteVectorFieldsOfRequest =
+            getMultiValuedVectorFields(
+                searcher.getSchema(), childReturnFields, VectorEncoding.BYTE);
+      }
+      final Set<String> multiValuedFLoatVectorFields = multiValuedFloatVectorFieldsOfRequest;
+      final Set<String> multiValuedByteVectorFields = multiValuedByteVectorFieldsOfRequest;
       if ((multiValuedFLoatVectorFields.size() + multiValuedByteVectorFields.size()) > 0
           && (multiValuedFLoatVectorFields.size() + multiValuedByteVectorFields.size())
               != childReturnFields.getExplicitlyRequestedFieldNames().size()) {
@@ -211,14 +221,13 @@ class ChildDocTransformer extends DocTransformer {
       }
 
       // we'll need this soon...
-      final SortedDocValues segPathDocValues =
-          DocValues.getSorted(leafReaderContext.reader(), NEST_PATH_FIELD_NAME);
-      // passing a different SortedDocValues obj since the child documents which come after are of
-      // smaller docIDs, and the iterator can not be reversed. The root doc is the input document to
+      final int segFirstId = segPrevRootId + 1;
+      final BlockPaths blockPaths = blockPaths(leafReaderContext, rootDocId, segFirstId, segRootId);
+      // passing a different reader since the child documents which come after are of
+      // smaller docIDs, and doc values can not be reversed. The root doc is the input document to
       // be transformed, and is not necessarily the root doc of the block of docs.
       final String rootDocPath =
-          getPathByDocId(
-              segRootId, DocValues.getSorted(leafReaderContext.reader(), NEST_PATH_FIELD_NAME));
+          blockPaths(leafReaderContext, rootDocId, segFirstId, segRootId).path(segRootId);
 
       // the key in the Map is the document's ancestors key (one above the parent), while the key in
       // the intermediate Map is the direct child document's key(of the parent document)
@@ -236,13 +245,21 @@ class ChildDocTransformer extends DocTransformer {
           sort == null && start == 0
               ? null
               : rankMatches(
-                  leafReaderContext, firstChildId, rootDocId, rootDocPath, childFilterIterator);
+                  leafReaderContext,
+                  firstChildId,
+                  rootDocId,
+                  rootDocPath,
+                  blockPaths(leafReaderContext, rootDocId, segFirstId, segRootId),
+                  childFilterIterator);
       final Map<SolrDocument, Integer> docRanks = ranks == null ? null : new IdentityHashMap<>();
       if (ranks != null && ranks.isEmpty()) {
         return;
       }
       // an ancestor follows its descendants: nothing before the first chosen doc is needed
       final int firstDocId = ranks == null ? firstChildId : Collections.min(ranks.keySet());
+      // the key under which the transformed doc's own children wait
+      final String ownChildrenKey = !isNestedSchema || rootDocPath.isEmpty() ? null : rootDocPath;
+      int chosenLeft = ranks == null ? -1 : ranks.size();
       int matches = 0;
       // Loop each child ID up to the parent (exclusive).
       for (int docId = firstDocId; docId < rootDocId; ++docId) {
@@ -254,9 +271,26 @@ class ChildDocTransformer extends DocTransformer {
           continue;
         }
 
+        // Do we need to do anything with this doc (either ancestor or matched the child query)
+        boolean selected =
+            ranks == null
+                ? matchesChildFilter(docId, segDocId, childFilterIterator)
+                : ranks.containsKey(docId);
+        if (pendingParentPathsToChildren.isEmpty()
+            || (pendingParentPathsToChildren.size() == 1
+                && pendingParentPathsToChildren.containsKey(ownChildrenKey))) {
+          // no pending doc waits for an ancestor: only a selected doc can matter
+          if (ranks == null ? limit != -1 && matches >= limit : chosenLeft == 0) {
+            break; // and none is wanted any more
+          }
+          if (!selected) {
+            continue;
+          }
+        }
+
         // get the path.  (note will default to ANON_CHILD_KEY if schema is not nested or empty
         // string if blank)
-        final String fullDocPath = getPathByDocId(segDocId, segPathDocValues);
+        final String fullDocPath = blockPaths.path(segDocId);
 
         if (isNestedSchema && !fullDocPath.startsWith(rootDocPath)) {
           // is not a descendant of the transformed doc; return fast.
@@ -266,12 +300,10 @@ class ChildDocTransformer extends DocTransformer {
         // Is this doc a direct ancestor of another doc we've seen?
         boolean isAncestor = pendingParentPathsToChildren.containsKey(fullDocPath);
 
-        // Do we need to do anything with this doc (either ancestor or matched the child query)
-        boolean selected =
-            ranks == null
-                ? matchesChildFilter(docId, segDocId, childFilterIterator)
-                : ranks.containsKey(docId);
         if (isAncestor || selected) {
+          if (ranks != null && selected) {
+            chosenLeft--;
+          }
 
           // If we reached the limit, only add if it's an ancestor
           if (ranks == null && limit != -1 && matches >= limit && !isAncestor) {
@@ -378,12 +410,15 @@ class ChildDocTransformer extends DocTransformer {
     super.setContext(context);
     pageDocs = null;
     pageChildFilterMatches = null;
-    if (childFilterWeight != null
+    pagePathOrds = null;
+    leafPaths.clear();
+    boolean matchFilter = childFilterWeight != null;
+    if ((matchFilter || isNestedSchema)
         && parentsFilter != null
         && context != null
         && context.getDocList() != null) {
       try {
-        matchChildFilterInPageBlocks(context.getSearcher(), context.getDocList());
+        readPageBlocks(context.getSearcher(), context.getDocList(), matchFilter);
       } catch (IOException e) {
         throw new UncheckedIOException(e);
       }
@@ -391,10 +426,11 @@ class ChildDocTransformer extends DocTransformer {
   }
 
   /**
-   * Matches a childFilter that is not cached within the blocks of the result page, in doc order
-   * with one iterator per segment: creating one for each doc would cost more than the matching.
+   * Reads the blocks of the result page in doc order, with one iterator per segment: the paths of
+   * their docs and, with a childFilter that is not cached, its matches. Doing it for each doc in
+   * the page's order would recreate the iterators for each.
    */
-  private void matchChildFilterInPageBlocks(SolrIndexSearcher searcher, DocList page)
+  private void readPageBlocks(SolrIndexSearcher searcher, DocList page, boolean matchFilter)
       throws IOException {
     int[] docs = new int[page.size()];
     DocIterator iterator = page.iterator();
@@ -402,8 +438,9 @@ class ChildDocTransformer extends DocTransformer {
       docs[i] = iterator.nextDoc();
     }
     Arrays.sort(docs);
-    SparseFixedBitSet matches = new SparseFixedBitSet(searcher.maxDoc());
-    SparseFixedBitSet matchedDocs = new SparseFixedBitSet(searcher.maxDoc());
+    SparseFixedBitSet matches = matchFilter ? new SparseFixedBitSet(searcher.maxDoc()) : null;
+    SparseFixedBitSet readDocs = new SparseFixedBitSet(searcher.maxDoc());
+    Map<Integer, int[]> pathOrds = isNestedSchema ? new HashMap<>() : null;
     List<LeafReaderContext> leaves = searcher.getIndexReader().leaves();
     for (int i = 0; i < docs.length; ) {
       LeafReaderContext leaf = leaves.get(ReaderUtil.subIndex(docs[i], leaves));
@@ -423,7 +460,8 @@ class ChildDocTransformer extends DocTransformer {
         blockDocs += Math.max(0, segDoc - Math.max(firsts[k - i], covered));
         covered = Math.max(covered, segDoc);
       }
-      ScorerSupplier supplier = blockDocs == 0 ? null : childFilterWeight.scorerSupplier(leaf);
+      ScorerSupplier supplier =
+          !matchFilter || blockDocs == 0 ? null : childFilterWeight.scorerSupplier(leaf);
       if (supplier != null) {
         DocIdSetIterator leafMatches = supplier.get(blockDocs).iterator();
         int position = 0;
@@ -438,13 +476,92 @@ class ChildDocTransformer extends DocTransformer {
           position = Math.max(position, segDoc);
         }
       }
+      if (pathOrds != null) {
+        SortedDocValues values = null;
+        int read = -1;
+        for (int k = i; k < end; k++) {
+          int segDoc = docs[k] - leaf.docBase;
+          int first = firsts[k - i];
+          if (values == null || first <= read) {
+            // a block that overlaps the one before (a doc and its ancestor) starts over
+            values = DocValues.getSorted(leaf.reader(), NEST_PATH_FIELD_NAME);
+          }
+          int[] ords = new int[segDoc - first + 1];
+          for (int doc = first; doc <= segDoc; doc++) {
+            ords[doc - first] = values.advanceExact(doc) ? values.ordValue() : -1;
+          }
+          read = segDoc;
+          pathOrds.put(docs[k], ords);
+        }
+      }
       for (int k = i; k < end; k++) {
-        matchedDocs.set(docs[k]);
+        readDocs.set(docs[k]);
       }
       i = end;
     }
-    pageDocs = matchedDocs;
+    pageDocs = readDocs;
     pageChildFilterMatches = matches;
+    pagePathOrds = pathOrds;
+  }
+
+  /** Reads the nest paths of the docs of one block. */
+  @FunctionalInterface
+  private interface BlockPaths {
+    /** The path of the doc, empty for a root; docs are asked in increasing order. */
+    String path(int segDocId) throws IOException;
+  }
+
+  /**
+   * The paths of the block {@code segFirstId..segRootId}: read beforehand for the page's docs,
+   * otherwise from doc values. Either way each distinct path is decoded once per request.
+   */
+  private BlockPaths blockPaths(
+      LeafReaderContext leafReaderContext, int rootDocId, int segFirstId, int segRootId)
+      throws IOException {
+    if (!isNestedSchema) {
+      return segDocId -> ANON_CHILD_KEY;
+    }
+    LeafPaths paths = leafPaths.get(leafReaderContext.ord);
+    if (paths == null) {
+      paths = new LeafPaths(leafReaderContext.reader());
+      leafPaths.put(leafReaderContext.ord, paths);
+    }
+    final LeafPaths leaf = paths;
+    final int[] ords = pagePathOrds == null ? null : pagePathOrds.get(rootDocId);
+    if (ords != null && ords.length == segRootId - segFirstId + 1) {
+      return segDocId -> leaf.ofOrd(ords[segDocId - segFirstId]);
+    }
+    final SortedDocValues values =
+        DocValues.getSorted(leafReaderContext.reader(), NEST_PATH_FIELD_NAME);
+    return segDocId -> leaf.ofOrd(values.advanceExact(segDocId) ? values.ordValue() : -1);
+  }
+
+  /** The nest paths of a segment's ords, each decoded once. */
+  private static final class LeafPaths {
+    private static final int MAX_CACHED_ORDS = 1 << 16;
+    private final SortedDocValues lookup;
+    private final String[] byOrd; // null when the segment has too many distinct paths
+
+    LeafPaths(LeafReader reader) throws IOException {
+      lookup = DocValues.getSorted(reader, NEST_PATH_FIELD_NAME);
+      int count = lookup.getValueCount();
+      byOrd = count <= MAX_CACHED_ORDS ? new String[count] : null;
+    }
+
+    String ofOrd(int ord) throws IOException {
+      if (ord < 0) {
+        return "";
+      }
+      if (byOrd == null) {
+        return lookup.lookupOrd(ord).utf8ToString();
+      }
+      String path = byOrd[ord];
+      if (path == null) {
+        path = lookup.lookupOrd(ord).utf8ToString();
+        byOrd[ord] = path;
+      }
+      return path;
+    }
   }
 
   /**
@@ -456,6 +573,7 @@ class ChildDocTransformer extends DocTransformer {
       int firstChildId,
       int rootDocId,
       String rootDocPath,
+      BlockPaths blockPaths,
       DocIdSetIterator childFilterIterator)
       throws IOException {
     long numHits = Math.min((long) start + limit, rootDocId - firstChildId);
@@ -470,14 +588,12 @@ class ChildDocTransformer extends DocTransformer {
     leafCollector.setScorer(NO_SCORE);
     final int segBaseId = leafReaderContext.docBase;
     final Bits liveDocs = leafReaderContext.reader().getLiveDocs();
-    final SortedDocValues segPathDocValues =
-        DocValues.getSorted(leafReaderContext.reader(), NEST_PATH_FIELD_NAME);
     // every doc of a root's block descends from it
     final boolean checkPath = isNestedSchema && !rootDocPath.isEmpty();
     for (int docId = firstChildId; docId < rootDocId; ++docId) {
       final int segDocId = docId - segBaseId;
       if ((liveDocs != null && !liveDocs.get(segDocId))
-          || (checkPath && !getPathByDocId(segDocId, segPathDocValues).startsWith(rootDocPath))
+          || (checkPath && !blockPaths.path(segDocId).startsWith(rootDocPath))
           || !matchesChildFilter(docId, segDocId, childFilterIterator)) {
         continue;
       }
@@ -660,17 +776,5 @@ class ChildDocTransformer extends DocTransformer {
     // if child of leaf then return null (special value)
     int lastPathIndex = currDocPath.lastIndexOf(PATH_SEP_CHAR);
     return lastPathIndex == -1 ? null : currDocPath.substring(0, lastPathIndex);
-  }
-
-  /** Looks up the nest path. If there is none, returns {@link #ANON_CHILD_KEY}. */
-  private String getPathByDocId(int segDocId, SortedDocValues segPathDocValues) throws IOException {
-    if (!isNestedSchema) {
-      return ANON_CHILD_KEY;
-    }
-    int numToAdvance =
-        segPathDocValues.docID() == -1 ? segDocId : segDocId - (segPathDocValues.docID());
-    assert numToAdvance >= 0;
-    boolean advanced = segPathDocValues.advanceExact(segDocId);
-    return advanced ? segPathDocValues.lookupOrd(segPathDocValues.ordValue()).utf8ToString() : "";
   }
 }
