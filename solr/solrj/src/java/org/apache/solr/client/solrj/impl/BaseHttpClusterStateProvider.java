@@ -57,6 +57,12 @@ public abstract class BaseHttpClusterStateProvider implements ClusterStateProvid
 
   protected static final String SYS_PROP_CACHE_TIMEOUT_SECONDS = "solr.solrj.cache.timeout.sec";
 
+  /**
+   * Default for whether cached cluster state expires when it cannot be refreshed; see {@link
+   * #setExpireStateOnError(boolean)}.
+   */
+  protected static final String SYS_PROP_EXPIRE_STATE_ON_ERROR = "solr.solrj.cache.expire.on.error";
+
   private String urlScheme;
   private List<URL> configuredNodes;
   volatile Set<String> liveNodes; // initially null then never null
@@ -67,6 +73,9 @@ public abstract class BaseHttpClusterStateProvider implements ClusterStateProvid
 
   // the liveNodes and aliases cache will be invalidated after 5 secs
   private int cacheTimeout = EnvUtils.getPropertyAsInteger(SYS_PROP_CACHE_TIMEOUT_SECONDS, 5);
+
+  volatile boolean expireStateOnError =
+      EnvUtils.getPropertyAsBool(SYS_PROP_EXPIRE_STATE_ON_ERROR, true);
 
   volatile boolean liveNodeReloadingScheduled = false;
   private final ScheduledExecutorService liveNodeReloadingService =
@@ -234,7 +243,14 @@ public abstract class BaseHttpClusterStateProvider implements ClusterStateProvid
       liveNodeReloadingScheduled = true;
       long liveNodeReloadDelayMs = (1000L * getCacheTimeout()) / 2;
       liveNodeReloadingService.scheduleWithFixedDelay(
-          () -> fetchLiveNodes(true),
+          () -> {
+            try {
+              fetchLiveNodes(true);
+            } catch (RuntimeException e) {
+              // a task that throws is never run again
+              log.error("Background reload of live_nodes failed", e);
+            }
+          },
           liveNodeReloadDelayMs,
           liveNodeReloadDelayMs,
           TimeUnit.MILLISECONDS);
@@ -261,6 +277,16 @@ public abstract class BaseHttpClusterStateProvider implements ClusterStateProvid
     }
 
     if (configuredNodes.stream().anyMatch(this::updateLiveNodes)) return;
+
+    if (!expireStateOnError && liveNodes != null) {
+      // Keep routing on the last known live_nodes; retry after another cache timeout.
+      liveNodesTimestamp = System.nanoTime();
+      log.error(
+          "Failed fetching live_nodes from {}. Using the last known live_nodes {}",
+          configuredNodes,
+          liveNodes);
+      return;
+    }
 
     throw new RuntimeException(
         "Failed fetching live_nodes from "
@@ -331,6 +357,13 @@ public abstract class BaseHttpClusterStateProvider implements ClusterStateProvid
           }
           log.warn("Attempt to fetch cluster state from {} failed.", baseUrl, e);
         }
+      }
+
+      if (!expireStateOnError && this.aliases != null) {
+        // Keep resolving with the last known aliases; retry after another cache timeout.
+        this.aliasesTimestamp = System.nanoTime();
+        log.error("Failed fetching aliases from {}. Using the last known aliases", liveNodes);
+        return Collections.unmodifiableMap(this.aliases);
       }
 
       throw new RuntimeException(
@@ -418,6 +451,15 @@ public abstract class BaseHttpClusterStateProvider implements ClusterStateProvid
 
   public int getCacheTimeout() {
     return cacheTimeout;
+  }
+
+  /**
+   * Whether cached live nodes and aliases expire when they cannot be refreshed. If {@code false},
+   * the last known values are used while refreshes fail, and retried after another cache timeout.
+   * Defaults to the {@code solr.solrj.cache.expire.on.error} system property, or {@code true}.
+   */
+  public void setExpireStateOnError(boolean expireStateOnError) {
+    this.expireStateOnError = expireStateOnError;
   }
 
   // This exception is not meant to escape this class it should be caught and wrapped.

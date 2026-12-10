@@ -1,0 +1,12 @@
+title: >
+  CloudSolrClient can keep routing on its last known cluster state (collection state, live nodes,
+  aliases) when refreshing it fails, e.g. while ZooKeeper is unavailable. Opt in with
+  CloudSolrClient.Builder.withExpireStateOnError(false) or the system property
+  solr.solrj.cache.expire.on.error=false. The background live nodes reload no longer stops after a
+  failed attempt.
+type: added
+authors:
+  - name: Siju Varghese
+links:
+  - name: SOLR-18741
+    url: https://issues.apache.org/jira/browse/SOLR-18741

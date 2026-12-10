@@ -72,6 +72,7 @@ import org.apache.solr.common.params.ShardParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.params.UpdateParams;
 import org.apache.solr.common.util.CollectionUtil;
+import org.apache.solr.common.util.EnvUtils;
 import org.apache.solr.common.util.ExecutorUtil;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
@@ -125,6 +126,8 @@ public abstract class CloudSolrClient extends SolrClient {
   private final int stateRefreshParallelism;
   protected long retryExpiryTimeNano =
       TimeUnit.NANOSECONDS.convert(3, TimeUnit.SECONDS); // 3 seconds or 3 million nanos
+  protected boolean expireStateOnError =
+      EnvUtils.getPropertyAsBool(BaseHttpClusterStateProvider.SYS_PROP_EXPIRE_STATE_ON_ERROR, true);
   private volatile boolean closed;
 
   protected CloudSolrClient(
@@ -1130,23 +1133,41 @@ public abstract class CloudSolrClient extends SolrClient {
     }
 
     ExpiringCachedDocCollection cacheEntry = collectionStateCache.peek(collection);
-    if (cacheEntry != null && cacheEntry.isExpired(collectionStateCache.timeToLiveMs)) {
+    boolean expired = cacheEntry != null && cacheEntry.isExpired(collectionStateCache.timeToLiveMs);
+    if (expired && expireStateOnError) {
       collectionStateCache.remove(collection, cacheEntry);
       cacheEntry = null;
+      expired = false;
     }
 
     DocCollection cached = cacheEntry == null ? null : cacheEntry.cached;
 
-    if (cacheEntry != null && cacheEntry.shouldRetry()) {
+    if (cacheEntry != null && !expired && cacheEntry.shouldRetry()) {
       triggerCollectionRefresh(collection);
     }
 
-    if (cached != null && expectedVersion <= cached.getZNodeVersion()) {
+    if (cached != null && !expired && expectedVersion <= cached.getZNodeVersion()) {
       return cached;
     }
 
     CompletableFuture<DocCollection> refreshFuture = triggerCollectionRefresh(collection);
-    return waitForCollectionRefresh(collection, refreshFuture);
+    try {
+      return waitForCollectionRefresh(collection, refreshFuture);
+    } catch (SolrException e) {
+      if (expireStateOnError || cached == null || Thread.currentThread().isInterrupted()) {
+        throw e;
+      }
+      // Keep routing on the last known state; retry after another TTL.
+      if (collectionStateCache.replace(
+          collection, cacheEntry, new ExpiringCachedDocCollection(cached))) {
+        log.error(
+            "Failed to refresh state for collection {}. Using the last known state (znode version {})",
+            collection,
+            cached.getZNodeVersion(),
+            e);
+      }
+      return cached;
+    }
   }
 
   private CompletableFuture<DocCollection> triggerCollectionRefresh(String collection) {
@@ -1217,7 +1238,9 @@ public abstract class CloudSolrClient extends SolrClient {
     }
 
     ExpiringCachedDocCollection existing = collectionStateCache.peek(collection);
-    if (existing != null && existing.cached.getZNodeVersion() == fetchedCol.getZNodeVersion()) {
+    if (existing != null
+        && existing.cached.getZNodeVersion() == fetchedCol.getZNodeVersion()
+        && !existing.isExpired(collectionStateCache.timeToLiveMs)) {
       existing.setRetriedAt();
       existing.maybeStale = false;
       return existing.cached;
@@ -1313,6 +1336,9 @@ public abstract class CloudSolrClient extends SolrClient {
 
     protected String defaultCollection;
     protected long timeToLiveSeconds = 60;
+    protected boolean expireStateOnError =
+        EnvUtils.getPropertyAsBool(
+            BaseHttpClusterStateProvider.SYS_PROP_EXPIRE_STATE_ON_ERROR, true);
     protected int parallelCacheRefreshesLocks = DEFAULT_STATE_REFRESH_PARALLELISM;
     protected int zkConnectTimeout = SolrZkClientTimeout.DEFAULT_ZK_CONNECT_TIMEOUT;
     protected int zkClientTimeout = SolrZkClientTimeout.DEFAULT_ZK_CLIENT_TIMEOUT;
@@ -1528,6 +1554,19 @@ public abstract class CloudSolrClient extends SolrClient {
     public Builder withCollectionCacheTtl(long timeToLive, TimeUnit unit) {
       assert timeToLive > 0;
       this.timeToLiveSeconds = TimeUnit.SECONDS.convert(timeToLive, unit);
+      return this;
+    }
+
+    /**
+     * Whether cached cluster state expires when it cannot be refreshed. If {@code false}, the
+     * client keeps using the last known collection state, live nodes and aliases while refreshes
+     * fail (e.g. while ZooKeeper is down), and retries after another cache TTL. Live nodes and
+     * aliases follow this setting only when the builder creates the HTTP cluster state provider.
+     *
+     * <p>Defaults to the {@code solr.solrj.cache.expire.on.error} system property, or {@code true}.
+     */
+    public Builder withExpireStateOnError(boolean expireStateOnError) {
+      this.expireStateOnError = expireStateOnError;
       return this;
     }
 

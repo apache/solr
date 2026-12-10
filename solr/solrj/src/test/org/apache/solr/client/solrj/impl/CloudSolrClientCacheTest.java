@@ -59,6 +59,7 @@ import org.apache.solr.common.util.ExecutorUtil;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SolrNamedThreadFactory;
 import org.apache.solr.common.util.Utils;
+import org.apache.solr.util.ErrorLogMuter;
 import org.junit.BeforeClass;
 
 public class CloudSolrClientCacheTest extends SolrTestCaseJ4 {
@@ -338,6 +339,95 @@ public class CloudSolrClientCacheTest extends SolrTestCaseJ4 {
       } finally {
         ExecutorUtil.shutdownAndAwaitTermination(executor);
       }
+    }
+  }
+
+  public void testRoutesOnLastKnownStateWhenRefreshFails() throws Exception {
+    String collName = "gettingstarted";
+    AtomicBoolean clusterStateDown = new AtomicBoolean();
+    AtomicReference<DocCollection> currentDoc = new AtomicReference<>(loadCollection(collName, 1));
+    AtomicInteger refGets = new AtomicInteger();
+    Supplier<DocCollection> supplier =
+        () -> {
+          if (clusterStateDown.get()) {
+            throw new RuntimeException("cluster state unavailable");
+          }
+          return currentDoc.get();
+        };
+    Map<String, ClusterState.CollectionRef> refs =
+        Map.of(collName, new TestCollectionRef(supplier, refGets, null, null, -1));
+    Set<String> liveNodes = new HashSet<>(Set.of("192.168.1.108:8983_solr"));
+
+    try (ErrorLogMuter errors = ErrorLogMuter.substring("Using the last known state");
+        ClusterStateProvider provider = getStateProvider(liveNodes, refs);
+        RecordingCloudSolrClient client = new RecordingCloudSolrClient(provider, 2)) {
+      client.expireStateOnError = false;
+      assertNotNull(client.request(new DummyRequest(collName), collName));
+      CloudSolrClient.ExpiringCachedDocCollection loaded =
+          client.collectionStateCache.peek(collName);
+
+      client.collectionStateCache.timeToLiveMs = 0;
+      clusterStateDown.set(true);
+      int refGetsBefore = refGets.get();
+      long failingRequestStart = System.nanoTime();
+      assertNotNull(client.request(new DummyRequest(collName), collName));
+      assertTrue("Expected a refresh attempt", refGets.get() > refGetsBefore);
+      assertEquals(collName + ":1", client.getStateVersionHistory().get(1));
+
+      CloudSolrClient.ExpiringCachedDocCollection kept = client.collectionStateCache.peek(collName);
+      assertSame(loaded.cached, kept.cached);
+      assertTrue(
+          "The last known state should be re-stamped",
+          kept.cachedAtNano - failingRequestStart >= 0);
+
+      clusterStateDown.set(false);
+      currentDoc.set(loadCollection(collName, 2));
+      assertNotNull(client.request(new DummyRequest(collName), collName));
+      assertEquals(collName + ":2", client.getStateVersionHistory().get(2));
+      assertTrue("Expected the fallback to be logged", errors.getCount() > 0);
+    }
+  }
+
+  public void testRefreshFailureExpiresStateByDefault() throws Exception {
+    String collName = "gettingstarted";
+    AtomicBoolean clusterStateDown = new AtomicBoolean();
+    DocCollection doc = loadCollection(collName, 1);
+    Supplier<DocCollection> supplier =
+        () -> {
+          if (clusterStateDown.get()) {
+            throw new RuntimeException("cluster state unavailable");
+          }
+          return doc;
+        };
+    Map<String, ClusterState.CollectionRef> refs =
+        Map.of(collName, new TestCollectionRef(supplier, new AtomicInteger(), null, null, -1));
+    Set<String> liveNodes = new HashSet<>(Set.of("192.168.1.108:8983_solr"));
+
+    try (ClusterStateProvider provider = getStateProvider(liveNodes, refs);
+        RecordingCloudSolrClient client = new RecordingCloudSolrClient(provider, 2)) {
+      assertNotNull(client.request(new DummyRequest(collName), collName));
+
+      client.collectionStateCache.timeToLiveMs = 0;
+      clusterStateDown.set(true);
+      expectThrows(SolrException.class, () -> client.request(new DummyRequest(collName), collName));
+      assertNull(client.collectionStateCache.peek(collName));
+    }
+  }
+
+  public void testRefreshFailureWithoutCachedStateThrows() throws Exception {
+    String collName = "gettingstarted";
+    Supplier<DocCollection> failing =
+        () -> {
+          throw new RuntimeException("cluster state unavailable");
+        };
+    Map<String, ClusterState.CollectionRef> refs =
+        Map.of(collName, new TestCollectionRef(failing, new AtomicInteger(), null, null, -1));
+    Set<String> liveNodes = new HashSet<>(Set.of("192.168.1.108:8983_solr"));
+
+    try (ClusterStateProvider provider = getStateProvider(liveNodes, refs);
+        RecordingCloudSolrClient client = new RecordingCloudSolrClient(provider, 2)) {
+      client.expireStateOnError = false;
+      expectThrows(SolrException.class, () -> client.request(new DummyRequest(collName), collName));
     }
   }
 

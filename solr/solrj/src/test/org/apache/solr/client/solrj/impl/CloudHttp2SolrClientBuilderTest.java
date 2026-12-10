@@ -192,6 +192,47 @@ public class CloudHttp2SolrClientBuilderTest extends SolrCloudTestCase {
     }
   }
 
+  public void testExpireStateOnErrorPassedFromBuilderToClient() throws IOException {
+    List<String> solrUrls = List.of(cluster.getJettySolrRunner(0).getBaseUrl().toString());
+    try (CloudHttp2SolrClient client = new CloudSolrClient.Builder(solrUrls).build()) {
+      assertTrue(client.expireStateOnError);
+      assertTrue(
+          ((BaseHttpClusterStateProvider) client.getClusterStateProvider()).expireStateOnError);
+    }
+    try (CloudHttp2SolrClient client =
+        new CloudSolrClient.Builder(solrUrls).withExpireStateOnError(false).build()) {
+      assertFalse(client.expireStateOnError);
+      assertFalse(
+          ((BaseHttpClusterStateProvider) client.getClusterStateProvider()).expireStateOnError);
+    }
+  }
+
+  public void testExpireStateOnErrorDefaultsFromSystemProperty() throws IOException {
+    List<String> solrUrls = List.of(cluster.getJettySolrRunner(0).getBaseUrl().toString());
+    String key = BaseHttpClusterStateProvider.SYS_PROP_EXPIRE_STATE_ON_ERROR;
+    String previous = System.getProperty(key);
+    System.setProperty(key, "false");
+    try {
+      try (CloudHttp2SolrClient client = new CloudSolrClient.Builder(solrUrls).build()) {
+        assertFalse(client.expireStateOnError);
+        assertFalse(
+            ((BaseHttpClusterStateProvider) client.getClusterStateProvider()).expireStateOnError);
+      }
+      try (CloudHttp2SolrClient client =
+          new CloudSolrClient.Builder(solrUrls).withExpireStateOnError(true).build()) {
+        assertTrue(client.expireStateOnError);
+        assertTrue(
+            ((BaseHttpClusterStateProvider) client.getClusterStateProvider()).expireStateOnError);
+      }
+    } finally {
+      if (previous == null) {
+        System.clearProperty(key);
+      } else {
+        System.setProperty(key, previous);
+      }
+    }
+  }
+
   /**
    * Tests the consistency between the HTTP client used by {@link CloudHttp2SolrClient} and the one
    * used by its associated {@link HttpClusterStateProvider}. This method ensures that whether a

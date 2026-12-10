@@ -69,13 +69,18 @@ public class CloudHttp2SolrClient extends CloudSolrClient {
 
     this.collectionStateCache.timeToLiveMs =
         TimeUnit.MILLISECONDS.convert(builder.timeToLiveSeconds, TimeUnit.SECONDS);
+    this.expireStateOnError = builder.expireStateOnError;
   }
 
   private ClusterStateProvider createClusterStateProvider(Builder builder) {
     if (builder.stateProvider != null) {
       return builder.stateProvider;
     } else if (builder.zkHosts.isEmpty()) {
-      return builder.createHttpClusterStateProvider(this.myClient);
+      ClusterStateProvider provider = builder.createHttpClusterStateProvider(this.myClient);
+      if (provider instanceof BaseHttpClusterStateProvider httpProvider) {
+        httpProvider.setExpireStateOnError(builder.expireStateOnError);
+      }
+      return provider;
     } else {
       return builder.createZkClusterStateProvider();
     }
