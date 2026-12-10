@@ -18,6 +18,7 @@
 package org.apache.solr.cli.e2e
 
 import java.io.File
+import java.nio.file.Files
 import java.util.zip.GZIPInputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -53,7 +54,7 @@ class ExportE2ETest : SolrCliTestBase() {
     export("--format", "javabin", "--output", out.path)
     assertTrue(File(out, "techproducts.javabin").exists())
 
-    File(out, "output.json").delete()
+    Files.deleteIfExists(File(out, "output.json").toPath())
     export("--output", File(out, "output.json").path)
     assertTrue(File(out, "output.json").exists())
 

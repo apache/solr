@@ -54,7 +54,7 @@ class LauncherSmokeTest : SolrCliTestBase() {
     // the distribution's layout: bin/solr, bin/solr.bat and lib/cli
     Distribution.launcherDir.copyRecursively(install)
     // copying drops the executable bit, which only Windows does without
-    File(install, "bin/solr").setExecutable(true)
+    check(File(install, "bin/solr").setExecutable(true)) { "Could not make bin/solr executable" }
     val lib = File(install, "server/solr-webapp/webapp/WEB-INF/lib").apply { mkdirs() }
     File(lib, "solr-core-7.8.9.jar").writeText("x")
 
