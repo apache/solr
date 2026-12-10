@@ -65,6 +65,41 @@ Beyond the commands of the old CLI:
 | ZooKeeper | `zk wait`, used by the Docker image's `wait-for-zookeeper.sh` |
 | Usability | `--output json` on several commands, `completion bash/zsh/fish` |
 
+## What is improved
+
+Commands that exist in both CLIs behave better. Each point has its entry in [CHANGES.md](CHANGES.md).
+
+- **Exit codes that scripts can trust.** `snapshot`, `export`, `post`, `postlogs` and the `package`
+  commands used to print a failure and still exit with 0; they exit with 1 now. Invalid settings and
+  a broken config file end with one `Error:` line instead of a stack trace.
+- **Finding and stopping nodes.** Only processes that name a Solr port count as nodes, so
+  `stop --all` leaves other Jetty applications alone. On Linux the command line is read from `/proc`,
+  so a node with a long command line is still found (the JDK stops at 4096 bytes). A node whose
+  process is hidden, as on Windows, is stopped through its stop port. `start` in the foreground stops
+  the node when the CLI gets `SIGTERM` or Ctrl+C, and refuses a port that anything listens on.
+- **Clearer diagnosis.** `status` tells a node that wants credentials or fails the TLS handshake apart
+  from one that is not running. An unreachable ZooKeeper fails after `--timeout` instead of retrying
+  forever. On a Java older than 21, `bin/solr` says which Java it needs.
+- **Safer defaults.** `auth enable` blocks unknown users by default, refuses empty passwords and a
+  password equal to the user name, and never prints credentials. It asks for a missing password at a
+  terminal, warns about one on the command line, and writes `basicAuth.conf` readable by its owner
+  only. The `secure` example keeps passwords off every command line.
+- **Untrusted input is checked.** `post --mode web` stays on the start host, follows `robots.txt` as
+  RFC 9309 does, and never follows a redirect from https to http. Package repositories are HTTP(S)
+  only, size-limited and read without the cluster's credentials. `service install` extracts the
+  archive itself and refuses entries outside its target, links and special files, and checks the
+  names that go into the unit file.
+- **No silent damage.** `create` checks that the collection does not exist before it uploads a
+  configset, so a failed `create` no longer overwrites the configset of an existing collection.
+  Deploying a package keeps the versions of the other packages, `export` removes a partial file, and
+  a `post` dry run no longer commits.
+- **One behaviour on every OS.** The `secure` example runs on Windows too, and `service install` on
+  macOS. Options, exit codes and messages are the same everywhere, without the quirks of shell and
+  batch scripts around `CDPATH`, symbolic links of `bin/solr` or Windows' 8191-character command
+  line.
+- **Tested.** The commands have unit tests against fakes of the operating system, HTTP and ZooKeeper,
+  and end-to-end tests through the launcher against a real distribution on Linux, macOS and Windows.
+
 ## What changed for users
 
 The full list is in [CHANGES.md](CHANGES.md). The ones most users notice:
