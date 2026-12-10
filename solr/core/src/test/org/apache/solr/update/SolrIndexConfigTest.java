@@ -278,6 +278,9 @@ public class SolrIndexConfigTest extends SolrTestCaseJ4 {
     assertTrue(m.get("ramPerThreadHardLimitMB") instanceof Integer);
 
     ++mSizeExpected;
+    assertTrue(m.get("maxDocValuesOverlays") instanceof Integer);
+
+    ++mSizeExpected;
     assertTrue(m.get("writeLockTimeout") instanceof Integer);
 
     ++mSizeExpected;
@@ -324,5 +327,24 @@ public class SolrIndexConfigTest extends SolrTestCaseJ4 {
     assertEquals(10, sc.indexConfig.maxCommitMergeWaitMillis);
     assertEquals(
         10, sc.indexConfig.toIndexWriterConfig(h.getCore()).getMaxFullFlushMergeWaitMillis());
+  }
+
+  public void testMaxDocValuesOverlays() throws Exception {
+    System.setProperty("solr.tests.maxDocValuesOverlays", "0");
+    SolrConfig sc = new SolrConfig(TEST_PATH().resolve("collection1"), "solrconfig-test-misc.xml");
+    assertEquals(0, sc.indexConfig.maxDocValuesOverlays);
+    assertEquals(0, sc.indexConfig.toIndexWriterConfig(h.getCore()).getMaxDocValuesOverlays());
+
+    System.setProperty("solr.tests.maxDocValuesOverlays", "3");
+    sc = new SolrConfig(TEST_PATH().resolve("collection1"), "solrconfig-test-misc.xml");
+    assertEquals(3, sc.indexConfig.maxDocValuesOverlays);
+    assertEquals(3, sc.indexConfig.toIndexWriterConfig(h.getCore()).getMaxDocValuesOverlays());
+
+    System.setProperty("solr.tests.maxDocValuesOverlays", "-1");
+    Exception e =
+        expectThrows(
+            Exception.class,
+            () -> new SolrConfig(TEST_PATH().resolve("collection1"), "solrconfig-test-misc.xml"));
+    assertTrue(e.toString(), getWrappedException(e).getMessage().contains("maxDocValuesOverlays"));
   }
 }
