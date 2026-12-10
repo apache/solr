@@ -31,6 +31,7 @@ import org.apache.solr.cli.instance.InstanceStopper
 import org.apache.solr.cli.instance.PidFiles
 import org.apache.solr.cli.instance.SolrArguments
 import org.apache.solr.cli.instance.StopResult
+import org.apache.solr.cli.platform.LOOPBACK_IP
 import org.apache.solr.cli.platform.LaunchSpec
 import org.apache.solr.cli.platform.ProcessManager
 import org.apache.solr.cli.start.waitUntilReady
@@ -52,7 +53,7 @@ internal data class NodeCommandLine(
   val logsDir: String? get() = SolrArguments.logsDir(arguments)
   val stopPort: Int get() = property("STOP.PORT")?.toIntOrNull() ?: (port - 1000)
   val stopKey: String? get() = property("STOP.KEY")
-  val baseUrl: String get() = "${process.scheme.name}://127.0.0.1:$port/solr"
+  val baseUrl: String get() = "${process.scheme.name}://$LOOPBACK_IP:$port/solr"
 
   /**
    * The same command line with [from], the install directory, replaced by [to] wherever an

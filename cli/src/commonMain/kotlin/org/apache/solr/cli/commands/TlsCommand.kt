@@ -33,6 +33,7 @@ import kotlin.time.Instant
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import org.apache.solr.cli.example.SecureExample
+import org.apache.solr.cli.platform.LOOPBACK_IP
 import org.apache.solr.cli.platform.platform
 import org.apache.solr.cli.settings.SettingKeys
 import org.apache.solr.cli.settings.settings
@@ -53,7 +54,7 @@ internal class TlsCreateCommand : SuspendingCliktCommand(name = "create") {
   private val hosts by option("--hosts", metavar = "hosts")
     .help("Host names and IP addresses the certificate is valid for, separated by commas.")
     .split(",")
-    .default(listOf("localhost", "127.0.0.1"))
+    .default(listOf("localhost", LOOPBACK_IP))
 
   private val days by option("--days", metavar = "days").help("How many days the certificate is valid.").int().restrictTo(min = 1).default(365)
 

@@ -88,7 +88,7 @@ interface PlatformServices {
   suspend fun zkFourLetterWord(host: String, port: Int, word: String): String? = fourLetterWord(host, port, word)
 
   /** Whether something on this machine accepts connections on [port]. */
-  suspend fun isPortInUse(port: Int): Boolean = acceptsConnections("127.0.0.1", port)
+  suspend fun isPortInUse(port: Int): Boolean = acceptsConnections(LOOPBACK_IP, port)
 
   /** Install directory of the distribution the launcher belongs to, if the launcher says so. */
   val defaultInstallDir: String? get() = null
@@ -115,7 +115,7 @@ interface PlatformServices {
   suspend fun createSelfSignedStores(
     dir: String,
     password: String,
-    hosts: List<String> = listOf("localhost", "127.0.0.1"),
+    hosts: List<String> = listOf("localhost", LOOPBACK_IP),
     validityDays: Int = 365,
   ): String = throw UnsupportedOperationException("Creating certificates is not supported on this platform.")
 

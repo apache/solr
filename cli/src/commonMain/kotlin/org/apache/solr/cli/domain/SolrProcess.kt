@@ -17,6 +17,8 @@
 
 package org.apache.solr.cli.domain
 
+import org.apache.solr.cli.platform.LOOPBACK_IP
+
 /**
  * A data object that holds all relevant information about a local Solr process.
  */
@@ -26,5 +28,5 @@ internal data class SolrProcess(
   val scheme: UrlScheme,
 ) {
   val localUrl: String
-    get() = "${scheme.name}://127.0.0.1:$port/solr"
+    get() = "${scheme.name}://$LOOPBACK_IP:$port/solr"
 }

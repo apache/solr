@@ -29,6 +29,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import org.apache.solr.cli.platform.LOOPBACK_IP
 
 /**
  * Asks Solr to stop itself through the Jetty stop port, which works the same on every platform:
@@ -37,7 +38,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 open class StopSignal(private val timeout: Duration = 5.seconds) {
 
   /** Returns whether the request reached the stop port. Never throws for connection problems. */
-  open suspend fun send(port: Int, key: String, host: String = "127.0.0.1"): Boolean {
+  open suspend fun send(port: Int, key: String, host: String = LOOPBACK_IP): Boolean {
     val selector = SelectorManager(Dispatchers.Default)
     return try {
       withTimeout(timeout) {
