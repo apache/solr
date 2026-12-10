@@ -5,8 +5,11 @@ on:
     paths:
       - '.github/pr-triage/**'
       - '.github/workflows/pr-triage-*.yml'
+      - '.github/workflows/pr-merge-ready.yml'
       - 'dev-tools/scripts/pr-triage-llm.py'
-      - 'dev-tools/scripts/tests/test_pr_triage.py'
+      - 'dev-tools/scripts/pr-merge-msg.py'
+      - 'dev-tools/scripts/pr_llm_common.py'
+      - 'dev-tools/scripts/tests/test_pr_*.py'
 
 permissions: {}
 
@@ -21,6 +24,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Test triage without GitHub or model credentials
+      - name: Test PR scripts without GitHub or model credentials
         run: |
-          python3 -m unittest discover -s dev-tools/scripts/tests -p test_pr_triage.py -v
+          python3 -m unittest discover -s dev-tools/scripts/tests -p 'test_pr_*.py' -v

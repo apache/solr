@@ -18,6 +18,12 @@ Python scripts require Python 3.6 or above. To install necessary python modules,
 
 Advisory LLM-based triage comment on new PRs, run from GitHub Actions. See the script's header for details.
 
+### pr-merge-msg.py
+
+Proposes the squash-merge commit message for a PR (prompt: `.github/pr-triage/merge-message.md`). Run from GitHub Actions by hand via
+`pr-merge-ready.yml` (`gh workflow run pr-merge-ready.yml -f pr_number=1234`), which also adds the PR triage judgements to one comment.
+It can also run stand-alone with `--number`; see the script's header.
+
 ### smokeTestRelease.py
 
 Used to validate new release candidates (RC). The script downloads an RC from a URL
