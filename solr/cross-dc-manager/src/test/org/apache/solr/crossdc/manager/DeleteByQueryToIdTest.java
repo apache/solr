@@ -54,7 +54,6 @@ import org.junit.After;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.ClassRule;
-import org.junit.Ignore;
 import org.junit.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -91,7 +90,6 @@ public class DeleteByQueryToIdTest extends SolrCloudTestCase {
 
     System.setProperty(KafkaCrossDcConf.PORT, "-1");
     consumer = new Consumer();
-    System.setProperty("solr.crossdc.dbq_rows", "1");
 
     Properties config = new Properties();
 
@@ -212,7 +210,6 @@ public class DeleteByQueryToIdTest extends SolrCloudTestCase {
   }
 
   @Test
-  @Ignore("The consumer seems to no longer properly batch updates")
   public void testExpandDBQ() throws Exception {
 
     List<SolrInputDocument> docs = new ArrayList<>();
