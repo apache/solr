@@ -166,7 +166,7 @@ fun settingsTable(keys: List<SettingKey<*>> = SettingKeys.all): String = buildSt
 
 /** Replaces the lines between `// <marker>-START` and `// <marker>-END` in [text] with [replacement]. */
 fun replaceBetweenMarkers(text: String, marker: String, replacement: String): String {
-  val pattern = Regex("(?s)(// $marker-START\\n).*?(// $marker-END)")
+  val pattern = Regex("(?s)(// $marker-START\\r?\\n).*?(// $marker-END)")
   require(pattern.containsMatchIn(text)) { "No // $marker-START and // $marker-END markers" }
   return pattern.replace(text) { it.groupValues[1] + replacement + "\n" + it.groupValues[2] }
 }
