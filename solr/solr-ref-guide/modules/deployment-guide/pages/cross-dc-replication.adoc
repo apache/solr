@@ -221,18 +221,21 @@ Setting the `solr.crossdc.enabled` system property or xref:collection-management
 
 == Limitations
 
-- When `solr.crossdc.expandDbq` property is set to `expand` (default) then each shard leader mirrors a Delete-By-Query as a series of Delete-By-Id of the documents of its shard that match the query, which can be much less efficient for queries matching large numbers of documents.
-The matching documents include those that were added but are not yet visible to a searcher, and they are mirrored in requests of at most `solr.crossdc.dbq_rows` ids.
-Each page is mirrored as a separate Delete-By-Id request after the Delete-By-Query has been applied, so a single Delete-By-Query results in several mirrored requests and the deletion is not atomic.
-The leader of each shard mirrors all the commands for the documents of its shard, so the commands for one document reach the topic in the order in which the source cluster applied them.
-- Setting `solr.crossdc.expandDbq` to `none` results in forwarding a real Delete-By-Query - this reduces the amount of data to mirror but may cause different results due to the potential re-ordering of failed & re-submitted requests between Consumer and the target Solr.
-A Delete-By-Query that is not expanded, which includes `*:*` in every mode, is mirrored by the node that received the request, and it is not ordered relative to the adds and deletes that the leaders of the shards mirror.
-It can reach the topic before adds that preceded it or after adds that followed it, so the target may keep documents that the source deleted or delete documents that the source kept.
-Likewise, a commit is mirrored by the leader of the first shard and it may be ordered before the adds of other shards.
-- Commands sent by concurrent update requests are mirrored in the order in which the shard leaders sent them, which can differ from the order in which they were applied. The same holds across a change of the leader of a shard.
-- When `solr.crossdc.collapseUpdates` is set to `all` then multiple requests containing a mix of add and delete ops will be collapsed into a single outgoing request.
+- When `solr.crossdc.expandDbq` is set to `expand` (default), each shard leader mirrors a Delete-By-Query as a series of Delete-By-Id requests.
+Each request contains the ids of the matching documents of that shard, up to `solr.crossdc.dbq_rows` ids.
+This can be much less efficient for queries that match many documents, and the deletion is not atomic because it results in several mirrored requests.
+** The matching documents include documents that were added but are not yet visible to a searcher.
+** The leader of a shard mirrors all commands for the documents of that shard. For a single update request, the commands for one document reach the topic in the order in which the shard applied them.
+** When a leader gets the query forwarded from another node, it blocks updates to its shard while it reads the matching ids and deletes the documents. The documents deleted are exactly the documents mirrored. The leader mirrors the ids first, so if mirroring fails nothing is deleted and the client can retry the request.
+** When a leader gets the query directly from the client, it must forward the query to the other leaders, so it cannot block updates. It deletes the documents of its shard first and then mirrors the ids that matched just before. A matching document that was added in between is deleted but not mirrored. If mirroring fails, the request cannot be retried.
+- When `solr.crossdc.expandDbq` is set to `none`, a real Delete-By-Query is mirrored. This reduces the amount of data to mirror, but it may cause different results if failed and re-submitted requests are re-ordered between the Consumer and the target Solr.
+** A Delete-By-Query that is not expanded is mirrored by the node that received the request. This includes `\*:*` in every mode.
+** Such a query is not ordered relative to the adds and deletes that the shard leaders mirror. It can reach the topic before earlier adds or after later adds. The target may then keep documents that the source deleted, or delete documents that the source kept.
+** A commit is mirrored by the leader of the first shard. It may be ordered before the adds of other shards.
+- Commands from concurrent update requests are mirrored in the order in which the shard leaders sent them. This can differ from the order in which they were applied. The same holds when the leader of a shard changes.
+- When `solr.crossdc.collapseUpdates` is set to `all` then multiple requests containing a mix of add and delete ops will be collapsed into a single outgoing request on the Consumer side.
 This will cause the original ordering of add / delete ops to be lost (because Solr processing of an update request always processes all add ops first, and only then the delete ops), which may affect the final outcome when some of the ops refer to the same document ids.
-- The CrossDC Producer and Consumer guarantee the order of requests ONLY within the same collection: its updates and the Collections API requests that name it are applied in the order they were received.
+- In addition to the above limitations, the CrossDC Producer and Consumer guarantee the order of requests ONLY within the same collection: its updates and the Collections API requests that name it are applied in the order they were received.
 Requests of different collections, Config Sets API requests, and Collections API requests that name no collection, such as `CLUSTERPROP`, are not ordered relative to each other.
 For example, a mirrored `CREATE` can reach the target cluster before the Config Set it uses, and then fail.
 This holds even when the mirroring topic has a single partition, because the Consumer applies requests of different collections in parallel.

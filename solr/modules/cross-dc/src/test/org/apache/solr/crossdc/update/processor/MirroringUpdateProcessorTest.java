@@ -62,6 +62,7 @@ import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.update.AddUpdateCommand;
 import org.apache.solr.update.CommitUpdateCommand;
 import org.apache.solr.update.DeleteUpdateCommand;
+import org.apache.solr.update.UpdateCommand;
 import org.apache.solr.update.processor.DistributedUpdateProcessor;
 import org.apache.solr.update.processor.UpdateRequestProcessor;
 import org.junit.Before;
@@ -604,6 +605,24 @@ public class MirroringUpdateProcessorTest extends SolrTestCaseJ4 {
 
   @Test
   public void testAddFromLeaderIsNotMirrored() throws Exception {
+    processorInPhase(DistributedUpdateProcessor.DistribPhase.FROMLEADER)
+        .processAdd(addUpdateCommand);
+    verify(requestMirroringHandler, never()).mirror(any());
+  }
+
+  @Test
+  public void testAddReplayedFromLogIsMirroredByLeader() throws Exception {
+    when(cloudDesc.getCoreNodeName()).thenReturn("replica1");
+    addUpdateCommand.setFlags(UpdateCommand.REPLAY);
+    processorInPhase(DistributedUpdateProcessor.DistribPhase.FROMLEADER)
+        .processAdd(addUpdateCommand);
+    verify(requestMirroringHandler, times(1)).mirror(requestMock);
+  }
+
+  @Test
+  public void testAddReplayedFromLogIsNotMirroredByReplica() throws Exception {
+    when(cloudDesc.getCoreNodeName()).thenReturn("not-the-leader");
+    addUpdateCommand.setFlags(UpdateCommand.REPLAY);
     processorInPhase(DistributedUpdateProcessor.DistribPhase.FROMLEADER)
         .processAdd(addUpdateCommand);
     verify(requestMirroringHandler, never()).mirror(any());

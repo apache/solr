@@ -54,11 +54,11 @@ import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.apache.lucene.tests.util.LuceneTestCase.Nightly;
@@ -555,8 +555,7 @@ public class SolrAndKafkaIntegrationTest extends SolrCloudTestCase {
     client.commit(ALT_COLLECTION);
 
     assertEquals(expectedIds, queryIds(client, ALT_COLLECTION));
-    assertCluster2EventuallyHasDocs(ALT_COLLECTION, "*:*", expectedIds.size());
-    assertEquals(expectedIds, queryIds(solrCluster2.getSolrClient(), ALT_COLLECTION));
+    assertCluster2EventuallyHasIds(ALT_COLLECTION, expectedIds);
 
     // the topic itself is in the right order, which the consumer can't repair
     final Map<String, String> replayed = new HashMap<>();
@@ -583,6 +582,23 @@ public class SolrAndKafkaIntegrationTest extends SolrCloudTestCase {
         "commits must be mirrored",
         updates.stream().anyMatch(u -> u.request.getParams().getBool("commit", false)));
     assertEquals("replay of the topic in offset order", expected, replayed);
+    assertEquals(expectedIds, queryIds(solrCluster2.getSolrClient(), ALT_COLLECTION));
+  }
+
+  /** Waits until the collection has exactly the ids, not just the number of them. */
+  private void assertCluster2EventuallyHasIds(String collection, Set<String> expectedIds)
+      throws Exception {
+    final SolrClient client = solrCluster2.getSolrClient();
+    Set<String> actualIds = Set.of();
+    for (int i = 0; i < 100; i++) {
+      client.commit(collection);
+      actualIds = queryIds(client, collection);
+      if (expectedIds.equals(actualIds)) {
+        return;
+      }
+      Thread.sleep(300);
+    }
+    assertEquals(expectedIds, actualIds);
   }
 
   private static String addCommand(String id, String group) {
@@ -602,13 +618,18 @@ public class SolrAndKafkaIntegrationTest extends SolrCloudTestCase {
     final List<MirroredUpdate> updates = new ArrayList<>();
     try (KafkaConsumer<String, MirroredSolrRequest<?>> replayConsumer =
         new KafkaConsumer<>(props, new StringDeserializer(), new MirroredSolrRequestSerializer())) {
-      replayConsumer.subscribe(List.of(topic));
-      int emptyPolls = 0;
-      while (emptyPolls < 3) {
-        final ConsumerRecords<String, MirroredSolrRequest<?>> records =
-            replayConsumer.poll(Duration.ofSeconds(2));
-        emptyPolls = records.isEmpty() ? emptyPolls + 1 : 0;
-        for (ConsumerRecord<String, MirroredSolrRequest<?>> record : records) {
+      final List<TopicPartition> partitions =
+          replayConsumer.partitionsFor(topic).stream()
+              .map(info -> new TopicPartition(topic, info.partition()))
+              .toList();
+      replayConsumer.assign(partitions);
+      replayConsumer.seekToBeginning(partitions);
+      final Map<TopicPartition, Long> endOffsets = replayConsumer.endOffsets(partitions);
+      final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+      while (partitions.stream().anyMatch(tp -> replayConsumer.position(tp) < endOffsets.get(tp))) {
+        assertTrue("timed out reading the topic", System.nanoTime() < deadline);
+        for (ConsumerRecord<String, MirroredSolrRequest<?>> record :
+            replayConsumer.poll(Duration.ofSeconds(1))) {
           if (record.value().getSolrRequest() instanceof UpdateRequest request
               && collection.equals(request.getCollection())) {
             updates.add(new MirroredUpdate(record.partition(), record.offset(), request));

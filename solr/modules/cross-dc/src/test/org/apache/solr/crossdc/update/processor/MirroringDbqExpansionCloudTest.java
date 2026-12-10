@@ -18,16 +18,19 @@ package org.apache.solr.crossdc.update.processor;
 
 import static org.apache.solr.update.processor.DistributingUpdateProcessorFactory.DISTRIB_UPDATE_PARAM;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.SolrQuery;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.cloud.SolrCloudTestCase;
+import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.core.CloseHook;
 import org.apache.solr.core.SolrCore;
@@ -67,6 +70,7 @@ public class MirroringDbqExpansionCloudTest extends SolrCloudTestCase {
   public void cleanup() throws Exception {
     cluster.deleteAllCollections();
     RecordingMirroringProcessorFactory.MIRRORED.clear();
+    RecordingMirroringProcessorFactory.FAIL_DELETES.set(false);
   }
 
   @Test
@@ -111,7 +115,7 @@ public class MirroringDbqExpansionCloudTest extends SolrCloudTestCase {
     int matching = 10;
     indexDocs(matching, 2);
 
-    // 10 matches with 3 rows per page: the delete is only complete if every cursor page is read
+    // 10 matches with at most 3 ids per request: more requests are needed than the 3 shards
     System.setProperty("solr.crossdc.dbq_rows", "3");
     deleteByQuery("text:remove");
 
@@ -121,10 +125,55 @@ public class MirroringDbqExpansionCloudTest extends SolrCloudTestCase {
       expectedIds.add(String.format(Locale.ROOT, "doc%02d", i));
     }
     assertEquals(expectedIds, mirroredDeleteIds());
-    RecordingMirroringProcessorFactory.MIRRORED.stream()
-        .filter(r -> r.getDeleteById() != null)
-        .forEach(r -> assertTrue("page size exceeded", r.getDeleteById().size() <= 3));
+    List<UpdateRequest> pages = mirroredDeleteRequests();
+    pages.forEach(r -> assertTrue("page size exceeded", r.getDeleteById().size() <= 3));
+    assertTrue("10 ids in pages of 3 take at least 4 requests", pages.size() >= 4);
     assertTrue("DBQ must not be mirrored as-is", mirroredDeleteQueries().isEmpty());
+  }
+
+  @Test
+  public void testPageSizeBelowOneIsOne() throws Exception {
+    System.setProperty(CrossDcConf.EXPAND_DBQ, CrossDcConf.ExpandDbq.EXPAND.name());
+    indexDocs();
+
+    System.setProperty("solr.crossdc.dbq_rows", "0");
+    deleteByQuery("text:remove");
+
+    assertEquals(2, numDocs());
+    assertEquals(List.of("doc00", "doc01", "doc02"), mirroredDeleteIds());
+    assertEquals(3, mirroredDeleteRequests().size());
+  }
+
+  @Test
+  public void testDocsAreNotDeletedWhenTheyCannotBeMirrored() throws Exception {
+    System.setProperty(CrossDcConf.EXPAND_DBQ, CrossDcConf.ExpandDbq.EXPAND.name());
+    indexDocs();
+    System.setProperty("solr.crossdc.dbq_rows", "1");
+    Replica leader = getCollectionState(COLLECTION).getSlice("shard1").getLeader();
+
+    // the command as the shard leader gets it when the receiving node forwards it
+    RecordingMirroringProcessorFactory.FAIL_DELETES.set(true);
+    expectThrows(Exception.class, () -> deleteByQueryOnLeader(leader, "text:remove"));
+    assertEquals("nothing may be deleted that was not mirrored", 5, numDocs());
+    assertTrue(mirroredDeleteIds().isEmpty());
+
+    // after the failure is gone the same request completes the delete
+    RecordingMirroringProcessorFactory.FAIL_DELETES.set(false);
+    deleteByQueryOnLeader(leader, "text:remove");
+    cluster.getSolrClient().commit(COLLECTION);
+    List<String> mirrored = mirroredDeleteIds();
+    assertFalse("shard1 should have had matching docs", mirrored.isEmpty());
+    assertEquals(5 - mirrored.size(), numDocs());
+    for (String id : mirrored) {
+      assertEquals(
+          id,
+          0,
+          cluster
+              .getSolrClient()
+              .query(COLLECTION, new SolrQuery("id:" + id))
+              .getResults()
+              .getNumFound());
+    }
   }
 
   @Test
@@ -142,13 +191,23 @@ public class MirroringDbqExpansionCloudTest extends SolrCloudTestCase {
   private void assertDbqExpanded() throws Exception {
     indexDocs();
 
-    // more matches than the page size, to exercise the cursor loop
+    // more matches than the page size, so that they are mirrored in several requests
     System.setProperty("solr.crossdc.dbq_rows", "2");
     deleteByQuery("text:remove");
 
     assertEquals(2, numDocs());
     assertEquals(List.of("doc00", "doc01", "doc02"), mirroredDeleteIds());
     assertTrue("DBQ must not be mirrored as-is", mirroredDeleteQueries().isEmpty());
+    mirroredDeleteRequests().forEach(r -> assertTrue(r.getDeleteById().size() <= 2));
+  }
+
+  /** Sends the delete to a shard leader in the phase of a command that another node forwarded. */
+  private void deleteByQueryOnLeader(Replica leader, String query) throws Exception {
+    try (SolrClient client = cluster.getReplicaJetty(leader).newSolrClient(leader.getCoreName())) {
+      UpdateRequest request = new UpdateRequest().deleteByQuery(query);
+      request.setParam(DISTRIB_UPDATE_PARAM, DistribPhase.TOLEADER.toString());
+      request.process(client);
+    }
   }
 
   /** Sends the delete to a random node, which may not host the matching documents. */
@@ -202,6 +261,12 @@ public class MirroringDbqExpansionCloudTest extends SolrCloudTestCase {
         .collect(Collectors.toList());
   }
 
+  private static List<UpdateRequest> mirroredDeleteRequests() {
+    return RecordingMirroringProcessorFactory.MIRRORED.stream()
+        .filter(r -> r.getDeleteById() != null)
+        .collect(Collectors.toList());
+  }
+
   private static List<String> mirroredDeleteQueries() {
     return RecordingMirroringProcessorFactory.MIRRORED.stream()
         .filter(r -> r.getDeleteQuery() != null)
@@ -221,6 +286,9 @@ public class MirroringDbqExpansionCloudTest extends SolrCloudTestCase {
 
     /** Requests passed to the mirroring handler. */
     public static final List<UpdateRequest> MIRRORED = new CopyOnWriteArrayList<>();
+
+    /** Makes the handler fail the mirroring of delete-by-id requests. */
+    public static final AtomicBoolean FAIL_DELETES = new AtomicBoolean();
 
     private volatile ProducerMetrics producerMetrics;
 
@@ -257,7 +325,14 @@ public class MirroringDbqExpansionCloudTest extends SolrCloudTestCase {
           Long.MAX_VALUE,
           mirrorParams,
           DistribPhase.parseParam(req.getParams().get(DISTRIB_UPDATE_PARAM)),
-          doMirroring ? MIRRORED::add : null,
+          doMirroring
+              ? request -> {
+                if (FAIL_DELETES.get() && request.getDeleteById() != null) {
+                  throw new IOException("injected mirroring failure");
+                }
+                MIRRORED.add(request);
+              }
+              : null,
           producerMetrics);
     }
   }
