@@ -18,6 +18,11 @@ package org.apache.solr.handler.admin.api;
 
 import static org.apache.solr.core.CoreContainer.ALLOW_PATHS_SYSPROP;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -50,6 +55,8 @@ public class RealTimeGetAPITest extends SolrTestCase {
   private static final String JSON = "{\"color\":\"red\",\"sizes\":[1,2]}";
   private static final Map<String, Object> PARSED_JSON =
       Map.of("color", "red", "sizes", List.of(1, 2));
+  private static final Map<String, Object> GEO_JSON =
+      Map.of("type", "Point", "coordinates", List.of(-71, 42));
 
   @ClassRule public static SolrJettyTestRule solrTestRule = new SolrJettyTestRule();
 
@@ -90,6 +97,15 @@ public class RealTimeGetAPITest extends SolrTestCase {
     notJson.setField("id", "notJson");
     notJson.setField("meta_s", "not json");
     client.add(notJson);
+
+    final var kid = new SolrInputDocument();
+    kid.setField("id", "kid");
+    kid.setField("name_s", "child document");
+    final var parent = new SolrInputDocument();
+    parent.setField("id", "parent");
+    parent.setField("loc_srpt", "42.0,-71.0");
+    parent.setField("kids", List.of(kid));
+    client.add(parent);
     client.commit();
   }
 
@@ -156,6 +172,46 @@ public class RealTimeGetAPITest extends SolrTestCase {
 
     assertEquals(Map.of("id", "json", "meta_s", PARSED_JSON), documents.get(0));
     assertEquals(Map.of("id", "other"), documents.get(1));
+  }
+
+  @Test
+  public void testGetDocumentWithGeoTransformer() throws Exception {
+    final var request = new DocumentsApi.GetDocument(IndexType.CORE, CORE, "parent");
+    request.setFl("id,loc_srpt:[geo f=loc_srpt]");
+
+    assertEquals(GEO_JSON, request.process(client()).document.get("loc_srpt"));
+  }
+
+  @Test
+  public void testTransformersWithoutWtParam() throws Exception {
+    // The generated client always sends wt=json; raw transformers must also apply without it
+    assertEquals(PARSED_JSON, getWithoutWt("json", "fl=id,meta_s:[json]").get("meta_s"));
+    assertEquals(
+        GEO_JSON, getWithoutWt("parent", "fl=id,loc_srpt:[geo f=loc_srpt]").get("loc_srpt"));
+  }
+
+  @Test
+  public void testGetDocumentWithSubquery() throws Exception {
+    final Map<?, ?> sub =
+        (Map<?, ?>) getWithoutWt("parent", "fl=id,sub:[subquery]&sub.q=id:kid").get("sub");
+
+    assertEquals(1, ((Number) sub.get("numFound")).intValue());
+    assertEquals(0, ((Number) sub.get("start")).intValue());
+    assertEquals(Boolean.TRUE, sub.get("numFoundExact"));
+    final List<?> docs = (List<?>) sub.get("docs");
+    assertEquals(1, docs.size());
+    assertEquals("kid", ((Map<?, ?>) docs.get(0)).get("id"));
+  }
+
+  @Test
+  public void testGetDocumentWithChildTransformer() throws Exception {
+    final var request = new DocumentsApi.GetDocument(IndexType.CORE, CORE, "parent");
+    request.setFl("*,[child]");
+    final var kid = (Map<?, ?>) request.process(client()).document.get("kids");
+
+    // a single labeled child is returned as an object, as in v1
+    assertEquals("kid", kid.get("id"));
+    assertEquals("child document", kid.get("name_s"));
   }
 
   @Test
@@ -226,6 +282,26 @@ public class RealTimeGetAPITest extends SolrTestCase {
     final var ex = expectThrows(RemoteSolrException.class, () -> request.process(client()));
     assertEquals(400, ex.code());
     assertTrue(ex.getMessage(), ex.getMessage().contains("ids"));
+  }
+
+  /** Fetches a document via plain HTTP, without the {@code wt} param the generated client adds. */
+  private static Map<?, ?> getWithoutWt(String id, String query) throws Exception {
+    final URI uri =
+        URI.create(
+            solrTestRule.getJetty().getBaseURLV2()
+                + "/cores/"
+                + CORE
+                + "/documents/"
+                + id
+                + "?"
+                + query.replace("[", "%5B").replace("]", "%5D").replace(" ", "%20"));
+    try (HttpClient http = HttpClient.newHttpClient()) {
+      final HttpResponse<String> response =
+          http.send(HttpRequest.newBuilder(uri).build(), HttpResponse.BodyHandlers.ofString());
+      assertEquals(response.body(), 200, response.statusCode());
+      return (Map<?, ?>)
+          ((Map<?, ?>) new ObjectMapper().readValue(response.body(), Map.class)).get("document");
+    }
   }
 
   private static SolrClient client() {

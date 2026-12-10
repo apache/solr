@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.apache.lucene.index.IndexableField;
+import org.apache.lucene.search.TotalHits;
 import org.apache.lucene.util.BytesRef;
 import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.api.endpoint.RealTimeGetApi;
@@ -46,10 +47,12 @@ import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.jersey.SolrJacksonMapper;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.request.SolrRequestHandler;
+import org.apache.solr.response.ResultContext;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.response.transform.DocTransformer;
 import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.schema.SchemaField;
+import org.apache.solr.search.DocList;
 import org.apache.solr.search.ReturnFields;
 import org.apache.solr.security.PermissionNameProvider;
 
@@ -85,7 +88,7 @@ public class RealTimeGetAPI extends JerseyResource implements RealTimeGetApi {
   @PermissionName(PermissionNameProvider.Name.READ_PERM)
   public GetDocumentResponse getDocument(String id, String fieldList) throws Exception {
     final var response = instantiateJerseyResponse(GetDocumentResponse.class);
-    final var params = new ModifiableSolrParams(solrQueryRequest.getParams());
+    final var params = jsonParams();
     params.remove("ids");
     params.set("id", id);
     solrQueryRequest.setParams(params);
@@ -114,6 +117,7 @@ public class RealTimeGetAPI extends JerseyResource implements RealTimeGetApi {
       throw new SolrException(ErrorCode.BAD_REQUEST, "Missing required parameter: ids");
     }
     final var response = instantiateJerseyResponse(ListDocumentsResponse.class);
+    solrQueryRequest.setParams(jsonParams());
 
     getHandler().handleRequestBody(solrQueryRequest, solrQueryResponse);
 
@@ -141,6 +145,19 @@ public class RealTimeGetAPI extends JerseyResource implements RealTimeGetApi {
             + solrCore.getName());
   }
 
+  /**
+   * Copies the request's params, defaulting {@code wt} to {@code json}: v2 responses are JSON
+   * unless another format is requested, and transformers such as {@code [json]} and {@code [geo]}
+   * choose their output based on {@code wt}.
+   */
+  private ModifiableSolrParams jsonParams() {
+    final var params = new ModifiableSolrParams(solrQueryRequest.getParams());
+    if (params.get(CommonParams.WT) == null) {
+      params.set(CommonParams.WT, "json");
+    }
+    return params;
+  }
+
   private DocumentConverter documentConverter() {
     final String wt = solrQueryRequest.getParams().get(CommonParams.WT);
     final ReturnFields returnFields = solrQueryResponse.getReturnFields();
@@ -164,13 +181,16 @@ public class RealTimeGetAPI extends JerseyResource implements RealTimeGetApi {
      * Converts a document to a map, keeping only the fields selected by {@code fields} (all fields
      * if {@code null}).
      */
+    @SuppressWarnings("ReferenceEquality") // identity, as in TextResponseWriter.shouldWriteRaw
     Map<String, Object> toMap(SolrDocument doc, ReturnFields fields) {
       final var map = new LinkedHashMap<String, Object>();
       for (Map.Entry<String, Object> entry : doc) {
         final String name = entry.getKey();
         if (fields == null || fields.returnsField(name)) {
           final Object value = toJsonValue(entry.getValue(), fields);
-          map.put(name, fields != null && rawFields.contains(name) ? parseRaw(value) : value);
+          // As in v1, raw fields apply only to the top-level documents' own fields
+          final boolean raw = fields == returnFields && rawFields.contains(name);
+          map.put(name, raw ? parseRaw(value) : value);
         }
       }
       if (doc.hasChildDocuments()) {
@@ -209,6 +229,31 @@ public class RealTimeGetAPI extends JerseyResource implements RealTimeGetApi {
       if (value instanceof BytesRef ref) {
         return toBase64(ByteBuffer.wrap(ref.bytes, ref.offset, ref.length));
       }
+      if (value instanceof ResultContext results) {
+        final DocList docList = results.getDocList();
+        final List<Object> docs = new ArrayList<>();
+        results
+            .getProcessedDocuments()
+            .forEachRemaining(doc -> docs.add(toMap(doc, results.getReturnFields())));
+        return toDocumentList(
+            docList.matches(),
+            docList.offset(),
+            results.wantsScores() ? docList.maxScore() : null,
+            docList.hitCountRelation() == TotalHits.Relation.EQUAL_TO,
+            docs);
+      }
+      if (value instanceof SolrDocumentList docList) {
+        final List<Object> docs = new ArrayList<>(docList.size());
+        for (SolrDocument doc : docList) {
+          docs.add(toMap(doc, null));
+        }
+        return toDocumentList(
+            docList.getNumFound(),
+            docList.getStart(),
+            docList.getMaxScore(),
+            docList.getNumFoundExact(),
+            docs);
+      }
       if (value instanceof SolrDocument child) {
         return toMap(child, fields);
       }
@@ -242,6 +287,22 @@ public class RealTimeGetAPI extends JerseyResource implements RealTimeGetApi {
         }
       }
       return value;
+    }
+
+    /** A document list in the shape the v1 JSON response writer uses. */
+    private static Map<String, Object> toDocumentList(
+        long numFound, long start, Float maxScore, Boolean numFoundExact, List<Object> docs) {
+      final var map = new LinkedHashMap<String, Object>();
+      map.put("numFound", numFound);
+      map.put("start", start);
+      if (maxScore != null) {
+        map.put("maxScore", maxScore);
+      }
+      if (numFoundExact != null) {
+        map.put("numFoundExact", numFoundExact);
+      }
+      map.put("docs", docs);
+      return map;
     }
 
     private static String toBase64(ByteBuffer buffer) {
