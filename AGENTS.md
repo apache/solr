@@ -40,7 +40,7 @@ While README.md and CONTRIBUTING.md are mainly written for humans, this file is 
 
 ## Documentation
 
-- For major or breaking changes, add a prominent note in reference guide major-changes-in-solr-X.adoc
+- For major or breaking changes, add a prominent note in reference guide major-changes-in-solr-X.adoc; ask the user what X version to use.
 - Always consider whether a reference-guide page needs updating due to the new/changed features. Target audience is end user
 - For changes to build system and other developer-focused changes, consider updating or adding docs in dev-docs/ folder
 - Keep all documentation including javadoc concise
@@ -78,3 +78,7 @@ Solr issues are tracked at https://issues.apache.org/jira (project key `SOLR`). 
 
 - Search: `curl "https://issues.apache.org/jira/rest/api/2/search?jql=<url-encoded JQL>&fields=summary,status,resolution&maxResults=10"` with JQL like `project=SOLR AND text~"some phrase" ORDER BY updated DESC`
 - Single issue (with comments): `curl "https://issues.apache.org/jira/rest/api/2/issue/SOLR-12345?fields=summary,description,comment"`
+
+## Git
+
+- Never rebase, amend, or force-push a PR branch, especially one that has received review: it rewrites commits and breaks reviewers' incremental diffs and inline comments. To bring a PR up to date with `main`, merge `main` into the branch instead. PRs are squash-merged, so extra merge commits are harmless. If unsure, ask first.
