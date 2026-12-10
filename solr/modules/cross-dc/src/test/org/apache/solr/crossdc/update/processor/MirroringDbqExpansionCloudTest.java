@@ -253,15 +253,14 @@ public class MirroringDbqExpansionCloudTest extends SolrCloudTestCase {
   public void testEachLeaderMirrorsOnlyItsOwnDocumentsWhateverNodeReceivesTheRequest()
       throws Exception {
     System.setProperty(CrossDcConf.EXPAND_DBQ, CrossDcConf.ExpandDbq.EXPAND.name());
+    createCollection("conf");
     for (JettySolrRunner node : cluster.getJettySolrRunners()) {
-      indexDocs();
+      addDocs(3, 2, true);
       try (SolrClient client = node.newSolrClient(COLLECTION)) {
         new UpdateRequest().deleteByQuery("text:remove").commit(client, COLLECTION);
       }
       assertEquals(List.of("doc00", "doc01", "doc02"), mirroredDeleteIds());
       assertEquals(2, numDocs());
-      cluster.deleteAllCollections();
-      RecordingMirroringProcessorFactory.MIRRORED.clear();
     }
   }
 
@@ -324,7 +323,11 @@ public class MirroringDbqExpansionCloudTest extends SolrCloudTestCase {
 
   private void indexDocs(int matching, int others, boolean commit) throws Exception {
     createCollection("conf");
+    addDocs(matching, others, commit);
+  }
 
+  /** Adds the docs and forgets the requests that this mirrored. */
+  private void addDocs(int matching, int others, boolean commit) throws Exception {
     UpdateRequest add = new UpdateRequest();
     for (int i = 0; i < matching + others; i++) {
       add.add(
@@ -362,7 +365,7 @@ public class MirroringDbqExpansionCloudTest extends SolrCloudTestCase {
   }
 
   private long numDocs() throws Exception {
-    return cluster.getSolrClient().query(COLLECTION, new SolrQuery("*:*")).getResults().size();
+    return ids().size();
   }
 
   private static List<String> mirroredDeleteIds() {
