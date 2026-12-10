@@ -1,7 +1,0 @@
-title: Remove obsolete warning logs when parameter 'unmap' is set in MMapDirectoryFactory.
-type: removed
-authors:
-  - name: Pierre Salagnac
-links:
-  - name: SOLR-18737
-    url: https://issues.apache.org/jira/browse/SOLR-18737
