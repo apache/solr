@@ -38,7 +38,6 @@
 - `--jettyconfig` is now `--jetty-config`
 - `solr.ulimit.checks` is now `solr.ulimit.checks.enabled`
 - `SOLR_TIP` is now `SOLR_INSTALL_DIR`
-- `SOLR_TIP` is now `SOLR_INSTALL_DIR`
 - `-DdisableAdminUI` is now `solr.admin.enabled`
 - Environment variable `STOP_KEY` is now `SOLR_STOP_KEY`
 - System property `STOP.KEY` is now `solr.stop.key`
@@ -49,13 +48,11 @@
 - Environment variable `ENABLE_REMOTE_JMX_OPTS` is now `SOLR_JMX_ENABLED`
 - System property `solr.jetty.inetaccess.includes` is now `solr.security.acl.allow`
 - System property `solr.jetty.inetaccess.excludes` is now `solr.security.acl.deny`
-- Environemnt variable `GC_LOG_OPTS` is now `SOLR_GC_LOG_OPTS`
+- Environment variable `GC_LOG_OPTS` is now `SOLR_GC_LOG_OPTS`
 - System property `solr.placementplugin.default` is now `solr.plugins.placement`
   - value is still mapped on start via CLI to old property for compatibility
-- System property `solr.enableRemoteStreaming` is now `solr.features.remoteStreaming.enabled`
-    - value is still mapped on start via CLI to old property for compatibility
 - System property `solr.enableRemoteStreaming` is now `solr.features.remoteStreaming.enabled` and
-  `solr.features.remoteStreaming.mode` 
+  `solr.features.remoteStreaming.mode`
   - value is still mapped on start via CLI to old property for compatibility
 - System property `solr.enableStreamBody` is now `solr.features.streamBody.enabled`
   - value is still mapped on start via CLI to old property for compatibility
@@ -105,6 +102,9 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
 - `SOLR_INCLUDE` (a `solr.in.sh`/`solr.in.cmd` script) is replaced by `SOLR_CONFIG` (a YAML file)
 - The Docker image reads `SOLR_PORT` instead of `SOLR_PORT_LISTEN`, and its settings file is
   `/etc/default/solr.yaml` instead of `/etc/default/solr.in.sh`
+- The Docker image's `wait-for-solr.sh` and `wait-for-zookeeper.sh` keep their options and run
+  `solr assert --started` and `solr zk wait`; `start-local-solr` and `solr-create` rely on `solr
+  start` and `solr create` for their checks
 - `solr.port` stays `SOLR_PORT` (the instance the CLI operates on); the JVM system property
   `solr.port.bind` is derived from it when starting Solr
 - The config file accepts camelCase keys and normalizes them to kebab-case
