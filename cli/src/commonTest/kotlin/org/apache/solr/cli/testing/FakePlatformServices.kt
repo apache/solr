@@ -100,6 +100,16 @@ class FakePlatformServices(
 
   override var launchdHost: LaunchdHost? = null
 
+  /** What [resolveAll] returns for a host; the host itself if absent. */
+  val addresses = mutableMapOf<String, List<String>>()
+
+  override fun resolveAll(host: String): List<String> = addresses[host] ?: listOf(host)
+
+  /** Answers to four-letter commands as (host, port, word) to answer; unreachable if `null`. */
+  var zkAnswer: (host: String, port: Int, word: String) -> String? = { _, _, _ -> null }
+
+  override suspend fun zkFourLetterWord(host: String, port: Int, word: String): String? = zkAnswer(host, port, word)
+
   override val executables = object : ExecutableFinder {
     override fun find(name: String): String? = "/usr/bin/$name".takeIf { name !in missingExecutables }
   }

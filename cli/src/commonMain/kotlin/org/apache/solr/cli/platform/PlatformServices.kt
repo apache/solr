@@ -26,6 +26,7 @@ import org.apache.solr.cli.settings.Settings
 import org.apache.solr.cli.stream.StreamEngine
 import org.apache.solr.cli.zk.ZkClient
 import org.apache.solr.cli.zk.ZkException
+import org.apache.solr.cli.zk.fourLetterWord
 
 /** Reads the resource limits of the current user, where the OS has such a concept. */
 interface UserLimitsReader {
@@ -79,6 +80,12 @@ interface PlatformServices {
    * run or its output cannot be read.
    */
   suspend fun javaMajorVersion(javaExecutable: String): Int?
+
+  /** The addresses [host] resolves to, all of them, such as the pods behind a headless Kubernetes service; [host] itself if unknown. */
+  fun resolveAll(host: String): List<String> = listOf(host)
+
+  /** The answer of the ZooKeeper server at [host]:[port] to the four-letter command [word]; `null` if it cannot be reached. */
+  suspend fun zkFourLetterWord(host: String, port: Int, word: String): String? = fourLetterWord(host, port, word)
 
   /** Whether something on this machine accepts connections on [port]. */
   suspend fun isPortInUse(port: Int): Boolean = acceptsConnections("127.0.0.1", port)

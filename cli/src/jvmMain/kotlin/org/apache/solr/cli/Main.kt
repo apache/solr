@@ -89,6 +89,7 @@ import org.apache.solr.cli.commands.zookeeper.MoveCommand
 import org.apache.solr.cli.commands.zookeeper.RemoveCommand
 import org.apache.solr.cli.commands.zookeeper.UpdateAclsCommand
 import org.apache.solr.cli.commands.zookeeper.UploadCommand
+import org.apache.solr.cli.commands.zookeeper.WaitCommand
 import org.apache.solr.cli.instance.STOP_SIGNAL_KEY
 import org.apache.solr.cli.instance.StopSignal
 import org.apache.solr.cli.platform.PlatformServices
@@ -151,6 +152,7 @@ fun solrCommand(
         MakeRootCommand(),
         UpdateAclsCommand(),
         ClusterCommand(),
+        WaitCommand(),
       ),
     BackupCommand().subcommands(BackupCreateCommand(), BackupListCommand(), BackupRestoreCommand(), BackupDeleteCommand()),
     SnapshotCommand()

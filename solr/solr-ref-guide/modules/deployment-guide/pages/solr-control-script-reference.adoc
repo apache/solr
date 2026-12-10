@@ -325,6 +325,9 @@ If your ZooKeeper connection string uses a chroot, such as `localhost:2181/solr`
 To do this use the `mkroot` command outlined below, for example: `bin/solr zk mkroot /solr -z 192.168.1.4:2181`
 ====
 
+When Solr and ZooKeeper start together, such as in containers, `bin/solr zk wait -z zk1:2181,zk2:2181` waits until the ensemble has a leader, or a standalone server, before you start Solr.
+It asks every address a host name resolves to, such as the pods behind a headless Kubernetes service, with ZooKeeper's `srvr` command, and gives up after `--max-wait` seconds (600 by default).
+
 When starting in SolrCloud mode, the interactive script session will prompt you to choose a configset to use.
 
 For more information about starting Solr in SolrCloud mode, see also the section xref:getting-started:tutorial-solrcloud.adoc[].

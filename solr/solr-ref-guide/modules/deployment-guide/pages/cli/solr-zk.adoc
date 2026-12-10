@@ -65,3 +65,6 @@ xref:cli/solr-zk-updateacls.adoc[updateacls]::
 
 xref:cli/solr-zk-cluster.adoc[cluster]::
   Set or remove a cluster property in ZooKeeper.
+
+xref:cli/solr-zk-wait.adoc[wait]::
+  Wait until ZooKeeper serves: until one of its servers is the leader or a standalone server.

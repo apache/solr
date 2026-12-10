@@ -104,6 +104,7 @@ Each command has its own reference page.
 |xref:cli/solr-zk-rm.adoc[bin/solr zk rm] |Remove a ZooKeeper node.
 |xref:cli/solr-zk-updateacls.adoc[bin/solr zk updateacls] |Update the ACLs of a ZooKeeper path and everything below it.
 |xref:cli/solr-zk-upload.adoc[bin/solr zk upload] |Upload a configset to ZooKeeper.
+|xref:cli/solr-zk-wait.adoc[bin/solr zk wait] |Wait until ZooKeeper serves: until one of its servers is the leader or a standalone server.
 |===
 // CLI-DOCS-TABLE-END
 

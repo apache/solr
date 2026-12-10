@@ -25,6 +25,8 @@ import io.ktor.network.tls.addKeyStore
 import java.io.File
 import java.io.IOException
 import java.lang.ProcessBuilder.Redirect
+import java.net.InetAddress
+import java.net.UnknownHostException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.GeneralSecurityException
@@ -64,6 +66,13 @@ object JvmPlatformServices : PlatformServices {
   override val launchdHost: LaunchdHost? by lazy {
     if (System.getProperty("os.name").startsWith("Mac")) JvmLaunchdHost() else null
   }
+
+  override fun resolveAll(host: String): List<String> = try {
+    InetAddress.getAllByName(host).map { it.hostAddress }.distinct()
+  } catch (_: UnknownHostException) {
+    emptyList()
+  }
+
   override fun httpEngine(): HttpClientEngine = CIO.create()
 
   override fun httpEngine(settings: Settings): HttpClientEngine {

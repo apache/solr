@@ -94,6 +94,7 @@
 **** xref:cli/solr-zk-rm.adoc[rm]
 **** xref:cli/solr-zk-updateacls.adoc[updateacls]
 **** xref:cli/solr-zk-upload.adoc[upload]
+**** xref:cli/solr-zk-wait.adoc[wait]
 // CLI-DOCS-END
 
 * Installation & Deployment
