@@ -51,6 +51,10 @@ public class CoreCreateReplicaRemovedDeadlockTest extends SolrCloudTestCase {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
   private static final int COMPLETION_TIMEOUT_SEC = 45;
+  private static final int REACHED_TIMEOUT_SEC = 60;
+  private static final int REMOVAL_TIMEOUT_SEC = 30;
+  private static final int RELEASE_TIMEOUT_SEC =
+      2 * (REACHED_TIMEOUT_SEC + REMOVAL_TIMEOUT_SEC + COMPLETION_TIMEOUT_SEC);
 
   private static final AtomicBoolean ARMED = new AtomicBoolean(false);
   private static volatile String targetCollection;
@@ -90,7 +94,7 @@ public class CoreCreateReplicaRemovedDeadlockTest extends SolrCloudTestCase {
         log.info("Pausing register of core {} ({}) in recoverFromLog", coreName, coreNodeName);
         reached.countDown();
         try {
-          if (!release.await(6, TimeUnit.MINUTES)) {
+          if (!release.await(RELEASE_TIMEOUT_SEC, TimeUnit.SECONDS)) {
             log.warn("Never released, continuing");
           }
         } catch (InterruptedException e) {
@@ -159,13 +163,13 @@ public class CoreCreateReplicaRemovedDeadlockTest extends SolrCloudTestCase {
     try {
       assertTrue(
           "Core create on node B never reached recoverFromLog",
-          reached.await(60, TimeUnit.SECONDS));
+          reached.await(REACHED_TIMEOUT_SEC, TimeUnit.SECONDS));
       removeReplicaFromClusterState(nodeB, collection);
       cluster
           .getZkStateReader()
           .waitForState(
               collection,
-              30,
+              REMOVAL_TIMEOUT_SEC,
               TimeUnit.SECONDS,
               c -> c != null && c.getReplica(blockedCoreNodeName) == null);
     } finally {
@@ -174,7 +178,9 @@ public class CoreCreateReplicaRemovedDeadlockTest extends SolrCloudTestCase {
 
     try {
       new TimeOut(COMPLETION_TIMEOUT_SEC, TimeUnit.SECONDS, TimeSource.NANO_TIME)
-          .waitFor("", () -> !coreListed(nodeB, blockedCoreName));
+          .waitFor(
+              "Core " + blockedCoreName + " still listed on node B",
+              () -> !coreListed(nodeB, blockedCoreName));
     } catch (TimeoutException e) {
       Diagnostics.logThreadDumps("Core create hung, thread dump:");
       fail(
