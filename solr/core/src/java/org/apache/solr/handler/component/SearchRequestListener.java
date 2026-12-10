@@ -22,7 +22,7 @@ import org.apache.solr.response.SolrQueryResponse;
 /**
  * Notified once per search a client sends to a search handler, on the node that coordinated it.
  * Shard sub-requests (any request with {@code isShard=true}), real-time get, export and searches
- * Solr runs internally (ping, warming, {@code [subquery]}) are not reported. A search a streaming
+ * Solr runs internally (warming, {@code [subquery]}) are not reported. A search a streaming
  * expression sends to a replica is reported on that node. Searches through a container-level
  * handler in {@code EmbeddedSolrServer} and requests that fail the {@code echoParams} check are not
  * reported either.

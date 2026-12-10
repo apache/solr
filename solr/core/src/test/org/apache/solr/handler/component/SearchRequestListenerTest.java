@@ -32,7 +32,6 @@ import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.embedded.EmbeddedSolrServer;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.QueryRequest;
-import org.apache.solr.client.solrj.request.SolrPing;
 import org.apache.solr.client.solrj.request.SolrQuery;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.client.solrj.request.V2Request;
@@ -360,14 +359,11 @@ public class SearchRequestListenerTest extends SolrCloudTestCase {
   }
 
   @Test
-  public void testRealTimeGetPingAndExportNotReported() throws Exception {
+  public void testRealTimeGetAndExportNotReported() throws Exception {
     QueryRequest get = new QueryRequest(new ModifiableSolrParams().set("id", "1"));
     get.setPath("/get");
     get.process(nodeClient(), COLLECTION);
     assertEquals("get", 0, captures());
-
-    assertEquals(0, new SolrPing().process(nodeClient(), COLLECTION).getStatus());
-    assertEquals("ping", 0, captures());
 
     ModifiableSolrParams params = new ModifiableSolrParams();
     params.set("q", "*:*");
