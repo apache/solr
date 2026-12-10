@@ -28,8 +28,10 @@ import com.carrotsearch.randomizedtesting.annotations.ThreadLeakLingering;
 import java.io.InputStream;
 import java.lang.invoke.MethodHandles;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -44,15 +46,20 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.apache.commons.io.IOUtils;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.ConsumerRecords;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.apache.lucene.tests.util.LuceneTestCase.Nightly;
 import org.apache.lucene.tests.util.QuickPatchThreadsFilter;
@@ -439,6 +446,195 @@ public class SolrAndKafkaIntegrationTest extends SolrCloudTestCase {
     client.commit(COLLECTION);
 
     assertCluster2EventuallyHasDocs(COLLECTION, "*:*", 0);
+  }
+
+  /**
+   * Every shard leader of the source mirrors the commands of its own documents from its own Kafka
+   * producer, and Kafka orders the records of a producer but not the records of several producers.
+   * A Delete-By-Query is therefore expanded by each leader into Delete-By-Id commands of its own
+   * documents, instead of being mirrored as-is by the receiving core, so it can't reach the topic
+   * before the adds that preceded it or after the adds that followed it. The adds, deletes and the
+   * Delete-By-Query of a request are interleaved and sent without commits, so the Delete-By-Query
+   * has to find the documents added just before it, which are not visible to a searcher yet. The
+   * Delete-By-Query is the only one of its request, and it is followed by adds that must survive
+   * it, including a re-add of a document that it deleted, a delete by id and, at the end of the
+   * request, a commit.
+   *
+   * <p>Both a replay of the topic in offset order and the target cluster must end up with the same
+   * documents as in the source that applied the commands in the same order.
+   */
+  @Test
+  public void testMultiShardDeleteByQueryOrdering() throws Exception {
+    assertMultiShardDeleteByQueryOrdering(false);
+  }
+
+  /**
+   * The same as {@link #testMultiShardDeleteByQueryOrdering()}, with a commit in the middle of each
+   * request instead of at its end, alternately a hard and a soft commit. It is between the adds and
+   * deletes that precede the Delete-By-Query, which then matches documents that are visible to a
+   * searcher as well as documents that are not.
+   */
+  @Test
+  public void testMultiShardDeleteByQueryOrderingWithCommitsInRequests() throws Exception {
+    assertMultiShardDeleteByQueryOrdering(true);
+  }
+
+  private void assertMultiShardDeleteByQueryOrdering(boolean commitsInRequests) throws Exception {
+    System.setProperty(KafkaCrossDcConf.MIRROR_COMMITS, "true");
+    CollectionAdminRequest.Create create =
+        CollectionAdminRequest.createCollection(ALT_COLLECTION, "conf", 2, 1);
+    create.process(solrCluster1.getSolrClient());
+    create.process(solrCluster2.getSolrClient());
+    solrCluster1.waitForActiveCollection(ALT_COLLECTION, 2, 2);
+    solrCluster2.waitForActiveCollection(ALT_COLLECTION, 2, 2);
+
+    // adds, deletes by id and a delete by query of a group of docs, in the order they are sent
+    final CloudSolrClient client = solrCluster1.getSolrClient();
+    final Map<String, String> expected = new HashMap<>();
+    final List<String> commands = new ArrayList<>();
+    for (int i = 1; i <= 800; i++) {
+      final String id = "gen_" + i;
+      final String group = "g" + (i % 20);
+      commands.add(
+          String.format(
+              Locale.ROOT, "\"add\":{\"doc\":{\"id\":\"%s\",\"grp_s\":\"%s\"}}", id, group));
+      expected.put(id, group);
+      if (commitsInRequests && i % 50 == 25) {
+        // a single commit per request, because the log of a request can't have two of them
+        commands.add(i % 100 == 25 ? "\"commit\":{}" : "\"commit\":{\"softCommit\":true}");
+      }
+      // mix in occasional deletes
+      if (i % 7 == 0) {
+        final String deleted = "gen_" + (i - 3);
+        commands.add(String.format(Locale.ROOT, "\"delete\":{\"id\":\"%s\"}", deleted));
+        expected.remove(deleted);
+      }
+      // ... and DBQs
+      if (i % 50 == 0) {
+        final String deletedGroup = "g" + ((i / 50) % 20);
+        commands.add(
+            String.format(
+                Locale.ROOT, "\"delete\":{\"query\":\"id:gen_* AND grp_s:%s\"}", deletedGroup));
+        final List<String> deletedByDbq =
+            expected.entrySet().stream()
+                .filter(e -> deletedGroup.equals(e.getValue()))
+                .map(Map.Entry::getKey)
+                .sorted()
+                .toList();
+        expected.values().removeIf(deletedGroup::equals);
+
+        // commands that follow the DBQ in the same request: a re-add of a doc that it deleted,
+        // new docs that match it and must survive, a delete by id of one of them, and a commit
+        final String readded = deletedByDbq.get(0);
+        commands.add(
+            String.format(
+                Locale.ROOT,
+                "\"add\":{\"doc\":{\"id\":\"%s\",\"grp_s\":\"%s\"}}",
+                readded,
+                deletedGroup));
+        expected.put(readded, deletedGroup);
+        for (int k = 0; k < 3; k++) {
+          final String tailId = "gen_t" + i + "_" + k;
+          commands.add(
+              String.format(
+                  Locale.ROOT,
+                  "\"add\":{\"doc\":{\"id\":\"%s\",\"grp_s\":\"%s\"}}",
+                  tailId,
+                  deletedGroup));
+          expected.put(tailId, deletedGroup);
+        }
+        commands.add(String.format(Locale.ROOT, "\"delete\":{\"id\":\"gen_t%d_1\"}", i));
+        expected.remove("gen_t" + i + "_1");
+        if (!commitsInRequests) {
+          commands.add("\"commit\":{}");
+        }
+
+        // one request per delete by query, with the commands applied in the order they are sent
+        client.request(
+            new GenericSolrRequest(
+                    SolrRequest.METHOD.POST, "/update", SolrRequest.SolrRequestType.UPDATE)
+                .setRequiresCollection(true)
+                .withContent(
+                    ("{" + String.join(",", commands) + "}").getBytes(StandardCharsets.UTF_8),
+                    CommonParams.JSON_MIME),
+            ALT_COLLECTION);
+        commands.clear();
+      }
+    }
+    final Set<String> expectedIds = expected.keySet();
+    assertFalse(expectedIds.isEmpty());
+    assertTrue(expectedIds.size() < 800);
+
+    client.commit(ALT_COLLECTION);
+
+    assertEquals(expectedIds, queryIds(client, ALT_COLLECTION));
+    assertCluster2EventuallyHasDocs(ALT_COLLECTION, "*:*", expectedIds.size());
+    assertEquals(expectedIds, queryIds(solrCluster2.getSolrClient(), ALT_COLLECTION));
+
+    // the topic itself is in the right order, which the consumer can't repair
+    final Map<String, String> replayed = new HashMap<>();
+    final Set<Integer> partitions = new HashSet<>();
+    final List<MirroredUpdate> updates = readMirroredUpdates(ALT_COLLECTION);
+    for (MirroredUpdate update : updates) {
+      partitions.add(update.partition);
+      assertNull("DBQ must be expanded: " + update, update.request.getDeleteQuery());
+      if (update.request.getDocuments() != null) {
+        update
+            .request
+            .getDocuments()
+            .forEach(
+                d ->
+                    replayed.put(
+                        d.getFieldValue("id").toString(), d.getFieldValue("grp_s").toString()));
+      }
+      if (update.request.getDeleteById() != null) {
+        update.request.getDeleteById().forEach(replayed::remove);
+      }
+    }
+    assertEquals("records of a collection must share a partition", 1, partitions.size());
+    assertTrue(
+        "commits must be mirrored",
+        updates.stream().anyMatch(u -> u.request.getParams().getBool("commit", false)));
+    assertEquals("replay of the topic in offset order", expected, replayed);
+  }
+
+  private record MirroredUpdate(int partition, long offset, UpdateRequest request) {}
+
+  /** Reads the update requests of the collection from the topic, in offset order. */
+  private List<MirroredUpdate> readMirroredUpdates(String collection) {
+    final Properties props = new Properties();
+    props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaContainer.getBootstrapServers());
+    props.put(ConsumerConfig.GROUP_ID_CONFIG, "replay-" + topic);
+    props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+    props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false");
+    final List<MirroredUpdate> updates = new ArrayList<>();
+    try (KafkaConsumer<String, MirroredSolrRequest<?>> replayConsumer =
+        new KafkaConsumer<>(props, new StringDeserializer(), new MirroredSolrRequestSerializer())) {
+      replayConsumer.subscribe(List.of(topic));
+      int emptyPolls = 0;
+      while (emptyPolls < 3) {
+        final ConsumerRecords<String, MirroredSolrRequest<?>> records =
+            replayConsumer.poll(Duration.ofSeconds(2));
+        emptyPolls = records.isEmpty() ? emptyPolls + 1 : 0;
+        for (ConsumerRecord<String, MirroredSolrRequest<?>> record : records) {
+          if (record.value().getSolrRequest() instanceof UpdateRequest request
+              && collection.equals(request.getCollection())) {
+            updates.add(new MirroredUpdate(record.partition(), record.offset(), request));
+          }
+        }
+      }
+    }
+    updates.sort(Comparator.comparingLong(MirroredUpdate::offset));
+    return updates;
+  }
+
+  private static Set<String> queryIds(SolrClient client, String collection) throws Exception {
+    final SolrQuery query = new SolrQuery("*:*");
+    query.setRows(10000);
+    query.setFields("id");
+    return client.query(collection, query).getResults().stream()
+        .map(d -> d.getFieldValue("id").toString())
+        .collect(Collectors.toSet());
   }
 
   @Test

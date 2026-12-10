@@ -47,8 +47,8 @@ import org.junit.Test;
 
 /**
  * Runs the expanding delete-by-query path of {@link MirroringUpdateProcessor} against a real
- * multi-node cluster, so the client it uses for the cursor query and the delete-by-id requests is
- * not mocked.
+ * multi-node cluster, so the searcher snapshot it takes and the way the distributed update
+ * processor applies the command are not mocked.
  */
 public class MirroringDbqExpansionCloudTest extends SolrCloudTestCase {
 
@@ -106,7 +106,7 @@ public class MirroringDbqExpansionCloudTest extends SolrCloudTestCase {
   }
 
   @Test
-  public void testExpandPagesThroughCursor() throws Exception {
+  public void testExpandPagesThroughMatches() throws Exception {
     System.setProperty(CrossDcConf.EXPAND_DBQ, "expand");
     int matching = 10;
     indexDocs(matching, 2);
@@ -121,12 +121,21 @@ public class MirroringDbqExpansionCloudTest extends SolrCloudTestCase {
       expectedIds.add(String.format(Locale.ROOT, "doc%02d", i));
     }
     assertEquals(expectedIds, mirroredDeleteIds());
-    assertEquals(
-        "one mirrored delete-by-id request per cursor page",
-        4,
-        RecordingMirroringProcessorFactory.MIRRORED.stream()
-            .filter(r -> r.getDeleteById() != null)
-            .count());
+    RecordingMirroringProcessorFactory.MIRRORED.stream()
+        .filter(r -> r.getDeleteById() != null)
+        .forEach(r -> assertTrue("page size exceeded", r.getDeleteById().size() <= 3));
+    assertTrue("DBQ must not be mirrored as-is", mirroredDeleteQueries().isEmpty());
+  }
+
+  @Test
+  public void testExpandMirrorsDocsThatAreNotCommitted() throws Exception {
+    System.setProperty(CrossDcConf.EXPAND_DBQ, CrossDcConf.ExpandDbq.EXPAND.name());
+    indexDocs(3, 2, false);
+
+    deleteByQuery("text:remove");
+
+    assertEquals(2, numDocs());
+    assertEquals(List.of("doc00", "doc01", "doc02"), mirroredDeleteIds());
     assertTrue("DBQ must not be mirrored as-is", mirroredDeleteQueries().isEmpty());
   }
 
@@ -157,6 +166,10 @@ public class MirroringDbqExpansionCloudTest extends SolrCloudTestCase {
 
   /** Indexes docs matching {@code text:remove}, followed by docs that do not. */
   private void indexDocs(int matching, int others) throws Exception {
+    indexDocs(matching, others, true);
+  }
+
+  private void indexDocs(int matching, int others, boolean commit) throws Exception {
     CollectionAdminRequest.createCollection(COLLECTION, "conf", 3, 2)
         .process(cluster.getSolrClient());
     cluster.waitForActiveCollection(COLLECTION, 3, 6);
@@ -169,7 +182,11 @@ public class MirroringDbqExpansionCloudTest extends SolrCloudTestCase {
           "text",
           i < matching ? "remove me" : "keep me");
     }
-    add.commit(cluster.getSolrClient(), COLLECTION);
+    if (commit) {
+      add.commit(cluster.getSolrClient(), COLLECTION);
+    } else {
+      add.process(cluster.getSolrClient(), COLLECTION);
+    }
     RecordingMirroringProcessorFactory.MIRRORED.clear();
   }
 
