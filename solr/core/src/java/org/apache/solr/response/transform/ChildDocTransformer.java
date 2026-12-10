@@ -91,6 +91,8 @@ class ChildDocTransformer extends DocTransformer {
   private SparseFixedBitSet pageChildFilterMatches;
   // the paths of the docs of the page's blocks, by page doc, as ords of the nest path
   private Map<Integer, int[]> pagePathOrds;
+  // the children of the page's docs, found in doc order; removed as each doc is transformed
+  private Map<Integer, Map<String, List<SolrDocument>>> pageChildren;
   private final Map<Integer, LeafPaths> leafPaths = new HashMap<>(); // by segment ord
   private final int limit;
   private final Sort sort; // null: index order
@@ -169,239 +171,257 @@ class ChildDocTransformer extends DocTransformer {
 
   @Override
   public void transform(SolrDocument rootDoc, int rootDocId, DocIterationInfo docInfo) {
-    // note: this algorithm works if both if we have have _nest_path_  and also if we don't!
-
     try {
-      // lookup what the *previous* rootDocId is, and figure which segment this is
-      final SolrIndexSearcher searcher = context.getSearcher();
-      final List<LeafReaderContext> leaves = searcher.getIndexReader().leaves();
-      final int seg = ReaderUtil.subIndex(rootDocId, leaves);
-      final LeafReaderContext leafReaderContext = leaves.get(seg);
-      final Bits liveDocs = leafReaderContext.reader().getLiveDocs();
-      final int segBaseId = leafReaderContext.docBase;
-      final int segRootId = rootDocId - segBaseId;
-      if (multiValuedFloatVectorFieldsOfRequest == null) {
-        // the same for every doc of the request
-        multiValuedFloatVectorFieldsOfRequest =
-            getMultiValuedVectorFields(
-                searcher.getSchema(), childReturnFields, VectorEncoding.FLOAT32);
-        multiValuedByteVectorFieldsOfRequest =
-            getMultiValuedVectorFields(
-                searcher.getSchema(), childReturnFields, VectorEncoding.BYTE);
+      final Map<String, List<SolrDocument>> children =
+          pageChildren != null && pageChildren.containsKey(rootDocId)
+              ? pageChildren.remove(rootDocId) // found with the rest of the page
+              : findChildren(rootDoc, rootDocId, docInfo);
+      if (children != null) {
+        addChildrenToParent(rootDoc, children);
       }
-      final Set<String> multiValuedFLoatVectorFields = multiValuedFloatVectorFieldsOfRequest;
-      final Set<String> multiValuedByteVectorFields = multiValuedByteVectorFieldsOfRequest;
-      if ((multiValuedFLoatVectorFields.size() + multiValuedByteVectorFields.size()) > 0
-          && (multiValuedFLoatVectorFields.size() + multiValuedByteVectorFields.size())
-              != childReturnFields.getExplicitlyRequestedFieldNames().size()) {
-        throw new SolrException(
-            SolrException.ErrorCode.BAD_REQUEST,
-            "When using the Child transformer to flatten nested vectors, all 'fl' must be "
-                + "multivalued vector fields");
-      }
-
-      // can return be -1 and that's okay  (happens for very first block)
-      final int segPrevRootId;
-      if (parentsFilter != null) {
-        segPrevRootId = getPrevRootGivenFilter(leafReaderContext, segRootId);
-      } else {
-        final IndexSchema schema = searcher.getSchema();
-        final String idStr = schema.printableUniqueKey(rootDoc);
-        if (idStr == null) {
-          throw new SolrException(
-              SolrException.ErrorCode.BAD_REQUEST, "[child] requires fl to include the ID");
-        }
-        final BytesRef idBytes = schema.indexableUniqueKey(idStr);
-        segPrevRootId = getPrevRootGivenId(leafReaderContext, rootDocId, idBytes);
-      }
-
-      if (segPrevRootId == (segRootId - 1)) {
-        // doc has no children, return fast
-        return;
-      }
-
-      // we'll need this soon...
-      final int segFirstId = segPrevRootId + 1;
-      final BlockPaths blockPaths = blockPaths(leafReaderContext, rootDocId, segFirstId, segRootId);
-      // passing a different reader since the child documents which come after are of
-      // smaller docIDs, and doc values can not be reversed. The root doc is the input document to
-      // be transformed, and is not necessarily the root doc of the block of docs.
-      final String rootDocPath =
-          blockPaths(leafReaderContext, rootDocId, segFirstId, segRootId).path(segRootId);
-
-      // the key in the Map is the document's ancestors key (one above the parent), while the key in
-      // the intermediate Map is the direct child document's key(of the parent document)
-      final Map<String, Map<String, List<SolrDocument>>> pendingParentPathsToChildren =
-          new HashMap<>();
-
-      SolrDocumentFetcher docFetcher = context.getDocFetcher();
-      final int firstChildId = segBaseId + segPrevRootId + 1;
-      final DocIdSetIterator childFilterIterator =
-          pageDocs != null && pageDocs.get(rootDocId)
-              ? null // matched beforehand, with the rest of the page
-              : childFilterIterator(leafReaderContext, segRootId - segPrevRootId - 1);
-      // with a sort or a start, the page of matched descendants is chosen first, by rank
-      final Map<Integer, Integer> ranks =
-          sort == null && start == 0
-              ? null
-              : rankMatches(
-                  leafReaderContext,
-                  firstChildId,
-                  rootDocId,
-                  rootDocPath,
-                  blockPaths(leafReaderContext, rootDocId, segFirstId, segRootId),
-                  childFilterIterator);
-      final Map<SolrDocument, Integer> docRanks = ranks == null ? null : new IdentityHashMap<>();
-      if (ranks != null && ranks.isEmpty()) {
-        return;
-      }
-      // an ancestor follows its descendants: nothing before the first chosen doc is needed
-      final int firstDocId = ranks == null ? firstChildId : Collections.min(ranks.keySet());
-      // the key under which the transformed doc's own children wait
-      final String ownChildrenKey = !isNestedSchema || rootDocPath.isEmpty() ? null : rootDocPath;
-      int chosenLeft = ranks == null ? -1 : ranks.size();
-      int matches = 0;
-      // Loop each child ID up to the parent (exclusive).
-      for (int docId = firstDocId; docId < rootDocId; ++docId) {
-        final int segDocId = docId - segBaseId;
-
-        // check whether doc is "live"
-        if (liveDocs != null && !liveDocs.get(segDocId)) {
-          // doc is not "live"; return fast
-          continue;
-        }
-
-        // Do we need to do anything with this doc (either ancestor or matched the child query)
-        boolean selected =
-            ranks == null
-                ? matchesChildFilter(docId, segDocId, childFilterIterator)
-                : ranks.containsKey(docId);
-        if (pendingParentPathsToChildren.isEmpty()
-            || (pendingParentPathsToChildren.size() == 1
-                && pendingParentPathsToChildren.containsKey(ownChildrenKey))) {
-          // no pending doc waits for an ancestor: only a selected doc can matter
-          if (ranks == null ? limit != -1 && matches >= limit : chosenLeft == 0) {
-            break; // and none is wanted any more
-          }
-          if (!selected) {
-            continue;
-          }
-        }
-
-        // get the path.  (note will default to ANON_CHILD_KEY if schema is not nested or empty
-        // string if blank)
-        final String fullDocPath = blockPaths.path(segDocId);
-
-        if (isNestedSchema && !fullDocPath.startsWith(rootDocPath)) {
-          // is not a descendant of the transformed doc; return fast.
-          continue;
-        }
-
-        // Is this doc a direct ancestor of another doc we've seen?
-        boolean isAncestor = pendingParentPathsToChildren.containsKey(fullDocPath);
-
-        if (isAncestor || selected) {
-          if (ranks != null && selected) {
-            chosenLeft--;
-          }
-
-          // If we reached the limit, only add if it's an ancestor
-          if (ranks == null && limit != -1 && matches >= limit && !isAncestor) {
-            continue;
-          }
-          ++matches; // note: includes ancestors that are not necessarily in childDocSet
-
-          // load the doc
-          SolrDocument doc = docFetcher.solrDoc(docId, childReturnFields);
-          if (childReturnFields.getTransformer() != null) {
-            if (childReturnFields.getTransformer().context == null) {
-              childReturnFields.getTransformer().setContext(context);
-            }
-            childReturnFields.getTransformer().transform(doc, docId, docInfo);
-          }
-
-          if (docRanks != null) {
-            // an ancestor ranks as its best ranked descendant, and its children are put in order
-            int rank = ranks.getOrDefault(docId, Integer.MAX_VALUE);
-            if (isAncestor) {
-              for (List<SolrDocument> children :
-                  pendingParentPathsToChildren.get(fullDocPath).values()) {
-                children.sort(Comparator.comparingInt(docRanks::get));
-                rank = Math.min(rank, docRanks.get(children.get(0)));
-              }
-            }
-            docRanks.put(doc, rank);
-          }
-
-          if (isAncestor) {
-            // if this path has pending child docs, add them.
-            if (!multiValuedFLoatVectorFields.isEmpty() || !multiValuedByteVectorFields.isEmpty()) {
-              addFlatMultiValuedVectorsToParent(
-                  rootDoc,
-                  pendingParentPathsToChildren.values().iterator().next(),
-                  multiValuedFLoatVectorFields,
-                  VectorEncoding.FLOAT32);
-              addFlatMultiValuedVectorsToParent(
-                  rootDoc,
-                  pendingParentPathsToChildren.values().iterator().next(),
-                  multiValuedByteVectorFields,
-                  VectorEncoding.BYTE);
-            } else {
-              addChildrenToParent(
-                  doc, pendingParentPathsToChildren.remove(fullDocPath)); // no longer pending
-            }
-          }
-
-          // get parent path
-          String parentDocPath = getParentPath(fullDocPath);
-          String lastPath = getLastPath(fullDocPath);
-          // put into pending:
-          // trim path if the doc was inside array, see trimPathIfArrayDoc()
-          // e.g. toppings#1/ingredients#1 -> outer map key toppings#1
-          // -> inner Map key ingredients
-          // or lonely#/lonelyGrandChild# -> outer map key lonely#
-          // -> inner Map key lonelyGrandChild#
-          pendingParentPathsToChildren
-              .computeIfAbsent(parentDocPath, x -> new HashMap<>())
-              .computeIfAbsent(trimLastPoundIfArray(lastPath), k -> new ArrayList<>())
-              .add(doc);
-        }
-      }
-
-      if (pendingParentPathsToChildren.isEmpty()) {
-        // no child docs matched the child filter; return fast.
-        return;
-      }
-
-      // only children of parent remain
-      assert pendingParentPathsToChildren.keySet().size() == 1;
-
-      // size == 1, so get the last remaining entry
-      if (docRanks != null) {
-        for (List<SolrDocument> children :
-            pendingParentPathsToChildren.values().iterator().next().values()) {
-          children.sort(Comparator.comparingInt(docRanks::get));
-        }
-      }
-      if (!multiValuedFLoatVectorFields.isEmpty() || !multiValuedByteVectorFields.isEmpty()) {
-        addFlatMultiValuedVectorsToParent(
-            rootDoc,
-            pendingParentPathsToChildren.values().iterator().next(),
-            multiValuedFLoatVectorFields,
-            VectorEncoding.FLOAT32);
-        addFlatMultiValuedVectorsToParent(
-            rootDoc,
-            pendingParentPathsToChildren.values().iterator().next(),
-            multiValuedByteVectorFields,
-            VectorEncoding.BYTE);
-      } else {
-        addChildrenToParent(rootDoc, pendingParentPathsToChildren.values().iterator().next());
-      }
-
     } catch (IOException e) {
       // TODO DWS: reconsider this unusual error handling approach; shouldn't we rethrow?
       log.warn("Could not fetch child documents", e);
       rootDoc.put(getName(), "Could not fetch child documents");
+    }
+  }
+
+  /**
+   * The children of the doc to add to it, by field; or null when it has none, or when they are
+   * nested vectors, which are then added to {@code rootDoc} already. {@code rootDoc} is needed only
+   * without a parent filter and for nested vectors.
+   */
+  private Map<String, List<SolrDocument>> findChildren(
+      SolrDocument rootDoc, int rootDocId, DocIterationInfo docInfo) throws IOException {
+    // note: this algorithm works if both if we have have _nest_path_  and also if we don't!
+    // lookup what the *previous* rootDocId is, and figure which segment this is
+    final SolrIndexSearcher searcher = context.getSearcher();
+    final List<LeafReaderContext> leaves = searcher.getIndexReader().leaves();
+    final int seg = ReaderUtil.subIndex(rootDocId, leaves);
+    final LeafReaderContext leafReaderContext = leaves.get(seg);
+    final Bits liveDocs = leafReaderContext.reader().getLiveDocs();
+    final int segBaseId = leafReaderContext.docBase;
+    final int segRootId = rootDocId - segBaseId;
+    lookUpMultiValuedVectorFields(searcher.getSchema());
+    final Set<String> multiValuedFLoatVectorFields = multiValuedFloatVectorFieldsOfRequest;
+    final Set<String> multiValuedByteVectorFields = multiValuedByteVectorFieldsOfRequest;
+    if ((multiValuedFLoatVectorFields.size() + multiValuedByteVectorFields.size()) > 0
+        && (multiValuedFLoatVectorFields.size() + multiValuedByteVectorFields.size())
+            != childReturnFields.getExplicitlyRequestedFieldNames().size()) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST,
+          "When using the Child transformer to flatten nested vectors, all 'fl' must be "
+              + "multivalued vector fields");
+    }
+
+    // can return be -1 and that's okay  (happens for very first block)
+    final int segPrevRootId;
+    if (parentsFilter != null) {
+      segPrevRootId = getPrevRootGivenFilter(leafReaderContext, segRootId);
+    } else {
+      final IndexSchema schema = searcher.getSchema();
+      final String idStr = schema.printableUniqueKey(rootDoc);
+      if (idStr == null) {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST, "[child] requires fl to include the ID");
+      }
+      final BytesRef idBytes = schema.indexableUniqueKey(idStr);
+      segPrevRootId = getPrevRootGivenId(leafReaderContext, rootDocId, idBytes);
+    }
+
+    if (segPrevRootId == (segRootId - 1)) {
+      // doc has no children, return fast
+      return null;
+    }
+
+    // we'll need this soon...
+    final int segFirstId = segPrevRootId + 1;
+    final BlockPaths blockPaths = blockPaths(leafReaderContext, rootDocId, segFirstId, segRootId);
+    // passing a different reader since the child documents which come after are of
+    // smaller docIDs, and doc values can not be reversed. The root doc is the input document to
+    // be transformed, and is not necessarily the root doc of the block of docs.
+    final String rootDocPath =
+        blockPaths(leafReaderContext, rootDocId, segFirstId, segRootId).path(segRootId);
+
+    // the key in the Map is the document's ancestors key (one above the parent), while the key in
+    // the intermediate Map is the direct child document's key(of the parent document)
+    final Map<String, Map<String, List<SolrDocument>>> pendingParentPathsToChildren =
+        new HashMap<>();
+
+    SolrDocumentFetcher docFetcher = context.getDocFetcher();
+    final int firstChildId = segBaseId + segPrevRootId + 1;
+    final DocIdSetIterator childFilterIterator =
+        pageDocs != null && pageDocs.get(rootDocId)
+            ? null // matched beforehand, with the rest of the page
+            : childFilterIterator(leafReaderContext, segRootId - segPrevRootId - 1);
+    // with a sort or a start, the page of matched descendants is chosen first, by rank
+    final Map<Integer, Integer> ranks =
+        sort == null && start == 0
+            ? null
+            : rankMatches(
+                leafReaderContext,
+                firstChildId,
+                rootDocId,
+                rootDocPath,
+                blockPaths(leafReaderContext, rootDocId, segFirstId, segRootId),
+                childFilterIterator);
+    final Map<SolrDocument, Integer> docRanks = ranks == null ? null : new IdentityHashMap<>();
+    if (ranks != null && ranks.isEmpty()) {
+      return null;
+    }
+    // an ancestor follows its descendants: nothing before the first chosen doc is needed
+    final int firstDocId = ranks == null ? firstChildId : Collections.min(ranks.keySet());
+    // the key under which the transformed doc's own children wait
+    final String ownChildrenKey = !isNestedSchema || rootDocPath.isEmpty() ? null : rootDocPath;
+    int chosenLeft = ranks == null ? -1 : ranks.size();
+    int matches = 0;
+    // Loop each child ID up to the parent (exclusive).
+    for (int docId = firstDocId; docId < rootDocId; ++docId) {
+      final int segDocId = docId - segBaseId;
+
+      // check whether doc is "live"
+      if (liveDocs != null && !liveDocs.get(segDocId)) {
+        // doc is not "live"; return fast
+        continue;
+      }
+
+      // Do we need to do anything with this doc (either ancestor or matched the child query)
+      boolean selected =
+          ranks == null
+              ? matchesChildFilter(docId, segDocId, childFilterIterator)
+              : ranks.containsKey(docId);
+      if (pendingParentPathsToChildren.isEmpty()
+          || (pendingParentPathsToChildren.size() == 1
+              && pendingParentPathsToChildren.containsKey(ownChildrenKey))) {
+        // no pending doc waits for an ancestor: only a selected doc can matter
+        if (ranks == null ? limit != -1 && matches >= limit : chosenLeft == 0) {
+          break; // and none is wanted any more
+        }
+        if (!selected) {
+          continue;
+        }
+      }
+
+      // get the path.  (note will default to ANON_CHILD_KEY if schema is not nested or empty
+      // string if blank)
+      final String fullDocPath = blockPaths.path(segDocId);
+
+      if (isNestedSchema && !fullDocPath.startsWith(rootDocPath)) {
+        // is not a descendant of the transformed doc; return fast.
+        continue;
+      }
+
+      // Is this doc a direct ancestor of another doc we've seen?
+      boolean isAncestor = pendingParentPathsToChildren.containsKey(fullDocPath);
+
+      if (isAncestor || selected) {
+        if (ranks != null && selected) {
+          chosenLeft--;
+        }
+
+        // If we reached the limit, only add if it's an ancestor
+        if (ranks == null && limit != -1 && matches >= limit && !isAncestor) {
+          continue;
+        }
+        ++matches; // note: includes ancestors that are not necessarily in childDocSet
+
+        // load the doc
+        SolrDocument doc = docFetcher.solrDoc(docId, childReturnFields);
+        if (childReturnFields.getTransformer() != null) {
+          if (childReturnFields.getTransformer().context == null) {
+            childReturnFields.getTransformer().setContext(context);
+          }
+          childReturnFields.getTransformer().transform(doc, docId, docInfo);
+        }
+
+        if (docRanks != null) {
+          // an ancestor ranks as its best ranked descendant, and its children are put in order
+          int rank = ranks.getOrDefault(docId, Integer.MAX_VALUE);
+          if (isAncestor) {
+            for (List<SolrDocument> children :
+                pendingParentPathsToChildren.get(fullDocPath).values()) {
+              children.sort(Comparator.comparingInt(docRanks::get));
+              rank = Math.min(rank, docRanks.get(children.get(0)));
+            }
+          }
+          docRanks.put(doc, rank);
+        }
+
+        if (isAncestor) {
+          // if this path has pending child docs, add them.
+          if (!multiValuedFLoatVectorFields.isEmpty() || !multiValuedByteVectorFields.isEmpty()) {
+            addFlatMultiValuedVectorsToParent(
+                rootDoc,
+                pendingParentPathsToChildren.values().iterator().next(),
+                multiValuedFLoatVectorFields,
+                VectorEncoding.FLOAT32);
+            addFlatMultiValuedVectorsToParent(
+                rootDoc,
+                pendingParentPathsToChildren.values().iterator().next(),
+                multiValuedByteVectorFields,
+                VectorEncoding.BYTE);
+          } else {
+            addChildrenToParent(
+                doc, pendingParentPathsToChildren.remove(fullDocPath)); // no longer pending
+          }
+        }
+
+        // get parent path
+        String parentDocPath = getParentPath(fullDocPath);
+        String lastPath = getLastPath(fullDocPath);
+        // put into pending:
+        // trim path if the doc was inside array, see trimPathIfArrayDoc()
+        // e.g. toppings#1/ingredients#1 -> outer map key toppings#1
+        // -> inner Map key ingredients
+        // or lonely#/lonelyGrandChild# -> outer map key lonely#
+        // -> inner Map key lonelyGrandChild#
+        pendingParentPathsToChildren
+            .computeIfAbsent(parentDocPath, x -> new HashMap<>())
+            .computeIfAbsent(trimLastPoundIfArray(lastPath), k -> new ArrayList<>())
+            .add(doc);
+      }
+    }
+
+    if (pendingParentPathsToChildren.isEmpty()) {
+      // no child docs matched the child filter; return fast.
+      return null;
+    }
+
+    // only children of parent remain
+    assert pendingParentPathsToChildren.keySet().size() == 1;
+
+    // size == 1, so get the last remaining entry
+    if (docRanks != null) {
+      for (List<SolrDocument> children :
+          pendingParentPathsToChildren.values().iterator().next().values()) {
+        children.sort(Comparator.comparingInt(docRanks::get));
+      }
+    }
+    if (!multiValuedFLoatVectorFields.isEmpty() || !multiValuedByteVectorFields.isEmpty()) {
+      addFlatMultiValuedVectorsToParent(
+          rootDoc,
+          pendingParentPathsToChildren.values().iterator().next(),
+          multiValuedFLoatVectorFields,
+          VectorEncoding.FLOAT32);
+      addFlatMultiValuedVectorsToParent(
+          rootDoc,
+          pendingParentPathsToChildren.values().iterator().next(),
+          multiValuedByteVectorFields,
+          VectorEncoding.BYTE);
+      return null;
+    }
+    return pendingParentPathsToChildren.values().iterator().next();
+  }
+
+  /**
+   * Finds the multi-valued vector fields of the child fl, the same for every doc of the request.
+   */
+  private void lookUpMultiValuedVectorFields(IndexSchema schema) {
+    if (multiValuedFloatVectorFieldsOfRequest == null) {
+      multiValuedFloatVectorFieldsOfRequest =
+          getMultiValuedVectorFields(schema, childReturnFields, VectorEncoding.FLOAT32);
+      multiValuedByteVectorFieldsOfRequest =
+          getMultiValuedVectorFields(schema, childReturnFields, VectorEncoding.BYTE);
     }
   }
 
@@ -411,6 +431,7 @@ class ChildDocTransformer extends DocTransformer {
     pageDocs = null;
     pageChildFilterMatches = null;
     pagePathOrds = null;
+    pageChildren = null;
     leafPaths.clear();
     boolean matchFilter = childFilterWeight != null;
     if ((matchFilter || isNestedSchema)
@@ -422,7 +443,40 @@ class ChildDocTransformer extends DocTransformer {
       } catch (IOException e) {
         throw new UncheckedIOException(e);
       }
+      lookUpMultiValuedVectorFields(context.getSearcher().getSchema());
+      if (multiValuedFloatVectorFieldsOfRequest.isEmpty()
+          && multiValuedByteVectorFieldsOfRequest.isEmpty()) {
+        findPageChildren(context.getDocList());
+      }
     }
+  }
+
+  /**
+   * Finds the children of the page's docs in doc order, so that the doc values the children's
+   * fields are read from are visited forward once, instead of again for each doc of the page in its
+   * order. A doc whose children could not be read is left to {@link #transform}, which reports it.
+   */
+  private void findPageChildren(DocList page) {
+    int[] docs = new int[page.size()];
+    float[] scores = new float[docs.length];
+    DocIterator iterator = page.iterator();
+    for (int i = 0; i < docs.length; i++) {
+      docs[i] = iterator.nextDoc();
+      scores[i] = page.hasScores() ? iterator.score() : 0f;
+    }
+    Integer[] byDoc = new Integer[docs.length];
+    Arrays.setAll(byDoc, i -> i);
+    Arrays.sort(byDoc, Comparator.comparingInt(i -> docs[i]));
+    Map<Integer, Map<String, List<SolrDocument>>> children = new HashMap<>();
+    for (int i : byDoc) {
+      final float score = scores[i];
+      try {
+        children.put(docs[i], findChildren(null, docs[i], () -> score));
+      } catch (IOException e) {
+        // transform finds and reports it
+      }
+    }
+    pageChildren = children;
   }
 
   /**
