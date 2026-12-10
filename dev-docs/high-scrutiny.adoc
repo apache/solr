@@ -21,29 +21,26 @@ this targets happen at review time, when nobody has the file's header in
 front of them.
 
 `dev-tools/scripts/compileHighScrutinyList.py` therefore compiles the
-markers into `dev-docs/high-scrutiny-files.txt`, the single
-machine-readable list that PR automation reads. The list also carries
+markers into the artifacts PR automation reads: the list in
+`dev-docs/high-scrutiny-files.txt`, with the reason for each entry, and
+the `high-scrutiny` block in `.github/labeler.yml`, whose globs flag
+any change touching a listed path with the label. The list also carries
 path rules for directories where every file deserves scrutiny (the
 shipped configsets, the shared collection1 test configuration, the
-security package). PR
-automation flags any change touching a listed path with the label,
-and the reason sits in the list for reviewers to see. In
-this change the flag is the `high-scrutiny` label in
-`.github/labeler.yml`, whose globs mirror the compiled list.
+security package). The markers are the single source of truth; the list
+and the labeler block are both generated from them, so there is no
+second copy to keep in step by hand.
 
 == Keeping the list honest
 
-The list is generated, never edited by hand. The script's `--verify`
-mode fails when the committed list disagrees with the markers in the
-tree, or when the `high-scrutiny` globs in `.github/labeler.yml`
-disagree with the list; it is the check CI should run, so the list
-cannot drift as files are renamed, added, or unmarked. To add a file,
-add its marker; to remove one, remove the marker; then re-run the
-script, update the `high-scrutiny` globs in `.github/labeler.yml` to
-match the regenerated list, run the script with `--verify`, and commit
-both files with the change. A path rule whose files are all unmarked
-is removed by deleting its entry from the script's path rules and its
-glob from the labeler block, then re-running the script. The script skips
+The list and the labeler block are generated, never edited by hand.
+The script's `--verify` mode fails when either committed artifact
+disagrees with the markers in the tree; it is the check CI should run,
+so neither artifact can drift as files are renamed, added, or
+unmarked. To add a file, add its marker; to remove one, remove the
+marker; then re-run the script, which regenerates both artifacts, and
+commit them with the change. A path rule is removed by deleting its
+entry from the script's path rules and re-running the script. The script skips
 the files that document the format itself
 (this note, the script, and AGENTS.md), so quoting the marker format
 there does not register those files.
