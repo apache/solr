@@ -134,4 +134,28 @@ class PidFilesTest {
     pidFiles.write(8983, 10)
     assertNull(pidFiles.verifiedPid(8983, processes))
   }
+
+  @Test
+  fun recordsTheCommandLineNextToThePid() {
+    val commandLine = listOf("C:\\jdk\\bin\\java.exe", "-Djetty.home=C:\\solr dir\\server", "", "-jar", "start.jar")
+    pidFiles.write(8983, 10, startTimeMillis = 5_000, commandLine = commandLine)
+    assertEquals(commandLine, pidFiles.readCommandLine(8983))
+
+    pidFiles.write(8983, 11)
+    assertNull(pidFiles.readCommandLine(8983))
+  }
+
+  @Test
+  fun deleteRemovesTheRecordedCommandLine() {
+    pidFiles.write(8983, 10, commandLine = listOf("java", "-jar", "start.jar"))
+    pidFiles.delete(8983)
+    assertNull(pidFiles.read(8983))
+    assertNull(pidFiles.readCommandLine(8983))
+  }
+
+  @Test
+  fun aCommandLineWithALineBreakIsNotRecorded() {
+    pidFiles.write(8983, 10, commandLine = listOf("java", "-Dx=a\nb"))
+    assertNull(pidFiles.readCommandLine(8983))
+  }
 }

@@ -46,14 +46,40 @@ internal class PidFiles(private val dir: Path) {
 
   fun readRecord(port: Int): PidRecord? = readRecord(file(port))
 
-  fun write(port: Int, pid: Long, startTimeMillis: Long? = null) {
+  private fun commandLineFile(port: Int) = Path(dir, "solr-$port.args")
+
+  /**
+   * Records [pid] for [port], and the [commandLine] it was started with, one argument per line, for
+   * where the OS hides the arguments of a process (Windows).
+   */
+  fun write(port: Int, pid: Long, startTimeMillis: Long? = null, commandLine: List<String>? = null) {
     fs.createDirectories(dir)
     fs.sink(file(port)).buffered().use { sink ->
       sink.writeString(if (startTimeMillis == null) "$pid\n" else "$pid\n$startTimeMillis\n")
     }
+    if (commandLine == null || commandLine.any { '\n' in it || '\r' in it }) {
+      fs.delete(commandLineFile(port), mustExist = false)
+    } else {
+      fs.sink(commandLineFile(port)).buffered().use { it.writeString(commandLine.joinToString("\n", postfix = "\n")) }
+    }
   }
 
-  fun delete(port: Int) = fs.delete(file(port), mustExist = false)
+  /** The command line recorded for [port], the executable first; `null` if none was recorded. */
+  fun readCommandLine(port: Int): List<String>? {
+    val path = commandLineFile(port)
+    if (!fs.exists(path)) return null
+    val text = try {
+      fs.source(path).buffered().use { it.readString() }
+    } catch (_: Exception) {
+      return null
+    }
+    return text.removeSuffix("\n").split('\n').takeIf { it.size > 1 }
+  }
+
+  fun delete(port: Int) {
+    fs.delete(file(port), mustExist = false)
+    fs.delete(commandLineFile(port), mustExist = false)
+  }
 
   /** Every readable PID file by port. */
   fun entries(): Map<Int, PidRecord> {

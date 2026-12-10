@@ -147,7 +147,7 @@ internal class NodeLauncher(
     val pid = platform.processes.launch(LaunchSpec(commandLine, serverDir.toString(), cliEnv + plan.env, logFile))
     val pidDir = requireNotNull(context.pidDir)
     SystemFileSystem.createDirectories(pidDir)
-    PidFiles(pidDir).write(port, pid, platform.processes.info(pid)?.startTimeMillis)
+    PidFiles(pidDir).write(port, pid, platform.processes.info(pid)?.startTimeMillis, commandLine)
     awaitStarted(settings, context, pid, logFile)
     return pid
   }

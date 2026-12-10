@@ -255,7 +255,8 @@ The next node is only stopped once the one before answers again and all of its r
 If a node does not come back, or its replicas are not active within `--recovery-wait` seconds (300 by default), the restart stops there and leaves the remaining nodes running.
 
 Nodes on other hosts are not reached; run the command on each host in turn.
-The command needs to read the command lines of the Solr processes, which Windows does not show, and processes of another user.
+The command reads the command lines of the Solr processes, so it cannot restart the processes of another user.
+Windows does not show the command lines of processes; there `bin/solr start` records each node's command line next to its PID file, and only nodes started that way can be restarted.
 
 == Upgrading
 
