@@ -147,7 +147,7 @@ internal class UserPasswdCommand : PasswordCommand(name = "passwd") {
 
   override fun help(context: Context) = "Change the password of a user of basic authentication; asks for the new password."
 
-  private val user by argument("user").help("Name of the user.")
+  private val user by argument("user").help(USER_HELP)
 
   override suspend fun run() = withSolr { client, baseUrl ->
     if (user !in users(client, baseUrl)) throw CliktError("There is no user $user.")
@@ -160,7 +160,7 @@ internal class UserRemoveCommand : SecurityApiCommand(name = "remove") {
 
   override fun help(context: Context) = "Remove a user from basic authentication, with its roles."
 
-  private val user by argument("user").help("Name of the user.")
+  private val user by argument("user").help(USER_HELP)
 
   private val yes by yesOption()
 
@@ -191,7 +191,7 @@ internal class UserListCommand : SecurityApiCommand(name = "list") {
 /** Grants or revokes roles of a user. */
 internal abstract class RoleChangeCommand(name: String, private val grant: Boolean) : SecurityApiCommand(name) {
 
-  private val user by argument("user").help("Name of the user.")
+  private val user by argument("user").help(USER_HELP)
 
   private val roles by argument("roles").help("The roles, such as admin or search.").multiple(required = true)
 
@@ -214,3 +214,6 @@ internal class RoleGrantCommand : RoleChangeCommand(name = "grant", grant = true
 internal class RoleRevokeCommand : RoleChangeCommand(name = "revoke", grant = false) {
   override fun help(context: Context) = "Revoke roles of a user."
 }
+
+/** The help of the user argument. */
+private const val USER_HELP = "Name of the user."

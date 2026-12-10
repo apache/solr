@@ -148,7 +148,7 @@ internal class BackupRestoreCommand : BackupSubcommand(name = "restore") {
 
   private val collection by option("-c", "--collection", metavar = "collection").help("Name of the collection to restore into.").required()
 
-  private val backupId by option("--backup-id", metavar = "id").help("The backup point to restore; the newest if not given.").int().restrictTo(min = 0)
+  private val backupId by option(BACKUP_ID_OPTION, metavar = "id").help("The backup point to restore; the newest if not given.").int().restrictTo(min = 0)
 
   private val asyncId by option("--async-id", metavar = "id").help("Run the restore in the background as the async request with this id.")
 
@@ -172,7 +172,7 @@ internal class BackupDeleteCommand : BackupSubcommand(name = "delete") {
 
   override fun help(context: Context) = "Delete backup points: one by --backup-id, all but the newest by --keep-latest, or the files no point uses any more by --purge-unused."
 
-  private val backupId by option("--backup-id", metavar = "id").help("Delete this backup point.").int().restrictTo(min = 0)
+  private val backupId by option(BACKUP_ID_OPTION, metavar = "id").help("Delete this backup point.").int().restrictTo(min = 0)
 
   private val keepLatest by option("--keep-latest", metavar = "count").help("Delete all but this many of the newest backup points.").int().restrictTo(min = 1)
 
@@ -181,7 +181,7 @@ internal class BackupDeleteCommand : BackupSubcommand(name = "delete") {
   private val yes by yesOption()
 
   override suspend fun run() {
-    val chosen = listOfNotNull(backupId?.let { "--backup-id" }, keepLatest?.let { "--keep-latest" }, "--purge-unused".takeIf { purgeUnused })
+    val chosen = listOfNotNull(backupId?.let { BACKUP_ID_OPTION }, keepLatest?.let { "--keep-latest" }, "--purge-unused".takeIf { purgeUnused })
     if (chosen.size != 1) throw UsageError("Give exactly one of --backup-id, --keep-latest and --purge-unused.")
     // the v1 API: the v2 DELETE of /backups/{name}/versions is answered with 405, as the listing's resource takes that path
     withSolr("Failed to delete from backup $backupName") { client, solrUrl ->
@@ -209,3 +209,6 @@ internal class BackupDeleteCommand : BackupSubcommand(name = "delete") {
     }
   }
 }
+
+/** The option that names a backup point. */
+private const val BACKUP_ID_OPTION = "--backup-id"

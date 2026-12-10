@@ -92,9 +92,12 @@ class FakeServiceHost : ServiceHost {
   }
 
   override fun systemctl(vararg args: String) {
-    ops += "systemctl " + args.joinToString(" ")
+    ops += SYSTEMCTL + args.joinToString(" ")
   }
 
   /** The systemctl calls, without the prefix. */
-  val systemctlCalls get() = ops.filter { it.startsWith("systemctl ") }.map { it.removePrefix("systemctl ") }
+  val systemctlCalls get() = ops.filter { it.startsWith(SYSTEMCTL) }.map { it.removePrefix(SYSTEMCTL) }
 }
+
+/** The prefix of a recorded systemctl call. */
+private const val SYSTEMCTL = "systemctl "
