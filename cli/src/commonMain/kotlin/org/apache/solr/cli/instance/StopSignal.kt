@@ -21,7 +21,7 @@ import io.ktor.network.selector.SelectorManager
 import io.ktor.network.sockets.aSocket
 import io.ktor.network.sockets.openReadChannel
 import io.ktor.network.sockets.openWriteChannel
-import io.ktor.utils.io.readUTF8Line
+import io.ktor.utils.io.readLine
 import io.ktor.utils.io.writeStringUtf8
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -45,7 +45,7 @@ open class StopSignal(private val timeout: Duration = 5.seconds) {
         try {
           socket.openWriteChannel(autoFlush = true).writeStringUtf8("$key\nstop\n")
           // Jetty answers before it shuts down; the answer is not needed
-          withTimeoutOrNull(1.seconds) { socket.openReadChannel().readUTF8Line() }
+          withTimeoutOrNull(1.seconds) { socket.openReadChannel().readLine() }
         } finally {
           socket.close()
         }
