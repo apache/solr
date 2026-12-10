@@ -332,49 +332,21 @@ public class MirroringUpdateProcessor extends UpdateRequestProcessor {
    * are sent by this core, in the order in which it applied them.
    *
    * <p>The matching ids are read from a snapshot of the index, so they include the documents added
-   * earlier in the same request.
-   *
-   * <p>When the command was forwarded to this leader, updates of the shard are blocked from the
-   * snapshot until the command is applied. The documents deleted are therefore exactly those
-   * mirrored. The ids are mirrored before the command is applied, so when mirroring fails nothing
-   * is deleted and the client can retry.
-   *
-   * <p>A leader that received the command directly from the client cannot block updates, because the
-   * distributed update processor forwards the command to the other shard leaders in the same call
-   * that applies it, and two leaders that block each other's updates while they wait for the other
-   * would deadlock. It mirrors the ids after it applied the command, so in this case documents added between the
-   * snapshot and the delete are deleted but not mirrored, and a failure to mirror is not retriable.
+   * earlier in the same request. The snapshot is taken just before the command is applied, and
+   * updates are not blocked in between, so documents that match and are added in that short window
+   * are deleted but not mirrored. The ids are mirrored after the command is applied, so a failure
+   * to mirror cannot be retried.
    */
   private void processExpandDbq(DeleteUpdateCommand cmd) throws IOException {
-    SolrCore core = cmd.getReq().getCore();
-    final UpdateLog ulog = core.getUpdateHandler().getUpdateLog();
-    final boolean blockUpdates =
-        ulog != null && distribPhase == DistributedUpdateProcessor.DistribPhase.TOLEADER;
-    // if we can, do this to ensure stable expansion (prevent other changes from being
-    // applied while we process the current snapshot)
-    if (blockUpdates) {
-      ulog.getLocks().blockUpdates();
-    }
+    RefCounted<SolrIndexSearcher> searcherRef = openSnapshot(cmd.getReq().getCore());
     try {
-      RefCounted<SolrIndexSearcher> searcherRef = openSnapshot(core);
-      try {
-        SolrIndexSearcher searcher = searcherRef.get();
-        DocSet matches = findMatches(searcher, cmd);
-        if (blockUpdates) {
-          forEachPage(searcher, matches, this::sendDeleteByIds);
-        }
-        super.processDelete(cmd); // let this throw to prevent mirroring invalid requests
-        producerMetrics.getLocal().inc();
-        if (!blockUpdates) {
-          forEachPage(searcher, matches, this::sendDeleteByIds);
-        }
-      } finally {
-        searcherRef.decref();
-      }
+      SolrIndexSearcher searcher = searcherRef.get();
+      DocSet matches = findMatches(searcher, cmd);
+      super.processDelete(cmd); // let this throw to prevent mirroring invalid requests
+      producerMetrics.getLocal().inc();
+      forEachPage(searcher, matches, this::sendDeleteByIds);
     } finally {
-      if (blockUpdates) {
-        ulog.getLocks().unblockUpdates();
-      }
+      searcherRef.decref();
     }
   }
 
