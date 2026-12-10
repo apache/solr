@@ -65,6 +65,10 @@ public record SearchRequestInfo(
     boolean distributed = rb.isDistributed() && rb.shards != null;
     Principal user = req.getUserPrincipal();
     Exception failure = rsp.getException();
+    String failureMessage = failure == null ? null : failure.getMessage();
+    if (failureMessage != null && failureMessage.length() > MAX_FAILURE_MESSAGE_CHARS) {
+      failureMessage = failureMessage.substring(0, MAX_FAILURE_MESSAGE_CHARS);
+    }
     return new SearchRequestInfo(
         req.getPath(),
         req.getCore().getCoreDescriptor().getCollectionName(),
@@ -77,13 +81,7 @@ public record SearchRequestInfo(
         rsp.getHits(),
         distributed ? rb.shards.length : 0,
         failure == null ? null : failure.getClass().getName(),
-        failure == null ? null : truncate(failure.getMessage()),
+        failureMessage,
         rsp.isPartialResults());
-  }
-
-  private static String truncate(String message) {
-    return message == null || message.length() <= MAX_FAILURE_MESSAGE_CHARS
-        ? message
-        : message.substring(0, MAX_FAILURE_MESSAGE_CHARS);
   }
 }

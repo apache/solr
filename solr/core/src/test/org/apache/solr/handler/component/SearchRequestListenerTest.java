@@ -18,6 +18,7 @@ package org.apache.solr.handler.component;
 
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
@@ -479,21 +480,25 @@ public class SearchRequestListenerTest extends SolrCloudTestCase {
   public void testCpuTimeFromLog() throws Exception {
     try (SolrCore core = jettyCore(COLLECTION);
         SolrQueryRequest req = new SolrQueryRequestBase(core, new ModifiableSolrParams()) {}) {
-      SolrQueryResponse failed = new SolrQueryResponse();
-      failed.addResponseHeader(new SimpleOrderedMap<>());
-      failed.getResponseHeader().add(ThreadCpuTimer.CPU_TIME, 5L);
-      failed.addToLog(ThreadCpuTimer.LOCAL_CPU_TIME, 5L);
-      assertEquals(Long.valueOf(5), cpuOf(req, failed));
-
-      SolrQueryResponse succeeded = new SolrQueryResponse();
-      succeeded.addResponseHeader(new SimpleOrderedMap<>());
-      succeeded.getResponseHeader().add(ThreadCpuTimer.CPU_TIME, 7L);
-      succeeded.addToLog(ThreadCpuTimer.CPU_TIME, 7L);
-      succeeded.addToLog(ThreadCpuTimer.LOCAL_CPU_TIME, 5L);
-      assertEquals(Long.valueOf(12), cpuOf(req, succeeded));
-
-      SolrQueryResponse disabled = new SolrQueryResponse();
-      assertNull(cpuOf(req, disabled));
+      Long[][] cases = {
+        {5L, null, 5L, 5L},
+        {7L, 7L, 5L, 12L},
+        {null, null, null, null},
+      };
+      for (Long[] c : cases) {
+        SolrQueryResponse rsp = new SolrQueryResponse();
+        if (c[0] != null) {
+          rsp.addResponseHeader(new SimpleOrderedMap<>());
+          rsp.getResponseHeader().add(ThreadCpuTimer.CPU_TIME, c[0]);
+        }
+        if (c[1] != null) {
+          rsp.addToLog(ThreadCpuTimer.CPU_TIME, c[1]);
+        }
+        if (c[2] != null) {
+          rsp.addToLog(ThreadCpuTimer.LOCAL_CPU_TIME, c[2]);
+        }
+        assertEquals(Arrays.toString(c), c[3], cpuOf(req, rsp));
+      }
     }
   }
 
