@@ -303,7 +303,8 @@ public class MultiAuthPlugin extends AuthenticationPlugin
             ErrorCode.BAD_REQUEST, "All edit commands must include a 'scheme' wrapper object!");
       }
 
-      final String scheme = dataMap.keySet().iterator().next().toLowerCase(Locale.ROOT);
+      Map.Entry<String, Object> schemeEntry = dataMap.entrySet().iterator().next();
+      final String scheme = schemeEntry.getKey().toLowerCase(Locale.ROOT);
       AuthenticationPlugin plugin = pluginMap.get(scheme);
       if (plugin == null) {
         throw new SolrException(
@@ -315,8 +316,7 @@ public class MultiAuthPlugin extends AuthenticationPlugin
             ErrorCode.BAD_REQUEST, "Plugin for scheme '" + scheme + "' is not editable!");
       }
 
-      CommandOperation cmdForPlugin =
-          new CommandOperation(c.name, dataMap.values().iterator().next());
+      CommandOperation cmdForPlugin = new CommandOperation(c.name, schemeEntry.getValue());
       if (applyEditCommandToSchemePlugin(
           scheme, (ConfigEditablePlugin) plugin, cmdForPlugin, latestConf)) {
         madeChanges = true;

@@ -138,7 +138,8 @@ public class MultiAuthRuleBasedAuthorizationPlugin extends RuleBasedAuthorizatio
             "All edit commands must include a 'scheme' wrapper object!");
       }
 
-      final String scheme = dataMap.keySet().iterator().next().toLowerCase(Locale.ROOT);
+      Map.Entry<String, Object> schemeEntry = dataMap.entrySet().iterator().next();
+      final String scheme = schemeEntry.getKey().toLowerCase(Locale.ROOT);
       RuleBasedAuthorizationPluginBase plugin = pluginMap.get(scheme);
       if (plugin == null) {
         throw new SolrException(
@@ -148,8 +149,7 @@ public class MultiAuthRuleBasedAuthorizationPlugin extends RuleBasedAuthorizatio
                 + "' scheme! Did you forget to wrap the command with a scheme object?");
       }
 
-      CommandOperation cmdForPlugin =
-          new CommandOperation(c.name, dataMap.values().iterator().next());
+      CommandOperation cmdForPlugin = new CommandOperation(c.name, schemeEntry.getValue());
       if (applyEditCommandToSchemePlugin(scheme, plugin, cmdForPlugin, latestConf)) {
         madeChanges = true;
       }
