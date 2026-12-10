@@ -368,6 +368,7 @@ Changes compared to the legacy `solr.in.sh` variables and to earlier drafts of t
   Collections API
 - `service install` on macOS sets up a launchd agent of the current user (no root), started at
   login and restarted if it fails; `service uninstall` removes it
+- New `solr zk wait`: waits until ZooKeeper has a leader or a standalone server
 - New `solr upgrade --to <dir>`: checks the cluster and the versions, then moves the nodes of this
   host to the new installation one by one, keeping their homes, data, logs and options
 - `restart --all` restarts the nodes of this host one by one, each with its own command line,

@@ -40,6 +40,13 @@ class ZkE2ETest : SolrCliTestBase() {
   }
 
   @Test
+  fun waitFindsTheEmbeddedZooKeeper() {
+    cli.run("zk wait -z localhost:\${ZK_PORT} --max-wait 30")
+      .assertContains("ZooKeeper is ready:").assertContains("is the standalone")
+    cli.runFail("zk wait -z localhost:1 --max-wait 1 --interval 0.2").assertContains("giving up")
+  }
+
+  @Test
   fun shortHelp() {
     cli.run("zk ls -h").assertContains("Usage: solr zk ls")
   }
