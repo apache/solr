@@ -95,7 +95,7 @@ class ExportE2ETest : SolrCliTestBase() {
   fun exportFailsOnNonCloudMode() {
     cli.run("start --user-managed")
     cli.run("create -c COLL_NAME")
-    cli.runFail("export --solr-url http://localhost:\${SOLR_PORT} -c COLL_NAME --output \"${File(testDir, "x").path}\"")
+    cli.runFail(listOf("export", "--solr-url", "http://localhost:\${SOLR_PORT}", "-c", "COLL_NAME", "--output", File(testDir, "x").path))
       .assertNotContains("Export complete")
       .assertContains("export needs SolrCloud")
     assertTrue(!File(testDir, "x.json").exists())

@@ -28,7 +28,7 @@ class RollingRestartE2ETest : SolrCliTestBase() {
     val home2 = File(testDir, "home2").also { it.mkdirs() }
     File(cli.expand("\${SOLR_HOME}"), "solr.xml").copyTo(File(home2, "solr.xml"))
     cli.run("start")
-    cli.run("start -z localhost:\${ZK_PORT} -p \${SOLR_PORT2} --solr-home ${home2.path}")
+    cli.run(listOf("start", "-z", "localhost:\${ZK_PORT}", "-p", "\${SOLR_PORT2}", "--solr-home", home2.path))
     cli.run("create -c rolling --conf-dir _default --shards 1 --replication-factor 2")
 
     cli.run("restart --all")

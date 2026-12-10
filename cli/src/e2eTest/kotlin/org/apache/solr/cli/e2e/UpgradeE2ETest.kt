@@ -54,11 +54,11 @@ class UpgradeE2ETest : SolrCliTestBase() {
 
     cli.run("start")
     cli.run("create -c upgraded --conf-dir _default")
-    cli.run("upgrade --to ${other.path} --dry-run").assertContains("The checks passed.")
-    cli.run("upgrade --to ${other.path}")
+    cli.run(listOf("upgrade", "--to", other.path, "--dry-run")).assertContains("The checks passed.")
+    cli.run(listOf("upgrade", "--to", other.path))
       .assertContains("[1/1] Restarting the Solr node on port \${SOLR_PORT}")
       .assertContains("All 1 node(s) run Solr")
-    cli.run("upgrade --to ${other.path}").assertContains("already run from ${other.path}")
+    cli.run(listOf("upgrade", "--to", other.path)).assertContains("already run from ${other.path}")
     cli.run("healthcheck -c upgraded").assertContains("\"status\": \"healthy\"")
     cli.run("delete -c upgraded")
   }
