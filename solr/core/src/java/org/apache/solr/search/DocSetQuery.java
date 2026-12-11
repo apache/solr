@@ -23,6 +23,7 @@ import org.apache.lucene.search.ConstantScoreScorer;
 import org.apache.lucene.search.ConstantScoreWeight;
 import org.apache.lucene.search.DocIdSetIterator;
 import org.apache.lucene.search.IndexSearcher;
+import org.apache.lucene.search.MatchNoDocsQuery;
 import org.apache.lucene.search.Query;
 import org.apache.lucene.search.QueryVisitor;
 import org.apache.lucene.search.ScoreMode;
@@ -74,6 +75,11 @@ class DocSetQuery extends Query implements DocSetProducer {
   @Override
   public DocSet createDocSet(SolrIndexSearcher searcher) throws IOException {
     return docSet;
+  }
+
+  @Override
+  public Query rewrite(IndexSearcher indexSearcher) throws IOException {
+    return docSet.size() == 0 ? new MatchNoDocsQuery("empty DocSet") : this;
   }
 
   @Override
