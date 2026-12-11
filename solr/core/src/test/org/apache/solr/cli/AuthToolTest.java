@@ -192,7 +192,7 @@ public class AuthToolTest extends SolrCloudTestCase {
       includeFile.toString()
     };
 
-    var unconfirmed = new ArrayList<>(List.of(args));
+    ArrayList<String> unconfirmed = new ArrayList<>(List.of(args));
     assertTrue(unconfirmed.remove("--confirm-upgraded"));
     assertNotEquals(0, runTool(unconfirmed.toArray(String[]::new), AuthTool.class));
     assertArrayEquals(

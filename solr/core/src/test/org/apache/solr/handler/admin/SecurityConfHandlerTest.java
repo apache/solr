@@ -16,6 +16,7 @@
  */
 package org.apache.solr.handler.admin;
 
+import static org.apache.solr.SolrTestCaseJ4.assumeWorkingMockito;
 import static org.apache.solr.handler.admin.SecurityConfHandler.SecurityConfig;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -192,6 +193,7 @@ public class SecurityConfHandlerTest extends SolrTestCaseJ4 {
   }
 
   private void assertStaleAuthenticationEditConflicts(boolean rollback) throws Exception {
+    assumeWorkingMockito();
     try (var loader = new SolrResourceLoader(createTempDir())) {
       var cores = mock(CoreContainer.class);
       when(cores.getResourceLoader()).thenReturn(loader);

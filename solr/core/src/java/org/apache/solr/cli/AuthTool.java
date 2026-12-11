@@ -521,10 +521,12 @@ public class AuthTool extends ToolBase {
               + " configurations.");
     }
 
-    var authnScheme = new LinkedHashMap<>((Map<String, Object>) authentication);
-    var authzScheme = new LinkedHashMap<>((Map<String, Object>) authorization);
+    LinkedHashMap<String, Object> authnScheme =
+        new LinkedHashMap<>((Map<String, Object>) authentication);
+    LinkedHashMap<String, Object> authzScheme =
+        new LinkedHashMap<>((Map<String, Object>) authorization);
     authnScheme.putIfAbsent(BasicAuthPlugin.PROPERTY_REALM, "solr");
-    var migrated = new LinkedHashMap<>((Map<String, Object>) config);
+    LinkedHashMap<String, Object> migrated = new LinkedHashMap<>((Map<String, Object>) config);
     migrated.put("formatVersion", MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION);
     migrated.put(
         "authentication", wrapBasicScheme(authnScheme, MultiAuthPlugin.class, nextVersion));
@@ -566,7 +568,7 @@ public class AuthTool extends ToolBase {
     if (authorization.containsKey("permissions")) {
       authz.put("permissions", authorization.get("permissions"));
     }
-    var rolledBack = new LinkedHashMap<>((Map<String, Object>) config);
+    LinkedHashMap<String, Object> rolledBack = new LinkedHashMap<>((Map<String, Object>) config);
     rolledBack.remove("formatVersion");
     rolledBack.put("authentication", authn);
     rolledBack.put("authorization", authz);
@@ -592,7 +594,7 @@ public class AuthTool extends ToolBase {
       throw new IllegalArgumentException(
           "Rollback requires a single Basic scheme without additional wrapper settings.");
     }
-    var result = new LinkedHashMap<>((Map<String, Object>) scheme);
+    LinkedHashMap<String, Object> result = new LinkedHashMap<>((Map<String, Object>) scheme);
     result.remove(MultiAuthPlugin.PROPERTY_SCHEME);
     result.put("", securitySectionRevision(wrapper.get(""), nextVersion));
     return result;
