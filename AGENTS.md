@@ -15,6 +15,10 @@ While README.md and CONTRIBUTING.md are mainly written for humans, this file is 
 - Prose you write for humans to read (PR descriptions, JIRA issues, PR/JIRA comments, mailing list posts) must be marked as AI-written, e.g. with 🤖
 - When you substantially generated a commit's contents, include a trailer naming the tool in the commit message, e.g. `Generated-by: <tool>` (or similar, like `Co-authored-by:`)
 
+## Pull Requests
+
+- Make the PR description follow `.github/PULL_REQUEST_TEMPLATE.md`: keep its sections (Description, Solution, Tests), filling in or marking "N/A" each one
+
 ## Build and Development Workflow
 
 - When done or preparing to commit changes to java source files, be sure to run `gradlew tidy` to format the code.  Don't bother beforehand.
