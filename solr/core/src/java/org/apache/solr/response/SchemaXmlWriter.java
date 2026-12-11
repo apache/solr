@@ -50,6 +50,7 @@ import org.slf4j.LoggerFactory;
  * SolrException} with code {@code BAD_REQUEST}, and whitespace that an XML parser would normalize
  * is written as a character reference.
  *
+ * @see <a href="https://www.w3.org/TR/xml/#charsets">XML 1.0, section 2.2 Characters</a>
  * @lucene.internal
  */
 public class SchemaXmlWriter extends TextResponseWriter {

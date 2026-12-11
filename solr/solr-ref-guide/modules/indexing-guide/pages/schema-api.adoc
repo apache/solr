@@ -40,7 +40,7 @@ Prior to Solr 9, this xml file was referred to as `managed-schema` with no file 
 ====
 
 The API allows two output modes for all calls: JSON or XML.
-When requesting the complete schema, there is another output mode which is XML modeled after the managed-schema.xml file itself, which is in XML format.
+When requesting the complete schema, there is another output mode which is XML modeled after the managed-schema.xml file itself, which is in XML 1.0 format.
 
 A request containing only `add-field`, `add-dynamic-field`, and `add-copy-field` commands is applied without a core reload, which would otherwise pause indexing.
 Documents indexed after the command returns can use the new schema elements immediately.
@@ -48,12 +48,6 @@ In user-managed (standalone) mode, queries can use them as soon as the command r
 In SolrCloud, queries can use them after the next commit or soft commit opens a new searcher.
 Any other command, including a request mixing other commands with these, reloads the core, so avoid issuing those while the collection is under sustained indexing load.
 Previously indexed documents will *not* be automatically updated - they *must* be reindexed if existing index data uses schema elements that you changed.
-
-The schema is stored as XML, and XML 1.0 cannot store every character that a JSON string can hold.
-A command with a value that has such a character, for example `\u0000`, `\uFFFF` or an unpaired surrogate, fails with a 400 error that names the element, the attribute or entry, and the character.
-The stored schema stays as it was.
-Tab, newline and carriage return in a value are kept as they are.
-If an earlier version of Solr already saved such a character, see xref:#recover-invalid-characters[Recovering a Schema with Invalid Characters].
 
 .Reindex after schema modifications!
 [IMPORTANT]
@@ -857,43 +851,6 @@ If the problem persists, then you'll likely need to investigate the server logs 
 If you do not supply an `updateTimeoutSecs` parameter, the default behavior is for the receiving node to return immediately after persisting the updates to ZooKeeper.
 All other replicas will apply the updates asynchronously.
 Consequently, without supplying a timeout, your client application cannot be sure that all replicas have applied the changes.
-
-[#recover-invalid-characters]
-=== Recovering a Schema with Invalid Characters
-
-Earlier versions of Solr did not check the values in Schema API commands for characters that XML cannot store, and could save a managed schema that is not valid XML.
-If a collection or core fails to load after a restart, and the log shows `Error parsing the schema` with a message about an invalid XML character, the saved schema file has such a character.
-Characters U+FFFE and U+FFFF are the usual cause.
-Other characters that XML cannot store do not stop the schema from loading, but come back as different text, for example `#1;` in place of a control character.
-
-A schema in this state cannot be read or changed with the Schema API, because the Schema API works on the schema that Solr has loaded.
-A node that was running before the schema was saved keeps its old schema, but its next Schema API change fails for the same reason.
-Fix the file instead:
-
-. Copy the managed schema out of ZooKeeper, where `<name>` is the name of the configset:
-+
-[source,bash]
-----
-bin/solr zk cp zk:/configs/<name>/managed-schema.xml ./managed-schema.xml
-----
-+
-In user-managed (standalone) mode, the file is `managed-schema.xml` in the `conf` directory of the core.
-. Find the characters.
-`xmllint --noout managed-schema.xml` reports the line of the first one.
-Edit the file in a tool that shows control characters, since they are invisible in most editors.
-. Replace each invalid character with the value that you meant, or remove it.
-The original value is not recoverable from the file, so check any field default, field type argument or metadata value on the lines that you changed.
-. Check the file again with `xmllint --noout managed-schema.xml`, and copy it back:
-+
-[source,bash]
-----
-bin/solr zk cp ./managed-schema.xml zk:/configs/<name>/managed-schema.xml
-----
-. Reload the collection, or the core in user-managed mode.
-A replica that failed to load is loaded again by the reload.
-If a replica is still down, restart its node.
-
-After this the Schema API works again, and Solr rejects any new value with such a character when it is submitted.
 
 == Retrieve Schema Information
 
