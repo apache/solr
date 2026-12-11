@@ -27,11 +27,11 @@
 == Synopsis
 
 ....
-bin/solr auth [-hv] --auth-conf-dir=DIR [--block-unknown=true|false]
-              [--prompt=true|false] [-s=<solrConnection>] [--solr-url=<solrUrl>]
-              [--type=TYPE] [-u=<credentials>]
-              [--update-include-file-only=true|false] [-z=<zkHost>]
-              enable|disable|migrate
+bin/solr auth [-hv] [--confirm-upgraded] --auth-conf-dir=DIR
+              [--block-unknown=true|false] [--prompt=true|false]
+              [-s=<solrConnection>] [--solr-url=<solrUrl>] [--type=TYPE]
+              [-u=<credentials>] [--update-include-file-only=true|false]
+              [-z=<zkHost>] enable|disable|migrate|rollback
 ....
 
 // end::picocli-generated-man-section-synopsis[]
@@ -39,7 +39,7 @@ bin/solr auth [-hv] --auth-conf-dir=DIR [--block-unknown=true|false]
 // tag::picocli-generated-man-section-description[]
 == Description
 
-Enables or disables authentication, or migrates a SolrCloud Basic configuration to MultiAuth.
+Enables or disables authentication, or converts a SolrCloud Basic configuration between legacy Basic and MultiAuth.
 
 // end::picocli-generated-man-section-description[]
 
@@ -51,6 +51,9 @@ Enables or disables authentication, or migrates a SolrCloud Basic configuration 
 
 *--block-unknown*=_true|false_::
   Blocks all access for unknown users (requires authentication for all endpoints).
+
+*--confirm-upgraded*::
+  Confirm all SolrCloud nodes are upgraded and older nodes are prevented from joining during migration.
 
 *-h*, *--help*::
   Print this help message and exit.
@@ -84,8 +87,8 @@ Enables or disables authentication, or migrates a SolrCloud Basic configuration 
 // tag::picocli-generated-man-section-arguments[]
 == Arguments
 
-_enable|disable|migrate_::
-  Whether to enable, disable, or migrate authentication.
+_enable|disable|migrate|rollback_::
+  Whether to enable, disable, migrate, or roll back authentication.
 
 // end::picocli-generated-man-section-arguments[]
 
@@ -114,7 +117,11 @@ _enable|disable|migrate_::
   bin/solr auth disable
 
 [%hardbreaks]
-  # Migrate the shared configuration after every SolrCloud node has been upgraded
-  bin/solr auth migrate --zk-host localhost:2181
+  # Migrate after upgrading all SolrCloud nodes and blocking older nodes from joining
+  bin/solr auth migrate --confirm-upgraded --zk-host localhost:2181
+
+[%hardbreaks]
+  # Convert the current security configuration before downgrading
+  bin/solr auth rollback --zk-host localhost:2181
 
 // end::picocli-generated-man-section-footer[]

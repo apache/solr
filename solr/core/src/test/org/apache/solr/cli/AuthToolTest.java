@@ -24,9 +24,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import org.apache.commons.io.file.PathUtils;
 import org.apache.solr.cloud.SolrCloudTestCase;
+import org.apache.solr.common.cloud.SolrZkClient.CuratorOpBuilder;
 import org.apache.solr.security.Sha256AuthenticationProvider;
+import org.apache.zookeeper.KeeperException;
 import org.apache.zookeeper.data.Stat;
 import org.junit.After;
 import org.junit.Before;
@@ -70,7 +73,7 @@ public class AuthToolTest extends SolrCloudTestCase {
   }
 
   @Test
-  public void testEnableAuth() throws Exception {
+  public void testEnableAuthUsesLegacyFormatOnUpgradedCluster() throws Exception {
     Path solrIncludeFile = Files.createFile(dir.resolve("solrIncludeFile.txt"));
     String[] args = {
       "auth",
@@ -89,15 +92,16 @@ public class AuthToolTest extends SolrCloudTestCase {
     assertEquals(0, runTool(args, AuthTool.class));
     var config =
         new ObjectMapper().readTree(cluster.getZkClient().getData("/security.json", null, null));
-    assertEquals(2, config.get("formatVersion").asInt());
-    assertEquals("solr.MultiAuthPlugin", config.at("/authentication/class").asText());
-    assertTrue(config.at("/authentication/schemes/0/blockUnknown").asBoolean());
-    assertTrue(config.at("/authentication/schemes/0/credentials/solr").isTextual());
-    assertTrue(config.at("/authorization/schemes/0/user-role/solr").isArray());
+    assertFalse(config.has("formatVersion"));
+    assertEquals("solr.BasicAuthPlugin", config.at("/authentication/class").asText());
+    assertEquals("solr.RuleBasedAuthorizationPlugin", config.at("/authorization/class").asText());
+    assertTrue(config.at("/authentication/blockUnknown").asBoolean());
+    assertTrue(config.at("/authentication/credentials/solr").isTextual());
+    assertTrue(config.at("/authorization/user-role/solr").isArray());
   }
 
   @Test
-  public void testEnableAuthUsesLegacyFormatWithoutCapability() throws Exception {
+  public void testMigrationWriteRejectsChangedRegistration() throws Exception {
     var zk = cluster.getZkClient();
     var liveNodes = zk.getChildren("/live_nodes", null);
     assertEquals(1, liveNodes.size());
@@ -105,20 +109,26 @@ public class AuthToolTest extends SolrCloudTestCase {
     byte[] original = zk.getData(livePath, null, null);
     var mapper = new ObjectMapper();
     var registration = (ObjectNode) mapper.readTree(original);
+    assertTrue(registration.has(LIVE_NODE_SECURITY_CONFIG_VERSIONS));
+    byte[] unchanged = "{}".getBytes(StandardCharsets.UTF_8);
+    zk.makePath("/security.json", unchanged, false);
+    var stat = new Stat();
+    zk.getData("/security.json", null, stat);
+
+    var operations = new ArrayList<CuratorOpBuilder>();
+    AuthTool.addMultiAuthReadinessChecks(zk, operations);
+    operations.add(
+        op ->
+            op.setData()
+                .withVersion(stat.getVersion())
+                .forPath(
+                    "/security.json", "{\"formatVersion\":2}".getBytes(StandardCharsets.UTF_8)));
+
     registration.remove(LIVE_NODE_SECURITY_CONFIG_VERSIONS);
     zk.setData(livePath, mapper.writeValueAsBytes(registration));
     try {
-      Path includeFile = Files.createFile(dir.resolve("legacyEnableInclude.txt"));
-      String[] args = {
-        "auth", "enable", "--zk-host", zk.getZkServerAddress(),
-        "--auth-conf-dir", dir.toString(), "--solr-include-file", includeFile.toString(),
-        "--credentials", "solr:solrRocks"
-      };
-      assertEquals(0, runTool(args, AuthTool.class));
-      var config = mapper.readTree(zk.getData("/security.json", null, null));
-      assertFalse(config.has("formatVersion"));
-      assertEquals("solr.BasicAuthPlugin", config.at("/authentication/class").asText());
-      assertEquals("solr.RuleBasedAuthorizationPlugin", config.at("/authorization/class").asText());
+      expectThrows(KeeperException.BadVersionException.class, () -> zk.multi(operations));
+      assertArrayEquals(unchanged, zk.getData("/security.json", null, null));
     } finally {
       zk.setData(livePath, original);
     }
@@ -155,6 +165,7 @@ public class AuthToolTest extends SolrCloudTestCase {
     String[] args = {
       "auth",
       "migrate",
+      "--confirm-upgraded",
       "--zk-host",
       zk.getZkServerAddress(),
       "--auth-conf-dir",
@@ -162,6 +173,12 @@ public class AuthToolTest extends SolrCloudTestCase {
       "--solr-include-file",
       includeFile.toString()
     };
+
+    var unconfirmed = new ArrayList<>(List.of(args));
+    assertTrue(unconfirmed.remove("--confirm-upgraded"));
+    assertNotEquals(0, runTool(unconfirmed.toArray(String[]::new), AuthTool.class));
+    assertArrayEquals(
+        legacy.getBytes(StandardCharsets.UTF_8), zk.getData("/security.json", null, null));
 
     assertEquals(0, runTool(args, AuthTool.class));
     var version = new Stat();
@@ -184,6 +201,67 @@ public class AuthToolTest extends SolrCloudTestCase {
     assertEquals(0, runTool(args, AuthTool.class));
     var retried = new Stat();
     assertArrayEquals(migrated, zk.getData("/security.json", null, retried));
+    assertEquals(version.getVersion(), retried.getVersion());
+  }
+
+  @Test
+  public void testRollbackWritesCurrentPolicyAndCanBeRetried() throws Exception {
+    String rotatedHash = Sha256AuthenticationProvider.getSaltedHashedValue("rotated-password");
+    String current =
+        """
+        {
+          "formatVersion": 2,
+          "authentication": {
+            "class": "solr.MultiAuthPlugin",
+            "schemes": [{"scheme": "basic", "class": "solr.BasicAuthPlugin",
+              "blockUnknown": true, "realm": "operators", "forwardCredentials": true,
+              "credentials": {"operator": "%s"}}],
+            "": {"v": 1}
+          },
+          "authorization": {
+            "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+            "schemes": [{"scheme": "basic", "class": "solr.RuleBasedAuthorizationPlugin",
+              "user-role": {"operator": "superadmin"}}],
+            "permissions": [{"name": "security-edit", "role": "superadmin", "id": "kept-id"}]
+          }
+        }
+        """
+            .formatted(rotatedHash);
+    var zk = cluster.getZkClient();
+    zk.makePath("/security.json", current.getBytes(StandardCharsets.UTF_8), false);
+    String[] args = {
+      "auth",
+      "rollback",
+      "--zk-host",
+      zk.getZkServerAddress(),
+      "--auth-conf-dir",
+      dir.toString(),
+      "--solr-include-file",
+      dir.resolve("rollbackInclude.txt").toString()
+    };
+
+    assertEquals(0, runTool(args, AuthTool.class));
+    var version = new Stat();
+    byte[] rolledBack = zk.getData("/security.json", null, version);
+    var mapper = new ObjectMapper();
+    var before = mapper.readTree(current);
+    var after = mapper.readTree(rolledBack);
+    assertFalse(after.has("formatVersion"));
+    assertEquals("solr.BasicAuthPlugin", after.at("/authentication/class").asText());
+    assertEquals("solr.RuleBasedAuthorizationPlugin", after.at("/authorization/class").asText());
+    for (String key : new String[] {"blockUnknown", "forwardCredentials", "realm", "credentials"}) {
+      assertEquals(
+          before.at("/authentication/schemes/0/" + key), after.at("/authentication/" + key));
+    }
+    assertEquals(
+        before.at("/authorization/schemes/0/user-role"), after.at("/authorization/user-role"));
+    assertEquals(before.at("/authorization/permissions"), after.at("/authorization/permissions"));
+    assertEquals(version.getVersion(), after.at("/authentication//v").asInt());
+    assertEquals(version.getVersion(), after.at("/authorization//v").asInt());
+
+    assertEquals(0, runTool(args, AuthTool.class));
+    var retried = new Stat();
+    assertArrayEquals(rolledBack, zk.getData("/security.json", null, retried));
     assertEquals(version.getVersion(), retried.getVersion());
   }
 

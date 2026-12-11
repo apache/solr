@@ -115,7 +115,6 @@ public class RollingUpgradeTest extends SolrTestCase {
   private static final String ADMIN = "rolling-admin:rolling-admin-password";
   private static final String READER = "rolling-reader:rolling-reader-password";
   private static final String ROTATED_READER = "rolling-reader:rotated-reader-password";
-  private static final String BACKUP = "/var/solr/security-before-migration.json";
 
   /** How long Testcontainers waits for a node's port to listen before giving up. */
   private static final Duration STARTUP_TIMEOUT = Duration.ofMinutes(2);
@@ -198,7 +197,7 @@ public class RollingUpgradeTest extends SolrTestCase {
                   "authorization",
                   ADMIN,
                   "{\"set-user-role\":{\"rolling-reader\":\"search\"}}"));
-          assertSecurity(nodes, false);
+          assertSecurity(nodes, false, READER);
         }
 
         // Creating a Collection
@@ -236,12 +235,13 @@ public class RollingUpgradeTest extends SolrTestCase {
               endImage, node == node1 ? null : node1.zkAddress(), pullPolicyFor(endImage));
           node.assertStarted(30_000, secured);
           if (secured) {
-            assertSecurity(nodes, false);
+            assertSecurity(nodes, false, READER);
             awaitHealthy(node1, true);
             assertIndexedDocument(node, READER);
             if (node == node3) {
-              assertCutoverRefused(node3, node1, "does not advertise support");
-              assertSecurity(nodes, false);
+              assertCutoverRefused(
+                  node3, node1, "does not advertise support", "--confirm-upgraded");
+              assertSecurity(nodes, false, READER);
               assertExec(
                   securityEdit(
                       node3,
@@ -261,18 +261,18 @@ public class RollingUpgradeTest extends SolrTestCase {
           Node offline = replicaHostFrom(placements.getStdout(), List.of(node3, node2));
           offline.stop();
           awaitLiveNodes(node1, 2);
-          assertCutoverRefused(node1, node1, "Bring replica hosts online");
+          assertCutoverRefused(node1, node1, "Bring replica hosts online", "--confirm-upgraded");
           offline.create(endImage, node1.zkAddress(), pullPolicyFor(endImage));
           offline.start();
           offline.assertStarted(30_000, true);
           awaitLiveNodes(node1, 3);
-          assertSecurity(nodes, false);
+          assertSecurity(nodes, false, READER);
 
+          assertCutoverRefused(node1, node1, "Migration requires --confirm-upgraded");
           assertExec(
               node1.execAsSolr(
-                  "solr", "zk", "cp", "zk:/security.json", BACKUP, "--zk-host", node1.zkAddress()));
-          assertExec(node1.execAsSolr("solr", "auth", "migrate", "--zk-host", node1.zkAddress()));
-          assertSecurity(nodes, true);
+                  "solr", "auth", "migrate", "--confirm-upgraded", "--zk-host", node1.zkAddress()));
+          assertSecurity(nodes, true, READER);
           awaitReaderRole(node2, "mixed-version");
           new TimeOut(30, TimeUnit.SECONDS, TimeSource.NANO_TIME)
               .waitFor(
@@ -286,7 +286,8 @@ public class RollingUpgradeTest extends SolrTestCase {
                               .getExitCode()
                           == 0);
           var repeated =
-              node1.execAsSolr("solr", "auth", "migrate", "--zk-host", node1.zkAddress());
+              node1.execAsSolr(
+                  "solr", "auth", "migrate", "--confirm-upgraded", "--zk-host", node1.zkAddress());
           assertExec(repeated);
           assertTrue(repeated.getStdout().contains("already uses MultiAuth"));
           awaitReaderRole(node2, "after-migration");
@@ -317,12 +318,19 @@ public class RollingUpgradeTest extends SolrTestCase {
 
         if (secured) {
           assertExec(
-              node1.execAsSolr(
-                  "solr", "zk", "cp", BACKUP, "zk:/security.json", "--zk-host", node1.zkAddress()));
-          assertSecurity(nodes, false);
-          awaitReaderRole(node2, "mixed-version");
-          awaitReadResponse(node2, READER, "200");
-          awaitReadResponse(node2, ROTATED_READER, "401");
+              securityEdit(
+                  node1, "authorization", ADMIN, "{\"set-user-role\":{\"rolling-reader\":null}}"));
+          for (Node node : nodes) {
+            awaitReadResponse(node, READER, "401");
+            awaitReadResponse(node, ROTATED_READER, "403");
+          }
+
+          assertExec(node1.execAsSolr("solr", "auth", "rollback", "--zk-host", node1.zkAddress()));
+          assertSecurity(nodes, false, ROTATED_READER);
+          for (Node node : nodes) {
+            awaitReadResponse(node, READER, "401");
+            awaitReadResponse(node, ROTATED_READER, "403");
+          }
 
           // Start an old binary with a clean data volume to isolate security configuration
           // rollback.
@@ -332,8 +340,10 @@ public class RollingUpgradeTest extends SolrTestCase {
           old.create(beginImage, node1.zkAddress(), pullPolicyFor(beginImage));
           old.start();
           old.assertStarted(30_000, true);
-          assertSecurity(List.of(old), false);
-          assertIndexedDocument(old, READER);
+          assertSecurity(List.of(old), false, ROTATED_READER);
+          assertIndexedDocument(old, ADMIN);
+          awaitReadResponse(old, READER, "401");
+          awaitReadResponse(old, ROTATED_READER, "403");
         }
 
         failed = false;
@@ -409,13 +419,17 @@ public class RollingUpgradeTest extends SolrTestCase {
     }
   }
 
-  private static void assertCutoverRefused(Node cliNode, Node zkNode, String reason) {
+  private static void assertCutoverRefused(
+      Node cliNode, Node zkNode, String reason, String... migrationOptions) {
     String before = "/tmp/security-before-refusal.json";
     String after = "/tmp/security-after-refusal.json";
     assertExec(
         cliNode.execAsSolr(
             "solr", "zk", "cp", "zk:/security.json", before, "--zk-host", zkNode.zkAddress()));
-    var attempt = cliNode.execAsSolr("solr", "auth", "migrate", "--zk-host", zkNode.zkAddress());
+    var migration =
+        new ArrayList<>(List.of("solr", "auth", "migrate", "--zk-host", zkNode.zkAddress()));
+    migration.addAll(List.of(migrationOptions));
+    var attempt = cliNode.execAsSolr(migration.toArray(String[]::new));
     assertNotEquals(0, attempt.getExitCode());
     assertTrue(
         "Expected cutover refusal: " + attempt.getStdout() + attempt.getStderr(),
@@ -559,7 +573,7 @@ public class RollingUpgradeTest extends SolrTestCase {
             });
   }
 
-  private static void assertSecurity(List<Node> nodes, boolean migrated)
+  private static void assertSecurity(List<Node> nodes, boolean migrated, String readerCredential)
       throws InterruptedException, TimeoutException {
     String endpoint = "/solr/admin/authorization";
     String role = "{\"rolling-reader\":\"search\"}";
@@ -573,7 +587,7 @@ public class RollingUpgradeTest extends SolrTestCase {
           curl(
               node,
               endpoint,
-              READER,
+              readerCredential,
               "-sS",
               "-o",
               "/dev/null",

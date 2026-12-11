@@ -800,8 +800,7 @@ For Basic Authentication the script provides https://github.com/apache/solr/blob
 === Enabling Basic Authentication
 
 The command `bin/solr auth enable` configures Basic Authentication for the user interface, CLI, and API clients.
-It uses a single `basic` scheme in MultiAuth when every live node supports that format and every replica host is online.
-For an empty or mixed-version cluster, the command writes the legacy Basic configuration.
+It writes a legacy Basic configuration that can be used during a rolling upgrade.
 
 NOTE: This command currently requires SolrCloud mode — it uploads the generated `security.json` to ZooKeeper so that all nodes pick it up automatically.
 For user-managed (standalone) clusters, you must create the `security.json` file manually and place it in each node's Solr home directory.
@@ -948,8 +947,10 @@ This is where any credentials or authentication configuration files (e.g. basicA
 
 === Migrating a Basic Authentication Configuration
 
-Run `bin/solr auth migrate --zk-host <HOST>` after all SolrCloud nodes support single-scheme MultiAuth.
+Run `bin/solr auth migrate --confirm-upgraded --zk-host <HOST>` after upgrading all SolrCloud nodes and preventing older nodes from joining.
 See xref:authentication-and-authorization-plugins.adoc#migrating-an-existing-basic-configuration[the migration procedure].
+Use `bin/solr auth rollback --zk-host <HOST>` to convert the current policy back to legacy Basic before starting older nodes.
+See xref:authentication-and-authorization-plugins.adoc#converting-the-security-configuration-before-a-solrcloud-downgrade[the security configuration downgrade procedure].
 
 === Disabling Basic Authentication
 

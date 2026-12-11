@@ -95,7 +95,7 @@ The authorization scheme maps users to roles, with permissions shared at the top
 
 === In a SolrCloud Cluster
 
-Use `bin/solr auth enable` to create a Basic configuration with one named scheme, or prepare a `security.json` for the plugins you use.
+Use `bin/solr auth enable` to create a legacy Basic configuration, or prepare a `security.json` for the plugins you use.
 For manual setup, upload the file to ZooKeeper:
 
 
@@ -119,25 +119,46 @@ The version data is found at the end of the `security.json` file, and will appea
 === Migrating an Existing Basic Configuration
 
 For SolrCloud, keep the existing `security.json` in ZooKeeper while nodes are on different Solr versions.
-After all nodes have been upgraded to a version that supports a single MultiAuth scheme, save a copy of the existing file, then run:
+Before migrating, upgrade every node, including nodes without replicas.
+Use your deployment controls to prevent older binaries from starting or joining.
+Keep node membership and replica placement stable until you verify that every node has loaded the migrated configuration.
+Then run:
 
 [source,bash]
 ----
-bin/solr auth migrate --zk-host localhost:2181
+bin/solr auth migrate --confirm-upgraded --zk-host localhost:2181
 ----
 
 The command converts existing `BasicAuthPlugin` and `RuleBasedAuthorizationPlugin` configurations to one named `basic` scheme.
 It preserves credentials, role mappings, and permission order.
 It writes `formatVersion: 2` and updates both sections in one version-checked ZooKeeper write.
 It checks that every live node advertises support for the new format and that every replica host is online.
-Keep cluster membership stable during cutover, and upgrade any offline nodes without replicas before allowing them to rejoin.
+ZooKeeper verifies the sampled live-node registrations when the command writes the configuration.
+Use `--confirm-upgraded` only after the deployment controls above are in place.
+Those controls prevent older binaries from joining after the command reads membership.
 Solr continues to read unversioned configurations, and the command can be run again after a successful migration.
-For a rollback to nodes that require the old layout, pause security edits and restore the saved file before starting those nodes.
-Reconcile any security edits made since the backup, including password rotations and role removals, before resuming normal operation.
 
 In a single `basic` scheme, the security edit APIs accept both legacy Basic payloads and commands wrapped with the scheme name.
 Security reads expose the current MultiAuth layout, and permission commands operate on the shared permission list.
 See xref:basic-authentication-plugin.adoc#edit-plugin-configuration-using-the-multiauthplugin[Basic authentication commands with MultiAuth].
+
+=== Converting the Security Configuration Before a SolrCloud Downgrade
+
+Pause security edits while changing the shared format.
+Run this command with the upgraded CLI before starting any older nodes:
+
+[source,bash]
+----
+bin/solr auth rollback --zk-host localhost:2181
+----
+
+The command converts the current version 2 single-Basic policy to the legacy layout in one version-checked ZooKeeper write.
+It carries forward changes made since migration, including password rotations, user-role removals, and changes to permissions.
+If a concurrent security edit changes the file, the command fails and you can retry against the latest policy.
+For configurations with additional schemes or wrapper settings, the command refuses conversion so that you can plan a policy change separately.
+Verify the legacy plugins are active and the current access policy is enforced before starting older nodes.
+This operation only changes the security configuration.
+Follow the downgrade guidance for other parts of the cluster, including index compatibility.
 
 === In a User-Managed Cluster or Standalone Installation
 
