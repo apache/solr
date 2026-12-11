@@ -30,4 +30,21 @@ public class UpgradeCoreIndexRequestBody {
           "updateChain to be used for reindexing during index upgrade if you don't want to use the one used by /update by default")
   @JsonProperty
   public String updateChain;
+
+  @Schema(
+      description =
+          "Maximum number of reindexing passes over the remaining older-format segments. A pass"
+              + " leaves a document in place when a concurrent update changed it after the pass"
+              + " read it (for example an in-place docValues update), and the next pass retries"
+              + " it. Defaults to 5.")
+  @JsonProperty
+  public Integer maxPasses;
+
+  @Schema(
+      description =
+          "When true, only checks whether the index contains old-format segments without performing"
+              + " any upgrade. Returns the number of segments needing upgrade and whether the index"
+              + " is already at the current Lucene format. No writes are performed.")
+  @JsonProperty
+  public Boolean checkOnly;
 }
