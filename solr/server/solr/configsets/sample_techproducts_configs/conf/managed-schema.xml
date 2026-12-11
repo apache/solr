@@ -46,6 +46,13 @@
 -->
 
 <schema name="example" version="1.7">
+  <meta>
+    <str name="dc:title">Solr techproducts sample schema</str>
+    <str name="dc:description">Schema of the techproducts sample data: electronics products, books and rich documents extracted with Solr Cell.</str>
+  </meta>
+
+
+
   <!-- attribute "name" is the name of this schema and is only used for display purposes.
        version="x.y" is Solr's version number for the schema syntax and
        semantics.  It should not normally be changed by applications.
@@ -114,12 +121,22 @@
       or Solr won't start. _version_ and update log are required for SolrCloud
    -->
    <!-- doc values are enabled by default for primitive types such as long so we don't index the version field  -->
-   <field name="_version_" type="plong" indexed="false" stored="false"/>
+   <field name="_version_" type="plong" indexed="false" stored="false">
+     <meta>
+       <str name="dc:description">Document version, used for optimistic concurrency and SolrCloud replication. Assigned by Solr; send it only in update requests that need a version check.</str>
+       <bool name="ext:system">true</bool>
+     </meta>
+   </field>
 
    <!-- points to the root document of a block of nested documents. Required for nested
       document support, may be removed otherwise
    -->
-   <field name="_root_" type="string" indexed="true" stored="false" />
+   <field name="_root_" type="string" indexed="true" stored="false">
+     <meta>
+       <str name="dc:description">Id of the root document of a nested (parent/child) block. Set by Solr when indexing; used by block-join queries and atomic updates of child documents. Can be removed if you don't index nested documents.</str>
+       <bool name="ext:system">true</bool>
+     </meta>
+   </field>
 
    <!-- Only remove the "id" field if you have a very good reason to. While not strictly
      required, it is highly recommended. A <uniqueKey> is present in almost all Solr
@@ -130,21 +147,47 @@
      in a compatible way. Any analysis applied to the <uniqueKey> should _not_ produce multiple
      tokens
    -->
-   <field name="id" type="string" indexed="true" stored="true" required="true" multiValued="false" />
+   <field name="id" type="string" indexed="true" stored="true" required="true" multiValued="false">
+     <meta><str name="dc:description">Unique document key (uniqueKey). Indexing a document with an existing id replaces the old one.</str></meta>
+   </field>
 
    <field name="sku" type="text_en_splitting_tight" indexed="true" stored="true" omitNorms="true"/>
-   <field name="name" type="text_general" indexed="true" stored="true" uninvertible="true"/>
-   <field name="manu" type="text_gen_sort" indexed="true" stored="true" omitNorms="true" multiValued="false" useDocValuesAsStored="true"/>
-   <field name="cat" type="string" indexed="true" stored="true" multiValued="true"/>
-   <field name="features" type="text_general" indexed="true" stored="true" multiValued="true" uninvertible="true"/>
-   <field name="includes" type="text_general" indexed="true" stored="true" termVectors="true" termPositions="true" termOffsets="true" uninvertible="true" />
+   <field name="name" type="text_general" indexed="true" stored="true" uninvertible="true">
+     <meta><str name="dc:description">Name of a product or book, for example Solr, the Enterprise Search Server.</str></meta>
+   </field>
+   <field name="manu" type="text_gen_sort" indexed="true" stored="true" omitNorms="true" multiValued="false" useDocValuesAsStored="true">
+     <meta><str name="dc:description">Name of the manufacturer of a product, for example Apache Software Foundation.</str></meta>
+   </field>
+   <field name="cat" type="string" indexed="true" stored="true" multiValued="true">
+     <meta><str name="dc:description">Category labels of a product or book, for example electronics, memory, software or paperback.</str></meta>
+   </field>
+   <field name="features" type="text_general" indexed="true" stored="true" multiValued="true" uninvertible="true">
+     <meta><str name="dc:description">Feature descriptions of a product, one feature per value, for example Optimized for High Volume Web Traffic.</str></meta>
+   </field>
+   <field name="includes" type="text_general" indexed="true" stored="true" termVectors="true" termPositions="true" termOffsets="true" uninvertible="true">
+     <meta><str name="dc:description">What is delivered with a product, for example USB cable, battery or earbud headphones.</str></meta>
+   </field>
 
-   <field name="weight" type="pfloat" indexed="true" stored="true"/>
-   <field name="price"  type="pfloat" indexed="true" stored="true"/>
-   <field name="popularity" type="pint" indexed="true" stored="true" />
-   <field name="inStock" type="boolean" indexed="true" stored="true" />
+   <field name="weight" type="pfloat" indexed="true" stored="true">
+     <meta><str name="dc:description">Weight of a product.</str></meta>
+   </field>
+   <field name="price"  type="pfloat" indexed="true" stored="true">
+     <meta><str name="dc:description">Price of a product or book. The copyField into price_c also keeps it as an amount with a currency.</str></meta>
+   </field>
+   <field name="popularity" type="pint" indexed="true" stored="true">
+     <meta><str name="dc:description">Popularity of a product, as a whole number; the sample data uses 0 to 10, where a higher number is more popular.</str></meta>
+   </field>
+   <field name="inStock" type="boolean" indexed="true" stored="true">
+     <meta><str name="dc:description">Whether a product or book is in stock.</str></meta>
+   </field>
 
-   <field name="store" type="location" indexed="true" stored="true"/>
+   <field name="store" type="location" indexed="true" stored="true">
+     <meta>
+       <str name="dc:description">Location of the store that sells a product, as latitude,longitude.</str>
+       <str name="dc:spatial">Geodetic point (latitude, longitude)</str>
+       <str name="dc:format">lat,lon</str>
+     </meta>
+   </field>
 
    <!-- Common metadata fields, named specifically to match up with
      SolrCell metadata when parsing rich documents such as Word, PDF.
@@ -154,44 +197,88 @@
        "content_type": From the HTTP headers of incoming stream
        "resourcename": From SolrCell request param resource.name
    -->
-   <field name="title" type="text_gen_sort" indexed="true" stored="true" multiValued="true"/>
-   <field name="subject" type="text_gen_sort" indexed="true" stored="true" multiValued="false"/>
-   <field name="description" type="text_general" indexed="true" stored="true"/>
-   <field name="comments" type="text_general" indexed="true" stored="true"/>
-   <field name="author" type="text_gen_sort" indexed="true" stored="true" multiValued="false"/>
-   <field name="keywords" type="text_general" indexed="true" stored="true"/>
-   <field name="category" type="text_general" indexed="true" stored="true"/>
-   <field name="resourcename" type="text_general" indexed="true" stored="true"/>
-   <field name="url" type="text_general" indexed="true" stored="true"/>
-   <field name="content_type" type="string" indexed="true" stored="true" multiValued="true"/>
-   <field name="last_modified" type="pdate" indexed="true" stored="true"/>
-   <field name="links" type="string" indexed="true" stored="true" multiValued="true"/>
+   <field name="title" type="text_gen_sort" indexed="true" stored="true" multiValued="true">
+     <meta><str name="dc:description">Title of a rich document, as extracted by Solr Cell.</str></meta>
+   </field>
+   <field name="subject" type="text_gen_sort" indexed="true" stored="true" multiValued="false">
+     <meta><str name="dc:description">Subject of a rich document, as extracted by Solr Cell.</str></meta>
+   </field>
+   <field name="description" type="text_general" indexed="true" stored="true">
+     <meta><str name="dc:description">Description of a rich document, as extracted by Solr Cell.</str></meta>
+   </field>
+   <field name="comments" type="text_general" indexed="true" stored="true">
+     <meta><str name="dc:description">Comments stored in a rich document, as extracted by Solr Cell.</str></meta>
+   </field>
+   <field name="author" type="text_gen_sort" indexed="true" stored="true" multiValued="false">
+     <meta><str name="dc:description">Author of a book or of a rich document.</str></meta>
+   </field>
+   <field name="keywords" type="text_general" indexed="true" stored="true">
+     <meta><str name="dc:description">Keywords of a rich document, as extracted by Solr Cell.</str></meta>
+   </field>
+   <field name="category" type="text_general" indexed="true" stored="true">
+     <meta><str name="dc:description">Category of a rich document, as extracted by Solr Cell.</str></meta>
+   </field>
+   <field name="resourcename" type="text_general" indexed="true" stored="true">
+     <meta><str name="dc:description">Name of the resource a rich document came from, taken from the Solr Cell request parameter resource.name.</str></meta>
+   </field>
+   <field name="url" type="text_general" indexed="true" stored="true">
+     <meta><str name="dc:description">Address (URL) of a rich document, as extracted by Solr Cell.</str></meta>
+   </field>
+   <field name="content_type" type="string" indexed="true" stored="true" multiValued="true">
+     <meta><str name="dc:description">Content type (MIME type) of a rich document, taken from the HTTP headers of the incoming stream.</str></meta>
+   </field>
+   <field name="last_modified" type="pdate" indexed="true" stored="true">
+     <meta>
+       <str name="dc:description">Date a rich document was last modified, as extracted by Solr Cell.</str>
+       <str name="dc:temporal">A point in time, UTC, millisecond precision</str>
+       <str name="dc:format">yyyy-MM-ddTHH:mm:ss[.SSS]Z, for example 1995-12-31T23:59:59Z</str>
+       <str name="dc:conformsTo">XML Schema dateTime, a restricted subset of ISO 8601</str>
+     </meta>
+   </field>
+   <field name="links" type="string" indexed="true" stored="true" multiValued="true">
+     <meta><str name="dc:description">Links found in a rich document, as extracted by Solr Cell.</str></meta>
+   </field>
    <field name="_src_" type="string" indexed="false" stored="true"/>
 
    <!-- Main body of document extracted by SolrCell.
         NOTE: This field is not indexed by default, since it is also copied to "text"
         using copyField below. This is to save space. Use this field for returning and
         highlighting document content. Use the "text" field to search the content. -->
-   <field name="content" type="text_general" indexed="false" stored="true" multiValued="true"/>
+   <field name="content" type="text_general" indexed="false" stored="true" multiValued="true">
+     <meta><str name="dc:description">Main body of a rich document, as extracted by Solr Cell. Use it to return and highlight the content, and search the text field instead.</str></meta>
+   </field>
 
 
    <!-- catchall field, containing all other searchable text fields (implemented
         via copyField further on in this schema  -->
-   <field name="text" type="text_general" indexed="true" stored="false" multiValued="true"/>
+   <field name="text" type="text_general" indexed="true" stored="false" multiValued="true">
+     <meta><str name="dc:description">Catch-all search field and the default search field (df). Filled by copyField from cat, name, manu, features, includes, title, author, description, keywords, content, content_type, resourcename and url.</str></meta>
+   </field>
 
    <!-- catchall text field that indexes tokens both normally and in reverse for efficient
         leading wildcard queries. -->
-   <field name="text_rev" type="text_general_rev" indexed="true" stored="false" multiValued="true"/>
+   <field name="text_rev" type="text_general_rev" indexed="true" stored="false" multiValued="true">
+     <meta><str name="dc:description">Catch-all text that is also indexed in reverse, for efficient leading-wildcard queries. Nothing fills it unless you add a copyField.</str></meta>
+   </field>
 
    <!-- non-tokenized version of manufacturer to make it easier to sort or group
         results by manufacturer.  copied from "manu" via copyField -->
-   <field name="manu_exact" type="string" indexed="false" stored="false" />
+   <field name="manu_exact" type="string" indexed="false" stored="false">
+     <meta><str name="dc:description">Exact copy of manu as a single term, for sorting or grouping results by manufacturer. Filled by copyField.</str></meta>
+   </field>
 
    <!-- non-tokenized version of name to make it easier to sort or group
         results by product name.  copied from "name" via copyField -->
-   <field name="name_exact" type="string" indexed="false" stored="false" />
+   <field name="name_exact" type="string" indexed="false" stored="false">
+     <meta><str name="dc:description">Exact copy of name as a single term, for sorting or grouping results by product name. Filled by copyField.</str></meta>
+   </field>
 
-   <field name="payloads" type="payloads" indexed="true" stored="true"/>
+   <field name="payloads" type="payloads" indexed="true" stored="true">
+     <meta>
+       <str name="dc:description">Tokens with a float payload, written term|payload as in electronics|0.9 memory|0.1, for payload scoring.</str>
+       <str name="dc:format">term|0.9</str>
+     </meta>
+   </field>
 
 
    <!-- Dynamic field definitions allow using convention over configuration
@@ -199,31 +286,116 @@
       EXAMPLE:  name="*_i" will match any field ending in _i (like myid_i, z_i)
       RESTRICTION: the glob-like pattern in the name attribute must have a "*" only at the start or the end.  -->
 
-   <dynamicField name="*_i"   type="pint"     indexed="true"  stored="true"/>
-   <dynamicField name="*_is"  type="pints"    indexed="true"  stored="true"/>
-   <dynamicField name="*_s"   type="string"   indexed="true"  stored="true" />
-   <dynamicField name="*_ss"  type="strings"  indexed="true"  stored="true"/>
-   <dynamicField name="*_l"   type="plong"    indexed="true"  stored="true"/>
-   <dynamicField name="*_ls"  type="plongs"   indexed="true"  stored="true"/>
-   <dynamicField name="*_b"   type="boolean"  indexed="true"  stored="true"/>
-   <dynamicField name="*_bs"  type="booleans" indexed="true"  stored="true"/>
-   <dynamicField name="*_f"   type="pfloat"   indexed="true"  stored="true"/>
-   <dynamicField name="*_fs"  type="pfloats"  indexed="true"  stored="true"/>
-   <dynamicField name="*_d"   type="pdouble"  indexed="true"  stored="true"/>
-   <dynamicField name="*_ds"  type="pdoubles" indexed="true"  stored="true"/>
-   <dynamicField name="*_dt"  type="pdate"    indexed="true"  stored="true"/>
-   <dynamicField name="*_dts" type="pdates"   indexed="true"  stored="true"/>
-   <dynamicField name="*_t"   type="text_general" indexed="true" stored="true" multiValued="false"/>
-   <dynamicField name="*_txt" type="text_general" indexed="true" stored="true"/>
+   <dynamicField name="*_i"   type="pint"     indexed="true"  stored="true">
+     <meta><str name="dc:description">32-bit integer.</str></meta>
+   </dynamicField>
+   <dynamicField name="*_is"  type="pints"    indexed="true"  stored="true">
+     <meta><str name="dc:description">32-bit integers, the plural counterpart of *_i.</str></meta>
+   </dynamicField>
+   <dynamicField name="*_s"   type="string"   indexed="true"  stored="true">
+     <meta>
+       <str name="dc:description">Exact-match string.</str>
+       <str name="dc:extent">Less than 32 KB per value</str>
+     </meta>
+   </dynamicField>
+   <dynamicField name="*_ss"  type="strings"  indexed="true"  stored="true">
+     <meta>
+       <str name="dc:description">Exact-match strings, the plural counterpart of *_s.</str>
+       <str name="dc:extent">Less than 32 KB per value</str>
+     </meta>
+   </dynamicField>
+   <dynamicField name="*_l"   type="plong"    indexed="true"  stored="true">
+     <meta><str name="dc:description">64-bit integer.</str></meta>
+   </dynamicField>
+   <dynamicField name="*_ls"  type="plongs"   indexed="true"  stored="true">
+     <meta><str name="dc:description">64-bit integers, the plural counterpart of *_l.</str></meta>
+   </dynamicField>
+   <dynamicField name="*_b"   type="boolean"  indexed="true"  stored="true">
+     <meta>
+       <str name="dc:description">Boolean.</str>
+       <str name="dc:format">true or false; a value starting with 1, t or T is true, any other is false</str>
+     </meta>
+   </dynamicField>
+   <dynamicField name="*_bs"  type="booleans" indexed="true"  stored="true">
+     <meta>
+       <str name="dc:description">Booleans, the plural counterpart of *_b.</str>
+       <str name="dc:format">true or false; a value starting with 1, t or T is true, any other is false</str>
+     </meta>
+   </dynamicField>
+   <dynamicField name="*_f"   type="pfloat"   indexed="true"  stored="true">
+     <meta>
+       <str name="dc:description">32-bit floating point number.</str>
+       <str name="dc:conformsTo">IEEE 754</str>
+     </meta>
+   </dynamicField>
+   <dynamicField name="*_fs"  type="pfloats"  indexed="true"  stored="true">
+     <meta>
+       <str name="dc:description">32-bit floating point numbers, the plural counterpart of *_f.</str>
+       <str name="dc:conformsTo">IEEE 754</str>
+     </meta>
+   </dynamicField>
+   <dynamicField name="*_d"   type="pdouble"  indexed="true"  stored="true">
+     <meta>
+       <str name="dc:description">64-bit floating point number.</str>
+       <str name="dc:conformsTo">IEEE 754</str>
+     </meta>
+   </dynamicField>
+   <dynamicField name="*_ds"  type="pdoubles" indexed="true"  stored="true">
+     <meta>
+       <str name="dc:description">64-bit floating point numbers, the plural counterpart of *_d.</str>
+       <str name="dc:conformsTo">IEEE 754</str>
+     </meta>
+   </dynamicField>
+   <dynamicField name="*_dt"  type="pdate"    indexed="true"  stored="true">
+     <meta>
+       <str name="dc:description">UTC date and time.</str>
+       <str name="dc:temporal">A point in time, UTC, millisecond precision</str>
+       <str name="dc:format">yyyy-MM-ddTHH:mm:ss[.SSS]Z, for example 1995-12-31T23:59:59Z</str>
+       <str name="dc:conformsTo">XML Schema dateTime, a restricted subset of ISO 8601</str>
+     </meta>
+   </dynamicField>
+   <dynamicField name="*_dts" type="pdates"   indexed="true"  stored="true">
+     <meta>
+       <str name="dc:description">UTC dates and times, the plural counterpart of *_dt.</str>
+       <str name="dc:temporal">A point in time, UTC, millisecond precision</str>
+       <str name="dc:format">yyyy-MM-ddTHH:mm:ss[.SSS]Z, for example 1995-12-31T23:59:59Z</str>
+       <str name="dc:conformsTo">XML Schema dateTime, a restricted subset of ISO 8601</str>
+     </meta>
+   </dynamicField>
+   <dynamicField name="*_t"   type="text_general" indexed="true" stored="true" multiValued="false">
+     <meta>
+       <str name="dc:description">Full text analyzed as text_general. For sorting or faceting use a *_str or *_t_sort field.</str>
+       <arr name="dc:references"><str>stopwords.txt</str><str>synonyms.txt</str></arr>
+     </meta>
+   </dynamicField>
+   <dynamicField name="*_txt" type="text_general" indexed="true" stored="true">
+     <meta>
+       <str name="dc:description">Full text analyzed as text_general. For sorting or faceting use a *_str or *_txt_sort field.</str>
+       <arr name="dc:references"><str>stopwords.txt</str><str>synonyms.txt</str></arr>
+     </meta>
+   </dynamicField>
 
-   <dynamicField name="random_*" type="random"/>
-   <dynamicField name="ignored_*" type="ignored"/>
+   <dynamicField name="random_*" type="random">
+     <meta><str name="dc:description">Pseudo-random sort order: sort on random_ followed by a seed, for example random_1234.</str></meta>
+   </dynamicField>
+   <dynamicField name="ignored_*" type="ignored">
+     <meta><str name="dc:description">Values are discarded.</str></meta>
+   </dynamicField>
 
-   <dynamicField name="*_c"   type="currency" indexed="true"  stored="true"/>
+   <dynamicField name="*_c"   type="currency" indexed="true"  stored="true">
+     <meta>
+       <str name="dc:description">Amount with a currency, written as 1,EUR.</str>
+       <str name="dc:format">amount,currency code</str>
+     </meta>
+   </dynamicField>
 
    <!-- Subfields used with currency fieldType -->
-   <dynamicField name="*_s_ns"  type="string"  indexed="true"  stored="false" />
-   <dynamicField name="*_l_ns"  type="plong"   indexed="true"  stored="false"/>
+   <dynamicField name="*_s_ns"  type="string"  indexed="true"  stored="false">
+     <meta><str name="dc:description">Sub-field that the currency type uses for the currency code.</str></meta>
+   </dynamicField>
+   <dynamicField name="*_l_ns"  type="plong"   indexed="true"  stored="false">
+     <meta><str name="dc:description">Sub-field that the currency type uses for the amount.</str></meta>
+   </dynamicField>
 
    <!-- uncomment the following to ignore any fields that don't already match an existing
         field name or dynamic field, rather than reporting them as an error.
@@ -285,13 +457,33 @@
     -->
 
     <!-- The StrField type is not analyzed, but indexed/stored verbatim. -->
-    <fieldType name="string" class="solr.StrField" sortMissingLast="true" />
-    <fieldType name="strings" class="solr.StrField" sortMissingLast="true" multiValued="true" />
+    <fieldType name="string" class="solr.StrField" sortMissingLast="true">
+      <meta>
+        <str name="dc:description">Exact-match text: not analyzed, so the whole value is one term. For ids, codes and tags, and for sorting and faceting.</str>
+        <str name="dc:extent">Less than 32 KB per value</str>
+      </meta>
+    </fieldType>
+    <fieldType name="strings" class="solr.StrField" sortMissingLast="true" multiValued="true">
+      <meta>
+        <str name="dc:description">Exact-match text: not analyzed, so the whole value is one term. For ids, codes and tags, and for sorting and faceting.</str>
+        <str name="dc:extent">Less than 32 KB per value</str>
+      </meta>
+    </fieldType>
 
 
     <!-- boolean type: "true" or "false" -->
-    <fieldType name="boolean" class="solr.BoolField" sortMissingLast="true"/>
-    <fieldType name="booleans" class="solr.BoolField" sortMissingLast="true" multiValued="true"/>
+    <fieldType name="boolean" class="solr.BoolField" sortMissingLast="true">
+      <meta>
+        <str name="dc:description">Boolean value.</str>
+        <str name="dc:format">true or false; a value starting with 1, t or T is true, any other is false</str>
+      </meta>
+    </fieldType>
+    <fieldType name="booleans" class="solr.BoolField" sortMissingLast="true" multiValued="true">
+      <meta>
+        <str name="dc:description">Boolean value.</str>
+        <str name="dc:format">true or false; a value starting with 1, t or T is true, any other is false</str>
+      </meta>
+    </fieldType>
 
     <!-- sortMissingLast and sortMissingFirst attributes are optional attributes are
          currently supported on types that are sorted internally as strings
@@ -313,15 +505,43 @@
       Point fields don't support FieldCache, so they must have docValues enabled if needed for sorting, faceting, functions, etc.
       This is the default, so it does not need to be set explicitly.
     -->
-    <fieldType name="pint" class="solr.IntPointField"/>
-    <fieldType name="pfloat" class="solr.FloatPointField"/>
-    <fieldType name="plong" class="solr.LongPointField"/>
-    <fieldType name="pdouble" class="solr.DoublePointField"/>
+    <fieldType name="pint" class="solr.IntPointField">
+      <meta><str name="dc:description">32-bit integer, indexed as a point value. Supports range queries; sorting, faceting and functions work through docValues.</str></meta>
+    </fieldType>
+    <fieldType name="pfloat" class="solr.FloatPointField">
+      <meta>
+        <str name="dc:description">32-bit floating point number, indexed as a point value. Supports range queries; sorting, faceting and functions work through docValues.</str>
+        <str name="dc:conformsTo">IEEE 754</str>
+      </meta>
+    </fieldType>
+    <fieldType name="plong" class="solr.LongPointField">
+      <meta><str name="dc:description">64-bit integer, indexed as a point value. Supports range queries; sorting, faceting and functions work through docValues.</str></meta>
+    </fieldType>
+    <fieldType name="pdouble" class="solr.DoublePointField">
+      <meta>
+        <str name="dc:description">64-bit floating point number, indexed as a point value. Supports range queries; sorting, faceting and functions work through docValues.</str>
+        <str name="dc:conformsTo">IEEE 754</str>
+      </meta>
+    </fieldType>
 
-    <fieldType name="pints" class="solr.IntPointField" multiValued="true"/>
-    <fieldType name="pfloats" class="solr.FloatPointField" multiValued="true"/>
-    <fieldType name="plongs" class="solr.LongPointField" multiValued="true"/>
-    <fieldType name="pdoubles" class="solr.DoublePointField" multiValued="true"/>
+    <fieldType name="pints" class="solr.IntPointField" multiValued="true">
+      <meta><str name="dc:description">32-bit integer, indexed as a point value. Supports range queries; sorting, faceting and functions work through docValues.</str></meta>
+    </fieldType>
+    <fieldType name="pfloats" class="solr.FloatPointField" multiValued="true">
+      <meta>
+        <str name="dc:description">32-bit floating point number, indexed as a point value. Supports range queries; sorting, faceting and functions work through docValues.</str>
+        <str name="dc:conformsTo">IEEE 754</str>
+      </meta>
+    </fieldType>
+    <fieldType name="plongs" class="solr.LongPointField" multiValued="true">
+      <meta><str name="dc:description">64-bit integer, indexed as a point value. Supports range queries; sorting, faceting and functions work through docValues.</str></meta>
+    </fieldType>
+    <fieldType name="pdoubles" class="solr.DoublePointField" multiValued="true">
+      <meta>
+        <str name="dc:description">64-bit floating point number, indexed as a point value. Supports range queries; sorting, faceting and functions work through docValues.</str>
+        <str name="dc:conformsTo">IEEE 754</str>
+      </meta>
+    </fieldType>
 
     <!-- The format for this date field is of the form 1995-12-31T23:59:59Z, and
          is a more restricted form of the canonical representation of dateTime
@@ -345,11 +565,30 @@
       -->
 
     <!-- KD-tree versions of date fields -->
-    <fieldType name="pdate" class="solr.DatePointField" />
-    <fieldType name="pdates" class="solr.DatePointField" multiValued="true"/>
+    <fieldType name="pdate" class="solr.DatePointField">
+      <meta>
+        <str name="dc:description">Date and time. Queries can use date math such as NOW-1DAY.</str>
+        <str name="dc:temporal">A point in time, UTC, millisecond precision</str>
+        <str name="dc:format">yyyy-MM-ddTHH:mm:ss[.SSS]Z, for example 1995-12-31T23:59:59Z</str>
+        <str name="dc:conformsTo">XML Schema dateTime, a restricted subset of ISO 8601</str>
+      </meta>
+    </fieldType>
+    <fieldType name="pdates" class="solr.DatePointField" multiValued="true">
+      <meta>
+        <str name="dc:description">Date and time. Queries can use date math such as NOW-1DAY.</str>
+        <str name="dc:temporal">A point in time, UTC, millisecond precision</str>
+        <str name="dc:format">yyyy-MM-ddTHH:mm:ss[.SSS]Z, for example 1995-12-31T23:59:59Z</str>
+        <str name="dc:conformsTo">XML Schema dateTime, a restricted subset of ISO 8601</str>
+      </meta>
+    </fieldType>
 
     <!--Binary data type. The data should be sent/retrieved in as Base64 encoded Strings -->
-    <fieldType name="binary" class="solr.BinaryField"/>
+    <fieldType name="binary" class="solr.BinaryField">
+      <meta>
+        <str name="dc:description">Binary data. Cannot be searched.</str>
+        <str name="dc:format">Base64</str>
+      </meta>
+    </fieldType>
 
     <!-- The "RandomSortField" is not used to store or search any
          data.  You can declare fields of this type it in your schema
@@ -362,7 +601,9 @@
          for the same version of the index, use a dynamicField and
          change the field name in the request.
      -->
-    <fieldType name="random" class="solr.RandomSortField" indexed="true" />
+    <fieldType name="random" class="solr.RandomSortField" indexed="true">
+      <meta><str name="dc:description">Not a data field. Sorting on a field of this type, for example random_1234, gives a pseudo-random order that the seed makes repeatable.</str></meta>
+    </fieldType>
 
     <!-- solr.TextField allows the specification of custom text analyzers
          specified as a tokenizer and a list of token filters. Different
@@ -386,6 +627,7 @@
 
     <!-- A text field that only splits on whitespace for exact matching of words -->
     <fieldType name="text_ws" class="solr.TextField" positionIncrementGap="100">
+      <meta><str name="dc:description">Text split on whitespace only, so words match exactly, including case and punctuation.</str></meta>
       <analyzer>
         <tokenizer name="whitespace"/>
       </analyzer>
@@ -393,6 +635,10 @@
 
     <!-- A text type for English text where stopwords and synonyms are managed using the REST API -->
     <fieldType name="managed_en" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">English text whose stop words and synonyms are managed with the REST API instead of files.</str>
+        <str name="dc:language">en</str>
+      </meta>
       <analyzer type="index">
         <tokenizer name="standard"/>
         <filter name="managedStop" managed="english" />
@@ -412,6 +658,10 @@
    (empty by default), and down cases.  At query time only, it
    also applies synonyms. -->
     <fieldType name="text_general" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">General full text with language-neutral defaults: standard tokenizer, lower-casing and stop words. Synonyms apply at query time only.</str>
+        <arr name="dc:references"><str>stopwords.txt</str><str>synonyms.txt</str></arr>
+      </meta>
       <analyzer type="index">
         <tokenizer name="standard"/>
         <filter name="stop" ignoreCase="true" words="stopwords.txt" />
@@ -438,6 +688,10 @@
          for every fieldType in this _default schema.
 	  -->
     <fieldType name="text_gen_sort" class="solr.SortableTextField" positionIncrementGap="100" multiValued="true">
+      <meta>
+        <str name="dc:description">Full text like text_general, which can also be sorted and faceted on the first 1024 characters of the original value. Takes more disk space than text_general.</str>
+        <arr name="dc:references"><str>stopwords.txt</str><str>synonyms.txt</str></arr>
+      </meta>
       <analyzer type="index">
         <tokenizer name="standard"/>
         <filter name="stop" ignoreCase="true" words="stopwords.txt" />
@@ -457,6 +711,11 @@
          finally applies Porter's stemming.  The query time analyzer
          also applies synonyms from synonyms.txt. -->
     <fieldType name="text_en" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">English full text: standard tokenizer, stop words, lower-casing, removal of possessive 's and Porter stemming. Words in protwords.txt are not stemmed. Synonyms from synonyms.txt apply at query time only.</str>
+        <str name="dc:language">en</str>
+        <arr name="dc:references"><str>protwords.txt</str><str>synonyms.txt</str></arr>
+      </meta>
       <analyzer type="index">
         <tokenizer name="standard"/>
         <!-- in this example, we will only use synonyms at query time
@@ -504,6 +763,11 @@
    document "WiFi" or "wi-fi".
         -->
     <fieldType name="text_en_splitting" class="solr.TextField" positionIncrementGap="100" autoGeneratePhraseQueries="true">
+      <meta>
+        <str name="dc:description">English full text like text_en, which also splits words on case changes, letter-digit boundaries and punctuation. The query "wi fi" matches "WiFi" and "wi-fi", and compound words match their parts.</str>
+        <str name="dc:language">en</str>
+        <arr name="dc:references"><str>protwords.txt</str><str>synonyms.txt</str></arr>
+      </meta>
       <analyzer type="index">
         <tokenizer name="whitespace"/>
         <!-- in this example, we will only use synonyms at query time
@@ -538,6 +802,11 @@
     <!-- Less flexible matching, but less false matches.  Probably not ideal for product names,
          but may be good for SKUs.  Can insert dashes in the wrong place and still match. -->
     <fieldType name="text_en_splitting_tight" class="solr.TextField" positionIncrementGap="100" autoGeneratePhraseQueries="true">
+      <meta>
+        <str name="dc:description">English full text with word splitting like text_en_splitting, but less flexible matching and fewer false matches, and a minimal stemmer. Probably not ideal for product names but may suit SKUs: dashes can be inserted in the wrong place and still match.</str>
+        <str name="dc:language">en</str>
+        <arr name="dc:references"><str>protwords.txt</str><str>synonyms.txt</str></arr>
+      </meta>
       <analyzer type="index">
         <tokenizer name="whitespace"/>
         <filter name="synonymGraph" synonyms="synonyms.txt" ignoreCase="true" expand="false"/>
@@ -568,6 +837,10 @@
     <!-- Just like text_general except it reverses the characters of
    each token, to enable more efficient leading wildcard queries. -->
     <fieldType name="text_general_rev" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Like text_general, but also indexes each token reversed, which makes leading-wildcard queries efficient.</str>
+        <arr name="dc:references"><str>stopwords.txt</str><str>synonyms.txt</str></arr>
+      </meta>
       <analyzer type="index">
         <tokenizer name="standard"/>
         <filter name="stop" ignoreCase="true" words="stopwords.txt" />
@@ -598,6 +871,7 @@
          that does not include some properties of the source text
       -->
     <fieldType name="alphaOnlySort" class="solr.TextField" sortMissingLast="true" omitNorms="true">
+      <meta><str name="dc:description">Sort key: the whole value lower-cased, trimmed and stripped of every character except a-z. For sorting that ignores case, digits and punctuation.</str></meta>
       <analyzer>
         <!-- KeywordTokenizer does no actual tokenizing, so the entire
              input string is preserved as a single token
@@ -627,6 +901,7 @@
     </fieldType>
 
     <fieldType name="phonetic" stored="false" indexed="true" class="solr.TextField" >
+      <meta><str name="dc:description">Text matched by sound, using the Double Metaphone algorithm. Suits names.</str></meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="doubleMetaphone" inject="false"/>
@@ -634,6 +909,10 @@
     </fieldType>
 
     <fieldType name="payloads" stored="false" indexed="true" class="solr.TextField" >
+      <meta>
+        <str name="dc:description">Whitespace-separated tokens with a float payload after a | delimiter. Payloads can influence scoring.</str>
+        <str name="dc:format">term|1.5</str>
+      </meta>
       <analyzer>
         <tokenizer name="whitespace"/>
         <!--
@@ -653,6 +932,7 @@
 
     <!-- lowercases the entire field value, keeping it as a single token.  -->
     <fieldType name="lowercase" class="solr.TextField" positionIncrementGap="100">
+      <meta><str name="dc:description">The whole value as a single lower-cased token, for case-insensitive exact match.</str></meta>
       <analyzer>
         <tokenizer name="keyword"/>
         <filter name="lowercase" />
@@ -664,6 +944,10 @@
       queries for paths match documents at that path, or in descendent paths
     -->
     <fieldType name="descendent_path" class="solr.TextField">
+      <meta>
+        <str name="dc:description">Hierarchical path. A query for a path matches documents at that path and in its descendent paths.</str>
+        <str name="dc:format">/a/b/c</str>
+      </meta>
       <analyzer type="index">
   <tokenizer name="pathHierarchy" delimiter="/" />
       </analyzer>
@@ -676,6 +960,10 @@
       queries for paths match documents at that path, or in ancestor paths
     -->
     <fieldType name="ancestor_path" class="solr.TextField">
+      <meta>
+        <str name="dc:description">Hierarchical path. A query for a path matches documents at that path and in its ancestor paths.</str>
+        <str name="dc:format">/a/b/c</str>
+      </meta>
       <analyzer type="index">
   <tokenizer name="keyword" />
       </analyzer>
@@ -686,7 +974,9 @@
 
     <!-- since fields of this type are by default not stored or indexed,
          any data added to them will be ignored outright.  -->
-    <fieldType name="ignored" stored="false" indexed="false" multiValued="true" docValues="false" class="solr.StrField" />
+    <fieldType name="ignored" stored="false" indexed="false" multiValued="true" docValues="false" class="solr.StrField">
+      <meta><str name="dc:description">Values sent to fields of this type are discarded.</str></meta>
+    </fieldType>
 
     <!-- This point type indexes the coordinates as separate fields (subFields)
       If subFieldType is defined, it references a type, and a dynamic field
@@ -699,23 +989,47 @@
       The subFields are an implementation detail of the fieldType, and end
       users normally should not need to know about them.
      -->
-    <fieldType name="point" class="solr.PointType" dimension="2" subFieldSuffix="_d"/>
+    <fieldType name="point" class="solr.PointType" dimension="2" subFieldSuffix="_d">
+      <meta>
+        <str name="dc:description">Two-dimensional point, indexed as two sub-fields with the _d suffix, for example myloc_0_d and myloc_1_d. The sub-fields are an implementation detail.</str>
+        <str name="dc:spatial">Cartesian point (x, y), not latitude and longitude</str>
+        <str name="dc:format">x,y</str>
+      </meta>
+    </fieldType>
 
     <!-- A specialized field for geospatial search filters and distance sorting. -->
-    <fieldType name="location" class="solr.LatLonPointSpatialField"/>
+    <fieldType name="location" class="solr.LatLonPointSpatialField">
+      <meta>
+        <str name="dc:description">Point for geospatial filtering and distance sorting.</str>
+        <str name="dc:spatial">Geodetic point (latitude, longitude)</str>
+        <str name="dc:format">lat,lon</str>
+      </meta>
+    </fieldType>
 
     <!-- An alternative geospatial field type new to Solr 4.  It supports multiValued and polygon shapes.
       For more information about this and other Spatial fields new to Solr 4, see:
       https://solr.apache.org/guide/solr/latest/query-guide/spatial-search.html
     -->
     <fieldType name="location_rpt" class="solr.SpatialRecursivePrefixTreeFieldType"
-        geo="true" distErrPct="0.025" maxDistErr="0.001" distanceUnits="kilometers" />
+        geo="true" distErrPct="0.025" maxDistErr="0.001" distanceUnits="kilometers">
+      <meta>
+        <str name="dc:description">Geospatial points and shapes, for area queries.</str>
+        <str name="dc:spatial">Geodetic points and shapes, including polygons</str>
+        <str name="dc:format">lat,lon, or a WKT or GeoJSON shape</str>
+      </meta>
+    </fieldType>
 
     <!-- Spatial rectangle (bounding box) field. It supports most spatial predicates, and has
      special relevancy modes: score=overlapRatio|area|area2D (local-param to the query).  DocValues is recommended for
      relevancy. -->
     <fieldType name="bbox" class="solr.BBoxField"
-               geo="true" distanceUnits="kilometers" numberType="pdouble" />
+               geo="true" distanceUnits="kilometers" numberType="pdouble">
+      <meta>
+        <str name="dc:description">A single rectangle (bounding box) per value. Supports most spatial predicates and relevancy modes based on the overlap or area of rectangles.</str>
+        <str name="dc:spatial">Geodetic rectangle</str>
+        <str name="dc:format">ENVELOPE(minX, maxX, maxY, minY), or a WKT polygon</str>
+      </meta>
+    </fieldType>
 
    <!-- Money/currency field type. See https://solr.apache.org/guide/solr/latest/indexing-guide/currencies-exchange-rates.html
         Parameters:
@@ -734,13 +1048,23 @@
                               refreshInterval: Number of minutes between each rates fetch (default: 1440, min: 60)
    -->
     <fieldType name="currency" class="solr.CurrencyFieldType" amountLongSuffix="_l_ns" codeStrSuffix="_s_ns"
-               defaultCurrency="USD" currencyConfig="currency.xml" />
+               defaultCurrency="USD" currencyConfig="currency.xml">
+      <meta>
+        <str name="dc:description">Monetary amount in a currency, converted with the exchange rates in currency.xml. Amounts without a currency use USD.</str>
+        <str name="dc:format">amount,currency, for example 1000.00,EUR</str>
+        <arr name="dc:references"><str>currency.xml</str></arr>
+      </meta>
+    </fieldType>
 
 
    <!-- some examples for different languages (generally ordered by ISO code) -->
 
     <!-- Arabic -->
     <fieldType name="text_ar" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Arabic full text: standard tokenizer, lower-casing, Arabic normalization, stop words and Arabic stemming.</str>
+        <str name="dc:language">ar</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <!-- for any non-arabic -->
@@ -754,6 +1078,10 @@
 
     <!-- Bulgarian -->
     <fieldType name="text_bg" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Bulgarian full text: standard tokenizer, lower-casing, stop words and Bulgarian stemming.</str>
+        <str name="dc:language">bg</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="lowercase"/>
@@ -764,6 +1092,10 @@
 
     <!-- Catalan -->
     <fieldType name="text_ca" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Catalan full text: standard tokenizer, lower-casing, elision of contracted articles, stop words and Snowball stemming.</str>
+        <str name="dc:language">ca</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <!-- removes l', etc -->
@@ -776,6 +1108,10 @@
 
     <!-- CJK bigram (see text_ja for a Japanese configuration using morphological analysis) -->
     <fieldType name="text_cjk" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Chinese, Japanese and Korean text without a dictionary: character width normalization, lower-casing and overlapping character bigrams.</str>
+        <arr name="dc:language"><str>zh</str><str>ja</str><str>ko</str></arr>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <!-- normalize width before bigram, as e.g. half-width dakuten combine  -->
@@ -788,6 +1124,10 @@
 
     <!-- Kurdish -->
     <fieldType name="text_ckb" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Central Kurdish (Sorani) full text: standard tokenizer, Sorani normalization, lower-casing, stop words and Sorani stemming.</str>
+        <str name="dc:language">ckb</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="soraniNormalization"/>
@@ -800,6 +1140,10 @@
 
     <!-- Czech -->
     <fieldType name="text_cs" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Czech full text: standard tokenizer, lower-casing, stop words and Czech stemming.</str>
+        <str name="dc:language">cs</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="lowercase"/>
@@ -810,6 +1154,10 @@
 
     <!-- Danish -->
     <fieldType name="text_da" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Danish full text: standard tokenizer, lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">da</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="lowercase"/>
@@ -820,6 +1168,10 @@
 
     <!-- German -->
     <fieldType name="text_de" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">German full text: standard tokenizer, lower-casing, German normalization, stop words and light stemming.</str>
+        <str name="dc:language">de</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="lowercase"/>
@@ -833,6 +1185,10 @@
 
     <!-- Greek -->
     <fieldType name="text_el" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Greek full text: standard tokenizer, Greek lower-casing, stop words and Greek stemming.</str>
+        <str name="dc:language">el</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <!-- greek specific lowercase for sigma -->
@@ -844,6 +1200,10 @@
 
     <!-- Spanish -->
     <fieldType name="text_es" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Spanish full text: standard tokenizer, lower-casing, stop words and light stemming.</str>
+        <str name="dc:language">es</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="lowercase"/>
@@ -855,6 +1215,10 @@
 
     <!-- Estonian -->
     <fieldType name="text_et" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Estonian full text: standard tokenizer, lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">et</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="lowercase"/>
@@ -865,6 +1229,10 @@
 
     <!-- Basque -->
     <fieldType name="text_eu" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Basque full text: standard tokenizer, lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">eu</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="lowercase"/>
@@ -875,6 +1243,10 @@
 
     <!-- Persian -->
     <fieldType name="text_fa" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Persian full text: standard tokenizer, lower-casing, Arabic and Persian normalization and stop words.</str>
+        <str name="dc:language">fa</str>
+      </meta>
       <analyzer>
         <!-- for ZWNJ -->
         <charFilter name="persian"/>
@@ -888,6 +1260,10 @@
 
     <!-- Finnish -->
     <fieldType name="text_fi" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Finnish full text: standard tokenizer, lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">fi</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="lowercase"/>
@@ -899,6 +1275,10 @@
 
     <!-- French -->
     <fieldType name="text_fr" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">French full text: standard tokenizer, lower-casing, elision of contracted articles, stop words and light stemming.</str>
+        <str name="dc:language">fr</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <!-- removes l', etc -->
@@ -913,6 +1293,10 @@
 
     <!-- Irish -->
     <fieldType name="text_ga" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Irish full text: standard tokenizer, elision of contracted articles, Irish lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">ga</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <!-- removes d', etc -->
@@ -927,6 +1311,10 @@
 
     <!-- Galician -->
     <fieldType name="text_gl" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Galician full text: standard tokenizer, lower-casing, stop words and Galician stemming.</str>
+        <str name="dc:language">gl</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="lowercase"/>
@@ -938,6 +1326,10 @@
 
     <!-- Hindi -->
     <fieldType name="text_hi" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Hindi full text: standard tokenizer, lower-casing, Indic and Hindi normalization, stop words and Hindi stemming.</str>
+        <str name="dc:language">hi</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="lowercase"/>
@@ -952,6 +1344,10 @@
 
     <!-- Hungarian -->
     <fieldType name="text_hu" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Hungarian full text: standard tokenizer, lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">hu</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="lowercase"/>
@@ -963,6 +1359,10 @@
 
     <!-- Armenian -->
     <fieldType name="text_hy" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Armenian full text: standard tokenizer, lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">hy</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="lowercase"/>
@@ -973,6 +1373,10 @@
 
     <!-- Indonesian -->
     <fieldType name="text_id" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Indonesian full text: standard tokenizer, lower-casing, stop words and Indonesian stemming.</str>
+        <str name="dc:language">id</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="lowercase"/>
@@ -984,6 +1388,10 @@
 
     <!-- Italian -->
     <fieldType name="text_it" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Italian full text: standard tokenizer, lower-casing, elision of contracted articles, stop words and light stemming.</str>
+        <str name="dc:language">it</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <!-- removes l', etc -->
@@ -1001,6 +1409,10 @@
          handler config (q.op) Use OR if you would like to optimize for recall (default).
     -->
     <fieldType name="text_ja" class="solr.TextField" positionIncrementGap="100" autoGeneratePhraseQueries="false">
+      <meta>
+        <str name="dc:description">Japanese full text: morphological tokenizer, base forms, part-of-speech stop words, width normalization, stop words, katakana stemming and lower-casing.</str>
+        <str name="dc:language">ja</str>
+      </meta>
       <analyzer>
       <!-- Kuromoji Japanese morphological analyzer/tokenizer (JapaneseTokenizer)
 
@@ -1048,8 +1460,14 @@
     </fieldType>
 
     <!-- Korean morphological analysis -->
-    <dynamicField name="*_txt_ko" type="text_ko"  indexed="true"  stored="true"/>
+    <dynamicField name="*_txt_ko" type="text_ko"  indexed="true"  stored="true">
+      <meta><str name="dc:description">Korean full text, analyzed as text_ko.</str></meta>
+    </dynamicField>
     <fieldType name="text_ko" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Korean full text: morphological tokenizer, part-of-speech stop words, reading forms and lower-casing.</str>
+        <str name="dc:language">ko</str>
+      </meta>
       <analyzer>
         <!-- Nori Korean morphological analyzer/tokenizer (KoreanTokenizer)
           The Korean (nori) analyzer integrates Lucene nori analysis module into Solr.
@@ -1083,6 +1501,10 @@
 
     <!-- Latvian -->
     <fieldType name="text_lv" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Latvian full text: standard tokenizer, lower-casing, stop words and Latvian stemming.</str>
+        <str name="dc:language">lv</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="lowercase"/>
@@ -1093,6 +1515,10 @@
 
     <!-- Dutch -->
     <fieldType name="text_nl" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Dutch full text: standard tokenizer, lower-casing, stop words, a stemmer override dictionary and Snowball stemming.</str>
+        <str name="dc:language">nl</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="lowercase"/>
@@ -1104,6 +1530,10 @@
 
     <!-- Norwegian -->
     <fieldType name="text_no" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Norwegian full text: standard tokenizer, lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">no</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="lowercase"/>
@@ -1117,6 +1547,10 @@
 
     <!-- Portuguese -->
     <fieldType name="text_pt" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Portuguese full text: standard tokenizer, lower-casing, stop words and light stemming.</str>
+        <str name="dc:language">pt</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="lowercase"/>
@@ -1130,6 +1564,10 @@
 
     <!-- Romanian -->
     <fieldType name="text_ro" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Romanian full text: standard tokenizer, lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">ro</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="lowercase"/>
@@ -1140,6 +1578,10 @@
 
     <!-- Russian -->
     <fieldType name="text_ru" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Russian full text: standard tokenizer, lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">ru</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="lowercase"/>
@@ -1151,6 +1593,10 @@
 
     <!-- Swedish -->
     <fieldType name="text_sv" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Swedish full text: standard tokenizer, lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">sv</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="lowercase"/>
@@ -1162,6 +1608,10 @@
 
     <!-- Thai -->
     <fieldType name="text_th" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Thai full text: Thai word-break tokenizer, lower-casing and stop words.</str>
+        <str name="dc:language">th</str>
+      </meta>
       <analyzer>
         <tokenizer name="thai"/>
         <filter name="lowercase"/>
@@ -1171,6 +1621,10 @@
 
     <!-- Turkish -->
     <fieldType name="text_tr" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Turkish full text: standard tokenizer, removal of apostrophes and the suffix after them, Turkish lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">tr</str>
+      </meta>
       <analyzer>
         <tokenizer name="standard"/>
         <filter name="apostrophe"/>

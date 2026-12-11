@@ -975,6 +975,7 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     SimpleOrderedMap<Object> idFieldMap =
         fields.stream().filter(field -> field.get("name").equals("id")).findFirst().get();
     idFieldMap.remove("copyDest"); // Don't include copyDest as it is not a property of SchemaField
+    idFieldMap.remove("meta"); // toSolrParams() below turns a nested map into a string
     SimpleOrderedMap<Object> idFieldMapUpdated = idFieldMap.clone();
     idFieldMapUpdated.setVal(idFieldMapUpdated.indexOf("docValues", 0), Boolean.FALSE);
     idFieldMapUpdated.setVal(idFieldMapUpdated.indexOf("useDocValuesAsStored", 0), Boolean.FALSE);
