@@ -752,6 +752,43 @@ public class TestSolrCLIRunExample extends SolrTestCaseJ4 {
         exception.getMessage());
   }
 
+  @Test
+  public void testInitDirsUsesSolrSolrHomeProperty() throws Exception {
+    Path solrServerDir = createTestServerDir();
+    Files.createDirectory(solrServerDir.getParent().resolve("example"));
+    Path requestedHome = createTempDir("requested-home");
+    System.setProperty("solr.solr.home", requestedHome.toString());
+    RunExampleTool tool =
+        new RunExampleTool(null, System.in, new CLITestHelper.TestingRuntime(false));
+    tool.initDirs(solrServerDir.toString(), null, null, null, "cloud");
+    assertEquals(requestedHome.toString(), tool.solrHomeDir.toString());
+  }
+
+  @Test
+  public void testInitDirsSolrHomeArgOverridesProperty() throws Exception {
+    Path solrServerDir = createTestServerDir();
+    Files.createDirectory(solrServerDir.getParent().resolve("example"));
+    Path fromProp = createTempDir("from-prop");
+    Path fromArg = createTempDir("from-arg");
+    System.setProperty("solr.solr.home", fromProp.toString());
+    RunExampleTool tool =
+        new RunExampleTool(null, System.in, new CLITestHelper.TestingRuntime(false));
+    tool.initDirs(solrServerDir.toString(), null, null, fromArg.toString(), "techproducts");
+    assertEquals(fromArg.toString(), tool.solrHomeDir.toString());
+  }
+
+  @Test
+  public void testInitDirsCloudDefaultWithoutSolrHome() throws Exception {
+    Path solrServerDir = createTestServerDir();
+    Path exampleDir = Files.createDirectory(solrServerDir.getParent().resolve("example"));
+    System.clearProperty("solr.solr.home");
+    System.setProperty("solr.home", createTempDir("wrong-key-home").toString());
+    RunExampleTool tool =
+        new RunExampleTool(null, System.in, new CLITestHelper.TestingRuntime(false));
+    tool.initDirs(solrServerDir.toString(), null, null, null, "cloud");
+    assertEquals(exampleDir.resolve("cloud").toString(), tool.solrHomeDir.toString());
+  }
+
   private Path createTestServerDir() throws IOException {
     Path installDir = createTempDir();
     Path serverDir = Files.createDirectory(installDir.resolve("server"));

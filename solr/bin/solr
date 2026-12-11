@@ -400,8 +400,8 @@ function print_usage() {
     echo "                          this directory. This allows you to run multiple Solr instances on the same host"
     echo "                          while reusing the same server directory set using the --server-dir parameter. If set, the"
     echo "                          specified directory should contain a solr.xml file, unless solr.xml exists in Zookeeper."
-    echo "                          This parameter is ignored when running examples (-e), as the solr.solr.home depends"
-    echo "                          on which example is run. The default value is server/solr. If passed relative dir,"
+    echo "                          With -e, this is where the example writes its data (and SOLR_HOME is honoured the same"
+    echo "                          way). Without -e, the default value is server/solr. If passed relative dir,"
     echo "                          validation with current dir will be done, before trying default server/<dir>"
     echo ""
     echo "  --data-home <dir>     Sets the solr.data.home system property, where Solr will store index data in <instance_dir>/data subdirectories."
@@ -766,7 +766,6 @@ if [ $# -gt 0 ]; then
             fi
 
             SOLR_HOME="$2"
-            PASS_TO_RUN_EXAMPLE+=("--solr-home" "$SOLR_HOME")
             shift 2
         ;;
         --data-home)
@@ -942,6 +941,9 @@ fi
 # otherwise let this script proceed to process the user request
 #
 if [ -n "${EXAMPLE:-}" ] && [ "$SCRIPT_CMD" == "start" ]; then
+  if [ -n "${SOLR_HOME:-}" ]; then
+    PASS_TO_RUN_EXAMPLE+=("--solr-home" "$SOLR_HOME")
+  fi
   run_tool run_example -e "$EXAMPLE" --server-dir "$SOLR_SERVER_DIR" --url-scheme "$SOLR_URL_SCHEME" "${PASS_TO_RUN_EXAMPLE[@]}"
   exit $?
 fi
