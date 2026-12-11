@@ -27,6 +27,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import org.apache.commons.io.file.PathUtils;
 import org.apache.curator.framework.AuthInfo;
 import org.apache.solr.cloud.SolrCloudTestCase;
@@ -155,7 +156,7 @@ public class AuthToolTest extends SolrCloudTestCase {
   @Test
   public void testMigrateAuthPreservesConfigurationAndCanBeRetried() throws Exception {
     String hash = Sha256AuthenticationProvider.getSaltedHashedValue("legacy-password");
-    String legacy =
+    String legacyTemplate =
         """
         {
           "authentication": {
@@ -175,8 +176,8 @@ public class AuthToolTest extends SolrCloudTestCase {
             ]
           }
         }
-        """
-            .formatted(hash);
+        """;
+    String legacy = String.format(Locale.ROOT, legacyTemplate, hash);
     var zk = cluster.getZkClient();
     zk.makePath("/security.json", legacy.getBytes(StandardCharsets.UTF_8), false);
     Path includeFile = Files.createFile(dir.resolve("migrateInclude.txt"));
@@ -225,7 +226,7 @@ public class AuthToolTest extends SolrCloudTestCase {
   @Test
   public void testRollbackWritesCurrentPolicyAndCanBeRetried() throws Exception {
     String rotatedHash = Sha256AuthenticationProvider.getSaltedHashedValue("rotated-password");
-    String current =
+    String currentTemplate =
         """
         {
           "formatVersion": 2,
@@ -243,8 +244,8 @@ public class AuthToolTest extends SolrCloudTestCase {
             "permissions": [{"name": "security-edit", "role": "superadmin", "id": "kept-id"}]
           }
         }
-        """
-            .formatted(rotatedHash);
+        """;
+    String current = String.format(Locale.ROOT, currentTemplate, rotatedHash);
     var zk = cluster.getZkClient();
     zk.makePath("/security.json", current.getBytes(StandardCharsets.UTF_8), false);
     String[] args = {
