@@ -18,6 +18,7 @@ package org.apache.solr.handler.sql;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.Collection;
 import java.util.Date;
 import java.util.EnumSet;
@@ -43,16 +44,20 @@ import org.apache.solr.client.solrj.impl.CloudSolrClient;
 import org.apache.solr.client.solrj.io.SolrClientCache;
 import org.apache.solr.client.solrj.request.LukeRequest;
 import org.apache.solr.client.solrj.response.LukeResponse;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.Aliases;
 import org.apache.solr.common.cloud.ClusterState;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.luke.FieldFlag;
+import org.apache.solr.request.SolrRequestInfo;
 import org.apache.solr.schema.DateValueFieldType;
 import org.apache.solr.schema.DoubleValueFieldType;
 import org.apache.solr.schema.FloatValueFieldType;
 import org.apache.solr.schema.IntValueFieldType;
 import org.apache.solr.schema.LongValueFieldType;
+import org.apache.solr.security.AuthorizationUtils;
 import org.apache.solr.security.PKIAuthenticationPlugin;
+import org.apache.solr.servlet.HttpSolrCall;
 
 class SolrSchema extends AbstractSchema implements Closeable {
   final Properties properties;
@@ -64,6 +69,9 @@ class SolrSchema extends AbstractSchema implements Closeable {
   // so there's some benefit to caching it for the duration of a statement
   // every statement gets a new SolrSchema instance
   private Map<String, RelDataType> schemaCache = new ConcurrentHashMap<>();
+
+  private final Set<String> authorizedCollections = ConcurrentHashMap.newKeySet();
+  private final Map<String, Boolean> listableCollections = new ConcurrentHashMap<>();
 
   SolrSchema(
       Properties properties,
@@ -93,10 +101,56 @@ class SolrSchema extends AbstractSchema implements Closeable {
     Collection<String> collectionNames = clusterState.getCollectionNames();
     Set<String> aliasNames = aliases.getCollectionAliasListMap().keySet();
     return Stream.concat(collectionNames.stream(), aliasNames.stream())
-        .collect(Collectors.toMap(n -> n, n -> new SolrTable(this, n), (t1, t2) -> t1));
+        .distinct()
+        .filter(this::userMayList)
+        .collect(Collectors.toMap(n -> n, n -> new SolrTable(this, n)));
+  }
+
+  /**
+   * Whether the requesting user can query this collection or alias, which decides if it is a table.
+   */
+  private boolean userMayList(final String collection) {
+    return listableCollections.computeIfAbsent(
+        collection,
+        c -> {
+          HttpSolrCall call = currentCall();
+          return call != null && call.mayReadCollection(c);
+        });
+  }
+
+  private static HttpSolrCall currentCall() {
+    SolrRequestInfo requestInfo = SolrRequestInfo.getRequestInfo();
+    return requestInfo == null ? null : requestInfo.getReq().getHttpSolrCall();
+  }
+
+  /**
+   * Checks that the requesting user may read the collection before its field metadata is loaded.
+   */
+  private void assertUserMayRead(final String collection) {
+    if (authorizedCollections.contains(collection)) {
+      return;
+    }
+    HttpSolrCall call = currentCall();
+    if (call == null) {
+      throw new SolrException(
+          SolrException.ErrorCode.FORBIDDEN,
+          "Cannot authorize access to collection " + collection + " outside of a request");
+    }
+    AuthorizationUtils.AuthorizationFailure failure;
+    try {
+      failure = call.authorizeCollectionRead(collection);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    if (failure != null) {
+      throw new SolrException(
+          SolrException.ErrorCode.getErrorCode(failure.statusCode()), failure.message());
+    }
+    authorizedCollections.add(collection);
   }
 
   private Map<String, LukeResponse.FieldInfo> getFieldInfo(final String collection) {
+    assertUserMayRead(collection);
     PKIAuthenticationPlugin.withServerIdentity(true);
     try {
       LukeRequest lukeRequest = new LukeRequest();
@@ -112,6 +166,7 @@ class SolrSchema extends AbstractSchema implements Closeable {
   }
 
   private LukeResponse getSchema(final String collection) {
+    assertUserMayRead(collection);
     PKIAuthenticationPlugin.withServerIdentity(true);
     try {
       LukeRequest lukeRequest = new LukeRequest();

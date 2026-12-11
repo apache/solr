@@ -96,6 +96,7 @@ import org.apache.solr.security.AuthenticationPlugin;
 import org.apache.solr.security.AuthorizationContext;
 import org.apache.solr.security.AuthorizationContext.CollectionRequest;
 import org.apache.solr.security.AuthorizationContext.RequestType;
+import org.apache.solr.security.AuthorizationPlugin;
 import org.apache.solr.security.AuthorizationUtils;
 import org.apache.solr.security.HttpServletAuthorizationContext;
 import org.apache.solr.security.PublicKeyHandler;
@@ -106,6 +107,7 @@ import org.apache.solr.util.ContentStream;
 import org.apache.solr.util.tracing.TraceUtils;
 import org.apache.zookeeper.KeeperException;
 import org.eclipse.jetty.client.HttpClient;
+import org.eclipse.jetty.http.HttpStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MarkerFactory;
@@ -1032,6 +1034,81 @@ public class HttpSolrCall {
       assert false : e.toString();
       return null;
     }
+  }
+
+  /**
+   * Authorizes this request's user to read the given collection, or each collection an alias
+   * resolves to, as a {@code /select} or {@code /export} request would be. For handlers that read
+   * other collections on the user's behalf.
+   *
+   * @return null if permitted, else the failure
+   */
+  public AuthorizationUtils.AuthorizationFailure authorizeCollectionRead(String collection)
+      throws IOException {
+    for (String resolved : resolveCollectionListOrAlias(collection)) {
+      List<CollectionRequest> target = List.of(new CollectionRequest(resolved));
+      AuthorizationUtils.AuthorizationFailure failure = null;
+      for (String resource : List.of("/select", "/export")) {
+        failure = AuthorizationUtils.authorize(req, response, cores, readAuthCtx(resource, target));
+        if (failure == null) break;
+      }
+      if (failure != null) return failure;
+    }
+    return null;
+  }
+
+  /**
+   * Whether this request's user may read the given collection, or each collection an alias resolves
+   * to, as {@link #authorizeCollectionRead} decides but without auditing. For filtering what a
+   * handler lists.
+   */
+  public boolean mayReadCollection(String collection) {
+    AuthorizationPlugin authzPlugin = cores.getAuthorizationPlugin();
+    if (authzPlugin == null) {
+      return true;
+    }
+    for (String resolved : resolveCollectionListOrAlias(collection)) {
+      List<CollectionRequest> target = List.of(new CollectionRequest(resolved));
+      boolean permitted = false;
+      for (String resource : List.of("/select", "/export")) {
+        int status = authzPlugin.authorize(readAuthCtx(resource, target)).statusCode;
+        if (status == HttpStatus.OK_200 || status == HttpStatus.ACCEPTED_202) {
+          permitted = true;
+          break;
+        }
+      }
+      if (!permitted) return false;
+    }
+    return true;
+  }
+
+  private AuthorizationContext readAuthCtx(String resource, List<CollectionRequest> collections) {
+    return new HttpServletAuthorizationContext(getReq()) {
+      @Override
+      public SolrParams getParams() {
+        return new ModifiableSolrParams();
+      }
+
+      @Override
+      public List<CollectionRequest> getCollectionRequests() {
+        return collections;
+      }
+
+      @Override
+      public String getResource() {
+        return resource;
+      }
+
+      @Override
+      public RequestType getRequestType() {
+        return RequestType.READ;
+      }
+
+      @Override
+      public Object getHandler() {
+        return _getHandler();
+      }
+    };
   }
 
   private AuthorizationContext getAuthCtx() {

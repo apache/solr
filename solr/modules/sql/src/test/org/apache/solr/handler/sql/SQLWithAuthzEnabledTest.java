@@ -20,7 +20,9 @@ package org.apache.solr.handler.sql;
 import static org.apache.solr.security.Sha256AuthenticationProvider.getSaltedHashedValue;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrResponse;
@@ -42,8 +44,11 @@ public class SQLWithAuthzEnabledTest extends SolrCloudTestCase {
   private static final String ADMIN_USER = "solr";
   private static final String SQL_USER = "sql";
   private static final String SAD_USER = "sad";
+  private static final String LIMITED_USER = "limited";
   private static final String PASS = "SolrRocks!!";
   private static final String collectionName = "testSQLWithAuthz";
+  private static final String permittedCollectionName = "testSQLWithAuthzPermitted";
+  private static final String otherCollectionName = "testSQLWithAuthzOther";
 
   @BeforeClass
   public static void setupClusterWithSecurityEnabled() throws Exception {
@@ -55,12 +60,38 @@ public class SQLWithAuthzEnabledTest extends SolrCloudTestCase {
                     "class",
                     RuleBasedAuthorizationPlugin.class.getName(),
                     "user-role",
-                    Map.of(SQL_USER, "sql", ADMIN_USER, "admin", SAD_USER, "sad"),
+                    Map.of(
+                        SQL_USER,
+                        "sql",
+                        ADMIN_USER,
+                        "admin",
+                        SAD_USER,
+                        "sad",
+                        LIMITED_USER,
+                        "limited"),
                     "permissions",
                     Arrays.asList(
                         Map.of("name", "sql", "role", "sql", "path", "/sql", "collection", "*"),
                         Map.of(
                             "name", "export", "role", "sql", "path", "/export", "collection", "*"),
+                        Map.of(
+                            "name",
+                            "sql-limited",
+                            "role",
+                            "limited",
+                            "path",
+                            "/sql",
+                            "collection",
+                            permittedCollectionName),
+                        Map.of(
+                            "name",
+                            "export-limited",
+                            "role",
+                            "limited",
+                            "path",
+                            "/export",
+                            "collection",
+                            permittedCollectionName),
                         Map.of("name", "all", "role", "admin"))),
                 "authentication",
                 Map.of(
@@ -72,6 +103,7 @@ public class SQLWithAuthzEnabledTest extends SolrCloudTestCase {
                     Map.of(
                         SAD_USER, getSaltedHashedValue(PASS),
                         SQL_USER, getSaltedHashedValue(PASS),
+                        LIMITED_USER, getSaltedHashedValue(PASS),
                         ADMIN_USER, getSaltedHashedValue(PASS)))));
 
     configureCluster(2)
@@ -119,6 +151,61 @@ public class SQLWithAuthzEnabledTest extends SolrCloudTestCase {
     SolrStream solrStream2 = new SolrStream(baseUrl, collectionName, "/sql", params);
     solrStream2.setCredentials(SQL_USER, PASS);
     assertEquals(8, countTuples(solrStream2));
+  }
+
+  @Test
+  public void testSqlTablesFollowCollectionPermissions() throws Exception {
+    doAsAdmin(CollectionAdminRequest.createCollection(permittedCollectionName, "conf", 1, 1, 0, 0))
+        .process(cluster.getSolrClient());
+    doAsAdmin(CollectionAdminRequest.createCollection(otherCollectionName, "conf", 1, 1, 0, 0))
+        .process(cluster.getSolrClient());
+    doAsAdmin(new UpdateRequest().add("id", "1", "stringx", "secret"))
+        .commit(cluster.getSolrClient(), otherCollectionName);
+
+    ModifiableSolrParams params = new ModifiableSolrParams();
+    params.set("stmt", "select id from " + permittedCollectionName);
+    String baseUrl = cluster.getJettySolrRunners().getFirst().getBaseUrl().toString();
+    SolrStream permitted = new SolrStream(baseUrl, permittedCollectionName, "/sql", params);
+    permitted.setCredentials(LIMITED_USER, PASS);
+    assertEquals(0, countTuples(permitted));
+
+    // Collections the user cannot read are not tables.
+    for (String table : new String[] {otherCollectionName, "noSuchCollection"}) {
+      for (String stmt :
+          new String[] {
+            "select * from " + table + " limit 1",
+            "select stringx from " + table,
+            "select nosuchfield from " + table
+          }) {
+        String message = assertSqlRejected(stmt);
+        assertTrue(message, message.contains("Object '" + table + "' not found"));
+      }
+    }
+
+    params.set("stmt", "select tableName from metadata.TABLES");
+    SolrStream tables = new SolrStream(baseUrl, permittedCollectionName, "/sql", params);
+    tables.setCredentials(LIMITED_USER, PASS);
+    List<String> tableNames = new ArrayList<>();
+    try (tables) {
+      tables.open();
+      for (Tuple t = tables.read(); !t.EOF; t = tables.read()) {
+        tableNames.add(t.getString("tableName"));
+      }
+    }
+    assertTrue(tableNames.toString(), tableNames.contains(permittedCollectionName));
+    assertFalse(tableNames.toString(), tableNames.contains(otherCollectionName));
+  }
+
+  /** Runs the statement as the limited user and checks it fails. */
+  private String assertSqlRejected(String stmt) {
+    ModifiableSolrParams params = new ModifiableSolrParams();
+    params.set("stmt", stmt);
+    String baseUrl = cluster.getJettySolrRunners().getFirst().getBaseUrl().toString();
+    SolrStream stream = new SolrStream(baseUrl, permittedCollectionName, "/sql", params);
+    stream.setCredentials(LIMITED_USER, PASS);
+    String message = expectThrows(IOException.class, () -> countTuples(stream)).getMessage();
+    assertFalse(message, message.contains("fl="));
+    return message;
   }
 
   private int countTuples(TupleStream tupleStream) throws IOException {
