@@ -140,11 +140,4 @@ public class DelegatingClusterStateProvider implements ClusterStateProvider {
     }
     return null;
   }
-
-  @Override
-  public void setExpireStateOnError(boolean expireStateOnError) {
-    if (delegate != null) {
-      delegate.setExpireStateOnError(expireStateOnError);
-    }
-  }
 }

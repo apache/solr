@@ -127,11 +127,4 @@ public interface ClusterStateProvider extends SolrCloseable {
 
   /** Get url scheme like http or https but never null. */
   String getUrlScheme();
-
-  /**
-   * Whether cached live nodes and aliases expire when they cannot be refreshed. If {@code false},
-   * the last known values are used while refreshes fail. Providers that never expire them, such as
-   * the ZooKeeper provider which updates them from watches, ignore this.
-   */
-  default void setExpireStateOnError(boolean expireStateOnError) {}
 }

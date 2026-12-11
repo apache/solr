@@ -24,7 +24,7 @@ import org.apache.solr.client.solrj.request.SolrQuery;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.util.TimeSource;
-import org.apache.solr.util.ErrorLogMuter;
+import org.apache.solr.util.LogListener;
 import org.apache.solr.util.TimeOut;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -63,7 +63,6 @@ public class CloudSolrClientZkOutageTest extends SolrCloudTestCase {
   public void testQueriesUseLastKnownStateWhileZkIsDown() throws Exception {
     try (CloudHttp2SolrClient client =
         new CloudSolrClient.Builder(cluster.getZkServer().getZkAddress())
-            .withExpireStateOnError(false)
             .withCollectionCacheTtl(STATE_TTL_SECONDS, TimeUnit.SECONDS)
             .withZkConnectTimeout(ZK_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .withZkClientTimeout(ZK_TIMEOUT_MS, TimeUnit.MILLISECONDS)
@@ -80,9 +79,11 @@ public class CloudSolrClientZkOutageTest extends SolrCloudTestCase {
               "cached collection state did not expire",
               () -> loaded.isExpired(client.collectionStateCache.timeToLiveMs));
 
-      try (ErrorLogMuter errors = ErrorLogMuter.substring("Using the last known state")) {
+      try (LogListener warnings =
+          LogListener.warn(CloudSolrClient.class).substring("Using the last known state")) {
         assertEquals(numDocs, numFound(client));
-        assertTrue("Expected the fallback to be logged", errors.getCount() > 0);
+        assertTrue("Expected the fallback to be logged", warnings.getCount() > 0);
+        warnings.clearQueue();
       }
       assertSame(loaded.cached, client.collectionStateCache.peek(COLLECTION).cached);
     }

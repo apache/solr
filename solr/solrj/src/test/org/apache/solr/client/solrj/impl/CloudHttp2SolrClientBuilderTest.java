@@ -17,7 +17,6 @@
 
 package org.apache.solr.client.solrj.impl;
 
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -191,40 +190,6 @@ public class CloudHttp2SolrClientBuilderTest extends SolrCloudTestCase {
             .build()) {
       assertEquals("aCollection", createdClient.getDefaultCollection());
     }
-  }
-
-  public void testExpireStateOnErrorPassedFromBuilderToClient() throws IOException {
-    List<String> solrUrls = List.of(cluster.getJettySolrRunner(0).getBaseUrl().toString());
-    try (CloudHttp2SolrClient client = new CloudSolrClient.Builder(solrUrls).build()) {
-      assertTrue(client.expireStateOnError);
-      assertTrue(
-          ((BaseHttpClusterStateProvider) client.getClusterStateProvider()).expireStateOnError);
-    }
-    try (CloudHttp2SolrClient client =
-        new CloudSolrClient.Builder(solrUrls).withExpireStateOnError(false).build()) {
-      assertFalse(client.expireStateOnError);
-      assertFalse(
-          ((BaseHttpClusterStateProvider) client.getClusterStateProvider()).expireStateOnError);
-    }
-  }
-
-  public void testExpireStateOnErrorWithZkStateProvider() throws IOException {
-    try (CloudHttp2SolrClient client =
-        new CloudSolrClient.Builder(ANY_ZK_HOST + ANY_CHROOT)
-            .withExpireStateOnError(false)
-            .build()) {
-      assertFalse(client.expireStateOnError);
-      assertTrue(client.getClusterStateProvider() instanceof ZkClientClusterStateProvider);
-    }
-  }
-
-  public void testExpireStateOnErrorNotAppliedToProvidedStateProvider() throws IOException {
-    ClusterStateProvider stateProvider = mock(ClusterStateProvider.class);
-    try (CloudHttp2SolrClient client =
-        new CloudSolrClient.Builder(stateProvider).withExpireStateOnError(false).build()) {
-      assertFalse(client.expireStateOnError);
-    }
-    verify(stateProvider, never()).setExpireStateOnError(anyBoolean());
   }
 
   /**

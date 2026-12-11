@@ -31,6 +31,7 @@ import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.util.ErrorLogMuter;
+import org.apache.solr.util.LogListener;
 
 /** Tests that {@link BaseHttpClusterStateProvider} keeps its last known state when Solr fails. */
 public class BaseHttpClusterStateProviderTest extends SolrTestCase {
@@ -41,9 +42,10 @@ public class BaseHttpClusterStateProviderTest extends SolrTestCase {
   private static final int RELOAD_WAIT_SECONDS = 30;
 
   public void testServesLastKnownLiveNodesWhenFetchFails() throws Exception {
-    try (ErrorLogMuter errors = ErrorLogMuter.substring("Using the last known live_nodes");
+    try (LogListener warnings =
+            LogListener.warn(BaseHttpClusterStateProvider.class)
+                .substring("Using the last known live_nodes");
         FakeProvider provider = new FakeProvider(3600)) {
-      provider.setExpireStateOnError(false);
       assertEquals(Set.of(NODE1, NODE2), provider.getLiveNodes());
 
       provider.clusterDown = true;
@@ -63,62 +65,65 @@ public class BaseHttpClusterStateProviderTest extends SolrTestCase {
       provider.nodes = Set.of(NODE1);
       provider.liveNodesTimestamp = System.nanoTime() - EXPIRED_NANOS;
       assertEquals(Set.of(NODE1), provider.getLiveNodes());
-      assertEquals(1, errors.getCount());
+      assertEquals(1, warnings.getCount());
+      warnings.clearQueue();
     }
   }
 
-  public void testExpiresStateOnFetchFailureByDefault() throws Exception {
+  public void testKnownAliasIsNotFetchedAsCollection() throws Exception {
     try (FakeProvider provider = new FakeProvider(3600)) {
-      assertEquals(Set.of(NODE1, NODE2), provider.getLiveNodes());
       assertEquals(List.of("coll1"), provider.resolveAlias("alias1"));
 
       provider.clusterDown = true;
-      provider.aliasesTimestamp = System.nanoTime() - EXPIRED_NANOS;
-      expectThrows(RuntimeException.class, () -> provider.resolveAlias("alias1"));
-      provider.liveNodesTimestamp = System.nanoTime() - EXPIRED_NANOS;
-      expectThrows(RuntimeException.class, provider::getLiveNodes);
+      int requestsBefore = provider.requests.get();
+      assertNull(provider.getState("alias1"));
+      assertEquals(
+          "A known alias should not be fetched as a collection",
+          requestsBefore,
+          provider.requests.get());
+      expectThrows(RuntimeException.class, () -> provider.getState("coll1"));
     }
   }
 
   public void testInitialLiveNodesFetchFailureThrows() throws Exception {
     try (FakeProvider provider = new FakeProvider(3600)) {
-      provider.setExpireStateOnError(false);
       provider.clusterDown = true;
       expectThrows(RuntimeException.class, provider::getLiveNodes);
     }
   }
 
   public void testServesLastKnownAliasesWhenFetchFails() throws Exception {
-    try (ErrorLogMuter errors = ErrorLogMuter.substring("Using the last known aliases");
+    try (LogListener warnings =
+            LogListener.warn(BaseHttpClusterStateProvider.class)
+                .substring("Using the last known aliases");
         FakeProvider provider = new FakeProvider(3600)) {
-      provider.setExpireStateOnError(false);
       assertEquals(List.of("coll1"), provider.resolveAlias("alias1"));
 
       provider.clusterDown = true;
       provider.aliasesTimestamp = System.nanoTime() - EXPIRED_NANOS;
       assertEquals(List.of("coll1"), provider.resolveAlias("alias1"));
-      assertEquals(1, errors.getCount());
+      assertEquals(1, warnings.getCount());
+      warnings.clearQueue();
     }
   }
 
   public void testBackgroundReloadContinuesAfterFailure() throws Exception {
     try (ErrorLogMuter errors = ErrorLogMuter.substring("Background reload of live_nodes failed");
         FakeProvider provider = new FakeProvider(1)) {
-      assertEquals(Set.of(NODE1, NODE2), provider.getLiveNodes());
-
+      // with no live_nodes known yet, there is nothing to fall back on and the reload throws
       provider.clusterDown = true;
+      expectThrows(RuntimeException.class, provider::getLiveNodes);
       assertTrue(
-          "Background reload should fail a whole fetch",
+          "Background reload should fail",
           provider.failedRequests.await(RELOAD_WAIT_SECONDS, TimeUnit.SECONDS));
 
-      provider.nodes = Set.of(NODE1);
       provider.clusterDown = false;
       // the reloader is single-threaded, so the first recovered fetch has been applied by the time
       // the second one runs
       assertTrue(
           "Background reload should keep running after a failed fetch",
           provider.recoveredRequests.await(RELOAD_WAIT_SECONDS, TimeUnit.SECONDS));
-      assertEquals(Set.of(NODE1), provider.liveNodes);
+      assertEquals(Set.of(NODE1, NODE2), provider.liveNodes);
       assertTrue("Expected the failed reload to be logged", errors.getCount() > 0);
     }
   }
@@ -126,7 +131,7 @@ public class BaseHttpClusterStateProviderTest extends SolrTestCase {
   private static class FakeProvider extends BaseHttpClusterStateProvider {
     private final int cacheTimeoutSeconds;
     final AtomicInteger requests = new AtomicInteger();
-    // one fetch asks each of the two live nodes, then the configured node
+    // the first fetch, then at least two background reloads
     final CountDownLatch failedRequests = new CountDownLatch(3);
     final CountDownLatch recoveredRequests = new CountDownLatch(2);
     volatile boolean clusterDown;

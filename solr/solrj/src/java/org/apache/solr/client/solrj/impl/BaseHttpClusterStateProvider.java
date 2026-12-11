@@ -68,8 +68,6 @@ public abstract class BaseHttpClusterStateProvider implements ClusterStateProvid
   // the liveNodes and aliases cache will be invalidated after 5 secs
   private int cacheTimeout = EnvUtils.getPropertyAsInteger(SYS_PROP_CACHE_TIMEOUT_SECONDS, 5);
 
-  volatile boolean expireStateOnError = true;
-
   volatile boolean liveNodeReloadingScheduled = false;
   private final ScheduledExecutorService liveNodeReloadingService =
       Executors.newSingleThreadScheduledExecutor(
@@ -103,6 +101,12 @@ public abstract class BaseHttpClusterStateProvider implements ClusterStateProvid
 
   @Override
   public ClusterState.CollectionRef getState(String collection) {
+    // Alias names are probed as collections before they are resolved. Avoid a CLUSTERSTATUS
+    // request for a known alias, which would also fail while ZooKeeper is down.
+    Map<String, List<String>> knownAliases = this.aliases;
+    if (knownAliases != null && knownAliases.containsKey(collection)) {
+      return null;
+    }
     for (String nodeName : getLiveNodes()) {
       String baseUrl = URLUtil.getBaseUrlForNodeName(nodeName, urlScheme);
       try (SolrClient client = getSolrClient(baseUrl)) {
@@ -271,10 +275,10 @@ public abstract class BaseHttpClusterStateProvider implements ClusterStateProvid
 
     if (configuredNodes.stream().anyMatch(this::updateLiveNodes)) return;
 
-    if (!expireStateOnError && liveNodes != null) {
+    if (liveNodes != null) {
       // Keep routing on the last known live_nodes; retry after another cache timeout.
       liveNodesTimestamp = System.nanoTime();
-      log.error(
+      log.warn(
           "Failed fetching live_nodes from {}. Using the last known live_nodes {}",
           configuredNodes,
           liveNodes);
@@ -352,10 +356,10 @@ public abstract class BaseHttpClusterStateProvider implements ClusterStateProvid
         }
       }
 
-      if (!expireStateOnError && this.aliases != null) {
+      if (this.aliases != null) {
         // Keep resolving with the last known aliases; retry after another cache timeout.
         this.aliasesTimestamp = System.nanoTime();
-        log.error("Failed fetching aliases from {}. Using the last known aliases", liveNodes);
+        log.warn("Failed fetching aliases from {}. Using the last known aliases", liveNodes);
         return Collections.unmodifiableMap(this.aliases);
       }
 
@@ -444,17 +448,6 @@ public abstract class BaseHttpClusterStateProvider implements ClusterStateProvid
 
   public int getCacheTimeout() {
     return cacheTimeout;
-  }
-
-  /**
-   * {@inheritDoc}
-   *
-   * <p>When {@code false}, refreshes are retried after another cache timeout. Defaults to {@code
-   * true}.
-   */
-  @Override
-  public void setExpireStateOnError(boolean expireStateOnError) {
-    this.expireStateOnError = expireStateOnError;
   }
 
   // This exception is not meant to escape this class it should be caught and wrapped.

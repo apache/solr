@@ -125,7 +125,6 @@ public abstract class CloudSolrClient extends SolrClient {
   private final int stateRefreshParallelism;
   protected long retryExpiryTimeNano =
       TimeUnit.NANOSECONDS.convert(3, TimeUnit.SECONDS); // 3 seconds or 3 million nanos
-  protected boolean expireStateOnError = true;
   private volatile boolean closed;
 
   protected CloudSolrClient(
@@ -1132,11 +1131,6 @@ public abstract class CloudSolrClient extends SolrClient {
 
     ExpiringCachedDocCollection cacheEntry = collectionStateCache.peek(collection);
     boolean expired = cacheEntry != null && cacheEntry.isExpired(collectionStateCache.timeToLiveMs);
-    if (expired && expireStateOnError) {
-      collectionStateCache.remove(collection, cacheEntry);
-      cacheEntry = null;
-      expired = false;
-    }
 
     DocCollection cached = cacheEntry == null ? null : cacheEntry.cached;
 
@@ -1152,13 +1146,13 @@ public abstract class CloudSolrClient extends SolrClient {
     try {
       return waitForCollectionRefresh(collection, refreshFuture);
     } catch (SolrException e) {
-      if (expireStateOnError || cached == null || Thread.currentThread().isInterrupted()) {
+      if (cached == null || Thread.currentThread().isInterrupted()) {
         throw e;
       }
       // Keep routing on the last known state; retry after another TTL.
       if (collectionStateCache.replace(
           collection, cacheEntry, new ExpiringCachedDocCollection(cached))) {
-        log.error(
+        log.warn(
             "Failed to refresh state for collection {}. Using the last known state (znode version {})",
             collection,
             cached.getZNodeVersion(),
@@ -1334,7 +1328,6 @@ public abstract class CloudSolrClient extends SolrClient {
 
     protected String defaultCollection;
     protected long timeToLiveSeconds = 60;
-    protected boolean expireStateOnError = true;
     protected int parallelCacheRefreshesLocks = DEFAULT_STATE_REFRESH_PARALLELISM;
     protected int zkConnectTimeout = SolrZkClientTimeout.DEFAULT_ZK_CONNECT_TIMEOUT;
     protected int zkClientTimeout = SolrZkClientTimeout.DEFAULT_ZK_CLIENT_TIMEOUT;
@@ -1543,27 +1536,14 @@ public abstract class CloudSolrClient extends SolrClient {
     }
 
     /**
-     * Sets the cache ttl for DocCollection Objects cached.
+     * Sets the cache ttl for DocCollection Objects cached. If the state can't be refreshed once it
+     * expires, e.g. while ZooKeeper is down, the last known state is used for another ttl.
      *
      * @param timeToLive ttl value
      */
     public Builder withCollectionCacheTtl(long timeToLive, TimeUnit unit) {
       assert timeToLive > 0;
       this.timeToLiveSeconds = TimeUnit.SECONDS.convert(timeToLive, unit);
-      return this;
-    }
-
-    /**
-     * Whether cached cluster state expires when it cannot be refreshed. If {@code false}, the
-     * client keeps using the last known collection state, live nodes and aliases while refreshes
-     * fail (e.g. while ZooKeeper is down), and retries after another cache TTL. The setting is
-     * applied to the cluster state provider the builder creates; a provider passed to the builder
-     * keeps its own setting.
-     *
-     * <p>Defaults to {@code true}.
-     */
-    public Builder withExpireStateOnError(boolean expireStateOnError) {
-      this.expireStateOnError = expireStateOnError;
       return this;
     }
 
