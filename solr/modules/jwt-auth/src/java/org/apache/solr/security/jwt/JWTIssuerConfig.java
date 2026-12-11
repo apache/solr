@@ -27,11 +27,11 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.invoke.MethodHandles;
+import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
-import java.net.URLConnection;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -92,6 +92,7 @@ public class JWTIssuerConfig {
       "HTTPS required for IDP communication. Please use SSL or start your nodes with -Dsolr.auth.jwt.outbound.http.enabled=true to allow HTTP for test purposes.";
   static final int JWKS_CONNECT_TIMEOUT_MS = 5_000;
   static final int JWKS_READ_TIMEOUT_MS = 10_000;
+  static final int JWKS_SIZE_LIMIT_BYTES = 512 * 1024;
 
   private static final String DEFAULT_AUTHORIZATION_FLOW =
       "implicit"; // 'implicit' to be deprecated
@@ -466,33 +467,33 @@ public class JWTIssuerConfig {
   }
 
   /**
-   * Builds a ResourceRetriever with an optional custom SSL trust store. Uses a custom
-   * implementation when trusted certs are configured; in that case hostname verification is also
-   * bypassed for loopback hosts. Otherwise uses the default DefaultResourceRetriever.
+   * Builds a ResourceRetriever with connect/read timeouts and a response size limit, and an
+   * optional custom SSL trust store. With trusted certs configured, hostname verification is also
+   * bypassed for loopback hosts.
    */
   static ResourceRetriever buildResourceRetriever(
       Collection<X509Certificate> trustedCerts, URL url) {
     if (trustedCerts == null) {
-      return new DefaultResourceRetriever();
+      return new DefaultResourceRetriever(
+          JWKS_CONNECT_TIMEOUT_MS, JWKS_READ_TIMEOUT_MS, JWKS_SIZE_LIMIT_BYTES);
     }
-    SSLSocketFactory ssf = buildSSLSocketFactory(trustedCerts);
     InetAddress loopback = InetAddress.getLoopbackAddress();
     boolean disableHostnameVerification =
         loopback.getCanonicalHostName().equals(url.getHost())
             || loopback.getHostName().equals(url.getHost());
-    return resourceUrl -> {
-      URLConnection conn = resourceUrl.openConnection();
-      conn.setConnectTimeout(JWKS_CONNECT_TIMEOUT_MS);
-      conn.setReadTimeout(JWKS_READ_TIMEOUT_MS);
-      if (conn instanceof HttpsURLConnection httpsConn) {
-        httpsConn.setSSLSocketFactory(ssf);
-        if (disableHostnameVerification) {
+    return new DefaultResourceRetriever(
+        JWKS_CONNECT_TIMEOUT_MS,
+        JWKS_READ_TIMEOUT_MS,
+        JWKS_SIZE_LIMIT_BYTES,
+        true,
+        buildSSLSocketFactory(trustedCerts)) {
+      @Override
+      protected HttpURLConnection openHTTPConnection(URL resourceUrl) throws IOException {
+        HttpURLConnection conn = super.openHTTPConnection(resourceUrl);
+        if (disableHostnameVerification && conn instanceof HttpsURLConnection httpsConn) {
           httpsConn.setHostnameVerifier((hostname, session) -> true);
         }
-      }
-      try (InputStream in = conn.getInputStream()) {
-        String content = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        return new Resource(content, conn.getContentType());
+        return conn;
       }
     };
   }

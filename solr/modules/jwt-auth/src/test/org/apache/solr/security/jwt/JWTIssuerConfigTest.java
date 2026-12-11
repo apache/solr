@@ -23,18 +23,25 @@ import static org.apache.solr.security.jwt.JWTAuthPluginTest.testJwk;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.util.Resource;
 import com.nimbusds.jose.util.ResourceRetriever;
+import com.nimbusds.jose.util.RestrictedResourceRetriever;
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.util.CryptoKeys;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -292,5 +299,23 @@ public class JWTIssuerConfigTest extends SolrTestCase {
     fetcher.getKeys(); // First call — fetches
     fetcher.getKeys(); // Second call — cache expired, fetches again
     assertEquals(2, fetchCount.get());
+  }
+
+  @Test
+  public void resourceRetrieverHasTimeoutsAndSizeLimit() throws Exception {
+    URL url = URI.create("https://localhost/jwks").toURL();
+    Collection<X509Certificate> certs;
+    try (InputStream in =
+        Files.newInputStream(
+            JWT_TEST_PATH().resolve("security").resolve("jwt_plugin_idp_cert.pem"))) {
+      certs = CryptoKeys.parseX509Certs(in);
+    }
+    for (Collection<X509Certificate> trustedCerts : Arrays.asList(null, certs)) {
+      RestrictedResourceRetriever retriever =
+          (RestrictedResourceRetriever) JWTIssuerConfig.buildResourceRetriever(trustedCerts, url);
+      assertEquals(JWTIssuerConfig.JWKS_CONNECT_TIMEOUT_MS, retriever.getConnectTimeout());
+      assertEquals(JWTIssuerConfig.JWKS_READ_TIMEOUT_MS, retriever.getReadTimeout());
+      assertEquals(JWTIssuerConfig.JWKS_SIZE_LIMIT_BYTES, retriever.getSizeLimit());
+    }
   }
 }
