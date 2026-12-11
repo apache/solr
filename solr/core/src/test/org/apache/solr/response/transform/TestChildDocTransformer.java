@@ -66,6 +66,18 @@ public class TestChildDocTransformer extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void testEmptyIndex() {
+    // nothing to read beforehand for an empty page of an empty index
+    assertQ(
+        req(
+            "q",
+            "*:*",
+            "fl",
+            "*,[child parentFilter=\"subject:parentDocument\" childFilter=\"{!cache=false}title:foo\"]"),
+        "//*[@numFound='0']");
+  }
+
+  @Test
   public void testUncachedChildFilterMatchesCachedChildFilter() throws Exception {
     createSimpleIndex();
     // without a parentFilter each doc's children are matched on their own, with one the page's are

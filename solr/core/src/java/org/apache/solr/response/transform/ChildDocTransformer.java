@@ -21,17 +21,19 @@ import static org.apache.solr.response.transform.ChildDocTransformerFactory.NUM_
 import static org.apache.solr.response.transform.ChildDocTransformerFactory.PATH_SEP_CHAR;
 import static org.apache.solr.schema.IndexSchema.NEST_PATH_FIELD_NAME;
 
+import com.carrotsearch.hppc.IntIntHashMap;
+import com.carrotsearch.hppc.IntObjectHashMap;
+import com.carrotsearch.hppc.ObjectIntIdentityHashMap;
+import com.carrotsearch.hppc.cursors.IntCursor;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -61,7 +63,6 @@ import org.apache.lucene.util.BytesRef;
 import org.apache.lucene.util.SparseFixedBitSet;
 import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.SolrException;
-import org.apache.solr.common.util.CollectionUtil;
 import org.apache.solr.response.ResultContext;
 import org.apache.solr.schema.DenseVectorField;
 import org.apache.solr.schema.IndexSchema;
@@ -90,10 +91,10 @@ class ChildDocTransformer extends DocTransformer {
   private SparseFixedBitSet pageDocs;
   private SparseFixedBitSet pageChildFilterMatches;
   // the paths of the docs of the page's blocks, by page doc, as ords of the nest path
-  private Map<Integer, int[]> pagePathOrds;
+  private IntObjectHashMap<int[]> pagePathOrds;
   // the children of the page's docs, found in doc order; removed as each doc is transformed
-  private Map<Integer, Map<String, List<SolrDocument>>> pageChildren;
-  private final Map<Integer, LeafPaths> leafPaths = new HashMap<>(); // by segment ord
+  private IntObjectHashMap<Map<String, List<SolrDocument>>> pageChildren;
+  private final IntObjectHashMap<LeafPaths> leafPaths = new IntObjectHashMap<>(); // by segment ord
   private final int limit;
   private final Sort sort; // null: index order
   private final int start;
@@ -255,7 +256,7 @@ class ChildDocTransformer extends DocTransformer {
             ? null // matched beforehand, with the rest of the page
             : childFilterIterator(leafReaderContext, segRootId - segPrevRootId - 1);
     // with a sort or a start, the page of matched descendants is chosen first, by rank
-    final Map<Integer, Integer> ranks =
+    final IntIntHashMap ranks =
         sort == null && start == 0
             ? null
             : rankMatches(
@@ -265,12 +266,19 @@ class ChildDocTransformer extends DocTransformer {
                 rootDocPath,
                 blockPaths(leafReaderContext, rootDocId, segFirstId, segRootId),
                 childFilterIterator);
-    final Map<SolrDocument, Integer> docRanks = ranks == null ? null : new IdentityHashMap<>();
+    final ObjectIntIdentityHashMap<SolrDocument> docRanks =
+        ranks == null ? null : new ObjectIntIdentityHashMap<>();
     if (ranks != null && ranks.isEmpty()) {
       return null;
     }
     // an ancestor follows its descendants: nothing before the first chosen doc is needed
-    final int firstDocId = ranks == null ? firstChildId : Collections.min(ranks.keySet());
+    int firstDocId = firstChildId;
+    if (ranks != null) {
+      firstDocId = Integer.MAX_VALUE;
+      for (IntCursor chosen : ranks.keys()) {
+        firstDocId = Math.min(firstDocId, chosen.value);
+      }
+    }
     // the key under which the transformed doc's own children wait
     final String ownChildrenKey = !isNestedSchema || rootDocPath.isEmpty() ? null : rootDocPath;
     int chosenLeft = ranks == null ? -1 : ranks.size();
@@ -437,7 +445,8 @@ class ChildDocTransformer extends DocTransformer {
     if ((matchFilter || isNestedSchema)
         && parentsFilter != null
         && context != null
-        && context.getDocList() != null) {
+        && context.getDocList() != null
+        && context.getDocList().size() > 0) { // an empty page, or index, has nothing to read
       try {
         readPageBlocks(context.getSearcher(), context.getDocList(), matchFilter);
       } catch (IOException e) {
@@ -457,21 +466,22 @@ class ChildDocTransformer extends DocTransformer {
    * order. A doc whose children could not be read is left to {@link #transform}, which reports it.
    */
   private void findPageChildren(DocList page) {
-    int[] docs = new int[page.size()];
-    float[] scores = new float[docs.length];
+    // each doc with its score, in doc order: the doc in the high bits, the score's bits in the low
+    long[] docsAndScores = new long[page.size()];
     DocIterator iterator = page.iterator();
-    for (int i = 0; i < docs.length; i++) {
-      docs[i] = iterator.nextDoc();
-      scores[i] = page.hasScores() ? iterator.score() : 0f;
+    for (int i = 0; i < docsAndScores.length; i++) {
+      int doc = iterator.nextDoc();
+      float score = page.hasScores() ? iterator.score() : 0f;
+      docsAndScores[i] = ((long) doc << 32) | (Float.floatToRawIntBits(score) & 0xFFFFFFFFL);
     }
-    Integer[] byDoc = new Integer[docs.length];
-    Arrays.setAll(byDoc, i -> i);
-    Arrays.sort(byDoc, Comparator.comparingInt(i -> docs[i]));
-    Map<Integer, Map<String, List<SolrDocument>>> children = new HashMap<>();
-    for (int i : byDoc) {
-      final float score = scores[i];
+    Arrays.sort(docsAndScores);
+    IntObjectHashMap<Map<String, List<SolrDocument>>> children =
+        new IntObjectHashMap<>(docsAndScores.length);
+    for (long docAndScore : docsAndScores) {
+      final int doc = (int) (docAndScore >>> 32);
+      final float score = Float.intBitsToFloat((int) docAndScore);
       try {
-        children.put(docs[i], findChildren(null, docs[i], () -> score));
+        children.put(doc, findChildren(null, doc, () -> score));
       } catch (IOException e) {
         // transform finds and reports it
       }
@@ -494,7 +504,7 @@ class ChildDocTransformer extends DocTransformer {
     Arrays.sort(docs);
     SparseFixedBitSet matches = matchFilter ? new SparseFixedBitSet(searcher.maxDoc()) : null;
     SparseFixedBitSet readDocs = new SparseFixedBitSet(searcher.maxDoc());
-    Map<Integer, int[]> pathOrds = isNestedSchema ? new HashMap<>() : null;
+    IntObjectHashMap<int[]> pathOrds = isNestedSchema ? new IntObjectHashMap<>() : null;
     List<LeafReaderContext> leaves = searcher.getIndexReader().leaves();
     for (int i = 0; i < docs.length; ) {
       LeafReaderContext leaf = leaves.get(ReaderUtil.subIndex(docs[i], leaves));
@@ -622,7 +632,7 @@ class ChildDocTransformer extends DocTransformer {
    * The ranks of the descendants of the doc on the requested page ({@code start} and {@code limit})
    * of its matched descendants in {@code sort} order, by doc id.
    */
-  private Map<Integer, Integer> rankMatches(
+  private IntIntHashMap rankMatches(
       LeafReaderContext leafReaderContext,
       int firstChildId,
       int rootDocId,
@@ -632,7 +642,7 @@ class ChildDocTransformer extends DocTransformer {
       throws IOException {
     long numHits = Math.min((long) start + limit, rootDocId - firstChildId);
     if (numHits <= 0) {
-      return Map.of();
+      return new IntIntHashMap();
     }
     TopFieldCollector collector =
         new TopFieldCollectorManager(
@@ -654,7 +664,7 @@ class ChildDocTransformer extends DocTransformer {
       leafCollector.collect(segDocId);
     }
     ScoreDoc[] page = collector.topDocs(start, limit).scoreDocs;
-    Map<Integer, Integer> ranks = CollectionUtil.newHashMap(page.length);
+    IntIntHashMap ranks = new IntIntHashMap(page.length);
     for (int rank = 0; rank < page.length; rank++) {
       ranks.put(page[rank].doc, rank);
     }
