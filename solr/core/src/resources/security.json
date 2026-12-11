@@ -1,16 +1,45 @@
 {
+  "formatVersion": 2,
   "authentication": {
-    "blockUnknown": false,
-    "class": "solr.BasicAuthPlugin",
-    "credentials": {
-      "search": "",
-      "index": "",
-      "admin": ""
-    }
+    "class": "solr.MultiAuthPlugin",
+    "schemes": [
+      {
+        "scheme": "basic",
+        "realm": "solr",
+        "blockUnknown": false,
+        "class": "solr.BasicAuthPlugin",
+        "credentials": {
+          "search": "",
+          "index": "",
+          "admin": ""
+        }
+      }
+    ]
   },
   "authorization": {
-    "class": "solr.RuleBasedAuthorizationPlugin",
-    "permissions": [{
+    "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+    "schemes": [
+      {
+        "scheme": "basic",
+        "class": "solr.RuleBasedAuthorizationPlugin",
+        "user-role": {
+          "search": [
+            "search"
+          ],
+          "index": [
+            "index",
+            "search"
+          ],
+          "admin": [
+            "admin",
+            "index",
+            "search"
+          ]
+        }
+      }
+    ],
+    "permissions": [
+      {
         "name": "security-edit",
         "role": "superadmin"
       },
@@ -62,11 +91,6 @@
         "name": "all",
         "role": "admin"
       }
-    ],
-    "user-role": {
-      "search": ["search"],
-      "index": ["index", "search"],
-      "admin": ["admin", "index", "search"]
-    }
+    ]
   }
 }

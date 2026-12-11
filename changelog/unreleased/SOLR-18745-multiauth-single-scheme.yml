@@ -1,7 +1,7 @@
 title: >
-  MultiAuthRuleBasedAuthorizationPlugin now accepts a single authorization scheme,
-  so a security.json can use one Basic scheme in both the authentication and
-  authorization sections. Empty scheme lists are still rejected.
+  MultiAuth now supports a single Basic scheme for authentication and authorization.
+  The SolrCloud auth CLI uses this format for new Basic setups and can migrate existing
+  Basic configurations after all nodes are upgraded.
 type: added
 authors:
   - name: Nick Shanin

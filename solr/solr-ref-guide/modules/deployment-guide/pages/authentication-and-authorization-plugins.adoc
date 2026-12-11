@@ -57,41 +57,47 @@ See the section <<Using security.json with Solr>> below for information on how t
 Depending on the plugin(s) in use, other information will be stored in `security.json` such as user information or rules to create roles and permissions.
 This information is added through the APIs for each plugin provided by Solr, or, in the case of a custom plugin, the approach designed by you.
 
-Here is a more detailed `security.json` example.
-In this, the Basic authentication and rule-based authorization plugins are enabled, and some data has been added:
+Here is a `security.json` for Basic authentication and rule-based authorization using one named MultiAuth scheme.
+The authentication scheme holds the credentials.
+The authorization scheme maps users to roles, with permissions shared at the top level of the authorization section.
 
+.Sample security.json
 [source,json]
 ----
 {
-"authentication":{
-   "class":"solr.BasicAuthPlugin",
-   "credentials":{"solr":"IV0EHq1OnNrj6gvRCwvFwTrZ1+z1oBbnQdiVC3otuq0= Ndd7LKvVBAaZIF0QAVi1ekCfAJXr1GGfLtRUXhgrF8c="}
-},
-"authorization":{
-   "class":"solr.RuleBasedAuthorizationPlugin",
-   "permissions":[{"name":"security-edit",
-      "role":"admin"}],
-   "user-role":{"solr":"admin"}
-}}
+  "formatVersion": 2,
+  "authentication": {
+    "class": "solr.MultiAuthPlugin",
+    "schemes": [
+      {
+        "scheme": "basic",
+        "class": "solr.BasicAuthPlugin",
+        "blockUnknown": true,
+        "credentials": {"solr": "IV0EHq1OnNrj6gvRCwvFwTrZ1+z1oBbnQdiVC3otuq0= Ndd7LKvVBAaZIF0QAVi1ekCfAJXr1GGfLtRUXhgrF8c="}
+      }
+    ]
+  },
+  "authorization": {
+    "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+    "schemes": [
+      {
+        "scheme": "basic",
+        "class": "solr.RuleBasedAuthorizationPlugin",
+        "user-role": {"solr": "admin"}
+      }
+    ],
+    "permissions": [{"name": "security-edit", "role": "admin"}]
+  }
+}
 ----
 
 == Using security.json with Solr
 
 === In a SolrCloud Cluster
 
-While configuring Solr to use an authentication or authorization plugin, you will need to upload a `security.json` file to ZooKeeper.
+Use `bin/solr auth enable` to create a Basic configuration with one named scheme, or prepare a `security.json` for the plugins you use.
+For manual setup, upload the file to ZooKeeper:
 
-Create the file `security.json` with the contents:
-
-[source,json]
-----
-{"authentication": {"class": "solr.BasicAuthPlugin"}}
-----
-
-Note that this example defines the `BasicAuthPlugin` for authentication.
-You will want to modify this section as appropriate for the plugin you are using.
-
-Then use the `bin/solr zk` command to upload the file:
 
 [source,bash]
 ----
@@ -109,6 +115,26 @@ Information about how to enable this is available in the section xref:zookeeper-
 Once `security.json` has been uploaded to ZooKeeper, you should use the appropriate APIs for the plugins you're using to update it.
 You can edit it manually, but you must take care to remove any version data so it will be properly updated across all ZooKeeper nodes.
 The version data is found at the end of the `security.json` file, and will appear as the letter "v" followed by a number, such as `{"v":138}`.
+
+=== Migrating an Existing Basic Configuration
+
+For SolrCloud, keep the existing `security.json` in ZooKeeper while nodes are on different Solr versions.
+After all nodes have been upgraded to a version that supports a single MultiAuth scheme, save a copy of the existing file, then run:
+
+[source,bash]
+----
+bin/solr auth migrate --zk-host localhost:2181
+----
+
+The command converts existing `BasicAuthPlugin` and `RuleBasedAuthorizationPlugin` configurations to one named `basic` scheme.
+It preserves credentials, role mappings, and permission order.
+It writes `formatVersion: 2` and updates both sections in one ZooKeeper write.
+Solr continues to read unversioned configurations, and the command can be run again after a successful migration.
+For a rollback to nodes that require the old layout, restore the saved file before starting those nodes and reconcile any security edits made since the backup.
+
+After conversion, wrap authentication commands and edits to user-role mappings with the `basic` scheme.
+Permission commands still operate on the shared permission list.
+See xref:basic-authentication-plugin.adoc#edit-plugin-configuration-using-the-multiauthplugin[Basic authentication commands with MultiAuth].
 
 === In a User-Managed Cluster or Standalone Installation
 

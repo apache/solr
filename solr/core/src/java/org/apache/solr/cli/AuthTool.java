@@ -17,6 +17,8 @@
 
 package org.apache.solr.cli;
 
+import static org.apache.solr.common.cloud.ZkStateReader.SOLR_SECURITY_CONF_PATH;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -41,20 +43,27 @@ import org.apache.lucene.util.Constants;
 import org.apache.solr.client.solrj.impl.SolrZkClientTimeout;
 import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.util.EnvUtils;
+import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.SolrCore;
+import org.apache.solr.security.BasicAuthPlugin;
+import org.apache.solr.security.MultiAuthPlugin;
+import org.apache.solr.security.MultiAuthRuleBasedAuthorizationPlugin;
+import org.apache.solr.security.RuleBasedAuthorizationPlugin;
 import org.apache.solr.security.Sha256AuthenticationProvider;
 import org.apache.zookeeper.KeeperException;
+import org.apache.zookeeper.data.Stat;
 
 /** Supports auth command in the bin/solr script. */
 @SuppressWarnings("UnnecessarilyFullyQualified")
 @picocli.CommandLine.Command(
     name = "auth",
     description =
-        "Updates or enables/disables authentication. Must be run on the Solr server itself.",
+        "Enables or disables authentication, or migrates a SolrCloud Basic configuration to"
+            + " MultiAuth.",
     exitCodeListHeading = "%nExit Codes:%n",
     exitCodeList = {
-      "0:Authentication was enabled or disabled successfully.",
-      "1:Failed to enable or disable authentication; check output for details."
+      "0:The requested authentication operation completed successfully.",
+      "1:The authentication operation failed. Check the output for details."
     },
     footerHeading = "%nExamples:%n",
     footer = {
@@ -65,7 +74,10 @@ import org.apache.zookeeper.KeeperException;
       "  bin/solr auth enable --type basicAuth --prompt true",
       "",
       "  # Disable authentication",
-      "  bin/solr auth disable"
+      "  bin/solr auth disable",
+      "",
+      "  # Migrate the shared configuration after every SolrCloud node has been upgraded",
+      "  bin/solr auth migrate --zk-host localhost:2181"
     })
 public class AuthTool extends ToolBase {
 
@@ -147,8 +159,8 @@ public class AuthTool extends ToolBase {
   @picocli.CommandLine.Parameters(
       index = "0",
       arity = "1",
-      paramLabel = "enable|disable",
-      description = "Whether to enable or disable authentication.")
+      paramLabel = "enable|disable|migrate",
+      description = "Whether to enable, disable, or migrate authentication.")
   private String authCommand;
 
   @picocli.CommandLine.Option(
@@ -218,18 +230,20 @@ public class AuthTool extends ToolBase {
   public String getUsage() {
     return """
 
-          bin/solr auth enable [--type basicAuth] --credentials user:pass [--block-unknown <true|false>] [--update-include-file-only <true|false>] [-v]
-          bin/solr auth enable [--type basicAuth] --prompt <true|false> [--block-unknown <true|false>] [--update-include-file-only <true|false>] [-v]
-          bin/solr auth disable [--update-include-file-only <true|false>] [-v]
-        """;
+      bin/solr auth enable [--type basicAuth] --credentials user:pass [--block-unknown <true|false>] [--update-include-file-only <true|false>] [-v]
+      bin/solr auth enable [--type basicAuth] --prompt <true|false> [--block-unknown <true|false>] [--update-include-file-only <true|false>] [-v]
+      bin/solr auth disable [--update-include-file-only <true|false>] [-v]
+      bin/solr auth migrate --zk-host <HOST> [-v]
+    """;
   }
 
   @Override
   public String getHeader() {
     return """
-        Updates or enables/disables authentication.  Must be run on the Solr server itself.
+    Enables or disables authentication, or migrates a SolrCloud Basic configuration to MultiAuth.
 
-        List of options:""";
+    List of options:\
+    """;
   }
 
   List<String> authenticationVariables =
@@ -260,8 +274,9 @@ public class AuthTool extends ToolBase {
     switch (cmd) {
       case "enable" -> enableBasicAuth(params);
       case "disable" -> disableBasicAuth(params);
+      case "migrate" -> migrateBasicAuth(params);
       default -> {
-        CLIO.out("Valid auth commands are: enable, disable.");
+        CLIO.out("Valid auth commands are: enable, disable, migrate.");
         runtime.exit(1);
       }
     }
@@ -323,16 +338,21 @@ public class AuthTool extends ToolBase {
     }
 
     ObjectMapper mapper = new ObjectMapper();
-    JsonNode securityJson1 = mapper.readTree(resource.openStream());
+    JsonNode securityJson1;
+    try (var stream = resource.openStream()) {
+      securityJson1 = mapper.readTree(stream);
+    }
+    ObjectNode basicAuthentication = (ObjectNode) securityJson1.at("/authentication/schemes/0");
+    ObjectNode basicAuthorization = (ObjectNode) securityJson1.at("/authorization/schemes/0");
     // Only override blockUnknown if explicitly passed; otherwise let the template decide
     if (params.blockUnknown() != null) {
       boolean blockUnknown = Boolean.parseBoolean(params.blockUnknown());
-      ((ObjectNode) securityJson1.get("authentication")).put("blockUnknown", blockUnknown);
+      basicAuthentication.put("blockUnknown", blockUnknown);
     }
-    JsonNode credentialsNode = securityJson1.get("authentication").get("credentials");
+    JsonNode credentialsNode = basicAuthentication.get("credentials");
     ((ObjectNode) credentialsNode)
         .put(username, Sha256AuthenticationProvider.getSaltedHashedValue(password));
-    JsonNode userRoleNode = securityJson1.get("authorization").get("user-role");
+    JsonNode userRoleNode = basicAuthorization.get("user-role");
     String[] predefinedRoles = {"superadmin", "admin", "search", "index"};
     ArrayNode rolesNode = mapper.createArrayNode();
     for (String role : predefinedRoles) {
@@ -388,6 +408,102 @@ public class AuthTool extends ToolBase {
       templateUsers.forEach((u, roles) -> CLIO.out("  - " + u + "  (roles: " + roles + ")"));
       CLIO.out("Set their passwords using the Admin UI Security page or the authentication API.");
     }
+  }
+
+  private void migrateBasicAuth(AuthParams params) throws Exception {
+    String zkHost = params.zkHost();
+    if (zkHost == null) {
+      throw new IllegalArgumentException(
+          "A ZooKeeper connection is required to migrate security.json.");
+    }
+    try (SolrZkClient zkClient = zkClient(zkHost)) {
+      Stat stat = new Stat();
+      byte[] existing = zkClient.getData(SOLR_SECURITY_CONF_PATH, null, stat);
+      Map<String, Object> migrated = migrateBasicSecurityConfig(existing, stat.getVersion() + 1);
+      if (migrated == null) {
+        echo("The security configuration already uses MultiAuth.");
+        return;
+      }
+      try {
+        zkClient.setData(SOLR_SECURITY_CONF_PATH, Utils.toJSON(migrated), stat.getVersion());
+      } catch (KeeperException.BadVersionException e) {
+        throw new IllegalStateException(
+            "The security configuration changed. Retry the migration.", e);
+      }
+      echo("Migrated security.json to MultiAuth format version 2.");
+    }
+  }
+
+  /**
+   * Converts the supported legacy plugin pair and preserves other root properties. Returns {@code
+   * null} for a configuration that already uses MultiAuth.
+   */
+  @SuppressWarnings("unchecked")
+  static Map<String, Object> migrateBasicSecurityConfig(byte[] existing, int nextVersion) {
+    Object parsed = Utils.fromJSON(existing);
+    if (!(parsed instanceof Map<?, ?> config)
+        || !(config.get("authentication") instanceof Map<?, ?> authentication)
+        || !(config.get("authorization") instanceof Map<?, ?> authorization)) {
+      throw new IllegalArgumentException(
+          "Migration requires both authentication and authorization.");
+    }
+    Object version = config.get("formatVersion");
+    boolean legacy =
+        version == null || Long.valueOf(1).equals(version) || Integer.valueOf(1).equals(version);
+    boolean current = Long.valueOf(2).equals(version) || Integer.valueOf(2).equals(version);
+    if ((legacy || current)
+        && hasPlugin(authentication, MultiAuthPlugin.class)
+        && hasPlugin(authorization, MultiAuthRuleBasedAuthorizationPlugin.class)) {
+      return null;
+    }
+    if (!legacy
+        || !hasPlugin(authentication, BasicAuthPlugin.class)
+        || !hasPlugin(authorization, RuleBasedAuthorizationPlugin.class)
+        || authentication.containsKey(MultiAuthPlugin.PROPERTY_SCHEME)
+        || authorization.containsKey(MultiAuthPlugin.PROPERTY_SCHEME)) {
+      throw new IllegalArgumentException(
+          "Migration supports legacy BasicAuthPlugin and RuleBasedAuthorizationPlugin"
+              + " configurations.");
+    }
+
+    var authnScheme = new LinkedHashMap<>((Map<String, Object>) authentication);
+    var authzScheme = new LinkedHashMap<>((Map<String, Object>) authorization);
+    authnScheme.putIfAbsent(BasicAuthPlugin.PROPERTY_REALM, "solr");
+    var migrated = new LinkedHashMap<>((Map<String, Object>) config);
+    migrated.put("formatVersion", 2);
+    migrated.put(
+        "authentication", wrapBasicScheme(authnScheme, MultiAuthPlugin.class, nextVersion));
+    var authz =
+        wrapBasicScheme(authzScheme, MultiAuthRuleBasedAuthorizationPlugin.class, nextVersion);
+    if (authzScheme.containsKey("permissions")) {
+      authz.put("permissions", authzScheme.remove("permissions"));
+    }
+    migrated.put("authorization", authz);
+    return migrated;
+  }
+
+  private static boolean hasPlugin(Map<?, ?> section, Class<?> type) {
+    Object name = section.get("class");
+    return type.getName().equals(name)
+        || type.getSimpleName().equals(name)
+        || ("solr." + type.getSimpleName()).equals(name);
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> wrapBasicScheme(
+      Map<String, Object> scheme, Class<?> wrapperType, int nextVersion) {
+    Object metadata = scheme.remove("");
+    var revision = new LinkedHashMap<String, Object>();
+    if (metadata instanceof Map<?, ?> map) {
+      revision.putAll((Map<String, Object>) map);
+    }
+    revision.put("v", nextVersion);
+    scheme.put(MultiAuthPlugin.PROPERTY_SCHEME, "basic");
+    var wrapper = new LinkedHashMap<String, Object>();
+    wrapper.put("class", "solr." + wrapperType.getSimpleName());
+    wrapper.put(MultiAuthPlugin.PROPERTY_SCHEMES, List.of(scheme));
+    wrapper.put("", revision);
+    return wrapper;
   }
 
   private void disableBasicAuth(AuthParams params) throws Exception {
@@ -465,7 +581,8 @@ public class AuthTool extends ToolBase {
               + "\"\n");
     } else {
       CLIO.out(
-          "\nAdd the following lines to the solr.in.sh file so that the ./solr script can use subsequently.\n");
+          "\nAdd the following lines to the solr.in.sh file so that the ./solr script can use"
+              + " subsequently.\n");
       CLIO.out(
           "SOLR_AUTH_TYPE=\"basic\"\n"
               + "SOLR_AUTHENTICATION_OPTS=\"-Dsolr.security.auth.basicauth.credentials="

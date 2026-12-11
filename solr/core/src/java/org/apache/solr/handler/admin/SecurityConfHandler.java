@@ -128,6 +128,15 @@ public abstract class SecurityConfHandler extends RequestHandlerBase
       if (latestConf == null) {
         throw new SolrException(SERVER_ERROR, "No configuration present for " + key);
       }
+      // A migration can replace the stored plugin before the ZooKeeper watch reloads it here.
+      if (data.containsKey("formatVersion")
+          && latestConf.get("class") instanceof String className
+          && !plugin
+              .getClass()
+              .equals(cores.getResourceLoader().findClass(className, Object.class))) {
+        throw new SolrException(
+            SolrException.ErrorCode.CONFLICT, "Security plugin changed. Retry the request.");
+      }
       List<CommandOperation> commandsCopy = CommandOperation.clone(ops);
       @SuppressWarnings("unchecked")
       Map<String, Object> out =

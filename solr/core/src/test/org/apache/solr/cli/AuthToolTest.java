@@ -17,12 +17,14 @@
 
 package org.apache.solr.cli;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.apache.commons.io.file.PathUtils;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.security.Sha256AuthenticationProvider;
+import org.apache.zookeeper.data.Stat;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -82,6 +84,91 @@ public class AuthToolTest extends SolrCloudTestCase {
       "true"
     };
     assertEquals(0, runTool(args, AuthTool.class));
+    var config =
+        new ObjectMapper().readTree(cluster.getZkClient().getData("/security.json", null, null));
+    assertEquals(2, config.get("formatVersion").asInt());
+    assertEquals("solr.MultiAuthPlugin", config.at("/authentication/class").asText());
+    assertTrue(config.at("/authentication/schemes/0/blockUnknown").asBoolean());
+    assertTrue(config.at("/authentication/schemes/0/credentials/solr").isTextual());
+    assertTrue(config.at("/authorization/schemes/0/user-role/solr").isArray());
+  }
+
+  @Test
+  public void testMigrateAuthPreservesConfigurationAndCanBeRetried() throws Exception {
+    String hash = Sha256AuthenticationProvider.getSaltedHashedValue("legacy-password");
+    String legacy =
+        """
+        {
+          "authentication": {
+            "class": "org.apache.solr.security.BasicAuthPlugin",
+            "blockUnknown": false,
+            "forwardCredentials": true,
+            "realm": "operators",
+            "credentials": {"operator": "%s"},
+            "": {"v": 1}
+          },
+          "authorization": {
+            "class": "solr.RuleBasedAuthorizationPlugin",
+            "user-role": {"operator": "admin"},
+            "permissions": [
+              {"name": "security-edit", "role": "admin", "id": "kept-id"},
+              {"name": "health", "role": null}
+            ]
+          }
+        }
+        """
+            .formatted(hash);
+    var zk = cluster.getZkClient();
+    zk.makePath("/security.json", legacy.getBytes(StandardCharsets.UTF_8), false);
+    Path includeFile = Files.createFile(dir.resolve("migrateInclude.txt"));
+    String[] args = {
+      "auth",
+      "migrate",
+      "--zk-host",
+      zk.getZkServerAddress(),
+      "--auth-conf-dir",
+      dir.toString(),
+      "--solr-include-file",
+      includeFile.toString()
+    };
+
+    assertEquals(0, runTool(args, AuthTool.class));
+    var version = new Stat();
+    byte[] migrated = zk.getData("/security.json", null, version);
+    var mapper = new ObjectMapper();
+    var config = mapper.readTree(migrated);
+    var before = mapper.readTree(legacy);
+    assertEquals(2, config.get("formatVersion").asInt());
+    assertEquals("basic", config.at("/authentication/schemes/0/scheme").asText());
+    for (String key : new String[] {"blockUnknown", "forwardCredentials", "realm", "credentials"}) {
+      assertEquals(
+          before.at("/authentication/" + key), config.at("/authentication/schemes/0/" + key));
+    }
+    assertEquals(before.at("/authorization/permissions"), config.at("/authorization/permissions"));
+    assertEquals(
+        before.at("/authorization/user-role"), config.at("/authorization/schemes/0/user-role"));
+    assertEquals(version.getVersion(), config.at("/authentication//v").asInt());
+    assertEquals(version.getVersion(), config.at("/authorization//v").asInt());
+
+    assertEquals(0, runTool(args, AuthTool.class));
+    var retried = new Stat();
+    assertArrayEquals(migrated, zk.getData("/security.json", null, retried));
+    assertEquals(version.getVersion(), retried.getVersion());
+  }
+
+  @Test
+  public void testMigrationRejectsUnsupportedVersion() {
+    byte[] config =
+        """
+        {
+          "formatVersion": 3,
+          "authentication": {"class": "solr.BasicAuthPlugin"},
+          "authorization": {"class": "solr.RuleBasedAuthorizationPlugin"}
+        }
+        """
+            .getBytes(StandardCharsets.UTF_8);
+    expectThrows(
+        IllegalArgumentException.class, () -> AuthTool.migrateBasicSecurityConfig(config, 2));
   }
 
   @Test

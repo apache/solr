@@ -162,6 +162,9 @@ public class MultiAuthPlugin extends AuthenticationPlugin
     }
 
     AuthenticationPlugin pluginForScheme = loader.newInstance(clazz, AuthenticationPlugin.class);
+    if (realm != null && pluginForScheme instanceof BasicAuthPlugin) {
+      schemeConfig.put(BasicAuthPlugin.PROPERTY_REALM, realm);
+    }
     pluginForScheme.init(schemeConfig);
     pluginMap.put(scheme.toLowerCase(Locale.ROOT), pluginForScheme);
 
