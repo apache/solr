@@ -16,7 +16,6 @@
  */
 package org.apache.solr.handler.admin;
 
-import static org.apache.solr.SolrTestCaseJ4.assumeWorkingMockito;
 import static org.apache.solr.handler.admin.SecurityConfHandler.SecurityConfig;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
