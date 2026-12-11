@@ -27,7 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
-import org.apache.lucene.document.Document;
+import org.apache.lucene.index.IndexableField;
 import org.apache.lucene.search.FieldDoc;
 import org.apache.lucene.search.ScoreDoc;
 import org.apache.lucene.search.Sort;
@@ -38,12 +38,15 @@ import org.apache.lucene.search.grouping.GroupDocs;
 import org.apache.lucene.search.grouping.TopGroups;
 import org.apache.lucene.util.BytesRef;
 import org.apache.lucene.util.CharsRefBuilder;
+import org.apache.solr.common.SolrDocument;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.handler.component.ResponseBuilder;
 import org.apache.solr.handler.component.ShardDoc;
 import org.apache.solr.schema.FieldType;
 import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.schema.SchemaField;
+import org.apache.solr.search.DocValuesIteratorCache;
 import org.apache.solr.search.SolrDocumentFetcher;
 import org.apache.solr.search.grouping.Command;
 import org.apache.solr.search.grouping.distributed.command.QueryCommand;
@@ -60,6 +63,7 @@ public class TopGroupsResultTransformer
     implements ShardResultTransformer<List<Command<?>>, Map<String, ?>> {
 
   private final ResponseBuilder rb;
+  private DocValuesIteratorCache uniqueKeyDvIters; // created on first use
 
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
@@ -242,8 +246,7 @@ public class TopGroupsResultTransformer
         NamedList<Object> document = new NamedList<>();
         documents.add(document);
 
-        Document doc = retrieveDocument(uniqueField, searchGroup.scoreDocs()[i].doc, docFetcher);
-        document.add(ID, uniqueField.getType().toExternal(doc.getField(uniqueField.getName())));
+        document.add(ID, uniqueKeyValue(uniqueField, searchGroup.scoreDocs()[i].doc, docFetcher));
         if (!Float.isNaN(searchGroup.scoreDocs()[i].score)) {
           document.add("score", searchGroup.scoreDocs()[i].score);
         }
@@ -304,8 +307,7 @@ public class TopGroupsResultTransformer
       NamedList<Object> document = new NamedList<>();
       documents.add(document);
 
-      Document doc = retrieveDocument(uniqueField, scoreDoc.doc, docFetcher);
-      document.add(ID, uniqueField.getType().toExternal(doc.getField(uniqueField.getName())));
+      document.add(ID, uniqueKeyValue(uniqueField, scoreDoc.doc, docFetcher));
       if (!Float.isNaN(scoreDoc.score)) {
         document.add("score", scoreDoc.score);
       }
@@ -329,8 +331,33 @@ public class TopGroupsResultTransformer
     return queryResult;
   }
 
-  private Document retrieveDocument(
+  /**
+   * Returns the uniqueKey value of a document, from its stored value or, for a uniqueKey that is
+   * only in docValues, from its docValues. A docValues value is returned as {@code toString()}, the
+   * form the fetch phase uses to match documents to their ids.
+   */
+  private String uniqueKeyValue(
       final SchemaField uniqueField, int doc, SolrDocumentFetcher docFetcher) throws IOException {
-    return docFetcher.doc(doc, Set.of(uniqueField.getName()));
+    final String name = uniqueField.getName();
+    final IndexableField stored = docFetcher.doc(doc, Set.of(name)).getField(name);
+    if (stored != null) {
+      return uniqueField.getType().toExternal(stored);
+    }
+    if (uniqueField.hasDocValues()) {
+      if (uniqueKeyDvIters == null) {
+        uniqueKeyDvIters = new DocValuesIteratorCache(rb.req.getSearcher());
+      }
+      final SolrDocument dvDoc = new SolrDocument();
+      docFetcher.decorateDocValueFields(dvDoc, doc, Set.of(name), uniqueKeyDvIters);
+      final Object value = dvDoc.getFirstValue(name);
+      if (value != null) {
+        return value.toString();
+      }
+    }
+    throw new SolrException(
+        SolrException.ErrorCode.SERVER_ERROR,
+        "Distributed grouping needs the uniqueKey field '"
+            + name
+            + "' to be stored or to have docValues");
   }
 }
