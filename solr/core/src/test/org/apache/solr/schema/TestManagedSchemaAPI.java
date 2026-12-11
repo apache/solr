@@ -22,6 +22,7 @@ import java.lang.invoke.MethodHandles;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -365,6 +366,91 @@ public class TestManagedSchemaAPI extends SolrCloudTestCase {
       assertTrue(
           e.getMessage(), e.getMessage().contains(name == null ? "schema" : name.toString()));
     }
+  }
+
+  @Test
+  public void testValueXmlCannotStoreIsABadRequestAndLeavesTheSchemaAlone() throws Exception {
+    String collection = "invalid_xml_characters";
+    CloudSolrClient client = cluster.getSolrClient();
+    CollectionAdminRequest.createCollection(collection, "conf1", 1, 2).process(client);
+    cluster.waitForActiveCollection(collection, 1, 2);
+    v2AddField(collection, "xml_field", Map.of("type", "string"));
+    String schemaZnode = "/configs/conf1/managed-schema.xml";
+    byte[] stored = cluster.getZkClient().getData(schemaZnode, null, null);
+
+    String invalid = "a\uFFFFb";
+    String codePoint = String.format(Locale.ROOT, "U+%04X", (int) invalid.charAt(1));
+    Map<String, Object> meta = Map.of("dc:description", invalid);
+    // additions go through one way of saving the schema, replacements through another
+    List<Map<String, Object>> bad =
+        List.of(
+            Map.of(
+                "operationType",
+                "add-field",
+                "name",
+                "xml_new",
+                "type",
+                "string",
+                "default",
+                invalid),
+            Map.of(
+                "operationType",
+                "replace-field",
+                "name",
+                "xml_field",
+                "type",
+                "string",
+                "default",
+                invalid),
+            Map.of("operationType", "add-field", "name", "xml_new", "type", "string", "meta", meta),
+            Map.of("operationType", "set-schema-meta", "meta", meta));
+    for (Map<String, Object> command : bad) {
+      RemoteSolrException e =
+          expectThrows(RemoteSolrException.class, () -> v2Bulk(collection, List.of(command)));
+      assertEquals(command.toString(), 400, e.code());
+      assertTrue(e.getMessage(), e.getMessage().contains(codePoint));
+      assertTrue(e.getMessage(), e.getMessage().contains("cannot be stored in the schema"));
+      assertArrayEquals(
+          command.toString(), stored, cluster.getZkClient().getData(schemaZnode, null, null));
+    }
+    assertEveryReplicaLatestSchema(
+        collection,
+        s ->
+            s.getFieldOrNull("xml_new") == null
+                && s.getField("xml_field").getDefaultValue() == null);
+  }
+
+  @Test
+  public void testWhitespaceInValuesSurvivesReload() throws Exception {
+    String collection = "whitespace_values";
+    CloudSolrClient client = cluster.getSolrClient();
+    CollectionAdminRequest.createCollection(collection, "conf1", 1, 2).process(client);
+    cluster.waitForActiveCollection(collection, 1, 2);
+
+    String value = "line1\nline2\r\nline3\ttab\rcr";
+    Map<String, Object> meta = Map.of("dc:description", value);
+    v2Bulk(
+        collection,
+        List.of(
+            Map.of(
+                "operationType",
+                "add-field",
+                "name",
+                "ws_field",
+                "type",
+                "string",
+                "default",
+                value,
+                "meta",
+                meta),
+            Map.of("operationType", "set-schema-meta", "meta", meta)));
+    CollectionAdminRequest.reloadCollection(collection).process(client);
+    assertEveryReplicaLatestSchema(
+        collection,
+        s ->
+            value.equals(s.getField("ws_field").getDefaultValue())
+                && value.equals(description(s, "ws_field"))
+                && value.equals(s.getMetadata().get("dc:description")));
   }
 
   @Test
