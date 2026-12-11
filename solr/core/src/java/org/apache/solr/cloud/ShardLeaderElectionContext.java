@@ -172,6 +172,7 @@ final class ShardLeaderElectionContext extends ShardLeaderElectionContextBase {
       Replica.Type replicaType;
       String coreNodeName;
       boolean setTermToMax = false;
+      boolean cancelledRecovery = false;
       try (SolrCore core = cc.getCore(coreName)) {
 
         if (core == null) {
@@ -185,7 +186,7 @@ final class ShardLeaderElectionContext extends ShardLeaderElectionContextBase {
         if (zkShardTerms.registered(coreNodeName) && !zkShardTerms.canBecomeLeader(coreNodeName)) {
           if (!waitForEligibleBecomeLeaderAfterTimeout(
               zkShardTerms, coreNodeName, leaderVoteWait)) {
-            rejoinLeaderElection(core);
+            rejoinLeaderElection(core, false);
             return;
           } else {
             // only log an error if this replica win the election
@@ -201,6 +202,7 @@ final class ShardLeaderElectionContext extends ShardLeaderElectionContextBase {
 
         // we are going to attempt to be the leader
         // first cancel any current recovery
+        cancelledRecovery = true;
         core.getUpdateHandler().getSolrCoreState().cancelRecovery();
 
         if (weAreReplacement && !core.readOnly) {
@@ -242,7 +244,7 @@ final class ShardLeaderElectionContext extends ShardLeaderElectionContextBase {
           }
         }
         if (!success) {
-          rejoinLeaderElection(core);
+          rejoinLeaderElection(core, cancelledRecovery);
           return;
         }
       }
@@ -315,7 +317,7 @@ final class ShardLeaderElectionContext extends ShardLeaderElectionContextBase {
 
             // we could not publish ourselves as leader - try and rejoin election
             try {
-              rejoinLeaderElection(core);
+              rejoinLeaderElection(core, cancelledRecovery);
             } catch (SessionExpiredException exc) {
               throw new SolrException(
                   ErrorCode.SERVER_ERROR,
@@ -324,6 +326,9 @@ final class ShardLeaderElectionContext extends ShardLeaderElectionContextBase {
           }
         }
       } else {
+        // Any recovery cancelled above is not restarted here. Aborting means the core is closing,
+        // or the ZooKeeper session expired, in which case the core is registered again and
+        // recovers on reconnect.
         cancelElection();
       }
     } finally {
@@ -480,7 +485,13 @@ final class ShardLeaderElectionContext extends ShardLeaderElectionContextBase {
     return false;
   }
 
-  private void rejoinLeaderElection(SolrCore core) throws InterruptedException, KeeperException {
+  /**
+   * @param cancelledRecovery whether this replica cancelled any running recovery to attempt to
+   *     become leader. If it was recovering, the recovery is restarted here, since the new leader
+   *     will not ask a replica that is already recovering at the current term to recover.
+   */
+  private void rejoinLeaderElection(SolrCore core, boolean cancelledRecovery)
+      throws InterruptedException, KeeperException {
     // remove our ephemeral and re join the election
     if (cc.isShutDown()) {
       log.debug("Not rejoining election because CoreContainer is closed");
@@ -491,6 +502,21 @@ final class ShardLeaderElectionContext extends ShardLeaderElectionContextBase {
 
     cancelElection();
 
+    // Checked now rather than when cancelling, so that a recovery that published RECOVERING just
+    // before it was cancelled is still restarted
+    if (cancelledRecovery && isRecovering(core)) {
+      log.info("Restarting the recovery that was cancelled to attempt to become leader");
+      core.getUpdateHandler().getSolrCoreState().doRecovery(cc, core.getCoreDescriptor());
+    }
+
     leaderElector.joinElection(this, true);
+  }
+
+  private boolean isRecovering(SolrCore core) {
+    CloudDescriptor cloudDescriptor = core.getCoreDescriptor().getCloudDescriptor();
+    return cloudDescriptor.getLastPublished() == Replica.State.RECOVERING
+        || zkController
+            .getShardTerms(collection, shardId)
+            .isRecovering(cloudDescriptor.getCoreNodeName());
   }
 }

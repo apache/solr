@@ -1,0 +1,11 @@
+# See https://github.com/apache/solr/blob/main/dev-docs/changelog.adoc
+title: >
+  A newly elected shard leader no longer cancels and restarts the in-progress recovery of a replica
+  that is already recovering at the current term.
+type: fixed # added, changed, fixed, deprecated, removed, dependency_update, security, other
+authors:
+  - name: Houston Putman
+    nick: HoustonPutman
+links:
+  - name: SOLR-18733
+    url: https://issues.apache.org/jira/browse/SOLR-18733
