@@ -79,4 +79,14 @@ subprojects {
           })
         }
       }
+
+  // Implementation-Version includes the git revision, which changes with every commit. Ignore it
+  // for up-to-date checks so tasks consuming JARs on a runtime classpath (e.g. tests) needn't rerun.
+  normalization {
+    runtimeClasspath {
+      metaInf {
+        ignoreAttribute("Implementation-Version")
+      }
+    }
+  }
 }

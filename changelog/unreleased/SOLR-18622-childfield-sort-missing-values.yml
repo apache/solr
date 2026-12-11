@@ -1,0 +1,7 @@
+title: The childfield() sort now follows the child field's sortMissingFirst/sortMissingLast setting, like a regular sort on that field. Previously, parents whose children had no value sorted as if neither was set. Paging such a sort with cursorMark past one of these parents no longer fails with a NullPointerException.
+type: changed
+authors:
+- name: Houston Putman
+links:
+- name: SOLR-18622
+  url: https://issues.apache.org/jira/browse/SOLR-18622

@@ -21,6 +21,7 @@ import static java.util.Arrays.asList;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import java.io.IOException;
+import java.io.StringWriter;
 import java.io.Writer;
 import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
@@ -64,7 +65,6 @@ import org.apache.solr.common.SolrException.ErrorCode;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.cloud.SolrClassLoader;
 import org.apache.solr.common.params.CommonParams;
-import org.apache.solr.common.params.MapSolrParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.NamedList;
@@ -454,13 +454,31 @@ public class IndexSchema {
   /** Writes the schema in schema.xml format to the given writer */
   void persist(Writer writer) throws IOException {
     final SolrQueryResponse response = new SolrQueryResponse();
-    response.add(IndexSchema.SCHEMA, getNamedPropertyValues());
+    response.add(IndexSchema.SCHEMA, getNamedPropertyValues(true));
     final SolrParams args = (new ModifiableSolrParams()).set("indent", "on");
     final SolrQueryRequestBase req = new SolrQueryRequestBase(null, args);
     final SchemaXmlWriter schemaXmlWriter = new SchemaXmlWriter(writer, req, response);
     schemaXmlWriter.setEmitManagedSchemaDoNotEditWarning(true);
     schemaXmlWriter.writeResponse();
     schemaXmlWriter.close();
+    // after writing, so that a value that XML cannot store is reported with the element that has it
+    SchemaMetadata.validateTotalSize(this);
+  }
+
+  /**
+   * Returns the schema in schema.xml format.
+   *
+   * @throws SolrException with code {@code BAD_REQUEST} if a value cannot be stored in XML, or if
+   *     the metadata is too large
+   */
+  String persistToString() {
+    StringWriter writer = new StringWriter();
+    try {
+      persist(writer);
+    } catch (IOException e) {
+      throw new SolrException(ErrorCode.SERVER_ERROR, "Error serializing managed schema", e);
+    }
+    return writer.toString();
   }
 
   public boolean isMutable() {
@@ -647,6 +665,8 @@ public class IndexSchema {
 
       dynamicCopyFields = new DynamicCopy[] {};
       loadCopyFields(rootNode);
+
+      SchemaMetadata.validateTotalSize(this);
 
       postReadInform();
     } catch (SolrException e) {
@@ -1563,9 +1583,20 @@ public class IndexSchema {
     return copyFieldTargetCounts.containsKey(f);
   }
 
-  /** Get a map of property name -&gt; value for the whole schema. */
+  /**
+   * Get a map of property name -&gt; value for the whole schema, without metadata.
+   *
+   * @deprecated use {@link #getNamedPropertyValues(boolean)}
+   */
+  @Deprecated
   public Map<String, Object> getNamedPropertyValues() {
-    return getNamedPropertyValues(null, new MapSolrParams(Map.of()));
+    return getNamedPropertyValues(false);
+  }
+
+  /** Get a map of property name -&gt; value for the whole schema. */
+  public Map<String, Object> getNamedPropertyValues(boolean includeMetadata) {
+    return getNamedPropertyValues(
+        null, SolrParams.of(SchemaMetadata.INCLUDE_METADATA, String.valueOf(includeMetadata)));
   }
 
   public static class SchemaProps implements MapWriter {
@@ -1575,7 +1606,7 @@ public class IndexSchema {
     public final String name;
     private final SolrParams params;
     private final IndexSchema schema;
-    boolean showDefaults, includeDynamic;
+    boolean showDefaults, includeDynamic, includeMetadata;
     Set<String> requestedFields;
     private Set<String> requestedSourceFields;
     private Set<String> requestedDestinationFields;
@@ -1586,7 +1617,10 @@ public class IndexSchema {
       VERSION(IndexSchema.VERSION, sp -> sp.schema.getVersion()),
       META(
           SchemaMetadata.META,
-          sp -> sp.schema.metadata.isEmpty() ? null : sp.schema.metadata.toMap()),
+          sp ->
+              !sp.includeMetadata || sp.schema.metadata.isEmpty()
+                  ? null
+                  : sp.schema.metadata.toMap()),
       UNIQUE_KEY(IndexSchema.UNIQUE_KEY, sp -> sp.schema.uniqueKeyFieldName),
       SIMILARITY(
           IndexSchema.SIMILARITY,
@@ -1598,9 +1632,7 @@ public class IndexSchema {
           IndexSchema.FIELD_TYPES,
           sp ->
               new TreeMap<>(sp.schema.fieldTypes)
-                  .values().stream()
-                      .map(it -> it.getNamedPropertyValues(sp.showDefaults))
-                      .collect(Collectors.toList())),
+                  .values().stream().map(sp::getProperties).collect(Collectors.toList())),
 
       FIELDS(
           IndexSchema.FIELDS,
@@ -1662,6 +1694,8 @@ public class IndexSchema {
       this.schema = schema;
       showDefaults = params.getBool("showDefaults", false);
       includeDynamic = params.getBool("includeDynamic", false);
+      includeMetadata =
+          params.getBool(SchemaMetadata.INCLUDE_METADATA, SchemaMetadata.INCLUDE_METADATA_DEFAULT);
       requestedSourceFields = readMultiVals(SOURCE_FIELD_LIST);
       requestedDestinationFields = readMultiVals(DESTINATION_FIELD_LIST);
       requestedFields = readMultiVals(CommonParams.FL);
@@ -1684,8 +1718,12 @@ public class IndexSchema {
       return null;
     }
 
+    SimpleOrderedMap<Object> getProperties(FieldType ft) {
+      return ft.getNamedPropertyValues(showDefaults, includeMetadata);
+    }
+
     SimpleOrderedMap<Object> getProperties(SchemaField sf) {
-      SimpleOrderedMap<Object> result = sf.getNamedPropertyValues(showDefaults);
+      SimpleOrderedMap<Object> result = sf.getNamedPropertyValues(showDefaults, includeMetadata);
       if (schema.isDynamicField(sf.name)) {
         String dynamicBase = schema.getDynamicPattern(sf.getName());
         // Add dynamicBase property if it's different from the field name.
