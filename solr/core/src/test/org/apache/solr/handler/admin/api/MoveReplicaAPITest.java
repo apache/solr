@@ -23,6 +23,7 @@ import org.apache.solr.client.solrj.request.ReplicasApi;
 import org.apache.solr.client.solrj.response.RequestStatusState;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.cloud.Replica;
+import org.apache.solr.handler.admin.CollectionsHandler;
 import org.junit.After;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -122,6 +123,27 @@ public class MoveReplicaAPITest extends SolrCloudTestCase {
     assertTrue(exception.getMessage(), exception.getMessage().contains(replica.getName()));
     assertTrue(exception.getMessage(), exception.getMessage().contains("shard2"));
     waitForReplicaOnNode(collection, replica.getNodeName());
+  }
+
+  @Test
+  public void testRejectsUnknownShard() throws Exception {
+    final String collection = "v2MoveReplicaUnknownShard";
+    final Replica replica = createCollectionAndGetReplica(collection, 1);
+    final var request = new ReplicasApi.MoveReplica(collection, "noSuchShard", replica.getName());
+    request.setTargetNode(otherNode(replica));
+
+    final RemoteSolrException exception =
+        expectThrows(RemoteSolrException.class, () -> request.process(cluster.getSolrClient()));
+    assertEquals(404, exception.code());
+    assertTrue(exception.getMessage(), exception.getMessage().contains("noSuchShard"));
+  }
+
+  @Test
+  public void testOverseerWaitOutlastsMoveTimeout() {
+    final long defaultWait = CollectionsHandler.DEFAULT_COLLECTION_OP_TIMEOUT;
+    assertEquals(defaultWait, MoveReplica.overseerWaitMillis(null));
+    assertEquals(defaultWait + 1_000, MoveReplica.overseerWaitMillis(1));
+    assertEquals(600_000 + defaultWait, MoveReplica.overseerWaitMillis(600));
   }
 
   private static Replica createCollectionAndGetReplica(String collection, int shards)

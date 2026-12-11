@@ -1,5 +1,5 @@
-title: Move the v2 move-replica command to the replica-specific JAX-RS endpoint
-type: added
+title: "The v2 Move Replica API is now POST /api/collections/{collection}/shards/{shard}/replicas/{replica}/move, replacing the 'move-replica' command"
+type: changed
 authors:
   - name: Nick Shanin
 links:

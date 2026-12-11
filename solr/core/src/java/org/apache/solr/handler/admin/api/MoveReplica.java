@@ -35,6 +35,7 @@ import static org.apache.solr.security.PermissionNameProvider.Name.COLL_EDIT_PER
 import jakarta.inject.Inject;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import org.apache.solr.client.api.endpoint.MoveReplicaApi;
 import org.apache.solr.client.api.model.MoveReplicaRequestBody;
 import org.apache.solr.client.api.model.MoveReplicaResponse;
@@ -83,10 +84,18 @@ public class MoveReplica extends AdminAPIBase implements MoveReplicaApi {
 
     final String resolvedCollection =
         resolveCollectionName(collectionName, Boolean.TRUE.equals(requestBody.followAliases));
-    final var collection =
-        coreContainer.getZkController().getClusterState().getCollectionOrNull(resolvedCollection);
-    final var shard = collection == null ? null : collection.getSlice(shardName);
-    if (shard == null || shard.getReplica(replicaName) == null) {
+    final var shard =
+        coreContainer
+            .getZkController()
+            .getClusterState()
+            .getCollection(resolvedCollection)
+            .getSlice(shardName);
+    if (shard == null) {
+      throw new SolrException(
+          SolrException.ErrorCode.NOT_FOUND,
+          "Shard '" + shardName + "' was not found in collection '" + resolvedCollection + "'.");
+    }
+    if (shard.getReplica(replicaName) == null) {
       throw new SolrException(
           SolrException.ErrorCode.NOT_FOUND,
           "Replica '" + replicaName + "' was not found in shard '" + shardName + "'.");
@@ -104,10 +113,27 @@ public class MoveReplica extends AdminAPIBase implements MoveReplicaApi {
 
     final var remoteResponse =
         submitRemoteMessageAndHandleAsync(
-            response, MOVEREPLICA, new ZkNodeProps(messageProps), requestBody.async);
+            response,
+            MOVEREPLICA,
+            new ZkNodeProps(messageProps),
+            requestBody.async,
+            overseerWaitMillis(requestBody.timeout));
     response.success = (String) remoteResponse.getResponse().get("success");
     response.failure = (String) remoteResponse.getResponse().get("failure");
     return response;
+  }
+
+  /**
+   * The Overseer wait must outlast the move's own {@code timeout} (in seconds), or a synchronous
+   * request gives up before the move completes.
+   */
+  static long overseerWaitMillis(Integer moveTimeoutSeconds) {
+    if (moveTimeoutSeconds == null) {
+      return DEFAULT_COLLECTION_OP_TIMEOUT;
+    }
+    return Math.max(
+        DEFAULT_COLLECTION_OP_TIMEOUT,
+        TimeUnit.SECONDS.toMillis(moveTimeoutSeconds) + DEFAULT_COLLECTION_OP_TIMEOUT);
   }
 
   /** Runs a v1 move with its legacy replica selectors, parameters, and response format. */

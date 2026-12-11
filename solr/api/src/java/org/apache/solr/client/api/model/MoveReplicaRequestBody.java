@@ -29,11 +29,23 @@ public class MoveReplicaRequestBody {
   @Schema(description = "Wait for the replica on the destination node to become active")
   public Boolean waitForFinalState;
 
-  @JsonProperty public Integer timeout;
+  @JsonProperty
+  @Schema(
+      description =
+          "Seconds to wait for the new replica to become live before deleting the old one. Defaults to 600.")
+  public Integer timeout;
 
-  @JsonProperty public Boolean inPlaceMove;
+  @JsonProperty
+  @Schema(
+      description =
+          "On shared storage, move the replica in place instead of copying its index. Defaults to true.")
+  public Boolean inPlaceMove;
 
-  @JsonProperty public Boolean followAliases;
+  @JsonProperty
+  @Schema(description = "Resolve the collection name in the path as an alias")
+  public Boolean followAliases;
 
-  @JsonProperty public String async;
+  @JsonProperty
+  @Schema(description = "Request ID to track this action, which will be processed asynchronously")
+  public String async;
 }
