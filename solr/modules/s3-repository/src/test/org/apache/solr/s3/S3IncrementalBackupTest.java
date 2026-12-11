@@ -19,10 +19,12 @@ package org.apache.solr.s3;
 
 import com.carrotsearch.randomizedtesting.annotations.ThreadLeakFilters;
 import com.carrotsearch.randomizedtesting.annotations.ThreadLeakLingering;
+import com.carrotsearch.randomizedtesting.annotations.TimeoutSuite;
 import java.util.List;
 import java.util.Map;
 import org.apache.lucene.tests.util.LuceneTestCase;
 import org.apache.lucene.tests.util.QuickPatchThreadsFilter;
+import org.apache.lucene.tests.util.TimeUnits;
 import org.apache.solr.SolrIgnoredThreadsFilter;
 import org.apache.solr.client.solrj.SolrRequest.METHOD;
 import org.apache.solr.client.solrj.SolrRequest.SolrRequestType;
@@ -60,6 +62,8 @@ import software.amazon.awssdk.services.s3.model.S3Object;
 @LogLevel(
     value =
         "org.apache.solr.cloud=DEBUG;org.apache.solr.cloud.api.collections=DEBUG;org.apache.solr.cloud.overseer=DEBUG")
+// Slow in nightly runs.
+@TimeoutSuite(millis = 10 * TimeUnits.MINUTE)
 public class S3IncrementalBackupTest extends AbstractIncrementalBackupTest {
 
   private static final String BUCKET_NAME = S3IncrementalBackupTest.class.getSimpleName();

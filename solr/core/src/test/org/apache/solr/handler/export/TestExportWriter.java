@@ -16,6 +16,7 @@
  */
 package org.apache.solr.handler.export;
 
+import com.carrotsearch.randomizedtesting.annotations.TimeoutSuite;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
@@ -29,6 +30,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.apache.lucene.tests.util.TestUtil;
+import org.apache.lucene.tests.util.TimeUnits;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.params.StreamParams;
@@ -41,6 +43,8 @@ import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+// Slow in nightly runs.
+@TimeoutSuite(millis = 10 * TimeUnits.MINUTE)
 public class TestExportWriter extends SolrTestCaseJ4 {
 
   private ObjectMapper mapper = new ObjectMapper();
