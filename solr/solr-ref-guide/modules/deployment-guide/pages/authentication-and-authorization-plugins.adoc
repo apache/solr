@@ -122,6 +122,8 @@ For SolrCloud, keep the existing `security.json` in ZooKeeper while nodes are on
 Before migrating, upgrade every node, including nodes without replicas.
 Use your deployment controls to prevent older binaries from starting or joining.
 Keep node membership and replica placement stable until you verify that every node has loaded the migrated configuration.
+Use a ZooKeeper identity that can read cluster state and write to `/security.json`.
+See xref:zookeeper-access-control.adoc[] for ZooKeeper credentials and access control.
 Then run:
 
 [source,bash]
@@ -136,7 +138,8 @@ It checks that every live node advertises support for the new format and that ev
 ZooKeeper verifies the sampled live-node registrations when the command writes the configuration.
 Use `--confirm-upgraded` only after the deployment controls above are in place.
 Those controls prevent older binaries from joining after the command reads membership.
-Solr continues to read unversioned configurations, and the command can be run again after a successful migration.
+Solr continues to read unversioned configurations.
+If the configuration already uses MultiAuth, migration leaves it intact and reports whether `auth rollback` can convert it.
 
 In a single `basic` scheme, the security edit APIs accept both legacy Basic payloads and commands wrapped with the scheme name.
 Security reads expose the current MultiAuth layout, and permission commands operate on the shared permission list.
@@ -145,6 +148,7 @@ See xref:basic-authentication-plugin.adoc#edit-plugin-configuration-using-the-mu
 === Converting the Security Configuration Before a SolrCloud Downgrade
 
 Pause security edits while changing the shared format.
+Use a ZooKeeper identity that can write to `/security.json`.
 Run this command with the upgraded CLI before starting any older nodes:
 
 [source,bash]

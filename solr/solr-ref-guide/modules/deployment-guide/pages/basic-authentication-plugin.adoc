@@ -158,6 +158,10 @@ For un-authenticated, non-AJAX requests the `MultiAuthPlugin` returns all availa
 `WWW-Authenticate` headers, if no plugin is configured to use `"blockUnknown": false`. Otherwise,
 the request is delegated to the first plugin that has set `blockUnknown` to `false`.
 
+MultiAuth returns HTTP 401 for an `Authorization` header with an unsupported scheme, even when a configured plugin sets `blockUnknown` to `false`.
+Legacy Basic authentication can treat a request with a different scheme as anonymous when `blockUnknown` is `false`.
+After migrating, omit the `Authorization` header for requests that should be treated as anonymous.
+
 === Special Case for Basic Scheme
 
 A special case exists for the authentication scheme `Basic`. Some browser applications like the new UI

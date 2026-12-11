@@ -18,6 +18,7 @@
 package org.apache.solr.cli;
 
 import static org.apache.solr.common.cloud.ZkStateReader.LIVE_NODE_SECURITY_CONFIG_VERSIONS;
+import static org.apache.solr.common.cloud.ZkStateReader.SOLR_SECURITY_CONF_PATH;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -25,18 +26,35 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.List;
 import org.apache.commons.io.file.PathUtils;
+import org.apache.curator.framework.AuthInfo;
 import org.apache.solr.cloud.SolrCloudTestCase;
+import org.apache.solr.common.cloud.DefaultZkCredentialsProvider;
+import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.cloud.SolrZkClient.CuratorOpBuilder;
+import org.apache.solr.common.util.Utils;
 import org.apache.solr.security.Sha256AuthenticationProvider;
 import org.apache.zookeeper.KeeperException;
+import org.apache.zookeeper.ZooDefs;
+import org.apache.zookeeper.data.ACL;
+import org.apache.zookeeper.data.Id;
 import org.apache.zookeeper.data.Stat;
+import org.apache.zookeeper.server.auth.DigestAuthenticationProvider;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
 public class AuthToolTest extends SolrCloudTestCase {
+  private static final String LEGACY_BASIC_POLICY =
+      """
+      {
+        "authentication": {"class": "solr.BasicAuthPlugin", "credentials": {}},
+        "authorization": {"class": "solr.RuleBasedAuthorizationPlugin", "user-role": {}}
+      }
+      """;
+
   private Path dir;
 
   @BeforeClass
@@ -263,6 +281,81 @@ public class AuthToolTest extends SolrCloudTestCase {
     var retried = new Stat();
     assertArrayEquals(rolledBack, zk.getData("/security.json", null, retried));
     assertEquals(version.getVersion(), retried.getVersion());
+  }
+
+  @Test
+  public void testExistingMultiAuthReportsRollbackEligibility() throws Exception {
+    var zk = cluster.getZkClient();
+    var versionedPolicy =
+        AuthTool.migrateBasicSecurityConfig(
+            LEGACY_BASIC_POLICY.getBytes(StandardCharsets.UTF_8), 1);
+    byte[] versioned = Utils.toJSON(versionedPolicy);
+    zk.makePath(SOLR_SECURITY_CONF_PATH, versioned, false);
+    assertTrue(AuthTool.convertBasicAuth(zk, false).contains("eligible for auth rollback"));
+    assertArrayEquals(versioned, zk.getData(SOLR_SECURITY_CONF_PATH, null, null));
+
+    versionedPolicy.remove("formatVersion");
+    byte[] unversioned = Utils.toJSON(versionedPolicy);
+    var unchanged = zk.setData(SOLR_SECURITY_CONF_PATH, unversioned);
+    String message = AuthTool.convertBasicAuth(zk, false);
+    assertTrue(message, message.contains("auth rollback is unavailable"));
+    assertTrue(message, message.contains("version 2 single-Basic"));
+    expectThrows(IllegalArgumentException.class, () -> AuthTool.convertBasicAuth(zk, true));
+    var observed = new Stat();
+    assertArrayEquals(unversioned, zk.getData(SOLR_SECURITY_CONF_PATH, null, observed));
+    assertEquals(unchanged.getVersion(), observed.getVersion());
+  }
+
+  @Test
+  public void testMigrationAndRollbackRespectZooKeeperAcl() throws Exception {
+    var zk = cluster.getZkClient();
+    byte[] legacy = LEGACY_BASIC_POLICY.getBytes(StandardCharsets.UTF_8);
+    zk.makePath(SOLR_SECURITY_CONF_PATH, legacy, false);
+    var originalAcl = zk.getACL(SOLR_SECURITY_CONF_PATH, new Stat());
+    String credentials = "policy-writer:fixture-password";
+    var writerId = new Id("digest", DigestAuthenticationProvider.generateDigest(credentials));
+    var policyAcl =
+        List.of(
+            new ACL(ZooDefs.Perms.ALL, writerId),
+            new ACL(ZooDefs.Perms.READ, ZooDefs.Ids.ANYONE_ID_UNSAFE));
+    try (var writer =
+            new SolrZkClient.Builder()
+                .withUrl(zk.getZkServerAddress())
+                .withZkCredentialsProvider(
+                    new DefaultZkCredentialsProvider(
+                        List.of(
+                            new AuthInfo("digest", credentials.getBytes(StandardCharsets.UTF_8)))))
+                .build();
+        var reader =
+            new SolrZkClient.Builder()
+                .withUrl(zk.getZkServerAddress())
+                .withZkCredentialsProvider(new DefaultZkCredentialsProvider())
+                .build()) {
+      writer.setACL(SOLR_SECURITY_CONF_PATH, policyAcl);
+      try {
+        expectThrows(
+            KeeperException.NoAuthException.class, () -> AuthTool.convertBasicAuth(reader, false));
+        assertArrayEquals(legacy, reader.getData(SOLR_SECURITY_CONF_PATH, null, null));
+        AuthTool.convertBasicAuth(writer, false);
+        byte[] migrated = reader.getData(SOLR_SECURITY_CONF_PATH, null, null);
+        var mapper = new ObjectMapper();
+        assertEquals(2, mapper.readTree(migrated).path("formatVersion").asInt());
+        assertEquals(policyAcl, writer.getACL(SOLR_SECURITY_CONF_PATH, new Stat()));
+
+        expectThrows(
+            KeeperException.NoAuthException.class, () -> AuthTool.convertBasicAuth(reader, true));
+        assertArrayEquals(migrated, reader.getData(SOLR_SECURITY_CONF_PATH, null, null));
+        AuthTool.convertBasicAuth(writer, true);
+        var rolledBack = mapper.readTree(reader.getData(SOLR_SECURITY_CONF_PATH, null, null));
+        assertFalse(rolledBack.has("formatVersion"));
+        assertEquals("solr.BasicAuthPlugin", rolledBack.at("/authentication/class").asText());
+        assertEquals(
+            "solr.RuleBasedAuthorizationPlugin", rolledBack.at("/authorization/class").asText());
+        assertEquals(policyAcl, writer.getACL(SOLR_SECURITY_CONF_PATH, new Stat()));
+      } finally {
+        writer.setACL(SOLR_SECURITY_CONF_PATH, originalAcl);
+      }
+    }
   }
 
   @Test

@@ -184,7 +184,7 @@ public class RollingUpgradeTest extends SolrTestCase {
                   "true",
                   "--zk-host",
                   node1.zkAddress()));
-          awaitAuthorizationConfig(node1, false);
+          awaitActiveSecurityPlugins(node1, false);
           assertExec(
               securityEdit(
                   node1,
@@ -548,28 +548,27 @@ public class RollingUpgradeTest extends SolrTestCase {
         json);
   }
 
-  private static void awaitAuthorizationConfig(Node node, boolean migrated)
+  private static void awaitActiveSecurityPlugins(Node node, boolean migrated)
       throws InterruptedException, TimeoutException {
-    String expectedClass =
-        migrated
-            ? "solr.MultiAuthRuleBasedAuthorizationPlugin"
-            : "solr.RuleBasedAuthorizationPlugin";
+    String prefix = "org.apache.solr.security.";
+    String authenticationClass = prefix + (migrated ? "MultiAuthPlugin" : "BasicAuthPlugin");
+    String authorizationClass =
+        prefix
+            + (migrated ? "MultiAuthRuleBasedAuthorizationPlugin" : "RuleBasedAuthorizationPlugin");
+    var authentication =
+        Pattern.compile(
+            "\"authenticationPlugin\"\\s*:\\s*\"" + Pattern.quote(authenticationClass) + "\"");
+    var authorization =
+        Pattern.compile(
+            "\"authorizationPlugin\"\\s*:\\s*\"" + Pattern.quote(authorizationClass) + "\"");
     new TimeOut(30, TimeUnit.SECONDS, TimeSource.NANO_TIME)
         .waitFor(
-            "authorization configuration on " + node.name,
+            "active authentication and authorization plugins on " + node.name,
             () -> {
-              var result = curl(node, "/solr/admin/authorization", ADMIN, "-fsS");
-              if (result.getExitCode() != 0
-                  || !result.getStdout().contains(expectedClass)
-                  || (!migrated
-                      && result
-                          .getStdout()
-                          .contains("solr.MultiAuthRuleBasedAuthorizationPlugin"))) {
-                return false;
-              }
-              var authentication = curl(node, "/solr/admin/authentication", ADMIN, "-fsS");
-              return authentication.getExitCode() == 0
-                  && authentication.getStdout().contains("solr.MultiAuthPlugin") == migrated;
+              var info = curl(node, "/solr/admin/info/system?wt=json", ADMIN, "-fsS");
+              return info.getExitCode() == 0
+                  && authentication.matcher(info.getStdout()).find()
+                  && authorization.matcher(info.getStdout()).find();
             });
   }
 
@@ -579,7 +578,7 @@ public class RollingUpgradeTest extends SolrTestCase {
     String role = "{\"rolling-reader\":\"search\"}";
     String payload = "{\"set-user-role\":" + (migrated ? "{\"basic\":" + role + "}" : role) + "}";
     for (Node node : nodes) {
-      awaitAuthorizationConfig(node, migrated);
+      awaitActiveSecurityPlugins(node, migrated);
       var anonymous = curl(node, endpoint, null, "-sS", "-o", "/dev/null", "-w", "%{http_code}");
       assertExec(anonymous);
       assertEquals(node.name, "401", anonymous.getStdout());

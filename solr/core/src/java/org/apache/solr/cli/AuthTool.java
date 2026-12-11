@@ -445,40 +445,49 @@ public class AuthTool extends ToolBase {
           "A ZooKeeper connection is required to convert security.json.");
     }
     try (SolrZkClient zkClient = zkClient(params.zkHost())) {
-      var stat = new Stat();
-      byte[] existing = zkClient.getData(SOLR_SECURITY_CONF_PATH, null, stat);
-      int nextVersion = stat.getVersion() + 1;
-      Map<String, Object> converted =
-          rollback
-              ? rollbackBasicSecurityConfig(existing, nextVersion)
-              : migrateBasicSecurityConfig(existing, nextVersion);
-      if (converted == null) {
-        echo(
-            rollback
-                ? "The security configuration already uses legacy Basic."
-                : "The security configuration already uses MultiAuth.");
-        return;
-      }
-      var operations = new ArrayList<CuratorOpBuilder>();
-      if (!rollback) {
-        addMultiAuthReadinessChecks(zkClient, operations);
-      }
-      byte[] bytes = Utils.toJSON(converted);
-      operations.add(
-          op ->
-              op.setData().withVersion(stat.getVersion()).forPath(SOLR_SECURITY_CONF_PATH, bytes));
-      try {
-        zkClient.multi(operations);
-      } catch (KeeperException.BadVersionException | KeeperException.NoNodeException e) {
-        throw new IllegalStateException(
-            "The security configuration or checked node registrations changed. Retry the conversion.",
-            e);
-      }
-      echo(
-          rollback
-              ? "Converted the current security configuration to legacy Basic."
-              : "Migrated security.json to MultiAuth format version 2.");
+      echo(convertBasicAuth(zkClient, rollback));
     }
+  }
+
+  static String convertBasicAuth(SolrZkClient zkClient, boolean rollback)
+      throws KeeperException, InterruptedException {
+    var stat = new Stat();
+    byte[] existing = zkClient.getData(SOLR_SECURITY_CONF_PATH, null, stat);
+    int nextVersion = stat.getVersion() + 1;
+    Map<String, Object> converted =
+        rollback
+            ? rollbackBasicSecurityConfig(existing, nextVersion)
+            : migrateBasicSecurityConfig(existing, nextVersion);
+    if (converted == null) {
+      if (rollback) {
+        return "The security configuration already uses legacy Basic.";
+      }
+      String status = "The security configuration already uses MultiAuth.";
+      try {
+        rollbackBasicSecurityConfig(existing, nextVersion);
+        return status + " It is eligible for auth rollback.";
+      } catch (IllegalArgumentException e) {
+        return status + " auth rollback is unavailable. " + e.getMessage();
+      }
+    }
+
+    var operations = new ArrayList<CuratorOpBuilder>();
+    if (!rollback) {
+      addMultiAuthReadinessChecks(zkClient, operations);
+    }
+    byte[] bytes = Utils.toJSON(converted);
+    operations.add(
+        op -> op.setData().withVersion(stat.getVersion()).forPath(SOLR_SECURITY_CONF_PATH, bytes));
+    try {
+      zkClient.multi(operations);
+    } catch (KeeperException.BadVersionException | KeeperException.NoNodeException e) {
+      throw new IllegalStateException(
+          "The security configuration or checked node registrations changed. Retry the conversion.",
+          e);
+    }
+    return rollback
+        ? "Converted the current security configuration to legacy Basic."
+        : "Migrated security.json to MultiAuth format version 2.";
   }
 
   /**

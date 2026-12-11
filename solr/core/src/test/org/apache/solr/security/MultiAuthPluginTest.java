@@ -411,6 +411,75 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void testSingleBasicMultiAuthRejectsOtherSchemesWhenAnonymousAllowed() throws Exception {
+    var authentication =
+        Map.of("class", "solr.BasicAuthPlugin", "realm", "BasicRealm", "blockUnknown", false);
+    var authorization =
+        Map.of(
+            "class",
+            "solr.RuleBasedAuthorizationPlugin",
+            "permissions",
+            List.of(Map.of("name", "security-read", "role", "admin")));
+    securityConfHandler.persistConf(
+        new SecurityConfHandler.SecurityConfig()
+            .setData(Map.of("authentication", authentication, "authorization", authorization)));
+    securityConfHandler.securityConfEdited();
+
+    var httpClient = jetty.getSolrClient().getHttpClient();
+    String baseUrl = buildUrl(jetty.getLocalPort());
+    String publicUrl = baseUrl + CommonParams.SYSTEM_INFO_PATH;
+    assertEquals(200, httpClient.GET(publicUrl).getStatus());
+    assertEquals(
+        200,
+        httpClient
+            .newRequest(publicUrl)
+            .headers(h -> h.add("Authorization", "Bearer test"))
+            .send()
+            .getStatus());
+
+    securityConfHandler.persistConf(
+        new SecurityConfHandler.SecurityConfig()
+            .setData(
+                Map.of(
+                    "authentication",
+                    Map.of(
+                        "class",
+                        "solr.MultiAuthPlugin",
+                        "schemes",
+                        List.of(
+                            Map.of(
+                                "class",
+                                "solr.BasicAuthPlugin",
+                                "scheme",
+                                "basic",
+                                "realm",
+                                "BasicRealm",
+                                "blockUnknown",
+                                false))),
+                    "authorization",
+                    Map.of(
+                        "class", "solr.MultiAuthRuleBasedAuthorizationPlugin",
+                        "schemes",
+                            List.of(
+                                Map.of(
+                                    "class",
+                                    "solr.RuleBasedAuthorizationPlugin",
+                                    "scheme",
+                                    "basic")),
+                        "permissions", authorization.get("permissions")))));
+    securityConfHandler.securityConfEdited();
+
+    assertEquals(200, httpClient.GET(publicUrl).getStatus());
+    var unsupported =
+        httpClient.newRequest(publicUrl).headers(h -> h.add("Authorization", "Bearer test")).send();
+    assertEquals(401, unsupported.getStatus());
+    assertEquals(
+        List.of("basic realm=\"BasicRealm\""),
+        unsupported.getHeaders().getValuesList("WWW-Authenticate"));
+    assertEquals(401, httpClient.GET(baseUrl + authcPrefix).getStatus());
+  }
+
+  @Test
   public void testMultiAuthWithBasicAndMockPlugin() throws Exception {
     final String user = "admin";
     final String pass = "SolrRocks";
