@@ -146,6 +146,53 @@ public class MoveReplicaAPITest extends SolrCloudTestCase {
     assertEquals(600_000 + defaultWait, MoveReplica.overseerWaitMillis(600));
   }
 
+  @Test
+  public void testV1MovesReplicaByNameWithoutShard() throws Exception {
+    final String collection = "v1MoveReplicaByName";
+    final Replica replica = createCollectionAndGetReplica(collection, 1);
+    final String targetNode = otherNode(replica);
+    final var request =
+        new CollectionAdminRequest.MoveReplica(collection, replica.getName(), targetNode);
+    request.setInPlaceMove(false);
+    final var response = request.process(cluster.getSolrClient());
+
+    assertEquals(0, response.getStatus());
+    assertNotNull(response.getResponse().get("success"));
+    waitForReplicaOnNode(collection, targetNode);
+  }
+
+  @Test
+  public void testV1KeepsLegacyErrors() throws Exception {
+    final String collection = "v1MoveReplicaErrors";
+    final Replica replica = createCollectionAndGetReplica(collection, 1);
+    final String targetNode = otherNode(replica);
+
+    assertV1Error(
+        "Could not find collection : noSuchCollection",
+        new CollectionAdminRequest.MoveReplica("noSuchCollection", replica.getName(), targetNode));
+    assertV1Error(
+        "Target node: notANode not in live nodes",
+        new CollectionAdminRequest.MoveReplica(collection, replica.getName(), "notANode"));
+    assertV1Error(
+        "Collection: " + collection + " replica: noSuchReplica does not exist",
+        new CollectionAdminRequest.MoveReplica(collection, "noSuchReplica", targetNode));
+    assertV1Error(
+        "Collection: "
+            + collection
+            + " node: "
+            + targetNode
+            + " does not have any replica belonging to shard: shard1",
+        new CollectionAdminRequest.MoveReplica(collection, "shard1", targetNode, targetNode));
+    waitForReplicaOnNode(collection, replica.getNodeName());
+  }
+
+  private static void assertV1Error(String expectedMessage, CollectionAdminRequest<?> request) {
+    final RemoteSolrException exception =
+        expectThrows(RemoteSolrException.class, () -> request.process(cluster.getSolrClient()));
+    assertEquals(400, exception.code());
+    assertTrue(exception.getMessage(), exception.getMessage().contains(expectedMessage));
+  }
+
   private static Replica createCollectionAndGetReplica(String collection, int shards)
       throws Exception {
     CollectionAdminRequest.createCollection(collection, "conf", shards, 1)
