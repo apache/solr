@@ -226,7 +226,7 @@
      <meta>
        <str name="dc:description">Date a rich document was last modified, as extracted by Solr Cell.</str>
        <str name="dc:temporal">A point in time, UTC, millisecond precision</str>
-       <str name="dc:format">yyyy-MM-ddTHH:mm:ss[.SSS]Z, for example 1995-12-31T23:59:59Z</str>
+       <str name="dc:format">yyyy-MM-dd'T'HH:mm:ss[.SSS]'Z', for example 1995-12-31T23:59:59Z</str>
        <str name="dc:conformsTo">XML Schema dateTime, a restricted subset of ISO 8601</str>
      </meta>
    </field>
@@ -276,16 +276,10 @@
      <meta><str name="dc:description">32-bit integers.</str></meta>
    </dynamicField>
    <dynamicField name="*_s"   type="string"   indexed="true"  stored="true">
-     <meta>
-       <str name="dc:description">Exact-match string.</str>
-       <str name="dc:extent">Less than 32 KB per value</str>
-     </meta>
+     <meta><str name="dc:description">Exact-match string.</str></meta>
    </dynamicField>
    <dynamicField name="*_ss"  type="strings"  indexed="true"  stored="true">
-     <meta>
-       <str name="dc:description">Exact-match strings.</str>
-       <str name="dc:extent">Less than 32 KB per value</str>
-     </meta>
+     <meta><str name="dc:description">Exact-match strings.</str></meta>
    </dynamicField>
    <dynamicField name="*_l"   type="plong"    indexed="true"  stored="true">
      <meta><str name="dc:description">64-bit integer.</str></meta>
@@ -333,7 +327,7 @@
      <meta>
        <str name="dc:description">UTC date and time.</str>
        <str name="dc:temporal">A point in time, UTC, millisecond precision</str>
-       <str name="dc:format">yyyy-MM-ddTHH:mm:ss[.SSS]Z, for example 1995-12-31T23:59:59Z</str>
+       <str name="dc:format">yyyy-MM-dd'T'HH:mm:ss[.SSS]'Z', for example 1995-12-31T23:59:59Z</str>
        <str name="dc:conformsTo">XML Schema dateTime, a restricted subset of ISO 8601</str>
      </meta>
    </dynamicField>
@@ -341,19 +335,19 @@
      <meta>
        <str name="dc:description">UTC dates and times.</str>
        <str name="dc:temporal">A point in time, UTC, millisecond precision</str>
-       <str name="dc:format">yyyy-MM-ddTHH:mm:ss[.SSS]Z, for example 1995-12-31T23:59:59Z</str>
+       <str name="dc:format">yyyy-MM-dd'T'HH:mm:ss[.SSS]'Z', for example 1995-12-31T23:59:59Z</str>
        <str name="dc:conformsTo">XML Schema dateTime, a restricted subset of ISO 8601</str>
      </meta>
    </dynamicField>
    <dynamicField name="*_t"   type="text_general" indexed="true" stored="true" multiValued="false">
      <meta>
-       <str name="dc:description">Full text. For sorting or faceting use a *_str or *_t_sort field.</str>
+       <str name="dc:description">Full text.</str>
        <arr name="dc:references"><str>stopwords.txt</str><str>synonyms.txt</str></arr>
      </meta>
    </dynamicField>
    <dynamicField name="*_txt" type="text_general" indexed="true" stored="true">
      <meta>
-       <str name="dc:description">Full text. For sorting or faceting use a *_str or *_txt_sort field.</str>
+       <str name="dc:description">Full text.</str>
        <arr name="dc:references"><str>stopwords.txt</str><str>synonyms.txt</str></arr>
      </meta>
    </dynamicField>
@@ -368,7 +362,8 @@
    <dynamicField name="*_c"   type="currency" indexed="true"  stored="true">
      <meta>
        <str name="dc:description">Amount with a currency.</str>
-       <str name="dc:format">amount,currency code</str>
+       <str name="dc:format">amount,currency, for example 1000.00,EUR</str>
+       <arr name="dc:references"><str>currency.xml</str></arr>
      </meta>
    </dynamicField>
 
@@ -439,16 +434,10 @@
     -->
 
     <fieldType name="string" class="solr.StrField" sortMissingLast="true">
-      <meta>
-        <str name="dc:description">Exact-match text: not analyzed, so the whole value is one term. For ids, codes and tags, and for sorting and faceting.</str>
-        <str name="dc:extent">Less than 32 KB per value</str>
-      </meta>
+      <meta><str name="dc:description">Exact-match text: not analyzed, so the whole value is one term. For ids, codes and tags, and for sorting and faceting.</str></meta>
     </fieldType>
     <fieldType name="strings" class="solr.StrField" sortMissingLast="true" multiValued="true">
-      <meta>
-        <str name="dc:description">Exact-match text: not analyzed, so the whole value is one term. For ids, codes and tags, and for sorting and faceting.</str>
-        <str name="dc:extent">Less than 32 KB per value</str>
-      </meta>
+      <meta><str name="dc:description">Exact-match text: not analyzed, so the whole value is one term. For ids, codes and tags, and for sorting and faceting.</str></meta>
     </fieldType>
 
 
@@ -537,7 +526,7 @@
       <meta>
         <str name="dc:description">Date and time. Queries can use date math such as NOW-1DAY.</str>
         <str name="dc:temporal">A point in time, UTC, millisecond precision</str>
-        <str name="dc:format">yyyy-MM-ddTHH:mm:ss[.SSS]Z, for example 1995-12-31T23:59:59Z</str>
+        <str name="dc:format">yyyy-MM-dd'T'HH:mm:ss[.SSS]'Z', for example 1995-12-31T23:59:59Z</str>
         <str name="dc:conformsTo">XML Schema dateTime, a restricted subset of ISO 8601</str>
       </meta>
     </fieldType>
@@ -545,7 +534,7 @@
       <meta>
         <str name="dc:description">Date and time. Queries can use date math such as NOW-1DAY.</str>
         <str name="dc:temporal">A point in time, UTC, millisecond precision</str>
-        <str name="dc:format">yyyy-MM-ddTHH:mm:ss[.SSS]Z, for example 1995-12-31T23:59:59Z</str>
+        <str name="dc:format">yyyy-MM-dd'T'HH:mm:ss[.SSS]'Z', for example 1995-12-31T23:59:59Z</str>
         <str name="dc:conformsTo">XML Schema dateTime, a restricted subset of ISO 8601</str>
       </meta>
     </fieldType>
@@ -733,7 +722,7 @@
 
     <fieldType name="text_en_splitting_tight" class="solr.TextField" positionIncrementGap="100" autoGeneratePhraseQueries="true">
       <meta>
-        <str name="dc:description">English full text with word splitting like text_en_splitting, but less flexible matching and fewer false matches, and a minimal stemmer. Probably not ideal for product names but may suit SKUs: dashes can be inserted in the wrong place and still match.</str>
+        <str name="dc:description">English full text with word splitting like text_en_splitting, but less flexible matching and fewer false matches, and a minimal stemmer. Probably not ideal for product names but may suit SKUs: dashes can be inserted in the wrong place and still match. Synonyms apply at index and query time.</str>
         <str name="dc:language">en</str>
         <arr name="dc:references"><str>protwords.txt</str><str>synonyms.txt</str></arr>
       </meta>
@@ -923,8 +912,8 @@
         geo="true" distErrPct="0.025" maxDistErr="0.001" distanceUnits="kilometers">
       <meta>
         <str name="dc:description">Geospatial points and shapes, for area queries.</str>
-        <str name="dc:spatial">Geodetic points and shapes, including polygons</str>
-        <str name="dc:format">lat,lon, or a WKT or GeoJSON shape</str>
+        <str name="dc:spatial">Geodetic points and shapes. Polygons need spatialContextFactory="JTS"</str>
+        <str name="dc:format">lat,lon, or a WKT shape</str>
       </meta>
     </fieldType>
 
@@ -936,7 +925,7 @@
       <meta>
         <str name="dc:description">A single rectangle (bounding box) per value. Supports most spatial predicates and relevancy modes based on the overlap or area of rectangles.</str>
         <str name="dc:spatial">Geodetic rectangle</str>
-        <str name="dc:format">ENVELOPE(minX, maxX, maxY, minY), or a WKT polygon</str>
+        <str name="dc:format">ENVELOPE(minX, maxX, maxY, minY), or a rectangular WKT polygon</str>
       </meta>
     </fieldType>
 

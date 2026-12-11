@@ -171,16 +171,10 @@
       <meta><str name="dc:description">32-bit integers.</str></meta>
     </dynamicField>
     <dynamicField name="*_s"   type="string"   indexed="true"  stored="true">
-      <meta>
-        <str name="dc:description">Exact-match string.</str>
-        <str name="dc:extent">Less than 32 KB per value</str>
-      </meta>
+      <meta><str name="dc:description">Exact-match string.</str></meta>
     </dynamicField>
     <dynamicField name="*_ss"  type="strings"  indexed="true"  stored="true">
-      <meta>
-        <str name="dc:description">Exact-match strings.</str>
-        <str name="dc:extent">Less than 32 KB per value</str>
-      </meta>
+      <meta><str name="dc:description">Exact-match strings.</str></meta>
     </dynamicField>
     <dynamicField name="*_l"   type="plong"    indexed="true"  stored="true">
       <meta><str name="dc:description">64-bit integer.</str></meta>
@@ -228,7 +222,7 @@
       <meta>
         <str name="dc:description">UTC date and time.</str>
         <str name="dc:temporal">A point in time, UTC, millisecond precision</str>
-        <str name="dc:format">yyyy-MM-ddTHH:mm:ss[.SSS]Z, for example 1995-12-31T23:59:59Z</str>
+        <str name="dc:format">yyyy-MM-dd'T'HH:mm:ss[.SSS]'Z', for example 1995-12-31T23:59:59Z</str>
         <str name="dc:conformsTo">XML Schema dateTime, a restricted subset of ISO 8601</str>
       </meta>
     </dynamicField>
@@ -236,19 +230,19 @@
       <meta>
         <str name="dc:description">UTC dates and times.</str>
         <str name="dc:temporal">A point in time, UTC, millisecond precision</str>
-        <str name="dc:format">yyyy-MM-ddTHH:mm:ss[.SSS]Z, for example 1995-12-31T23:59:59Z</str>
+        <str name="dc:format">yyyy-MM-dd'T'HH:mm:ss[.SSS]'Z', for example 1995-12-31T23:59:59Z</str>
         <str name="dc:conformsTo">XML Schema dateTime, a restricted subset of ISO 8601</str>
       </meta>
     </dynamicField>
     <dynamicField name="*_t"   type="text_general" indexed="true" stored="true" multiValued="false">
       <meta>
-        <str name="dc:description">Full text. For sorting or faceting use a *_str or *_t_sort field.</str>
+        <str name="dc:description">Full text. To sort or facet on it, copy it to a *_t_sort field with a copyField.</str>
         <arr name="dc:references"><str>stopwords.txt</str><str>synonyms.txt</str></arr>
       </meta>
     </dynamicField>
     <dynamicField name="*_txt" type="text_general" indexed="true" stored="true">
       <meta>
-        <str name="dc:description">Full text. For sorting or faceting use a *_str or *_txt_sort field.</str>
+        <str name="dc:description">Full text. To sort or facet on it, copy it to a *_txt_sort field with a copyField.</str>
         <arr name="dc:references"><str>stopwords.txt</str><str>synonyms.txt</str></arr>
       </meta>
     </dynamicField>
@@ -277,8 +271,8 @@
     <dynamicField name="*_srpt"  type="location_rpt" indexed="true" stored="true">
       <meta>
         <str name="dc:description">Geospatial points and shapes, for area queries.</str>
-        <str name="dc:spatial">Geodetic points and shapes, including polygons</str>
-        <str name="dc:format">lat,lon, or a WKT or GeoJSON shape</str>
+        <str name="dc:spatial">Geodetic points and shapes. Polygons need spatialContextFactory="JTS"</str>
+        <str name="dc:format">lat,lon, or a WKT shape</str>
       </meta>
     </dynamicField>
 
@@ -302,7 +296,10 @@
     </dynamicField>
 
     <dynamicField name="attr_*" type="text_general" indexed="true" stored="true" multiValued="true">
-      <meta><str name="dc:description">Free text for attributes that have no field of their own, for example those Solr Cell (Tika) extracts from rich documents when uprefix is set to attr_.</str></meta>
+      <meta>
+        <str name="dc:description">Free text for attributes that have no field of their own, for example those Solr Cell (Tika) extracts from rich documents when uprefix is set to attr_.</str>
+        <arr name="dc:references"><str>stopwords.txt</str><str>synonyms.txt</str></arr>
+      </meta>
     </dynamicField>
 
     <!-- Field to use to determine and enforce document uniqueness.
@@ -341,16 +338,10 @@
     -->
 
     <fieldType name="string" class="solr.StrField" sortMissingLast="true">
-      <meta>
-        <str name="dc:description">Exact-match text: not analyzed, so the whole value is one term. For ids, codes and tags, and for sorting and faceting.</str>
-        <str name="dc:extent">Less than 32 KB per value</str>
-      </meta>
+      <meta><str name="dc:description">Exact-match text: not analyzed, so the whole value is one term. For ids, codes and tags, and for sorting and faceting.</str></meta>
     </fieldType>
     <fieldType name="strings" class="solr.StrField" sortMissingLast="true" multiValued="true">
-      <meta>
-        <str name="dc:description">Exact-match text: not analyzed, so the whole value is one term. For ids, codes and tags, and for sorting and faceting.</str>
-        <str name="dc:extent">Less than 32 KB per value</str>
-      </meta>
+      <meta><str name="dc:description">Exact-match text: not analyzed, so the whole value is one term. For ids, codes and tags, and for sorting and faceting.</str></meta>
     </fieldType>
 
     <fieldType name="boolean" class="solr.BoolField" sortMissingLast="true">
@@ -428,7 +419,7 @@
       <meta>
         <str name="dc:description">Date and time. Queries can use date math such as NOW-1DAY.</str>
         <str name="dc:temporal">A point in time, UTC, millisecond precision</str>
-        <str name="dc:format">yyyy-MM-ddTHH:mm:ss[.SSS]Z, for example 1995-12-31T23:59:59Z</str>
+        <str name="dc:format">yyyy-MM-dd'T'HH:mm:ss[.SSS]'Z', for example 1995-12-31T23:59:59Z</str>
         <str name="dc:conformsTo">XML Schema dateTime, a restricted subset of ISO 8601</str>
       </meta>
     </fieldType>
@@ -436,7 +427,7 @@
       <meta>
         <str name="dc:description">Date and time. Queries can use date math such as NOW-1DAY.</str>
         <str name="dc:temporal">A point in time, UTC, millisecond precision</str>
-        <str name="dc:format">yyyy-MM-ddTHH:mm:ss[.SSS]Z, for example 1995-12-31T23:59:59Z</str>
+        <str name="dc:format">yyyy-MM-dd'T'HH:mm:ss[.SSS]'Z', for example 1995-12-31T23:59:59Z</str>
         <str name="dc:conformsTo">XML Schema dateTime, a restricted subset of ISO 8601</str>
       </meta>
     </fieldType>
@@ -671,8 +662,8 @@
                geo="true" distErrPct="0.025" maxDistErr="0.001" distanceUnits="kilometers">
       <meta>
         <str name="dc:description">Geospatial points and shapes, for area queries.</str>
-        <str name="dc:spatial">Geodetic points and shapes, including polygons</str>
-        <str name="dc:format">lat,lon, or a WKT or GeoJSON shape</str>
+        <str name="dc:spatial">Geodetic points and shapes. Polygons need spatialContextFactory="JTS"</str>
+        <str name="dc:format">lat,lon, or a WKT shape</str>
       </meta>
     </fieldType>
 

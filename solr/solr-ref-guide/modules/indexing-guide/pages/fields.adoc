@@ -136,6 +136,9 @@ Each limit can be changed with a system property or environment variable:
 
 Each value must be a positive whole number; Solr refuses to load schemas when one is not.
 
+The configsets that ship with Solr have metadata.
+They load with limits as low as 16 characters per key, 320 characters per string, 8 entries per element, a nesting depth of 1 and 32768 bytes in total; lower limits can make them fail to load.
+
 A schema over a limit fails to load, and a Schema API change that would go over a limit fails without changing the schema.
 The error message names the property to raise.
 

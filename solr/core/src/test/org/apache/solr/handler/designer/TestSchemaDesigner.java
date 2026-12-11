@@ -982,13 +982,12 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
     idFieldMapUpdated.setVal(
         idFieldMapUpdated.indexOf("omitTermFreqAndPositions", 0), Boolean.FALSE);
 
-    Map<String, Object> mapParams = new HashMap<>(idFieldMapUpdated);
-    mapParams.put("termVectors", Boolean.FALSE);
+    idFieldMapUpdated.put("termVectors", Boolean.FALSE);
     schemaVersion = response.schemaVersion;
 
     SchemaDesignerUpdateRequestBody idFieldUpdate =
         SolrJacksonMapper.getObjectMapper()
-            .convertValue(mapParams, SchemaDesignerUpdateRequestBody.class);
+            .convertValue(idFieldMapUpdated, SchemaDesignerUpdateRequestBody.class);
     response = schemaDesigner.updateSchemaObject(configSet, schemaVersion, idFieldUpdate);
     assertNull(response.updateError);
 
