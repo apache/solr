@@ -16,12 +16,14 @@
  */
 package org.apache.solr.common.util;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.StringWriter;
 import java.lang.invoke.MethodHandles;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -413,6 +415,29 @@ public class TestJavaBinCodec extends SolrTestCaseJ4 {
   public void testAllTypes() throws IOException {
     List<Object> obj = generateAllDataTypes();
     compareObjects((List) getObject(getBytes(obj)), (List) obj);
+  }
+
+  /** Values of an inaccessible class would be written as a string; tests should catch them. */
+  @Test
+  public void testNonPublicClassValue() {
+    for (Object val : List.of(new NonPublicValue(), new NonPublicValueWithField())) {
+      NamedList<Object> nl = new NamedList<>();
+      nl.add("val", val);
+      AssertionError e = expectThrows(AssertionError.class, () -> getBytes(nl));
+      assertTrue(e.getMessage(), e.getMessage().contains(val.getClass().getName()));
+      expectThrows(AssertionError.class, () -> Utils.writeJson(nl, new StringWriter(), false));
+    }
+  }
+
+  private static class NonPublicValue {
+    @Override
+    public String toString() {
+      return "nonPublic";
+    }
+  }
+
+  private static class NonPublicValueWithField {
+    @JsonProperty public String name = "nonPublicWithField";
   }
 
   @Test

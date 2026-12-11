@@ -1,0 +1,9 @@
+title: >
+  A response containing a value of a non-public class (e.g. some Lucene queries in JSON facet debug output)
+  no longer fails; the value is written as a string.
+type: fixed
+authors:
+  - name: David Smiley
+links:
+  - name: PR#5470
+    url: https://github.com/apache/solr/pull/5470
