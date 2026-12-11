@@ -176,7 +176,7 @@ public class AddReplicaCmd implements CollApiCmds.CollectionApiCommand {
           getReplicaParams(
               message, collectionName, coll, skipCreateReplicaInClusterState, createReplica);
       shardRequestTracker.sendShardRequest(
-          createReplica.node, createReplica.coreNodeName, params, shardHandler);
+          createReplica.node, createReplica.coreName, params, shardHandler);
     }
 
     Runnable runnable =

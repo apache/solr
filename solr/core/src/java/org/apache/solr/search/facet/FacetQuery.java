@@ -39,7 +39,7 @@ public class FacetQuery extends FacetRequest {
   @Override
   public Map<String, Object> getFacetDescription() {
     Map<String, Object> descr = new HashMap<>();
-    descr.put("query", q);
+    descr.put("query", q == null ? null : q.toString());
     return descr;
   }
 }

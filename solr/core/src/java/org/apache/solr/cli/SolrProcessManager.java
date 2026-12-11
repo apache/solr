@@ -24,6 +24,7 @@ import com.sun.jna.platform.win32.COM.WbemcliUtil.WmiResult;
 import com.sun.jna.platform.win32.Ole32;
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -83,12 +84,8 @@ public class SolrProcessManager {
             .filter(p -> p.info().command().orElse("").contains("java"))
             .filter(p -> commandLine(p).orElse("").contains("-Dsolr.port.listen="))
             .filter(p -> scanMarker == null || commandLine(p).orElse("").contains(scanMarker))
-            .collect(
-                Collectors.toUnmodifiableMap(
-                    ProcessHandle::pid,
-                    ph ->
-                        new SolrProcess(
-                            ph.pid(), parsePortFromProcess(ph).orElseThrow(), isProcessSsl(ph))));
+            .flatMap(ph -> toSolrProcess(ph).stream())
+            .collect(Collectors.toUnmodifiableMap(SolrProcess::pid, p -> p));
     portProcessMap =
         pidProcessMap.values().stream().collect(Collectors.toUnmodifiableMap(p -> p.port, p -> p));
     String solrInstallDir = EnvUtils.getProperty(SOLR_INSTALL_DIR);
@@ -161,19 +158,19 @@ public class SolrProcessManager {
     return pidProcessMap.values();
   }
 
-  private Optional<Integer> parsePortFromProcess(ProcessHandle ph) {
-    Optional<String> portStr =
-        arguments(ph).stream()
-            .filter(a -> a.contains("-Dsolr.port.listen="))
-            .map(s -> s.split("=")[1])
-            .findFirst();
-    return portStr.isPresent() ? portStr.map(Integer::parseInt) : Optional.empty();
-  }
-
-  private boolean isProcessSsl(ProcessHandle ph) {
-    return arguments(ph).stream()
-        .anyMatch(
-            arg -> List.of("--module=https", "--module=ssl", "--module=ssl-reload").contains(arg));
+  /** Empty if the listen port can't be determined, e.g. the process just exited. */
+  private static Optional<SolrProcess> toSolrProcess(ProcessHandle ph) {
+    List<String> args = arguments(ph);
+    boolean isHttps =
+        args.stream()
+            .anyMatch(
+                arg ->
+                    List.of("--module=https", "--module=ssl", "--module=ssl-reload").contains(arg));
+    return args.stream()
+        .filter(a -> a.startsWith("-Dsolr.port.listen="))
+        .findFirst()
+        .map(a -> Integer.parseInt(a.substring(a.indexOf('=') + 1)))
+        .map(port -> new SolrProcess(ph.pid(), port, isHttps));
   }
 
   /**
@@ -184,7 +181,9 @@ public class SolrProcessManager {
    * @return the command line of the process
    */
   private static Optional<String> commandLine(ProcessHandle ph) {
-    if (!Constants.WINDOWS) {
+    if (Constants.LINUX) {
+      return Optional.of(String.join(" ", arguments(ph)));
+    } else if (!Constants.WINDOWS) {
       return ph.info().commandLine();
     } else {
       return Optional.ofNullable(pidToWindowsCommandLineMap.get(ph.pid()));
@@ -232,13 +231,22 @@ public class SolrProcessManager {
   }
 
   /**
-   * Gets the arguments of a process as a list of strings. With workaround for Windows.
+   * Gets the arguments of a process as a list of strings. With workarounds for Windows and Linux.
+   * On Linux, {@code ProcessHandle.Info} truncates long command lines (and then reports no
+   * arguments), so {@code /proc} is read instead.
    *
    * @param ph the process handle
    * @return the arguments of the process
    */
   private static List<String> arguments(ProcessHandle ph) {
-    if (!Constants.WINDOWS) {
+    if (Constants.LINUX) {
+      try {
+        byte[] cmdline = Files.readAllBytes(Path.of("/proc", Long.toString(ph.pid()), "cmdline"));
+        return Arrays.asList(new String(cmdline, Charset.defaultCharset()).split("\0"));
+      } catch (IOException e) {
+        return List.of(); // the process exited
+      }
+    } else if (!Constants.WINDOWS) {
       return Arrays.asList(ph.info().arguments().orElse(new String[] {}));
     } else {
       return Arrays.asList(commandLine(ph).orElse("").split("\\s+"));

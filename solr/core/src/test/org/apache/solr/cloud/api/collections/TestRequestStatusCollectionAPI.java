@@ -185,9 +185,12 @@ public class TestRequestStatusCollectionAPI extends BasicDistributedZkTest {
   private int numResponsesCompleted(NamedList<Object> response) {
     int sum = 0;
     for (String key : Arrays.asList("success", "failure")) {
-      NamedList<Object> allStatuses = (NamedList<Object>) response.get(key);
+      Map<String, Object> allStatuses = (Map<String, Object>) response.get(key);
       if (allStatuses != null) {
-        for (Map.Entry<String, Object> tuple : allStatuses) {
+        for (Map.Entry<String, Object> tuple : allStatuses.entrySet()) {
+          assertTrue(
+              "sub-request key should be node/core/action: " + tuple.getKey(),
+              tuple.getKey().matches("[^/]+/[^/]+/[^/]+"));
           NamedList<Object> statusResponse = (NamedList<Object>) tuple.getValue();
           if (statusResponse.indexOf("STATUS", 0) >= 0) {
             sum += 1;

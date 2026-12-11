@@ -62,7 +62,7 @@ import org.apache.solr.util.LocaleUtils;
 // Just a quick hack to flush out the design, more intelligence is needed
 public class DefaultSchemaSuggester implements SchemaSuggester {
 
-  private static final List<String> DEFAULT_DATE_TIME_PATTERNS =
+  static final List<String> DEFAULT_DATE_TIME_PATTERNS =
       Arrays.asList(
           "yyyy-MM-dd['T'[HH:mm[:ss[.SSS]][z",
           "yyyy-MM-dd['T'[HH:mm[:ss[,SSS]][z",
