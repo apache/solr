@@ -197,8 +197,12 @@ public class SecurityConfHandlerTest extends SolrTestCaseJ4 {
       when(cores.getResourceLoader()).thenReturn(loader);
       try (var basic = new BasicAuthPlugin();
           var multiAuth = new MultiAuthPlugin(cores)) {
+        var credentials =
+            Map.of(
+                "admin",
+                "orwp2Ghgj39lmnrZOTm7Qtre1VqHFDfwAEzr0ApbN3Y= Ju5osoAqOX8iafhWpPP01E5P+sg8tK8tHON7rCYZRRw=");
         var basicConf =
-            Map.<String, Object>of("class", "solr.BasicAuthPlugin", "credentials", Map.of());
+            Map.<String, Object>of("class", "solr.BasicAuthPlugin", "credentials", credentials);
         var multiAuthConf =
             Map.<String, Object>of(
                 "class",
@@ -211,7 +215,7 @@ public class SecurityConfHandlerTest extends SolrTestCaseJ4 {
                         "class",
                         "solr.BasicAuthPlugin",
                         "credentials",
-                        Map.of())));
+                        credentials)));
         basic.init(basicConf);
         multiAuth.init(multiAuthConf);
         var legacy = Map.<String, Object>of("authentication", basicConf);

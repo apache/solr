@@ -412,8 +412,20 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
 
   @Test
   public void testSingleBasicMultiAuthRejectsOtherSchemesWhenAnonymousAllowed() throws Exception {
+    var credentials =
+        Map.of(
+            "admin",
+            "orwp2Ghgj39lmnrZOTm7Qtre1VqHFDfwAEzr0ApbN3Y= Ju5osoAqOX8iafhWpPP01E5P+sg8tK8tHON7rCYZRRw=");
     var authentication =
-        Map.of("class", "solr.BasicAuthPlugin", "realm", "BasicRealm", "blockUnknown", false);
+        Map.of(
+            "class",
+            "solr.BasicAuthPlugin",
+            "realm",
+            "BasicRealm",
+            "blockUnknown",
+            false,
+            "credentials",
+            credentials);
     var authorization =
         Map.of(
             "class",
@@ -455,7 +467,9 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
                                 "realm",
                                 "BasicRealm",
                                 "blockUnknown",
-                                false))),
+                                false,
+                                "credentials",
+                                credentials))),
                     "authorization",
                     Map.of(
                         "class", "solr.MultiAuthRuleBasedAuthorizationPlugin",
