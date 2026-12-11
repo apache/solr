@@ -83,7 +83,7 @@ import org.slf4j.LoggerFactory;
 @Nightly
 @LogLevel(
     "org.apache.solr.cloud.Overseer=DEBUG;org.apache.solr.cloud.overseer=DEBUG;org.apache.solr.cloud.api.collections=DEBUG;org.apache.solr.cloud.OverseerTaskProcessor=DEBUG;org.apache.solr.util.TestInjection=DEBUG")
-// Takes longer with tests.nightly.
+// Takes longer with tests.nightly. See SOLR-10139.
 @TimeoutSuite(millis = 60 * TimeUnits.MINUTE)
 public class ShardSplitTest extends BasicDistributedZkTest {
 

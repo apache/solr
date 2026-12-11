@@ -61,7 +61,7 @@ import org.junit.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-// Slow in nightly runs.
+// Slow in nightly runs. See SOLR-9850.
 @TimeoutSuite(millis = 15 * TimeUnits.MINUTE)
 public class SplitShardTest extends SolrCloudTestCase {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
