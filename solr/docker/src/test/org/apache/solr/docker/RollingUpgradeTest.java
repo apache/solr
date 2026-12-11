@@ -587,7 +587,7 @@ public class RollingUpgradeTest extends SolrTestCase {
     if (!secured) {
       return args;
     }
-    var command = new ArrayList<>(List.of(args));
+    ArrayList<String> command = new ArrayList<>(List.of(args));
     command.addAll(List.of("--credentials", ADMIN));
     return command.toArray(String[]::new);
   }
