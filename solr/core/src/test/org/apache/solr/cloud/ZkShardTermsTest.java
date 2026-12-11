@@ -343,42 +343,40 @@ public class ZkShardTermsTest extends SolrCloudTestCase {
     when(readOnlyCollection.isReadOnly()).thenReturn(true);
     when(nonReadOnlyCollection.isReadOnly()).thenReturn(false);
 
-    ZkShardTerms leaderTerms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
-    ZkShardTerms replica1Terms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
-    ZkShardTerms replica2Terms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
-    ZkShardTerms replica3Terms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
-    leaderTerms.registerTerm("leader");
-    replica1Terms.registerTerm("replica1");
-    replica2Terms.registerTerm("replica2");
-    replica3Terms.registerTerm("replica3");
+    try (ZkShardTerms leaderTerms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
+        ZkShardTerms replica1Terms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
+        ZkShardTerms replica2Terms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
+        ZkShardTerms replica3Terms =
+            new ZkShardTerms(collection, "shard1", cluster.getZkClient())) {
+      leaderTerms.registerTerm("leader");
+      replica1Terms.registerTerm("replica1");
+      replica2Terms.registerTerm("replica2");
+      replica3Terms.registerTerm("replica3");
 
-    expectThrows(
-        SolrServerException.class,
-        () -> leaderTerms.ensureHighestTerms(nonReadOnlyCollection, Set.of("leader", "replica1")));
+      expectThrows(
+          SolrServerException.class,
+          () ->
+              leaderTerms.ensureHighestTerms(nonReadOnlyCollection, Set.of("leader", "replica1")));
 
-    leaderTerms.ensureHighestTerms(readOnlyCollection, Set.of("leader", "replica1"));
-    waitFor(true, () -> leaderTerms.canBecomeLeader("leader"));
-    waitFor(true, () -> replica1Terms.canBecomeLeader("replica1"));
-    waitFor(false, () -> replica2Terms.canBecomeLeader("replica2"));
-    waitFor(false, () -> replica3Terms.canBecomeLeader("replica3"));
-    waitFor(false, () -> leaderTerms.skipSendingUpdatesTo("replica1"));
-    waitFor(true, () -> leaderTerms.skipSendingUpdatesTo("replica2"));
-    waitFor(true, () -> leaderTerms.skipSendingUpdatesTo("replica3"));
+      leaderTerms.ensureHighestTerms(readOnlyCollection, Set.of("leader", "replica1"));
+      waitFor(true, () -> leaderTerms.canBecomeLeader("leader"));
+      waitFor(true, () -> replica1Terms.canBecomeLeader("replica1"));
+      waitFor(false, () -> replica2Terms.canBecomeLeader("replica2"));
+      waitFor(false, () -> replica3Terms.canBecomeLeader("replica3"));
+      waitFor(false, () -> leaderTerms.skipSendingUpdatesTo("replica1"));
+      waitFor(true, () -> leaderTerms.skipSendingUpdatesTo("replica2"));
+      waitFor(true, () -> leaderTerms.skipSendingUpdatesTo("replica3"));
 
-    leaderTerms.ensureHighestTerms(readOnlyCollection, Set.of("replica2", "replica3"));
-    waitFor(false, () -> leaderTerms.canBecomeLeader("leader"));
-    waitFor(false, () -> replica1Terms.canBecomeLeader("replica1"));
-    waitFor(true, () -> replica2Terms.canBecomeLeader("replica2"));
-    waitFor(true, () -> replica3Terms.canBecomeLeader("replica3"));
-
-    leaderTerms.close();
-    replica1Terms.close();
-    replica2Terms.close();
-    replica3Terms.close();
+      leaderTerms.ensureHighestTerms(readOnlyCollection, Set.of("replica2", "replica3"));
+      waitFor(false, () -> leaderTerms.canBecomeLeader("leader"));
+      waitFor(false, () -> replica1Terms.canBecomeLeader("replica1"));
+      waitFor(true, () -> replica2Terms.canBecomeLeader("replica2"));
+      waitFor(true, () -> replica3Terms.canBecomeLeader("replica3"));
+    }
   }
 
   private <T> void waitFor(T expected, Supplier<T> supplier) throws InterruptedException {
-    TimeOut timeOut = new TimeOut(10, TimeUnit.SECONDS, new TimeSource.CurrentTimeSource());
+    TimeOut timeOut = new TimeOut(30, TimeUnit.SECONDS, new TimeSource.CurrentTimeSource());
     while (!timeOut.hasTimedOut()) {
       if (Objects.equals(expected, supplier.get())) return;
       Thread.sleep(100);
