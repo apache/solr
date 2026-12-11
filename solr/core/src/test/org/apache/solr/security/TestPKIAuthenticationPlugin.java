@@ -30,13 +30,16 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletRequest;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.Principal;
 import java.security.PublicKey;
+import java.security.Signature;
 import java.security.interfaces.RSAKey;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.HashMap;
@@ -396,10 +399,7 @@ public class TestPKIAuthenticationPlugin extends SolrTestCaseJ4 {
   }
 
   public void testProfileSkippedWhenKeyTooShort() throws Exception {
-    // 1024 bits can sign SHA-384 but is below the profile minimum
-    KeyPairGenerator keyGen = KeyPairGenerator.getInstance("RSA");
-    keyGen.initialize(1024);
-    KeyPair keyPair = keyGen.genKeyPair();
+    KeyPair keyPair = shortKeyPair();
     Path dir = createTempDir();
     Path privateKey = dir.resolve("priv.pem");
     Path publicKey = dir.resolve("pub.der");
@@ -426,6 +426,41 @@ public class TestPKIAuthenticationPlugin extends SolrTestCaseJ4 {
     }
     assertFalse(PKISignatureProfile.RSA_SHA384.supportsKey(keyPair.getPublic()));
     assertTrue(PKISignatureProfile.V2.supportsKey(keyPair.getPublic()));
+  }
+
+  public void testShortKeyRejectedOnReceive() throws Exception {
+    KeyPair keyPair = shortKeyPair();
+    mock.myKey = keyPair.getPublic();
+    String data = nodeName + " $ " + Instant.now().toEpochMilli();
+
+    // A correctly signed rsa-sha384 header from a short key is rejected
+    headerKey = PKIAuthenticationPlugin.HEADER_V3;
+    headerValue.set(sign(PKISignatureProfile.RSA_SHA384, "rsa-sha384 " + data, keyPair));
+    HttpServletResponse response = mock(HttpServletResponse.class);
+    assertFalse(mock.authenticate(mockReq, response, filterChain));
+    verify(response).sendError(ArgumentMatchers.eq(401), anyString());
+    assertNull(wrappedRequestByFilter.get());
+
+    // The same key is still accepted for v2
+    headerKey = PKIAuthenticationPlugin.HEADER_V2;
+    headerValue.set(sign(PKISignatureProfile.V2, data, keyPair));
+    assertTrue(mock.authenticate(mockReq, null, filterChain));
+    assertNotNull(wrappedRequestByFilter.get());
+  }
+
+  /** 1024 bits can sign SHA-384 but is below the rsa-sha384 profile minimum */
+  private static KeyPair shortKeyPair() throws Exception {
+    KeyPairGenerator keyGen = KeyPairGenerator.getInstance("RSA");
+    keyGen.initialize(1024);
+    return keyGen.genKeyPair();
+  }
+
+  private static String sign(PKISignatureProfile profile, String signedData, KeyPair keyPair)
+      throws Exception {
+    Signature signature = Signature.getInstance(profile.getAlgorithm());
+    signature.initSign(keyPair.getPrivate());
+    signature.update(signedData.getBytes(StandardCharsets.UTF_8));
+    return signedData + " " + Base64.getEncoder().encodeToString(signature.sign());
   }
 
   public void testGeneratedKeySize() {
