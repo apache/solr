@@ -227,7 +227,7 @@ public class Grouping {
 
     if (gq == null) {
       // normalize a null query to a query that matches nothing
-      gq = new MatchNoDocsQuery();
+      gq = MatchNoDocsQuery.INSTANCE;
     }
     Grouping.CommandQuery gc = new CommandQuery();
     gc.query = gq;

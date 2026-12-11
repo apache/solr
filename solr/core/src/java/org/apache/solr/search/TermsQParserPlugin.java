@@ -156,7 +156,7 @@ public class TermsQParserPlugin extends QParserPlugin {
         // if space then split on all whitespace & trim, otherwise strictly interpret
         final boolean sepIsSpace = separator.equals(" ");
         if (sepIsSpace) qstr = qstr.trim();
-        if (qstr.length() == 0) return new MatchNoDocsQuery();
+        if (qstr.length() == 0) return MatchNoDocsQuery.INSTANCE;
         final String[] splitVals =
             sepIsSpace ? qstr.split("\\s+") : qstr.split(Pattern.quote(separator), -1);
         assert splitVals.length > 0;

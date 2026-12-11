@@ -72,7 +72,7 @@ public class IntPointField extends PointField implements IntValueFieldType {
     } else {
       actualMin = parseIntFromUser(field.getName(), min);
       if (!minInclusive) {
-        if (actualMin == Integer.MAX_VALUE) return new MatchNoDocsQuery();
+        if (actualMin == Integer.MAX_VALUE) return MatchNoDocsQuery.INSTANCE;
         actualMin++;
       }
     }
@@ -81,7 +81,7 @@ public class IntPointField extends PointField implements IntValueFieldType {
     } else {
       actualMax = parseIntFromUser(field.getName(), max);
       if (!maxInclusive) {
-        if (actualMax == Integer.MIN_VALUE) return new MatchNoDocsQuery();
+        if (actualMax == Integer.MIN_VALUE) return MatchNoDocsQuery.INSTANCE;
         actualMax--;
       }
     }

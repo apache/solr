@@ -261,7 +261,7 @@ public class QueryUtils {
     // optimizes this away
     if (scoreQuery == null || scoreQuery instanceof MatchAllDocsQuery) {
       if (filterQuery == null) {
-        return new MatchAllDocsQuery(); // default if nothing -- match everything
+        return MatchAllDocsQuery.INSTANCE; // default if nothing -- match everything
       } else {
         /*
         NOTE: we _must_ wrap filter in a ConstantScoreQuery (default score `1f`) in order to

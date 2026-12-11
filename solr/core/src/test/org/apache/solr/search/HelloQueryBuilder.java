@@ -32,6 +32,6 @@ public class HelloQueryBuilder extends SolrQueryBuilder {
 
   @Override
   public Query getQuery(Element e) {
-    return new MatchAllDocsQuery();
+    return MatchAllDocsQuery.INSTANCE;
   }
 }

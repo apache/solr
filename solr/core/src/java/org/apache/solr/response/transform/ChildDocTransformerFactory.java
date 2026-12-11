@@ -64,7 +64,7 @@ public class ChildDocTransformerFactory extends TransformerFactory {
       ThreadLocal.withInitial(() -> Boolean.FALSE);
   private static final BooleanQuery rootFilter =
       new BooleanQuery.Builder()
-          .add(new BooleanClause(new MatchAllDocsQuery(), BooleanClause.Occur.MUST))
+          .add(new BooleanClause(MatchAllDocsQuery.INSTANCE, BooleanClause.Occur.MUST))
           .add(
               new BooleanClause(
                   new FieldExistsQuery(NEST_PATH_FIELD_NAME), BooleanClause.Occur.MUST_NOT))
