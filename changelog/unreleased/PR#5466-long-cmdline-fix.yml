@@ -1,0 +1,8 @@
+title: >
+  `bin/solr` commands no longer fail on Linux when a running Solr node has a command line longer than 4096 bytes.
+type: fixed
+authors:
+  - name: David Smiley
+links:
+  - name: PR#5466
+    url: https://github.com/apache/solr/pull/5466

@@ -73,11 +73,8 @@ All data in copyField destinations fields must originate from ONLY copyField sou
 If `<copyField/>` destinations are configured as stored, then Solr will attempt to index both the current value of the field as well as an additional copy from any source fields.
 If such fields contain some information that comes from the indexing program and some information that comes from copyField, then the information which originally came from the indexing program will be lost when an atomic update is made.
 
-There are other kinds of derived fields that must also be set so they aren't stored, just as mentioned above for `<copyField/>` destinations.
-Some spatial field types, such as BBoxField and LatLonSpatialFieldType, use derived fields.
-CurrencyFieldType also uses derived fields.
-These types create additional fields which are normally specified by a dynamic field definition.
-That dynamic field definition must be not stored, or indexing will fail.
+Some field types, such as BBoxField, PointType and CurrencyFieldType, create additional sub-fields, which are normally specified by a dynamic field definition.
+Solr regenerates them from the field's value, so they may be stored or have docValues.
 
 === Example Updating Part of a Document
 

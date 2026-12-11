@@ -151,25 +151,19 @@ public class CreateCollectionSnapshotAPITest extends SolrCloudTestCase {
   @Test
   public void testCreateResponseFormats() throws Exception {
     var jetty = cluster.getJettySolrRunner(0);
-    for (String format : List.of("xml", "javabin")) {
-      String snapshot = "snapshot_" + format;
+    for (var parser : List.of(new XMLResponseParser(), new JavaBinResponseParser())) {
+      String accept = String.join(", ", parser.getContentTypes());
+      String snapshot = "snapshot_" + parser.getWriterType();
       var response =
           jetty
               .getSolrClient()
               .getHttpClient()
-              .newRequest(
-                  jetty.getBaseURLV2()
-                      + "/collections/"
-                      + ALIAS
-                      + "/snapshots/"
-                      + snapshot
-                      + "?wt="
-                      + format)
+              .newRequest(jetty.getBaseURLV2() + "/collections/" + ALIAS + "/snapshots/" + snapshot)
               .method("POST")
+              .headers(h -> h.add("Accept", accept))
               .body(new StringRequestContent("application/json", "{\"followAliases\":true}"))
               .send();
       assertEquals(200, response.getStatus());
-      var parser = format.equals("xml") ? new XMLResponseParser() : new JavaBinResponseParser();
       var body = parser.processResponse(new ByteArrayInputStream(response.getContent()), "UTF-8");
       assertEquals(ALIAS, body.get("collection"));
       assertEquals(true, body.get("followAliases"));
@@ -178,8 +172,8 @@ public class CreateCollectionSnapshotAPITest extends SolrCloudTestCase {
           jetty
               .getSolrClient()
               .getHttpClient()
-              .newRequest(
-                  jetty.getBaseURLV2() + "/collections/" + COLLECTION + "/snapshots?wt=" + format)
+              .newRequest(jetty.getBaseURLV2() + "/collections/" + COLLECTION + "/snapshots")
+              .headers(h -> h.add("Accept", accept))
               .send();
       assertEquals(200, listing.getStatus());
       var listingBody =

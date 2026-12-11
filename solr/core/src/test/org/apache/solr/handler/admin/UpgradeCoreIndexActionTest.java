@@ -118,6 +118,7 @@ public class UpgradeCoreIndexActionTest extends SolrTestCaseJ4 {
     // Validate docValues-only (non-stored) fields were preserved for reindexed documents.
     // seg1 and seg3 were reindexed; seg2 was not.
     assertDocValuesOnlyFieldPreserved();
+    assertPolyFieldsPreserved();
   }
 
   @Test
@@ -191,6 +192,7 @@ public class UpgradeCoreIndexActionTest extends SolrTestCaseJ4 {
 
     // Validate docValues-only (non-stored) fields were preserved for reindexed documents.
     assertDocValuesOnlyFieldPreserved();
+    assertPolyFieldsPreserved();
   }
 
   @Test
@@ -262,7 +264,44 @@ public class UpgradeCoreIndexActionTest extends SolrTestCaseJ4 {
     for (int i = 0; i < DOCS_PER_SEGMENT; i++) {
       // schema.xml copies id into numeric fields; use numeric IDs to avoid parsing errors
       final String id = Integer.toString(baseId + i);
-      assertU(adoc("id", id, DV_FIELD, Integer.toString(baseId + i + 10_000), "title", "t" + id));
+      assertU(
+          adoc(
+              "id",
+              id,
+              DV_FIELD,
+              Integer.toString(baseId + i + 10_000),
+              "title",
+              "t" + id,
+              // poly fields whose sub-fields have docValues (home, geo_bbox) or are stored
+              "home",
+              id + ",1",
+              "homed",
+              id + ",2",
+              "geo_bbox",
+              "ENVELOPE(" + i + ", " + (i + 1) + ", 2, 1)",
+              "amount",
+              id + ".00,USD"));
+    }
+  }
+
+  private void assertPolyFieldsPreserved() {
+    for (int id : new int[] {0, 1000, 2000}) {
+      assertQ(
+          req(
+              "q",
+              "id:" + id,
+              "fq",
+              "{!field f=home}" + id + ",1",
+              "fq",
+              "{!field f=homed}" + id + ",2",
+              "fq",
+              "{!field f=geo_bbox}Intersects(ENVELOPE(0.5, 0.5, 1.5, 1.5))",
+              "fq",
+              "amount:[" + id + ".00,USD TO " + id + ".00,USD]",
+              "fl",
+              "geo_bbox"),
+          "//result[@numFound='1']",
+          "//result/doc/str[@name='geo_bbox'][.='ENVELOPE(0, 1, 2, 1)']");
     }
   }
 

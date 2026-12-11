@@ -16,10 +16,18 @@
  */
 package org.apache.solr.search.join;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.apache.lucene.search.FieldComparator;
+import org.apache.lucene.search.Pruning;
 import org.apache.lucene.search.Sort;
 import org.apache.lucene.search.SortField;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.common.SolrInputDocument;
+import org.apache.solr.common.params.CursorMarkParams;
+import org.apache.solr.common.util.Utils;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.search.SolrCache;
 import org.apache.solr.search.SortSpec;
@@ -94,6 +102,100 @@ public class TestNestedDocsSort extends SolrTestCaseJ4 {
   @Test
   public void testOmitSpaceInFrontOfOrd() {
     parseAssertEq("childfield(name_s1,$q)asc", "childfield(name_s1,$q) asc");
+  }
+
+  public void testMissingValues() {
+    indexMissingValueBlocks();
+
+    // name_s1 is sortMissingLast; nullfirst is sortMissingFirst
+    assertOrder("childfield(name_s1) asc", 1, 4, 2, 3);
+    assertOrder("childfield(name_s1) desc", 2, 4, 1, 3);
+    assertOrder("childfield(nullfirst) asc", 3, 1, 4, 2);
+    assertOrder("childfield(nullfirst) desc", 3, 2, 4, 1);
+  }
+
+  /** Distributed merging compares shard sort values, which are null for parents without one. */
+  @SuppressWarnings("unchecked")
+  public void testMergeComparatorMissingValues() {
+    final FieldComparator<String> missingLast =
+        (FieldComparator<String>)
+            parse("childfield(name_s1,$q) asc").getComparator(1, Pruning.NONE);
+    assertTrue(missingLast.compareValues(null, "a") > 0);
+    assertTrue(missingLast.compareValues("a", null) < 0);
+    assertTrue(missingLast.compareValues("a", "b") < 0);
+    assertEquals(0, missingLast.compareValues(null, null));
+
+    final FieldComparator<String> missingFirst =
+        (FieldComparator<String>)
+            parse("childfield(nullfirst,$q) asc").getComparator(1, Pruning.NONE);
+    assertTrue(missingFirst.compareValues(null, "a") < 0);
+    assertTrue(missingFirst.compareValues("a", null) > 0);
+  }
+
+  public void testCursorMarkPastMissingValue() throws Exception {
+    indexMissingValueBlocks();
+    final List<String> ids = new ArrayList<>();
+    String cursorMark = CursorMarkParams.CURSOR_MARK_START;
+    while (true) {
+      final Map<?, ?> rsp =
+          (Map<?, ?>)
+              Utils.fromJSONString(
+                  JQ(
+                      req(
+                          "q",
+                          "{!parent which=type_s1:parent}type_s1:child",
+                          "fl",
+                          "id",
+                          "sort",
+                          "childfield(name_s1) asc, id asc",
+                          "rows",
+                          "1",
+                          CursorMarkParams.CURSOR_MARK_PARAM,
+                          cursorMark)));
+      final String next = (String) rsp.get(CursorMarkParams.CURSOR_MARK_NEXT);
+      if (next.equals(cursorMark)) {
+        break;
+      }
+      for (Object doc : (List<?>) ((Map<?, ?>) rsp.get("response")).get("docs")) {
+        ids.add(String.valueOf(((Map<?, ?>) doc).get("id")));
+      }
+      cursorMark = next;
+    }
+    assertEquals(List.of("1", "4", "2", "3"), ids);
+  }
+
+  private void indexMissingValueBlocks() {
+    clearIndex();
+    assertU(adoc(block(1, "e")));
+    assertU(adoc(block(2, "z", null)));
+    assertU(adoc(block(3, (String) null)));
+    assertU(adoc(block(4, "h")));
+    assertU(commit());
+  }
+
+  private static SolrInputDocument block(int id, String... childValues) {
+    final SolrInputDocument parent = sdoc("id", id, "type_s1", "parent");
+    for (int i = 0; i < childValues.length; i++) {
+      final SolrInputDocument child = sdoc("id", id * 10 + i, "type_s1", "child");
+      if (childValues[i] != null) {
+        child.addField("name_s1", childValues[i]);
+        child.addField("nullfirst", childValues[i]);
+      }
+      parent.addChildDocument(child);
+    }
+    return parent;
+  }
+
+  private void assertOrder(String sort, int... expectedIds) {
+    final String[] tests = new String[expectedIds.length + 1];
+    tests[0] = "//*[@numFound='" + expectedIds.length + "']";
+    for (int i = 0; i < expectedIds.length; i++) {
+      tests[i + 1] = "//result/doc[" + (i + 1) + "]/*[@name='id'][.='" + expectedIds[i] + "']";
+    }
+    assertQ(
+        sort,
+        req("q", "{!parent which=type_s1:parent}type_s1:child", "fl", "id", "sort", sort),
+        tests);
   }
 
   private void parseAssertEq(String sortField, String sortField2) {

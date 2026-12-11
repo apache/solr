@@ -23,8 +23,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.lang.invoke.MethodHandles;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -114,14 +116,18 @@ public class InstallShardDataCmd implements CollApiCmds.CollectionApiCommand {
     List<Replica> leaderEligibleReplicas =
         allReplicas.stream().filter(r -> r.getType().leaderEligible).collect(Collectors.toList());
 
-    NamedList<Object> failures = (NamedList<Object>) results.get("failure");
+    Map<String, Object> failures = (Map<String, Object>) results.get("failure");
     Set<Replica> successfulReplicas =
         leaderEligibleReplicas.stream()
             .filter(replica -> !notLiveReplicas.contains(replica))
             .filter(
                 replica ->
                     failures == null
-                        || failures.get(CollectionHandlingUtils.requestKey(replica)) == null)
+                        || failures.get(
+                                CollectionHandlingUtils.requestKey(
+                                    replica,
+                                    CoreAdminParams.CoreAdminAction.RESTORECORE.toString()))
+                            == null)
             .collect(Collectors.toSet());
 
     if (successfulReplicas.isEmpty()) {
@@ -132,7 +138,9 @@ public class InstallShardDataCmd implements CollApiCmds.CollectionApiCommand {
             errorMessage + ". No leader-eligible replicas are live.");
       } else {
         throw new SolrErrorWrappingException(
-            SolrException.ErrorCode.SERVER_ERROR, errorMessage, List.of(failures.asMap(1)));
+            SolrException.ErrorCode.SERVER_ERROR,
+            errorMessage,
+            List.of(new LinkedHashMap<>(failures)));
       }
     } else if (successfulReplicas.size() < leaderEligibleReplicas.size()) {
       // Some, but not all, leader-eligible replicas succeeded.
@@ -165,14 +173,14 @@ public class InstallShardDataCmd implements CollApiCmds.CollectionApiCommand {
 
       // In order for the async request to succeed, we need to ensure that there is no failure
       // message
-      NamedList<Object> successes = (NamedList<Object>) results.get("success");
+      Map<String, Object> successes = (Map<String, Object>) results.get("success");
       failures.forEach(
           (replicaKey, value) -> {
             NamedList<Object> recovering = new SimpleOrderedMap<>();
             recovering.add(
                 "explanation", "Core install failed, but is now recovering from the leader");
             recovering.add("failure", value);
-            successes.add(replicaKey, recovering);
+            successes.put(replicaKey, recovering);
           });
       results.remove("failure");
     } else {

@@ -1,0 +1,11 @@
+# See https://github.com/apache/solr/blob/main/dev-docs/changelog.adoc
+
+title: >
+  Package API: adding a package version now waits until every node has loaded it, fixing a race where
+  "bin/solr package install" could falsely report a failed verification for collections using $LATEST
+type: fixed
+authors:
+  - name: David Smiley
+links:
+  - name: GITHUB#5454
+    url: https://github.com/apache/solr/pull/5454
