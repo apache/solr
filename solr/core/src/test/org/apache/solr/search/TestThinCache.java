@@ -133,6 +133,8 @@ public class TestThinCache extends SolrTestCaseJ4 {
       NoOpRegenerator regenerator = new NoOpRegenerator();
       backing.init(params, null, null);
       Object initObj = lfuCache.init(Map.of("autowarmCount", "25"), null, regenerator);
+      // registers lfuCache for removals from the backing, as a real searcher would
+      lfuCache.initialSearcher(null);
       lfuCache.setState(SolrCache.State.LIVE);
       for (int i = 0; i < 101; i++) {
         lfuCache.put(i + 1, Integer.toString(i + 1));
@@ -144,12 +146,15 @@ public class TestThinCache extends SolrTestCaseJ4 {
       var hits = getNodeCacheLookups(metricManager, registry, lfuCacheName, "hit");
       var miss = getNodeCacheLookups(metricManager, registry, lfuCacheName, "miss");
       var inserts = getNodeCacheOp(metricManager, registry, lfuCacheName, "inserts");
+      var lfuEvictions = getNodeCacheOp(metricManager, registry, lfuCacheName, "evictions");
       assertEquals(3L, hits + miss);
       assertEquals(2L, hits);
       assertEquals(101L, inserts);
 
       // The eviction policy picks the victim, so check that one entry was evicted, not which one
       assertEquals(100, backing.size());
+      assertEquals(1L, lfuEvictions);
+      assertEquals(100, lfuCache.size());
 
       // Warming and the put below used to run against a full backing cache, so each put evicted
       // an entry. Which entry is evicted depends on key hashes, and the scopes here hash by
@@ -162,11 +167,14 @@ public class TestThinCache extends SolrTestCaseJ4 {
       newLFUCache.init(Map.of("autowarmCount", "25"), initObj, regenerator);
       newLFUCache.warm(null, lfuCache);
       newLFUCache.setState(SolrCache.State.LIVE);
+      assertEquals(25, newLFUCache.size());
 
       newLFUCache.put(103, "103");
+      // 15 and 75 are the only keys read more than once, so warming picks them
       assertEquals("15", newLFUCache.get(15));
       assertEquals("75", newLFUCache.get(75));
-      assertNull(newLFUCache.get(50));
+      // 110 was never inserted, so it misses whatever warming picked
+      assertNull(newLFUCache.get(110));
 
       var newhits = getNodeCacheLookups(metricManager, registry, newLfuCacheName, "hit");
       var newmiss = getNodeCacheLookups(metricManager, registry, newLfuCacheName, "miss");
@@ -175,9 +183,8 @@ public class TestThinCache extends SolrTestCaseJ4 {
       assertEquals(6L, newhits + newmiss);
       assertEquals(4L, newhits);
       assertEquals(102L, newinserts);
-      // 0: the first cache is never registered for removals, and nothing is evicted after the
-      // resize.
-      assertEquals(0L, evictions);
+      // Carried over from the first cache; nothing is evicted after the resize
+      assertEquals(1L, evictions);
     }
   }
 

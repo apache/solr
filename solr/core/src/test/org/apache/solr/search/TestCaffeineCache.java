@@ -101,10 +101,13 @@ public class TestCaffeineCache extends SolrTestCase {
     newLFUCache.init(params, initObj, regenerator);
     newLFUCache.warm(null, lfuCache);
     newLFUCache.setState(SolrCache.State.LIVE);
+    assertEquals(25, newLFUCache.size());
     newLFUCache.put(103, "103");
+    // 15 and 75 are the only keys read more than once, so any frequency-based policy warms them
     assertEquals("15", newLFUCache.get(15));
     assertEquals("75", newLFUCache.get(75));
-    assertNull(newLFUCache.get(50));
+    // 110 was never inserted, so it misses whatever warming picked
+    assertNull(newLFUCache.get(110));
 
     var cumHitDatapoint = getCacheLookup(prometheusReader, newLfuCacheName, "hit").getValue();
     var cumMissDatapoint = getCacheLookup(prometheusReader, newLfuCacheName, "miss").getValue();
