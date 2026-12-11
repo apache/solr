@@ -438,7 +438,8 @@ V2 API::
 ====
 [source,bash]
 ----
-api/collections/<collection>/get
+api/collections/<collection>/documents/<id>
+api/collections/<collection>/documents?ids=<id>,<id>
 ----
 ====
 ======

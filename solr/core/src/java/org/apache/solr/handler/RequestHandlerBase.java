@@ -243,10 +243,7 @@ public abstract class RequestHandlerBase
     AttributedLongTimer.MetricTimer timer = metrics.requestTimes.start();
     try {
       TestInjection.injectLeaderTragedy(req.getCore());
-      if (pluginInfo != null && pluginInfo.attributes.containsKey(USEPARAM))
-        req.getContext().put(USEPARAM, pluginInfo.attributes.get(USEPARAM));
-      SolrPluginUtils.setDefaults(this, req, defaults, appends, invariants);
-      req.getContext().remove(USEPARAM);
+      applyConfiguredParams(req);
       rsp.setHttpCaching(httpCaching);
       handleRequestBody(req, rsp);
       // count timeouts
@@ -293,6 +290,17 @@ public abstract class RequestHandlerBase
         ThreadCpuTimer.reset();
       }
     }
+  }
+
+  /**
+   * Applies this handler's configured {@code defaults}, {@code appends} and {@code invariants}, and
+   * any {@code useParams} paramsets, to the request's params.
+   */
+  public void applyConfiguredParams(SolrQueryRequest req) {
+    if (pluginInfo != null && pluginInfo.attributes.containsKey(USEPARAM))
+      req.getContext().put(USEPARAM, pluginInfo.attributes.get(USEPARAM));
+    SolrPluginUtils.setDefaults(this, req, defaults, appends, invariants);
+    req.getContext().remove(USEPARAM);
   }
 
   public static void processErrorMetricsOnException(Exception e, HandlerMetrics metrics) {
