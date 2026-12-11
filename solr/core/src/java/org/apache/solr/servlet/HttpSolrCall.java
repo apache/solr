@@ -1045,13 +1045,17 @@ public class HttpSolrCall {
    */
   public AuthorizationUtils.AuthorizationFailure authorizeCollectionRead(String collection)
       throws IOException {
+    AuthorizationPlugin authzPlugin = cores.getAuthorizationPlugin();
+    if (authzPlugin == null) {
+      return null;
+    }
     for (String resolved : resolveCollectionListOrAlias(collection)) {
       List<CollectionRequest> target = List.of(new CollectionRequest(resolved));
-      AuthorizationUtils.AuthorizationFailure failure = null;
-      for (String resource : List.of("/select", "/export")) {
-        failure = AuthorizationUtils.authorize(req, response, cores, readAuthCtx(resource, target));
-        if (failure == null) break;
-      }
+      String resource = readableResource(authzPlugin, target);
+      // Re-check the deciding resource through AuthorizationUtils so the outcome is audited once
+      AuthorizationUtils.AuthorizationFailure failure =
+          AuthorizationUtils.authorize(
+              req, response, cores, readAuthCtx(resource == null ? "/select" : resource, target));
       if (failure != null) return failure;
     }
     return null;
@@ -1068,18 +1072,22 @@ public class HttpSolrCall {
       return true;
     }
     for (String resolved : resolveCollectionListOrAlias(collection)) {
-      List<CollectionRequest> target = List.of(new CollectionRequest(resolved));
-      boolean permitted = false;
-      for (String resource : List.of("/select", "/export")) {
-        int status = authzPlugin.authorize(readAuthCtx(resource, target)).statusCode;
-        if (status == HttpStatus.OK_200 || status == HttpStatus.ACCEPTED_202) {
-          permitted = true;
-          break;
-        }
+      if (readableResource(authzPlugin, List.of(new CollectionRequest(resolved))) == null) {
+        return false;
       }
-      if (!permitted) return false;
     }
     return true;
+  }
+
+  /** The first of {@code /select} and {@code /export} the user may read, or null if neither. */
+  private String readableResource(AuthorizationPlugin authzPlugin, List<CollectionRequest> target) {
+    for (String resource : List.of("/select", "/export")) {
+      int status = authzPlugin.authorize(readAuthCtx(resource, target)).statusCode;
+      if (status == HttpStatus.OK_200 || status == HttpStatus.ACCEPTED_202) {
+        return resource;
+      }
+    }
+    return null;
   }
 
   private AuthorizationContext readAuthCtx(String resource, List<CollectionRequest> collections) {

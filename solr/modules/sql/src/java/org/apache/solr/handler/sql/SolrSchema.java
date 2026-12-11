@@ -28,6 +28,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.calcite.rel.type.RelDataType;
@@ -49,6 +50,7 @@ import org.apache.solr.common.cloud.Aliases;
 import org.apache.solr.common.cloud.ClusterState;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.luke.FieldFlag;
+import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.request.SolrRequestInfo;
 import org.apache.solr.schema.DateValueFieldType;
 import org.apache.solr.schema.DoubleValueFieldType;
@@ -63,6 +65,7 @@ class SolrSchema extends AbstractSchema implements Closeable {
   final Properties properties;
   final CloudSolrClient.CloudSolrClientConnection solrConnection;
   final SolrClientCache solrClientCache;
+  private final BooleanSupplier authorizationEnabled;
   private volatile boolean isClosed = false;
 
   // collection schema gets requested 2x times during query execution,
@@ -76,11 +79,13 @@ class SolrSchema extends AbstractSchema implements Closeable {
   SolrSchema(
       Properties properties,
       SolrClientCache solrClientCache,
-      CloudSolrClient.CloudSolrClientConnection solrConnection) {
+      CloudSolrClient.CloudSolrClientConnection solrConnection,
+      BooleanSupplier authorizationEnabled) {
     super();
     this.properties = properties;
     this.solrClientCache = solrClientCache;
     this.solrConnection = solrConnection;
+    this.authorizationEnabled = authorizationEnabled;
   }
 
   public SolrClientCache getSolrClientCache() {
@@ -114,13 +119,14 @@ class SolrSchema extends AbstractSchema implements Closeable {
         collection,
         c -> {
           HttpSolrCall call = currentCall();
-          return call != null && call.mayReadCollection(c);
+          return call == null ? !authorizationEnabled.getAsBoolean() : call.mayReadCollection(c);
         });
   }
 
   private static HttpSolrCall currentCall() {
     SolrRequestInfo requestInfo = SolrRequestInfo.getRequestInfo();
-    return requestInfo == null ? null : requestInfo.getReq().getHttpSolrCall();
+    SolrQueryRequest req = requestInfo == null ? null : requestInfo.getReq();
+    return req == null ? null : req.getHttpSolrCall();
   }
 
   /**
@@ -132,6 +138,9 @@ class SolrSchema extends AbstractSchema implements Closeable {
     }
     HttpSolrCall call = currentCall();
     if (call == null) {
+      if (!authorizationEnabled.getAsBoolean()) {
+        return;
+      }
       throw new SolrException(
           SolrException.ErrorCode.FORBIDDEN,
           "Cannot authorize access to collection " + collection + " outside of a request");

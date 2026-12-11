@@ -86,6 +86,8 @@ public class SQLHandler extends RequestHandlerBase
     }
 
     CalciteSolrDriver.INSTANCE.setSolrClientCache(coreContainer.getSolrClientCache());
+    CalciteSolrDriver.INSTANCE.setAuthorizationEnabled(
+        () -> coreContainer.getAuthorizationPlugin() != null);
   }
 
   @Override
