@@ -58,6 +58,7 @@ import org.apache.solr.search.DocSet;
 import org.apache.solr.search.DocSetCollector;
 import org.apache.solr.search.FunctionRangeQuery;
 import org.apache.solr.search.QParser;
+import org.apache.solr.search.QueryParsing;
 import org.apache.solr.search.QueryUtils;
 import org.apache.solr.search.SolrDocumentFetcher;
 import org.apache.solr.search.SolrIndexSearcher;
@@ -67,6 +68,7 @@ import org.apache.solr.search.function.ValueSourceRangeFilter;
 import org.apache.solr.update.AddUpdateCommand;
 import org.apache.solr.update.CommitUpdateCommand;
 import org.apache.solr.update.DeleteUpdateCommand;
+import org.apache.solr.update.DirectUpdateHandler2;
 import org.apache.solr.update.RollbackUpdateCommand;
 import org.apache.solr.update.UpdateCommand;
 import org.apache.solr.update.UpdateLog;
@@ -280,11 +282,32 @@ public class MirroringUpdateProcessor extends UpdateRequestProcessor {
     }
   }
 
-  /** Whether the Delete-By-Query is mirrored as Delete-By-Id commands instead of as-is. */
+  /**
+   * Whether the Delete-By-Query is mirrored as Delete-By-Id commands instead of as-is. A query that
+   * keeps the descendants of the nested documents it matches is mirrored as-is, because a
+   * Delete-By-Id of a root document also deletes its descendants.
+   */
   private boolean shouldExpandDbq(DeleteUpdateCommand cmd) {
     return expandDbq != CrossDcConf.ExpandDbq.NONE
         && !cmd.isDeleteById()
-        && !"*:*".equals(cmd.query);
+        && !"*:*".equals(cmd.query)
+        && deletesDescendants(cmd);
+  }
+
+  /**
+   * Whether the query deletes the descendants of the nested documents it matches, as set by the
+   * {@code withDescendants} local param. A query whose local params can't be parsed is reported as
+   * deleting them, so that the error is reported when it is expanded.
+   */
+  private static boolean deletesDescendants(DeleteUpdateCommand cmd) {
+    try {
+      SolrParams localParams =
+          QueryParsing.getLocalParams(cmd.getQuery(), cmd.getReq().getParams());
+      return localParams == null
+          || localParams.getBool(DirectUpdateHandler2.WITH_DESCENDANTS_PARAM, true);
+    } catch (SyntaxError e) {
+      return true;
+    }
   }
 
   /**

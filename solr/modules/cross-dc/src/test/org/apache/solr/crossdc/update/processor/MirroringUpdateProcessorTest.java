@@ -684,6 +684,29 @@ public class MirroringUpdateProcessorTest extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void testDbqKeepingDescendantsIsMirroredAsIsByNodeThatReceivesIt() throws Exception {
+    when(cloudDesc.getCoreNodeName()).thenReturn("not-the-leader");
+    deleteUpdateCommand.query = "{!lucene withDescendants=false}id:test*";
+    processorInPhase(DistributedUpdateProcessor.DistribPhase.NONE)
+        .processDelete(deleteUpdateCommand);
+    verify(next, times(1)).processDelete(deleteUpdateCommand);
+    verify(requestMock, times(1)).deleteByQuery(deleteUpdateCommand.query);
+    verify(requestMirroringHandler, times(1)).mirror(requestMock);
+    assertEquals(1, counters.get("submittedDeleteByQuery").get());
+  }
+
+  @Test
+  public void testDbqKeepingDescendantsIsNotExpandedByLeader() throws Exception {
+    when(cloudDesc.getCoreNodeName()).thenReturn("replica1");
+    deleteUpdateCommand.query = "{!lucene withDescendants=$wd}id:test*";
+    when(req.getParams()).thenReturn(new ModifiableSolrParams().set("wd", "false"));
+    processorInPhase(DistributedUpdateProcessor.DistribPhase.TOLEADER)
+        .processDelete(deleteUpdateCommand);
+    verify(next, times(1)).processDelete(deleteUpdateCommand);
+    verify(requestMirroringHandler, never()).mirror(any());
+  }
+
+  @Test
   public void testEstimateObjectSize() {
     assertEquals(0, estimate(null));
     assertEquals(6, estimate("abc"));
