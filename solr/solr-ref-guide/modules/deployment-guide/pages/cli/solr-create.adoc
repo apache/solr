@@ -15,92 +15,57 @@
 // specific language governing permissions and limitations
 // under the License.
 //
-// DO NOT EDIT -- this page is auto-generated from picocli annotations.
-// To update: modify the @Command/@Option annotations in the Java source, then run:
-//   ./gradlew :solr:solr-ref-guide:generateCliDocs
+// DO NOT EDIT -- this page is generated from the help of the CLI in cli/.
+// To update it, change the help there and run:
+//   ./gradlew -p cli generateRefGuidePages
 
 = bin/solr create
 :page-toclevels: 2
 
-
-// tag::picocli-generated-man-section-synopsis[]
 == Synopsis
 
 ....
-bin/solr create [-hv] -c=<name> [-d=<confDir>] [-n=<confName>]
-                [-rf=<replicationFactor>] [-sh=<shards>] [-u=<credentials>]
-                [-s=<solrConnection> | --solr-url=<solrUrl> | -z=<zkHost>]
+bin/solr create [<options>]
 ....
 
-// end::picocli-generated-man-section-synopsis[]
-
-// tag::picocli-generated-man-section-description[]
 == Description
 
-Creates a core or collection depending on whether Solr is running in standalone (core) or SolrCloud mode (collection).
+Create a collection or core.
 
-// end::picocli-generated-man-section-description[]
-
-// tag::picocli-generated-man-section-options[]
 == Options
 
-*-c*, *--name*=_<name>_::
-  *(required)* Name of collection or core to create.
+*-c*, *--name*=_name_::
+  *(required)* Name of the collection or core to create.
 
-*-d*, *--conf-dir*=_<confDir>_::
-  Configuration directory to copy when creating the new collection; default is _default.
+*--shards*=_count_::
+  Number of shards of a collection. Default: `1`.
 
-*-h*, *--help*::
-  Print this help message and exit.
+*--replication-factor*=_count_::
+  Number of copies of each document across the collection (replicas per shard). Default: `1`.
 
-*-n*, *--conf-name*=_<confName>_::
-  Configuration name; default is the collection name.
+*--conf-dir*=_dir_::
+  Configuration directory to copy, or the name of a configset bundled with Solr. Default: `_default`.
 
-*-rf, --replication-factor*=_<replicationFactor>_::
-  Number of copies of each document across the collection (replicas per shard); default is 1.
+*--conf-name*=_name_::
+  Name of the configset of a collection; an existing one is reused. Defaults to the collection name.
 
-*-s*, *--solr-connection*=_<solrConnection>_::
-  Zookeeper or HTTP(s) connection string; unnecessary if SOLR_CONNECTION is defined in solr.in.sh; otherwise, defaults to localhost:9983.
+*-z*, *--zk-host*=_host:port_::
+  ZooKeeper connection string, with an optional chroot. Overrides solr.zk.host.
 
-*-sh, --shards*=_<shards>_::
-  Number of shards; default is 1.
+*-s*, *--solr-url*=_url_::
+  Base URL of a Solr node, such as http://localhost:8983. Overrides solr.url.
 
-*--solr-url*=_<solrUrl>_::
-  Base Solr URL, which can be used to determine the zk-host if that's not known.
+*--solr-connection*=_url|zk-host_::
+  A Solr URL or a ZooKeeper connection string, whichever is at hand.
 
-*-u*, *--credentials*=_<credentials>_::
-  Credentials in the format username:password. Example: --credentials solr:SolrRocks
+*-u*, *--credentials*=_user[:password]_::
+  Credentials as username:password; at a terminal, a username alone asks for the password.
+
+*--timeout*=_ms_::
+  Timeout in milliseconds to use for ZooKeeper client connections. Default: `30000`.
 
 *-v*, *--verbose*::
-  Enable verbose mode.
+  Print the requests made.
 
-*-z*, *--zk-host*=_<zkHost>_::
-  Zookeeper connection string; unnecessary if ZK_HOST is defined in solr.in.sh; otherwise, defaults to localhost:9983.
-
-// end::picocli-generated-man-section-options[]
-
-// tag::picocli-generated-man-section-exit-status[]
-== Exit Codes
-*0*::
-  Collection or core created successfully.
-
-*1*::
-  Failed to create; Solr may not be running, or the collection/core already exists.
-
-// end::picocli-generated-man-section-exit-status[]
-
-// tag::picocli-generated-man-section-footer[]
-== Examples
-[%hardbreaks]
-  # Create a collection or core
-  bin/solr create -c myCollection
-
-[%hardbreaks]
-  # Create a collection with 2 shards and 2 replicas
-  bin/solr create -c myCollection -sh 2 -rf 2
-
-[%hardbreaks]
-  # Create a collection using an existing configset
-  bin/solr create -c myCollection -d myconfig
-
-// end::picocli-generated-man-section-footer[]
+*-h*, *--help*::
+  Show this message and exit

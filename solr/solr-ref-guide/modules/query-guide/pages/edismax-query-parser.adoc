@@ -138,7 +138,7 @@ All of the sample URLs in this section assume you are running Solr's "techproduc
 
 [source,bash]
 ----
-bin/solr start -e techproducts
+bin/solr start example techproducts
 ----
 
 Boost the result of the query term "hello" based on the document's popularity:

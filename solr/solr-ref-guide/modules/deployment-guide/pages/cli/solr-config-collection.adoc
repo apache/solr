@@ -1,0 +1,68 @@
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+//
+// DO NOT EDIT -- this page is generated from the help of the CLI in cli/.
+// To update it, change the help there and run:
+//   ./gradlew -p cli generateRefGuidePages
+
+= bin/solr config collection
+:page-toclevels: 2
+
+== Synopsis
+
+....
+bin/solr config collection [<options>]
+....
+
+== Description
+
+Set or unset a property of a collection's configuration with the Config API.
+
+== Options
+
+*-c*, *--name*=_collection_::
+  *(required)* Name of the collection.
+
+*--action*=_action_::
+  Config API action: set-property, unset-property, set-user-property or unset-user-property. Default: `set-property`.
+
+*--property*=_name_::
+  *(required)* Name of the property, such as updateHandler.autoCommit.maxDocs.
+
+*--value*=_value_::
+  Value of the property; not needed for the unset actions.
+
+*-z*, *--zk-host*=_host:port_::
+  ZooKeeper connection string, with an optional chroot. Overrides solr.zk.host.
+
+*-s*, *--solr-url*=_url_::
+  Base URL of a Solr node, such as http://localhost:8983. Overrides solr.url.
+
+*--solr-connection*=_url|zk-host_::
+  A Solr URL or a ZooKeeper connection string, whichever is at hand.
+
+*-u*, *--credentials*=_user[:password]_::
+  Credentials as username:password; at a terminal, a username alone asks for the password.
+
+*--timeout*=_ms_::
+  Timeout in milliseconds to use for ZooKeeper client connections. Default: `30000`.
+
+*-v*, *--verbose*::
+  Print the request body.
+
+*-h*, *--help*::
+  Show this message and exit

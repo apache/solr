@@ -164,7 +164,7 @@ Many Solr properties follow a standard naming convention. Newer properties typic
 System properties can be set in several ways:
 
 1. JVM command line arguments using `-D`: `-Dsolr.api.config.edit.enabled=true`
-2. In `solr.in.sh` (Unix) or `solr.in.cmd` (Windows) using environment variables
+2. In `solr.opts` of the config file of `bin/solr`, as `-D` options (see xref:deployment-guide:solr-control-script-reference.adoc#settings[Settings])
 3. Through environment variables (with appropriate naming conventions)
 
 Environment variables can also be used to set these properties.

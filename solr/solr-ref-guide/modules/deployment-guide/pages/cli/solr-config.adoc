@@ -15,71 +15,41 @@
 // specific language governing permissions and limitations
 // under the License.
 //
-// DO NOT EDIT -- this page is auto-generated from picocli annotations.
-// To update: modify the @Command/@Option annotations in the Java source, then run:
-//   ./gradlew :solr:solr-ref-guide:generateCliDocs
+// DO NOT EDIT -- this page is generated from the help of the CLI in cli/.
+// To update it, change the help there and run:
+//   ./gradlew -p cli generateRefGuidePages
 
 = bin/solr config
 :page-toclevels: 2
 
-
-// tag::picocli-generated-man-section-synopsis[]
 == Synopsis
 
 ....
-bin/solr config [-hv] [-a=ACTION] -c=NAME --property=PROP [-u=<credentials>]
-                [--value=VALUE] [-s=<solrConnection> | --solr-url=<solrUrl> |
-                -z=<zkHost>]
+bin/solr config [<options>] <command> [<args>]...
 ....
 
-// end::picocli-generated-man-section-synopsis[]
-
-// tag::picocli-generated-man-section-description[]
 == Description
 
-Sends a POST to the Config API to perform a specified action.
+Show and check the settings of bin/solr, from environment variables and the config file, or change a collection's configuration.
 
-// end::picocli-generated-man-section-description[]
-
-// tag::picocli-generated-man-section-options[]
 == Options
 
-*-a*, *--action*=_ACTION_::
-  Config API action, one of: set-property, unset-property, set-user-property, unset-user-property; default is 'set-property'.
-
-*-c*, *--name*=_NAME_::
-  *(required)* Name of the collection.
-
 *-h*, *--help*::
-  Print this help message and exit.
+  Show this message and exit
 
-*--property*=_PROP_::
-  *(required)* Name of the Config API property to apply the action to, such as: 'updateHandler.autoSoftCommit.maxTime'.
+== Commands
 
-*-s*, *--solr-connection*=_<solrConnection>_::
-  Zookeeper or HTTP(s) connection string; unnecessary if SOLR_CONNECTION is defined in solr.in.sh; otherwise, defaults to localhost:9983.
+xref:cli/solr-config-show.adoc[show]::
+  Print every setting that has a value, where the value comes from (an environment variable, the config file or the default), and the config file keys passed to the nodes. Passwords and credentials are masked.
 
-*--solr-url*=_<solrUrl>_::
-  Base Solr URL, which can be used to determine the zk-host if that's not known.
+xref:cli/solr-config-check.adoc[check]::
+  Check the settings: values of the wrong type, ports out of range, files that do not exist, HTTPS without a key store, config file keys nothing reads, and keys or environment variables spelled almost like a setting. Exits with 1 on errors.
 
-*-u*, *--credentials*=_<credentials>_::
-  Credentials in the format username:password. Example: --credentials solr:SolrRocks
+xref:cli/solr-config-migrate.adoc[migrate]::
+  Turn the solr.in.sh or solr.in.cmd of an earlier Solr into a YAML config file, with renamed variables under their new keys. What has no setting is listed, also as comments in the file.
 
-*-v*, *--verbose*::
-  Enable verbose mode.
+xref:cli/solr-config-schema.adoc[schema]::
+  Print a JSON Schema of the config file, for editors that complete and check YAML, such as with the comment # yaml-language-server: $schema=solr-config.schema.json
 
-*--value*=_VALUE_::
-  Set the property to this value; accepts JSON objects and strings.
-
-*-z*, *--zk-host*=_<zkHost>_::
-  Zookeeper connection string; unnecessary if ZK_HOST is defined in solr.in.sh; otherwise, defaults to localhost:9983.
-
-// end::picocli-generated-man-section-options[]
-
-// tag::picocli-generated-man-section-footer[]
-== Examples
-[%hardbreaks]
-  # Set a config property
-  bin/solr config -c mycollection --property updateHandler.autoSoftCommit.maxTime --value 10000
-
-// end::picocli-generated-man-section-footer[]
+xref:cli/solr-config-collection.adoc[collection]::
+  Set or unset a property of a collection's configuration with the Config API.

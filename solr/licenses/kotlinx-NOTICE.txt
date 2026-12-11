@@ -1,0 +1,3 @@
+This product includes kotlinx libraries (coroutines, serialization, datetime, io)
+https://github.com/Kotlin
+Copyright 2000-2024 JetBrains s.r.o. and Kotlin Programming Language contributors

@@ -6,7 +6,7 @@ on:
       - '*'
     paths:
       - '.github/workflows/docker-test.yml'
-      - 'solr/bin/**'
+      - 'cli/**'
       - 'solr/docker/**'
       - 'solr/packaging/**'
 

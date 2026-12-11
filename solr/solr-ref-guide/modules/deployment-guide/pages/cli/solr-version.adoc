@@ -15,50 +15,45 @@
 // specific language governing permissions and limitations
 // under the License.
 //
-// DO NOT EDIT -- this page is auto-generated from picocli annotations.
-// To update: modify the @Command/@Option annotations in the Java source, then run:
-//   ./gradlew :solr:solr-ref-guide:generateCliDocs
+// DO NOT EDIT -- this page is generated from the help of the CLI in cli/.
+// To update it, change the help there and run:
+//   ./gradlew -p cli generateRefGuidePages
 
 = bin/solr version
 :page-toclevels: 2
 
-
-// tag::picocli-generated-man-section-synopsis[]
 == Synopsis
 
 ....
-bin/solr version [-hv] [-u=<credentials>] [-s=<solrConnection> |
-                 --solr-url=<solrUrl> | -z=<zkHost>]
+bin/solr version [<options>]
 ....
 
-// end::picocli-generated-man-section-synopsis[]
-
-// tag::picocli-generated-man-section-description[]
 == Description
 
-Prints the Solr version.
+Print the version of the CLI's Solr installation and, with --solr-url, of a running Solr.
 
-// end::picocli-generated-man-section-description[]
-
-// tag::picocli-generated-man-section-options[]
 == Options
 
+*--server-dir*=_dir_::
+  Path to the Solr server directory. Defaults to server in the install directory.
+
+*--solr-home*=_dir_::
+  Solr creates core directories under this directory. Defaults to solr in the server directory.
+
+*--data-home*=_dir_::
+  Directory for index data. If not set, Solr keeps data in the Solr home.
+
+*--logs-dir*=_dir_::
+  Directory for log files. Defaults to logs in the server directory.
+
+*-s*, *--solr-url*=_url_::
+  Also print the version of the Solr at this URL.
+
+*-u*, *--credentials*=_user[:password]_::
+  Credentials as username:password; at a terminal, a username alone asks for the password.
+
+*--output*=_format_::
+  Print the result as text or as JSON, for scripts. Default: `TEXT`.
+
 *-h*, *--help*::
-  Print this help message and exit.
-
-*-s*, *--solr-connection*=_<solrConnection>_::
-  Zookeeper or HTTP(s) connection string; unnecessary if SOLR_CONNECTION is defined in solr.in.sh; otherwise, defaults to localhost:9983.
-
-*--solr-url*=_<solrUrl>_::
-  Base Solr URL, which can be used to determine the zk-host if that's not known.
-
-*-u*, *--credentials*=_<credentials>_::
-  Credentials in the format username:password. Example: --credentials solr:SolrRocks
-
-*-v*, *--verbose*::
-  Enable verbose mode.
-
-*-z*, *--zk-host*=_<zkHost>_::
-  Zookeeper connection string; unnecessary if ZK_HOST is defined in solr.in.sh; otherwise, defaults to localhost:9983.
-
-// end::picocli-generated-man-section-options[]
+  Show this message and exit

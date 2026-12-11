@@ -15,73 +15,53 @@
 // specific language governing permissions and limitations
 // under the License.
 //
-// DO NOT EDIT -- this page is auto-generated from picocli annotations.
-// To update: modify the @Command/@Option annotations in the Java source, then run:
-//   ./gradlew :solr:solr-ref-guide:generateCliDocs
+// DO NOT EDIT -- this page is generated from the help of the CLI in cli/.
+// To update it, change the help there and run:
+//   ./gradlew -p cli generateRefGuidePages
 
 = bin/solr zk rm
 :page-toclevels: 2
 
-
-// tag::picocli-generated-man-section-synopsis[]
 == Synopsis
 
 ....
-bin/solr zk rm [-hrv] [-s=<solrConnection>] [--solr-url=<solrUrl>]
-               [-u=<credentials>] [-z=<zkHost>] <path>
+bin/solr zk rm [<options>] <path>
 ....
 
-// end::picocli-generated-man-section-synopsis[]
-
-// tag::picocli-generated-man-section-description[]
 == Description
 
-Remove a znode from ZooKeeper.
+Remove a ZooKeeper node.
 
-// end::picocli-generated-man-section-description[]
-
-// tag::picocli-generated-man-section-options[]
 == Options
 
-*-h*, *--help*::
-  Print this help message and exit.
+*-z*, *--zk-host*=_host:port_::
+  ZooKeeper connection string, with an optional chroot. Overrides solr.zk.host.
 
-*-r*, *--recursive*::
-  Apply the command recursively.
+*-s*, *--solr-url*=_url_::
+  Base URL of a Solr node, such as http://localhost:8983. Overrides solr.url.
 
-*-s*, *--solr-connection*=_<solrConnection>_::
-  Zookeeper or HTTP(s) connection string; unnecessary if SOLR_CONNECTION is defined in solr.in.sh; otherwise, defaults to localhost:9983.
+*--solr-connection*=_url|zk-host_::
+  A Solr URL or a ZooKeeper connection string, whichever is at hand.
 
-*--solr-url*=_<solrUrl>_::
-  Base Solr URL, which can be used to determine the zk-host if --zk-host is not known
+*-u*, *--credentials*=_user[:password]_::
+  Credentials as username:password; at a terminal, a username alone asks for the password.
 
-*-u*, *--credentials*=_<credentials>_::
-  Credentials in the format username:password. Example: --credentials solr:SolrRocks
+*--timeout*=_ms_::
+  Timeout in milliseconds to use for ZooKeeper client connections. Default: `30000`.
 
 *-v*, *--verbose*::
-  Enable verbose mode.
+  Print more about what is done.
 
-*-z*, *--zk-host*=_<zkHost>_::
-  Zookeeper connection string; unnecessary if ZK_HOST is defined in solr.in.sh; otherwise, defaults to localhost:9983.
+*-r*, *--recursive*::
+  Also remove everything below the znode.
 
-// end::picocli-generated-man-section-options[]
+*--yes*::
+  Do not ask for confirmation; a command only asks when it runs at a terminal.
 
-// tag::picocli-generated-man-section-arguments[]
+*-h*, *--help*::
+  Show this message and exit
+
 == Arguments
 
 _<path>_::
-  *(required)* The ZooKeeper znode path to remove (zk: prefix optional).
-
-// end::picocli-generated-man-section-arguments[]
-
-// tag::picocli-generated-man-section-footer[]
-== Examples
-[%hardbreaks]
-  # Remove a single file from ZooKeeper
-  bin/solr zk rm /configs/myconfig/solrconfig.xml -z localhost:9983
-
-[%hardbreaks]
-  # Recursively remove a configset
-  bin/solr zk rm -r /configs/myconfig -z localhost:9983
-
-// end::picocli-generated-man-section-footer[]
+  *(required)* The znode to remove; the 'zk:' prefix is optional.

@@ -121,7 +121,7 @@ curl -X PUT "http://localhost:8983/api/node/logging/levels?nodes=all" -H 'Conten
 You can temporarily choose a different logging level as you start Solr.
 There are two ways:
 
-The first way is to set the `SOLR_LOG_LEVEL` environment variable before you start Solr, or place the same variable in `bin/solr.in.sh` or `bin/solr.in.cmd`.
+The first way is to set the `SOLR_LOG_LEVEL` environment variable before you start Solr, or `solr.log.level` in the config file of `bin/solr` (see xref:solr-control-script-reference.adoc#settings[Settings]).
 The variable must contain an uppercase string with a supported log level (see above).
 
 The second way is to start Solr with the -v or -q options, see xref:solr-control-script-reference.adoc[] for details.
@@ -205,5 +205,5 @@ For example:
 
 Every incoming HTTP(s) request is by default logged in the standard https://en.wikipedia.org/wiki/Common_Log_Format[`NCSA format`]
 in files with name `$SOLR_LOG_DIR/<yyyy_mm_dd>.request.log`, rolled over daily. By default, 3 days worth of request logs are retained.
-You can disable request logging by setting `SOLR_LOGS_REQUESTLOG_ENABLED=false` via environment variable or in `solr.in.sh`/`solr.in.cmd`.
+You can disable request logging by setting the environment variable `SOLR_REQUESTLOG_ENABLED=false`, or `solr.requestlog.enabled: false` in the config file of `bin/solr`.
 You can change the number of days to retain by system property `-Dsolr.logs.requestlog.retain.days`.

@@ -39,14 +39,14 @@ To determine the Overseer, use the xref:cluster-node-management.adoc#overseersta
 You'll be doing a rolling restart of your cluster (each node, one-by-one), but we still recommend doing the upgrade when system usage is minimal.
 . Verify the cluster is currently healthy and all replicas are active, as you should not perform an upgrade on a degraded cluster.
 . Re-build and test all custom server-side components against the new Solr JAR files.
-. Determine the values of the following variables that are used by the Solr Control Scripts:
-* `ZK_HOST`: The ZooKeeper connection string your current SolrCloud nodes use to connect to ZooKeeper; this value will be the same for all nodes in the cluster.
-* `SOLR_HOST_ADVERTISE`: The hostname each Solr node used to register with ZooKeeper when joining the SolrCloud cluster; this value will be used to set the *host* Java system property when starting the new Solr process.
-* `SOLR_PORT`: The port each Solr node is listening on, such as 8983.
-* `SOLR_HOME`: The absolute path to the Solr home directory for each Solr node.
+. Determine the values of the following settings that are used by `bin/solr`:
+* `solr.zk.host` (`ZK_HOST` before Solr 11): The ZooKeeper connection string your current SolrCloud nodes use to connect to ZooKeeper; this value will be the same for all nodes in the cluster.
+* `solr.advertise.host` (`SOLR_HOST_ADVERTISE` before Solr 11): The hostname each Solr node used to register with ZooKeeper when joining the SolrCloud cluster; this value will be used to set the *host* Java system property when starting the new Solr process.
+* `solr.port` (`SOLR_PORT`): The port each Solr node is listening on, such as 8983.
+* `solr.home` (`SOLR_HOME`): The absolute path to the Solr home directory for each Solr node.
 This value will be passed to the new Solr process using the `solr.solr.home` system property, see: xref:configuration-guide:configuring-solr-xml.adoc[].
 +
-If you are upgrading from an installation of Solr 5.x or later, these values can typically be found in either `/var/solr/solr.in.sh` or `/etc/default/solr.in.sh`.
+If you are upgrading from an installation of Solr 10 or earlier, these values can typically be found in `/etc/default/solr.in.sh`; from Solr 11 on, in `/etc/default/solr.yaml`.
 
 You should now be ready to upgrade your cluster.
 Please verify this process in a test or staging cluster before doing it in production.
@@ -70,45 +70,65 @@ If not using replication, then any collections with shards hosted on the downed 
 === Step 2: Install Solr as a Service
 
 Please follow the instructions to install Solr as a Service on Linux documented at xref:taking-solr-to-production.adoc[].
-Use the `-n` parameter to avoid automatic start of Solr by the installer script.
-You need to update the `/etc/default/solr.in.sh` include file in the next step to complete the upgrade process.
+Use the `--upgrade` option to replace the service and the symbolic link of the existing installation, and the `--no-start` option to avoid automatic start of Solr by the installer.
+You need to update the `/etc/default/solr.yaml` config file in the next step to complete the upgrade process.
 
 [NOTE]
 ====
-If you have a `/var/solr/solr.in.sh` file for your existing Solr install, running the `install_solr_service.sh` script will move this file to its new location: `/etc/default/solr.in.sh` (see https://issues.apache.org/jira/browse/SOLR-8101[SOLR-8101] for more details)
+When upgrading from Solr 10 or earlier, the installer does not read or move `/etc/default/solr.in.sh`.
+Carry its settings over to `/etc/default/solr.yaml` with the names they have now; see xref:upgrade-notes:major-changes-in-solr-11.adoc[].
 ====
 
 
-=== Step 3: Set Environment Variable Overrides
+=== Step 3: Set the Settings
 
-Open `/etc/default/solr.in.sh` with a text editor and verify that the following variables are set correctly, or add them bottom of the include file as needed:
+Open `/etc/default/solr.yaml` with a text editor and verify that the following settings are set correctly, or add them as needed:
 
-[source,properties]
-ZK_HOST=
-SOLR_HOST_ADVERTISE=
-SOLR_PORT=
-SOLR_HOME=
+[source,yaml]
+----
+solr.zk.host:
+solr.advertise.host:
+solr.port:
+solr.home:
+----
 
-Make sure the user you plan to own the Solr process is the owner of the `SOLR_HOME` directory.
-For instance, if you plan to run Solr as the "solr" user and `SOLR_HOME` is `/var/solr/data`, then you would do: `sudo chown -R solr: /var/solr/data`
+Make sure the user you plan to own the Solr process is the owner of the `solr.home` directory.
+For instance, if you plan to run Solr as the "solr" user and `solr.home` is `/var/solr/data`, then you would do: `sudo chown -R solr: /var/solr/data`
 
 
 === Step 4: Start Solr
 
-You are now ready to start the upgraded Solr node by doing: `sudo service solr start`.
-The upgraded instance will join the existing cluster because you're using the same `SOLR_HOME`, `SOLR_PORT`, and `SOLR_HOST_ADVERTISE` settings used by the old Solr node; thus, the new server will look like the old node to the running cluster.
+You are now ready to start the upgraded Solr node by doing: `sudo systemctl start solr`.
+The upgraded instance will join the existing cluster because you're using the same `solr.home`, `solr.port`, and `solr.advertise.host` settings used by the old Solr node; thus, the new server will look like the old node to the running cluster.
 Be sure to look in `/var/solr/logs/solr.log` for errors during startup.
 
 === Step 5: Run Healthcheck
 
 You should run the Solr *healthcheck* command for all collections that are hosted on the upgraded node before proceeding to upgrade the next node in your cluster.
-For instance, if the newly upgraded node hosts a replica for the *MyDocuments* collection, then you can run the following command (replace `ZK_HOST` with the ZooKeeper connection string):
+For instance, if the newly upgraded node hosts a replica for the *MyDocuments* collection, then you can run the following command (replace `<zk-host>` with the ZooKeeper connection string):
 
 [source,bash]
 ----
-/opt/solr/bin/solr healthcheck -c MyDocuments -z ZK_HOST
+/opt/solr/bin/solr healthcheck -c MyDocuments -z <zk-host>
 ----
 
 Look for any problems reported about any of the replicas for the collection.
 
 Lastly, repeat Steps 1-5 for all nodes in your cluster.
+
+== Upgrading Nodes Not Installed as a Service
+
+For nodes started with `bin/solr start` from an unpacked distribution, `bin/solr upgrade` does steps 1 to 5 for every node of the host.
+Unpack the new version next to the current one, then run:
+
+[source,bash]
+----
+bin/solr upgrade --to /opt/solr-NEW_VERSION --dry-run
+bin/solr upgrade --to /opt/solr-NEW_VERSION
+----
+
+The first command only runs the checks: that the cluster is healthy, that the new version is not older and has the same major version, and that each node's Solr home, data and logs lie outside the current installation, so that they are kept.
+The second restarts the nodes one at a time from the new installation, with all their other options, and moves on to the next node only once the replicas of the restarted one are active again.
+It stops at the first node that does not come back.
+Run it on each host of the cluster in turn.
+

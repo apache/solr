@@ -51,7 +51,7 @@ One way to achieve this is to run Solr as a https://hub.docker.com/_/solr?tab=ta
 * It's good practice to periodically re-analyze the GC logs and/or monitor with xref:metrics-reporting.adoc[] to see if the memory usage has changed due to changes in your application, number of documents, etc.
 * Solr will run with an option that causes the JVM to crash on OutOfMemoryError exceptions.
 This will forcefully stop Solr when a system resource is exhausted rather than continue in an indeterminate state.
-You can additionally request a heap dump on OOME through the values in `solr.in.sh`
+You can additionally request a heap dump on OOME with `SOLR_HEAP_DUMP_ENABLED=true`, and choose its directory with `SOLR_HEAP_DUMP_DIR`
 * All current garbage collectors can hit "stop the world" collections, which suspend the JVM until completed.
 If, through monitoring, these garbage collections are frequent and greater than your application can tolerate, additional tuning should be considered.
 "Stop the world" pauses greater than 5 seconds are rarely acceptable, and having them be less than 1 second is desirable.

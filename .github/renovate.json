@@ -7,7 +7,7 @@
   "enabledManagers": ["gradle", "github-actions", "custom.regex"],
   "labels": ["exempt-stale"],
   "milestone": 1,
-   "includePaths": ["gradle/libs.versions.toml", "ui/gradle/libs.versions.toml", "versions.*", "build.gradle", ".github/workflows/*"],
+   "includePaths": ["gradle/libs.versions.toml", "ui/gradle/libs.versions.toml", "cli/gradle/libs.versions.toml", "versions.*", "build.gradle", ".github/workflows/*"],
   "customManagers": [
     {
       "customType": "regex",

@@ -157,4 +157,4 @@ curl 'http://localhost:8983/solr/techproducts/select?q=name%3Alightning'
 ----
 
 == Shut Solr Down
-To stop Solr, run: `bin/solr stop` on Unix or MacOS; `bin\solr.cmd stop` on Windows.
+To stop Solr, run: `bin/solr stop` on Unix or MacOS; `bin\solr.bat stop` on Windows.

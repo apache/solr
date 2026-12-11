@@ -63,7 +63,6 @@ carrotsearch-randomizedtesting = "2.9.2"
 # @keep for version alignment
 checkerframework = "4.4.0"
 codehaus-woodstox = "4.3.1"
-commons-cli = "1.11.0"
 commons-codec = "1.23.0"
 commons-io = "2.22.0"
 cuvs-java = "26.10.0"
@@ -158,7 +157,6 @@ ow2-asm = "9.11.1"
 owasp-dependencycheck = "13.0.0"
 # @keep for version alignment
 perfmark = "0.27.0"
-picocli = "4.7.7"
 prometheus-metrics = "1.8.0"
 quicktheories = "0.26"
 selenium = "4.54.0"
@@ -274,7 +272,6 @@ carrotsearch-randomizedtesting-runner = { module = "com.carrotsearch.randomizedt
 # @keep transitive dependency for version alignment
 checkerframework-qual = { module = "org.checkerframework:checker-qual", version.ref = "checkerframework" }
 codehaus-woodstox-stax2api = { module = "org.codehaus.woodstox:stax2-api", version.ref = "codehaus-woodstox" }
-commonscli-commonscli = { module = "commons-cli:commons-cli", version.ref = "commons-cli" }
 commonscodec-commonscodec = { module = "commons-codec:commons-codec", version.ref = "commons-codec" }
 commonsio-commonsio = { module = "commons-io:commons-io", version.ref = "commons-io" }
 cuvs-java = { module = "com.nvidia.cuvs:cuvs-java", version.ref = "cuvs-java" }
@@ -436,8 +433,6 @@ ow2-asm-commons = { module = "org.ow2.asm:asm-commons", version.ref = "ow2-asm" 
 ow2-asm-tree = { module = "org.ow2.asm:asm-tree", version.ref = "ow2-asm" }
 # @keep transitive dependency for version alignment
 perfmark-api = { module = "io.perfmark:perfmark-api", version.ref = "perfmark" }
-picocli = { module = "info.picocli:picocli", version.ref = "picocli" }
-picocli-codegen = { module = "info.picocli:picocli-codegen", version.ref = "picocli" }
 prometheus-metrics-expositionformats = { module = "io.prometheus:prometheus-metrics-exposition-formats", version.ref = "prometheus-metrics" }
 prometheus-metrics-model = { module = "io.prometheus:prometheus-metrics-model", version.ref = "prometheus-metrics" }
 quicktheories-quicktheories = { module = "org.quicktheories:quicktheories", version.ref = "quicktheories" }

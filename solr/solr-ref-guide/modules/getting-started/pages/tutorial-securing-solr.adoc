@@ -44,21 +44,23 @@ for node in node1 node2; do
   cp server/solr/solr.xml "$TUTORIAL_HOME/$node/solr/"
   cp server/solr/zoo.cfg "$TUTORIAL_HOME/$node/solr/"
 done
-cat > "$TUTORIAL_HOME/tls/solr.in.sh" <<EOF
-SOLR_ULIMIT_CHECKS=false
-SOLR_HOST_BIND=127.0.0.1
-SOLR_HOST_ADVERTISE=127.0.0.1
-SOLR_PID_DIR="$TUTORIAL_HOME"
-SOLR_OPTS="-Dsolr.security.allow.paths=$TUTORIAL_HOME"
+cat > "$TUTORIAL_HOME/tls/solr.yaml" <<EOF
+solr.ulimit.checks.enabled: false
+solr.bind.host: 127.0.0.1
+solr.advertise.host: 127.0.0.1
+solr.pid.dir: "$TUTORIAL_HOME"
+solr.opts:
+  - "-Dsolr.security.allow.paths=$TUTORIAL_HOME"
 EOF
-export SOLR_INCLUDE="$TUTORIAL_HOME/tls/solr.in.sh"
+export SOLR_CONFIG="$TUTORIAL_HOME/tls/solr.yaml"
 SOLR_LOGS_DIR="$TUTORIAL_HOME/node1/logs" \
   bin/solr start --solr-home "$TUTORIAL_HOME/node1/solr"
 ----
 
-`SOLR_ULIMIT_CHECKS=false` suppresses resource-limit warnings for this local exercise.
+`SOLR_CONFIG` names a YAML config file that every later `bin/solr` command in this shell reads; see xref:deployment-guide:solr-control-script-reference.adoc#settings[Settings].
+`solr.ulimit.checks.enabled: false` suppresses resource-limit warnings for this local exercise.
 
-`SOLR_LOGS_DIR` gives each node its own log directory.
+`SOLR_LOGS_DIR` gives each node its own log directory; an environment variable takes precedence over the config file.
 
 The first SolrCloud node listens on `localhost:8983` and starts embedded ZooKeeper on `localhost:9983`.
 The embedded ZooKeeper is suitable for this exercise; production clusters should use an external ensemble.
@@ -117,34 +119,27 @@ Using the same keystore on both nodes simplifies the exercise; real deployments 
 
 == Enable HTTPS on Both Nodes
 
-Solr only applies include-file changes when a node starts, so this section rewrites the include file and then stops and restarts both nodes to pick up HTTPS.
-
-Write an include file used only for this exercise.
-The unquoted heredoc expands the absolute working-directory path now; escaped dollar signs preserve variables for later launches:
+Solr only applies config file changes when a node starts, so this section adds the HTTPS settings to the config file and then stops and restarts both nodes to pick them up.
+The unquoted heredoc expands the absolute working-directory path now:
 
 [source,bash]
 ----
-cat > "$TUTORIAL_HOME/tls/solr.in.sh" <<EOF
-SOLR_ULIMIT_CHECKS=false
-SOLR_HOST_BIND=127.0.0.1
-SOLR_HOST_ADVERTISE=127.0.0.1
-SOLR_PID_DIR="$TUTORIAL_HOME"
-SOLR_OPTS="-Dsolr.security.allow.paths=$TUTORIAL_HOME"
-SOLR_SSL_ENABLED=true
-SOLR_SSL_KEY_STORE="$TUTORIAL_HOME/tls/solr-ssl.keystore.p12"
-SOLR_SSL_KEY_STORE_PASSWORD=SolrRocks
-SOLR_SSL_KEY_STORE_TYPE=PKCS12
-SOLR_SSL_TRUST_STORE="$TUTORIAL_HOME/tls/solr-ssl.truststore.p12"
-SOLR_SSL_TRUST_STORE_PASSWORD=SolrRocks
-SOLR_SSL_TRUST_STORE_TYPE=PKCS12
-SOLR_SSL_CLIENT_TRUST_STORE="\${SOLR_SSL_CLIENT_TRUST_STORE:-$TUTORIAL_HOME/tls/solr-ssl.truststore.p12}"
-SOLR_SSL_CLIENT_TRUST_STORE_PASSWORD=SolrRocks
-SOLR_SSL_CLIENT_TRUST_STORE_TYPE=PKCS12
-SOLR_SSL_NEED_CLIENT_AUTH=false
-SOLR_SSL_WANT_CLIENT_AUTH=false
-SOLR_SSL_CHECK_PEER_NAME=true
+cat >> "$TUTORIAL_HOME/tls/solr.yaml" <<EOF
+solr.ssl.enabled: true
+solr.ssl.key-store: "$TUTORIAL_HOME/tls/solr-ssl.keystore.p12"
+solr.ssl.key-store-password: SolrRocks
+solr.ssl.key-store-type: PKCS12
+solr.ssl.trust-store: "$TUTORIAL_HOME/tls/solr-ssl.truststore.p12"
+solr.ssl.trust-store-password: SolrRocks
+solr.ssl.trust-store-type: PKCS12
+solr.ssl.client.trust-store: "$TUTORIAL_HOME/tls/solr-ssl.truststore.p12"
+solr.ssl.client.trust-store-password: SolrRocks
+solr.ssl.client.trust-store-type: PKCS12
+solr.ssl.client.need-auth.enabled: false
+solr.ssl.client.want-auth.enabled: false
+solr.ssl.check-peer-name.enabled: true
 EOF
-chmod 600 "$TUTORIAL_HOME/tls/solr.in.sh"
+chmod 600 "$TUTORIAL_HOME/tls/solr.yaml"
 ----
 
 The server's truststore and the outbound client's truststore are explicit.
@@ -152,13 +147,12 @@ Nodes advertise the IPv4 loopback address `127.0.0.1`; client URLs can also use 
 Hostname verification remains enabled.
 Client certificates are not required; later steps authenticate users with Basic Authentication over HTTPS.
 
-Stop the second node before stopping the first node and its embedded ZooKeeper, then restart both with the updated include file:
+Stop the second node before stopping the first node and its embedded ZooKeeper, then restart both with the updated config file:
 
 [source,bash]
 ----
 bin/solr stop -p 8984
 bin/solr stop -p 8983
-export SOLR_INCLUDE="$TUTORIAL_HOME/tls/solr.in.sh"
 SOLR_LOGS_DIR="$TUTORIAL_HOME/node1/logs" \
   bin/solr start -p 8983 --solr-home "$TUTORIAL_HOME/node1/solr"
 SOLR_LOGS_DIR="$TUTORIAL_HOME/node2/logs" \
@@ -190,18 +184,17 @@ Do not use `curl -k` to bypass verification.
 
 == Authenticate Users and Assign Roles
 
-Enable Basic Authentication with the existing control-script command.
-It writes authentication settings into the private include file and creates `basicAuth.conf` beside it:
+Enable Basic Authentication with `bin/solr auth enable`.
+It writes the authentication settings into the config file and creates `basicAuth.conf` beside it:
 
 [source,bash]
 ----
-SOLR_HOME="$TUTORIAL_HOME/tls" bin/solr auth enable --type basicAuth \
-  --credentials admin:SolrRocks --block-unknown true -z localhost:9983
-chmod 600 "$TUTORIAL_HOME/tls/basicAuth.conf" "$SOLR_INCLUDE"
+bin/solr auth enable --credentials admin:SolrRocks --block-unknown true -z localhost:9983
+chmod 600 "$TUTORIAL_HOME/tls/basicAuth.conf" "$SOLR_CONFIG"
 ----
 
 The security configuration is shared through ZooKeeper, so both nodes enforce it.
-The command's `SOLR_HOME` override selects the directory for `basicAuth.conf`; it does not change either running node's home.
+Later `bin/solr` commands read the admin credentials from `basicAuth.conf`.
 The bootstrap account initially has all template roles.
 Use the authentication API to set passwords for the indexing and search accounts:
 
@@ -259,12 +252,14 @@ zkDigestReadonlyUsername=zk-readonly
 zkDigestReadonlyPassword=SolrRocks
 EOF
 chmod 600 "$TUTORIAL_HOME/tls/zk-credentials.properties"
-printf '\n' >> "$SOLR_INCLUDE"
-cat >> "$SOLR_INCLUDE" <<EOF
-SOLR_ZK_CREDS_AND_ACLS="-DzkCredentialsInjector=org.apache.solr.common.cloud.VMParamsZkCredentialsInjector -DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider -DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider -DzkDigestCredentialsFile=$TUTORIAL_HOME/tls/zk-credentials.properties"
-SOLR_OPTS="\$SOLR_OPTS \$SOLR_ZK_CREDS_AND_ACLS"
+cat >> "$SOLR_CONFIG" <<EOF
+solr.zk.creds-and-acls:
+  - -DzkCredentialsInjector=org.apache.solr.common.cloud.VMParamsZkCredentialsInjector
+  - -DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider
+  - -DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider
+  - "-DzkDigestCredentialsFile=$TUTORIAL_HOME/tls/zk-credentials.properties"
 EOF
-tail -n 2 "$SOLR_INCLUDE"
+tail -n 5 "$SOLR_CONFIG"
 bin/solr stop -p 8984
 bin/solr stop -p 8983
 SOLR_LOGS_DIR="$TUTORIAL_HOME/node1/logs" \
@@ -273,12 +268,13 @@ SOLR_LOGS_DIR="$TUTORIAL_HOME/node2/logs" \
   bin/solr start -p 8984 --solr-home "$TUTORIAL_HOME/node2/solr" -z localhost:9983
 bin/solr zk updateacls / -z localhost:9983
 ADMIN_ZK_OPTS='-DzkCredentialsInjector=org.apache.solr.common.cloud.VMParamsZkCredentialsInjector -DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider -DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider -DzkDigestUsername=zk-admin -DzkDigestPassword=SolrRocks'
-SOLR_INCLUDE=/dev/null SOLR_ZK_CREDS_AND_ACLS="$ADMIN_ZK_OPTS" \
+SOLR_ZK_CREDS_AND_ACLS="$ADMIN_ZK_OPTS" \
   bin/solr zk updateacls /security.json -z localhost:9983
 ----
 
-The `tail` command displays the two settings just appended to the include file.
-`SOLR_ZK_CREDS_AND_ACLS` configures command-line ZooKeeper clients; adding the same settings to `SOLR_OPTS` also configures each server.
+The `tail` command displays the setting just appended to the config file.
+`solr.zk.creds-and-acls` configures both the command-line ZooKeeper clients and each server.
+The `SOLR_ZK_CREDS_AND_ACLS` environment variable replaces it for a single command.
 The servers authenticate as `zk-admin` and create znodes with administrator access plus read-only access for `zk-readonly`.
 The `zk-readonly` account is for direct inspection of ordinary cluster metadata; Solr nodes do not use it.
 The first `updateacls` command migrates existing znodes: changing the provider alone would leave their previous ACLs in place.
@@ -299,19 +295,19 @@ This authenticates the client as that user without supplying the administrator s
 [source,bash]
 ----
 READONLY_ZK_OPTS='-DzkCredentialsInjector=org.apache.solr.common.cloud.VMParamsZkCredentialsInjector -DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider -DzkDigestUsername=zk-readonly -DzkDigestPassword=SolrRocks'
-SOLR_INCLUDE=/dev/null SOLR_ZK_CREDS_AND_ACLS="$READONLY_ZK_OPTS" \
+SOLR_ZK_CREDS_AND_ACLS="$READONLY_ZK_OPTS" \
   bin/solr zk ls /collections -z localhost:9983
 printf 'read-only probe\n' > "$TUTORIAL_HOME/readonly-probe.txt"
-SOLR_INCLUDE=/dev/null SOLR_ZK_CREDS_AND_ACLS="$READONLY_ZK_OPTS" \
+SOLR_ZK_CREDS_AND_ACLS="$READONLY_ZK_OPTS" \
   bin/solr zk cp "$TUTORIAL_HOME/readonly-probe.txt" zk:/readonly-probe -z localhost:9983
-SOLR_INCLUDE=/dev/null SOLR_ZK_CREDS_AND_ACLS="$READONLY_ZK_OPTS" \
+SOLR_ZK_CREDS_AND_ACLS="$READONLY_ZK_OPTS" \
   bin/solr zk cp zk:/security.json "$TUTORIAL_HOME/forbidden-security.json" -z localhost:9983
-SOLR_INCLUDE=/dev/null SOLR_ZK_CREDS_AND_ACLS= \
+env -u SOLR_CONFIG \
   bin/solr zk ls / -z localhost:9983
 ----
 
 The directory listing as `zk-readonly` succeeds.
-The attempted write, the read of `security.json`, and the anonymous listing must fail with authorization errors.
+The attempted write, the read of `security.json`, and the anonymous listing, which runs without the config file, must fail with authorization errors.
 These ACLs control access but do not provide transport encryption.
 
 == Index and Verify Distributed HTTPS Queries
@@ -321,8 +317,7 @@ Create a collection with two shards and one replica per shard, using the techpro
 [source,bash]
 ----
 bin/solr create -c techproducts --shards 2 --replication-factor 1 \
-  -d sample_techproducts_configs --credentials admin:SolrRocks \
-  -s https://localhost:8983
+  --conf-dir sample_techproducts_configs -s https://localhost:8983
 curl --fail --cacert "$TUTORIAL_HOME/tls/cert.pem" -u admin:SolrRocks \
   'https://localhost:8983/api/collections?detailed=true&collection=techproducts'
 bin/solr post -c techproducts --credentials index:SolrRocks \
@@ -455,13 +450,13 @@ bin/solr stop -p 8983
 
 The homes retain indexed data.
 Node 1 also retains embedded ZooKeeper data, including the security configuration and ACLs, under `tutorial/secure/node1/solr/zoo_data`.
-The private files under `tutorial/secure/tls` retain the key, certificate, passwords, and launch settings.
+The private files under `tutorial/secure/tls` retain the key, certificate, passwords, and the config file.
 To restart in a new shell, return to this Solr installation directory and run:
 
 [source,bash]
 ----
 export TUTORIAL_HOME="$PWD/tutorial/secure"
-export SOLR_INCLUDE="$TUTORIAL_HOME/tls/solr.in.sh"
+export SOLR_CONFIG="$TUTORIAL_HOME/tls/solr.yaml"
 SOLR_LOGS_DIR="$TUTORIAL_HOME/node1/logs" \
   bin/solr start -p 8983 --solr-home "$TUTORIAL_HOME/node1/solr"
 SOLR_LOGS_DIR="$TUTORIAL_HOME/node2/logs" \
@@ -478,12 +473,12 @@ This preserves the current exercise and avoids deleting unrelated data.
 == Shortcut: Start the Secure Example
 
 After completing the manual exercise, you can create the same kind of demonstration cluster in a fresh installation.
-Clear the manual tutorial's include file setting so the shortcut starts with its own configuration:
+Clear the manual tutorial's config file setting so the shortcut starts with its own configuration:
 
 [source,bash]
 ----
-unset SOLR_INCLUDE
-bin/solr start -e secure
+unset SOLR_CONFIG
+bin/solr start example secure
 ----
 
 The shortcut uses `example/secure`, independently of the tutorial's `tutorial/secure` directory.
@@ -493,7 +488,7 @@ All contents of the example home are deleted; only pass a dedicated, disposable 
 Stop any other cluster first if it uses the same ports.
 The example creates isolated homes in `example/secure/node1/solr` and `example/secure/node2/solr`, plus certificates and configuration in `example/secure/tls`.
 Each node writes its logs beside its home, in `node1/logs` or `node2/logs`.
-Its include file is `example/secure/tls/solr.in.sh`.
+Its config file is `example/secure/tls/solr.yaml`.
 Unlike the manual steps above, the shortcut generates a fresh password each run instead of reusing a fixed one; it prints that password, and the demonstration accounts `admin`, `index`, `search`, `zk-admin`, and `zk-readonly` all use it.
 The example performs the setup from this tutorial and prints its configuration path and commands for checking status and stopping the nodes.
 Inspect its generated files to connect the automated setup to the manual steps above.
@@ -502,7 +497,7 @@ For unattended startup, a different first port, or a separate cluster directory,
 
 [source,bash]
 ----
-bin/solr start -e secure --no-prompt -p 8993 \
+bin/solr start example secure --no-prompt -p 8993 \
   --solr-home "$PWD/example/secure/another-cluster"
 ----
 

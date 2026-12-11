@@ -52,7 +52,7 @@ To get started, simply do:
 
 [,bash]
 ----
-bin/solr start -e cloud
+bin/solr start example cloud
 ----
 
 This starts an interactive session to walk you through the steps of setting up a simple SolrCloud cluster with embedded ZooKeeper.
@@ -166,7 +166,7 @@ You can also get SolrCloud started with all the defaults instead of the interact
 
 [,bash]
 ----
-bin/solr start -e cloud --no-prompt
+bin/solr start example cloud --no-prompt
 ----
 
 === Restarting Nodes
@@ -201,7 +201,7 @@ bin/solr start --solr-home <solr.home>/solr -p <port num> -z <zk hosts string>
 
 Notice that the above requires you to create a Solr home directory.
 
-Example (with directory structure) that adds a node to an example started with "bin/solr start -e cloud":
+Example (with directory structure) that adds a node to an example started with "bin/solr start example cloud":
 
 [,bash]
 ----

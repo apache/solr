@@ -1,0 +1,63 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// The command line client lives in cli/, an independent Gradle build (like ui/). This script
+// builds its launcher distribution (bin/solr, bin/solr.bat, lib/cli/*.jar) and exposes the result to
+// the projects that bundle it.
+
+import org.gradle.tooling.GradleConnector
+
+def cliDir = file("$rootDir/cli")
+def cliInstallDir = file("$cliDir/build/install/solr")
+def cliRuntimeArtifacts = file("$cliDir/build/runtime-artifacts.txt")
+
+tasks.register('buildCli') {
+  group = 'build'
+  description = 'Builds the Kotlin command line client into cli/build/install/solr.'
+
+  inputs.dir(file("$cliDir/src"))
+  inputs.files(file("$cliDir/build.gradle.kts"), file("$cliDir/settings.gradle.kts"), file("$cliDir/gradle/libs.versions.toml"))
+  inputs.file(file("$rootDir/gradle/libs.versions.toml"))
+  outputs.dir(cliInstallDir)
+  outputs.file(cliRuntimeArtifacts)
+
+  doLast {
+    runCliBuild(['installDist', 'runtimeArtifacts'], [])
+  }
+}
+
+// Runs tasks of the cli build, with the given command line arguments.
+ext.runCliBuild = { List<String> tasks, List<String> arguments ->
+  def connection = GradleConnector.newConnector()
+      .forProjectDirectory(cliDir)
+      .useGradleVersion(gradle.gradleVersion)
+      .connect()
+  try {
+    connection.newBuild()
+        .forTasks(tasks as String[])
+        .withArguments(arguments.collect { it.toString() })
+        .setStandardOutput(System.out)
+        .setStandardError(System.err)
+        .run()
+  } finally {
+    connection.close()
+  }
+}
+
+ext.cliInstallDir = cliInstallDir
+// The external jars of lib/cli, as group:name:version and file name, one per line
+ext.cliRuntimeArtifacts = cliRuntimeArtifacts

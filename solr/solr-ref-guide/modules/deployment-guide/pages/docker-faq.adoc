@@ -83,7 +83,7 @@ SOLR_OPTS=-XX:-UseLargePages
 ----
 
 In your Solr Admin UI, you will see listed under the JVM args both the original `-XX:+UseLargePages`
-set by the `GC_TUNE` environment variable and further down the list the overriding `-XX:-UseLargePages` argument.
+set by `SOLR_JAVA_GC_OPTIONS` or the default GC options and further down the list the overriding `-XX:-UseLargePages` argument.
 
 == I'm confused about the different invocations of Solr -- help?
 

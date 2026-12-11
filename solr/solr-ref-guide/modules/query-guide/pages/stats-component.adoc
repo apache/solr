@@ -22,7 +22,7 @@ The sample queries in this section assume you are running the "techproducts" exa
 
 [source,bash]
 ----
-bin/solr start -e techproducts
+bin/solr start example techproducts
 ----
 
 == Stats Component Parameters

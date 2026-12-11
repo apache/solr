@@ -62,7 +62,8 @@ jetty-server:
 start-scripts:
   - changed-files:
       - any-glob-to-any-file:
-          - solr/bin/**
+          - cli/src/commonMain/kotlin/org/apache/solr/cli/start/**
+          - cli/build.gradle.kts
 
 # Add 'configs' label
 configs:
@@ -90,6 +91,13 @@ admin-ui:
           - solr/webapp/**
           - solr/ui/**
           - ui/**
+
+# Add 'cli' label
+cli:
+  - changed-files:
+      - any-glob-to-any-file:
+          - cli/**
+          - gradle/solr/solr-cli.gradle
 
 # Add labels for changes to solr modules
 module:analysis-extras:
@@ -168,9 +176,6 @@ tests:
       - any-glob-to-any-file:
           - '**/src/test/**'
           - '**/src/test-files/**'
-          # The CATS harness library is test infrastructure, but ships in src/java.
-          - solr/test-framework/src/java/org/apache/solr/cats/**
-          - solr/test-framework/src/java/org/apache/solr/shell/**
 
 # Add category labels loosely based on java packages
 # Add 'api' label
@@ -185,6 +190,7 @@ cat:api:
 cat:cli:
   - changed-files:
       - any-glob-to-any-file:
+          - 'cli/**'
           - '**/org/apache/solr/cli/**'
 
 cat:cloud:
