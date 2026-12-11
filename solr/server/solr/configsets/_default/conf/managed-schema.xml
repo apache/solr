@@ -45,7 +45,6 @@
       <str name="dc:description">Data-driven (schemaless) starting point. Declares id, _version_, _root_, _nest_path_ and _text_; the add-unknown-fields-to-the-schema update chain adds other fields on first use, and field name suffixes such as _s or _dt select a type.</str>
     </meta>
 
-
     <!-- attribute "name" is the name of this schema and is only used for display purposes.
        version="x.y" is Solr's version number for the schema syntax and
        semantics.  It should not normally be changed by applications.
@@ -134,15 +133,12 @@
       </meta>
     </field>
 
-    <!-- If you don't use child/nested documents, then you should remove the next two fields:  -->
-    <!-- for nested documents (minimal; points to root document) -->
     <field name="_root_" type="string" indexed="true" stored="false">
       <meta>
         <str name="dc:description">Id of the root document of a nested (parent/child) block. Set by Solr when indexing; used by block-join queries and atomic updates of child documents. Can be removed if you don't index nested documents.</str>
         <bool name="ext:system">true</bool>
       </meta>
     </field>
-    <!-- for nested documents (relationship tracking) -->
     <field name="_nest_path_" type="_nest_path_">
       <meta>
         <str name="dc:description">Path of a child document inside its root document. Set by Solr when indexing. Can be removed if you don't index nested documents.</str>
@@ -172,7 +168,7 @@
       <meta><str name="dc:description">32-bit integer.</str></meta>
     </dynamicField>
     <dynamicField name="*_is"  type="pints"    indexed="true"  stored="true">
-      <meta><str name="dc:description">32-bit integers, the plural counterpart of *_i.</str></meta>
+      <meta><str name="dc:description">32-bit integers.</str></meta>
     </dynamicField>
     <dynamicField name="*_s"   type="string"   indexed="true"  stored="true">
       <meta>
@@ -182,7 +178,7 @@
     </dynamicField>
     <dynamicField name="*_ss"  type="strings"  indexed="true"  stored="true">
       <meta>
-        <str name="dc:description">Exact-match strings, the plural counterpart of *_s.</str>
+        <str name="dc:description">Exact-match strings.</str>
         <str name="dc:extent">Less than 32 KB per value</str>
       </meta>
     </dynamicField>
@@ -190,7 +186,7 @@
       <meta><str name="dc:description">64-bit integer.</str></meta>
     </dynamicField>
     <dynamicField name="*_ls"  type="plongs"   indexed="true"  stored="true">
-      <meta><str name="dc:description">64-bit integers, the plural counterpart of *_l.</str></meta>
+      <meta><str name="dc:description">64-bit integers.</str></meta>
     </dynamicField>
     <dynamicField name="*_b"   type="boolean"  indexed="true"  stored="true">
       <meta>
@@ -200,7 +196,7 @@
     </dynamicField>
     <dynamicField name="*_bs"  type="booleans" indexed="true"  stored="true">
       <meta>
-        <str name="dc:description">Booleans, the plural counterpart of *_b.</str>
+        <str name="dc:description">Booleans.</str>
         <str name="dc:format">true or false; a value starting with 1, t or T is true, any other is false</str>
       </meta>
     </dynamicField>
@@ -212,7 +208,7 @@
     </dynamicField>
     <dynamicField name="*_fs"  type="pfloats"  indexed="true"  stored="true">
       <meta>
-        <str name="dc:description">32-bit floating point numbers, the plural counterpart of *_f.</str>
+        <str name="dc:description">32-bit floating point numbers.</str>
         <str name="dc:conformsTo">IEEE 754</str>
       </meta>
     </dynamicField>
@@ -224,7 +220,7 @@
     </dynamicField>
     <dynamicField name="*_ds"  type="pdoubles" indexed="true"  stored="true">
       <meta>
-        <str name="dc:description">64-bit floating point numbers, the plural counterpart of *_d.</str>
+        <str name="dc:description">64-bit floating point numbers.</str>
         <str name="dc:conformsTo">IEEE 754</str>
       </meta>
     </dynamicField>
@@ -238,7 +234,7 @@
     </dynamicField>
     <dynamicField name="*_dts" type="pdates"   indexed="true"  stored="true">
       <meta>
-        <str name="dc:description">UTC dates and times, the plural counterpart of *_dt.</str>
+        <str name="dc:description">UTC dates and times.</str>
         <str name="dc:temporal">A point in time, UTC, millisecond precision</str>
         <str name="dc:format">yyyy-MM-ddTHH:mm:ss[.SSS]Z, for example 1995-12-31T23:59:59Z</str>
         <str name="dc:conformsTo">XML Schema dateTime, a restricted subset of ISO 8601</str>
@@ -246,13 +242,13 @@
     </dynamicField>
     <dynamicField name="*_t"   type="text_general" indexed="true" stored="true" multiValued="false">
       <meta>
-        <str name="dc:description">Full text analyzed as text_general. For sorting or faceting use a *_str or *_t_sort field.</str>
+        <str name="dc:description">Full text. For sorting or faceting use a *_str or *_t_sort field.</str>
         <arr name="dc:references"><str>stopwords.txt</str><str>synonyms.txt</str></arr>
       </meta>
     </dynamicField>
     <dynamicField name="*_txt" type="text_general" indexed="true" stored="true">
       <meta>
-        <str name="dc:description">Full text analyzed as text_general. For sorting or faceting use a *_str or *_txt_sort field.</str>
+        <str name="dc:description">Full text. For sorting or faceting use a *_str or *_txt_sort field.</str>
         <arr name="dc:references"><str>stopwords.txt</str><str>synonyms.txt</str></arr>
       </meta>
     </dynamicField>
@@ -264,10 +260,9 @@
       <meta><str name="dc:description">Values are discarded.</str></meta>
     </dynamicField>
 
-    <!-- Type used for data-driven schema, to add a string copy for each text field -->
     <dynamicField name="*_str" type="strings" stored="false" docValues="true" indexed="false" useDocValuesAsStored="false">
       <meta>
-        <str name="dc:description">String copy of a text field, kept in docValues only, for sorting and faceting. The data-driven chain adds one for each text field it creates, cut to 256 characters.</str>
+        <str name="dc:description">String copy of a text field, for sorting and faceting. The data-driven chain adds one for each text field it creates, cut to 256 characters.</str>
         <str name="dc:source">The text field with the same name, without the _str suffix</str>
       </meta>
     </dynamicField>
@@ -287,7 +282,6 @@
       </meta>
     </dynamicField>
 
-    <!-- payloaded dynamic fields -->
     <dynamicField name="*_dpf" type="delimited_payloads_float" indexed="true"  stored="true">
       <meta>
         <str name="dc:description">Tokens with float payloads.</str>
@@ -346,7 +340,6 @@
          field first in an ascending sort and last in a descending sort.
     -->
 
-    <!-- The StrField type is not analyzed, but indexed/stored verbatim. -->
     <fieldType name="string" class="solr.StrField" sortMissingLast="true">
       <meta>
         <str name="dc:description">Exact-match text: not analyzed, so the whole value is one term. For ids, codes and tags, and for sorting and faceting.</str>
@@ -360,7 +353,6 @@
       </meta>
     </fieldType>
 
-    <!-- boolean type: "true" or "false" -->
     <fieldType name="boolean" class="solr.BoolField" sortMissingLast="true">
       <meta>
         <str name="dc:description">Boolean value.</str>
@@ -374,11 +366,7 @@
       </meta>
     </fieldType>
 
-    <!--
-      Numeric field types that index values using KD-trees.
-      Point fields don't support FieldCache, so they must have docValues enabled if needed for sorting, faceting, functions, etc.
-      This is the default, so it does not need to be set explicitly.
-    -->
+    <!-- docValues are enabled by default for point fields, so they need not be set explicitly. -->
     <fieldType name="pint" class="solr.IntPointField">
       <meta><str name="dc:description">32-bit integer, indexed as a point value. Supports range queries; sorting, faceting and functions work through docValues.</str></meta>
     </fieldType>
@@ -420,20 +408,11 @@
       <meta><str name="dc:description">Not a data field. Sorting on a field of this type, for example random_1234, gives a pseudo-random order that the seed makes repeatable.</str></meta>
     </fieldType>
 
-    <!-- since fields of this type are by default not stored or indexed,
-       any data added to them will be ignored outright.  -->
     <fieldType name="ignored" stored="false" indexed="false" multiValued="true" docValues="false" class="solr.StrField">
       <meta><str name="dc:description">Values sent to fields of this type are discarded.</str></meta>
     </fieldType>
 
-    <!-- The format for this date field is of the form 1995-12-31T23:59:59Z, and
-         is a more restricted form of the canonical representation of dateTime
-         http://www.w3.org/TR/xmlschema-2/#dateTime
-         The trailing "Z" designates UTC time and is mandatory.
-         Optional fractional seconds are allowed: 1995-12-31T23:59:59.999Z
-         All other components are mandatory.
-
-         Expressions can also be used to denote calculations that should be
+    <!-- Expressions can be used to denote calculations that should be
          performed relative to "NOW" to determine the value, ie...
 
                NOW/HOUR
@@ -445,7 +424,6 @@
                       the current day
 
       -->
-    <!-- KD-tree versions of date fields -->
     <fieldType name="pdate" class="solr.DatePointField">
       <meta>
         <str name="dc:description">Date and time. Queries can use date math such as NOW-1DAY.</str>
@@ -463,7 +441,6 @@
       </meta>
     </fieldType>
 
-    <!--Binary data type. The data should be sent/retrieved in as Base64 encoded Strings -->
     <fieldType name="binary" class="solr.BinaryField">
       <meta>
         <str name="dc:description">Binary data. Cannot be searched.</str>
@@ -471,11 +448,6 @@
       </meta>
     </fieldType>
 
-    <!--
-    RankFields can be used to store scoring factors to improve document ranking. They should be used
-    in combination with RankQParserPlugin.
-    (experimental)
-    -->
     <fieldType name="rank" class="solr.RankField">
       <meta>
         <str name="dc:description">Stores a scoring factor that improves document ranking. Experimental.</str>
@@ -503,7 +475,6 @@
     </fieldType>
     -->
 
-    <!-- A text field that only splits on whitespace for exact matching of words -->
     <dynamicField name="*_ws" type="text_ws"  indexed="true"  stored="true">
       <meta><str name="dc:description">Text split on whitespace only, so words match exactly, including case and punctuation.</str></meta>
     </dynamicField>
@@ -514,12 +485,7 @@
       </analyzer>
     </fieldType>
 
-    <!-- A general text field that has reasonable, generic
-         cross-language defaults: it tokenizes with StandardTokenizer,
-         removes stop words from case-insensitive "stopwords.txt"
-         (empty by default), and down cases.  At query time only, it
-         also applies synonyms.
-    -->
+    <!-- "stopwords.txt" is case-insensitive and empty by default. -->
     <fieldType name="text_general" class="solr.TextField" positionIncrementGap="100" multiValued="true">
       <meta>
         <str name="dc:description">General full text with language-neutral defaults: standard tokenizer, lower-casing and stop words. Synonyms apply at query time only.</str>
@@ -543,14 +509,7 @@
     </fieldType>
 
 
-    <!-- SortableTextField generaly functions exactly like TextField,
-         except that it supports, and by default uses, docValues for sorting (or faceting)
-         on the first 1024 characters of the original field values (which is configurable).
-
-         This makes it a bit more useful then TextField in many situations, but the trade-off
-         is that it takes up more space on disk; which is why it's not used in place of TextField
-         for every fieldType in this _default schema.
-    -->
+    <!-- The 1024-character limit can be changed with maxCharsForDocValues. -->
     <dynamicField name="*_t_sort" type="text_gen_sort" indexed="true" stored="true" multiValued="false">
       <meta>
         <str name="dc:description">Full text that can also be sorted and faceted on the first 1024 characters of the original value.</str>
@@ -581,9 +540,6 @@
       </analyzer>
     </fieldType>
 
-    <!-- Just like text_general except it reverses the characters of
-         each token, to enable more efficient leading wildcard queries.
-    -->
     <dynamicField name="*_txt_rev" type="text_general_rev"  indexed="true"  stored="true">
       <meta>
         <str name="dc:description">Full text with reversed tokens as well, which makes leading-wildcard queries efficient.</str>
@@ -627,7 +583,6 @@
       </analyzer>
     </fieldType>
 
-    <!-- lowercases the entire field value, keeping it as a single token.  -->
     <dynamicField name="*_s_lower" type="lowercase"  indexed="true"  stored="true">
       <meta><str name="dc:description">String lower-cased as a single token, for case-insensitive exact match.</str></meta>
     </dynamicField>
@@ -639,10 +594,6 @@
       </analyzer>
     </fieldType>
 
-    <!--
-      Example of using PathHierarchyTokenizerFactory at index time, so
-      queries for paths match documents at that path, or in descendent paths
-    -->
     <dynamicField name="*_descendent_path" type="descendent_path"  indexed="true"  stored="true">
       <meta>
         <str name="dc:description">Hierarchical path. A query for a path matches documents at that path and in its descendent paths.</str>
@@ -662,10 +613,6 @@
       </analyzer>
     </fieldType>
 
-    <!--
-      Example of using PathHierarchyTokenizerFactory at query time, so
-      queries for paths match documents at that path, or in ancestor paths
-    -->
     <dynamicField name="*_ancestor_path" type="ancestor_path"  indexed="true"  stored="true">
       <meta>
         <str name="dc:description">Hierarchical path. A query for a path matches documents at that path and in its ancestor paths.</str>
@@ -693,8 +640,6 @@
         indexed in fields myloc_0___double,myloc_1___double.
       Example: if subFieldSuffix="_d" then the coordinates would be indexed
         in fields myloc_0_d,myloc_1_d
-      The subFields are an implementation detail of the fieldType, and end
-      users normally should not need to know about them.
      -->
     <dynamicField name="*_point" type="point"  indexed="true"  stored="true">
       <meta>
@@ -711,7 +656,6 @@
       </meta>
     </fieldType>
 
-    <!-- A specialized field for geospatial search filters and distance sorting. -->
     <fieldType name="location" class="solr.LatLonPointSpatialField">
       <meta>
         <str name="dc:description">Point for geospatial filtering and distance sorting.</str>
@@ -720,9 +664,8 @@
       </meta>
     </fieldType>
 
-    <!-- A geospatial field type that supports multiValued and polygon shapes.
-      For more information about this and other spatial fields see:
-      https://solr.apache.org/guide/solr/latest/query-guide/spatial-search.html
+    <!-- For more information about this and other spatial fields see:
+         https://solr.apache.org/guide/solr/latest/query-guide/spatial-search.html
     -->
     <fieldType name="location_rpt" class="solr.SpatialRecursivePrefixTreeFieldType"
                geo="true" distErrPct="0.025" maxDistErr="0.001" distanceUnits="kilometers">
@@ -733,7 +676,6 @@
       </meta>
     </fieldType>
 
-    <!-- Payloaded field types -->
     <fieldType name="delimited_payloads_float" stored="false" indexed="true" class="solr.TextField">
       <meta>
         <str name="dc:description">Tokens with a float payload after a | delimiter. Payloads can influence scoring.</str>

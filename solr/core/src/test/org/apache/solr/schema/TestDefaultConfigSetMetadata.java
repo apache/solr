@@ -16,9 +16,9 @@
  */
 package org.apache.solr.schema;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
+import static org.apache.solr.handler.designer.SchemaDesignerConstants.MULTILINGUAL_CONFIGSET_NAME;
+import static org.apache.solr.schema.ManagedIndexSchemaFactory.DEFAULT_MANAGED_SCHEMA_RESOURCE_NAME;
+
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -37,28 +37,29 @@ public class TestDefaultConfigSetMetadata extends SolrTestCase {
   private static final String DESCRIPTION = "dc:description";
 
   @Test
-  public void testDefaultConfigSetIsDescribed() throws IOException {
+  public void testDefaultConfigSetIsDescribed() {
     assertSchemaIsDescribed(ExternalPaths.DEFAULT_CONFIGSET);
   }
 
   @Test
-  public void testMultilingualConfigSetIsDescribed() throws IOException {
+  public void testMultilingualConfigSetIsDescribed() {
     assertSchemaIsDescribed(
-        ExternalPaths.SERVER_HOME.resolve("configsets").resolve("_multilingual").resolve("conf"));
+        ExternalPaths.SERVER_HOME
+            .resolve("configsets")
+            .resolve(MULTILINGUAL_CONFIGSET_NAME)
+            .resolve("conf"));
   }
 
-  private static void assertSchemaIsDescribed(Path confDir) throws IOException {
+  private static void assertSchemaIsDescribed(Path confDir) {
     SolrResourceLoader loader = new SolrResourceLoader(confDir);
-    IndexSchema schema;
-    try (InputStream in = Files.newInputStream(confDir.resolve("managed-schema.xml"))) {
-      schema =
-          new IndexSchema(
-              "managed-schema.xml",
-              () -> IndexSchemaFactory.getParsedSchema(in, loader, "managed-schema.xml"),
-              Version.LATEST,
-              loader,
-              null);
-    }
+    String name = DEFAULT_MANAGED_SCHEMA_RESOURCE_NAME;
+    IndexSchema schema =
+        new IndexSchema(
+            name,
+            IndexSchemaFactory.getConfigResource(null, null, loader, name),
+            Version.LATEST,
+            loader,
+            null);
 
     List<String> undescribed = new ArrayList<>();
     check(undescribed, "schema", schema.getSchemaName(), schema.getMetadata());
