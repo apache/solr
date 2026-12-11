@@ -23,6 +23,7 @@ It powers full-text, vector, and geospatial search at many of the world's larges
 
 [![Build Status](https://ci-builds.apache.org/job/Solr/job/Solr-Artifacts-main/badge/icon?subject=Solr%20Artifacts)](https://ci-builds.apache.org/job/Solr/job/Solr-Artifacts-main/)
 [![Build Status](https://ci-builds.apache.org/job/Solr/job/Solr-Lint-main/badge/icon?subject=Solr%20Lint)](https://ci-builds.apache.org/job/Solr/job/Solr-Lint-main/)
+[![CI CO2eq](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/apache/solr/badges/badge.json)](https://github.com/DigitalPebble/aspen)
 
 For a complete description of the Solr project, team composition, source
 code repositories, and other details, please see the Solr web site at
