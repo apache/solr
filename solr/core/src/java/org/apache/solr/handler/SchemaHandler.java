@@ -331,8 +331,7 @@ public class SchemaHandler extends RequestHandlerBase
     }
   }
 
-  // The sub-handler records as a sibling with this handler's attributes, also when a core rename
-  // or swap re-initializes this handler's metrics
+  // Core rename and swap re-initialize metrics and close the previous context
   private void initializeManagedResourceMetrics() {
     if (managedResourceRequestHandler != null && parentMetricsContext != null) {
       managedResourceRequestHandler.initializeMetrics(parentMetricsContext, metricsAttributes);

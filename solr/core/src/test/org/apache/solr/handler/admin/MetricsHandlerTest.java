@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.embedded.EmbeddedSolrServer;
@@ -337,7 +338,9 @@ public class MetricsHandlerTest extends SolrTestCaseJ4 {
       }
     } finally {
       handler.close();
-      coreNames.stream().filter(cc::isLoaded).forEach(cc::unload);
+      Stream.concat(coreNames.stream(), Stream.of("managed_renamed"))
+          .filter(cc::isLoaded)
+          .forEach(cc::unload);
     }
   }
 
