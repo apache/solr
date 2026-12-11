@@ -49,6 +49,13 @@ More information is available in the section xref:collection-management.adoc#lis
 * `action=DELETEBACKUP`: This command allows deletion of backup files or whole backups.
 More information is available in the section xref:collection-management.adoc#deletebackup[Delete Backups].
 
+[[building-a-backup-offline]]
+=== Building a Backup Offline
+
+A collection can be indexed outside the cluster, for example by a Spark job, and written as a new point of an incremental backup.
+RESTORE then creates the collection from that backup point.
+See xref:indexing-guide:offline-indexing.adoc[] for how.
+
 == User-Managed Clusters and Standalone Installations
 
 Backups and restoration uses Solr's replication handler.

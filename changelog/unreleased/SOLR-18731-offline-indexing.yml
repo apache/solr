@@ -1,0 +1,12 @@
+# See https://github.com/apache/solr/blob/main/dev-docs/changelog.adoc
+title: >
+  Collections can be built offline, for example by a Spark job, as a new point of an incremental backup that RESTORE then creates
+  the collection from. OfflineIndexingManager routes documents as SolrCloud would, indexes each shard with several EmbeddedSolrServer
+  cores in parallel, merges them and uploads the result. EmbeddedSolrServer can also merge index directories into its core.
+type: added
+authors:
+  - name: Houston Putman
+    nick: HoustonPutman
+links:
+  - name: SOLR-18731
+    url: https://issues.apache.org/jira/browse/SOLR-18731
