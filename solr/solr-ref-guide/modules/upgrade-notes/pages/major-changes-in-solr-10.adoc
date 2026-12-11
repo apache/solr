@@ -36,6 +36,12 @@ Solr 10.0 requires at least Java 21, while SolrJ 10.0 requires at least Java 17.
 
 == Solr 10.2
 
+=== Audit logging includes the body of admin requests
+
+Audit events for `ADMIN` requests now carry the request body in a new `requestBody` field (SOLR-13837).
+Set `"logRequestBody": false` in the `auditlogging` section of `security.json` to keep the old behavior.
+See xref:deployment-guide:audit-logging.adoc[].
+
 === Snapshot commands are now `bin/solr snapshot` sub-commands
 
 The `snapshot-create`, `snapshot-delete`, `snapshot-describe`, `snapshot-export` and `snapshot-list` commands of the experimental picocli command line interface are replaced by the sub-commands of `bin/solr snapshot`:

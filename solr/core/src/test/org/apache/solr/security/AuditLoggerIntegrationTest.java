@@ -38,7 +38,9 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.lang.invoke.MethodHandles;
+import java.net.HttpURLConnection;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
@@ -46,6 +48,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -298,6 +301,52 @@ public class AuditLoggerIntegrationTest extends SolrCloudAuthTestCase {
         });
     final List<AuditEvent> events = testHarness.get().receiver.waitForAuditEvents(1);
     assertAuditEvent(events.get(0), ERROR, "/api/node/foo", ADMIN, null, 404);
+  }
+
+  @Test
+  public void v2AdminRequestBody() throws Exception {
+    setupCluster(false, null, false);
+    String baseUrl = testHarness.get().cluster.getJettySolrRunner(0).getBaseURLV2().toString();
+    String body = "{\"value\": \"bar\"}";
+    HttpURLConnection conn =
+        (HttpURLConnection)
+            URI.create(baseUrl + "/cluster/properties/ext.auditTest").toURL().openConnection();
+    conn.setRequestMethod("PUT");
+    conn.setDoOutput(true);
+    conn.setRequestProperty("Content-Type", "application/json");
+    try (OutputStream os = conn.getOutputStream()) {
+      os.write(body.getBytes(StandardCharsets.UTF_8));
+    }
+    assertEquals(200, conn.getResponseCode());
+    final List<AuditEvent> events = testHarness.get().receiver.waitForAuditEvents(1);
+    assertAuditEvent(
+        events.get(0), COMPLETED, "/api/cluster/properties/ext.auditTest", ADMIN, null, 200);
+    assertEquals(body, events.get(0).getRequestBody());
+  }
+
+  @Test
+  public void authenticationConfigBodyIsRedacted() throws Exception {
+    setupCluster(false, null, true);
+    String baseUrl = testHarness.get().cluster.getJettySolrRunner(0).getBaseURLV2().toString();
+    HttpURLConnection conn =
+        (HttpURLConnection)
+            URI.create(baseUrl + "/cluster/security/authentication").toURL().openConnection();
+    conn.setRequestMethod("POST");
+    conn.setDoOutput(true);
+    conn.setRequestProperty("Content-Type", "application/json");
+    conn.setRequestProperty(
+        "Authorization",
+        "Basic "
+            + Base64.getEncoder()
+                .encodeToString(("solr:" + SOLR_PASS).getBytes(StandardCharsets.UTF_8)));
+    try (OutputStream os = conn.getOutputStream()) {
+      // An unknown command, so that security.json and thereby the audit plugin is left untouched
+      os.write("{\"no-such-cmd\": {\"tom\": \"TomIsCool1\"}}".getBytes(StandardCharsets.UTF_8));
+    }
+    assertEquals(400, conn.getResponseCode());
+    final List<AuditEvent> events = testHarness.get().receiver.waitForAuditEvents(1);
+    assertEquals("/api/cluster/security/authentication", events.get(0).getResource());
+    assertEquals("{\"no-such-cmd\":{\"tom\":\"--REDACTED--\"}}", events.get(0).getRequestBody());
   }
 
   @Test
