@@ -20,6 +20,7 @@ package org.apache.solr.handler.admin;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.sdk.metrics.SdkMeterProvider;
 import io.opentelemetry.sdk.testing.exporter.InMemoryMetricExporter;
+import io.prometheus.metrics.model.snapshots.DataPointSnapshot;
 import io.prometheus.metrics.model.snapshots.MetricSnapshots;
 import java.util.List;
 import java.util.Map;
@@ -27,9 +28,16 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.client.solrj.SolrRequest;
+import org.apache.solr.client.solrj.embedded.EmbeddedSolrServer;
+import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.common.params.CommonParams;
+import org.apache.solr.common.params.SolrParams;
+import org.apache.solr.core.CoreContainer;
 import org.apache.solr.handler.RequestHandlerBase;
+import org.apache.solr.metrics.SolrCoreMetricManager;
 import org.apache.solr.metrics.SolrMetricManager;
+import org.apache.solr.metrics.SolrMetricProducer;
 import org.apache.solr.metrics.SolrMetricsContext;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
@@ -286,6 +294,51 @@ public class MetricsHandlerTest extends SolrTestCaseJ4 {
     assertEquals(expectedMetricName, metrics.get(0).getMetadata().getPrometheusName());
     assertEquals("CORE", actualDatapoint.getLabels().get(MetricUtils.CATEGORY_PARAM));
     handler.close();
+  }
+
+  @Test
+  public void testManagedResourceRequestsOnSeveralCores() throws Exception {
+    String requestsMetricName = "solr_core_requests";
+    List<String> coreNames = List.of("managed_one", "managed_two", "managed_three");
+    CoreContainer cc = h.getCoreContainer();
+    MetricsHandler handler = new MetricsHandler(cc);
+    try {
+      cc.create(coreNames.get(0), Map.of("configSet", "minimal"));
+      cc.create(coreNames.get(1), Map.of("configSet", "minimal"));
+      cc.create("managed_renamed", Map.of("configSet", "minimal"));
+      cc.rename("managed_renamed", coreNames.get(2));
+      for (String coreName : coreNames) {
+        try (EmbeddedSolrServer client = new EmbeddedSolrServer(cc, coreName)) {
+          client.request(new GenericSolrRequest(SolrRequest.METHOD.GET, "/schema/managed"));
+        }
+      }
+
+      for (SolrParams filter :
+          List.of(params(), params(MetricUtils.METRIC_NAME_PARAM, requestsMetricName))) {
+        SolrQueryResponse resp = new SolrQueryResponse();
+        handler.handleRequestBody(
+            reqWithPath(
+                CommonParams.METRICS_PATH,
+                filter,
+                CommonParams.WT,
+                MetricUtils.PROMETHEUS_METRICS_WT),
+            resp);
+        Set<String> managedCores =
+            ((MetricSnapshots) resp.getValues().get("metrics"))
+                .stream()
+                    .filter(m -> requestsMetricName.equals(m.getMetadata().getPrometheusName()))
+                    .flatMap(m -> m.getDataPoints().stream())
+                    .map(DataPointSnapshot::getLabels)
+                    .filter(l -> "/schema".equals(l.get(SolrMetricProducer.HANDLER_ATTR.getKey())))
+                    .filter(l -> "QUERY".equals(l.get(MetricUtils.CATEGORY_PARAM)))
+                    .map(l -> l.get(SolrCoreMetricManager.CORE_ATTR.getKey()))
+                    .collect(Collectors.toSet());
+        assertTrue(managedCores.toString(), managedCores.containsAll(coreNames));
+      }
+    } finally {
+      handler.close();
+      coreNames.stream().filter(cc::isLoaded).forEach(cc::unload);
+    }
   }
 
   public static class DumpRequestHandler extends RequestHandlerBase {
