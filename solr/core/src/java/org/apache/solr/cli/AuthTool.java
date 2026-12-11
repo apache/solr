@@ -705,7 +705,11 @@ public class AuthTool extends ToolBase {
           var state = reader.getCollectionLive(collection);
           if (state == null) {
             throw new IllegalStateException(
-                "Collection state is unavailable for " + collection + ". Retry.");
+                "Collection state is unavailable for "
+                    + collection
+                    + ". Wait for any collection create or delete to finish and retry."
+                    + " If this persists, check the named collection in ZooKeeper"
+                    + " and reconcile any abandoned entry before retrying.");
           }
           state
               .replicaStream()

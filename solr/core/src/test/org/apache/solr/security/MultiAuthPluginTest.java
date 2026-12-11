@@ -545,7 +545,7 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
 
       // In case of BasicAuthPlugin, xBasic should be returned if AJAX request sent and handled by
       // BasicAuthPlugin
-      String expectedScheme = "xBasic realm=\"solr\"";
+      String expectedScheme = "xBasic realm=\"basicRealm\"";
       assertEquals(
           "Mapped xBasic challenge expected from first plugin which is BasicAuthPlugin",
           expectedScheme,

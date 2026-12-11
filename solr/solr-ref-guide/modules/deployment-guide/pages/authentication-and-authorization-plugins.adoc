@@ -113,8 +113,9 @@ Information about how to enable this is available in the section xref:zookeeper-
 ====
 
 Once `security.json` has been uploaded to ZooKeeper, you should use the appropriate APIs for the plugins you're using to update it.
-You can edit it manually, but you must take care to remove any version data so it will be properly updated across all ZooKeeper nodes.
-The version data is found at the end of the `security.json` file, and will appear as the letter "v" followed by a number, such as `{"v":138}`.
+If you edit it manually, remove the ZooKeeper revision metadata so Solr reloads the edited configuration.
+The ZooKeeper revision appears as `v` in a section's metadata, for example `{"v":138}`.
+Keep the top-level `formatVersion` marker on a migrated Basic configuration so that `auth rollback` can identify the format.
 
 === Migrating an Existing Basic Configuration
 
@@ -135,6 +136,8 @@ The command converts existing `BasicAuthPlugin` and `RuleBasedAuthorizationPlugi
 It preserves credentials, role mappings, and permission order.
 It writes `formatVersion: 2` and updates both sections in one version-checked ZooKeeper write.
 It checks that every live node advertises support for the new format and that every replica host is online.
+If state is unavailable for a named collection, wait for any create or delete operation to finish and retry.
+If the error persists, check whether ZooKeeper still has an entry for an abandoned collection and reconcile the entry through normal collection administration before retrying.
 ZooKeeper verifies the sampled live-node registrations when the command writes the configuration.
 Use `--confirm-upgraded` only after the deployment controls above are in place.
 Those controls prevent older binaries from joining after the command reads membership.

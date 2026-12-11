@@ -29,6 +29,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -38,6 +39,7 @@ import org.apache.lucene.tests.util.QuickPatchThreadsFilter;
 import org.apache.solr.SolrIgnoredThreadsFilter;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.common.util.TimeSource;
+import org.apache.solr.common.util.Utils;
 import org.apache.solr.util.TimeOut;
 import org.junit.Test;
 import org.slf4j.Logger;
@@ -115,6 +117,7 @@ public class RollingUpgradeTest extends SolrTestCase {
   private static final String ADMIN = "rolling-admin:rolling-admin-password";
   private static final String READER = "rolling-reader:rolling-reader-password";
   private static final String ROTATED_READER = "rolling-reader:rotated-reader-password";
+  private static final String PERMISSION_READER = "permission-reader:permission-reader-password";
 
   /** How long Testcontainers waits for a node's port to listen before giving up. */
   private static final Duration STARTUP_TIMEOUT = Duration.ofMinutes(2);
@@ -190,13 +193,18 @@ public class RollingUpgradeTest extends SolrTestCase {
                   node1,
                   "authentication",
                   ADMIN,
-                  "{\"set-user\":{\"rolling-reader\":\"rolling-reader-password\"}}"));
+                  """
+                    {"set-user":{"rolling-reader":"rolling-reader-password",
+                                 "permission-reader":"permission-reader-password"}}
+                    """));
           assertExec(
               securityEdit(
                   node1,
                   "authorization",
                   ADMIN,
-                  "{\"set-user-role\":{\"rolling-reader\":\"search\"}}"));
+                  """
+                    {"set-user-role":{"rolling-reader":"search","permission-reader":"search"}}
+                    """));
           assertSecurity(nodes, false, READER);
         }
 
@@ -237,8 +245,8 @@ public class RollingUpgradeTest extends SolrTestCase {
           if (secured) {
             assertSecurity(nodes, false, READER);
             awaitHealthy(node1, true);
-            assertIndexedDocument(node, READER);
             if (node == node3) {
+              assertMixedVersionShards(node3, List.of(node1, node2));
               assertCutoverRefused(
                   node3, node1, "does not advertise support", "--confirm-upgraded");
               assertSecurity(nodes, false, READER);
@@ -250,6 +258,8 @@ public class RollingUpgradeTest extends SolrTestCase {
                       "{\"set-user-role\":{\"rolling-reader\":[\"search\",\"mixed-version\"]}}"));
               awaitReaderRole(node1, "mixed-version");
               assertIndexedDocument(node1, READER);
+            } else {
+              assertIndexedDocument(node, READER);
             }
           }
         }
@@ -317,6 +327,25 @@ public class RollingUpgradeTest extends SolrTestCase {
         assertEquals(3, liveNodeCount(clusterStatus.getStdout()));
 
         if (secured) {
+          assertIndexedDocument(node1, PERMISSION_READER);
+          assertExec(
+              securityEdit(
+                  node1,
+                  "authorization",
+                  ADMIN,
+                  """
+                  {"set-permission":{"name":"rolling-restrict-select","collection":"test-collection",
+                    "path":"/select","role":["superadmin","after-migration"],"before":1}}
+                  """));
+          awaitReadResponse(node1, PERMISSION_READER, "403");
+          assertIndexedDocument(node1, ROTATED_READER);
+          assertIndexedDocument(node1, ADMIN);
+          var currentPermissions = getPermissions(node1);
+          assertEquals("rolling-restrict-select", currentPermissions.getFirst().get("name"));
+          assertTrue(
+              "The permission edit must assign a stable ID",
+              currentPermissions.getFirst().get("id") instanceof String id && !id.isBlank());
+
           assertExec(
               securityEdit(
                   node1, "authorization", ADMIN, "{\"set-user-role\":{\"rolling-reader\":null}}"));
@@ -330,6 +359,7 @@ public class RollingUpgradeTest extends SolrTestCase {
           for (Node node : nodes) {
             awaitReadResponse(node, READER, "401");
             awaitReadResponse(node, ROTATED_READER, "403");
+            awaitReadResponse(node, PERMISSION_READER, "403");
           }
 
           // Start an old binary with a clean data volume to isolate security configuration
@@ -344,6 +374,8 @@ public class RollingUpgradeTest extends SolrTestCase {
           assertIndexedDocument(old, ADMIN);
           awaitReadResponse(old, READER, "401");
           awaitReadResponse(old, ROTATED_READER, "403");
+          awaitReadResponse(old, PERMISSION_READER, "403");
+          assertEquals(currentPermissions, getPermissions(old));
         }
 
         failed = false;
@@ -466,6 +498,42 @@ public class RollingUpgradeTest extends SolrTestCase {
             "-fsS");
     assertExec(result);
     assertEquals("1", firstGroup(result.getStdout(), "\"numFound\"\\s*:\\s*(\\d+)"));
+  }
+
+  private static void assertMixedVersionShards(Node coordinator, List<Node> olderNodes) {
+    var result =
+        curl(
+            coordinator,
+            "/solr/test-collection/select?q=id%3Arolling-upgrade-smoke&wt=json&shards.info=true",
+            READER,
+            "-fsS");
+    assertExec(result);
+    assertEquals("1", firstGroup(result.getStdout(), "\"numFound\"\\s*:\\s*(\\d+)"));
+    var response = (Map<?, ?>) Utils.fromJSONString(result.getStdout());
+    var shards = (Map<?, ?>) response.get("shards.info");
+    assertNotNull("Expected shard diagnostics on the mixed-version query", shards);
+    assertTrue(
+        "No shard on an older node answered: " + shards,
+        shards.values().stream()
+            .map(shard -> (Map<?, ?>) shard)
+            .filter(shard -> !shard.containsKey("error"))
+            .map(shard -> String.valueOf(shard.get("shardAddress")))
+            .anyMatch(
+                address ->
+                    olderNodes.stream()
+                        .anyMatch(
+                            node ->
+                                address.startsWith(node.name + ":")
+                                    || address.contains("://" + node.name + ":"))));
+  }
+
+  @SuppressWarnings("unchecked")
+  private static List<Map<String, Object>> getPermissions(Node node) {
+    var result = curl(node, "/solr/admin/authorization?wt=json", ADMIN, "-fsS");
+    assertExec(result);
+    var response = (Map<?, ?>) Utils.fromJSONString(result.getStdout());
+    return (List<Map<String, Object>>)
+        ((Map<?, ?>) response.get("authorization")).get("permissions");
   }
 
   private static void awaitReadResponse(Node node, String credential, String expectedStatus)
