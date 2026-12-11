@@ -146,7 +146,7 @@ The xref:schema-api.adoc[Schema API] returns metadata as a `meta` object in the 
 
 `description`, `meta` and `metadata` are not field properties, so they cannot be used as attributes.
 
-The `_default` and `_multilingual` configsets have a `dc:description` to the schema, every field, every dynamic field and every field type, and mark the fields that Solr manages itself with `ext:system`.
+The `_default` and `_multilingual` configsets add a `dc:description` to the schema, every field, every dynamic field and every field type, and mark the fields that Solr manages itself with `ext:system`.
 `ext:system` set to `true` on `_version_`, `_root_` and `_nest_path_` says that Solr sets their values when it indexes a document, and that features such as optimistic concurrency and nested documents depend on them.
 Tools can use it, for example, to hide these fields from a list of fields to edit, or to warn before one of them is changed or removed.
 Like all metadata, `ext:system` is not read by Solr itself, and changing it doesn't change how these fields work.
