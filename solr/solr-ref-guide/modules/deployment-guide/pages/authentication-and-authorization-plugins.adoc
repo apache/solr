@@ -128,12 +128,15 @@ bin/solr auth migrate --zk-host localhost:2181
 
 The command converts existing `BasicAuthPlugin` and `RuleBasedAuthorizationPlugin` configurations to one named `basic` scheme.
 It preserves credentials, role mappings, and permission order.
-It writes `formatVersion: 2` and updates both sections in one ZooKeeper write.
+It writes `formatVersion: 2` and updates both sections in one version-checked ZooKeeper write.
+It checks that every live node advertises support for the new format and that every replica host is online.
+Keep cluster membership stable during cutover, and upgrade any offline nodes without replicas before allowing them to rejoin.
 Solr continues to read unversioned configurations, and the command can be run again after a successful migration.
-For a rollback to nodes that require the old layout, restore the saved file before starting those nodes and reconcile any security edits made since the backup.
+For a rollback to nodes that require the old layout, pause security edits and restore the saved file before starting those nodes.
+Reconcile any security edits made since the backup, including password rotations and role removals, before resuming normal operation.
 
-After conversion, wrap authentication commands and edits to user-role mappings with the `basic` scheme.
-Permission commands still operate on the shared permission list.
+In a single `basic` scheme, the security edit APIs accept both legacy Basic payloads and commands wrapped with the scheme name.
+Security reads expose the current MultiAuth layout, and permission commands operate on the shared permission list.
 See xref:basic-authentication-plugin.adoc#edit-plugin-configuration-using-the-multiauthplugin[Basic authentication commands with MultiAuth].
 
 === In a User-Managed Cluster or Standalone Installation

@@ -354,6 +354,60 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
         pass);
 
     doHttpPost(httpClient, baseUrl + authzPrefix, setRole, "reader", "ReadOnly", 403);
+
+    // A legacy username can be the same as the scheme. A password is a scalar, not a wrapper.
+    doHttpPost(
+        httpClient,
+        baseUrl + authcPrefix,
+        "{ 'set-user': { 'basic': 'LegacyBasicPassword', 'other': 'LegacyOtherPassword' } }",
+        user,
+        pass,
+        200);
+    doHttpPost(
+        httpClient,
+        baseUrl + authzPrefix,
+        "{ 'set-user-role': { 'basic': ['reader'] } }",
+        user,
+        pass,
+        200);
+    verifySecurityStatus(
+        httpClient,
+        baseUrl + authzPrefix,
+        "authorization/schemes[0]/user-role/basic",
+        new ExpectedValuePredicate(List.of("reader")),
+        5,
+        user,
+        pass);
+    doHttpPost(
+        httpClient,
+        baseUrl + authzPrefix,
+        "{ 'set-user-role': { 'basic': null } }",
+        user,
+        pass,
+        200);
+    verifySecurityStatus(
+        httpClient,
+        baseUrl + authzPrefix,
+        "authorization/schemes[0]/user-role/basic",
+        null,
+        5,
+        user,
+        pass);
+    doHttpPost(
+        httpClient,
+        baseUrl + authcPrefix,
+        "{ 'set-property': { 'blockUnknown': true } }",
+        user,
+        pass,
+        200);
+    doHttpPost(
+        httpClient,
+        baseUrl + authcPrefix,
+        "{ 'delete-user': ['basic', 'other'] }",
+        user,
+        pass,
+        200);
+    doHttpPost(httpClient, baseUrl + authzPrefix, setRole, "basic", "LegacyBasicPassword", 401);
   }
 
   @Test

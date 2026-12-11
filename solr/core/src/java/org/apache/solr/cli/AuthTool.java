@@ -17,6 +17,9 @@
 
 package org.apache.solr.cli;
 
+import static org.apache.solr.common.cloud.ZkStateReader.COLLECTIONS_ZKNODE;
+import static org.apache.solr.common.cloud.ZkStateReader.LIVE_NODES_ZKNODE;
+import static org.apache.solr.common.cloud.ZkStateReader.LIVE_NODE_SECURITY_CONFIG_VERSIONS;
 import static org.apache.solr.common.cloud.ZkStateReader.SOLR_SECURITY_CONF_PATH;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -34,6 +37,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.apache.commons.cli.CommandLine;
@@ -41,7 +46,9 @@ import org.apache.commons.cli.Option;
 import org.apache.commons.cli.Options;
 import org.apache.lucene.util.Constants;
 import org.apache.solr.client.solrj.impl.SolrZkClientTimeout;
+import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.cloud.SolrZkClient;
+import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.util.EnvUtils;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.SolrCore;
@@ -50,6 +57,7 @@ import org.apache.solr.security.MultiAuthPlugin;
 import org.apache.solr.security.MultiAuthRuleBasedAuthorizationPlugin;
 import org.apache.solr.security.RuleBasedAuthorizationPlugin;
 import org.apache.solr.security.Sha256AuthenticationProvider;
+import org.apache.zookeeper.CreateMode;
 import org.apache.zookeeper.KeeperException;
 import org.apache.zookeeper.data.Stat;
 
@@ -299,9 +307,8 @@ public class AuthTool extends ToolBase {
         runtime.exit(1);
       }
 
-      // check if security is already enabled or not
       try (SolrZkClient zkClient = zkClient(zkHost)) {
-        checkSecurityJsonExists(zkClient);
+        requireEmptySecurityConfig(zkClient);
       }
     }
 
@@ -342,8 +349,8 @@ public class AuthTool extends ToolBase {
     try (var stream = resource.openStream()) {
       securityJson1 = mapper.readTree(stream);
     }
-    ObjectNode basicAuthentication = (ObjectNode) securityJson1.at("/authentication/schemes/0");
-    ObjectNode basicAuthorization = (ObjectNode) securityJson1.at("/authorization/schemes/0");
+    ObjectNode basicAuthentication = (ObjectNode) securityJson1.get("authentication");
+    ObjectNode basicAuthorization = (ObjectNode) securityJson1.get("authorization");
     // Only override blockUnknown if explicitly passed; otherwise let the template decide
     if (params.blockUnknown() != null) {
       boolean blockUnknown = Boolean.parseBoolean(params.blockUnknown());
@@ -359,12 +366,9 @@ public class AuthTool extends ToolBase {
       rolesNode.add(role);
     }
     ((ObjectNode) userRoleNode).set(username, rolesNode);
-    String securityJson = securityJson1.toPrettyString();
-
     if (!params.updateIncludeFileOnly()) {
-      echoIfVerbose("Uploading following security.json: " + securityJson);
       try (SolrZkClient zkClient = zkClient(zkHost)) {
-        zkClient.makePath("/security.json", securityJson.getBytes(StandardCharsets.UTF_8), false);
+        installBasicSecurityConfig(zkClient, mapper.writeValueAsBytes(securityJson1));
       }
     }
 
@@ -424,6 +428,10 @@ public class AuthTool extends ToolBase {
         echo("The security configuration already uses MultiAuth.");
         return;
       }
+      String problem = multiAuthReadinessProblem(zkClient);
+      if (problem != null) {
+        throw new IllegalStateException("Cannot migrate security.json. " + problem);
+      }
       try {
         zkClient.setData(SOLR_SECURITY_CONF_PATH, Utils.toJSON(migrated), stat.getVersion());
       } catch (KeeperException.BadVersionException e) {
@@ -450,7 +458,9 @@ public class AuthTool extends ToolBase {
     Object version = config.get("formatVersion");
     boolean legacy =
         version == null || Long.valueOf(1).equals(version) || Integer.valueOf(1).equals(version);
-    boolean current = Long.valueOf(2).equals(version) || Integer.valueOf(2).equals(version);
+    boolean current =
+        Long.valueOf(MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION).equals(version)
+            || Integer.valueOf(MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION).equals(version);
     if ((legacy || current)
         && hasPlugin(authentication, MultiAuthPlugin.class)
         && hasPlugin(authorization, MultiAuthRuleBasedAuthorizationPlugin.class)) {
@@ -470,7 +480,7 @@ public class AuthTool extends ToolBase {
     var authzScheme = new LinkedHashMap<>((Map<String, Object>) authorization);
     authnScheme.putIfAbsent(BasicAuthPlugin.PROPERTY_REALM, "solr");
     var migrated = new LinkedHashMap<>((Map<String, Object>) config);
-    migrated.put("formatVersion", 2);
+    migrated.put("formatVersion", MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION);
     migrated.put(
         "authentication", wrapBasicScheme(authnScheme, MultiAuthPlugin.class, nextVersion));
     var authz =
@@ -539,16 +549,88 @@ public class AuthTool extends ToolBase {
         .build();
   }
 
-  private void checkSecurityJsonExists(SolrZkClient zkClient)
+  private void installBasicSecurityConfig(SolrZkClient zkClient, byte[] legacy)
       throws KeeperException, InterruptedException {
-    if (zkClient.exists("/security.json")) {
-      byte[] oldSecurityBytes = zkClient.getData("/security.json", null, null);
-      if (!"{}".equals(new String(oldSecurityBytes, StandardCharsets.UTF_8).trim())) {
-        CLIO.out(
-            "Security is already enabled. You can disable it with 'bin/solr auth disable'. Existing security.json: \n"
-                + new String(oldSecurityBytes, StandardCharsets.UTF_8));
-        runtime.exit(1);
+    Stat original = requireEmptySecurityConfig(zkClient);
+    int nextVersion = original == null ? 0 : original.getVersion() + 1;
+    String problem = multiAuthReadinessProblem(zkClient);
+    byte[] config = legacy;
+    if (problem == null) {
+      config = Utils.toJSON(migrateBasicSecurityConfig(legacy, nextVersion));
+    } else {
+      echo("Using the legacy Basic configuration. " + problem);
+    }
+    if (original == null) {
+      zkClient.create(SOLR_SECURITY_CONF_PATH, config, CreateMode.PERSISTENT);
+    } else {
+      zkClient.setData(SOLR_SECURITY_CONF_PATH, config, original.getVersion());
+    }
+  }
+
+  private static Stat requireEmptySecurityConfig(SolrZkClient zkClient)
+      throws KeeperException, InterruptedException {
+    var stat = new Stat();
+    try {
+      byte[] existing = zkClient.getData(SOLR_SECURITY_CONF_PATH, null, stat);
+      if (!"{}".equals(new String(existing, StandardCharsets.UTF_8).trim())) {
+        throw new IllegalStateException("Security is already configured in ZooKeeper.");
       }
+      return stat;
+    } catch (KeeperException.NoNodeException e) {
+      return null;
+    }
+  }
+
+  /** Returns the reason cutover is unsafe, or {@code null} when current membership is ready. */
+  private static String multiAuthReadinessProblem(SolrZkClient zkClient)
+      throws KeeperException, InterruptedException {
+    var membership = new Stat();
+    try {
+      var liveNodes = Set.copyOf(zkClient.getChildren(LIVE_NODES_ZKNODE, null, membership));
+      if (liveNodes.isEmpty()) {
+        return "No live Solr nodes can confirm support for single-scheme MultiAuth.";
+      }
+
+      try (var reader = new ZkStateReader(zkClient)) {
+        var offline = new TreeSet<String>();
+        for (String collection : zkClient.getChildren(COLLECTIONS_ZKNODE, null)) {
+          var state = reader.getCollectionLive(collection);
+          if (state == null) {
+            return "Collection state is unavailable for " + collection + ". Retry.";
+          }
+          state
+              .replicaStream()
+              .map(Replica::getNodeName)
+              .filter(node -> !liveNodes.contains(node))
+              .forEach(offline::add);
+        }
+        if (!offline.isEmpty()) {
+          return "Bring replica hosts online before cutover: " + offline;
+        }
+      }
+
+      for (String node : liveNodes.stream().sorted().toList()) {
+        byte[] data = zkClient.getData(LIVE_NODES_ZKNODE + "/" + node, null, null);
+        if (data == null
+            || data.length == 0
+            || !(Utils.fromJSON(data) instanceof Map<?, ?> registration)
+            || !(registration.get(LIVE_NODE_SECURITY_CONFIG_VERSIONS) instanceof List<?> versions)
+            || !(versions.contains(MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION)
+                || versions.contains((long) MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION))) {
+          return "Solr node " + node + " does not advertise support for single-scheme MultiAuth.";
+        }
+      }
+
+      var checked = new Stat();
+      var currentNodes = zkClient.getChildren(LIVE_NODES_ZKNODE, null, checked);
+      if (membership.getCzxid() != checked.getCzxid()
+          || membership.getCversion() != checked.getCversion()
+          || !liveNodes.equals(Set.copyOf(currentNodes))) {
+        return "SolrCloud membership changed while checking cutover readiness. Retry.";
+      }
+      return null;
+    } catch (KeeperException.NoNodeException e) {
+      return "SolrCloud membership is unavailable or changed during the readiness check.";
     }
   }
 

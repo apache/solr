@@ -17,7 +17,10 @@
 
 package org.apache.solr.cli;
 
+import static org.apache.solr.common.cloud.ZkStateReader.LIVE_NODE_SECURITY_CONFIG_VERSIONS;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -91,6 +94,34 @@ public class AuthToolTest extends SolrCloudTestCase {
     assertTrue(config.at("/authentication/schemes/0/blockUnknown").asBoolean());
     assertTrue(config.at("/authentication/schemes/0/credentials/solr").isTextual());
     assertTrue(config.at("/authorization/schemes/0/user-role/solr").isArray());
+  }
+
+  @Test
+  public void testEnableAuthUsesLegacyFormatWithoutCapability() throws Exception {
+    var zk = cluster.getZkClient();
+    var liveNodes = zk.getChildren("/live_nodes", null);
+    assertEquals(1, liveNodes.size());
+    String livePath = "/live_nodes/" + liveNodes.getFirst();
+    byte[] original = zk.getData(livePath, null, null);
+    var mapper = new ObjectMapper();
+    var registration = (ObjectNode) mapper.readTree(original);
+    registration.remove(LIVE_NODE_SECURITY_CONFIG_VERSIONS);
+    zk.setData(livePath, mapper.writeValueAsBytes(registration));
+    try {
+      Path includeFile = Files.createFile(dir.resolve("legacyEnableInclude.txt"));
+      String[] args = {
+        "auth", "enable", "--zk-host", zk.getZkServerAddress(),
+        "--auth-conf-dir", dir.toString(), "--solr-include-file", includeFile.toString(),
+        "--credentials", "solr:solrRocks"
+      };
+      assertEquals(0, runTool(args, AuthTool.class));
+      var config = mapper.readTree(zk.getData("/security.json", null, null));
+      assertFalse(config.has("formatVersion"));
+      assertEquals("solr.BasicAuthPlugin", config.at("/authentication/class").asText());
+      assertEquals("solr.RuleBasedAuthorizationPlugin", config.at("/authorization/class").asText());
+    } finally {
+      zk.setData(livePath, original);
+    }
   }
 
   @Test

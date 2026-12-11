@@ -318,7 +318,8 @@ curl --user solr:SolrRocks 'http://localhost:8983/api/cluster/security/authentic
 
 === Edit Plugin Configuration Using the MultiAuthPlugin
 
-When using the `MultiAuthPlugin`, you need to wrap the command data with a single-keyed object that identifies the `scheme`.
+When using the `MultiAuthPlugin`, wrap the command data with a single-keyed object that identifies the `scheme`.
+If the only scheme is named `basic` and uses Basic authentication, the existing unwrapped Basic authentication commands also work.
 For instance, the `set-user` command for the `Basic` plugin would be:
 
 [source,json]

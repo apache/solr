@@ -51,6 +51,7 @@ import org.eclipse.jetty.http.HttpHeader;
  */
 public class MultiAuthPlugin extends AuthenticationPlugin
     implements ConfigEditablePlugin, SpecProvider {
+  public static final int SECURITY_CONFIG_FORMAT_VERSION = 2;
   public static final String PROPERTY_SCHEMES = "schemes";
   public static final String PROPERTY_SCHEME = "scheme";
   public static final String AUTHORIZATION_HEADER = "Authorization";
@@ -105,6 +106,31 @@ public class MultiAuthPlugin extends AuthenticationPlugin
     }
 
     return madeChanges;
+  }
+
+  static boolean hasSingleBasicScheme(Map<String, Object> config) {
+    return config.get(PROPERTY_SCHEMES) instanceof List<?> schemes
+        && schemes.size() == 1
+        && schemes.getFirst() instanceof Map<?, ?> scheme
+        && "basic".equals(scheme.get(PROPERTY_SCHEME));
+  }
+
+  static Map<String, Object> schemeEditData(CommandOperation command, boolean legacyBasic) {
+    if (legacyBasic) {
+      Object payload = command.getCommandData();
+      boolean unwrapped =
+          switch (command.name) {
+            case "delete-user" -> payload instanceof String || payload instanceof List<?>;
+            case "set-user", "set-property", "set-user-role" ->
+                payload instanceof Map<?, ?> map
+                    && map.values().stream().noneMatch(Map.class::isInstance);
+            default -> false;
+          };
+      if (unwrapped) {
+        return Map.of("basic", payload);
+      }
+    }
+    return command.getDataMap();
   }
 
   private static Map<String, Object> withoutScheme(final Map<String, Object> data) {
@@ -296,9 +322,11 @@ public class MultiAuthPlugin extends AuthenticationPlugin
   @Override
   public Map<String, Object> edit(Map<String, Object> latestConf, List<CommandOperation> commands) {
     boolean madeChanges = false;
+    boolean legacyBasic =
+        pluginMap.get("basic") instanceof BasicAuthPlugin && hasSingleBasicScheme(latestConf);
 
     for (CommandOperation c : commands) {
-      Map<String, Object> dataMap = c.getDataMap();
+      Map<String, Object> dataMap = schemeEditData(c, legacyBasic);
       // expect the "scheme" wrapper map around the actual command data
       if (dataMap == null || dataMap.size() != 1) {
         throw new SolrException(
