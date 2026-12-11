@@ -301,15 +301,14 @@ If this command is interrupted or times out before the ADDREPLICA operation prod
 Timeouts do not cancel the ADDREPLICA, and will result in extra shards.
 In case of shared filesystems the `dataDir` will be reused.
 
-The v2 API takes the collection, shard, and replica names in the URL.
-The v1 API can also select a replica by `shard` and `sourceNode`.
-If those parameters match more than one replica, Solr selects one at random.
-
 [tabs#movereplica-request]
 ======
 V1 API::
 +
 ====
+The v1 API can also select a replica by `shard` and `sourceNode`.
+If those parameters match more than one replica, Solr selects one at random.
+
 *Input*
 
 [source,text]
@@ -334,11 +333,13 @@ http://localhost:8983/solr/admin/collections?action=MOVEREPLICA&collection=test&
 V2 API::
 +
 ====
+The v2 API takes the collection, shard, and replica names in the URL, and the move is a `POST`.
+
 *Input*
 
 [source,bash]
 ----
-curl 'http://localhost:8983/api/collections/techproducts/shards/shard1/replicas/core_node6/move' \
+curl -X POST 'http://localhost:8983/api/collections/techproducts/shards/shard1/replicas/core_node6/move' \
   -H 'Content-Type: application/json' \
   -d '{"targetNode": "localhost:8983_solr"}'
 ----
