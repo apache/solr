@@ -48,5 +48,9 @@
         <value>x17</value>
         <value>x18</value>
     </enum>
+    <enum name="numericNames">
+        <value>1</value>
+        <value>0</value>
+    </enum>
 </enumsConfig>
 
