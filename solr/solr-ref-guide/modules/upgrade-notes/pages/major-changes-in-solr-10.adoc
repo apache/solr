@@ -104,7 +104,7 @@ Searching from any Javadoc page now covers the whole API rather than the one mod
 === Currency fields: range queries, sorting and `currency()` fixed
 
 In schemas with version 1.7, range queries, existence queries, sorting and `currency()` failed on `CurrencyFieldType` fields (SOLR-15358).
-A currency field stores its amount and currency code in two helper fields, the dynamic fields named by `amountLongSuffix` and `codeStrSuffix`.
+A currency field stores its amount and currency code in two internal sub-fields, the dynamic fields named by `amountLongSuffix` and `codeStrSuffix`.
 Schema 1.7 gives them docValues by default, but Solr never wrote those docValues, and the fallback, uninverting, is off by default.
 
 From `luceneMatchVersion` 10.6, Solr writes the docValues and these queries work.
@@ -115,11 +115,11 @@ Existing collections with an older `luceneMatchVersion` behave as before; to fix
 
 Create a new collection with `luceneMatchVersion` 10.6 or later and index all documents into it (see xref:indexing-guide:reindexing.adoc[Reindexing]).
 The values are then read from disk, with no extra heap.
-Also set `useDocValuesAsStored="false"` on the two helper dynamic fields, otherwise `fl=*` returns them.
+Also set `useDocValuesAsStored="false"` on the two internal sub-fields, otherwise `fl=*` returns them.
 
 ==== Until you can reindex: uninvert
 
-Turn docValues off and uninverting on for the two helper fields, then switch to docValues at your next reindex.
+Turn docValues off and uninverting on for the two internal sub-fields, then switch to docValues at your next reindex.
 Solr builds the values in heap memory: fine for small indexes, costly for large ones.
 For example, with the suffixes `_l_ns` and `_s_ns`:
 
