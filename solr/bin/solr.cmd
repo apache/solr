@@ -199,6 +199,14 @@ IF "%SOLR_GZIP_ENABLED%"=="true" (
   set "SOLR_JETTY_CONFIG=!SOLR_JETTY_CONFIG! --module=gzip"
 )
 
+REM Gracefully wait for existing requests on shutdown
+IF NOT DEFINED SOLR_JETTY_GRACEFUL (
+  set "SOLR_JETTY_GRACEFUL=true"
+)
+IF "%SOLR_JETTY_GRACEFUL%"=="true" (
+  set "SOLR_JETTY_CONFIG=!SOLR_JETTY_CONFIG! --module=graceful"
+)
+
 REM Jetty configuration for new Admin UI
 IF "%SOLR_UI_ENABLED%"=="false" (
   REM Do not load jetty-configuration if Admin UI explicitly disabled

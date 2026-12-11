@@ -1,0 +1,9 @@
+title: >
+  Solr now waits `SOLR_STOP_WAIT` seconds for existing requests to complete when a graceful shutdown is initiated. Set `SOLR_JETTY_GRACEFUL=false` to disable this behavior.
+type: changed
+authors:
+  - name: Jason Gerlowski
+  - name: hossman
+links:
+  - name: SOLR-18636
+    url: https://issues.apache.org/jira/browse/SOLR-18636
