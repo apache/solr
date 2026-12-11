@@ -20,7 +20,6 @@ import static org.apache.solr.common.params.CollectionAdminParams.CALLING_LOCK_I
 import static org.apache.solr.common.params.CommonAdminParams.ASYNC;
 import static org.apache.solr.common.params.CommonParams.ID;
 
-import com.codahale.metrics.Timer;
 import io.opentelemetry.api.common.Attributes;
 import java.io.Closeable;
 import java.lang.invoke.MethodHandles;
@@ -38,6 +37,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import org.apache.solr.cloud.Overseer.LeaderStatus;
 import org.apache.solr.cloud.OverseerTaskQueue.QueueEvent;
+import org.apache.solr.cloud.api.collections.CollectionHandlingUtils;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.cloud.ZkNodeProps;
@@ -45,6 +45,7 @@ import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.util.ExecutorUtil;
 import org.apache.solr.common.util.IOUtils;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.SolrNamedThreadFactory;
 import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.common.util.Utils;
@@ -345,8 +346,8 @@ public class OverseerTaskProcessor implements SolrInfoBean, Runnable, Closeable 
               // action. In that case, fail the task immediately rather than retrying.
               log.error(
                   "Error occurred while trying to acquire lock for task [{}]", head.getId(), e);
-              NamedList<Object> errResp = new NamedList<>();
-              errResp.add("exception", e.getMessage());
+              NamedList<Object> errResp = new SimpleOrderedMap<>();
+              CollectionHandlingUtils.addExceptionToNamedList(operation, e, errResp);
               OverseerSolrResponse response = new OverseerSolrResponse(errResp);
               if (asyncId != null) {
                 failureMap.put(asyncId, OverseerSolrResponseSerializer.serialize(response));
@@ -383,6 +384,10 @@ public class OverseerTaskProcessor implements SolrInfoBean, Runnable, Closeable 
                   "Thread interrupted while trying to pick task {} for execution.", head.getId());
               Thread.currentThread().interrupt();
               continue;
+            } catch (KeeperException e) {
+              // No Runner was created, so nothing else will release the lock.
+              lock.unlock();
+              throw e;
             }
             if (log.isDebugEnabled()) {
               log.debug(
@@ -497,7 +502,6 @@ public class OverseerTaskProcessor implements SolrInfoBean, Runnable, Closeable 
 
   protected LeaderStatus amILeader() {
     String statsName = "collection_am_i_leader";
-    Timer.Context timerContext = stats.time(statsName);
     boolean success = true;
     String propsId = null;
     try {
@@ -524,7 +528,6 @@ public class OverseerTaskProcessor implements SolrInfoBean, Runnable, Closeable 
       success = false;
       Thread.currentThread().interrupt();
     } finally {
-      timerContext.stop();
       if (success) {
         stats.success(statsName);
       } else {
@@ -577,7 +580,6 @@ public class OverseerTaskProcessor implements SolrInfoBean, Runnable, Closeable 
     @Override
     public void run() {
       String statsName = messageHandler.getTimerName(operation);
-      final Timer.Context timerContext = stats.time(statsName);
 
       boolean success = false;
       final String asyncId = message.getStr(ASYNC);
@@ -590,7 +592,6 @@ public class OverseerTaskProcessor implements SolrInfoBean, Runnable, Closeable 
           }
           response = messageHandler.processMessage(message, operation, lock);
         } finally {
-          timerContext.stop();
           updateStats(statsName);
         }
 
@@ -708,7 +709,7 @@ public class OverseerTaskProcessor implements SolrInfoBean, Runnable, Closeable 
   private void printTrackingMaps() {
     if (log.isDebugEnabled()) {
       log.debug("RunningTasks: {}", runningTasks.keySet());
-      log.debug("BlockedTasks: {}", blockedTasks.keySet()); // nowarn
+      log.debug("BlockedTasks: {}", blockedTasks.keySet());
     }
   }
 

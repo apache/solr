@@ -75,6 +75,7 @@ public class BBoxField extends AbstractSpatialFieldType<BBoxStrategy> implements
   }
 
   @Override
+  @SuppressWarnings("ReferenceEquality") // FieldType identity, not equality, is what matters here
   public void inform(IndexSchema schema) {
     this.schema = schema;
     FieldType numberType = schema.getFieldTypeByName(numberTypeName);
@@ -127,6 +128,17 @@ public class BBoxField extends AbstractSpatialFieldType<BBoxStrategy> implements
   }
 
   @Override
+  public List<String> getSubFieldNames(SchemaField field) {
+    String name = field.getName();
+    return List.of(
+        name + BBoxStrategy.SUFFIX_MINX,
+        name + BBoxStrategy.SUFFIX_MAXX,
+        name + BBoxStrategy.SUFFIX_MINY,
+        name + BBoxStrategy.SUFFIX_MAXY,
+        name + BBoxStrategy.SUFFIX_XDL);
+  }
+
+  @Override
   protected BBoxStrategy newSpatialStrategy(String fieldName) {
     // if it's a dynamic field, we register the sub-fields now.
     FieldType numberType = schema.getFieldTypeByName(numberTypeName);
@@ -170,7 +182,7 @@ public class BBoxField extends AbstractSpatialFieldType<BBoxStrategy> implements
     }
 
     switch (scoreParam) {
-        // TODO move these to superclass after LUCENE-5804 ?
+      // TODO move these to superclass after LUCENE-5804 ?
       case OVERLAP_RATIO:
         double queryTargetProportion = 0.25; // Suggested default; weights towards target area
 

@@ -36,7 +36,6 @@ import java.util.stream.Stream;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrResponse;
 import org.apache.solr.client.solrj.cloud.DistribStateManager;
-import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.QueryRequest;
 import org.apache.solr.client.solrj.response.QueryResponse;
@@ -56,6 +55,7 @@ import org.apache.solr.common.params.CommonAdminParams;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.util.TestInjection;
 import org.apache.solr.util.TimeOut;
@@ -98,7 +98,7 @@ public class ReindexCollectionCmd implements CollApiCmds.CollectionApiCommand {
   public static final String TARGET = "target";
   public static final String TARGET_COL_PREFIX = ".rx_";
   public static final String CHK_COL_PREFIX = ".rx_ck_";
-  public static final String REINDEXING_STATE = CollectionAdminRequest.PROPERTY_PREFIX + "rx";
+  public static final String REINDEXING_STATE = CollectionAdminParams.PROPERTY_PREFIX + "rx";
 
   public static final String STATE = "state";
   public static final String PHASE = "phase";
@@ -285,7 +285,7 @@ public class ReindexCollectionCmd implements CollApiCmds.CollectionApiCommand {
       setReindexingState(collection, State.RUNNING, reindexingState);
 
       // 0. set up target and checkpoint collections
-      NamedList<Object> cmdResults = new NamedList<>();
+      NamedList<Object> cmdResults = new SimpleOrderedMap<>();
       ZkNodeProps cmd;
       if (clusterState.hasCollection(targetCollection)) {
         throw new SolrException(
@@ -337,7 +337,7 @@ public class ReindexCollectionCmd implements CollApiCmds.CollectionApiCommand {
       numReplicas.writeProps(propMap);
       // create the target collection
       cmd = new ZkNodeProps(propMap);
-      cmdResults = new NamedList<>();
+      cmdResults = new SimpleOrderedMap<>();
       new CreateCollectionCmd(ccc)
           .call(
               adminCmdContext
@@ -357,7 +357,7 @@ public class ReindexCollectionCmd implements CollApiCmds.CollectionApiCommand {
               ZkStateReader.REPLICATION_FACTOR, "1",
               CollectionAdminParams.COLL_CONF, "_default",
               CommonAdminParams.WAIT_FOR_FINAL_STATE, "true");
-      cmdResults = new NamedList<>();
+      cmdResults = new SimpleOrderedMap<>();
       new CreateCollectionCmd(ccc)
           .call(
               adminCmdContext
@@ -413,7 +413,6 @@ public class ReindexCollectionCmd implements CollApiCmds.CollectionApiCommand {
       // Recipe taken from:
       // http://joelsolr.blogspot.com/2016/10/solr-63-batch-jobs-parallel-etl-and.html
       ModifiableSolrParams q = new ModifiableSolrParams();
-      q.set(CommonParams.QT, "/stream");
       q.set("collection", collection);
       q.set(
           "expr",
@@ -451,7 +450,7 @@ public class ReindexCollectionCmd implements CollApiCmds.CollectionApiCommand {
       log.debug("- starting copying documents from {} to {}", collection, targetCollection);
       SolrResponse rsp;
       try {
-        rsp = new QueryRequest(q).process(ccc.getSolrCloudManager().getSolrClient());
+        rsp = new QueryRequest("/stream", q).process(ccc.getSolrCloudManager().getSolrClient());
       } catch (Exception e) {
         throw new SolrException(
             SolrException.ErrorCode.SERVER_ERROR,
@@ -488,7 +487,7 @@ public class ReindexCollectionCmd implements CollApiCmds.CollectionApiCommand {
       if (sameTarget) {
         log.debug("- setting up alias from {} to {}", extCollection, targetCollection);
         cmd = new ZkNodeProps(CommonParams.NAME, extCollection, "collections", targetCollection);
-        cmdResults = new NamedList<>();
+        cmdResults = new SimpleOrderedMap<>();
         new CreateAliasCmd(ccc)
             .call(
                 adminCmdContext
@@ -513,7 +512,7 @@ public class ReindexCollectionCmd implements CollApiCmds.CollectionApiCommand {
       }
       // 6. delete the checkpoint collection
       log.debug("- deleting {}", chkCollection);
-      cmdResults = new NamedList<>();
+      cmdResults = new SimpleOrderedMap<>();
       new DeleteCollectionCmd(ccc)
           .call(
               adminCmdContext
@@ -528,7 +527,7 @@ public class ReindexCollectionCmd implements CollApiCmds.CollectionApiCommand {
       if (removeSource) {
         log.debug("- deleting source collection");
         cmd = new ZkNodeProps(CommonParams.NAME, collection, FOLLOW_ALIASES, "false");
-        cmdResults = new NamedList<>();
+        cmdResults = new SimpleOrderedMap<>();
         new DeleteCollectionCmd(ccc)
             .call(
                 adminCmdContext
@@ -672,7 +671,7 @@ public class ReindexCollectionCmd implements CollApiCmds.CollectionApiCommand {
   }
 
   // XXX see #waitForDaemon() for why we need this
-  private Replica getReplicaForDaemon(SolrResponse rsp, DocCollection coll) {
+  private Replica getReplicaForDaemon(SolrResponse rsp, DocCollection collectionState) {
     @SuppressWarnings({"unchecked"})
     Map<String, Object> rs = (Map<String, Object>) rsp.getResponse().get("result-set");
     if (rs == null || rs.isEmpty()) {
@@ -713,13 +712,13 @@ public class ReindexCollectionCmd implements CollApiCmds.CollectionApiCommand {
     if (replicaName == null) {
       return null;
     }
+    final String finalReplicaName = replicaName;
     // build a baseUrl of the replica
-    for (Replica r : coll.getReplicas()) {
-      if (replicaName.equals(r.getCoreName())) {
-        return r;
-      }
-    }
-    return null;
+    return collectionState
+        .replicaStream()
+        .filter(r -> finalReplicaName.equals(r.getCoreName()))
+        .findFirst()
+        .orElse(null);
   }
 
   // XXX currently this is complicated to due a bug in the way the daemon 'list'
@@ -901,57 +900,63 @@ public class ReindexCollectionCmd implements CollApiCmds.CollectionApiCommand {
       killDaemon(daemonName, daemonReplica);
     }
     ClusterState clusterState = ccc.getSolrCloudManager().getClusterState();
-    NamedList<Object> cmdResults = new NamedList<>();
-    if (createdTarget
-        && !collection.equals(targetCollection)
-        && clusterState.hasCollection(targetCollection)) {
-      log.debug(" -- removing {}", targetCollection);
-      ZkNodeProps cmd =
-          new ZkNodeProps(CommonParams.NAME, targetCollection, FOLLOW_ALIASES, "false");
-      new DeleteCollectionCmd(ccc)
-          .call(
-              adminCmdContext
-                  .subRequestContext(CollectionParams.CollectionAction.DELETE, null)
-                  .withClusterState(clusterState),
-              cmd,
-              cmdResults);
-      CollectionHandlingUtils.checkResults(
-          "CLEANUP: deleting target collection " + targetCollection, cmdResults, false);
+    NamedList<Object> cmdResults = new SimpleOrderedMap<>();
+    try {
+      if (createdTarget
+          && !collection.equals(targetCollection)
+          && clusterState.hasCollection(targetCollection)) {
+        log.debug(" -- removing {}", targetCollection);
+        ZkNodeProps cmd =
+            new ZkNodeProps(CommonParams.NAME, targetCollection, FOLLOW_ALIASES, "false");
+        new DeleteCollectionCmd(ccc)
+            .call(
+                adminCmdContext
+                    .subRequestContext(CollectionParams.CollectionAction.DELETE, null)
+                    .withClusterState(clusterState),
+                cmd,
+                cmdResults);
+        CollectionHandlingUtils.checkResults(
+            "CLEANUP: deleting target collection " + targetCollection, cmdResults, false);
+      }
+      // remove chk collection
+      if (clusterState.hasCollection(chkCollection)) {
+        log.debug(" -- removing {}", chkCollection);
+        ZkNodeProps cmd =
+            new ZkNodeProps(CommonParams.NAME, chkCollection, FOLLOW_ALIASES, "false");
+        cmdResults = new SimpleOrderedMap<>();
+        new DeleteCollectionCmd(ccc)
+            .call(
+                adminCmdContext
+                    .subRequestContext(CollectionParams.CollectionAction.DELETE, null)
+                    .withClusterState(clusterState),
+                cmd,
+                cmdResults);
+        CollectionHandlingUtils.checkResults(
+            "CLEANUP: deleting checkpoint collection " + chkCollection, cmdResults, false);
+      }
+    } finally {
+      // always restore the source collection, even if the temporary collections could not be
+      // removed (e.g. the target is referenced by an alias), otherwise it is left read-only
+      log.debug(" -- turning readOnly mode off for {}", collection);
+      ZkNodeProps props =
+          new ZkNodeProps(
+              Overseer.QUEUE_OPERATION,
+              CollectionParams.CollectionAction.MODIFYCOLLECTION.toLower(),
+              ZkStateReader.COLLECTION_PROP,
+              collection,
+              ZkStateReader.READ_ONLY,
+              null);
+      if (ccc.getDistributedClusterStateUpdater().isDistributedStateUpdate()) {
+        ccc.getDistributedClusterStateUpdater()
+            .doSingleStateUpdate(
+                DistributedClusterStateUpdater.MutatingCommand.CollectionModifyCollection,
+                props,
+                ccc.getSolrCloudManager(),
+                ccc.getZkStateReader());
+      } else {
+        ccc.offerStateUpdate(props);
+      }
+      removeReindexingState(collection);
     }
-    // remove chk collection
-    if (clusterState.hasCollection(chkCollection)) {
-      log.debug(" -- removing {}", chkCollection);
-      ZkNodeProps cmd = new ZkNodeProps(CommonParams.NAME, chkCollection, FOLLOW_ALIASES, "false");
-      cmdResults = new NamedList<>();
-      new DeleteCollectionCmd(ccc)
-          .call(
-              adminCmdContext
-                  .subRequestContext(CollectionParams.CollectionAction.DELETE, null)
-                  .withClusterState(clusterState),
-              cmd,
-              cmdResults);
-      CollectionHandlingUtils.checkResults(
-          "CLEANUP: deleting checkpoint collection " + chkCollection, cmdResults, false);
-    }
-    log.debug(" -- turning readOnly mode off for {}", collection);
-    ZkNodeProps props =
-        new ZkNodeProps(
-            Overseer.QUEUE_OPERATION,
-            CollectionParams.CollectionAction.MODIFYCOLLECTION.toLower(),
-            ZkStateReader.COLLECTION_PROP,
-            collection,
-            ZkStateReader.READ_ONLY,
-            null);
-    if (ccc.getDistributedClusterStateUpdater().isDistributedStateUpdate()) {
-      ccc.getDistributedClusterStateUpdater()
-          .doSingleStateUpdate(
-              DistributedClusterStateUpdater.MutatingCommand.CollectionModifyCollection,
-              props,
-              ccc.getSolrCloudManager(),
-              ccc.getZkStateReader());
-    } else {
-      ccc.offerStateUpdate(props);
-    }
-    removeReindexingState(collection);
   }
 }

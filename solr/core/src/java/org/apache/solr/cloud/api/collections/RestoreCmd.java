@@ -24,6 +24,7 @@ import static org.apache.solr.common.cloud.ZkStateReader.SHARD_ID_PROP;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.ADDREPLICA;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.CREATE;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.CREATESHARD;
+import static org.apache.solr.common.params.CollectionParams.CollectionAction.INSTALLSHARDDATA;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.MODIFYCOLLECTION;
 import static org.apache.solr.common.params.CommonParams.NAME;
 
@@ -32,7 +33,6 @@ import java.io.IOException;
 import java.lang.invoke.MethodHandles;
 import java.net.URI;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -73,6 +73,7 @@ import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.ConfigSetService;
 import org.apache.solr.core.CoreContainer;
+import org.apache.solr.core.backup.BackupFilePaths;
 import org.apache.solr.core.backup.BackupManager;
 import org.apache.solr.core.backup.BackupProperties;
 import org.apache.solr.core.backup.ShardBackupId;
@@ -108,7 +109,7 @@ public class RestoreCmd implements CollApiCmds.CollectionApiCommand {
     }
   }
 
-  private void requestReplicasToRestore(
+  private void requestShardsToRestore(
       NamedList<Object> results,
       DocCollection restoreCollection,
       AdminCmdContext adminCmdContext,
@@ -117,11 +118,13 @@ public class RestoreCmd implements CollApiCmds.CollectionApiCommand {
       String repo,
       ShardHandler shardHandler) {
     ShardRequestTracker shardRequestTracker =
-        CollectionHandlingUtils.asyncRequestTracker(adminCmdContext, ccc);
+        CollectionHandlingUtils.asyncRequestTracker(adminCmdContext, "/admin/collections", ccc);
     // Copy data from backed up index to each replica
     for (Slice slice : restoreCollection.getSlices()) {
       ModifiableSolrParams params = new ModifiableSolrParams();
-      params.set(CoreAdminParams.ACTION, CoreAdminParams.CoreAdminAction.RESTORECORE.toString());
+      params.set(CollectionAdminParams.COLLECTION, slice.getCollection());
+      params.set(CollectionAdminParams.SHARD, slice.getName());
+      params.set(CoreAdminParams.ACTION, INSTALLSHARDDATA.toString());
       Optional<ShardBackupId> shardBackupId = backupProperties.getShardBackupIdFor(slice.getName());
       if (shardBackupId.isPresent()) {
         params.set(CoreAdminParams.SHARD_BACKUP_ID, shardBackupId.get().getIdAsString());
@@ -130,11 +133,24 @@ public class RestoreCmd implements CollApiCmds.CollectionApiCommand {
       }
       params.set(CoreAdminParams.BACKUP_LOCATION, backupPath.toASCIIString());
       params.set(CoreAdminParams.BACKUP_REPOSITORY, repo);
-      shardRequestTracker.sliceCmd(
-          adminCmdContext.getClusterState(), params, null, slice, shardHandler);
+      Replica replica = slice.getLeader();
+      if (replica == null) {
+        replica =
+            slice.getReplicas().stream()
+                .findFirst()
+                .orElseThrow(
+                    () ->
+                        new SolrException(
+                            ErrorCode.INVALID_STATE,
+                            String.format(
+                                Locale.ROOT,
+                                "No replicas for shard %s in collection %s. Cannot restore to a shard with no replicas",
+                                slice.getName(),
+                                slice.getCollection())));
+      }
+      shardRequestTracker.sendShardRequest(replica, params, shardHandler);
     }
-    shardRequestTracker.processResponses(
-        new NamedList<>(), shardHandler, true, "Could not restore core");
+    shardRequestTracker.processResponses(results, shardHandler, true, "Could not restore shard");
   }
 
   /** Encapsulates the parsing and access for common parameters restore parameters and values */
@@ -173,14 +189,8 @@ public class RestoreCmd implements CollApiCmds.CollectionApiCommand {
 
       this.location =
           repository.createDirectoryURI(message.getStr(CoreAdminParams.BACKUP_LOCATION));
-      final URI backupNameUri = repository.resolveDirectory(location, backupName);
-      final String[] entries = repository.listAll(backupNameUri);
-      final boolean incremental =
-          !Arrays.stream(entries)
-              .anyMatch(entry -> entry.equals(BackupManager.TRADITIONAL_BACKUP_PROPS_FILE));
-      // incremental backups have an extra path component representing the backed up collection
       this.backupPath =
-          (incremental) ? repository.resolveDirectory(backupNameUri, entries[0]) : backupNameUri;
+          BackupFilePaths.buildExistingBackupLocationURI(repository, location, backupName);
       this.zkStateReader = ccc.getZkStateReader();
       this.backupManager =
           backupId == -1
@@ -262,18 +272,18 @@ public class RestoreCmd implements CollApiCmds.CollectionApiCommand {
           restoreCollection,
           rc.adminCmdContext.withClusterState(rc.zkStateReader.getClusterState()),
           replicaPositions);
-      Object failures = results.get("failure");
-      if (failures != null && ((SimpleOrderedMap<?>) failures).size() > 0) {
+      Map<?, ?> failures = (Map<?, ?>) results.get("failure");
+      if (failures != null && !failures.isEmpty()) {
         log.error("Restore failed to create initial replicas.");
         CollectionHandlingUtils.cleanupCollection(
-            rc.adminCmdContext, rc.restoreCollectionName, new NamedList<>(), ccc);
+            rc.adminCmdContext, rc.restoreCollectionName, new SimpleOrderedMap<>(), ccc);
         return;
       }
 
       // refresh the location copy of collection state
       restoreCollection =
           rc.zkStateReader.getClusterState().getCollection(rc.restoreCollectionName);
-      requestReplicasToRestore(
+      requestShardsToRestore(
           results,
           restoreCollection,
           rc.adminCmdContext.withClusterState(rc.zkStateReader.getClusterState()),
@@ -379,7 +389,7 @@ public class RestoreCmd implements CollApiCmds.CollectionApiCommand {
           .call(
               adminCmdContext.subRequestContext(CREATE, null),
               new ZkNodeProps(propMap),
-              new NamedList<>());
+              new SimpleOrderedMap<>());
       // note: when createCollection() returns, the collection exists (no race)
     }
 
@@ -449,7 +459,7 @@ public class RestoreCmd implements CollApiCmds.CollectionApiCommand {
         }
 
         CollectionHandlingUtils.addPropertyParams(message, propMap);
-        final NamedList<Object> addReplicaResult = new NamedList<>();
+        final NamedList<Object> addReplicaResult = new SimpleOrderedMap<>();
         new AddReplicaCmd(ccc)
             .addReplica(
                 adminCmdContext.subRequestContext(ADDREPLICA),
@@ -457,29 +467,15 @@ public class RestoreCmd implements CollApiCmds.CollectionApiCommand {
                 addReplicaResult,
                 () -> {
                   @SuppressWarnings("unchecked")
-                  NamedList<Object> addResultFailure =
-                      (NamedList<Object>) addReplicaResult.get("failure");
+                  Map<String, Object> addResultFailure =
+                      (Map<String, Object>) addReplicaResult.get("failure");
                   if (addResultFailure != null) {
-                    @SuppressWarnings("unchecked")
-                    SimpleOrderedMap<Object> failure =
-                        (SimpleOrderedMap<Object>) results.get("failure");
-                    if (failure == null) {
-                      failure = new SimpleOrderedMap<>();
-                      results.add("failure", failure);
-                    }
-                    failure.addAll(addResultFailure);
+                    CollectionHandlingUtils.failureMap(results).putAll(addResultFailure);
                   } else {
                     @SuppressWarnings("unchecked")
-                    SimpleOrderedMap<Object> success =
-                        (SimpleOrderedMap<Object>) results.get("success");
-                    if (success == null) {
-                      success = new SimpleOrderedMap<>();
-                      results.add("success", success);
-                    }
-                    @SuppressWarnings("unchecked")
-                    NamedList<Object> addReplicaSuccess =
-                        (NamedList<Object>) addReplicaResult.get("success");
-                    success.addAll(addReplicaSuccess);
+                    Map<String, Object> addReplicaSuccess =
+                        (Map<String, Object>) addReplicaResult.get("success");
+                    CollectionHandlingUtils.successMap(results).putAll(addReplicaSuccess);
                   }
                   countDownLatch.countDown();
                 });
@@ -625,7 +621,7 @@ public class RestoreCmd implements CollApiCmds.CollectionApiCommand {
           rc.adminCmdContext.withClusterState(rc.zkStateReader.getClusterState()),
           restoreCollection);
       try {
-        requestReplicasToRestore(
+        requestShardsToRestore(
             results,
             restoreCollection,
             rc.adminCmdContext.withClusterState(rc.zkStateReader.getClusterState()),
@@ -650,7 +646,9 @@ public class RestoreCmd implements CollApiCmds.CollectionApiCommand {
               ZkStateReader.READ_ONLY, null);
       new CollApiCmds.ModifyCollectionCmd(ccc)
           .call(
-              adminCmdContext.subRequestContext(MODIFYCOLLECTION, null), params, new NamedList<>());
+              adminCmdContext.subRequestContext(MODIFYCOLLECTION),
+              params,
+              new SimpleOrderedMap<>());
     }
 
     private void enableReadOnly(AdminCmdContext adminCmdContext, DocCollection restoreCollection)
@@ -663,7 +661,9 @@ public class RestoreCmd implements CollApiCmds.CollectionApiCommand {
               ZkStateReader.READ_ONLY, "true");
       new CollApiCmds.ModifyCollectionCmd(ccc)
           .call(
-              adminCmdContext.subRequestContext(MODIFYCOLLECTION, null), params, new NamedList<>());
+              adminCmdContext.subRequestContext(MODIFYCOLLECTION),
+              params,
+              new SimpleOrderedMap<>());
     }
   }
 }

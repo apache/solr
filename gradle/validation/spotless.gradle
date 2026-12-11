@@ -38,15 +38,7 @@ configure(allprojects) {prj ->
         it.endWithNewline()
         it.googleJavaFormat(libs.versions.google.javaformat.get())
 
-        it.custom('Refuse wildcard imports', {line ->
-          // Wildcard imports can't be resolved by spotless itself.
-          // This will require the developer themselves to adhere to best practices.
-          if (line =~ /\nimport .*\*;/) {
-            throw new AssertionError(
-                "Do not use wildcard imports.  'spotlessApply' cannot resolve this issue.")
-          }
-          line
-        })
+        it.forbidWildcardImports()
       }
     }
 
@@ -87,21 +79,6 @@ configure(allprojects) {prj ->
     // Schedule the core formatting task to run after Java compilation (GH-12012)
     spotlessJava {
       mustRunAfter tasks.withType(JavaCompile)
-    }
-  }
-
-  // Configure spotless for kotlin sources
-  plugins.withId("org.jetbrains.kotlin.multiplatform") {
-    prj.apply plugin: libs.plugins.diffplug.spotless.get().pluginId
-
-    spotless {
-      kotlin {
-        // Apply to all Kotlin and Kotlin DSL files
-        target "**/*.kt", "**/*.kts"
-
-        ktlint(libs.versions.ktlint.get())
-            .customRuleSets([libs.nlopez.compose.ktlintrules.get().toString()])
-      }
     }
   }
 

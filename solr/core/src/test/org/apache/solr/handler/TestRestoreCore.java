@@ -23,13 +23,12 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
-import java.util.concurrent.TimeUnit;
 import org.apache.lucene.index.IndexFileNames;
 import org.apache.lucene.tests.util.LuceneTestCase;
 import org.apache.lucene.tests.util.TestUtil;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.client.solrj.SolrClient;
-import org.apache.solr.client.solrj.apache.HttpSolrClient;
+import org.apache.solr.client.solrj.request.ReplicationBackupsApi;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.embedded.JettyConfig;
 import org.apache.solr.embedded.JettySolrRunner;
@@ -59,15 +58,6 @@ public class TestRestoreCore extends SolrTestCaseJ4 {
     return jetty;
   }
 
-  private static SolrClient createNewSolrClient(int port) {
-
-    final String baseUrl = buildUrl(port);
-    return new HttpSolrClient.Builder(baseUrl)
-        .withConnectionTimeout(15000, TimeUnit.MILLISECONDS)
-        .withSocketTimeout(60000, TimeUnit.MILLISECONDS)
-        .build();
-  }
-
   @Override
   @Before
   public void setUp() throws Exception {
@@ -79,7 +69,7 @@ public class TestRestoreCore extends SolrTestCaseJ4 {
     leader.copyConfigFile(CONF_DIR.resolve(configFile).toString(), "solrconfig.xml");
 
     leaderJetty = createAndStartJetty(leader);
-    leaderClient = createNewSolrClient(leaderJetty.getLocalPort());
+    leaderClient = leaderJetty.getSolrClient();
     docsSeed = random().nextLong();
   }
 
@@ -107,13 +97,12 @@ public class TestRestoreCore extends SolrTestCaseJ4 {
         new BackupStatusChecker(leaderClient, "/" + DEFAULT_TEST_CORENAME + "/replication");
     final String oldBackupDir = backupStatus.checkBackupSuccess();
     String snapshotName = null;
-    String location;
     String params = "";
     String baseUrl = leaderJetty.getBaseUrl().toString();
 
-    // Use the default backup location or an externally provided location.
-    if (random().nextBoolean()) {
-      location = createTempDir().toString();
+    // Use the default backup location (null) or an externally provided location.
+    final String location = random().nextBoolean() ? createTempDir().toString() : null;
+    if (location != null) {
       leaderJetty
           .getCoreContainer()
           .getAllowPaths()
@@ -164,8 +153,15 @@ public class TestRestoreCore extends SolrTestCaseJ4 {
         }
       }
 
-      TestReplicationHandlerBackup.runBackupCommand(
-          leaderJetty, ReplicationHandler.CMD_RESTORE, params);
+      if (random().nextBoolean()) {
+        TestReplicationHandlerBackup.runBackupCommand(
+            leaderJetty, ReplicationHandler.CMD_RESTORE, params);
+      } else {
+        final var request = new ReplicationBackupsApi.RestoreIndex(DEFAULT_TEST_CORENAME);
+        request.setName(snapshotName);
+        request.setLocation(location);
+        request.process(leaderClient);
+      }
 
       while (!TestRestoreCoreUtil.fetchRestoreStatus(baseUrl, DEFAULT_TEST_CORENAME)) {
         Thread.sleep(1000);

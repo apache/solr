@@ -31,6 +31,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.apache.lucene.analysis.Analyzer;
 import org.apache.lucene.analysis.CharFilterFactory;
@@ -111,6 +112,7 @@ public abstract class FieldType extends FieldProperties {
   protected int properties;
   private boolean isExplicitQueryAnalyzer;
   private boolean isExplicitAnalyzer;
+  private SchemaMetadata metadata = SchemaMetadata.EMPTY;
 
   /** Returns true if fields of this type should be tokenized */
   public boolean isTokenized() {
@@ -133,11 +135,31 @@ public abstract class FieldType extends FieldProperties {
    * This is useful when hiding the implementation details of a field from the Solr end user. For
    * instance, a spatial point may be represented by multiple different fields.
    *
+   * <p>A type whose {@link #createFields(SchemaField, Object)} adds fields under other names than
+   * the field's own must return true here and override {@link #getSubFieldNames(SchemaField)}. The
+   * reverse does not hold: some polyFields (e.g. the spatial types) add several fields under the
+   * field's own name only and have no sub-field names.
+   *
    * @return true if the {@link #createFields(org.apache.solr.schema.SchemaField, Object)} method
    *     may return more than one field
    */
   public boolean isPolyField() {
     return false;
+  }
+
+  /**
+   * Returns the names of the separate fields that {@link #createFields(SchemaField, Object)} adds
+   * for {@code field} besides the field itself, such as the sub-fields of a {@link #isPolyField()
+   * polyField}. Solr regenerates them from the value of {@code field} when it reindexes a document
+   * (partial updates, index upgrades), so it must not carry their old values over.
+   *
+   * <p>A type that returns names here must return true from {@link #isPolyField()}; otherwise Solr
+   * does not ask for them.
+   *
+   * @return the sub-field names; empty by default
+   */
+  public List<String> getSubFieldNames(SchemaField field) {
+    return List.of();
   }
 
   public boolean isPointField() {
@@ -236,7 +258,8 @@ public abstract class FieldType extends FieldProperties {
               + this.getClass().getName()
               + ")"
               + " invalid arguments:"
-              + initArgs);
+              + initArgs
+              + SchemaMetadata.attributeHint(initArgs.keySet()));
     }
   }
 
@@ -257,6 +280,15 @@ public abstract class FieldType extends FieldProperties {
   /** The Name of this FieldType as specified in the schema file */
   public String getTypeName() {
     return typeName;
+  }
+
+  /** Descriptive metadata of this field type, never null. */
+  public SchemaMetadata getMetadata() {
+    return metadata;
+  }
+
+  void setMetadata(SchemaMetadata metadata) {
+    this.metadata = Objects.requireNonNull(metadata);
   }
 
   void setTypeName(String typeName) {
@@ -349,6 +381,36 @@ public abstract class FieldType extends FieldProperties {
           "This field type does not support doc values: " + this);
     }
     return f == null ? List.of() : List.of(f);
+  }
+
+  /**
+   * Whether this type needs all values of a multiValued field together (rather than one value at a
+   * time) in order to build its indexable fields - for example to pack several ranges into a single
+   * {@code BinaryDocValues} blob. When {@code true}, {@link org.apache.solr.update.DocumentBuilder}
+   * calls {@link #createFieldsFromAllValues(SchemaField, Collection)} once per (multiValued) field
+   * instead of {@link #createFields(SchemaField, Object)} per value.
+   */
+  public boolean shouldCreateFieldsFromAllValues() {
+    return false;
+  }
+
+  /**
+   * Builds the indexable fields for <em>all</em> values of {@code field} in a single document at
+   * once. Only invoked when {@link #shouldCreateFieldsFromAllValues()} returns {@code true}; the
+   * default simply concatenates {@link #createFields(SchemaField, Object)} over each value,
+   * preserving per-value behavior.
+   *
+   * @param field the schema field
+   * @param values all (non-null) values for this field in the current document
+   * @return the indexable fields to add to the document
+   */
+  public List<IndexableField> createFieldsFromAllValues(
+      SchemaField field, Collection<Object> values) {
+    List<IndexableField> fields = new ArrayList<>();
+    for (Object value : values) {
+      fields.addAll(createFields(field, value));
+    }
+    return fields;
   }
 
   /**
@@ -778,10 +840,8 @@ public abstract class FieldType extends FieldProperties {
       Object missingHigh) {
     field.checkSortability();
 
-    SortField sf = new SortField(field.getName(), sortType, reverse);
-    applySetMissingValue(field, sf, missingLow, missingHigh);
-
-    return sf;
+    return new SortField(
+        field.getName(), sortType, reverse, missingValue(field, reverse, missingLow, missingHigh));
   }
 
   /** Same as {@link #getSortField} but using {@link SortedSetSortField} */
@@ -793,10 +853,8 @@ public abstract class FieldType extends FieldProperties {
       Object missingHigh) {
 
     field.checkSortability();
-    SortField sf = new SortedSetSortField(field.getName(), reverse, selector);
-    applySetMissingValue(field, sf, missingLow, missingHigh);
-
-    return sf;
+    return new SortedSetSortField(
+        field.getName(), reverse, selector, missingValue(field, reverse, missingLow, missingHigh));
   }
 
   /** Same as {@link #getSortField} but using {@link SortedNumericSortField}. */
@@ -809,25 +867,30 @@ public abstract class FieldType extends FieldProperties {
       Object missingHigh) {
 
     field.checkSortability();
-    SortField sf = new SortedNumericSortField(field.getName(), sortType, reverse, selector);
-    applySetMissingValue(field, sf, missingLow, missingHigh);
-
-    return sf;
+    return new SortedNumericSortField(
+        field.getName(),
+        sortType,
+        reverse,
+        selector,
+        missingValue(field, reverse, missingLow, missingHigh));
   }
 
   /**
+   * Computes the sort {@code missingValue} to pass to a {@link SortField} constructor based on the
+   * field's {@code sortMissingFirst}/{@code sortMissingLast} properties and the sort direction.
+   * Returns {@code null} when neither property is set.
+   *
    * @see #getSortField
    * @see #getSortedSetSortField
    */
-  private static void applySetMissingValue(
-      SchemaField field, SortField sortField, Object missingLow, Object missingHigh) {
-    final boolean reverse = sortField.getReverse();
-
+  private static Object missingValue(
+      SchemaField field, boolean reverse, Object missingLow, Object missingHigh) {
     if (field.sortMissingLast()) {
-      sortField.setMissingValue(reverse ? missingLow : missingHigh);
+      return reverse ? missingLow : missingHigh;
     } else if (field.sortMissingFirst()) {
-      sortField.setMissingValue(reverse ? missingHigh : missingLow);
+      return reverse ? missingHigh : missingLow;
     }
+    return null;
   }
 
   /**
@@ -1039,14 +1102,30 @@ public abstract class FieldType extends FieldProperties {
    */
   public Query getExistenceQuery(QParser parser, SchemaField field) {
     if (field.hasDocValues()) {
-      return new FieldExistsQuery(field.getName());
+      return validateFieldExistsQuery(parser, new FieldExistsQuery(field.getName()));
     } else if (!field.omitNorms()
         && !isPointField()) { // TODO: Remove !isPointField() for SOLR-14199
-      return new FieldExistsQuery(field.getName());
+      return validateFieldExistsQuery(parser, new FieldExistsQuery(field.getName()));
     } else {
       // Default to an unbounded range query
       return getSpecializedExistenceQuery(parser, field);
     }
+  }
+
+  private static Query validateFieldExistsQuery(QParser parser, FieldExistsQuery query) {
+    if (parser == null || parser.getReq() == null || parser.getReq().getSearcher() == null) {
+      return query;
+    }
+
+    try {
+      parser.getReq().getSearcher().rewrite(query);
+    } catch (IllegalStateException e) {
+      // FieldExistsQuery.rewrite throws this if the field lacks doc values, norms, and vectors.
+      throw new SolrException(ErrorCode.BAD_REQUEST, e);
+    } catch (IOException e) {
+      throw new SolrException(ErrorCode.SERVER_ERROR, e);
+    }
+    return query;
   }
 
   /**
@@ -1209,6 +1288,17 @@ public abstract class FieldType extends FieldProperties {
    * @param showDefaults if true, include default properties.
    */
   public SimpleOrderedMap<Object> getNamedPropertyValues(boolean showDefaults) {
+    return getNamedPropertyValues(showDefaults, true);
+  }
+
+  /**
+   * Get a map of property name -&gt; value for this field type.
+   *
+   * @param showDefaults if true, include default properties.
+   * @param includeMetadata if true, include the {@link SchemaMetadata#META} entry.
+   */
+  public SimpleOrderedMap<Object> getNamedPropertyValues(
+      boolean showDefaults, boolean includeMetadata) {
     SimpleOrderedMap<Object> namedPropertyValues = new SimpleOrderedMap<>();
     namedPropertyValues.add(TYPE_NAME, getTypeName());
     namedPropertyValues.add(CLASS_NAME, getClassArg());
@@ -1295,6 +1385,9 @@ public abstract class FieldType extends FieldProperties {
         namedPropertyValues.add(
             MULTI_TERM_ANALYZER, getAnalyzerProperties(((TextField) this).getMultiTermAnalyzer()));
       }
+    }
+    if (includeMetadata && !metadata.isEmpty()) {
+      namedPropertyValues.add(SchemaMetadata.META, metadata.toMap());
     }
 
     return namedPropertyValues;
