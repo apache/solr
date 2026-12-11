@@ -1,0 +1,12 @@
+title: >
+  Document field values are no longer included in indexing error messages, since they may leak
+  sensitive data into logs and API responses. To aid debugging, set the log level of
+  org.apache.solr.update.DocumentBuilder to DEBUG to log the offending field values.
+  See "Logging Rejected Field Values" in the reference guide.
+type: fixed
+authors:
+  - name: Jan Høydahl
+    nick: janhoy
+links:
+  - name: SOLR-16155
+    url: https://issues.apache.org/jira/browse/SOLR-16155
