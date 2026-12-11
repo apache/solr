@@ -258,7 +258,7 @@
 
    <field name="payloads" type="payloads" indexed="true" stored="true">
      <meta>
-       <str name="dc:description">Tokens with a float payload, for payload scoring.</str>
+       <str name="dc:description">Tokens with a payload: data indexed with each token, such as a weight for scoring or the position of a word on a scanned page. The payloads field type reads it as a float.</str>
        <str name="dc:format">term|0.9</str>
      </meta>
    </field>
@@ -823,7 +823,7 @@
 
     <fieldType name="payloads" stored="false" indexed="true" class="solr.TextField" >
       <meta>
-        <str name="dc:description">Whitespace-separated tokens with a float payload after a | delimiter. Payloads can influence scoring.</str>
+        <str name="dc:description">Whitespace-separated tokens, each with an optional payload after a | delimiter: data indexed with the token, such as a weight for scoring or the position of a word on a scanned page. This type encodes it as a float; the integer and identity encoders store whole numbers or text.</str>
         <str name="dc:format">term|1.5</str>
       </meta>
       <analyzer>
@@ -905,9 +905,6 @@
       </meta>
     </fieldType>
 
-    <!-- For more information about this and other spatial fields see:
-         https://solr.apache.org/guide/solr/latest/query-guide/spatial-search.html
-    -->
     <fieldType name="location_rpt" class="solr.SpatialRecursivePrefixTreeFieldType"
         geo="true" distErrPct="0.025" maxDistErr="0.001" distanceUnits="kilometers">
       <meta>
@@ -929,8 +926,7 @@
       </meta>
     </fieldType>
 
-   <!-- See https://solr.apache.org/guide/solr/latest/indexing-guide/currencies-exchange-rates.html
-        Parameters:
+   <!-- Parameters:
           amountLongSuffix: Required. Refers to a dynamic field for the raw amount sub-field.
                               The dynamic field must have a field type that extends LongValueFieldType.
                               Note: If you expect to use Atomic Updates, this dynamic field may not be stored.

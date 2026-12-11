@@ -655,9 +655,6 @@
       </meta>
     </fieldType>
 
-    <!-- For more information about this and other spatial fields see:
-         https://solr.apache.org/guide/solr/latest/query-guide/spatial-search.html
-    -->
     <fieldType name="location_rpt" class="solr.SpatialRecursivePrefixTreeFieldType"
                geo="true" distErrPct="0.025" maxDistErr="0.001" distanceUnits="kilometers">
       <meta>
@@ -669,7 +666,7 @@
 
     <fieldType name="delimited_payloads_float" stored="false" indexed="true" class="solr.TextField">
       <meta>
-        <str name="dc:description">Tokens with a float payload after a | delimiter. Payloads can influence scoring.</str>
+        <str name="dc:description">Tokens with a float payload after a | delimiter, such as a weight that the payload_score query parser can use in the score.</str>
         <str name="dc:format">term|1.5</str>
       </meta>
       <analyzer>
@@ -679,7 +676,7 @@
     </fieldType>
     <fieldType name="delimited_payloads_int" stored="false" indexed="true" class="solr.TextField">
       <meta>
-        <str name="dc:description">Tokens with an integer payload after a | delimiter. Payloads can influence scoring.</str>
+        <str name="dc:description">Tokens with an integer payload after a | delimiter, such as a weight that the payload_score query parser can use in the score.</str>
         <str name="dc:format">term|2</str>
       </meta>
       <analyzer>
@@ -689,7 +686,7 @@
     </fieldType>
     <fieldType name="delimited_payloads_string" stored="false" indexed="true" class="solr.TextField">
       <meta>
-        <str name="dc:description">Tokens with a string payload after a | delimiter. Payloads can influence scoring.</str>
+        <str name="dc:description">Tokens with a string payload after a | delimiter, such as a part of speech or the position of a word on a scanned page. The payload_check query parser can match on it.</str>
         <str name="dc:format">term|noun</str>
       </meta>
       <analyzer>

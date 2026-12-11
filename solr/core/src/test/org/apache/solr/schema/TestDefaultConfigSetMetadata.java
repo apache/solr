@@ -16,7 +16,6 @@
  */
 package org.apache.solr.schema;
 
-import static org.apache.solr.handler.designer.SchemaDesignerConstants.MULTILINGUAL_CONFIGSET_NAME;
 import static org.apache.solr.schema.ManagedIndexSchemaFactory.DEFAULT_MANAGED_SCHEMA_RESOURCE_NAME;
 
 import java.io.IOException;
@@ -52,12 +51,7 @@ public class TestDefaultConfigSetMetadata extends SolrTestCase {
 
   @Test
   public void testMultilingualConfigSetIsDescribed() throws IOException {
-    assertSchemaIsDescribed(
-        ExternalPaths.SERVER_HOME
-            .resolve("configsets")
-            .resolve(MULTILINGUAL_CONFIGSET_NAME)
-            .resolve("conf"),
-        Set.of());
+    assertSchemaIsDescribed(ExternalPaths.MULTILINGUAL_CONFIGSET, Set.of());
   }
 
   /** The purpose of sku and _src_ is not evident from the sample data, so they stay undescribed. */
