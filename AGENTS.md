@@ -17,7 +17,7 @@ While README.md and CONTRIBUTING.md are mainly written for humans, this file is 
 
 ## Pull Requests
 
-- Make the PR description follow `.github/PULL_REQUEST_TEMPLATE.md`: keep its sections (Description, Solution, Tests), filling in or marking "N/A" each one
+- Make the PR description follow `.github/PULL_REQUEST_TEMPLATE.md`: keep its sections, filling in or marking "N/A" each one.  Read & follow instructions for JIRA linking.
 
 ## Build and Development Workflow
 
