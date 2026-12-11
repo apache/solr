@@ -101,16 +101,42 @@ Javadocs published for earlier releases are unaffected, so existing links to tho
 
 Searching from any Javadoc page now covers the whole API rather than the one module.
 
-=== CurrencyFieldType sub-fields get docValues
+=== Currency fields: range queries, sorting and `currency()` fixed
 
-With `luceneMatchVersion` 10.6 or later, `CurrencyFieldType` indexes its amount and currency code sub-fields with docValues when their dynamic fields declare them (SOLR-15358).
-It never wrote them before, so with the defaults of schema version 1.7 (docValues on, `uninvertible="false"`), as in `sample_techproducts_configs`, range queries, existence queries, sorting and `currency()` on a currency field failed.
+In schemas with version 1.7, range queries, existence queries, sorting and `currency()` failed on `CurrencyFieldType` fields (SOLR-15358).
+A currency field stores its amount and currency code in two helper fields, the dynamic fields named by `amountLongSuffix` and `codeStrSuffix`.
+Schema 1.7 gives them docValues by default, but Solr never wrote those docValues, and the fallback, uninverting, is off by default.
 
-Configsets with an older `luceneMatchVersion` index as before.
-To fix these queries there, raise `luceneMatchVersion` to 10.6 and reindex into a new collection, or set `docValues="false"` and `uninvertible="true"` on the sub-field dynamic fields.
-Raising `luceneMatchVersion` without reindexing makes Lucene reject new documents, because the documents already in the index have no docValues on those fields.
+From `luceneMatchVersion` 10.6, Solr writes the docValues and these queries work.
+New collections from the default configsets get this automatically.
+Existing collections with an older `luceneMatchVersion` behave as before; to fix them, choose one of the following.
 
-From schema version 1.6, `fl=*` also returns sub-fields with docValues; set `useDocValuesAsStored="false"` on them, as `sample_techproducts_configs` now does.
+==== Recommended: reindex with docValues
+
+Create a new collection with `luceneMatchVersion` 10.6 or later and index all documents into it (see xref:indexing-guide:reindexing.adoc[Reindexing]).
+The values are then read from disk, with no extra heap.
+Also set `useDocValuesAsStored="false"` on the two helper dynamic fields, otherwise `fl=*` returns them.
+
+==== Until you can reindex: uninvert
+
+Turn docValues off and uninverting on for the two helper fields, then switch to docValues at your next reindex.
+Solr builds the values in heap memory: fine for small indexes, costly for large ones.
+For example, with the suffixes `_l_ns` and `_s_ns`:
+
+[source,xml]
+----
+<fieldType name="currency" class="solr.CurrencyFieldType"
+           amountLongSuffix="_l_ns" codeStrSuffix="_s_ns"
+           defaultCurrency="USD" currencyConfig="currency.xml"/>
+
+<!-- before (schema 1.7 defaults): docValues on, uninverting off -->
+<dynamicField name="*_l_ns" type="plong"  indexed="true" stored="false"/>
+<dynamicField name="*_s_ns" type="string" indexed="true" stored="false"/>
+
+<!-- after: docValues off, uninverting on -->
+<dynamicField name="*_l_ns" type="plong"  indexed="true" stored="false" docValues="false" uninvertible="true"/>
+<dynamicField name="*_s_ns" type="string" indexed="true" stored="false" docValues="false" uninvertible="true"/>
+----
 
 == Configuration Changes
 

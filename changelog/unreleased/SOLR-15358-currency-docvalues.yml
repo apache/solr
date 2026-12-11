@@ -1,7 +1,8 @@
 title: >
-  CurrencyFieldType now writes docValues for its sub-fields when they declare them and
-  luceneMatchVersion is 10.6 or later; with schema 1.7 defaults, range queries, sorting and
-  currency() on currency fields failed. Configsets with an older luceneMatchVersion index as before.
+  Range queries, sorting and currency() on CurrencyFieldType fields failed with schema 1.7 defaults,
+  because Solr never wrote docValues for the amount and currency code fields (amountLongSuffix,
+  codeStrSuffix). Solr now writes them when luceneMatchVersion is 10.6 or later; configsets with an
+  older luceneMatchVersion index as before.
 type: fixed
 authors:
   - name: Adrian Antal
