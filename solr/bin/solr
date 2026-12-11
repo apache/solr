@@ -766,7 +766,6 @@ if [ $# -gt 0 ]; then
             fi
 
             SOLR_HOME="$2"
-            PASS_TO_RUN_EXAMPLE+=("--solr-home" "$SOLR_HOME")
             shift 2
         ;;
         --data-home)
@@ -943,16 +942,7 @@ fi
 #
 if [ -n "${EXAMPLE:-}" ] && [ "$SCRIPT_CMD" == "start" ]; then
   if [ -n "${SOLR_HOME:-}" ]; then
-    solr_home_passed=false
-    for arg in "${PASS_TO_RUN_EXAMPLE[@]}"; do
-      if [ "$arg" = "--solr-home" ]; then
-        solr_home_passed=true
-        break
-      fi
-    done
-    if [ "$solr_home_passed" = false ]; then
-      PASS_TO_RUN_EXAMPLE+=("--solr-home" "$SOLR_HOME")
-    fi
+    PASS_TO_RUN_EXAMPLE+=("--solr-home" "$SOLR_HOME")
   fi
   run_tool run_example -e "$EXAMPLE" --server-dir "$SOLR_SERVER_DIR" --url-scheme "$SOLR_URL_SCHEME" "${PASS_TO_RUN_EXAMPLE[@]}"
   exit $?

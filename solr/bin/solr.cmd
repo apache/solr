@@ -518,7 +518,6 @@ IF "%firstChar%"=="-" (
   goto invalid_cmd_line
 )
 set "SOLR_HOME=%~2"
-set "PASS_TO_RUN_EXAMPLE=--solr-home %~2 !PASS_TO_RUN_EXAMPLE!"
 SHIFT
 SHIFT
 goto parse_args
@@ -794,10 +793,7 @@ IF "%STOP_KEY%"=="" set STOP_KEY=solrrocks
 
 IF NOT "%EXAMPLE%"=="" (
   REM Run the requested example
-  echo.!PASS_TO_RUN_EXAMPLE! | findstr /C:"--solr-home" >nul
-  IF ERRORLEVEL 1 IF NOT "!SOLR_HOME!"=="" (
-    set "PASS_TO_RUN_EXAMPLE=--solr-home !SOLR_HOME! !PASS_TO_RUN_EXAMPLE!"
-  )
+  IF NOT "!SOLR_HOME!"=="" set "PASS_TO_RUN_EXAMPLE=--solr-home "!SOLR_HOME!" !PASS_TO_RUN_EXAMPLE!"
 
   "%JAVA%" %SOLR_SSL_OPTS% %AUTHC_OPTS% %SOLR_ZK_CREDS_AND_ACLS% %SOLR_TOOL_OPTS% -Dsolr.install.dir="%SOLR_TIP%" ^
     -Dlog4j.configurationFile="file:///%DEFAULT_SERVER_DIR%\resources\log4j2-console.xml" ^
