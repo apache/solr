@@ -285,13 +285,20 @@ public class MirroringUpdateProcessor extends UpdateRequestProcessor {
   /**
    * Whether the Delete-By-Query is mirrored as Delete-By-Id commands instead of as-is. A query that
    * keeps the descendants of the nested documents it matches is mirrored as-is, because a
-   * Delete-By-Id of a root document also deletes its descendants.
+   * Delete-By-Id of a root document also deletes its descendants. So is a query on a schema whose
+   * unique key can't be read from the index.
    */
   private boolean shouldExpandDbq(DeleteUpdateCommand cmd) {
     return expandDbq != CrossDcConf.ExpandDbq.NONE
         && !cmd.isDeleteById()
         && !"*:*".equals(cmd.query)
-        && deletesDescendants(cmd);
+        && deletesDescendants(cmd)
+        && isReadable(cmd.getReq().getSchema().getUniqueKeyField());
+  }
+
+  /** Whether the values of the field can be read from the index, as stored values or docValues. */
+  private static boolean isReadable(SchemaField field) {
+    return field.stored() || field.hasDocValues();
   }
 
   /**
@@ -364,9 +371,9 @@ public class MirroringUpdateProcessor extends UpdateRequestProcessor {
    * earlier in the same request. The snapshot is taken just before the command is applied, and
    * updates are not blocked in between, so documents that match and are added in that short window
    * are deleted but not mirrored. The ids are mirrored after the command is applied, so a failure
-   * to mirror cannot be retried. A page that fails to be mirrored does not stop the next pages (because
-   * locally they were already applied so this cannot be reversed at the source anyway), and the
-   * request fails after all pages were tried.
+   * to mirror cannot be retried. A page that fails to be mirrored does not stop the next pages
+   * (because locally they were already applied so this cannot be reversed at the source anyway),
+   * and the request fails after all pages were tried.
    */
   private void processExpandDbq(DeleteUpdateCommand cmd) throws IOException {
     RefCounted<SolrIndexSearcher> searcherRef = openSnapshot(cmd.getReq().getCore());
