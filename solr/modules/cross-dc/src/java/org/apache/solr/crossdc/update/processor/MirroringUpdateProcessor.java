@@ -364,7 +364,9 @@ public class MirroringUpdateProcessor extends UpdateRequestProcessor {
    * earlier in the same request. The snapshot is taken just before the command is applied, and
    * updates are not blocked in between, so documents that match and are added in that short window
    * are deleted but not mirrored. The ids are mirrored after the command is applied, so a failure
-   * to mirror cannot be retried.
+   * to mirror cannot be retried. A page that fails to be mirrored does not stop the next pages (because
+   * locally they were already applied so this cannot be reversed at the source anyway), and the
+   * request fails after all pages were tried.
    */
   private void processExpandDbq(DeleteUpdateCommand cmd) throws IOException {
     RefCounted<SolrIndexSearcher> searcherRef = openSnapshot(cmd.getReq().getCore());
@@ -373,7 +375,23 @@ public class MirroringUpdateProcessor extends UpdateRequestProcessor {
       DocSet matches = findMatches(searcher, cmd);
       super.processDelete(cmd); // let this throw to prevent mirroring invalid requests
       producerMetrics.getLocal().inc();
-      forEachPage(searcher, matches, this::sendDeleteByIds);
+      List<SolrException> failures = new ArrayList<>();
+      forEachPage(
+          searcher,
+          matches,
+          ids -> {
+            try {
+              sendDeleteByIds(ids);
+            } catch (SolrException e) {
+              failures.add(e);
+            }
+          });
+      if (!failures.isEmpty()) {
+        throw new SolrException(
+            SERVER_ERROR,
+            "mirror submit failed for " + failures.size() + " pages of ids",
+            failures.getFirst().getCause());
+      }
     } finally {
       searcherRef.decref();
     }
