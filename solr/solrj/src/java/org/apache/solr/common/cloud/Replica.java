@@ -149,6 +149,14 @@ public class Replica extends ZkNodeProps implements MapWriter {
       this.numReplicasPropertyName = numReplicasPropertyName;
     }
 
+    /**
+     * Whether a replica of this type can serve RealTimeGet (RTG), i.e. the latest data including
+     * uncommitted updates. That is an {@link #NRT} replica or the shard leader.
+     */
+    public boolean isRtgCapable(boolean isLeader) {
+      return this == NRT || isLeader;
+    }
+
     public static Type get(String name) {
       return StrUtils.isNullOrEmpty(name) ? NRT : Type.valueOf(name.toUpperCase(Locale.ROOT));
     }
@@ -291,7 +299,10 @@ public class Replica extends ZkNodeProps implements MapWriter {
     return Objects.hash(name);
   }
 
-  /** Also known as coreNodeName. */
+  /**
+   * The replica's name in cluster state, unique within its collection, e.g. {@code core_node3}.
+   * Also known as coreNodeName. Not to be confused with {@link #getCoreName()}.
+   */
   public String getName() {
     return name;
   }
@@ -304,7 +315,10 @@ public class Replica extends ZkNodeProps implements MapWriter {
     return baseUrl;
   }
 
-  /** SolrCore name. */
+  /**
+   * The SolrCore name, unique within its node, e.g. {@code techproducts_shard1_replica_n1}. Not to
+   * be confused with {@link #getName()}.
+   */
   public String getCoreName() {
     return core;
   }

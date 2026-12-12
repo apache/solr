@@ -37,6 +37,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import org.apache.solr.cloud.Overseer.LeaderStatus;
 import org.apache.solr.cloud.OverseerTaskQueue.QueueEvent;
+import org.apache.solr.cloud.api.collections.CollectionHandlingUtils;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.cloud.ZkNodeProps;
@@ -44,6 +45,7 @@ import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.util.ExecutorUtil;
 import org.apache.solr.common.util.IOUtils;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.SolrNamedThreadFactory;
 import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.common.util.Utils;
@@ -344,8 +346,8 @@ public class OverseerTaskProcessor implements SolrInfoBean, Runnable, Closeable 
               // action. In that case, fail the task immediately rather than retrying.
               log.error(
                   "Error occurred while trying to acquire lock for task [{}]", head.getId(), e);
-              NamedList<Object> errResp = new NamedList<>();
-              errResp.add("exception", e.getMessage());
+              NamedList<Object> errResp = new SimpleOrderedMap<>();
+              CollectionHandlingUtils.addExceptionToNamedList(operation, e, errResp);
               OverseerSolrResponse response = new OverseerSolrResponse(errResp);
               if (asyncId != null) {
                 failureMap.put(asyncId, OverseerSolrResponseSerializer.serialize(response));

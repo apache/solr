@@ -26,7 +26,8 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-class OldBackupDirectory implements Comparable<OldBackupDirectory> {
+/** A {@code snapshot.*} backup directory, ordered newest first by its timestamp. */
+public class OldBackupDirectory implements Comparable<OldBackupDirectory> {
   private static final Pattern dirNamePattern = Pattern.compile("^snapshot[.](.*)$");
 
   private URI basePath;

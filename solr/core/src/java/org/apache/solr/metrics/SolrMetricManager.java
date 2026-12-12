@@ -46,6 +46,7 @@ import io.opentelemetry.api.metrics.ObservableLongGauge;
 import io.opentelemetry.api.metrics.ObservableLongMeasurement;
 import io.opentelemetry.api.metrics.ObservableLongUpDownCounter;
 import io.opentelemetry.api.metrics.ObservableMeasurement;
+import io.opentelemetry.sdk.common.InternalTelemetryVersion;
 import io.opentelemetry.sdk.metrics.Aggregation;
 import io.opentelemetry.sdk.metrics.ExemplarFilter;
 import io.opentelemetry.sdk.metrics.InstrumentSelector;
@@ -67,6 +68,7 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.util.IOUtils;
+import org.apache.solr.core.OpenTelemetryConfigurator;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.core.SolrInfoBean;
 import org.apache.solr.core.SolrResourceLoader;
@@ -457,6 +459,7 @@ public class SolrMetricManager {
               var reader = new FilterablePrometheusMetricReader(true, null);
               var builder =
                   SdkMeterProvider.builder()
+                      .setResource(OpenTelemetryConfigurator.getTelemetryResource())
                       .registerMetricReader(reader)
                       .setExemplarFilter(ExemplarFilter.traceBased())
                       .registerView(
@@ -473,6 +476,9 @@ public class SolrMetricManager {
                 builder.registerMetricReader(
                     PeriodicMetricReader.builder(metricExporter)
                         .setInterval(OTLP_EXPORTER_INTERVAL, TimeUnit.MILLISECONDS)
+                        // One reader per registry, all sharing a static ComponentId, means
+                        // identical self-telemetry series that the metrics endpoint rejects
+                        .setInternalTelemetryVersion(InternalTelemetryVersion.LEGACY)
                         .build());
               return new MeterProviderAndReaders(builder.build(), reader);
             })

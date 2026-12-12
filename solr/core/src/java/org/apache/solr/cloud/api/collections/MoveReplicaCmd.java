@@ -44,6 +44,7 @@ import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.CollectionParams;
 import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.Utils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -184,7 +185,7 @@ public class MoveReplicaCmd implements CollApiCmds.CollectionApiCommand {
               REPLICA_PROP, replica.getName());
       removeReplicasProps.getProperties().put(CoreAdminParams.DELETE_DATA_DIR, false);
       removeReplicasProps.getProperties().put(CoreAdminParams.DELETE_INDEX, false);
-      NamedList<Object> deleteResult = new NamedList<>();
+      NamedList<Object> deleteResult = new SimpleOrderedMap<>();
       try {
         new DeleteReplicaCmd(ccc)
             .deleteReplica(
@@ -247,7 +248,7 @@ public class MoveReplicaCmd implements CollApiCmds.CollectionApiCommand {
             ZkStateReader.REPLICA_TYPE,
             replica.getType().name());
 
-    NamedList<Object> addResult = new NamedList<>();
+    NamedList<Object> addResult = new SimpleOrderedMap<>();
     try {
       new AddReplicaCmd(ccc)
           .addReplica(
@@ -270,7 +271,7 @@ public class MoveReplicaCmd implements CollApiCmds.CollectionApiCommand {
       results.add("failure", errorString);
       log.warn("Error adding replica {} - trying to roll back...", addReplicasProps, e);
       addReplicasProps = addReplicasProps.plus(CoreAdminParams.NODE, replica.getNodeName());
-      NamedList<Object> rollback = new NamedList<>();
+      NamedList<Object> rollback = new SimpleOrderedMap<>();
       new AddReplicaCmd(ccc)
           .addReplica(
               adminCmdContext
@@ -303,7 +304,7 @@ public class MoveReplicaCmd implements CollApiCmds.CollectionApiCommand {
       log.debug("--- trying to roll back...");
       // try to roll back
       addReplicasProps = addReplicasProps.plus(CoreAdminParams.NODE, replica.getNodeName());
-      NamedList<Object> rollback = new NamedList<>();
+      NamedList<Object> rollback = new SimpleOrderedMap<>();
       try {
         new AddReplicaCmd(ccc)
             .addReplica(
@@ -370,7 +371,7 @@ public class MoveReplicaCmd implements CollApiCmds.CollectionApiCommand {
             ZkStateReader.REPLICA_TYPE,
             replica.getType().name());
 
-    NamedList<Object> addResult = new NamedList<>();
+    NamedList<Object> addResult = new SimpleOrderedMap<>();
     SolrCloseableLatch countDownLatch = new SolrCloseableLatch(1, ccc.getCloseableToLatchOn());
     ActiveReplicaWatcher watcher = null;
     ZkNodeProps props =
@@ -435,7 +436,7 @@ public class MoveReplicaCmd implements CollApiCmds.CollectionApiCommand {
             COLLECTION_PROP, coll.getName(),
             SHARD_ID_PROP, slice.getName(),
             REPLICA_PROP, replica.getName());
-    NamedList<Object> deleteResult = new NamedList<>();
+    NamedList<Object> deleteResult = new SimpleOrderedMap<>();
     try {
       new DeleteReplicaCmd(ccc)
           .deleteReplica(

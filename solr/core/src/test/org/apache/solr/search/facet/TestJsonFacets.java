@@ -1955,6 +1955,18 @@ public class TestJsonFacets extends SolrTestCaseHS {
         "debug/facet-trace==" // just test for presence, not exact structure / values
         );
 
+    // the facet-trace query description must be serializable (e.g. javabin in distributed mode)
+    // even when the query class isn't public, as with a range on a docValues-only field
+    client.testJQ(
+        params(
+            debugP,
+            "q",
+            "*:*",
+            "json.facet",
+            "{ver:{query:'_version_:[0 TO 9223372036854775807]'}}"),
+        "facets=={ 'count':6, 'ver':{ 'count':6}}",
+        "debug/facet-trace/sub-facet/[0]/query=='_version_:[0 TO 9223372036854775807]'");
+
     // straight query facets
     client.testJQ(
         params(
