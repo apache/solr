@@ -41,6 +41,7 @@ import org.apache.solr.common.cloud.ZkNodeProps;
 import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.handler.component.ShardHandler;
 import org.apache.solr.jersey.JacksonReflectMapWriter;
@@ -175,14 +176,11 @@ public class InstallShardDataCmd implements CollApiCmds.CollectionApiCommand {
       Map<String, Object> successes = (Map<String, Object>) results.get("success");
       failures.forEach(
           (replicaKey, value) -> {
-            successes.put(
-                replicaKey,
-                new NamedList<>(
-                    Map.of(
-                        "explanation",
-                        "Core install failed, but is now recovering from the leader",
-                        "failure",
-                        value)));
+            NamedList<Object> recovering = new SimpleOrderedMap<>();
+            recovering.add(
+                "explanation", "Core install failed, but is now recovering from the leader");
+            recovering.add("failure", value);
+            successes.put(replicaKey, recovering);
           });
       results.remove("failure");
     } else {
