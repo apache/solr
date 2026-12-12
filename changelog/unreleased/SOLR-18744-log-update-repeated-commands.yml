@@ -1,0 +1,9 @@
+title: >
+  The update log line counts its delete-by-query limit (maxNumToLog) per delete-by-query, instead of stopping early when the request has other commands. A request with several delete-by-query, commit or rollback commands no longer fails when tests run with the SimpleOrderedMap unique-key assertion.
+type: fixed
+authors:
+  - name: Ivan Šarić
+    nick: isaric
+links:
+  - name: SOLR-18744
+    url: https://issues.apache.org/jira/browse/SOLR-18744
