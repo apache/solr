@@ -51,6 +51,17 @@ Inside `success` and `failure`, every sub-request now has its own key of the for
 Previously the key was the node name, or `node/replica`, which repeated when a command sent several requests to the same node or core (for example `SPLITSHARD`), so the object held duplicate keys and parsers kept only one of them.
 Clients that parsed these keys to find the node should take the part before the first `/`.
 
+=== V2 APIs ignore `wt`; use the `Accept` header
+
+V2 APIs no longer use the `wt` parameter to choose the response format; it is ignored.
+Send an HTTP `Accept` header instead, such as `Accept: application/xml`.
+Without one, or with `Accept: \*/*`, responses are JSON, except for endpoints with a fixed format such as file-store and replication file downloads.
+`/api/metrics` defaults to Prometheus text; send `Accept: application/openmetrics-text;version=1.0.0` for OpenMetrics.
+Error responses follow `Accept` too, when it names JSON, XML, or javabin.
+SolrJ sends a matching `Accept` header automatically.
+v1 APIs, and the v2 paths that pass through to v1 request handlers such as `select` and `update`, still use `wt`.
+The public `V2ApiUtils.getMediaTypeFromWtParam` method has been removed; plugins that called it should read the `Accept` header instead.
+
 == Removed Features
 
 === Ping Request Handler and SolrJ Ping APIs

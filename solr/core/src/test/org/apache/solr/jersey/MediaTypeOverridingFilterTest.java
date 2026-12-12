@@ -23,10 +23,8 @@ import static jakarta.ws.rs.core.MediaType.APPLICATION_JSON;
 import static jakarta.ws.rs.core.MediaType.APPLICATION_XML;
 import static org.apache.solr.SolrTestCaseJ4.assumeWorkingMockito;
 import static org.apache.solr.SolrTestCaseJ4.params;
-import static org.apache.solr.client.solrj.response.JavaBinResponseParser.JAVABIN_CONTENT_TYPE_V2;
 import static org.apache.solr.common.params.CommonParams.WT;
 import static org.apache.solr.jersey.RequestContextKeys.SOLR_PARAMS;
-import static org.apache.solr.jersey.RequestContextKeys.SOLR_QUERY_REQUEST;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -36,10 +34,8 @@ import jakarta.ws.rs.container.ContainerResponseContext;
 import jakarta.ws.rs.container.ResourceInfo;
 import jakarta.ws.rs.core.MultivaluedHashMap;
 import jakarta.ws.rs.core.MultivaluedMap;
-import java.util.Map;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.handler.admin.api.ReloadCollectionAPI;
-import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.RawResponseWriter;
 import org.glassfish.jersey.process.Inflector;
 import org.glassfish.jersey.server.ExtendedUriInfo;
@@ -53,7 +49,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
-/** Checks v2 response-format negotiation via the 'wt' parameter and 'Accept' header. */
+/** Checks v2 response-format negotiation: 'Accept' is honored and 'wt' is ignored. */
 public class MediaTypeOverridingFilterTest extends SolrTestCase {
 
   @Mock private ResourceInfo resourceInfo;
@@ -91,32 +87,27 @@ public class MediaTypeOverridingFilterTest extends SolrTestCase {
   }
 
   @Test
-  public void testWtFromQueryParamsWithoutSolrQueryRequest() throws Exception {
-    requestHeaders.putSingle(ACCEPT, "text/plain");
-    final Map<String, String> formats =
-        Map.of(
-            "json", APPLICATION_JSON, "xml", APPLICATION_XML, "javabin", JAVABIN_CONTENT_TYPE_V2);
-    for (var format : formats.entrySet()) {
-      responseHeaders.putSingle(CONTENT_TYPE, "text/plain");
-      when(request.getProperty(SOLR_PARAMS)).thenReturn(params(WT, format.getKey()));
+  public void testWtDoesNotOverrideAcceptHeader() throws Exception {
+    requestHeaders.putSingle(ACCEPT, APPLICATION_XML);
+    for (String wt : new String[] {"json", "javabin"}) {
+      when(request.getProperty(SOLR_PARAMS)).thenReturn(params(WT, wt));
 
       filter.filter(request, response);
 
-      assertEquals(format.getKey(), format.getValue(), responseHeaders.getFirst(CONTENT_TYPE));
+      assertEquals(wt, APPLICATION_XML, responseHeaders.getFirst(CONTENT_TYPE));
     }
   }
 
   @Test
-  public void testSolrQueryRequestParamsTakePrecedence() throws Exception {
-    responseHeaders.putSingle(CONTENT_TYPE, "text/plain");
-    final SolrQueryRequest solrRequest = mock(SolrQueryRequest.class);
-    when(solrRequest.getParams()).thenReturn(params(WT, "xml"));
-    when(request.getProperty(SOLR_QUERY_REQUEST)).thenReturn(solrRequest);
-    when(request.getProperty(SOLR_PARAMS)).thenReturn(params(WT, "javabin"));
+  public void testWtWithoutAcceptStillDefaultsToJson() throws Exception {
+    for (String wt : new String[] {"xml", "javabin"}) {
+      responseHeaders.putSingle(CONTENT_TYPE, APPLICATION_XML);
+      when(request.getProperty(SOLR_PARAMS)).thenReturn(params(WT, wt));
 
-    filter.filter(request, response);
+      filter.filter(request, response);
 
-    assertEquals(APPLICATION_XML, responseHeaders.getFirst(CONTENT_TYPE));
+      assertEquals(wt, APPLICATION_JSON, responseHeaders.getFirst(CONTENT_TYPE));
+    }
   }
 
   @Test

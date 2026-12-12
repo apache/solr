@@ -147,14 +147,19 @@ public class V2ApiIntegrationTest extends SolrCloudTestCase {
   }
 
   @Test
-  public void testObeysWtParameterWhenProvided() throws Exception {
+  public void testIgnoresWtParameter() throws Exception {
     final HttpClient httpClient = getRawClient();
     final String url = getListCollectionsUrl();
 
-    final var response = httpClient.GET(url + "?wt=xml");
+    // wt=xml must not beat Accept: application/json
+    final var response =
+        httpClient
+            .newRequest(url + "?wt=xml")
+            .headers(h -> h.add("Accept", "application/json"))
+            .send();
 
     assertEquals(200, response.getStatus());
-    assertEquals("application/xml", response.getHeaders().get("Content-type"));
+    assertEquals("application/json", response.getHeaders().get("Content-type"));
   }
 
   @Test

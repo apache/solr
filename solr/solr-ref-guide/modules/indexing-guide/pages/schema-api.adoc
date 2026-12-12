@@ -859,6 +859,13 @@ You can GET the entire schema, or only portions of it as needed.
 
 To modify the schema, see the previous section <<Modify the Schema>>.
 
+[NOTE]
+====
+The `wt` parameter listed for these endpoints applies only to V1 requests (`/solr/_collection_/schema/...`).
+V2 requests (`/api/collections/_collection_/schema/...`) ignore `wt`; send an `Accept` header such as `application/xml` instead.
+The `schema.xml` format is available only from V1.
+====
+
 === Retrieve the Entire Schema
 
 `GET /_collection_/schema`

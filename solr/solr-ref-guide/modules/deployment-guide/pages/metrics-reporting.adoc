@@ -163,7 +163,7 @@ Metrics collection for index merges can be configured in the `<metrics>` section
 
 == Metrics API
 
-The `/metrics` endpoint natively provides access to all metrics in Prometheus format by default. You can also specify `wt=prometheus` as a parameter for Prometheus format or `wt=openmetrics` for OpenMetrics format. More information on the data models is provided in the sections below.
+The `/metrics` endpoint natively provides access to all metrics in Prometheus format by default. To request OpenMetrics format instead, send the `Accept` header `application/openmetrics-text;version=1.0.0`. The V1 `/admin/metrics` endpoint selects the format with the `wt` parameter instead: `wt=prometheus` or `wt=openmetrics`. More information on the data models is provided in the sections below.
 
 [NOTE]
 ====
@@ -197,7 +197,7 @@ scrape_configs:
 
 === OpenMetrics
 
-OpenMetrics format is available from the `/metrics` endpoint by providing the `wt=openmetrics` parameter or by passing the Accept header `application/openmetrics-text;version=1.0.0`. OpenMetrics is an extension of the Prometheus format that adds additional metadata and exemplars.
+OpenMetrics format is available from the `/metrics` endpoint by passing the `Accept` header `application/openmetrics-text;version=1.0.0`, or from the V1 `/admin/metrics` endpoint with `wt=openmetrics`. OpenMetrics is an extension of the Prometheus format that adds additional metadata and exemplars.
 
 See https://prometheus.io/docs/specs/om/open_metrics_spec/[OpenMetrics Spec] documentation for more information.
 
@@ -218,11 +218,11 @@ scrape_configs:
     metrics_path: "/api/metrics"
     static_configs:
       - targets: ['localhost:8983', 'localhost:7574']
-    params:
-      wt: ['openmetrics']
     scrape_protocols:
       - OpenMetricsText1.0.0
 ----
+
+The `scrape_protocols` setting makes Prometheus send the OpenMetrics `Accept` header.
 
 The Prometheus server must also be started with the command-line parameter `--enable-feature=exemplar-storage` to collect exemplars from OpenMetrics.
 
