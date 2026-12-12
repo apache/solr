@@ -1,0 +1,10 @@
+# See https://github.com/apache/solr/blob/main/dev-docs/changelog.adoc
+title: >
+  The Prometheus metrics endpoint no longer fails with HTTP 500 after managed resources (/schema/managed)
+  are requested on more than one core, and those requests are still counted after a core rename or swap.
+type: fixed # added, changed, fixed, deprecated, removed, dependency_update, security, other
+authors:
+  - name: Amrit Sarkar
+links:
+  - name: SOLR-18749
+    url: https://issues.apache.org/jira/browse/SOLR-18749

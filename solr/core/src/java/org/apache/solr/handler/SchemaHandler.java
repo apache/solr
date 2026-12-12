@@ -69,6 +69,7 @@ public class SchemaHandler extends RequestHandlerBase
   private boolean isImmutableConfigSet = false;
   private SolrRequestHandler managedResourceRequestHandler;
   private SolrMetricsContext parentMetricsContext;
+  private Attributes metricsAttributes;
 
   // java.util factory collections do not accept null values, so we roll our own
   private static final Map<String, String> level2 = new HashMap<>();
@@ -315,25 +316,26 @@ public class SchemaHandler extends RequestHandlerBase
 
   @Override
   public void initializeMetrics(SolrMetricsContext parentContext, Attributes attributes) {
-    // Store parent context so we can use it in inform() to initialize sub-handlers as siblings
-    this.parentMetricsContext = parentContext;
     super.initializeMetrics(parentContext, attributes);
+    this.parentMetricsContext = parentContext;
+    this.metricsAttributes = attributes;
+    initializeManagedResourceMetrics();
   }
 
   @Override
   public void inform(SolrCore core) {
     isImmutableConfigSet = SolrConfigHandler.getImmutable(core);
-    // Only create and initialize the sub-handler if we haven't already
     if (managedResourceRequestHandler == null) {
       this.managedResourceRequestHandler = new ManagedResourceRequestHandler(core.getRestManager());
-      // Initialize metrics for the sub-handler as a sibling (using parent context)
-      // This matches the pattern used in InfoHandler
-      // parentMetricsContext should have been set by initializeMetrics() which is called before
-      // inform()
-      if (parentMetricsContext != null) {
-        managedResourceRequestHandler.initializeMetrics(parentMetricsContext, Attributes.empty());
-        getSolrMetricsContext().registerCloseable(managedResourceRequestHandler);
-      }
+      initializeManagedResourceMetrics();
+    }
+  }
+
+  // Core rename and swap re-initialize metrics and close the previous context
+  private void initializeManagedResourceMetrics() {
+    if (managedResourceRequestHandler != null && parentMetricsContext != null) {
+      managedResourceRequestHandler.initializeMetrics(parentMetricsContext, metricsAttributes);
+      getSolrMetricsContext().registerCloseable(managedResourceRequestHandler);
     }
   }
 
