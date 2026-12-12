@@ -922,6 +922,40 @@ public class BaseTestRuleBasedAuthorizationPlugin extends SolrTestCaseJ4 {
     assertEquals(List.of("'id' is assigned by Solr"), perms.parsedCommands.get(0).getErrors());
   }
 
+  public void testMoveByIdKeepsId() throws IOException {
+    Perms perms = new Perms();
+    perms.runCmd("{set-permission : {name: read, role: a}}", true);
+    perms.runCmd("{set-permission : {name: update, role: a}}", true);
+    perms.runCmd("{set-permission : {name: config-edit, role: a}}", true);
+    Object readId = perms.getVal("permissions[0]/id");
+    Object updateId = perms.getVal("permissions[1]/id");
+    Object configId = perms.getVal("permissions[2]/id");
+
+    perms.runCmd("{update-permission : {id: '" + configId + "', before: 1}}", true);
+    assertEquals(List.of("config-edit", "read", "update"), perms.names());
+    assertEquals(configId, perms.getVal("permissions[0]/id"));
+    assertEquals("a", perms.getVal("permissions[0]/role"));
+    assertEquals(1, perms.getVal("permissions[0]/index"));
+    assertEquals(3, perms.getVal("permissions[2]/index"));
+
+    perms.runCmd("{update-permission : {id: '" + updateId + "', before: 1, role: b}}", true);
+    assertEquals(List.of("update", "config-edit", "read"), perms.names());
+    assertEquals(updateId, perms.getVal("permissions[0]/id"));
+    assertEquals("b", perms.getVal("permissions[0]/role"));
+
+    // before itself leaves the order alone
+    perms.runCmd("{update-permission : {id: '" + updateId + "', before: 1}}", true);
+    assertEquals(List.of("update", "config-edit", "read"), perms.names());
+
+    perms.runCmd("{set-permission : {id: '" + readId + "', name: read, role: c, before: 2}}", true);
+    assertEquals(List.of("update", "read", "config-edit"), perms.names());
+    assertEquals(readId, perms.getVal("permissions[1]/id"));
+    assertEquals("c", perms.getVal("permissions[1]/role"));
+
+    perms.runCmd("{set-permission : {id: nope, name: read, role: a, before: 1}}", false);
+    assertEquals(List.of("No such permission id: nope"), perms.parsedCommands.get(0).getErrors());
+  }
+
   static class Perms {
     Map<String, Object> conf = new HashMap<>();
 

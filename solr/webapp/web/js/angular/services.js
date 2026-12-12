@@ -256,6 +256,8 @@ solrAdminServices.factory('Metrics',
 .factory('LoggingV2', function() { return newV2Api('LoggingApi'); })
 .factory('SystemV2', function() { return newV2Api('SystemApi'); })
 .factory('AliasesV2', function() { return newV2Api('AliasesApi'); })
+.factory('AuthenticationV2', function() { return newV2Api('AuthenticationApi'); })
+.factory('AuthorizationV2', function() { return newV2Api('AuthorizationApi'); })
 .factory('ShardsV2', function() { return newV2Api('ShardsApi'); })
 .factory('ReplicasV2', function() { return newV2Api('ReplicasApi'); })
 .factory('ConfigSetsV2', function() { return newV2Api('ConfigsetsApi'); })
