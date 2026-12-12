@@ -26,6 +26,8 @@
      Note in particular that this test is used by MinimalSchemaTest so
      Anything added to this file needs to work correctly even if there
      is now uniqueKey or defaultSearch Field.
+
+     HIGH-SCRUTINY: shared minimal test config; MinimalSchemaTest and many tests assume it stays small.
   -->
 
 <config>
