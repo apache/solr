@@ -95,6 +95,36 @@ public class TestChildDocTransformer extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void testUncachedChildFilterOfARerankedDoc() throws Exception {
+    createSimpleIndex(); // children 2 to 7 of 1; title foo: 2, 4, 6
+    // the page is read beforehand only for an uncached childFilter; the children of a reranked doc
+    // are given its original score either way
+    assertQ(
+        rerankedChildrenRequest("title:foo"),
+        "count(/response/result/doc/doc/float[@name='originalScore()'])=3");
+    assertQ(
+        rerankedChildrenRequest("{!cache=false}title:foo"),
+        "count(/response/result/doc/doc/float[@name='originalScore()'])=3");
+    assertEquals(
+        h.query(rerankedChildrenRequest("title:foo")),
+        h.query(rerankedChildrenRequest("{!cache=false}title:foo")));
+  }
+
+  private static SolrQueryRequest rerankedChildrenRequest(String childFilter) {
+    return req(
+        "q",
+        "subject:parentDocument",
+        "rq",
+        "{!rerank reRankQuery=$rrq reRankDocs=10 reRankWeight=2}",
+        "rrq",
+        "id:1",
+        "fl",
+        "id,originalScore(),[child parentFilter=\"subject:parentDocument\" childFilter=\""
+            + childFilter
+            + "\" fl=id,originalScore()]");
+  }
+
+  @Test
   public void testSortAndStartOfAnonymousChildren() throws Exception {
     createSimpleIndex(); // children 2 to 7 of 1; title bar: 3, 5, 7
     assertJQ(

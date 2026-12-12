@@ -360,6 +360,51 @@ public class TestChildDocTransformerHierarchy extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void testChildrenOfARerankedDoc() throws Exception {
+    indexSampleData(numberOfDocsPerNestedTest);
+    // each descendant is given what the page says of its root, the original score of a rerank too
+    String response =
+        h.query(
+            req(
+                "q",
+                "id:1",
+                "rq",
+                "{!rerank reRankQuery=$rrq reRankDocs=10 reRankWeight=2}",
+                "rrq",
+                "id:1",
+                "fl",
+                "id, originalScore(), toppings, ingredients, lonely, [child fl=id,originalScore()]",
+                "fq",
+                fqToExcludeNonTestedDocs,
+                "wt",
+                "json"));
+    @SuppressWarnings("unchecked")
+    Map<String, Object> root =
+        ((List<Map<String, Object>>)
+                ((Map<String, Object>) ((Map<?, ?>) Utils.fromJSONString(response)).get("response"))
+                    .get("docs"))
+            .get(0);
+    Object originalScore = root.get("originalScore()");
+    assertNotNull(response, originalScore);
+    assertEquals(response, 6, descendantsWithOriginalScore(root, originalScore));
+  }
+
+  /** How many descendants of the doc have the given original score; fails on any other. */
+  private static int descendantsWithOriginalScore(Map<?, ?> doc, Object originalScore) {
+    int count = 0;
+    for (Object value : doc.values()) {
+      List<?> children = value instanceof List<?> list ? list : List.of(value);
+      for (Object child : children) {
+        if (child instanceof Map<?, ?> childDoc) {
+          assertEquals(childDoc.toString(), originalScore, childDoc.get("originalScore()"));
+          count += 1 + descendantsWithOriginalScore(childDoc, originalScore);
+        }
+      }
+    }
+    return count;
+  }
+
+  @Test
   public void testSortAndStartRefusals() {
     assertQEx(
         "a childFilter does not score",

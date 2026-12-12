@@ -466,22 +466,39 @@ class ChildDocTransformer extends DocTransformer {
    * order. A doc whose children could not be read is left to {@link #transform}, which reports it.
    */
   private void findPageChildren(DocList page) {
-    // each doc with its score, in doc order: the doc in the high bits, the score's bits in the low
-    long[] docsAndScores = new long[page.size()];
+    // what the page's iterator says of each doc, as transform would be given it
+    int size = page.size();
+    float[] scores = new float[size];
+    Float[] originalScores = new Float[size];
+    // each doc with its place on the page, in doc order: the doc in the high bits, the place in the
+    // low
+    long[] docsAndPlaces = new long[size];
     DocIterator iterator = page.iterator();
-    for (int i = 0; i < docsAndScores.length; i++) {
+    for (int i = 0; i < size; i++) {
       int doc = iterator.nextDoc();
-      float score = page.hasScores() ? iterator.score() : 0f;
-      docsAndScores[i] = ((long) doc << 32) | (Float.floatToRawIntBits(score) & 0xFFFFFFFFL);
+      scores[i] = page.hasScores() ? iterator.score() : 0f;
+      originalScores[i] = iterator.originalScore();
+      docsAndPlaces[i] = ((long) doc << 32) | i;
     }
-    Arrays.sort(docsAndScores);
-    IntObjectHashMap<Map<String, List<SolrDocument>>> children =
-        new IntObjectHashMap<>(docsAndScores.length);
-    for (long docAndScore : docsAndScores) {
-      final int doc = (int) (docAndScore >>> 32);
-      final float score = Float.intBitsToFloat((int) docAndScore);
+    Arrays.sort(docsAndPlaces);
+    IntObjectHashMap<Map<String, List<SolrDocument>>> children = new IntObjectHashMap<>(size);
+    for (long docAndPlace : docsAndPlaces) {
+      final int doc = (int) (docAndPlace >>> 32);
+      final int place = (int) docAndPlace;
+      DocIterationInfo docInfo =
+          new DocIterationInfo() {
+            @Override
+            public float score() {
+              return scores[place];
+            }
+
+            @Override
+            public Float originalScore() {
+              return originalScores[place];
+            }
+          };
       try {
-        children.put(doc, findChildren(null, doc, () -> score));
+        children.put(doc, findChildren(null, doc, docInfo));
       } catch (IOException e) {
         // transform finds and reports it
       }
