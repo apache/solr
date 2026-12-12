@@ -136,12 +136,24 @@ Each limit can be changed with a system property or environment variable:
 
 Each value must be a positive whole number; Solr refuses to load schemas when one is not.
 
+The configsets that ship with Solr have metadata.
+They load with limits as low as 16 characters per key, 320 characters per string, 8 entries per element, a nesting depth of 1 and 32768 bytes in total; lower limits can make them fail to load.
+
 A schema over a limit fails to load, and a Schema API change that would go over a limit fails without changing the schema.
 The error message names the property to raise.
 
 The xref:schema-api.adoc[Schema API] returns metadata as a `meta` object in the field's properties when the request has `includeMetadata=true`, and can xref:schema-api.adoc#metadata-in-schema-changes[set it].
 
 `description`, `meta` and `metadata` are not field properties, so they cannot be used as attributes.
+
+The `_default` and `_multilingual` configsets add a `dc:description` to the schema, every field, every dynamic field and every field type, and mark the fields that Solr manages itself with `ext:system`.
+`ext:system` set to `true` on `_version_`, `_root_` and `_nest_path_` says that Solr sets their values when it indexes a document, and that features such as optimistic concurrency and nested documents depend on them.
+Tools can use it, for example, to hide these fields from a list of fields to edit, or to warn before one of them is changed or removed.
+Like all metadata, `ext:system` is not read by Solr itself, and changing it doesn't change how these fields work.
+`sample_techproducts_configs` describes its schema, all its field types and dynamic fields, and the fields whose purpose its sample data shows.
+Where it helps, they also use other DCMI Terms, such as `dc:format` for the syntax of a value, `dc:temporal` for date types, `dc:spatial` for spatial and geospatial types, `dc:conformsTo` for a standard and `dc:language` for a language.
+A key with several values is an `arr`: the `text_cjk` field type analyzes Chinese, Japanese and Korean text, so its metadata has `<arr name="dc:language"><str>zh</str><str>ja</str><str>ko</str></arr>`.
+They show what metadata can say, and you can change or remove them in your own copy.
 
 [NOTE]
 ====
