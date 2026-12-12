@@ -1055,7 +1055,10 @@ public class HttpSolrCall {
       // Re-check the deciding resource through AuthorizationUtils so the outcome is audited once
       AuthorizationUtils.AuthorizationFailure failure =
           AuthorizationUtils.authorize(
-              req, response, cores, readAuthCtx(resource == null ? "/select" : resource, target));
+              req,
+              response,
+              cores,
+              collectionReadAuthCtx(resource == null ? "/select" : resource, target));
       if (failure != null) return failure;
     }
     return null;
@@ -1082,7 +1085,7 @@ public class HttpSolrCall {
   /** The first of {@code /select} and {@code /export} the user may read, or null if neither. */
   private String readableResource(AuthorizationPlugin authzPlugin, List<CollectionRequest> target) {
     for (String resource : List.of("/select", "/export")) {
-      int status = authzPlugin.authorize(readAuthCtx(resource, target)).statusCode;
+      int status = authzPlugin.authorize(collectionReadAuthCtx(resource, target)).statusCode;
       if (status == HttpStatus.OK_200 || status == HttpStatus.ACCEPTED_202) {
         return resource;
       }
@@ -1090,7 +1093,12 @@ public class HttpSolrCall {
     return null;
   }
 
-  private AuthorizationContext readAuthCtx(String resource, List<CollectionRequest> collections) {
+  /**
+   * Builds a READ context for the given collections and resource on behalf of this request's user,
+   * as if they had sent that request directly.
+   */
+  private AuthorizationContext collectionReadAuthCtx(
+      String resource, List<CollectionRequest> collections) {
     return new HttpServletAuthorizationContext(getReq()) {
       @Override
       public SolrParams getParams() {
