@@ -98,6 +98,11 @@ public class RejoinLeaderElection extends CoreAdminAPIBase implements RejoinLead
                 SolrException.ErrorCode.BAD_REQUEST,
                 "Collection and coreNodeName must identify the specified core");
           }
+          if (!cloud.getReplicaType().leaderEligible) {
+            throw new SolrException(
+                SolrException.ErrorCode.BAD_REQUEST,
+                "Replica type " + cloud.getReplicaType() + " does not participate in elections");
+          }
           zkController.rejoinShardLeaderElection(params);
           return new AsyncJerseyResponse();
         });

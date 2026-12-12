@@ -28,6 +28,7 @@ public interface RejoinLeaderElectionApi {
   @POST
   @Operation(
       summary = "Rejoin the leader election for a core.",
+      description = "Requires a SolrCloud replica that participates in shard leader elections.",
       tags = {"node"})
   AsyncJerseyResponse rejoinLeaderElection(
       @RequestBody(description = "Leader election parameters", required = true)
