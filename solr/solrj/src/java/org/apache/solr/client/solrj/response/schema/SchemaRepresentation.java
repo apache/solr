@@ -38,6 +38,8 @@ public class SchemaRepresentation {
 
   private List<Map<String, Object>> copyFields;
 
+  private Map<String, Object> metadata;
+
   public String getName() {
     return name;
   }
@@ -100,5 +102,19 @@ public class SchemaRepresentation {
 
   public void setCopyFields(List<Map<String, Object>> copyFields) {
     this.copyFields = copyFields;
+  }
+
+  /**
+   * The metadata of the schema itself.
+   *
+   * @return the metadata, or null if the schema has none or the request did not ask for it
+   * @see org.apache.solr.client.solrj.request.schema.SchemaRequest#setIncludeMetadata(boolean)
+   */
+  public Map<String, Object> getMetadata() {
+    return metadata;
+  }
+
+  public void setMetadata(Map<String, Object> metadata) {
+    this.metadata = metadata;
   }
 }

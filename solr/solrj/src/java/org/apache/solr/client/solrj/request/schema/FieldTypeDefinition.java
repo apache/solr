@@ -31,6 +31,8 @@ public class FieldTypeDefinition {
 
   private Map<String, Object> similarity;
 
+  private Map<String, Object> metadata;
+
   public FieldTypeDefinition() {}
 
   public Map<String, Object> getAttributes() {
@@ -79,5 +81,28 @@ public class FieldTypeDefinition {
 
   public void setMultiTermAnalyzer(AnalyzerDefinition multiTermAnalyzer) {
     this.multiTermAnalyzer = multiTermAnalyzer;
+  }
+
+  /**
+   * The metadata of the field type.
+   *
+   * @return the metadata; null if none was set, or in a response if the field type has none or the
+   *     request did not ask for it
+   */
+  public Map<String, Object> getMetadata() {
+    return metadata;
+  }
+
+  /**
+   * Sets the metadata that {@link SchemaRequest.AddFieldType} and {@link
+   * SchemaRequest.ReplaceFieldType} send as {@code meta}.
+   *
+   * <p>On a replace, null keeps the metadata that the field type has, an empty map removes it, and
+   * any other map replaces all of it.
+   *
+   * @param metadata string keys with string, number, boolean, map and list values
+   */
+  public void setMetadata(Map<String, Object> metadata) {
+    this.metadata = metadata;
   }
 }

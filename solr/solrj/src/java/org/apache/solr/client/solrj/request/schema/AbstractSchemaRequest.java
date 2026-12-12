@@ -23,7 +23,10 @@ import org.apache.solr.common.params.SolrParams;
 
 public abstract class AbstractSchemaRequest<T extends SolrResponse>
     extends CollectionRequiringSolrRequest<T> {
+  private static final String INCLUDE_METADATA = "includeMetadata";
+
   private final SolrParams params;
+  private Boolean includeMetadata;
 
   public AbstractSchemaRequest(METHOD m, String path) {
     this(m, path, null);
@@ -36,6 +39,14 @@ public abstract class AbstractSchemaRequest<T extends SolrResponse>
 
   @Override
   public SolrParams getParams() {
-    return params;
+    return includeMetadata == null
+        ? params
+        : SolrParams.wrapDefaults(
+            SolrParams.of(INCLUDE_METADATA, includeMetadata.toString()), params);
+  }
+
+  /** Sets the {@code includeMetadata} parameter of a read request. */
+  void includeMetadata(boolean includeMetadata) {
+    this.includeMetadata = includeMetadata;
   }
 }

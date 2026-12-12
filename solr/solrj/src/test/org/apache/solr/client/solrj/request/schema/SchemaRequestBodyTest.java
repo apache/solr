@@ -23,9 +23,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.apache.solr.SolrTestCase;
+import org.apache.solr.common.params.ModifiableSolrParams;
 import org.junit.Test;
 
-/** Pins the JSON bodies that {@link SchemaRequest.Update} requests send to the Schema API. */
+/**
+ * Pins the JSON bodies that {@link SchemaRequest.Update} requests send to the Schema API, and the
+ * parameters of the read requests.
+ */
 public class SchemaRequestBodyTest extends SolrTestCase {
 
   @Test
@@ -93,6 +97,141 @@ public class SchemaRequestBodyTest extends SolrTestCase {
         "add-field":{"name":"f2","type":"string"},\
         "delete-field":{"name":"f0"}}""",
         body(multiUpdate));
+  }
+
+  @Test
+  public void testFieldMetadataBody() throws IOException {
+    Map<String, Object> meta =
+        map("dc:description", "The title", "ext:rank", 3, "ext:tags", List.of("a", "b"));
+    assertJSONEquals(
+        """
+        {"add-field": {"name": "f1", "type": "string",
+          "meta": {"dc:description": "The title", "ext:rank": 3, "ext:tags": ["a", "b"]}}}
+        """,
+        body(new SchemaRequest.AddField(map("name", "f1", "type", "string", "meta", meta))));
+    assertJSONEquals(
+        """
+        {"replace-dynamic-field": {"name": "*_s", "type": "string", "meta": {}}}
+        """,
+        body(
+            new SchemaRequest.ReplaceDynamicField(
+                map("name", "*_s", "type", "string", "meta", Map.of()))));
+  }
+
+  @Test
+  public void testFieldTypeMetadataBody() throws IOException {
+    FieldTypeDefinition fieldType = new FieldTypeDefinition();
+    fieldType.setAttributes(map("name", "text_test", "class", "solr.TextField"));
+    assertJSONEquals(
+        """
+        {"replace-field-type": {"name": "text_test", "class": "solr.TextField"}}
+        """,
+        body(new SchemaRequest.ReplaceFieldType(fieldType)));
+
+    fieldType.setMetadata(map("dc:description", "Plain text", "ext:owner", map("team", "search")));
+    assertJSONEquals(
+        """
+        {"add-field-type": {"name": "text_test", "class": "solr.TextField",
+          "meta": {"dc:description": "Plain text", "ext:owner": {"team": "search"}}}}
+        """,
+        body(new SchemaRequest.AddFieldType(fieldType)));
+
+    fieldType.setMetadata(Map.of());
+    assertJSONEquals(
+        """
+        {"replace-field-type": {"name": "text_test", "class": "solr.TextField", "meta": {}}}
+        """,
+        body(new SchemaRequest.ReplaceFieldType(fieldType)));
+  }
+
+  @Test
+  public void testFieldTypeMetadataReplacesMetaAttribute() throws IOException {
+    FieldTypeDefinition fieldType = new FieldTypeDefinition();
+    fieldType.setAttributes(
+        map("name", "text_test", "class", "solr.TextField", "meta", map("ext:a", "attribute")));
+    assertEquals(
+        """
+        {"add-field-type":{"name":"text_test","class":"solr.TextField","meta":{"ext:a":"attribute"}}}""",
+        body(new SchemaRequest.AddFieldType(fieldType)));
+
+    fieldType.setMetadata(map("ext:a", "metadata"));
+    // compared as text: a JSON parser would hide a second "meta" key
+    assertEquals(
+        """
+        {"add-field-type":{"name":"text_test","class":"solr.TextField","meta":{"ext:a":"metadata"}}}""",
+        body(new SchemaRequest.AddFieldType(fieldType)));
+  }
+
+  @Test
+  public void testSetSchemaMetaBody() throws IOException {
+    assertJSONEquals(
+        """
+        {"set-schema-meta": {"meta": {"dc:title": "Products", "ext:public": true}}}
+        """,
+        body(new SchemaRequest.SetSchemaMeta(map("dc:title", "Products", "ext:public", true))));
+    assertJSONEquals(
+        """
+        {"set-schema-meta": {"meta": {}}}
+        """,
+        body(new SchemaRequest.SetSchemaMeta(Map.of())));
+    expectThrows(IllegalArgumentException.class, () -> new SchemaRequest.SetSchemaMeta(null));
+  }
+
+  @Test
+  public void testSetSchemaMetaInMultiUpdate() throws IOException {
+    SchemaRequest.MultiUpdate multiUpdate =
+        new SchemaRequest.MultiUpdate(
+            List.of(
+                new SchemaRequest.AddField(map("name", "f1", "type", "string")),
+                new SchemaRequest.SetSchemaMeta(map("dc:title", "Products"))));
+    assertJSONEquals(
+        """
+        {"add-field": {"name": "f1", "type": "string"},
+         "set-schema-meta": {"meta": {"dc:title": "Products"}}}
+        """,
+        body(multiUpdate));
+  }
+
+  @Test
+  public void testIncludeMetadataParam() {
+    assertNull(new SchemaRequest().getParams().get("includeMetadata"));
+
+    SchemaRequest schemaRequest = new SchemaRequest();
+    schemaRequest.setIncludeMetadata(true);
+    assertEquals("true", schemaRequest.getParams().get("includeMetadata"));
+    schemaRequest.setIncludeMetadata(false);
+    assertEquals("false", schemaRequest.getParams().get("includeMetadata"));
+
+    SchemaRequest.Fields fields = new SchemaRequest.Fields();
+    fields.setIncludeMetadata(true);
+    SchemaRequest.Field field = new SchemaRequest.Field("f1");
+    field.setIncludeMetadata(true);
+    SchemaRequest.DynamicFields dynamicFields = new SchemaRequest.DynamicFields();
+    dynamicFields.setIncludeMetadata(true);
+    SchemaRequest.DynamicField dynamicField = new SchemaRequest.DynamicField("*_s");
+    dynamicField.setIncludeMetadata(true);
+    SchemaRequest.FieldTypes fieldTypes = new SchemaRequest.FieldTypes();
+    fieldTypes.setIncludeMetadata(true);
+    SchemaRequest.FieldType fieldType = new SchemaRequest.FieldType("string");
+    fieldType.setIncludeMetadata(true);
+    for (AbstractSchemaRequest<?> request :
+        List.of(fields, field, dynamicFields, dynamicField, fieldTypes, fieldType)) {
+      assertEquals(request.getPath(), "true", request.getParams().get("includeMetadata"));
+    }
+  }
+
+  @Test
+  public void testIncludeMetadataKeepsTheCallersParams() {
+    ModifiableSolrParams callersParams = new ModifiableSolrParams().set("showDefaults", "true");
+    SchemaRequest.Fields fields = new SchemaRequest.Fields(callersParams);
+    fields.setIncludeMetadata(true);
+    assertEquals("true", fields.getParams().get("showDefaults"));
+    assertEquals("true", fields.getParams().get("includeMetadata"));
+    assertNull(callersParams.get("includeMetadata"));
+
+    callersParams.set("showDefaults", "false").set("includeMetadata", "false");
+    assertEquals("false", fields.getParams().get("showDefaults"));
+    assertEquals("true", fields.getParams().get("includeMetadata"));
   }
 
   private static String body(SchemaRequest.Update request) throws IOException {

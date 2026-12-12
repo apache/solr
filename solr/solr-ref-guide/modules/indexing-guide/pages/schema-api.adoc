@@ -739,6 +739,30 @@ Solr does not work out whether other changes need a reindex, so the absence of t
 
 A request that changes metadata still reloads the core, like any other command except the additions listed in <<Modify the Schema>>.
 
+==== Metadata in SolrJ
+
+The SolrJ schema requests send and read metadata as maps.
+Fields and dynamic fields take `meta` as an entry of their attribute map, field types have `FieldTypeDefinition.setMetadata`, and `SchemaRequest.SetSchemaMeta` sets the metadata of the schema.
+The read requests return metadata only after `setIncludeMetadata(true)`.
+
+[source,java]
+----
+Map<String, Object> field = new LinkedHashMap<>();
+field.put("name", "sell_by");
+field.put("type", "pdate");
+field.put("meta", Map.of("dc:description", "Last day the product is sold"));
+new SchemaRequest.AddField(field).process(client, "techproducts");
+
+SchemaRequest.Field request = new SchemaRequest.Field("sell_by");
+request.setIncludeMetadata(true);
+Map<String, Object> read = request.process(client, "techproducts").getField();
+Map<String, Object> metadata = SchemaResponse.getMetadata(read);
+----
+
+`SchemaRepresentation.getMetadata()` and `FieldTypeDefinition.getMetadata()` return the metadata of the schema and of a field type.
+A replace request keeps, replaces or removes metadata as described in <<Replacing an Element Keeps Its Metadata>>: leave `meta` out, or the field type metadata `null`, to keep it.
+`SchemaResponse.UpdateResponse.getReindexRequired()` returns `false` after a metadata-only change and `null` otherwise.
+
 === Multiple Commands in a Single POST
 
 It is possible to perform one or more add requests in a single command.
