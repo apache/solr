@@ -34,6 +34,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -169,7 +170,11 @@ public class AddReplicaCmd implements CollApiCmds.CollectionApiCommand {
     ZkStateReader zkStateReader = ccc.getZkStateReader();
 
     final ShardRequestTracker shardRequestTracker =
-        CollectionHandlingUtils.asyncRequestTracker(adminCmdContext, ccc);
+        CollectionHandlingUtils.requestTracker(
+            Objects.requireNonNullElse(adminCmdContext.getAsyncId(), ADDREPLICA.toLower()),
+            adminCmdContext.getLockId(),
+            ccc.getAdminPath(),
+            ccc);
     for (CreateReplica createReplica : createReplicas) {
       assert createReplica.coreName != null;
       ModifiableSolrParams params =
@@ -183,6 +188,12 @@ public class AddReplicaCmd implements CollApiCmds.CollectionApiCommand {
         () -> {
           shardRequestTracker.processResponses(
               results, shardHandler, true, "ADDREPLICA failed to create replica");
+          if (adminCmdContext.getAsyncId() == null && results.get("failure") != null) {
+            throw new SolrException(
+                SolrException.ErrorCode.SERVER_ERROR,
+                "ADDREPLICA failed to create replica: "
+                    + Utils.toJSONString(results.get("failure")));
+          }
           for (CreateReplica replica : createReplicas) {
             CollectionHandlingUtils.waitForCoreNodeName(
                 collectionName, replica.node, replica.coreName, ccc.getZkStateReader());

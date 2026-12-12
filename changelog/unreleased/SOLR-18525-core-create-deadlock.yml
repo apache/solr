@@ -1,5 +1,5 @@
 # See https://github.com/apache/solr/blob/main/dev-docs/changelog.adoc
-title: Fix core create hanging forever when its replica is removed from cluster state during registration
+title: ADDREPLICA now keeps the shard lock until its core create finishes, so a DELETEREPLICA can no longer remove the replica mid-create and hang it
 type: fixed
 authors:
   - name: Amrit Sarkar

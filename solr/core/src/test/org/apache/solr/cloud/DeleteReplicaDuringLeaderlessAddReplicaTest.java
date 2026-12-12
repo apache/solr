@@ -35,9 +35,8 @@ import org.junit.Test;
 
 /**
  * ADDREPLICA to a shard with no leader leaves the new core in {@code ZkController.register},
- * waiting for a leader, after the ADDREPLICA request times out and releases its lock. A
- * DELETEREPLICA then removes the replica from cluster state, and once the leader comes back the
- * core create must finish and the core must be unloaded.
+ * waiting for a leader, long after the client request times out. A DELETEREPLICA for that replica
+ * must not run until the core create ends, and must then remove the core.
  */
 public class DeleteReplicaDuringLeaderlessAddReplicaTest extends SolrCloudTestCase {
 
@@ -82,8 +81,7 @@ public class DeleteReplicaDuringLeaderlessAddReplicaTest extends SolrCloudTestCa
     cluster.stopJettySolrRunner(nodeA);
     cluster.waitForJettyToStop(nodeA);
 
-    // sync requests, as with async ones the Collection API polls the core admin request and keeps
-    // the shard lock; a sync request gives up after socketTimeout and releases it
+    // sync requests, which time out on the client after socketTimeout
     executor.submit(
         () ->
             CollectionAdminRequest.addReplicaToShard(collection, "shard1")
@@ -102,15 +100,23 @@ public class DeleteReplicaDuringLeaderlessAddReplicaTest extends SolrCloudTestCa
         () ->
             CollectionAdminRequest.deleteReplica(collection, "shard1", added.getName())
                 .process(cluster.getSolrClient()));
+    expectThrows(
+        TimeoutException.class,
+        "DELETEREPLICA removed the replica while its core create was still running",
+        () ->
+            new TimeOut(STATE_TIMEOUT_SEC, TimeUnit.SECONDS, TimeSource.NANO_TIME)
+                .waitFor(
+                    "Replica still present",
+                    () -> getCollectionState(collection).getReplica(added.getName()) == null));
+
+    cluster.startJettySolrRunner(nodeA);
+    cluster.waitForActiveCollection(collection, 1, 1);
     waitForState(
         "Replica never removed by DELETEREPLICA",
         collection,
         STATE_TIMEOUT_SEC,
         TimeUnit.SECONDS,
         c -> c != null && c.getReplica(added.getName()) == null);
-
-    cluster.startJettySolrRunner(nodeA);
-    cluster.waitForActiveCollection(collection, 1, 1);
 
     try {
       new TimeOut(COMPLETION_TIMEOUT_SEC, TimeUnit.SECONDS, TimeSource.NANO_TIME)
