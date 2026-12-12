@@ -1,0 +1,29 @@
+name: PR Merge Ready Trigger
+
+# Notes the PR number when a committer approves a PR, for pr-merge-ready.yml (which runs on
+# completion of this workflow). This workflow has no secrets or write access and runs the
+# definition from the PR when the PR is from a fork, so it only passes along the number;
+# pr-merge-ready.yml treats it as untrusted and re-checks everything through the API.
+on:
+  pull_request_review:
+    types:
+      - submitted
+
+permissions: {}
+
+jobs:
+  approved:
+    if: |
+      github.event.review.state == 'approved' &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.review.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Record the PR number
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: echo "$PR_NUMBER" > pr_number
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: pr-number
+          path: pr_number
