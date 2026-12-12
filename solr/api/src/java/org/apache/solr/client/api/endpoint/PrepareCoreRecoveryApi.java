@@ -32,7 +32,7 @@ public interface PrepareCoreRecoveryApi {
       tags = {"cores"})
   AsyncJerseyResponse prepareCoreRecovery(
       @PathParam("coreName") String coreName,
-      @RequestBody(description = "Recovery preparation parameters")
+      @RequestBody(description = "Recovery preparation parameters", required = true)
           PrepareCoreRecoveryRequestBody requestBody)
       throws Exception;
 }

@@ -18,14 +18,18 @@
 package org.apache.solr.handler.admin.api;
 
 import java.time.Duration;
+import java.util.concurrent.TimeUnit;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.CoresApi;
+import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.NodeApi;
 import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.util.TimeSource;
+import org.apache.solr.update.DefaultSolrCoreState;
+import org.apache.solr.util.LogListener;
 import org.apache.solr.util.TimeOut;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -49,6 +53,16 @@ public class CoreRecoveryV2IntegrationTest extends SolrCloudTestCase {
   @Test
   public void testRequestCoreRecoveryIsRouted() throws Exception {
     assertFailure("/cores/missingCore/request-recovery", "{}", "Unable to locate core");
+    final var legacy =
+        new GenericSolrRequest(
+            SolrRequest.METHOD.GET,
+            "/admin/cores",
+            SolrRequest.SolrRequestType.ADMIN,
+            params("action", "REQUESTRECOVERY", "core", "missingCore"));
+    assertEquals(
+        400,
+        expectThrows(RemoteSolrException.class, () -> legacy.process(cluster.getSolrClient()))
+            .code());
   }
 
   @Test
@@ -102,11 +116,16 @@ public class CoreRecoveryV2IntegrationTest extends SolrCloudTestCase {
     waitForTask(prepId);
 
     final var recovery = new CoresApi.RequestCoreRecovery(replica.getCoreName());
+    try (var recoveryLog =
+        LogListener.info(DefaultSolrCoreState.class).substring("Running recovery")) {
+      assertNull(recovery.process(cluster.getSolrClient()).requestId);
+      assertNotNull("Recovery worker did not start", recoveryLog.pollMessage(30, TimeUnit.SECONDS));
+    }
     final String recoveryId = "recovery-" + random().nextLong();
     recovery.setAsync(recoveryId);
     assertEquals(recoveryId, recovery.process(cluster.getSolrClient()).requestId);
     waitForTask(recoveryId);
-    cluster.waitForActiveCollection(collection, 1, 1);
+    // The command tracker acknowledges dispatch. Recovery itself runs on another executor.
   }
 
   private static void waitForTask(String id) throws Exception {
@@ -137,6 +156,7 @@ public class CoreRecoveryV2IntegrationTest extends SolrCloudTestCase {
         expectThrows(
             RemoteSolrException.class,
             () -> request(path, payload).process(cluster.getSolrClient()));
+    assertEquals(404, error.code());
     assertTrue(error.getMessage(), error.getMessage().contains(expected));
   }
 }

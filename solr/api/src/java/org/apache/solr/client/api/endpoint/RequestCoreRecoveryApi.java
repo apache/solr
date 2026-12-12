@@ -27,7 +27,8 @@ import org.apache.solr.client.api.model.AsyncJerseyResponse;
 public interface RequestCoreRecoveryApi {
   @POST
   @Operation(
-      summary = "Request recovery for a core.",
+      summary = "Request recovery for a SolrCloud core.",
+      description = "Acknowledges dispatch of recovery. Recovery itself runs in the background.",
       tags = {"cores"})
   AsyncJerseyResponse requestCoreRecovery(
       @PathParam("coreName") String coreName, @QueryParam("async") String asyncId) throws Exception;

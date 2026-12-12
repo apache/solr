@@ -88,7 +88,7 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
         requestBody.async,
         "preprecovery",
         () -> {
-          prepare(coreName, requestBody);
+          prepare(coreName, requestBody, ErrorCode.NOT_FOUND);
           return new AsyncJerseyResponse();
         });
   }
@@ -102,11 +102,12 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
     body.checkLive = params.getBool("checkLive");
     body.onlyIfLeader = params.getBool("onlyIfLeader");
     body.onlyIfLeaderActive = params.getBool("onlyIfLeaderActive");
-    prepare(params.get(CORE, ""), body);
+    prepare(params.get(CORE, ""), body, ErrorCode.BAD_REQUEST);
     return new AsyncJerseyResponse();
   }
 
-  private void prepare(String cname, PrepareCoreRecoveryRequestBody body) throws Exception {
+  private void prepare(String cname, PrepareCoreRecoveryRequestBody body, ErrorCode missingCoreCode)
+      throws Exception {
     assert TestInjection.injectPrepRecoveryOpPauseForever();
     String nodeName = body.nodeName;
     String coreNodeName = body.coreNodeName;
@@ -128,8 +129,7 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
     String collectionName;
     CloudDescriptor cloudDescriptor;
     try (SolrCore core = coreContainer.getCore(cname)) {
-      if (core == null)
-        throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "core not found: " + cname);
+      if (core == null) throw new SolrException(missingCoreCode, "core not found: " + cname);
       collectionName = core.getCoreDescriptor().getCloudDescriptor().getCollectionName();
       cloudDescriptor = core.getCoreDescriptor().getCloudDescriptor();
     }
@@ -150,8 +150,7 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
 
                 try (SolrCore core = coreContainer.getCore(cname)) {
                   if (core == null)
-                    throw new SolrException(
-                        SolrException.ErrorCode.BAD_REQUEST, "core not found: " + cname);
+                    throw new SolrException(missingCoreCode, "core not found: " + cname);
                   if (onlyIfLeader != null && onlyIfLeader) {
                     if (!core.getCoreDescriptor().getCloudDescriptor().isLeader()) {
                       throw new SolrException(

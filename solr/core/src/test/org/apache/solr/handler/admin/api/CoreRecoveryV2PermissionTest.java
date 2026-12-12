@@ -68,7 +68,7 @@ public class CoreRecoveryV2PermissionTest extends SolrCloudTestCase {
         }) {
       assertEquals(example[0], 403, execute(example, "reader").code());
       // Editor gets through authorization to the resource's own missing-input/core validation.
-      assertEquals(example[0], 400, execute(example, "editor").code());
+      assertEquals(example[0], 404, execute(example, "editor").code());
     }
   }
 

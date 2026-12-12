@@ -20,15 +20,19 @@ import static org.apache.solr.common.params.CoreAdminParams.CORE;
 import static org.apache.solr.security.PermissionNameProvider.Name.CORE_EDIT_PERM;
 
 import jakarta.inject.Inject;
+import java.lang.invoke.MethodHandles;
 import org.apache.solr.client.api.endpoint.RequestCoreRecoveryApi;
 import org.apache.solr.client.api.model.AsyncJerseyResponse;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.common.SolrException.ErrorCode;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.handler.admin.CoreAdminHandler;
 import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * V2 API for the v1 /admin/cores?action=requestrecovery command.
@@ -36,6 +40,7 @@ import org.apache.solr.response.SolrQueryResponse;
  * <p>This API is equivalent to the v1 CoreAdmin 'requestCoreRecovery' command.
  */
 public class RequestCoreRecovery extends CoreAdminAPIBase implements RequestCoreRecoveryApi {
+  private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
   @Inject
   public RequestCoreRecovery(
@@ -50,17 +55,29 @@ public class RequestCoreRecovery extends CoreAdminAPIBase implements RequestCore
   @PermissionName(CORE_EDIT_PERM)
   public AsyncJerseyResponse requestCoreRecovery(String coreName, String asyncId) throws Exception {
     ensureRequiredParameterProvided(CORE, coreName);
+    if (!coreContainer.isZooKeeperAware()) {
+      throw new SolrException(ErrorCode.BAD_REQUEST, "Only valid for SolrCloud");
+    }
 
     final var response = instantiateJerseyResponse(AsyncJerseyResponse.class);
     response.requestId = asyncId;
-    return runCoreTask(response, coreName, asyncId, "requestrecovery", () -> recover(coreName));
+    return runCoreTask(
+        response,
+        coreName,
+        asyncId,
+        "requestrecovery",
+        () -> recover(coreName, ErrorCode.NOT_FOUND));
   }
 
   public AsyncJerseyResponse recover(String coreName) {
+    return recover(coreName, ErrorCode.BAD_REQUEST);
+  }
+
+  private AsyncJerseyResponse recover(String coreName, ErrorCode missingCoreCode) {
+    log.info("It has been requested that we recover: core={}", coreName);
     try (SolrCore core = coreContainer.getCore(coreName)) {
       if (core == null)
-        throw new SolrException(
-            SolrException.ErrorCode.BAD_REQUEST, "Unable to locate core " + coreName);
+        throw new SolrException(missingCoreCode, "Unable to locate core " + coreName);
       core.getUpdateHandler()
           .getSolrCoreState()
           .doRecovery(coreContainer, core.getCoreDescriptor());
