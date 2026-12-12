@@ -35,7 +35,7 @@ jobs:
     if: |
       github.event.pull_request.draft == false &&
       github.event.pull_request.user.login != 'solrbot'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 10
     continue-on-error: true  # advisory: never put a red X on a PR
 
@@ -106,7 +106,7 @@ jobs:
     name: Post the triage comment
     needs: judge
     if: needs.judge.outputs.result != ''
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
 
     permissions:

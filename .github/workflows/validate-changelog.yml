@@ -23,6 +23,7 @@ jobs:
     # this check only validates the structure of entries that are present.
     if: github.event.pull_request.user.login != 'solrbot'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
 
     permissions:
       contents: read
