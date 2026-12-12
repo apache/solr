@@ -66,6 +66,61 @@ public class TestChildDocTransformer extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void testEmptyIndex() {
+    // nothing to read beforehand for an empty page of an empty index
+    assertQ(
+        req(
+            "q",
+            "*:*",
+            "fl",
+            "*,[child parentFilter=\"subject:parentDocument\" childFilter=\"{!cache=false}title:foo\"]"),
+        "//*[@numFound='0']");
+  }
+
+  @Test
+  public void testUncachedChildFilterMatchesCachedChildFilter() throws Exception {
+    createSimpleIndex();
+    // without a parentFilter each doc's children are matched on their own, with one the page's are
+    for (String parentFilter : new String[] {"", " parentFilter=\"subject:parentDocument\""}) {
+      for (String filter : new String[] {"title:foo", "title:bar", "*:* -title:foo"}) {
+        for (String limit : new String[] {"", " limit=1"}) {
+          String rest = "\"" + parentFilter + limit + "]";
+          assertEquals(
+              filter + parentFilter + limit,
+              h.query(childFilterRequest("[child childFilter=\"" + filter + rest)),
+              h.query(childFilterRequest("[child childFilter=\"{!cache=false}" + filter + rest)));
+        }
+      }
+    }
+  }
+
+  @Test
+  public void testSortAndStartOfAnonymousChildren() throws Exception {
+    createSimpleIndex(); // children 2 to 7 of 1; title bar: 3, 5, 7
+    assertJQ(
+        req(
+            "q",
+            "id:1",
+            "fl",
+            "id, [child childFilter=\"title:bar\" sort=\"id desc\" start=1 limit=1 fl=id]"),
+        "/response/docs/[0]/_childDocuments_==[{'id':'5'}]");
+  }
+
+  private static SolrQueryRequest childFilterRequest(String transformer) {
+    return req(
+        "q",
+        "*:*",
+        "fq",
+        "subject:\"parentDocument\" ",
+        "fl",
+        "*," + transformer,
+        "wt",
+        "json",
+        "omitHeader",
+        "true");
+  }
+
+  @Test
   public void testAllParams() throws Exception {
     createSimpleIndex();
     testChildDoctransformerJSON();

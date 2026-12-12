@@ -16,10 +16,15 @@
  */
 package org.apache.solr.response.transform;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -27,6 +32,7 @@ import org.apache.lucene.index.IndexableField;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.common.util.Utils;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.BasicResultContext;
 import org.apache.solr.util.RandomNoReverseMergePolicyFactory;
@@ -98,6 +104,295 @@ public class TestChildDocTransformerHierarchy extends SolrTestCaseJ4 {
             "*, _nest_path_, [child childFilter='type_s:Regular OR type_s:Chocolate']",
             "fq",
             fqToExcludeNonTestedDocs));
+  }
+
+  @Test
+  public void testUncachedChildFilterMatchesCachedChildFilter() throws Exception {
+    indexSampleData(numberOfDocsPerNestedTest);
+    String[] filters = {
+      "type_s:Regular",
+      "name_s:cocoa",
+      "type_s:Regular OR type_s:Chocolate",
+      "*:* -type_s:Regular",
+      "toppings/type_s:Regular",
+      "toppings/ingredients/name_s:cocoa"
+    };
+    for (String query : new String[] {"type_s:donut", "type_s:Regular"}) {
+      for (String filter : filters) {
+        for (String limit :
+            new String[] {
+              "",
+              " limit=1",
+              " limit=2",
+              " sort='id_i desc'",
+              " sort='id_i asc' start=1",
+              " sort='id_i desc' start=1 limit=1"
+            }) {
+          assertEquals(
+              query + " " + filter + limit,
+              h.query(childFilterRequest(query, "'" + filter + "'" + limit)),
+              h.query(childFilterRequest(query, "'{!cache=false}" + filter + "'" + limit)));
+        }
+      }
+    }
+  }
+
+  @Test
+  public void testSortAndStart() throws Exception {
+    indexSampleData(numberOfDocsPerNestedTest);
+    // root 1: lonely 2 (lonelyGrandChild 3), toppings Regular 4 (cocoa 5), Chocolate 6 (cocoa 7, 8)
+
+    // siblings in sort order
+    assertJQ(
+        sortRequest("childFilter='toppings/type_s:*' sort='id_i desc'"),
+        "/response/docs/[0]/toppings/[0]/id=='6'",
+        "/response/docs/[0]/toppings/[1]/id=='4'");
+
+    // start skips matched descendants in sort order
+    assertJQ(
+        sortRequest("childFilter='toppings/type_s:*' sort='id_i desc' start=1"),
+        "/response/docs/[0]/toppings==[{'id':'4'}]");
+
+    // the page is taken over every matched descendant; ancestors are added, and not counted
+    assertJQ(
+        sortRequest("sort='id_i desc' start=1 limit=2"),
+        "/response/docs/[0]/toppings==[{'id':'6','ingredients':[{'id':'7'}]}]",
+        "!/response/docs/[0]/lonely/id=='2'");
+    assertJQ(
+        sortRequest("childFilter='name_s:cocoa' sort='id_i asc' limit=1"),
+        "/response/docs/[0]/toppings==[{'id':'4','ingredients':[{'id':'5'}]}]");
+
+    // an ancestor is placed as its best ranked descendant
+    assertJQ(
+        sortRequest("childFilter='name_s:cocoa' sort='id_i desc'"),
+        "/response/docs/[0]/toppings=="
+            + "[{'id':'6','ingredients':[{'id':'8'},{'id':'7'}]},{'id':'4','ingredients':[{'id':'5'}]}]");
+
+    // start alone keeps index order
+    assertJQ(
+        sortRequest("childFilter='name_s:cocoa' start=1"),
+        "/response/docs/[0]/toppings==[{'id':'6','ingredients':[{'id':'7'},{'id':'8'}]}]");
+  }
+
+  /** Random hierarchies of several levels against a model of what [child] returns. */
+  @Test
+  public void testRandomHierarchiesAgainstAModel() throws Exception {
+    List<Node> roots = new ArrayList<>();
+    for (int i = 0, n = atLeast(12); i < n; i++) {
+      Node root = randomNode(null, 0);
+      roots.add(root);
+      updateJ("{\"add\":{\"doc\":" + Utils.toJSONString(root.toJson()) + "}}", null);
+      if (random().nextBoolean()) {
+        assertU(commit()); // several segments
+      }
+    }
+    assertU(commit());
+
+    for (Node root : roots) {
+      List<Node> results = new ArrayList<>(List.of(root));
+      List<Node> descendants = root.descendants();
+      for (int i = 0; i < 2 && !descendants.isEmpty(); i++) {
+        results.add(descendants.get(random().nextInt(descendants.size())));
+      }
+      for (Node result : results) {
+        String color = COLORS[random().nextInt(COLORS.length)];
+        String filter = (random().nextBoolean() ? "{!cache=false}" : "") + "color_s:" + color;
+        Comparator<Node> order = null;
+        String params = "";
+        int start = 0;
+        int limit = Integer.MAX_VALUE;
+        if (random().nextInt(4) > 0) { // otherwise: no sort, start nor limit
+          boolean descending = random().nextBoolean();
+          order = Comparator.comparingInt(node -> descending ? -node.id : node.id);
+          start = random().nextInt(4);
+          limit = 1 + random().nextInt(5);
+          params =
+              " sort='id_i "
+                  + (descending ? "desc" : "asc")
+                  + "' start="
+                  + start
+                  + " limit="
+                  + limit;
+        }
+        String json =
+            h.query(
+                req(
+                    "q",
+                    "id:" + result.id,
+                    "fl",
+                    "id, a, b, c, [child childFilter='" + filter + "'" + params + " fl=id]",
+                    "wt",
+                    "json",
+                    "omitHeader",
+                    "true"));
+        Map<?, ?> response = (Map<?, ?>) ((Map<?, ?>) Utils.fromJSONString(json)).get("response");
+        Map<?, ?> doc = (Map<?, ?>) ((List<?>) response.get("docs")).get(0);
+        assertEquals(
+            "doc " + result.id + " of root " + root.id + ", " + filter + params,
+            expected(result, color, order, start, limit),
+            normalized(doc));
+      }
+    }
+  }
+
+  private static final String[] COLORS = {"red", "blue", "green"};
+
+  /** A document of a random hierarchy: lists of children in "a" and "b", a single child in "c". */
+  private static final class Node {
+    final int id = id();
+    final String color = COLORS[random().nextInt(COLORS.length)];
+    final Map<String, List<Node>> children = new LinkedHashMap<>();
+
+    Map<String, Object> toJson() {
+      Map<String, Object> json = new LinkedHashMap<>();
+      json.put("id", String.valueOf(id));
+      json.put("color_s", color);
+      for (Map.Entry<String, List<Node>> field : children.entrySet()) {
+        if (field.getKey().equals("c")) {
+          json.put("c", field.getValue().get(0).toJson());
+        } else {
+          json.put(field.getKey(), field.getValue().stream().map(Node::toJson).toList());
+        }
+      }
+      return json;
+    }
+
+    List<Node> descendants() {
+      List<Node> all = new ArrayList<>();
+      for (List<Node> list : children.values()) {
+        for (Node child : list) {
+          all.add(child);
+          all.addAll(child.descendants());
+        }
+      }
+      return all;
+    }
+  }
+
+  private static Node randomNode(Node parent, int depth) {
+    Node node = new Node();
+    if (depth < 4) {
+      for (String field : new String[] {"a", "b"}) {
+        for (int i = random().nextInt(3); i > 0; i--) {
+          node.children
+              .computeIfAbsent(field, f -> new ArrayList<>())
+              .add(randomNode(node, depth + 1));
+        }
+      }
+      if (random().nextInt(10) < 3) {
+        node.children.put("c", List.of(randomNode(node, depth + 1)));
+      }
+    }
+    return node;
+  }
+
+  /**
+   * What [child] returns under {@code result}: the matched descendants on the page ({@code start}
+   * and {@code limit} in {@code order}; all of them without an order), with their ancestors; the
+   * children of each in {@code order} of their best ranked descendant, or else in index order.
+   */
+  private static Map<String, Object> expected(
+      Node result, String color, Comparator<Node> order, int start, int limit) {
+    List<Node> matched = new ArrayList<>();
+    for (Node node : result.descendants()) {
+      if (node.color.equals(color)) {
+        matched.add(node);
+      }
+    }
+    Map<Node, Integer> rank = new HashMap<>();
+    if (order != null) {
+      matched.sort(order);
+      matched =
+          matched.subList(Math.min(start, matched.size()), Math.min(start + limit, matched.size()));
+    }
+    for (int i = 0; i < matched.size(); i++) {
+      rank.put(matched.get(i), i);
+    }
+    return expectedDoc(result, rank, order != null);
+  }
+
+  private static Map<String, Object> expectedDoc(
+      Node node, Map<Node, Integer> rank, boolean ranked) {
+    Map<String, Object> doc = new TreeMap<>();
+    doc.put("id", String.valueOf(node.id));
+    for (Map.Entry<String, List<Node>> field : node.children.entrySet()) {
+      List<Node> kept = new ArrayList<>();
+      for (Node child : field.getValue()) {
+        if (bestRank(child, rank) != Integer.MAX_VALUE) {
+          kept.add(child);
+        }
+      }
+      if (ranked) {
+        kept.sort(Comparator.comparingInt(child -> bestRank(child, rank)));
+      }
+      if (!kept.isEmpty()) {
+        doc.put(
+            field.getKey(), kept.stream().map(child -> expectedDoc(child, rank, ranked)).toList());
+      }
+    }
+    return doc;
+  }
+
+  /** The best rank among the matched docs on the page in the subtree; MAX_VALUE if none. */
+  private static int bestRank(Node node, Map<Node, Integer> rank) {
+    int best = rank.getOrDefault(node, Integer.MAX_VALUE);
+    for (List<Node> list : node.children.values()) {
+      for (Node child : list) {
+        best = Math.min(best, bestRank(child, rank));
+      }
+    }
+    return best;
+  }
+
+  /** The id and the children of a returned doc, a single child as a list of one. */
+  private static Map<String, Object> normalized(Map<?, ?> doc) {
+    Map<String, Object> normal = new TreeMap<>();
+    normal.put("id", doc.get("id"));
+    for (String field : new String[] {"a", "b", "c"}) {
+      Object value = doc.get(field);
+      if (value instanceof Map<?, ?> single) {
+        normal.put(field, List.of(normalized(single)));
+      } else if (value instanceof List<?> list) {
+        normal.put(field, list.stream().map(child -> normalized((Map<?, ?>) child)).toList());
+      }
+    }
+    return normal;
+  }
+
+  @Test
+  public void testSortAndStartRefusals() {
+    assertQEx(
+        "a childFilter does not score",
+        sortRequest("sort='score desc'"),
+        SolrException.ErrorCode.BAD_REQUEST);
+    assertQEx(
+        "start must not be negative", sortRequest("start=-1"), SolrException.ErrorCode.BAD_REQUEST);
+  }
+
+  private static SolrQueryRequest sortRequest(String childParams) {
+    return req(
+        "q",
+        "id:1",
+        "fl",
+        "id, toppings, ingredients, lonely, [child " + childParams + " fl=id]",
+        "fq",
+        fqToExcludeNonTestedDocs);
+  }
+
+  private static SolrQueryRequest childFilterRequest(String query, String childFilter) {
+    return req(
+        "q",
+        query,
+        "sort",
+        "id asc",
+        "fl",
+        "*, [child childFilter=" + childFilter + "]",
+        "fq",
+        fqToExcludeNonTestedDocs,
+        "wt",
+        "json",
+        "omitHeader",
+        "true");
   }
 
   @Test

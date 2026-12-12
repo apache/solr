@@ -25,6 +25,9 @@ import org.apache.lucene.search.BooleanQuery;
 import org.apache.lucene.search.FieldExistsQuery;
 import org.apache.lucene.search.MatchAllDocsQuery;
 import org.apache.lucene.search.Query;
+import org.apache.lucene.search.ScoreMode;
+import org.apache.lucene.search.Sort;
+import org.apache.lucene.search.Weight;
 import org.apache.lucene.search.join.BitSetProducer;
 import org.apache.lucene.search.join.QueryBitSetProducer;
 import org.apache.solr.client.solrj.util.ClientUtils;
@@ -34,9 +37,12 @@ import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.schema.SchemaField;
 import org.apache.solr.search.DocSet;
+import org.apache.solr.search.ExtendedQuery;
 import org.apache.solr.search.QParser;
 import org.apache.solr.search.SolrCache;
+import org.apache.solr.search.SolrIndexSearcher;
 import org.apache.solr.search.SolrReturnFields;
+import org.apache.solr.search.SortSpecParsing;
 import org.apache.solr.search.SyntaxError;
 
 /**
@@ -118,16 +124,23 @@ public class ChildDocTransformerFactory extends TransformerFactory {
     }
 
     String childFilterStr = params.get("childFilter");
-    DocSet childDocSet;
-    if (childFilterStr == null) {
-      childDocSet = null;
-    } else {
+    DocSet childDocSet = null;
+    Weight childFilterWeight = null;
+    if (childFilterStr != null) {
       if (buildHierarchy) {
         childFilterStr = processPathHierarchyQueryString(childFilterStr);
       }
       Query childFilter = parseQuery(childFilterStr, req, "childFilter");
+      SolrIndexSearcher searcher = req.getSearcher();
       try {
-        childDocSet = req.getSearcher().getDocSet(childFilter);
+        if (childFilter instanceof ExtendedQuery extended && !extended.getCache()) {
+          // not to be cached: check it within each doc's block rather than over the whole index
+          childFilterWeight =
+              searcher.createWeight(
+                  searcher.rewrite(childFilter), ScoreMode.COMPLETE_NO_SCORES, 1f);
+        } else {
+          childDocSet = searcher.getDocSet(childFilter);
+        }
       } catch (IOException e) {
         throw new SolrException(ErrorCode.SERVER_ERROR, e);
       }
@@ -146,13 +159,35 @@ public class ChildDocTransformerFactory extends TransformerFactory {
       limit = Integer.MAX_VALUE;
     }
 
+    int start = params.getInt("start", 0);
+    if (start < 0) {
+      throw new SolrException(ErrorCode.BAD_REQUEST, "[child] start must be >= 0");
+    }
+    Sort sort = null;
+    String sortStr = params.get("sort");
+    if (sortStr != null && !sortStr.isBlank()) {
+      Sort parsed = SortSpecParsing.parseSortSpec(sortStr, req).getSort();
+      if (parsed == null || parsed.needsScores()) {
+        throw new SolrException(
+            ErrorCode.BAD_REQUEST, "[child] can not sort by score: a childFilter does not score");
+      }
+      try {
+        sort = req.getSearcher().weightSort(parsed);
+      } catch (IOException e) {
+        throw new SolrException(ErrorCode.SERVER_ERROR, e);
+      }
+    }
+
     return new ChildDocTransformer(
         field,
         parentsFilter,
         childDocSet,
+        childFilterWeight,
         childSolrReturnFields,
         buildHierarchy,
         limit,
+        sort,
+        start,
         req.getSchema().getUniqueKeyField().getName());
   }
 
@@ -168,6 +203,22 @@ public class ChildDocTransformerFactory extends TransformerFactory {
   }
 
   protected static String processPathHierarchyQueryString(String queryString) {
+    // local params that only set options of the default parser, such as {!cache=false}, apply to
+    // the filter the path is turned into
+    if (queryString.startsWith("{!")) {
+      int end = queryString.indexOf('}');
+      int firstSpace = queryString.indexOf(' ');
+      int firstEquals = queryString.indexOf('=');
+      boolean namesNoParser =
+          end > 0
+              && firstEquals > 0
+              && firstEquals < end
+              && (firstSpace < 0 || firstEquals < firstSpace);
+      if (namesNoParser && !queryString.substring(2, end).contains("type=")) {
+        return queryString.substring(0, end + 1)
+            + processPathHierarchyQueryString(queryString.substring(end + 1));
+      }
+    }
     // if the filter includes a path string, build a lucene query string to match those specific
     // child documents.
     // e.g. /toppings/ingredients/name_s:cocoa -> +_nest_path_:/toppings/ingredients +(name_s:cocoa)
