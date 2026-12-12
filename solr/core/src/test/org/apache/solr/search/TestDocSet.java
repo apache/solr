@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
+import java.util.function.IntPredicate;
 import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 import org.apache.lucene.index.BinaryDocValues;
@@ -44,7 +45,10 @@ import org.apache.lucene.index.Terms;
 import org.apache.lucene.search.AcceptDocs;
 import org.apache.lucene.search.DocIdSet;
 import org.apache.lucene.search.DocIdSetIterator;
+import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.search.KnnCollector;
+import org.apache.lucene.search.MatchNoDocsQuery;
+import org.apache.lucene.search.Query;
 import org.apache.lucene.search.TotalHits;
 import org.apache.lucene.util.BitSetIterator;
 import org.apache.lucene.util.Bits;
@@ -641,6 +645,79 @@ public class TestDocSet extends SolrTestCase {
     assertEquals(DocIdSetIterator.NO_MORE_DOCS, it.nextDoc());
     it = midSeg.iterator(leaves.get(1));
     assertEquals(DocIdSetIterator.NO_MORE_DOCS, it.advance(101));
+  }
+
+  /** Tests the bulk methods of {@link BitDocSet}'s per-segment {@link DocIdSetIterator}. */
+  public void testBitDocSetIteratorBulkMethods() throws IOException {
+    for (int iter = 0; iter < 500; iter++) {
+      IndexReader r = dummyMultiReader(4, 300);
+      int maxDoc = r.maxDoc();
+      // sometimes shorter than maxDoc, as SortedIntDocSet.union can produce
+      int bsLen = rand.nextInt(4) == 0 ? rand.nextInt(maxDoc + 1) : maxDoc;
+      // vary density from sparse to nearly full, so we get long runs
+      FixedBitSet bs = getRandomSet(bsLen, rand.nextInt(bsLen * 3 + 1));
+      DocSet set = new BitDocSet(bs);
+
+      for (LeafReaderContext leaf : r.leaves()) {
+        final int base = leaf.docBase;
+        final int segMaxDoc = leaf.reader().maxDoc();
+        final IntPredicate expected = d -> d + base < bs.length() && bs.get(d + base);
+        DocIdSetIterator it = set.iterator(leaf);
+        if (it == null) {
+          for (int d = 0; d < segMaxDoc; d++) assertFalse(expected.test(d));
+          continue;
+        }
+        int doc = it.nextDoc();
+        while (doc != DocIdSetIterator.NO_MORE_DOCS) {
+          assertTrue(expected.test(doc));
+
+          // docIDRunEnd should be exactly the first non-matching doc
+          int runEnd = it.docIDRunEnd();
+          assertTrue(runEnd > doc && runEnd <= segMaxDoc);
+          for (int d = doc; d < runEnd; d++) assertTrue(expected.test(d));
+          if (!leaf.isTopLevel) { // top-level uses Lucene's BitSetIterator
+            assertTrue(runEnd == segMaxDoc || !expected.test(runEnd));
+          }
+          assertEquals(doc, it.docID());
+
+          if (rand.nextBoolean()) {
+            int upTo =
+                rand.nextInt(5) == 0
+                    ? DocIdSetIterator.NO_MORE_DOCS
+                    : doc + 1 + rand.nextInt(segMaxDoc - doc + 10);
+            int offset = doc - rand.nextInt(doc + 1);
+            int effUpTo = Math.min(upTo, segMaxDoc);
+            FixedBitSet dest = new FixedBitSet(effUpTo - offset + rand.nextInt(70));
+            it.intoBitSet(upTo, dest, offset);
+            for (int d = offset; d < offset + dest.length(); d++) {
+              boolean exp = d >= doc && d < effUpTo && expected.test(d);
+              assertEquals("doc " + d, exp, dest.get(d - offset));
+            }
+            int next = it.docID();
+            int expNext = effUpTo;
+            while (expNext < segMaxDoc && !expected.test(expNext)) expNext++;
+            assertEquals(expNext >= segMaxDoc ? DocIdSetIterator.NO_MORE_DOCS : expNext, next);
+            doc = next;
+          } else {
+            doc = it.nextDoc();
+          }
+        }
+      }
+    }
+  }
+
+  public void testDocSetQueryRewriteEmpty() throws IOException {
+    IndexSearcher searcher = new IndexSearcher(new MultiReader());
+    assertEquals(MatchNoDocsQuery.class, DocSet.empty().makeQuery().rewrite(searcher).getClass());
+    assertEquals(
+        MatchNoDocsQuery.class,
+        new BitDocSet(new FixedBitSet(100), 0).makeQuery().rewrite(searcher).getClass());
+    assertEquals(
+        MatchNoDocsQuery.class,
+        new BitDocSet(new FixedBitSet(100)).makeQuery().rewrite(searcher).getClass());
+    // non-empty
+    Query q = new SortedIntDocSet(new int[] {5}).makeQuery();
+    assertSame(q, q.rewrite(searcher));
   }
 
   public void testFilter() throws IOException {

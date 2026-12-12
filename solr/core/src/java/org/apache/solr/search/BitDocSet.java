@@ -16,6 +16,7 @@
  */
 package org.apache.solr.search;
 
+import java.io.IOException;
 import java.util.Collection;
 import java.util.List;
 import org.apache.lucene.index.LeafReaderContext;
@@ -24,6 +25,7 @@ import org.apache.lucene.search.Query;
 import org.apache.lucene.util.Accountable;
 import org.apache.lucene.util.BitSetIterator;
 import org.apache.lucene.util.FixedBitSet;
+import org.apache.lucene.util.MathUtil;
 import org.apache.lucene.util.RamUsageEstimator;
 
 /**
@@ -31,7 +33,7 @@ import org.apache.lucene.util.RamUsageEstimator;
  *
  * @since solr 0.9
  */
-public class BitDocSet extends DocSet {
+public sealed class BitDocSet extends DocSet permits MutableBitDocSet {
   // for the array object inside the FixedBitSet. long[] array won't change alignment, so no need to
   // calculate it.
   private static final long BASE_RAM_BYTES_USED =
@@ -309,6 +311,44 @@ public class BitDocSet extends DocSet {
           pos = bs.nextSetBit(adjusted);
           return adjustedDoc = pos < max ? pos - base : NO_MORE_DOCS;
         }
+      }
+
+      @Override
+      public void intoBitSet(int upTo, FixedBitSet bitSet, int offset) throws IOException {
+        // segment-relative, like upTo
+        int actualUpTo = Math.min(upTo, max - base);
+        // bits beyond the destination's length must be clear
+        actualUpTo = MathUtil.unsignedMin(actualUpTo, offset + bitSet.length());
+        if (actualUpTo > adjustedDoc) {
+          FixedBitSet.orRange(bs, pos, bitSet, adjustedDoc - offset, actualUpTo - adjustedDoc);
+          advance(actualUpTo);
+        }
+        // bulk work was done above; this is normally a no-op but throws if docs remain beyond
+        // the destination's length
+        super.intoBitSet(upTo, bitSet, offset);
+      }
+
+      @Override
+      public int docIDRunEnd() {
+        // find the first clear bit after pos, bounded by max
+        final long[] words = bs.getBits();
+        final int start = pos + 1;
+        if (start >= max) {
+          return max - base;
+        }
+        int wordIdx = start >> 6;
+        long word = ~words[wordIdx] >>> start; // shift is mod 64
+        if (word != 0) {
+          return Math.min(start + Long.numberOfTrailingZeros(word), max) - base;
+        }
+        final int lastWordIdx = (max - 1) >> 6;
+        while (++wordIdx <= lastWordIdx) {
+          word = ~words[wordIdx];
+          if (word != 0) {
+            return Math.min((wordIdx << 6) + Long.numberOfTrailingZeros(word), max) - base;
+          }
+        }
+        return max - base;
       }
 
       @Override
