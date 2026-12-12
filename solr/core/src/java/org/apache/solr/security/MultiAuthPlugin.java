@@ -83,12 +83,12 @@ public class MultiAuthPlugin extends AuthenticationPlugin
     int updateAt = -1;
     List<Map<String, Object>> schemes =
         (List<Map<String, Object>>) latestConf.get(PROPERTY_SCHEMES);
+    // last match wins, like pluginMap when two names differ only by case
     for (int i = 0; i < schemes.size(); i++) {
       Map<String, Object> schemeConfig = schemes.get(i);
-      if (scheme.equals(schemeConfig.get(PROPERTY_SCHEME))) {
+      if (scheme.equalsIgnoreCase((String) schemeConfig.get(PROPERTY_SCHEME))) {
         latestPluginConf = withoutScheme(schemeConfig);
         updateAt = i; // for updating
-        break;
       }
     }
 
@@ -101,7 +101,8 @@ public class MultiAuthPlugin extends AuthenticationPlugin
     Map<String, Object> updated = plugin.edit(latestPluginConf, List.of(c));
     if (updated != null) {
       madeChanges = true;
-      schemes.set(updateAt, withScheme(scheme, updated));
+      schemes.set(
+          updateAt, withScheme((String) schemes.get(updateAt).get(PROPERTY_SCHEME), updated));
     }
 
     return madeChanges;
@@ -158,7 +159,7 @@ public class MultiAuthPlugin extends AuthenticationPlugin
 
     String realm = (String) schemeConfig.remove("realm");
     if (!StrUtils.isNullOrEmpty(realm)) {
-      realms.put(scheme, realm);
+      realms.put(scheme.toLowerCase(Locale.ROOT), realm);
     }
 
     AuthenticationPlugin pluginForScheme = loader.newInstance(clazz, AuthenticationPlugin.class);
@@ -302,7 +303,8 @@ public class MultiAuthPlugin extends AuthenticationPlugin
             ErrorCode.BAD_REQUEST, "All edit commands must include a 'scheme' wrapper object!");
       }
 
-      final String scheme = dataMap.keySet().iterator().next().toLowerCase(Locale.ROOT);
+      Map.Entry<String, Object> schemeEntry = dataMap.entrySet().iterator().next();
+      final String scheme = schemeEntry.getKey().toLowerCase(Locale.ROOT);
       AuthenticationPlugin plugin = pluginMap.get(scheme);
       if (plugin == null) {
         throw new SolrException(
@@ -314,7 +316,7 @@ public class MultiAuthPlugin extends AuthenticationPlugin
             ErrorCode.BAD_REQUEST, "Plugin for scheme '" + scheme + "' is not editable!");
       }
 
-      CommandOperation cmdForPlugin = new CommandOperation(c.name, dataMap.get(scheme));
+      CommandOperation cmdForPlugin = new CommandOperation(c.name, schemeEntry.getValue());
       if (applyEditCommandToSchemePlugin(
           scheme, (ConfigEditablePlugin) plugin, cmdForPlugin, latestConf)) {
         madeChanges = true;

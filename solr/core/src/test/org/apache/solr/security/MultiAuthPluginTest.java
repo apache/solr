@@ -274,6 +274,75 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
 
     // verify that clients can still use "Basic" scheme with xBasic scheme configured in MultiAuth
     doHttpPost(httpClient, baseUrl + authcPrefix, command, user, pass, 200);
+
+    command = "{ 'set-user': { 'xBasic': { 'harry': 'HarryIsCool' } } }";
+    doHttpPost(httpClient, baseUrl + authcPrefix, command, user, pass, 200);
+    verifySecurityStatus(
+        httpClient,
+        baseUrl + authcPrefix,
+        "authentication/schemes[0]/credentials/harry",
+        NOT_NULL_PREDICATE,
+        5,
+        user,
+        pass);
+  }
+
+  @Test
+  public void testMultiAuthMixedCaseScheme() throws Exception {
+    final String user = "admin";
+    final String pass = "SolrRocks";
+
+    HttpClient httpClient = jetty.getSolrClient().getHttpClient();
+    String baseUrl = buildUrl(jetty.getLocalPort());
+
+    verifySecurityStatus(httpClient, baseUrl + authcPrefix, "/errorMessages", null, 5);
+
+    // Initialize security.json with a mixed-case scheme name
+    String multiAuthPluginSecurityJson =
+        Files.readString(
+            TEST_PATH()
+                .resolve("security")
+                .resolve("multi_auth_plugin_with_mixed_case_scheme_security.json"),
+            StandardCharsets.UTF_8);
+    securityConfHandler.persistConf(
+        new SecurityConfHandler.SecurityConfig()
+            .setData(Utils.fromJSONString(multiAuthPluginSecurityJson)));
+    securityConfHandler.securityConfEdited();
+
+    for (String scheme : List.of("xBasic", "xbasic")) {
+      String newUser = "user_" + scheme;
+      String command = "{ 'set-user': { '" + scheme + "': { '" + newUser + "': 'Pass' } } }";
+      doHttpPost(httpClient, baseUrl + authcPrefix, command, user, pass, 200);
+      verifySecurityStatus(
+          httpClient,
+          baseUrl + authcPrefix,
+          "authentication/schemes[0]/credentials/" + newUser,
+          NOT_NULL_PREDICATE,
+          5,
+          user,
+          pass);
+
+      command = "{ 'set-user-role': { '" + scheme + "': { '" + newUser + "': ['admin'] } } }";
+      doHttpPost(httpClient, baseUrl + authzPrefix, command, user, pass, 200);
+      verifySecurityStatus(
+          httpClient,
+          baseUrl + authzPrefix,
+          "authorization/schemes[0]/user-role/" + newUser,
+          NOT_NULL_PREDICATE,
+          5,
+          user,
+          pass);
+    }
+    verifySecurityStatus(
+        httpClient,
+        baseUrl + authcPrefix,
+        "authentication/schemes[0]/scheme",
+        new ExpectedValuePredicate("xBasic"),
+        5,
+        user,
+        pass);
+
+    verifyWWWAuthenticateHeaders(httpClient, baseUrl);
   }
 
   @Test

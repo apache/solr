@@ -1,0 +1,50 @@
+{
+  "authentication": {
+    "class": "solr.MultiAuthPlugin",
+    "schemes": [{
+      "scheme": "xBasic",
+      "realm": "xBasicRealm",
+      "blockUnknown": true,
+      "class": "solr.BasicAuthPlugin",
+      "credentials": {
+        "admin": "orwp2Ghgj39lmnrZOTm7Qtre1VqHFDfwAEzr0ApbN3Y= Ju5osoAqOX8iafhWpPP01E5P+sg8tK8tHON7rCYZRRw="
+      },
+      "forwardCredentials": false
+    },{
+      "scheme": "mock",
+      "realm": "mockRealm",
+      "class": "org.apache.solr.security.MultiAuthPluginTest$MockAuthPluginForTesting",
+      "blockUnknown": true
+    }]
+  },
+  "authorization": {
+    "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+    "schemes": [
+      {
+        "scheme": "xBasic",
+        "class": "solr.RuleBasedAuthorizationPlugin",
+        "user-role": {
+          "admin": ["admin"]
+        }
+      },
+      {
+        "scheme": "mock",
+        "class": "solr.ExternalRoleRuleBasedAuthorizationPlugin"
+      }
+    ],
+    "permissions": [
+      {
+        "name": "security-read",
+        "role": "admin"
+      },
+      {
+        "name": "security-edit",
+        "role": "admin"
+      },
+      {
+        "name": "all",
+        "role": "admin"
+      }
+    ]
+  }
+}
