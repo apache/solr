@@ -28,12 +28,18 @@ import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.CoresApi;
+import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.NodeApi;
 import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.cloud.SolrCloudTestCase;
+import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.util.JavaBinCodec;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.TimeSource;
+import org.apache.solr.request.SolrQueryRequestBase;
+import org.apache.solr.update.AddUpdateCommand;
+import org.apache.solr.update.UpdateCommand;
+import org.apache.solr.update.UpdateLog;
 import org.apache.solr.util.TimeOut;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -74,6 +80,106 @@ public class CoreBufferV2IntegrationTest extends SolrCloudTestCase {
         new CoresApi.RequestApplyCoreUpdates(coreName).process(cluster.getSolrClient());
     assertEquals(coreName, apply.core);
     assertEquals("EMPTY_BUFFER", apply.status);
+  }
+
+  @Test
+  public void testAsyncApplyReplaysBufferedUpdate() throws Exception {
+    final String collection = "asyncApplyReplay";
+    final Replica replica = createCollection(collection);
+    final String coreName = replica.getCoreName();
+    final var client = cluster.getReplicaJetty(replica).getSolrClient();
+    assertEquals("BUFFERING", new CoresApi.RequestBufferUpdates(coreName).process(client).status);
+    bufferDocument(replica);
+    assertReplayDocumentCount(collection, 0);
+
+    final String id = "apply-" + random().nextLong();
+    final var apply = new CoresApi.RequestApplyCoreUpdates(coreName);
+    apply.setAsync(id);
+    final var acknowledgement = apply.process(client);
+    assertEquals(id, acknowledgement.requestId);
+    assertNull(acknowledgement.status);
+    final var status = new AtomicReference<GetNodeCommandStatusResponse>();
+    new TimeOut(Duration.ofSeconds(60), TimeSource.NANO_TIME)
+        .waitFor(
+            "Apply task did not complete",
+            () -> {
+              try {
+                status.set(new NodeApi.GetCommandStatus(id).process(client));
+                assertNotEquals("failed", status.get().status);
+                return "completed".equals(status.get().status);
+              } catch (Exception e) {
+                throw new AssertionError(e);
+              }
+            });
+    final var result = (Map<?, ?>) status.get().response;
+    assertEquals("BUFFER_APPLIED", result.get("status"));
+    assertEquals(coreName, result.get("core"));
+    assertReplayDocumentCount(collection, 1);
+  }
+
+  @Test
+  public void testV1ApplyReplaysBufferedUpdate() throws Exception {
+    final String collection = "v1ApplyReplay";
+    final Replica replica = createCollection(collection);
+    final String coreName = replica.getCoreName();
+    final var client = cluster.getReplicaJetty(replica).getSolrClient();
+    assertEquals(
+        "BUFFERING",
+        v1Command("REQUESTBUFFERUPDATES", coreName).process(client).getResponse().get("status"));
+    bufferDocument(replica);
+    assertReplayDocumentCount(collection, 0);
+    final var result = v1Command("REQUESTAPPLYUPDATES", coreName).process(client).getResponse();
+    assertEquals("BUFFER_APPLIED", result.get("status"));
+    assertEquals(coreName, result.get("core"));
+    assertReplayDocumentCount(collection, 1);
+
+    for (String action : new String[] {"REQUESTBUFFERUPDATES", "REQUESTAPPLYUPDATES"}) {
+      assertEquals(
+          400,
+          expectThrows(
+                  RemoteSolrException.class, () -> v1Command(action, "missingCore").process(client))
+              .code());
+    }
+  }
+
+  private static GenericSolrRequest v1Command(String action, String coreName) {
+    return new GenericSolrRequest(
+        SolrRequest.METHOD.GET,
+        "/admin/cores",
+        SolrRequest.SolrRequestType.ADMIN,
+        params("action", action, "name", coreName));
+  }
+
+  private static Replica createCollection(String collection) throws Exception {
+    CollectionAdminRequest.createCollection(collection, "conf", 1, 1)
+        .process(cluster.getSolrClient());
+    cluster.waitForActiveCollection(collection, 1, 1);
+    return getCollectionState(collection).getSlice("shard1").getLeader();
+  }
+
+  private static void bufferDocument(Replica replica) throws Exception {
+    try (var core =
+            cluster.getReplicaJetty(replica).getCoreContainer().getCore(replica.getCoreName());
+        var request = new SolrQueryRequestBase(core, params())) {
+      final UpdateLog updateLog = core.getUpdateHandler().getUpdateLog();
+      assertEquals(UpdateLog.State.BUFFERING, updateLog.getState());
+      // Seed the real buffer as an update received during recovery would.
+      final var add = new AddUpdateCommand(request);
+      add.solrDoc = sdoc("id", "buffered-doc", "_version_", 1L);
+      add.setVersion(1L);
+      add.setFlags(UpdateCommand.BUFFERING);
+      updateLog.add(add);
+    }
+  }
+
+  private static void assertReplayDocumentCount(String collection, long expected) throws Exception {
+    assertEquals(
+        expected,
+        cluster
+            .getSolrClient()
+            .query(collection, params("q", "id:buffered-doc"))
+            .getResults()
+            .getNumFound());
   }
 
   @Test
@@ -142,7 +248,7 @@ public class CoreBufferV2IntegrationTest extends SolrCloudTestCase {
       try (var output = connection.getOutputStream()) {
         output.write("{}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
       }
-      assertEquals(400, connection.getResponseCode());
+      assertEquals(404, connection.getResponseCode());
       assertTrue(connection.getContentType(), connection.getContentType().contains("xml"));
     } finally {
       connection.disconnect();
@@ -235,6 +341,7 @@ public class CoreBufferV2IntegrationTest extends SolrCloudTestCase {
         expectThrows(
             RemoteSolrException.class,
             () -> request(path, payload).process(cluster.getSolrClient()));
+    assertEquals(404, error.code());
     assertTrue(error.getMessage(), error.getMessage().contains(expected));
   }
 }

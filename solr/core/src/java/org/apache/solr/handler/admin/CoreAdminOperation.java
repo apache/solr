@@ -177,8 +177,7 @@ public enum CoreAdminOperation implements CoreAdminOp {
           var api =
               new RequestBufferUpdates(
                   it.req, it.rsp, it.handler.coreContainer, it.handler.getCoreAdminAsyncTracker());
-          V2ApiUtils.squashIntoSolrResponseWithoutHeader(
-              it.rsp, api.requestBufferUpdates(coreName, null));
+          V2ApiUtils.squashIntoSolrResponseWithoutHeader(it.rsp, api.bufferFromV1(coreName));
         } finally {
           it.req.close();
         }
@@ -191,8 +190,7 @@ public enum CoreAdminOperation implements CoreAdminOp {
           var api =
               new RequestApplyCoreUpdates(
                   it.req, it.rsp, it.handler.coreContainer, it.handler.getCoreAdminAsyncTracker());
-          V2ApiUtils.squashIntoSolrResponseWithoutHeader(
-              it.rsp, api.requestApplyCoreUpdates(coreName, null));
+          V2ApiUtils.squashIntoSolrResponseWithoutHeader(it.rsp, api.applyFromV1(coreName));
         } finally {
           it.req.close();
         }

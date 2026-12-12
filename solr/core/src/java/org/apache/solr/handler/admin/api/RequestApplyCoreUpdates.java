@@ -20,10 +20,12 @@ import static org.apache.solr.common.params.CoreAdminParams.NAME;
 import static org.apache.solr.security.PermissionNameProvider.Name.CORE_EDIT_PERM;
 
 import jakarta.inject.Inject;
+import java.lang.invoke.MethodHandles;
 import java.util.concurrent.Future;
 import org.apache.solr.client.api.endpoint.RequestApplyCoreUpdatesApi;
 import org.apache.solr.client.api.model.CoreUpdateBufferResponse;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.common.SolrException.ErrorCode;
 import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrCore;
@@ -32,6 +34,8 @@ import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.update.UpdateLog;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * V2 API for the v1 /admin/cores?action=requestapplyupdates command.
@@ -40,6 +44,7 @@ import org.apache.solr.update.UpdateLog;
  */
 public class RequestApplyCoreUpdates extends CoreAdminAPIBase
     implements RequestApplyCoreUpdatesApi {
+  private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
   @Inject
   public RequestApplyCoreUpdates(
@@ -58,14 +63,30 @@ public class RequestApplyCoreUpdates extends CoreAdminAPIBase
 
     final var response = instantiateJerseyResponse(CoreUpdateBufferResponse.class);
     response.requestId = asyncId;
-    return runCoreTask(response, coreName, asyncId, "requestapplyupdates", () -> apply(coreName));
+    return runCoreTask(
+        response,
+        coreName,
+        asyncId,
+        "requestapplyupdates",
+        () -> apply(coreName, ErrorCode.NOT_FOUND));
   }
 
-  private CoreUpdateBufferResponse apply(String coreName) throws Exception {
+  public CoreUpdateBufferResponse applyFromV1(String coreName) throws Exception {
+    try {
+      return apply(coreName, ErrorCode.BAD_REQUEST);
+    } catch (InterruptedException e) {
+      // The shared operation already restored the interrupt flag.
+      log.warn("Recovery was interrupted", e);
+      return new CoreUpdateBufferResponse();
+    }
+  }
+
+  private CoreUpdateBufferResponse apply(String coreName, ErrorCode missingCoreCode)
+      throws Exception {
+    log.info("Applying buffered updates on core: {}", coreName);
     try (SolrCore core = coreContainer.getCore(coreName)) {
       if (core == null)
-        throw new SolrException(
-            SolrException.ErrorCode.BAD_REQUEST, "Core [" + coreName + "] not found");
+        throw new SolrException(missingCoreCode, "Core [" + coreName + "] not found");
       UpdateLog updateLog = core.getUpdateHandler().getUpdateLog();
       if (updateLog.getState() != UpdateLog.State.BUFFERING) {
         throw new SolrException(
@@ -75,11 +96,14 @@ public class RequestApplyCoreUpdates extends CoreAdminAPIBase
       var result = new CoreUpdateBufferResponse();
       result.core = coreName;
       if (future == null) {
+        log.info("No buffered updates available. core={}", coreName);
         result.status = "EMPTY_BUFFER";
         return result;
       }
-      if (future.get().failed)
+      if (future.get().failed) {
+        log.error("Replay failed");
         throw new SolrException(SolrException.ErrorCode.SERVER_ERROR, "Replay failed");
+      }
       coreContainer.getZkController().publish(core.getCoreDescriptor(), Replica.State.ACTIVE);
       result.status = "BUFFER_APPLIED";
       return result;

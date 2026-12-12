@@ -20,9 +20,11 @@ import static org.apache.solr.common.params.CoreAdminParams.NAME;
 import static org.apache.solr.security.PermissionNameProvider.Name.CORE_EDIT_PERM;
 
 import jakarta.inject.Inject;
+import java.lang.invoke.MethodHandles;
 import org.apache.solr.client.api.endpoint.RequestBufferUpdatesApi;
 import org.apache.solr.client.api.model.CoreUpdateBufferResponse;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.common.SolrException.ErrorCode;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.handler.admin.CoreAdminHandler;
@@ -30,6 +32,8 @@ import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.update.UpdateLog;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * V2 API for the v1 /admin/cores?action=requestbufferupdates command.
@@ -37,6 +41,7 @@ import org.apache.solr.update.UpdateLog;
  * <p>This API is equivalent to the v1 CoreAdmin 'requestBufferUpdates' command.
  */
 public class RequestBufferUpdates extends CoreAdminAPIBase implements RequestBufferUpdatesApi {
+  private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
   @Inject
   public RequestBufferUpdates(
@@ -55,14 +60,23 @@ public class RequestBufferUpdates extends CoreAdminAPIBase implements RequestBuf
 
     final var response = instantiateJerseyResponse(CoreUpdateBufferResponse.class);
     response.requestId = asyncId;
-    return runCoreTask(response, coreName, asyncId, "requestbufferupdates", () -> buffer(coreName));
+    return runCoreTask(
+        response,
+        coreName,
+        asyncId,
+        "requestbufferupdates",
+        () -> buffer(coreName, ErrorCode.NOT_FOUND));
   }
 
-  private CoreUpdateBufferResponse buffer(String coreName) throws Exception {
+  public CoreUpdateBufferResponse bufferFromV1(String coreName) {
+    return buffer(coreName, ErrorCode.BAD_REQUEST);
+  }
+
+  private CoreUpdateBufferResponse buffer(String coreName, ErrorCode missingCoreCode) {
+    log.info("Starting to buffer updates on core: {}", coreName);
     try (SolrCore core = coreContainer.getCore(coreName)) {
       if (core == null)
-        throw new SolrException(
-            SolrException.ErrorCode.BAD_REQUEST, "Core [" + coreName + "] does not exist");
+        throw new SolrException(missingCoreCode, "Core [" + coreName + "] does not exist");
       UpdateLog updateLog = core.getUpdateHandler().getUpdateLog();
       if (updateLog.getState() != UpdateLog.State.ACTIVE) {
         throw new SolrException(
