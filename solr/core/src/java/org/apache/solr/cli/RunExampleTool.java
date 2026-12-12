@@ -20,8 +20,6 @@ package org.apache.solr.cli;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
-import java.math.BigInteger;
 import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -34,19 +32,12 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.GeneralSecurityException;
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
-import java.security.KeyStore;
 import java.security.SecureRandom;
-import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -73,17 +64,6 @@ import org.apache.solr.common.SolrException;
 import org.apache.solr.common.util.EnvUtils;
 import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.util.TimeOut;
-import org.bouncycastle.asn1.x500.X500Name;
-import org.bouncycastle.asn1.x509.Extension;
-import org.bouncycastle.asn1.x509.GeneralName;
-import org.bouncycastle.asn1.x509.GeneralNames;
-import org.bouncycastle.cert.X509v3CertificateBuilder;
-import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
-import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
-import org.bouncycastle.openssl.jcajce.JcaPEMWriter;
-import org.bouncycastle.operator.ContentSigner;
-import org.bouncycastle.operator.OperatorCreationException;
-import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 import org.noggit.CharArr;
 import org.noggit.JSONWriter;
 
@@ -749,19 +729,17 @@ public class RunExampleTool extends ToolBase {
       startSecureNodes(params, home, environment, zkHost);
       try (HttpClient http =
           HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()) {
-        for (int nodePort : List.of(port, port + 1)) {
-          waitForSecureExample(http, null, "http://127.0.0.1:" + nodePort + "/api/node/health");
-        }
+        waitForSecureNodes(http, "http", port, null, null, "/api/node/health");
       }
       stopSecureNodes(port, environment);
 
       echo("\n");
       echo("2. Generate a self-signed certificate and PKCS12 key and trust stores.");
-      X509Certificate certificate = writeSecureExampleCertificate(tls, password.toCharArray());
+      X509Certificate certificate = SecureExampleCertificate.write(tls, password.toCharArray());
       echo("subject=" + certificate.getSubjectX500Principal().getName());
       echo("notBefore=" + certificate.getNotBefore().toInstant());
       echo("notAfter=" + certificate.getNotAfter().toInstant());
-      https = secureExampleHttpClient(tls, password);
+      https = secureExampleHttpClient(certificate);
       Files.writeString(
           include,
           String.format(
@@ -796,10 +774,7 @@ public class RunExampleTool extends ToolBase {
       echo("\n");
       echo("3. Restart both nodes with HTTPS and verify the certificate.");
       startSecureNodes(params, home, environment, zkHost);
-      for (int nodePort : List.of(port, port + 1)) {
-        waitForSecureExample(
-            https, "admin:" + password, "https://127.0.0.1:" + nodePort + "/api/node/health");
-      }
+      waitForSecureNodes(https, "https", port, "admin", password, "/api/node/health");
       echo("\n");
       echo("\n");
       echo(
@@ -818,12 +793,12 @@ public class RunExampleTool extends ToolBase {
           "-z",
           zkHost);
       waitForSecureExample(
-          https, "admin:" + password, "https://127.0.0.1:" + port + "/api/node/health");
+          https, "admin", password, secureExampleUrl("https", port, "/api/node/health"));
       secureExampleRequest(
           https,
-          port,
+          "admin",
           password,
-          "/api/cluster/security/authentication",
+          secureExampleUrl("https", port, "/api/cluster/security/authentication"),
           String.format(
               Locale.ROOT,
               """
@@ -838,9 +813,9 @@ public class RunExampleTool extends ToolBase {
               password));
       secureExampleRequest(
           https,
-          port,
+          "admin",
           password,
-          "/api/cluster/security/authorization",
+          secureExampleUrl("https", port, "/api/cluster/security/authorization"),
           """
           {
             "update-permission": {"index": 9, "role": ["admin", "search"]},
@@ -887,10 +862,7 @@ public class RunExampleTool extends ToolBase {
       echo(zkSettings.strip());
       stopSecureNodes(port, environment);
       startSecureNodes(params, home, environment, zkHost);
-      for (int nodePort : List.of(port, port + 1)) {
-        waitForSecureExample(
-            https, "admin:" + password, "https://127.0.0.1:" + nodePort + "/api/node/health");
-      }
+      waitForSecureNodes(https, "https", port, "admin", password, "/api/node/health");
       runSecureCommand(environment, script, "zk", "updateacls", "/", "-z", zkHost);
       Map<String, String> adminEnvironment = new HashMap<>(environment);
       adminEnvironment.put("SOLR_INCLUDE", "/dev/null");
@@ -932,14 +904,13 @@ public class RunExampleTool extends ToolBase {
           "--solr-url",
           "https://localhost:" + port,
           exampleDir.resolve("exampledocs/*.xml").toAbsolutePath().toString());
-      for (int nodePort : List.of(port, port + 1)) {
-        waitForSecureExample(
-            https,
-            "search:" + password,
-            "https://127.0.0.1:"
-                + nodePort
-                + "/api/collections/techproducts/select?q=*:*&rows=0&shards.tolerant=false");
-      }
+      waitForSecureNodes(
+          https,
+          "https",
+          port,
+          "search",
+          password,
+          "/api/collections/techproducts/select?q=*:*&rows=0&shards.tolerant=false");
       ready = true;
     } finally {
       if (https != null) https.close();
@@ -1053,82 +1024,32 @@ public class RunExampleTool extends ToolBase {
     Files.writeString(file, content);
   }
 
-  /**
-   * Generates a self-signed certificate for {@code localhost} and writes it to a PKCS12 key store,
-   * a PKCS12 trust store and a PEM file under {@code tls}.
-   */
-  static X509Certificate writeSecureExampleCertificate(Path tls, char[] password)
-      throws GeneralSecurityException, IOException, OperatorCreationException {
-    SecureRandom random = new SecureRandom();
-    KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-    generator.initialize(2048, random);
-    KeyPair keyPair = generator.generateKeyPair();
-    X500Name subject = new X500Name("CN=localhost");
-    Instant now = Instant.now();
-    X509v3CertificateBuilder builder =
-        new JcaX509v3CertificateBuilder(
-            subject,
-            new BigInteger(64, random),
-            Date.from(now),
-            Date.from(now.plus(365, ChronoUnit.DAYS)),
-            subject,
-            keyPair.getPublic());
-    builder.addExtension(
-        Extension.subjectAlternativeName,
-        false,
-        new GeneralNames(
-            new GeneralName[] {
-              new GeneralName(GeneralName.dNSName, "localhost"),
-              new GeneralName(GeneralName.iPAddress, "127.0.0.1")
-            }));
-    ContentSigner signer = new JcaContentSignerBuilder("SHA256withRSA").build(keyPair.getPrivate());
-    X509Certificate certificate =
-        new JcaX509CertificateConverter().getCertificate(builder.build(signer));
-
-    KeyStore keyStore = KeyStore.getInstance("PKCS12");
-    keyStore.load(null, null);
-    keyStore.setKeyEntry(
-        "solr-ssl", keyPair.getPrivate(), password, new Certificate[] {certificate});
-    KeyStore trustStore = KeyStore.getInstance("PKCS12");
-    trustStore.load(null, null);
-    trustStore.setCertificateEntry("solr-ssl", certificate);
-    for (Map.Entry<String, KeyStore> store :
-        Map.of("solr-ssl.keystore.p12", keyStore, "solr-ssl.truststore.p12", trustStore)
-            .entrySet()) {
-      try (OutputStream out = Files.newOutputStream(tls.resolve(store.getKey()))) {
-        store.getValue().store(out, password);
-      }
-    }
-    try (JcaPEMWriter pem =
-        new JcaPEMWriter(
-            Files.newBufferedWriter(tls.resolve("cert.pem"), StandardCharsets.UTF_8))) {
-      pem.writeObject(certificate);
-    }
-    return certificate;
-  }
-
   /** An HTTP client that trusts only the secure example's generated certificate. */
-  private static HttpClient secureExampleHttpClient(Path tls, String password)
+  private static HttpClient secureExampleHttpClient(X509Certificate certificate)
       throws GeneralSecurityException, IOException {
-    KeyStore trustStore = KeyStore.getInstance("PKCS12");
-    try (InputStream in = Files.newInputStream(tls.resolve("solr-ssl.truststore.p12"))) {
-      trustStore.load(in, password.toCharArray());
-    }
     TrustManagerFactory trust =
         TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
-    trust.init(trustStore);
+    trust.init(SecureExampleCertificate.trustStore(certificate));
     SSLContext ssl = SSLContext.getInstance("TLS");
     ssl.init(null, trust.getTrustManagers(), null);
     return HttpClient.newBuilder().sslContext(ssl).connectTimeout(Duration.ofSeconds(10)).build();
   }
 
+  /**
+   * A URL on one of the secure example's nodes. Uses {@code 127.0.0.1}, which the nodes bind to,
+   * rather than {@code localhost}, which may resolve to {@code ::1} first; {@link HttpClient} does
+   * not fall back to the next address.
+   */
+  private static String secureExampleUrl(String scheme, int port, String path) {
+    return scheme + "://127.0.0.1:" + port + path;
+  }
+
   private void secureExampleRequest(
-      HttpClient client, int port, String password, String api, String json) throws Exception {
-    String url = "https://127.0.0.1:" + port + api;
-    echo("\nPOST " + url + " (as admin)\n" + json.strip().replace(password, "********"));
+      HttpClient client, String user, String password, String url, String json) throws Exception {
+    echo("\nPOST " + url + " (as " + user + ")\n" + json.strip().replace(password, "********"));
     HttpResponse<String> response =
         client.send(
-            secureExampleHttpRequest(url, "admin:" + password)
+            secureExampleHttpRequest(url, user, password)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(json))
                 .build(),
@@ -1144,11 +1065,19 @@ public class RunExampleTool extends ToolBase {
     }
   }
 
-  private void waitForSecureExample(HttpClient client, String credentials, String url)
+  /** Waits for {@code path} to answer with a 2xx on both nodes. */
+  private void waitForSecureNodes(
+      HttpClient client, String scheme, int port, String user, String password, String path)
       throws Exception {
-    echo(
-        "\nGET " + url + (credentials == null ? "" : " (as " + credentials.split(":", 2)[0] + ")"));
-    HttpRequest request = secureExampleHttpRequest(url, credentials).GET().build();
+    for (int nodePort : List.of(port, port + 1)) {
+      waitForSecureExample(client, user, password, secureExampleUrl(scheme, nodePort, path));
+    }
+  }
+
+  private void waitForSecureExample(HttpClient client, String user, String password, String url)
+      throws Exception {
+    echo("\nGET " + url + (user == null ? "" : " (as " + user + ")"));
+    HttpRequest request = secureExampleHttpRequest(url, user, password).GET().build();
     AtomicReference<String> lastFailure = new AtomicReference<>("no response");
     try {
       new TimeOut(60, TimeUnit.SECONDS, TimeSource.NANO_TIME)
@@ -1173,10 +1102,12 @@ public class RunExampleTool extends ToolBase {
     }
   }
 
-  private static HttpRequest.Builder secureExampleHttpRequest(String url, String credentials) {
+  private static HttpRequest.Builder secureExampleHttpRequest(
+      String url, String user, String password) {
     HttpRequest.Builder request =
         HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(30));
-    if (credentials != null) {
+    if (user != null) {
+      String credentials = user + ":" + password;
       request.header(
           "Authorization",
           "Basic "
