@@ -81,7 +81,6 @@ import static org.apache.solr.common.params.CollectionParams.CollectionAction.SY
 import static org.apache.solr.common.params.CollectionParams.SOURCE_NODE;
 import static org.apache.solr.common.params.CollectionParams.TARGET_NODE;
 import static org.apache.solr.common.params.CommonAdminParams.ASYNC;
-import static org.apache.solr.common.params.CommonAdminParams.IN_PLACE_MOVE;
 import static org.apache.solr.common.params.CommonAdminParams.WAIT_FOR_FINAL_STATE;
 import static org.apache.solr.common.params.CommonParams.NAME;
 import static org.apache.solr.common.params.CommonParams.VALUE_LONG;
@@ -193,7 +192,7 @@ import org.apache.solr.handler.admin.api.ListCollections;
 import org.apache.solr.handler.admin.api.MigrateDocs;
 import org.apache.solr.handler.admin.api.MigrateReplicas;
 import org.apache.solr.handler.admin.api.ModifyCollectionAPI;
-import org.apache.solr.handler.admin.api.MoveReplicaAPI;
+import org.apache.solr.handler.admin.api.MoveReplica;
 import org.apache.solr.handler.admin.api.RebalanceLeaders;
 import org.apache.solr.handler.admin.api.ReloadCollectionAPI;
 import org.apache.solr.handler.admin.api.RenameCollection;
@@ -1008,24 +1007,14 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
           return null;
         }),
     /**
-     * V2 equivalent: {@link MoveReplicaAPI} ({@code POST /collections/{collection}} with the {@code
-     * move-replica} command).
+     * V2 equivalent: {@link MoveReplica} ({@code POST
+     * /collections/{collection}/shards/{shard}/replicas/{replica}/move}).
      */
     MOVEREPLICA_OP(
         MOVEREPLICA,
         (req, rsp, h) -> {
-          Map<String, Object> map = copy(req.getParams().required(), null, COLLECTION_PROP);
-
-          return copy(
-              req.getParams(),
-              map,
-              CollectionParams.SOURCE_NODE,
-              TARGET_NODE,
-              WAIT_FOR_FINAL_STATE,
-              IN_PLACE_MOVE,
-              "replica",
-              "shard",
-              FOLLOW_ALIASES);
+          MoveReplica.invokeWithV1Params(h.coreContainer, req, rsp);
+          return null;
         }),
     DELETENODE_OP(
         DELETENODE,
@@ -1214,6 +1203,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
         SplitShard.class,
         RebalanceLeaders.class,
         MigrateDocs.class,
+        MoveReplica.class,
         SyncShard.class,
         CollectionProperty.class,
         DeleteNode.class,
@@ -1230,7 +1220,6 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
   public Collection<Api> getApis() {
     final List<Api> apis = new ArrayList<>();
     apis.addAll(AnnotatedApi.getApis(new ModifyCollectionAPI(this)));
-    apis.addAll(AnnotatedApi.getApis(new MoveReplicaAPI(this)));
     return apis;
   }
 
