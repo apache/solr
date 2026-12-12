@@ -1,0 +1,23 @@
+name: Verify High-Scrutiny List
+
+on:
+  pull_request:
+    branches:
+      - '*'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  verify-high-scrutiny:
+    name: Check high-scrutiny list is generated
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verify generated artifacts match the markers
+        run: python3 dev-tools/scripts/compileHighScrutinyList.py --verify
