@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
@@ -986,9 +987,18 @@ public class RecoveryStrategy implements Runnable, Closeable {
                 null) // leader core omitted since client only used for 'admin' request
             .withIdleTimeout(readTimeout, TimeUnit.MILLISECONDS)
             .build()) {
-      prevSendPreRecoveryHttpUriRequest = new FutureTask<>(() -> client.request(prepCmd));
+      FutureTask<NamedList<Object>> prepRequest = new FutureTask<>(() -> client.request(prepCmd));
+      prevSendPreRecoveryHttpUriRequest = prepRequest;
       log.info("Sending prep recovery command to [{}]; [{}]", leaderBaseUrl, prepCmd);
-      prevSendPreRecoveryHttpUriRequest.run();
+      prepRequest.run();
+      try {
+        // run() captures any failure in the future, so it must be retrieved to fail the attempt.
+        // Otherwise recovery would continue, even if the target is no longer the leader.
+        prepRequest.get();
+      } catch (CancellationException e) {
+        // The recovery was closed while waiting on the leader, the caller checks for that
+        log.info("Prep recovery command to [{}] was cancelled", leaderBaseUrl);
+      }
     }
   }
 
