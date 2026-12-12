@@ -30,7 +30,7 @@ public interface RejoinLeaderElectionApi {
       summary = "Rejoin the leader election for a core.",
       tags = {"node"})
   AsyncJerseyResponse rejoinLeaderElection(
-      @RequestBody(description = "Leader election parameters")
+      @RequestBody(description = "Leader election parameters", required = true)
           RejoinLeaderElectionRequestBody requestBody)
       throws Exception;
 }

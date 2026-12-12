@@ -21,12 +21,16 @@ import java.time.Duration;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.solr.client.api.model.GetNodeCommandStatusResponse;
 import org.apache.solr.client.solrj.RemoteSolrException;
+import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.CoresApi;
+import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.NodeApi;
 import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.cloud.SolrCloudTestCase;
+import org.apache.solr.common.cloud.ZkStateReader;
+import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.util.TimeOut;
 import org.junit.BeforeClass;
@@ -46,7 +50,7 @@ public class CoreElectionSyncV2IntegrationTest extends SolrCloudTestCase {
         expectThrows(
             RemoteSolrException.class,
             () -> new CoresApi.RequestSyncShard("missingCore").process(cluster.getSolrClient()));
-    assertEquals(400, error.code());
+    assertEquals(404, error.code());
     assertTrue(error.getMessage().contains("not found"));
   }
 
@@ -66,9 +70,13 @@ public class CoreElectionSyncV2IntegrationTest extends SolrCloudTestCase {
     final var async = new CoresApi.RequestSyncShard(core);
     async.setAsync(id);
     assertEquals(id, async.process(nodeClient).requestId);
+    waitForTask(nodeClient, id);
+  }
+
+  private static void waitForTask(SolrClient nodeClient, String id) throws Exception {
     new TimeOut(Duration.ofSeconds(60), TimeSource.NANO_TIME)
         .waitFor(
-            "Sync task did not complete",
+            "Task did not complete: " + id,
             () -> {
               try {
                 final var status = new NodeApi.GetCommandStatus(id).process(nodeClient);
@@ -105,6 +113,15 @@ public class CoreElectionSyncV2IntegrationTest extends SolrCloudTestCase {
 
   @Test
   public void testLegacyMissingCoreBehaviorRemains() throws Exception {
+    final var v1 =
+        new GenericSolrRequest(
+            SolrRequest.METHOD.GET,
+            "/admin/cores",
+            SolrRequest.SolrRequestType.ADMIN,
+            params("action", "REQUESTSYNCSHARD", "core", "missingCore"));
+    final var header =
+        (NamedList<?>) v1.process(cluster.getSolrClient()).getResponse().get("responseHeader");
+    assertEquals(0, header.get("status"));
     assertNotNull(
         request("/cores/missingCore", "{\"request-sync-shard\":{}}")
             .process(cluster.getSolrClient()));
@@ -136,11 +153,32 @@ public class CoreElectionSyncV2IntegrationTest extends SolrCloudTestCase {
         .process(cluster.getSolrClient());
     cluster.waitForActiveCollection(collection, 1, 1);
     final var replica = getCollectionState(collection).getSlice("shard1").getLeader();
+    final var client = cluster.getReplicaJetty(replica).getSolrClient();
+    final var zkClient = cluster.getZkClient();
+    final String electionPath = ZkStateReader.getShardLeadersElectPath(collection, "shard1");
+    final var before = zkClient.getChildren(electionPath, null);
+    assertEquals(1, before.size());
     final var request = new NodeApi.RejoinLeaderElection();
     request.setCollection(collection);
     request.setCoreNodeName(replica.getName());
     request.setCore(replica.getCoreName());
-    assertNotNull(request.process(cluster.getReplicaJetty(replica).getSolrClient()));
+    request.setCollection("differentCollection");
+    assertEquals(
+        400, expectThrows(RemoteSolrException.class, () -> request.process(client)).code());
+    assertEquals(before, zkClient.getChildren(electionPath, null));
+    request.setCollection(collection);
+    assertNotNull(request.process(client));
+    final var afterSync = zkClient.getChildren(electionPath, null);
+    assertEquals(1, afterSync.size());
+    assertNotEquals(before, afterSync);
+
+    final String id = "rejoin-" + random().nextLong();
+    request.setAsync(id);
+    assertEquals(id, request.process(client).requestId);
+    waitForTask(client, id);
+    final var afterAsync = zkClient.getChildren(electionPath, null);
+    assertEquals(1, afterAsync.size());
+    assertNotEquals(afterSync, afterAsync);
     cluster.waitForActiveCollection(collection, 1, 1);
   }
 

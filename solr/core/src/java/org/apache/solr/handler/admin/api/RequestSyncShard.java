@@ -131,7 +131,7 @@ public class RequestSyncShard extends CoreAdminAPIBase implements RequestSyncSha
       } else {
         if (!allowMissing)
           throw new SolrException(
-              SolrException.ErrorCode.BAD_REQUEST, "Core [" + cname + "] not found");
+              SolrException.ErrorCode.NOT_FOUND, "Core [" + cname + "] not found");
         log.error("Could not find core to call sync: {}", cname);
       }
     } finally {
