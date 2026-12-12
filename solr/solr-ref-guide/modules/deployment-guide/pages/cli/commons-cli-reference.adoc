@@ -834,7 +834,7 @@ These users have no password set and cannot log in until passwords are explicitl
 |`search` |search
 |===
 
-After enabling Basic Authentication, set passwords for these template users using the Admin UI Security page or the xref:basic-authentication-plugin.adoc#edit-plugin-configuration-using-the-multiauthplugin[authentication API for MultiAuth].
+After enabling Basic Authentication, set passwords for these template users using the Admin UI Security page or the xref:basic-authentication-plugin.adoc#add-a-user-or-edit-a-password[authentication API].
 
 Here are some example usages:
 
