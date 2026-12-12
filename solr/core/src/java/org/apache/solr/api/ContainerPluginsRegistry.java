@@ -208,6 +208,7 @@ public class ContainerPluginsRegistry implements ClusterPropertiesListener, MapW
             closeWhileHandlingException((Closeable) old);
           }
         }
+        closeInstance(apiInfo);
       } else {
         // ADDED or UPDATED
         PluginMetaHolder info = newState.get(e.getKey());
@@ -221,6 +222,7 @@ public class ContainerPluginsRegistry implements ClusterPropertiesListener, MapW
           apiInfo.init();
         } catch (Exception exp) {
           log.error("Cannot install apiInfo ", exp);
+          closeInstance(apiInfo);
           continue;
         }
         if (e.getValue() == Diff.ADDED) {
@@ -250,13 +252,17 @@ public class ContainerPluginsRegistry implements ClusterPropertiesListener, MapW
                     oldHolder.getMethod(), getActualPath(old, oldHolder.getPath()));
               }
             }
-            if (old instanceof Closeable) {
-              // close the old instance of the plugin
-              closeWhileHandlingException((Closeable) old);
-            }
+            // close the old instance of the plugin
+            closeInstance(old);
           }
         }
       }
+    }
+  }
+  
+  private static void closeInstance(ApiInfo apiInfo) {
+    if (apiInfo != null && apiInfo.instance instanceof Closeable closeable) {
+      closeWhileHandlingException(closeable);
     }
   }
 

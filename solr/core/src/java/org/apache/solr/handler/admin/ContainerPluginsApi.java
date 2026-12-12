@@ -17,12 +17,14 @@
 
 package org.apache.solr.handler.admin;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.apache.lucene.util.IOUtils;
 import org.apache.solr.api.ClusterPluginsSource;
 import org.apache.solr.api.Command;
 import org.apache.solr.api.ContainerPluginsRegistry;
@@ -142,6 +144,11 @@ public class ContainerPluginsApi {
       } catch (Exception e) {
         log.error("Error instantiating plugin ", e);
         errs.add(e.getMessage());
+      } finally {
+        // This instance only validates the payload; the registry creates its own on refresh.
+        if (apiInfo.getInstance() instanceof Closeable closeable) {
+          IOUtils.closeWhileHandlingException(closeable);
+        }
       }
     }
 
