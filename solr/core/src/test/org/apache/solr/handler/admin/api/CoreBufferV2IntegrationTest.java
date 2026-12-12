@@ -123,6 +123,7 @@ public class CoreBufferV2IntegrationTest extends SolrCloudTestCase {
               }
             });
     final var result = (Map<?, ?>) status.get().response;
+    assertNotNull("Completed apply task must include its response", result);
     assertEquals("BUFFER_APPLIED", result.get("status"));
     assertEquals(coreName, result.get("core"));
     assertReplayDocumentCount(collection, 1);
@@ -337,7 +338,10 @@ public class CoreBufferV2IntegrationTest extends SolrCloudTestCase {
                 throw new AssertionError(e);
               }
             });
-    assertEquals("BUFFERING", ((Map<?, ?>) status.get().response).get("status"));
+    final var result = (Map<?, ?>) status.get().response;
+    assertNotNull("Completed buffer task must include its response", result);
+    assertEquals("BUFFERING", result.get("status"));
+    assertEquals(coreName, result.get("core"));
     new CoresApi.RequestApplyCoreUpdates(coreName).process(cluster.getSolrClient());
   }
 

@@ -21,6 +21,7 @@ import java.util.function.Supplier;
 import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.handler.admin.CoreAdminHandler;
 import org.apache.solr.handler.api.V2ApiUtils;
@@ -129,7 +130,9 @@ public abstract class CoreAdminAPIBase extends JerseyResource {
           () -> {
             T result = work.call();
             SolrQueryResponse taskResponse = new SolrQueryResponse();
-            V2ApiUtils.squashIntoSolrResponseWithoutHeader(taskResponse, result);
+            var operationResponse = new SimpleOrderedMap<Object>();
+            V2ApiUtils.squashIntoNamedListWithoutHeader(operationResponse, result);
+            taskResponse.addResponse(operationResponse);
             return taskResponse;
           };
       coreAdminAsyncTracker.submitAsyncTask(
