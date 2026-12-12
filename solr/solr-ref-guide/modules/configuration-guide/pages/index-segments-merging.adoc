@@ -88,6 +88,20 @@ NOTE: This is an expert level parameter as it triggers forced flush even if `ram
 
 WARNING: Values greater than 2048 MB (2GB) will bypass Lucene's built-in limit using reflection. This is an advanced feature that should only be used by experienced administrators who understand the memory implications.
 
+=== maxDocValuesOverlays
+
+Controls how xref:indexing-guide:partial-document-updates.adoc#in-place-updates[in-place updates] are written.
+By default (`0`), an in-place update of a field rewrites that field's whole doc-values column in every segment that holds an updated document.
+A positive value makes Lucene write only the updated documents, as a sparse overlay that is read on top of the column; a field keeps at most this many overlays per segment before Lucene folds them into one, and a merge writes the column whole again.
+
+[source,xml]
+----
+<maxDocValuesOverlays>4</maxDocValuesOverlays>
+----
+
+This lowers the bytes written, and copied to replicas, by each commit of frequent in-place updates to a few documents of a large segment.
+The cost is on reads of those fields (sorting, faceting, function queries) until the overlays are folded or merged.
+
 == Merging Index Segments
 
 The following settings define when segments are merged.

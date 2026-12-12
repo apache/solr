@@ -34,6 +34,7 @@ A solrconfig.xml snippet containing indexConfig settings for randomized testing.
   <ramBufferSizeMB>${solr.tests.ramBufferSizeMB}</ramBufferSizeMB>
   <maxCommitMergeWaitTime>${solr.tests.maxCommitMergeWaitTime:-1}</maxCommitMergeWaitTime>
   <ramPerThreadHardLimitMB>${solr.tests.ramPerThreadHardLimitMB}</ramPerThreadHardLimitMB>
+  <maxDocValuesOverlays>${solr.tests.maxDocValuesOverlays:0}</maxDocValuesOverlays>
 
   <mergeScheduler class="${solr.tests.mergeScheduler}" />
 

@@ -85,6 +85,15 @@ public class SolrIndexConfig implements MapWriter {
    */
   public final int maxCommitMergeWaitMillis;
 
+  /**
+   * How many sparse doc-values overlays a field may keep before Lucene folds them into one. A
+   * positive value makes an in-place update write only the updated documents instead of rewriting
+   * the whole doc-values column of each segment; {@code 0} (the default) keeps the full rewrite.
+   * Use {@code <maxDocValuesOverlays>4</maxDocValuesOverlays>} in the {@code <indexConfig>}
+   * section. See {@link IndexWriterConfig#setMaxDocValuesOverlays(int)}.
+   */
+  public final int maxDocValuesOverlays;
+
   public final int writeLockTimeout;
   public final String lockType;
   public final PluginInfo mergePolicyFactoryInfo;
@@ -103,6 +112,7 @@ public class SolrIndexConfig implements MapWriter {
     ramBufferSizeMB = 100;
     ramPerThreadHardLimitMB = -1;
     maxCommitMergeWaitMillis = -1;
+    maxDocValuesOverlays = IndexWriterConfig.DEFAULT_MAX_DOC_VALUES_OVERLAYS;
     writeLockTimeout = -1;
     lockType = DirectoryFactory.LOCK_TYPE_NATIVE;
     mergePolicyFactoryInfo = null;
@@ -154,6 +164,11 @@ public class SolrIndexConfig implements MapWriter {
     maxBufferedDocs = get("maxBufferedDocs").intVal(def.maxBufferedDocs);
     ramBufferSizeMB = get("ramBufferSizeMB").doubleVal(def.ramBufferSizeMB);
     maxCommitMergeWaitMillis = get("maxCommitMergeWaitTime").intVal(def.maxCommitMergeWaitMillis);
+    maxDocValuesOverlays = get("maxDocValuesOverlays").intVal(def.maxDocValuesOverlays);
+    if (maxDocValuesOverlays < 0) {
+      throw new IllegalArgumentException(
+          "maxDocValuesOverlays must be >= 0; got " + maxDocValuesOverlays);
+    }
 
     // how do we validate the value??
     ramPerThreadHardLimitMB = get("ramPerThreadHardLimitMB").intVal(def.ramPerThreadHardLimitMB);
@@ -205,6 +220,7 @@ public class SolrIndexConfig implements MapWriter {
         .put("ramBufferSizeMB", ramBufferSizeMB)
         .put("ramPerThreadHardLimitMB", ramPerThreadHardLimitMB)
         .put("maxCommitMergeWaitTime", maxCommitMergeWaitMillis)
+        .put("maxDocValuesOverlays", maxDocValuesOverlays)
         .put("writeLockTimeout", writeLockTimeout)
         .put("lockType", lockType)
         .put("infoStreamEnabled", infoStream != InfoStream.NO_OUTPUT)
@@ -252,6 +268,8 @@ public class SolrIndexConfig implements MapWriter {
     if (maxCommitMergeWaitMillis > 0) {
       iwc.setMaxFullFlushMergeWaitMillis(maxCommitMergeWaitMillis);
     }
+
+    iwc.setMaxDocValuesOverlays(maxDocValuesOverlays);
 
     iwc.setSimilarity(schema.getSimilarity());
     MergePolicy mergePolicy = buildMergePolicy(core.getResourceLoader(), schema);
