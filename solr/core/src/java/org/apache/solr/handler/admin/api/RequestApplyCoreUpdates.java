@@ -60,20 +60,19 @@ public class RequestApplyCoreUpdates extends CoreAdminAPIBase
   public CoreUpdateBufferResponse requestApplyCoreUpdates(String coreName, String asyncId)
       throws Exception {
     ensureRequiredParameterProvided(NAME, coreName);
+    if (!coreContainer.isZooKeeperAware()) {
+      throw new SolrException(ErrorCode.BAD_REQUEST, "Only valid for SolrCloud");
+    }
 
     final var response = instantiateJerseyResponse(CoreUpdateBufferResponse.class);
     response.requestId = asyncId;
     return runCoreTask(
-        response,
-        coreName,
-        asyncId,
-        "requestapplyupdates",
-        () -> apply(coreName, ErrorCode.NOT_FOUND));
+        response, coreName, asyncId, "requestapplyupdates", () -> apply(coreName, false));
   }
 
   public CoreUpdateBufferResponse applyFromV1(String coreName) throws Exception {
     try {
-      return apply(coreName, ErrorCode.BAD_REQUEST);
+      return apply(coreName, true);
     } catch (InterruptedException e) {
       // The shared operation already restored the interrupt flag.
       log.warn("Recovery was interrupted", e);
@@ -81,13 +80,18 @@ public class RequestApplyCoreUpdates extends CoreAdminAPIBase
     }
   }
 
-  private CoreUpdateBufferResponse apply(String coreName, ErrorCode missingCoreCode)
-      throws Exception {
+  private CoreUpdateBufferResponse apply(String coreName, boolean legacy) throws Exception {
     log.info("Applying buffered updates on core: {}", coreName);
     try (SolrCore core = coreContainer.getCore(coreName)) {
-      if (core == null)
-        throw new SolrException(missingCoreCode, "Core [" + coreName + "] not found");
+      if (core == null) {
+        throw new SolrException(
+            legacy ? ErrorCode.BAD_REQUEST : ErrorCode.NOT_FOUND,
+            "Core [" + coreName + "] not found");
+      }
       UpdateLog updateLog = core.getUpdateHandler().getUpdateLog();
+      if (!legacy && updateLog == null) {
+        throw new SolrException(ErrorCode.BAD_REQUEST, "Core [" + coreName + "] has no update log");
+      }
       if (updateLog.getState() != UpdateLog.State.BUFFERING) {
         throw new SolrException(
             SolrException.ErrorCode.SERVER_ERROR, "Core " + coreName + " not in buffering state");

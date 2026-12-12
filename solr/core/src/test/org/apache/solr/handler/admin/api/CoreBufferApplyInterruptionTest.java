@@ -66,6 +66,7 @@ public class CoreBufferApplyInterruptionTest extends SolrTestCaseJ4 {
     final var log = mock(UpdateLog.class);
     @SuppressWarnings("unchecked")
     final Future<UpdateLog.RecoveryInfo> replay = mock(Future.class);
+    when(container.isZooKeeperAware()).thenReturn(true);
     when(container.getCore("core")).thenReturn(core);
     when(core.getUpdateHandler()).thenReturn(handler);
     when(handler.getUpdateLog()).thenReturn(log);

@@ -20,6 +20,8 @@ package org.apache.solr.handler.admin.api;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.time.Duration;
+import java.util.EnumSet;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.solr.SolrTestCaseJ4.SuppressSSL;
@@ -91,6 +93,15 @@ public class CoreBufferV2IntegrationTest extends SolrCloudTestCase {
     assertEquals("BUFFERING", new CoresApi.RequestBufferUpdates(coreName).process(client).status);
     bufferDocument(replica);
     assertReplayDocumentCount(collection, 0);
+    final var descriptor =
+        cluster
+            .getReplicaJetty(replica)
+            .getCoreContainer()
+            .getCoreDescriptor(coreName)
+            .getCloudDescriptor();
+    // Track the ACTIVE publish separately from replay without changing request routing.
+    descriptor.setLastPublished(Replica.State.RECOVERING);
+    assertEquals(Replica.State.RECOVERING, descriptor.getLastPublished());
 
     final String id = "apply-" + random().nextLong();
     final var apply = new CoresApi.RequestApplyCoreUpdates(coreName);
@@ -115,6 +126,30 @@ public class CoreBufferV2IntegrationTest extends SolrCloudTestCase {
     assertEquals("BUFFER_APPLIED", result.get("status"));
     assertEquals(coreName, result.get("core"));
     assertReplayDocumentCount(collection, 1);
+    assertEquals(Replica.State.ACTIVE, descriptor.getLastPublished());
+  }
+
+  @Test
+  public void testBufferCommandsRejectCoreWithoutUpdateLog() throws Exception {
+    final String collection = "bufferPullReplica";
+    CollectionAdminRequest.createCollection(collection, "conf", 1, 1, 0, 1)
+        .process(cluster.getSolrClient());
+    cluster.waitForActiveCollection(collection, 1, 2);
+    final var replica =
+        getCollectionState(collection)
+            .getSlice("shard1")
+            .getReplicas(EnumSet.of(Replica.Type.PULL))
+            .getFirst();
+    final var client = cluster.getReplicaJetty(replica).getSolrClient();
+    final String coreName = replica.getCoreName();
+    for (var request :
+        List.of(
+            new CoresApi.RequestBufferUpdates(coreName),
+            new CoresApi.RequestApplyCoreUpdates(coreName))) {
+      final var error = expectThrows(RemoteSolrException.class, () -> request.process(client));
+      assertEquals(400, error.code());
+      assertTrue(error.getMessage(), error.getMessage().contains("has no update log"));
+    }
   }
 
   @Test

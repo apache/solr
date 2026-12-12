@@ -28,6 +28,7 @@ public interface RequestBufferUpdatesApi {
   @POST
   @Operation(
       summary = "Request that a core buffer its updates.",
+      description = "Requires a SolrCloud core with an update log.",
       tags = {"cores"})
   CoreUpdateBufferResponse requestBufferUpdates(
       @PathParam("coreName") String coreName, @QueryParam("async") String asyncId) throws Exception;
