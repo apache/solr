@@ -1,0 +1,10 @@
+title: >
+  PKI inter-node authentication has configurable signature profiles. Nodes can opt in to signing with
+  RSA and SHA-384 in a new SolrAuthV3 header, and to a larger generated node key.
+type: added
+authors:
+  - name: Jan Høydahl
+    nick: janhoy
+links:
+  - name: SOLR-18726
+    url: https://issues.apache.org/jira/browse/SOLR-18726
