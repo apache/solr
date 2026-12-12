@@ -36,6 +36,7 @@ import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.security.BasicAuthPlugin;
 import org.apache.solr.security.RuleBasedAuthorizationPlugin;
+import org.junit.After;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -117,6 +118,14 @@ public class SQLWithAuthzEnabledTest extends SolrCloudTestCase {
     return req;
   }
 
+  @After
+  public void deleteCollections() throws Exception {
+    for (String collection : cluster.getZkStateReader().getClusterState().getCollectionNames()) {
+      doAsAdmin(CollectionAdminRequest.deleteCollection(collection))
+          .process(cluster.getSolrClient());
+    }
+  }
+
   @Test
   public void testSqlAuthz() throws Exception {
     doAsAdmin(CollectionAdminRequest.createCollection(collectionName, "conf", 1, 2, 0, 0))
@@ -159,48 +168,41 @@ public class SQLWithAuthzEnabledTest extends SolrCloudTestCase {
         .process(cluster.getSolrClient());
     doAsAdmin(CollectionAdminRequest.createCollection(otherCollectionName, "conf", 1, 1, 0, 0))
         .process(cluster.getSolrClient());
-    try {
-      doAsAdmin(new UpdateRequest().add("id", "1", "stringx", "secret"))
-          .commit(cluster.getSolrClient(), otherCollectionName);
+    doAsAdmin(new UpdateRequest().add("id", "1", "stringx", "secret"))
+        .commit(cluster.getSolrClient(), otherCollectionName);
 
-      ModifiableSolrParams params = new ModifiableSolrParams();
-      params.set("stmt", "select id from " + permittedCollectionName);
-      String baseUrl = cluster.getJettySolrRunners().getFirst().getBaseUrl().toString();
-      SolrStream permitted = new SolrStream(baseUrl, permittedCollectionName, "/sql", params);
-      permitted.setCredentials(LIMITED_USER, PASS);
-      assertEquals(0, countTuples(permitted));
+    ModifiableSolrParams params = new ModifiableSolrParams();
+    params.set("stmt", "select id from " + permittedCollectionName);
+    String baseUrl = cluster.getJettySolrRunners().getFirst().getBaseUrl().toString();
+    SolrStream permitted = new SolrStream(baseUrl, permittedCollectionName, "/sql", params);
+    permitted.setCredentials(LIMITED_USER, PASS);
+    assertEquals(0, countTuples(permitted));
 
-      // Collections the user cannot read are not tables.
-      for (String table : new String[] {otherCollectionName, "noSuchCollection"}) {
-        for (String stmt :
-            new String[] {
-              "select * from " + table + " limit 1",
-              "select stringx from " + table,
-              "select nosuchfield from " + table
-            }) {
-          String message = assertSqlRejected(stmt);
-          assertTrue(message, message.contains("Object '" + table + "' not found"));
-        }
-      }
-
-      params.set("stmt", "select tableName from metadata.TABLES");
-      SolrStream tables = new SolrStream(baseUrl, permittedCollectionName, "/sql", params);
-      tables.setCredentials(LIMITED_USER, PASS);
-      List<String> tableNames = new ArrayList<>();
-      try (tables) {
-        tables.open();
-        for (Tuple t = tables.read(); !t.EOF; t = tables.read()) {
-          tableNames.add(t.getString("tableName"));
-        }
-      }
-      assertTrue(tableNames.toString(), tableNames.contains(permittedCollectionName));
-      assertFalse(tableNames.toString(), tableNames.contains(otherCollectionName));
-    } finally {
-      for (String collection : List.of(permittedCollectionName, otherCollectionName)) {
-        doAsAdmin(CollectionAdminRequest.deleteCollection(collection))
-            .process(cluster.getSolrClient());
+    // Collections the user cannot read are not tables.
+    for (String table : new String[] {otherCollectionName, "noSuchCollection"}) {
+      for (String stmt :
+          new String[] {
+            "select * from " + table + " limit 1",
+            "select stringx from " + table,
+            "select nosuchfield from " + table
+          }) {
+        String message = assertSqlRejected(stmt);
+        assertTrue(message, message.contains("Object '" + table + "' not found"));
       }
     }
+
+    params.set("stmt", "select tableName from metadata.TABLES");
+    SolrStream tables = new SolrStream(baseUrl, permittedCollectionName, "/sql", params);
+    tables.setCredentials(LIMITED_USER, PASS);
+    List<String> tableNames = new ArrayList<>();
+    try (tables) {
+      tables.open();
+      for (Tuple t = tables.read(); !t.EOF; t = tables.read()) {
+        tableNames.add(t.getString("tableName"));
+      }
+    }
+    assertTrue(tableNames.toString(), tableNames.contains(permittedCollectionName));
+    assertFalse(tableNames.toString(), tableNames.contains(otherCollectionName));
   }
 
   /** Runs the statement as the limited user and checks it fails. */
