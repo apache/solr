@@ -1,5 +1,8 @@
 # See https://github.com/apache/solr/blob/main/dev-docs/changelog.adoc
-title: ADDREPLICA now keeps the shard lock until its core create finishes, so a DELETEREPLICA can no longer remove the replica mid-create and hang it
+
+title: >
+  ADDREPLICA now keeps the shard lock until its core create finishes, so a concurrent
+  DELETEREPLICA can no longer remove the replica mid-create and hang it
 type: fixed
 authors:
   - name: Amrit Sarkar
