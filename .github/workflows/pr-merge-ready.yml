@@ -43,7 +43,7 @@ jobs:
   resolve:
     name: Find the PR
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
 
     permissions:
@@ -87,7 +87,7 @@ jobs:
     name: Ask the model
     needs: resolve
     if: needs.resolve.outputs.pr_number != ''
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 15
 
     permissions:
@@ -166,7 +166,7 @@ jobs:
     name: Post the comment
     needs: [resolve, judge]
     if: needs.judge.outputs.comment != ''
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
 
     permissions:

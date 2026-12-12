@@ -11,11 +11,15 @@ on:
       - 'dev-tools/scripts/pr_llm_common.py'
       - 'dev-tools/scripts/tests/test_pr_*.py'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions: {}
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
       contents: read
