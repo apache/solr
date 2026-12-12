@@ -10,7 +10,7 @@ name: PR Merge Ready (LLM)
 # - Automatically when a committer first approves a PR: pr-merge-ready-trigger.yml (which has no
 #   secrets, so it works for fork PRs) hands over the PR number, and this workflow, running
 #   from the default branch with the secrets, re-checks it through the API. It skips PRs that
-#   already have the comment, so later approvals don't repeat the work.
+#   already have a comment with both parts, so later approvals don't repeat the work.
 #
 # No pull_request_target: the scripts come from the dispatched ref or the default branch of this
 # repository, and the PR is only ever read through the API and handed to the model as text; no
@@ -78,7 +78,7 @@ jobs:
               --jq '.[] | select(.state == "APPROVED" and (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR"))) | .id' | wc -l)
             [ "$approvals" -gt 0 ] || { echo "No committer approval"; exit 0; }
             existing=$(gh api --paginate "repos/${REPO}/issues/${n}/comments" \
-              --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- pr-merge-ready -->"))) | .id' | sed -n 1p)
+              --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- pr-merge-ready:complete -->"))) | .id' | sed -n 1p)
             [ -z "$existing" ] || { echo "Already commented"; exit 0; }
           fi
           echo "pr_number=$n" >> "$GITHUB_OUTPUT"
@@ -150,6 +150,10 @@ jobs:
             if [ -f "$RUNNER_TEMP/result.json" ]; then
               echo
               jq -r '.comment' "$RUNNER_TEMP/result.json"
+            fi
+            # Only a comment with both parts stops later approvals from retrying.
+            if [ -s "$RUNNER_TEMP/merge-msg.md" ] && [ -f "$RUNNER_TEMP/result.json" ]; then
+              echo '<!-- pr-merge-ready:complete -->'
             fi
           } > "$RUNNER_TEMP/comment.md"
           if [ -s "$RUNNER_TEMP/merge-msg.md" ] || [ -f "$RUNNER_TEMP/result.json" ]; then
