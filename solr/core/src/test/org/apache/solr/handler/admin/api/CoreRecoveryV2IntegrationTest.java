@@ -20,6 +20,7 @@ package org.apache.solr.handler.admin.api;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import org.apache.solr.client.solrj.RemoteSolrException;
+import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.CoresApi;
@@ -39,7 +40,7 @@ public class CoreRecoveryV2IntegrationTest extends SolrCloudTestCase {
 
   @BeforeClass
   public static void setupCluster() throws Exception {
-    configureCluster(1).addConfig("conf", configset("cloud-minimal")).configure();
+    configureCluster(2).addConfig("conf", configset("cloud-minimal")).configure();
   }
 
   @Test
@@ -89,53 +90,102 @@ public class CoreRecoveryV2IntegrationTest extends SolrCloudTestCase {
   }
 
   @Test
+  public void testPrepareRecoveryRejectsNodeThatDoesNotHostReplica() throws Exception {
+    final String collection = "v2RecoveryWrongNode";
+    CollectionAdminRequest.createCollection(collection, "conf", 1, 1)
+        .process(cluster.getSolrClient());
+    cluster.waitForActiveCollection(collection, 1, 1);
+    final var replica = getCollectionState(collection).getSlice("shard1").getLeader();
+    final var replicaJetty = cluster.getReplicaJetty(replica);
+    final String otherLiveNode =
+        cluster.getJettySolrRunners().stream()
+            .filter(jetty -> jetty != replicaJetty)
+            .findFirst()
+            .orElseThrow()
+            .getNodeName();
+    final var prepare = new CoresApi.PrepareCoreRecovery(replica.getCoreName());
+    prepare.setCoreNodeName(replica.getName());
+    prepare.setNodeName(otherLiveNode);
+    prepare.setState("active");
+    prepare.setCheckLive(true);
+    final var error =
+        expectThrows(
+            RemoteSolrException.class, () -> prepare.process(replicaJetty.getSolrClient()));
+    assertEquals(400, error.code());
+    assertTrue(error.getMessage(), error.getMessage().contains("nodeName must identify"));
+
+    final var legacy =
+        new GenericSolrRequest(
+            SolrRequest.METHOD.GET,
+            "/admin/cores",
+            SolrRequest.SolrRequestType.ADMIN,
+            params(
+                "action",
+                "PREPRECOVERY",
+                "core",
+                replica.getCoreName(),
+                "coreNodeName",
+                replica.getName(),
+                "nodeName",
+                otherLiveNode,
+                "state",
+                "active",
+                "checkLive",
+                "true"));
+    assertNotNull(legacy.process(replicaJetty.getSolrClient()));
+  }
+
+  @Test
   public void testGeneratedRecoveryRoutesOnExistingCore() throws Exception {
     final String collection = "v2RecoverySuccess";
     CollectionAdminRequest.createCollection(collection, "conf", 1, 1)
         .process(cluster.getSolrClient());
     cluster.waitForActiveCollection(collection, 1, 1);
     final var replica = getCollectionState(collection).getSlice("shard1").getLeader();
+    final var client = cluster.getReplicaJetty(replica).getSolrClient();
     final var prepare = new CoresApi.PrepareCoreRecovery(replica.getCoreName());
     prepare.setCoreNodeName(replica.getName());
-    prepare.setNodeName(replica.getNodeName());
     prepare.setState("active");
-    prepare.setCheckLive(true);
     prepare.setOnlyIfLeader(true);
-    assertNotNull(prepare.process(cluster.getSolrClient()));
+    assertNotNull(prepare.process(client));
+    prepare.setNodeName(replica.getNodeName());
+    prepare.setCheckLive(true);
+    assertNotNull(prepare.process(client));
     assertNotNull(
         request(
                 "/cores/" + replica.getCoreName(),
                 "{\"prep-recovery\":{\"coreNodeName\":\""
                     + replica.getName()
+                    + "\",\"nodeName\":\""
+                    + replica.getNodeName()
                     + "\",\"state\":\"active\"}}")
-            .process(cluster.getSolrClient()));
+            .process(client));
 
     final String prepId = "prep-" + random().nextLong();
     prepare.setAsync(prepId);
-    assertEquals(prepId, prepare.process(cluster.getSolrClient()).requestId);
-    waitForTask(prepId);
+    assertEquals(prepId, prepare.process(client).requestId);
+    waitForTask(client, prepId);
 
     final var recovery = new CoresApi.RequestCoreRecovery(replica.getCoreName());
     try (var recoveryLog =
         LogListener.info(DefaultSolrCoreState.class).substring("Running recovery")) {
-      assertNull(recovery.process(cluster.getSolrClient()).requestId);
+      assertNull(recovery.process(client).requestId);
       assertNotNull("Recovery worker did not start", recoveryLog.pollMessage(30, TimeUnit.SECONDS));
     }
     final String recoveryId = "recovery-" + random().nextLong();
     recovery.setAsync(recoveryId);
-    assertEquals(recoveryId, recovery.process(cluster.getSolrClient()).requestId);
-    waitForTask(recoveryId);
+    assertEquals(recoveryId, recovery.process(client).requestId);
+    waitForTask(client, recoveryId);
     // The command tracker acknowledges dispatch. Recovery itself runs on another executor.
   }
 
-  private static void waitForTask(String id) throws Exception {
+  private static void waitForTask(SolrClient client, String id) throws Exception {
     new TimeOut(Duration.ofSeconds(60), TimeSource.NANO_TIME)
         .waitFor(
             "Task did not complete",
             () -> {
               try {
-                final var status =
-                    new NodeApi.GetCommandStatus(id).process(cluster.getSolrClient());
+                final var status = new NodeApi.GetCommandStatus(id).process(client);
                 assertNotEquals("failed", status.status);
                 return "completed".equals(status.status);
               } catch (Exception e) {

@@ -88,7 +88,7 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
         requestBody.async,
         "preprecovery",
         () -> {
-          prepare(coreName, requestBody, ErrorCode.NOT_FOUND);
+          prepare(coreName, requestBody, false);
           return new AsyncJerseyResponse();
         });
   }
@@ -102,13 +102,14 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
     body.checkLive = params.getBool("checkLive");
     body.onlyIfLeader = params.getBool("onlyIfLeader");
     body.onlyIfLeaderActive = params.getBool("onlyIfLeaderActive");
-    prepare(params.get(CORE, ""), body, ErrorCode.BAD_REQUEST);
+    prepare(params.get(CORE, ""), body, true);
     return new AsyncJerseyResponse();
   }
 
-  private void prepare(String cname, PrepareCoreRecoveryRequestBody body, ErrorCode missingCoreCode)
+  private void prepare(String cname, PrepareCoreRecoveryRequestBody body, boolean legacy)
       throws Exception {
     assert TestInjection.injectPrepRecoveryOpPauseForever();
+    ErrorCode missingCoreCode = legacy ? ErrorCode.BAD_REQUEST : ErrorCode.NOT_FOUND;
     String nodeName = body.nodeName;
     String coreNodeName = body.coreNodeName;
     Replica.State waitForState = Replica.State.getState(body.state);
@@ -168,7 +169,16 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
                   final Replica replica = slice.getReplicasMap().get(coreNodeName);
                   if (replica != null) {
                     state = replica.getState();
-                    live = nodeName != null && n.contains(nodeName);
+                    if (legacy) {
+                      live = n.contains(nodeName);
+                    } else {
+                      final String replicaNode = replica.getNodeName();
+                      if (nodeName != null && !nodeName.equals(replicaNode)) {
+                        throw new SolrException(
+                            ErrorCode.BAD_REQUEST, "nodeName must identify the specified replica");
+                      }
+                      live = n.contains(replicaNode);
+                    }
 
                     final Replica.State localState = cloudDescriptor.getLastPublished();
 

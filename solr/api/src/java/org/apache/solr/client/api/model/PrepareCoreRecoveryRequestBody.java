@@ -21,7 +21,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 public class PrepareCoreRecoveryRequestBody {
   @JsonProperty
-  @Schema(description = "Replica node name; required when checkLive is provided")
+  @Schema(
+      description = "Node that hosts the specified replica. Required when checkLive is provided.")
   public String nodeName;
 
   @JsonProperty
