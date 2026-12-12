@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
 import org.apache.lucene.index.IndexWriter;
@@ -850,6 +851,65 @@ public class TestTlogReplica extends SolrCloudTestCase {
     checkRTG(1, 4, cluster.getJettySolrRunners());
     new UpdateRequest().commit(cloudClient, collectionName);
     waitForNumDocsInAllActiveReplicas(4);
+  }
+
+  /**
+   * A TLOG replica that fails to register as leader must resume replicating from whichever replica
+   * wins the election instead.
+   */
+  public void testFailedLeaderRegistrationResumesReplication() throws Exception {
+    createAndWaitForCollection(1, 0, 2, 0);
+    CloudSolrClient cloudClient = cluster.getSolrClient();
+    new UpdateRequest()
+        .add(sdoc("id", "1"))
+        .add(sdoc("id", "2"))
+        .commit(cloudClient, collectionName);
+    waitForNumDocsInAllActiveReplicas(2);
+
+    Slice shard = getCollectionState(collectionName).getSlice("shard1");
+    Replica oldLeader = shard.getLeader();
+    Replica follower =
+        shard.getReplicas().stream()
+            .filter(r -> !r.getName().equals(oldLeader.getName()))
+            .findFirst()
+            .orElseThrow();
+
+    // The follower is next in line. Its leader registration fails, so it rejoins the election
+    // behind the old leader, which then becomes leader again.
+    TestInjection.leaderRegistrationTimeouts = new AtomicInteger(1);
+    try {
+      JettySolrRunner oldLeaderJetty = cluster.getReplicaJetty(oldLeader);
+      CoreDescriptor oldLeaderCd =
+          oldLeaderJetty.getCoreContainer().getCoreDescriptor(oldLeader.getCoreName());
+      oldLeaderJetty.getCoreContainer().getZkController().giveupLeadership(oldLeaderCd);
+
+      waitForState(
+          "Expected the follower's leader registration to fail",
+          collectionName,
+          30,
+          TimeUnit.SECONDS,
+          c -> TestInjection.leaderRegistrationTimeouts.get() <= 0);
+      waitForState(
+          "Expected the old leader to win the election again",
+          collectionName,
+          30,
+          TimeUnit.SECONDS,
+          c -> {
+            Replica leader = c.getLeader("shard1");
+            return leader != null
+                && leader.getName().equals(oldLeader.getName())
+                && leader.isActive(cluster.getSolrClient().getClusterState().getLiveNodes());
+          });
+    } finally {
+      TestInjection.leaderRegistrationTimeouts = null;
+    }
+
+    new UpdateRequest()
+        .add(sdoc("id", "3"))
+        .add(sdoc("id", "4"))
+        .commit(cloudClient, collectionName);
+    waitForNumDocsInAllReplicas(
+        4, List.of(getCollectionState(collectionName).getReplica(follower.getName())), 30);
   }
 
   private void waitForLeaderChange(JettySolrRunner oldLeaderJetty, String shardName) {
