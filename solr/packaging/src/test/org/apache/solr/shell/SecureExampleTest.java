@@ -17,15 +17,12 @@
 
 package org.apache.solr.shell;
 
-import static org.apache.solr.cats.EnabledOnShell.BASH;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import org.apache.lucene.tests.util.LuceneTestCase.Nightly;
-import org.apache.solr.cats.EnabledOnShell;
 import org.apache.solr.cats.exec.CommandResult;
 import org.junit.Before;
 import org.junit.Test;
@@ -42,10 +39,6 @@ import org.junit.Test;
  * which is what the original asserted on; here the status itself is.
  */
 @Nightly // The BATS original was tagged nightly: the example starts both nodes three times over.
-@EnabledOnShell(BASH)
-// Bash-only: RunExampleTool refuses the secure example on Windows outright, and would in any case
-// drop every SOLR_* variable from the spawned nodes' environment, so they would get neither the
-// process-scan marker nor SOLR_PID_DIR and could not be discovered or stopped (SOLR-18650).
 public class SecureExampleTest extends SolrCatsTestCase {
 
   /** Stands in for the distribution's include file, which the example must leave alone. */
@@ -86,7 +79,8 @@ public class SecureExampleTest extends SolrCatsTestCase {
         .assertContains("http://127.0.0.1:${SOLR2_PORT}/api/node/health")
         .assertNotContains("forcefully killing it now")
         .assertNotContains("set SOLR_ULIMIT_CHECKS to false")
-        .assertContains("Check status: SOLR_INCLUDE=");
+        .assertContains("Check status: ")
+        .assertContains("SOLR_INCLUDE=");
 
     String password = example.firstMatch("Generated password: ([A-Za-z0-9]+)");
 
@@ -155,7 +149,8 @@ public class SecureExampleTest extends SolrCatsTestCase {
       http(port, "/api/node/health").assertConnectionFailed();
     }
 
-    env("SOLR_INCLUDE", home.resolve("tls").resolve("solr.in.sh").toString());
+    String includeFile = "bash".equals(cli.shell().id()) ? "solr.in.sh" : "solr.in.cmd";
+    env("SOLR_INCLUDE", home.resolve("tls").resolve(includeFile).toString());
     run("solr zk ls / --zk-host \"localhost:${ZK_PORT}\"").assertContains("collections");
 
     env("SOLR_INCLUDE", "/dev/null");

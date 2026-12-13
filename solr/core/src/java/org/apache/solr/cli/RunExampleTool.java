@@ -586,10 +586,6 @@ public class RunExampleTool extends ToolBase {
       String solrHomeArg,
       String exampleType)
       throws Exception {
-    if ("secure".equals(exampleType) && CLIUtils.isWindows()) {
-      throw new IllegalArgumentException(
-          "The secure example requires Unix or macOS; Windows is not supported.");
-    }
     serverDir = Path.of(serverDirArg);
     if (!Files.isDirectory(serverDir))
       throw new IllegalArgumentException(
@@ -660,14 +656,18 @@ public class RunExampleTool extends ToolBase {
       throw new IllegalArgumentException(
           "The secure example requires its own embedded ZooKeeper in SolrCloud mode.");
     }
-    if (start.host() != null
-        || start.jvmOpts() != null
-        || !start.extraArgs().isEmpty()
-        || params.scriptInputs() != null
-        || System.getenv("SOLR_DATA_HOME") != null) {
+    List<String> unsupported = new ArrayList<>();
+    if (start.host() != null) unsupported.add("--host");
+    if (start.jvmOpts() != null && !start.jvmOpts().isBlank()) unsupported.add("--jvm-opts");
+    if (!start.extraArgs().isEmpty()) unsupported.addAll(start.extraArgs());
+    if (params.scriptInputs() != null) unsupported.add("--script-inputs");
+    if (System.getenv("SOLR_DATA_HOME") != null) unsupported.add("SOLR_DATA_HOME");
+    if (!unsupported.isEmpty()) {
       throw new IllegalArgumentException(
-          "Unsupported argument provided.  'secure' example currently only supports: --solr-home,"
-              + " -p, --no-prompt, -m, or --force.");
+          "Unsupported argument provided: "
+              + String.join(", ", unsupported)
+              + ".  'secure' example currently only supports: --solr-home, -p, --no-prompt, -m,"
+              + " or --force.");
     }
     int port = params.basePort();
     String password = generateSecureExamplePassword();
@@ -685,6 +685,9 @@ public class RunExampleTool extends ToolBase {
     environment.put("SOLR_HOME", tls.toString());
     environment.remove("SOLR_ZK_CREDS_AND_ACLS");
     environment.remove("ZK_HOST");
+    // solr.cmd keeps the example name in EXAMPLE; a child solr.cmd that inherits it runs the
+    // example again instead of the requested command.
+    environment.remove("EXAMPLE");
     echo(
         "Generated password: "
             + password
@@ -882,7 +885,9 @@ public class RunExampleTool extends ToolBase {
           "index:" + password,
           "--solr-url",
           "https://localhost:" + port,
-          exampleDir.resolve("exampledocs/*.xml").toAbsolutePath().toString());
+          "--filetypes",
+          "xml",
+          exampleDir.resolve("exampledocs").toAbsolutePath().toString());
       waitForSecureNodes(
           https,
           "https",
@@ -1154,15 +1159,26 @@ public class RunExampleTool extends ToolBase {
 
   private void runSecureCommand(Map<String, String> environment, String... arguments)
       throws IOException {
-    var command = new org.apache.commons.exec.CommandLine(arguments[0]);
-    command.addArguments(Arrays.copyOfRange(arguments, 1, arguments.length), false);
     echo(
         "\n"
             + String.join(
                 " ", Arrays.stream(arguments).map(this::secureExampleDisplayArgument).toList()));
-    int result = executor.execute(command, environment);
-    if (result != 0)
-      throw new ExecuteException("Secure example command failed: " + arguments[0], result);
+    // Waits for the command itself only: on Windows, the Solr node that solr.cmd starts keeps
+    // inherited output pipes open, so waiting for them to close (as commons-exec does) never ends.
+    ProcessBuilder builder = new ProcessBuilder(arguments).inheritIO();
+    builder.environment().clear();
+    builder.environment().putAll(environment);
+    int result;
+    try {
+      result = builder.start().waitFor();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IOException(e);
+    }
+    if (result != 0) {
+      throw new IOException(
+          "Secure example command failed with exit code " + result + ": " + arguments[0]);
+    }
   }
 
   void runExample(RunExampleParams params) throws Exception {
