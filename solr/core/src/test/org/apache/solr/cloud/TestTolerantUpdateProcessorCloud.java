@@ -732,7 +732,7 @@ public class TestTolerantUpdateProcessorCloud extends SolrCloudTestCase {
         assertEquals("only expected type of error is ADD: " + err, CmdType.ADD, err.getType());
         assertTrue(
             "failed err msg didn't match expected value: " + err,
-            err.getMessage().contains("bogus_val"));
+            err.getMessage().contains("NumberFormatException"));
       }
     }
 
@@ -834,7 +834,7 @@ public class TestTolerantUpdateProcessorCloud extends SolrCloudTestCase {
         assertTrue("failed id had unexpected prefix: " + err, err.getId().startsWith(S_TWO_PRE));
         assertTrue(
             "failed err msg didn't match expected value: " + err,
-            err.getMessage().contains("bogus_val"));
+            err.getMessage().contains("NumberFormatException"));
       }
     }
 
@@ -1046,7 +1046,7 @@ public class TestTolerantUpdateProcessorCloud extends SolrCloudTestCase {
         "shard2 add fail, shard1 delI fail",
         rsp,
         delIErr(docId1, "version conflict"),
-        addErr(docId22, "not_a_num"));
+        addErr(docId22, "NumberFormatException"));
 
     // attempt a request containing 4 errors of various types (add, delI, delQ)
     for (String maxErrors : new String[] {"4", "-1", "100"}) {
@@ -1070,7 +1070,7 @@ public class TestTolerantUpdateProcessorCloud extends SolrCloudTestCase {
           delIErr(docId1, "version conflict"),
           delQErr("malformed:[", "SyntaxError"),
           delIErr(docId21, "version conflict"),
-          addErr(docId22, "bogus_val"));
+          addErr(docId22, "NumberFormatException"));
     }
 
     // attempt a request containing 4 errors of various types (add, delI, delQ) .. 1 too many
@@ -1151,7 +1151,7 @@ public class TestTolerantUpdateProcessorCloud extends SolrCloudTestCase {
         rsp,
         delIErr(docId1, "version conflict"),
         delQErr("zot_i:[42 to gibberish..."),
-        addErr(docId22, "not_a_num"));
+        addErr(docId22, "NumberFormatException"));
     // one of our previous docs should have been deleted now
     assertQueryDocIds(client, true, docId1);
     assertQueryDocIds(client, false, docId21, docId22);
