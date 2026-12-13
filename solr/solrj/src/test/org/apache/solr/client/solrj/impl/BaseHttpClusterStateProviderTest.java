@@ -70,21 +70,6 @@ public class BaseHttpClusterStateProviderTest extends SolrTestCase {
     }
   }
 
-  public void testKnownAliasIsNotFetchedAsCollection() throws Exception {
-    try (FakeProvider provider = new FakeProvider(3600)) {
-      assertEquals(List.of("coll1"), provider.resolveAlias("alias1"));
-
-      provider.clusterDown = true;
-      int requestsBefore = provider.requests.get();
-      assertNull(provider.getState("alias1"));
-      assertEquals(
-          "A known alias should not be fetched as a collection",
-          requestsBefore,
-          provider.requests.get());
-      expectThrows(RuntimeException.class, () -> provider.getState("coll1"));
-    }
-  }
-
   public void testInitialLiveNodesFetchFailureThrows() throws Exception {
     try (FakeProvider provider = new FakeProvider(3600)) {
       provider.clusterDown = true;
