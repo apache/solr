@@ -184,4 +184,4 @@ See xref:deployment-guide:jvm-settings.adoc[] for where JVM settings live and ho
 
 == Disclaimer
 
-`auxIndexJoin` is completely experimental, which is why it requires explicit configuration. So, far it's evalueated within single relation (from-to index pair) only, but it should support many ones in principle. It's parameters/usage is more subject to change with less backwards compatibility concern.
+`auxIndexJoin` is completely experimental, which is why it requires explicit configuration. So, far it's evaluated within single relation (from-to index pair) only, but it should support many ones in principle. It's parameters/usage is more subject to change with less backwards compatibility concern.
