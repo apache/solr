@@ -676,7 +676,7 @@ public class RunExampleTool extends ToolBase {
         "Commands below use paths relative to "
             + serverDir.getParent().toAbsolutePath().normalize());
     Path tls = home.resolve("tls");
-    Path include = tls.resolve("solr.in.sh");
+    Path include = tls.resolve(CLIUtils.isWindows() ? "solr.in.cmd" : "solr.in.sh");
     String zkHost = "localhost:" + (port + 1000);
     Map<String, String> environment = new HashMap<>(EnvironmentUtils.getProcEnvironment());
     environment.put("SOLR_INCLUDE", include.toString());
@@ -699,9 +699,8 @@ public class RunExampleTool extends ToolBase {
           "");
     }
     resetSecureExampleHome(home, environment);
-    Files.setPosixFilePermissions(home, PosixFilePermissions.fromString("rwx------"));
-    Files.createDirectories(tls);
-    Files.setPosixFilePermissions(tls, PosixFilePermissions.fromString("rwx------"));
+    restrictToOwner(home);
+    restrictToOwner(Files.createDirectories(tls));
     for (String node : List.of("node1", "node2")) {
       Path nodeHome = Files.createDirectories(home.resolve(node).resolve("solr"));
       for (String file : List.of("solr.xml", "zoo.cfg")) {
@@ -710,17 +709,11 @@ public class RunExampleTool extends ToolBase {
     }
     writeSecureExampleFile(
         include,
-        String.format(
-            Locale.ROOT,
-            """
-            SOLR_ULIMIT_CHECKS=false
-            SOLR_HOST_BIND=127.0.0.1
-            SOLR_HOST_ADVERTISE=127.0.0.1
-            SOLR_PID_DIR=%s
-            SOLR_OPTS=%s
-            """,
-            secureExampleShellQuote(home.toString()),
-            secureExampleShellQuote("-Dsolr.security.allow.paths=" + home)));
+        includeSet("SOLR_ULIMIT_CHECKS", "false")
+            + includeSet("SOLR_HOST_BIND", "127.0.0.1")
+            + includeSet("SOLR_HOST_ADVERTISE", "127.0.0.1")
+            + includeSet("SOLR_PID_DIR", home.toString())
+            + includeSet("SOLR_OPTS", "-Dsolr.security.allow.paths=" + home));
     HttpClient https = null;
     boolean ready = false;
     try {
@@ -740,35 +733,25 @@ public class RunExampleTool extends ToolBase {
       echo("notBefore=" + certificate.getNotBefore().toInstant());
       echo("notAfter=" + certificate.getNotAfter().toInstant());
       https = secureExampleHttpClient(certificate);
+      String trustStore = tls.resolve("solr-ssl.truststore.p12").toString();
       Files.writeString(
           include,
-          String.format(
-              Locale.ROOT,
-              """
-              SOLR_SSL_ENABLED=true
-              SOLR_SSL_KEY_STORE=%s
-              SOLR_SSL_KEY_STORE_TYPE=PKCS12
-              SOLR_SSL_KEY_STORE_PASSWORD=%s
-              SOLR_SSL_TRUST_STORE=%s
-              SOLR_SSL_TRUST_STORE_TYPE=PKCS12
-              SOLR_SSL_TRUST_STORE_PASSWORD=%s
-              SOLR_SSL_CLIENT_TRUST_STORE=${SOLR_SSL_CLIENT_TRUST_STORE:-%s}
-              SOLR_SSL_CLIENT_TRUST_STORE_TYPE=PKCS12
-              SOLR_SSL_CLIENT_TRUST_STORE_PASSWORD=%s
-              SOLR_SSL_NEED_CLIENT_AUTH=false
-              SOLR_SSL_WANT_CLIENT_AUTH=false
-              SOLR_SSL_CHECK_PEER_NAME=true
-              """,
-              secureExampleShellQuote(tls.resolve("solr-ssl.keystore.p12").toString()),
-              secureExampleShellQuote(password),
-              secureExampleShellQuote(tls.resolve("solr-ssl.truststore.p12").toString()),
-              secureExampleShellQuote(password),
-              secureExampleShellQuote(tls.resolve("solr-ssl.truststore.p12").toString()),
-              secureExampleShellQuote(password)),
+          includeSet("SOLR_SSL_ENABLED", "true")
+              + includeSet("SOLR_SSL_KEY_STORE", tls.resolve("solr-ssl.keystore.p12").toString())
+              + includeSet("SOLR_SSL_KEY_STORE_TYPE", "PKCS12")
+              + includeSet("SOLR_SSL_KEY_STORE_PASSWORD", password)
+              + includeSet("SOLR_SSL_TRUST_STORE", trustStore)
+              + includeSet("SOLR_SSL_TRUST_STORE_TYPE", "PKCS12")
+              + includeSet("SOLR_SSL_TRUST_STORE_PASSWORD", password)
+              + includeSetIfUnset("SOLR_SSL_CLIENT_TRUST_STORE", trustStore)
+              + includeSet("SOLR_SSL_CLIENT_TRUST_STORE_TYPE", "PKCS12")
+              + includeSet("SOLR_SSL_CLIENT_TRUST_STORE_PASSWORD", password)
+              + includeSet("SOLR_SSL_NEED_CLIENT_AUTH", "false")
+              + includeSet("SOLR_SSL_WANT_CLIENT_AUTH", "false")
+              + includeSet("SOLR_SSL_CHECK_PEER_NAME", "true"),
           StandardOpenOption.APPEND);
       for (String file : List.of("solr-ssl.keystore.p12", "solr-ssl.truststore.p12")) {
-        Files.setPosixFilePermissions(
-            tls.resolve(file), PosixFilePermissions.fromString("rw-------"));
+        restrictToOwner(tls.resolve(file));
       }
 
       echo("\n");
@@ -849,14 +832,10 @@ public class RunExampleTool extends ToolBase {
               + "-DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider "
               + "-DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider ";
       String zkSettings =
-          String.format(
-              Locale.ROOT,
-              """
-
-              SOLR_ZK_CREDS_AND_ACLS=%s
-              SOLR_OPTS="$SOLR_OPTS $SOLR_ZK_CREDS_AND_ACLS"
-              """,
-              secureExampleShellQuote(zkOptions + "-DzkDigestCredentialsFile=" + credentials));
+          "\n"
+              + includeSet(
+                  "SOLR_ZK_CREDS_AND_ACLS", zkOptions + "-DzkDigestCredentialsFile=" + credentials)
+              + includeAppendToSolrOpts("SOLR_ZK_CREDS_AND_ACLS");
       Files.writeString(include, zkSettings, StandardOpenOption.APPEND);
       echo("Added ZooKeeper settings to " + secureExampleDisplayArgument(include.toString()) + ":");
       echo(zkSettings.strip());
@@ -865,7 +844,7 @@ public class RunExampleTool extends ToolBase {
       waitForSecureNodes(https, "https", port, "admin", password, "/api/node/health");
       runSecureCommand(environment, script, "zk", "updateacls", "/", "-z", zkHost);
       Map<String, String> adminEnvironment = new HashMap<>(environment);
-      adminEnvironment.put("SOLR_INCLUDE", "/dev/null");
+      adminEnvironment.put("SOLR_INCLUDE", noInclude(home));
       adminEnvironment.put(
           "SOLR_ZK_CREDS_AND_ACLS",
           zkOptions + "-DzkDigestUsername=zk-admin -DzkDigestPassword=" + password);
@@ -945,15 +924,9 @@ public class RunExampleTool extends ToolBase {
             + password
             + ".");
     echo("Configuration: " + secureExampleDisplayArgument(include.toString()));
-    echo(
-        "Check status: SOLR_INCLUDE='"
-            + secureExampleDisplayArgument(include.toString())
-            + "' ./bin/solr status");
+    echo("Check status: " + secureExampleScriptHint(include, "status"));
     echo("\n");
-    echo(
-        "Stop nodes: SOLR_INCLUDE='"
-            + secureExampleDisplayArgument(include.toString())
-            + "' ./bin/solr stop --all ");
+    echo("Stop nodes: " + secureExampleScriptHint(include, "stop --all"));
     echo("\n");
     echo(
         "See the Securing Solr tutorial for the individual commands and inter-node trust exercise.");
@@ -963,7 +936,7 @@ public class RunExampleTool extends ToolBase {
       throws IOException {
     echo("Resetting the secure example in " + secureExampleDisplayArgument(home.toString()));
     Map<String, String> stopEnvironment = new HashMap<>(environment);
-    stopEnvironment.put("SOLR_INCLUDE", "/dev/null");
+    stopEnvironment.put("SOLR_INCLUDE", noInclude(home));
     runSecureCommand(stopEnvironment, script, "stop", "--all");
     PathUtils.deleteDirectory(home);
     Files.createDirectories(home);
@@ -1018,10 +991,65 @@ public class RunExampleTool extends ToolBase {
   }
 
   private void writeSecureExampleFile(Path file, String content) throws IOException {
-    if (!Files.exists(file))
-      Files.createFile(
-          file, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+    if (!Files.exists(file)) {
+      if (supportsPosix(file)) {
+        Files.createFile(
+            file,
+            PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+      } else {
+        Files.createFile(file);
+      }
+    }
     Files.writeString(file, content);
+  }
+
+  private static boolean supportsPosix(Path path) {
+    return path.getFileSystem().supportedFileAttributeViews().contains("posix");
+  }
+
+  /** Restricts a file or directory to its owner where the file system has POSIX permissions. */
+  private static void restrictToOwner(Path path) throws IOException {
+    if (supportsPosix(path)) {
+      Files.setPosixFilePermissions(
+          path,
+          PosixFilePermissions.fromString(Files.isDirectory(path) ? "rwx------" : "rw-------"));
+    }
+  }
+
+  /** An include-file assignment in {@code solr.in.cmd} or {@code solr.in.sh} syntax. */
+  private static String includeSet(String name, String value) {
+    return CLIUtils.isWindows()
+        ? "set " + name + "=" + value + "\n"
+        : name + "=" + secureExampleShellQuote(value) + "\n";
+  }
+
+  /** Like {@link #includeSet}, but keeps a value already set in the environment. */
+  private static String includeSetIfUnset(String name, String value) {
+    return CLIUtils.isWindows()
+        ? "if not defined " + name + " set " + name + "=" + value + "\n"
+        : name + "=${" + name + ":-" + secureExampleShellQuote(value) + "}\n";
+  }
+
+  private static String includeAppendToSolrOpts(String name) {
+    return CLIUtils.isWindows()
+        ? "set SOLR_OPTS=%SOLR_OPTS% %" + name + "%\n"
+        : "SOLR_OPTS=\"$SOLR_OPTS $" + name + "\"\n";
+  }
+
+  /**
+   * A {@code SOLR_INCLUDE} value that loads no include file: both {@code bin/solr} and {@code
+   * solr.cmd} skip a path that does not exist, whereas an empty value falls back to the default
+   * include file.
+   */
+  private static String noInclude(Path home) {
+    return home.resolve("no-include").toString();
+  }
+
+  private String secureExampleScriptHint(Path include, String arguments) {
+    String file = secureExampleDisplayArgument(include.toString());
+    return CLIUtils.isWindows()
+        ? "set \"SOLR_INCLUDE=" + file + "\" && bin\\solr.cmd " + arguments
+        : "SOLR_INCLUDE='" + file + "' ./bin/solr " + arguments;
   }
 
   /** An HTTP client that trusts only the secure example's generated certificate. */
@@ -1117,9 +1145,10 @@ public class RunExampleTool extends ToolBase {
   }
 
   private String secureExampleDisplayArgument(String argument) {
-    String installPrefix = serverDir.getParent().toAbsolutePath().normalize() + "/";
+    String separator = serverDir.getFileSystem().getSeparator();
+    String installPrefix = serverDir.getParent().toAbsolutePath().normalize() + separator;
     return argument.startsWith(installPrefix)
-        ? "./" + argument.substring(installPrefix.length())
+        ? "." + separator + argument.substring(installPrefix.length())
         : argument;
   }
 
