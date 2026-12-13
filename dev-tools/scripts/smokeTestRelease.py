@@ -749,14 +749,12 @@ def testSolrSlim(binaryDistPath, javaPath):
 
   env['JAVA_HOME'] = launcherPath(javaPath)
   env['PATH'] = '%s/bin:%s' % (javaPath, env['PATH'])
-  env['SOLR_INCLUDE'] = launcherPath(os.path.join(binaryDistPath, 'bin',
-                                                  'solr.in.cmd' if cygwin else 'solr.in.sh'))
   env['SOLR_HOME'] = launcherPath(os.path.join(binaryDistPath, 'server', 'solr'))
   env['SOLR_PID_DIR'] = launcherPath(os.path.join(binaryDistPath, 'bin'))
 
   def solr(args):
     if cygwin:
-      command = 'env "PATH=`cygpath -S -w`:$PATH" bin/solr.cmd ' + ' '.join(args)
+      command = 'env "PATH=`cygpath -S -w`:$PATH" bin/solr.bat ' + ' '.join(args)
       return subprocess.call(command, shell=True, cwd=binaryDistPath, env=env)
     return subprocess.call(['bin/solr'] + args, cwd=binaryDistPath, env=env)
 
@@ -814,9 +812,9 @@ def testSolrExample(binaryDistPath, javaPath):
   print('      Running %s example on port %d from %s' % (example, port, binaryDistPath))
   try:
     if not cygwin:
-      runExampleStatus = subprocess.call(['bin/solr','start','-e',example,'-p',str(port)])
+      runExampleStatus = subprocess.call(['bin/solr','start','example',example,'-p',str(port)])
     else:
-      runExampleStatus = subprocess.call('env "PATH=`cygpath -S -w`:$PATH" bin/solr.cmd start -e %s -p %d' % (example, port), shell=True)
+      runExampleStatus = subprocess.call('env "PATH=`cygpath -S -w`:$PATH" bin/solr.bat start example %s -p %d' % (example, port), shell=True)
 
     if runExampleStatus != 0:
       raise RuntimeError('Failed to run the %s example, check log for previous errors.' % example)
@@ -839,7 +837,7 @@ def testSolrExample(binaryDistPath, javaPath):
     if not cygwin:
       subprocess.call(['bin/solr','stop','-p',str(port)])
     else:
-      subprocess.call('env "PATH=`cygpath -S -w`:$PATH" bin/solr.cmd stop -p %d' % port, shell=True)
+      subprocess.call('env "PATH=`cygpath -S -w`:$PATH" bin/solr.bat stop -p %d' % port, shell=True)
 
   os.chdir(old_cwd)
 
