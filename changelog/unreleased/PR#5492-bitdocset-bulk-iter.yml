@@ -1,0 +1,9 @@
+title: >
+  Faster KNN vector search when a dense filter query (fq) is used as a pre-filter.
+  A filter query matching no documents now skips the vector search entirely.
+type: changed
+authors:
+  - name: David Smiley
+links:
+  - name: PR#5492
+    url: https://github.com/apache/solr/pull/5492
