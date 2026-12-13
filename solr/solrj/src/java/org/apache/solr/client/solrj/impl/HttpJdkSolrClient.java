@@ -89,6 +89,9 @@ public class HttpJdkSolrClient extends HttpSolrClient {
 
   private final boolean shutdownExecutor;
 
+  /** The JDK's {@link HttpRequest#timeout} only bounds the wait for the response headers. */
+  private final Duration responseHeadersTimeout;
+
   /**
    * {@link ExecutorService} on {@link HttpJdkSolrClient.Builder} is used for {@link HttpClient}
    * only.
@@ -105,8 +108,10 @@ public class HttpJdkSolrClient extends HttpSolrClient {
 
     httpClientBuilder.connectTimeout(
         Duration.of(builder.getConnectionTimeoutMillis(), ChronoUnit.MILLIS));
-    // note: idle timeout isn't used for the JDK client
-    // note: request timeout is set per request
+    // note: the JDK client can't enforce an idle timeout while reading the body.
+    this.responseHeadersTimeout =
+        Duration.ofMillis(
+            requestTimeoutMillis > 0 ? requestTimeoutMillis : builder.getIdleTimeoutMillis());
 
     if (builder.sslContext != null) {
       httpClientBuilder.sslContext(builder.sslContext);
@@ -475,7 +480,7 @@ public class HttpJdkSolrClient extends HttpSolrClient {
 
   @SuppressWarnings("deprecation") // getContext() has no replacement yet; see SOLR-14720
   private void decorateRequest(HttpRequest.Builder reqb, SolrRequest<?> solrRequest) {
-    reqb.timeout(Duration.of(requestTimeoutMillis, ChronoUnit.MILLIS));
+    reqb.timeout(responseHeadersTimeout);
 
     reqb.header("User-Agent", USER_AGENT);
     setBasicAuthHeader(solrRequest, reqb);
@@ -484,6 +489,10 @@ public class HttpJdkSolrClient extends HttpSolrClient {
       for (Map.Entry<String, String> entry : customHeaders.entrySet()) {
         reqb.header(entry.getKey(), entry.getValue());
       }
+    }
+    final String acceptHeader = acceptHeaderFor(solrRequest);
+    if (acceptHeader != null) {
+      reqb.header("Accept", acceptHeader);
     }
     reqb.header(CommonParams.SOLR_REQUEST_TYPE_PARAM, solrRequest.getRequestType().toString());
     // TODO: validate request context here: https://issues.apache.org/jira/browse/SOLR-14720

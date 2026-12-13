@@ -84,6 +84,10 @@ Test group filters can be combined into Boolean expressions:
 
 gradlew -p solr/core test -Ptests.filter="default and not(@awaitsfix)"
 
+Docker (Testcontainers) based tests are skipped if Docker isn't available.
+-Ptests.docker=false (or env var TESTS_DOCKER) skips them without contacting
+Docker; =true fails them if Docker is unavailable.
+
 
 Reiteration ("beasting")
 ------------------------
@@ -93,15 +97,14 @@ within the same JVM; it also works in IDEs):
 
 gradlew -p solr/core test --tests TestDemo -Ptests.iters=5
 
-Tests tasks will be (by default) re-executed on each invocation because
-we pick a random global tests.seed and because we want them to (force
-the test task to run). If you want to make the 'tests' task obey up-to-date
-gradle rules, fix the seed and turn off up to date trigger:
+Test tasks obey Gradle's up-to-date rules: if nothing they depend on changed
+since they last passed, they're skipped. A randomly picked tests.seed isn't
+considered an input, but one you pass explicitly is. To always rerun tests,
+turn on the up-to-date trigger (also settable in your local gradle.properties):
 
-gradlew -p solr/core test -Ptests.seed=deadbeef -Ptests.neverUpToDate=false
+gradlew -p solr/core test -Ptests.neverUpToDate=true
 
-These properties can be set in your local gradle.properties. To force re-execution 
-of tests, even for the same master seed, apply cleanTest task:
+To force re-execution of tests once, apply the cleanTest task:
 
 gradlew -p solr/core cleanTest test -Ptests.seed=deadbeef
 
