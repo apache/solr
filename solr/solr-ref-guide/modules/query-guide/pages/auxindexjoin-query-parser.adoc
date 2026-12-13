@@ -64,6 +64,8 @@ So far, it should be single value string field with docValues enabled.
 The name of the core to run the "from" query (`v` parameter) on and where "from" values are gathered.
 If this parameter is not defined, it defaults to the processing core.
 Cross-core joins are the primary use case for `auxIndexJoin`, so this is useful when the "from" values live in a different core on the same node.
+For joins between corresponding shards of multiple-shard collections, use xref:configuration-guide:replica-placement-plugins.adoc#with-collection-shards[AffinityPlacementPlugin.withCollectionShards] to align collection shards.
+To warm joins after data changes, see xref:configuration-guide:caches-warming.adoc#warming-other-local-cores[Warming Other Local Cores].
 
 == Configuration
 
