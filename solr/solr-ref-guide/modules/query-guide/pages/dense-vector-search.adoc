@@ -156,7 +156,10 @@ It can be set on the field type or an individual field.
 When both `useRawVectorsAsStored="true"` and `stored="true"` are set, raw vector values take precedence for retrieval, but Solr still writes the stored-field copy.
 Set `stored="false"` to avoid that duplicate storage.
 +
-With `indexed="false"` and `useRawVectorsAsStored="true"`, Solr still writes the raw vector values needed for retrieval, using a flat vector format without building an HNSW graph.
+With `indexed="false"` and `useRawVectorsAsStored="true"`, Solr still writes the raw vector values needed for retrieval.
+The `{!knn}`, `{!vectorSimilarity}`, and `{!knn_text_to_vector}` query parsers reject queries on these fields, with or without a pre-filter.
+`SchemaCodecFactory` uses a flat vector format for these fields without building an HNSW graph.
+The cuVS codec delegates `knnAlgorithm="hnsw"` to `SchemaCodecFactory`, but selects the accelerated HNSW graph format directly for `knnAlgorithm="cagra_hnsw"` even when `indexed="false"`.
 The `useRawVectorsAsStored` is only supported by `DenseVectorField` and its subclasses.
 +
 Accepted values: `true`, `false`.

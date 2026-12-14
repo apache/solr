@@ -38,6 +38,7 @@
   <field name="_nest_path_" type="_nest_path_" />
 
   <field name="vector" type="knn_vector" indexed="true" stored="true"/>
+  <field name="vector_raw_only" type="knn_vector" indexed="false" stored="false" useRawVectorsAsStored="true"/>
   <field name="vector_multivalued" type="knn_vector" indexed="true" stored="true" multiValued="true"/>
   <field name="vector2" type="knn_vector" indexed="true" stored="true"/>
   <field name="vector_byte_encoding" type="knn_vector_byte_encoding" indexed="true" stored="true" />
