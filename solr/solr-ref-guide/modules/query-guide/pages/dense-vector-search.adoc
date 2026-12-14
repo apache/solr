@@ -150,8 +150,7 @@ Accepted values: `FLOAT32`, `BYTE`.
 |Optional |Default: `false`
 |===
 +
-When `true`, Solr returns vectors from Lucene's raw vector values, including when `stored="false"`.
-This option supports both `FLOAT32` and `BYTE` encodings, single-valued and multivalued dense vector fields.
+When true, Solr returns vectors from Lucene's raw vector values (.vec file in the Lucene index) rather than the stored values (.fdt file in the Lucene index). This option supports both FLOAT32 and BYTE encodings, single-valued and multivalued dense vector fields.
 It can be set on the field type or an individual field.
 +
 When both `useRawVectorsAsStored="true"` and `stored="true"` are set, raw vector values take precedence for retrieval, but Solr still writes the stored-field copy.
@@ -161,6 +160,46 @@ With `indexed="false"` and `useRawVectorsAsStored="true"`, Solr still writes the
 The `useRawVectorsAsStored` is only supported by `DenseVectorField` and its subclasses.
 +
 Accepted values: `true`, `false`.
+
++
+Choosing whether to reuse raw vector values depends on the vector encoding, dimensionality, and retrieval patterns.
+For indexed vectors, the following table summarizes the trade-offs observed in https://issues.apache.org/jira/browse/SOLR-18207[SOLR-18207].
++
+[cols="1,1,1,5",options="header"]
+|===
+|Encoding |`stored` |`useRawVectorsAsStored` |When to use
+
+|Both
+|`false`
+|`false`
+|When vectors are used exclusively for search and do not need to be returned.
+
+|`FLOAT32`
+|`false`
+|`true`
+|Recommended for high-dimensional embeddings.
+Reduces disk usage and can improve both indexing throughput and retrieval latency.
+
+|`FLOAT32`
+|`true`
+|`false`
+|Consider for low-dimensional vectors, particularly when the document cache has a high hit rate.
+
+|`BYTE`
+|`false`
+|`true`
+|Recommended when minimizing disk usage or retrieving vectors alone.
+Indexing throughput is generally comparable to storing a separate copy.
+
+|`BYTE`
+|`true`
+|`false`
+|Consider when queries typically return vectors alongside other stored fields, as this can offer slightly lower retrieval latency.
+
+|===
++
+Actual performance depends on vector dimensionality, the number of vector fields, the requested field list (`fl`), and the document cache hit rate.
+Benchmark both configurations with a representative workload.
 
 
 `hnswM`::
@@ -197,7 +236,7 @@ Any integer.
 
 `DenseVectorField` supports the attributes: `indexed`, `stored`, `multiValued`, `useRawVectorsAsStored`.
 
-For example, to index a vector and return it without a separate stored-field copy:
+For example, to index a vector and return it without duplicating the storage:
 
 [source,xml]
 ----
@@ -206,13 +245,13 @@ For example, to index a vector and return it without a separate stored-field cop
 <field name="vector" type="raw_vector" indexed="true" stored="false"/>
 ----
 
-The vector can be returned by `/select` and xref:configuration-guide:realtime-get.adoc[RealTime Get].
+The vector can be returned by any SearchHandler (e.g. `/select`) and xref:configuration-guide:realtime-get.adoc[RealTime Get].
 RealTime Get also returns vectors from uncommitted updates.
 The `fl` parameter controls which fields are returned, including explicit field names, wildcards, and aliases.
 Single-valued raw vectors are also preserved when atomic updates change other fields in the document.
+Atomic updates are also supported.
 
 Reading raw vector values has a different access cost from reading stored fields.
-If your application frequently returns vectors, for example with `fl=*`, benchmark the retrieval workload before choosing between the two options.
 
 Here's how a `DenseVectorField` should be indexed when single valued:
 
