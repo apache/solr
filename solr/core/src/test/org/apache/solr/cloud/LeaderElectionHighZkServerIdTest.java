@@ -25,6 +25,7 @@ import org.apache.solr.SolrTestCase;
 import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.cloud.ZkNodeProps;
 import org.apache.solr.common.cloud.ZkStateReader;
+import org.apache.solr.common.util.IOUtils;
 import org.apache.solr.common.util.Utils;
 import org.apache.zookeeper.CreateMode;
 import org.apache.zookeeper.KeeperException;
@@ -69,9 +70,11 @@ public class LeaderElectionHighZkServerIdTest extends SolrTestCase {
 
   @Override
   public void tearDown() throws Exception {
-    zkClient.close();
-    zkStateReader.close();
-    server.shutdown();
+    IOUtils.closeQuietly(zkStateReader);
+    IOUtils.closeQuietly(zkClient);
+    if (server != null) {
+      server.shutdown();
+    }
     super.tearDown();
   }
 
@@ -138,6 +141,20 @@ public class LeaderElectionHighZkServerIdTest extends SolrTestCase {
 
     assertEquals(List.of(nodeName), OverseerTaskProcessor.getSortedOverseerNodeNames(zkClient));
     assertEquals(nodeName, OverseerTaskProcessor.getLeaderNode(zkClient));
+  }
+
+  @Test
+  public void testLegacyNegativeSessionIdNodeName() {
+    String nodeName = "solr-1.example.com:8983_solr";
+    String electionNode = "-72057594037927935-" + nodeName + "-n_0000000003";
+    assertEquals(nodeName, LeaderElector.getNodeName(electionNode));
+    assertEquals(3, LeaderElector.getSeq(electionNode));
+    assertEquals(
+        "core_node1", LeaderElector.getNodeName("-72057594037927935-core_node1-n_0000000001"));
+    assertEquals(
+        nodeName,
+        LeaderElector.getNodeName(
+            Overseer.OVERSEER_ELECT + LeaderElector.ELECTION_NODE + "/" + electionNode));
   }
 
   /** Writes the leader node like {@link OverseerElectionContext}, without starting an Overseer. */
