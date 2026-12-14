@@ -1,6 +1,7 @@
 <!--
 Material Symbols by Google, https://github.com/google/material-design-icons
 Licensed under the Apache License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0
+Modified from the original for use in the Solr Admin UI.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
   android:width="24dp"
