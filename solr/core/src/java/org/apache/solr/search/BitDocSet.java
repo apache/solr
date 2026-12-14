@@ -328,8 +328,16 @@ public sealed class BitDocSet extends DocSet permits MutableBitDocSet {
         super.intoBitSet(upTo, bitSet, offset);
       }
 
+      // Segment-relative end of the last computed run. Docs only advance, so it stays valid while
+      // we are before it; this avoids rescanning a long run on every call.
+      int runEnd = -1;
+
       @Override
       public int docIDRunEnd() {
+        return adjustedDoc < runEnd ? runEnd : (runEnd = computeRunEnd());
+      }
+
+      private int computeRunEnd() {
         // find the first clear bit after pos, bounded by max
         final long[] words = bs.getBits();
         final int start = pos + 1;
