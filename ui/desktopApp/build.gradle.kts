@@ -86,7 +86,7 @@ fun checksumFileName(artifact: ResolvedArtifactResult): String {
 
 val updateJarChecksums by tasks.registering {
   group = "Dependency validation"
-  description = "Writes SHA-1 checksum files for supported desktop runtime jars."
+  description = "Writes SHA-1 checksum files for UI dependency artifacts across desktop, wasmJs, and test classpaths."
   inputs.files(desktopRuntimeClasspaths + extraClasspaths())
   doLast {
     licensesDir.mkdirs()
@@ -99,7 +99,7 @@ val updateJarChecksums by tasks.registering {
 
 val validateJarChecksums by tasks.registering {
   group = "Dependency validation"
-  description = "Checks supported desktop runtime jars against their SHA-1 checksum files."
+  description = "Checks UI dependency artifacts across desktop, wasmJs, and test classpaths against their SHA-1 checksum files."
   inputs.files(desktopRuntimeClasspaths + extraClasspaths())
   inputs.files(project.fileTree(licensesDir))
   doLast {
