@@ -347,9 +347,6 @@ public class ZkShardTermsTest extends SolrCloudTestCase {
       replica2Terms.registerTerm("replica2");
       replica3Terms.registerTerm("replica3");
 
-      // The leader's watcher may not yet have observed the other registrations.
-      leaderTerms.refreshTerms();
-
       expectThrows(
           SolrServerException.class,
           () ->
