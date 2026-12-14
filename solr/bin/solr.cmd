@@ -318,8 +318,9 @@ goto err
 @echo                   this directory. This allows you to run multiple Solr instances on the same host
 @echo                   while reusing the same server directory set using the --server-dir parameter. If set, the
 @echo                   specified directory should contain a solr.xml file, unless solr.xml exists in Zookeeper.
-@echo                   With -e, this is where the example writes its data (and SOLR_HOME is honoured the same
-@echo                   way). Without -e, the default value is server/solr. If passed a relative dir
+@echo                   With -e, this is where the example writes its data; SOLR_HOME from the environment
+@echo                   or solr.in.cmd is also used. Relative paths with -e are resolved from the current
+@echo                   directory. Without -e, the default value is server/solr. If passed a relative dir
 @echo                   validation with the current dir will be done before trying the default server/^<dir^>
 @echo.
 @echo   --data-home dir Sets the solr.data.home system property, where Solr will store index data in ^<instance_dir^>/data subdirectories.

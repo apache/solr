@@ -1,5 +1,9 @@
 title: >
-  solr start -e now honours SOLR_HOME and --solr-home instead of writing the example under the install directory
+  solr start -e now honours SOLR_HOME and --solr-home instead of writing the
+  example under the install directory. If SOLR_HOME is set in the environment
+  or solr.in.sh / solr.in.cmd (for example a service install with
+  /var/solr/data), start -e writes the example there unless you pass a
+  different --solr-home.
 type: fixed
 authors:
   - name: Prithvi S

@@ -106,3 +106,13 @@ For profiles whose tied tokens previously appeared in a different order, the sig
 Documents already in the index keep their old signatures, so `overwriteDupes` may no longer match them on a later add.
 If the signature field is also the unique key, a later add can get a different document ID.
 Rebuild or reindex if you rely on matching existing `TextProfileSignature` values.
+
+== Solr CLI
+
+=== `bin/solr start -e` uses `SOLR_HOME` and `--solr-home`
+
+`bin/solr start -e` previously ignored `SOLR_HOME` and `--solr-home` and wrote the example under the install directory.
+It now uses `--solr-home` when given, and otherwise uses `SOLR_HOME` from the environment or `solr.in.sh` / `solr.in.cmd`.
+
+If you run examples on a host where Solr is installed as a service and `SOLR_HOME` points at production data (for example `/var/solr/data`), `start -e` will write into that directory.
+Pass an explicit `--solr-home` when you want the example somewhere else.
