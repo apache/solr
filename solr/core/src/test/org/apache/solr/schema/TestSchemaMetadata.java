@@ -181,6 +181,49 @@ public class TestSchemaMetadata extends SolrTestCase {
   }
 
   @Test
+  public void testWhitespaceInValuesIsStableAcrossSaves() throws IOException {
+    String whitespace = "a&#9;b&#10;c&#13;d&#13;&#10;e";
+    String xml =
+        """
+        <schema name="ws" version="1.7">
+          <meta>
+            <str name="dc:description">@WS@</str>
+          </meta>
+          <fieldType name="string" class="solr.StrField"/>
+          <field name="note" type="string" default="@WS@"/>
+          <field name="id" type="string">
+            <meta>
+              <str name="dc:description">@WS@</str>
+            </meta>
+          </field>
+          <dynamicField name="*_s" type="string">
+            <meta>
+              <str name="dc:description">@WS@</str>
+            </meta>
+          </dynamicField>
+          <uniqueKey>id</uniqueKey>
+        </schema>
+        """
+            .replace("@WS@", whitespace);
+    String expected = "a\tb\nc\rd\r\ne";
+
+    IndexSchema schema = load(xml);
+    String first = persist(schema);
+    IndexSchema reloaded = load(first);
+    String second = persist(reloaded);
+    assertEquals("a second save changed the file", first, second);
+
+    for (IndexSchema s : List.of(schema, reloaded)) {
+      assertEquals(expected, s.getField("note").getDefaultValue());
+      assertEquals(expected, s.getField("id").getMetadata().get("dc:description"));
+      assertEquals(expected, s.getField("x_s").getMetadata().get("dc:description"));
+      assertEquals(expected, s.getMetadata().get("dc:description"));
+    }
+    assertFalse("raw tab in an attribute", first.contains("default=\"a\tb"));
+    assertFalse("raw carriage return", first.contains("\r"));
+  }
+
+  @Test
   public void testFieldFormatsSurvivePersist() throws IOException {
     IndexSchema reloaded = load(persist(load(SCHEMA)));
     Map<String, ?> args = reloaded.getField("id").getArgs();
@@ -592,6 +635,92 @@ public class TestSchemaMetadata extends SolrTestCase {
     }
   }
 
+  @Test
+  public void testPropertiesWithoutMetadata() throws IOException {
+    IndexSchema schema = load(SCHEMA);
+    assertTrue(persist(schema).contains("<meta>"));
+
+    // the same as the schema without metadata in the first place
+    String noMeta = SCHEMA.replaceAll("(?s)\\s*<meta>.*?</meta>", "");
+    assertFalse(noMeta.contains("<meta"));
+    assertEquals(load(noMeta).getNamedPropertyValues(false), schema.getNamedPropertyValues(false));
+    assertFalse(persist(load(noMeta)).contains("<meta"));
+
+    // anything but metadata shows
+    assertNotEquals(
+        schema.getNamedPropertyValues(false),
+        load(SCHEMA.replace(
+                "<field name=\"name\" type=\"string\"",
+                "<field name=\"name\" type=\"string\" docValues=\"false\""))
+            .getNamedPropertyValues(false));
+  }
+
+  private static List<?> elements(Map<String, Object> props, String key) {
+    return (List<?>) props.get(key);
+  }
+
+  private static boolean anyHasMeta(List<?> elements) {
+    return elements.stream()
+        .anyMatch(e -> ((SimpleOrderedMap<?>) e).get(SchemaMetadata.META) != null);
+  }
+
+  private static boolean allHaveMeta(List<?> elements) {
+    return elements.stream()
+        .allMatch(e -> ((SimpleOrderedMap<?>) e).get(SchemaMetadata.META) != null);
+  }
+
+  @Test
+  public void testIncludeMetadataParameter() throws IOException {
+    IndexSchema schema = load(SCHEMA);
+    ModifiableSolrParams on = new ModifiableSolrParams().set(SchemaMetadata.INCLUDE_METADATA, true);
+    ModifiableSolrParams off =
+        new ModifiableSolrParams().set(SchemaMetadata.INCLUDE_METADATA, false);
+
+    Map<String, Object> whole = schema.getNamedPropertyValues(null, on);
+    assertEquals("Product catalog", ((Map<?, ?>) whole.get("meta")).get("dc:description"));
+    assertTrue(anyHasMeta(elements(whole, "fields")));
+    assertTrue(anyHasMeta(elements(whole, "dynamicFields")));
+    assertTrue(anyHasMeta(elements(whole, "fieldTypes")));
+
+    // false drops schema-level, field type, field and dynamic field metadata, nothing else
+    Map<String, Object> bare = schema.getNamedPropertyValues(null, off);
+    // and it is the default
+    assertEquals(bare, schema.getNamedPropertyValues(null, new ModifiableSolrParams()));
+    assertNull(bare.get("meta"));
+    assertFalse(anyHasMeta(elements(bare, "fields")));
+    assertFalse(anyHasMeta(elements(bare, "dynamicFields")));
+    assertFalse(anyHasMeta(elements(bare, "fieldTypes")));
+    assertEquals(elements(whole, "fields").size(), elements(bare, "fields").size());
+    assertEquals(
+        ((SimpleOrderedMap<?>) elements(whole, "fields").get(0)).get("name"),
+        ((SimpleOrderedMap<?>) elements(bare, "fields").get(0)).get("name"));
+
+    // the same through single-element handlers, with the other read parameters
+    for (boolean showDefaults : List.of(false, true)) {
+      on.set("showDefaults", showDefaults);
+      off.set("showDefaults", showDefaults);
+      assertTrue(
+          allHaveMeta(
+              elements(schema.getNamedPropertyValues("fields", on.set("fl", "id")), "fields")));
+      assertFalse(
+          anyHasMeta(
+              elements(schema.getNamedPropertyValues("fields", off.set("fl", "id")), "fields")));
+    }
+    on.remove("fl");
+    off.remove("fl");
+    on.set("includeDynamic", true);
+    off.set("includeDynamic", true);
+    assertTrue(anyHasMeta(elements(schema.getNamedPropertyValues("fields", on), "fields")));
+    assertFalse(anyHasMeta(elements(schema.getNamedPropertyValues("fields", off), "fields")));
+    assertFalse(
+        anyHasMeta(elements(schema.getNamedPropertyValues("dynamicfields", off), "dynamicFields")));
+    assertFalse(
+        anyHasMeta(elements(schema.getNamedPropertyValues("fieldtypes", off), "fieldTypes")));
+
+    // persistence reads the schema without request parameters and keeps all metadata
+    assertExampleMetadata(load(persist(schema)));
+  }
+
   /** A field type that consumes its own {@code meta} argument, as a third-party plugin might. */
   public static class MetaArgField extends StrField {
     String metaArg;
@@ -622,6 +751,29 @@ public class TestSchemaMetadata extends SolrTestCase {
     FieldType type = reloaded.getFieldTypeByName("tagged");
     assertEquals("legacy", ((MetaArgField) type).metaArg);
     assertTrue(type.getMetadata().isEmpty());
+  }
+
+  @Test
+  public void testPluginMetaArgumentIsNotHiddenWithMetadata() throws IOException {
+    IndexSchema schema = load(pluginSchema(""));
+    for (boolean includeMetadata : List.of(false, true)) {
+      Map<String, Object> props =
+          schema.getNamedPropertyValues(
+              "fieldtypes",
+              new ModifiableSolrParams().set(SchemaMetadata.INCLUDE_METADATA, includeMetadata));
+      SimpleOrderedMap<?> tagged =
+          elements(props, "fieldTypes").stream()
+              .map(e -> (SimpleOrderedMap<?>) e)
+              .filter(e -> "tagged".equals(e.get("name")))
+              .findFirst()
+              .orElseThrow();
+      assertEquals("legacy", tagged.get(SchemaMetadata.META));
+    }
+
+    // a change to the argument is a change to the schema, not to metadata
+    String other = pluginSchema("").replace("meta=\"legacy\"", "meta=\"other\"");
+    assertNotEquals(
+        schema.getNamedPropertyValues(false), load(other).getNamedPropertyValues(false));
   }
 
   @Test

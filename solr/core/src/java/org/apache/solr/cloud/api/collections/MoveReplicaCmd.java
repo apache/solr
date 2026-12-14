@@ -36,6 +36,7 @@ import java.util.concurrent.TimeoutException;
 import org.apache.solr.cloud.ActiveReplicaWatcher;
 import org.apache.solr.common.SolrCloseableLatch;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.common.cloud.ClusterState;
 import org.apache.solr.common.cloud.DocCollection;
 import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.cloud.Slice;
@@ -87,55 +88,13 @@ public class MoveReplicaCmd implements CollApiCmds.CollectionApiCommand {
     }
 
     DocCollection coll = adminCmdContext.getClusterState().getCollection(collection);
-    if (coll == null) {
-      throw new SolrException(
-          SolrException.ErrorCode.BAD_REQUEST, "Collection: " + collection + " does not exist");
-    }
-    if (!adminCmdContext.getClusterState().getLiveNodes().contains(targetNode)) {
-      throw new SolrException(
-          SolrException.ErrorCode.BAD_REQUEST,
-          "Target node: "
-              + targetNode
-              + " not in live nodes: "
-              + adminCmdContext.getClusterState().getLiveNodes());
-    }
-    Replica replica = null;
-    if (message.containsKey(REPLICA_PROP)) {
-      String replicaName = message.getStr(REPLICA_PROP);
-      replica = coll.getReplica(replicaName);
-      if (replica == null) {
-        throw new SolrException(
-            SolrException.ErrorCode.BAD_REQUEST,
-            "Collection: " + collection + " replica: " + replicaName + " does not exist");
-      }
-    } else {
-      String sourceNode = message.getStr(CollectionParams.SOURCE_NODE);
-      if (sourceNode == null) {
-        throw new SolrException(
-            SolrException.ErrorCode.BAD_REQUEST,
-            "'" + CollectionParams.SOURCE_NODE + "' is a required param");
-      }
-      String shardId = message.getStr(SHARD_ID_PROP);
-      if (shardId == null) {
-        throw new SolrException(
-            SolrException.ErrorCode.BAD_REQUEST, "'" + SHARD_ID_PROP + "' is a required param");
-      }
-      Slice slice = coll.getSlice(shardId);
-      List<Replica> sliceReplicas =
-          new ArrayList<>(slice.getReplicas(r -> sourceNode.equals(r.getNodeName())));
-      if (sliceReplicas.isEmpty()) {
-        throw new SolrException(
-            SolrException.ErrorCode.BAD_REQUEST,
-            "Collection: "
-                + collection
-                + " node: "
-                + sourceNode
-                + " does not have any replica belonging to shard: "
-                + shardId);
-      }
-      Collections.shuffle(sliceReplicas, Utils.RANDOM);
-      replica = sliceReplicas.iterator().next();
-    }
+    checkTargetNodeLive(adminCmdContext.getClusterState(), targetNode);
+    Replica replica =
+        selectReplica(
+            coll,
+            message.getStr(REPLICA_PROP),
+            message.getStr(CollectionParams.SOURCE_NODE),
+            message.getStr(SHARD_ID_PROP));
 
     log.info("Replica will be moved to node {}: {}", targetNode, replica);
     Slice slice = null;
@@ -470,5 +429,57 @@ public class MoveReplicaCmd implements CollApiCmds.CollectionApiCommand {
               targetNode);
       results.add("success", successString);
     }
+  }
+
+  /** Throws if {@code targetNode} is not a live node. */
+  public static void checkTargetNodeLive(ClusterState clusterState, String targetNode) {
+    if (!clusterState.getLiveNodes().contains(targetNode)) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST,
+          "Target node: " + targetNode + " not in live nodes: " + clusterState.getLiveNodes());
+    }
+  }
+
+  /**
+   * Picks the replica to move: by name if {@code replicaName} is set, otherwise a random replica of
+   * {@code shardId} hosted on {@code sourceNode}.
+   */
+  public static Replica selectReplica(
+      DocCollection coll, String replicaName, String sourceNode, String shardId) {
+    if (replicaName != null) {
+      Replica replica = coll.getReplica(replicaName);
+      if (replica == null) {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST,
+            "Collection: " + coll.getName() + " replica: " + replicaName + " does not exist");
+      }
+      return replica;
+    }
+    if (sourceNode == null) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST,
+          "'" + CollectionParams.SOURCE_NODE + "' is a required param");
+    }
+    if (shardId == null) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST, "'" + SHARD_ID_PROP + "' is a required param");
+    }
+    Slice slice = coll.getSlice(shardId);
+    List<Replica> sliceReplicas =
+        slice == null
+            ? new ArrayList<>()
+            : new ArrayList<>(slice.getReplicas(r -> sourceNode.equals(r.getNodeName())));
+    if (sliceReplicas.isEmpty()) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST,
+          "Collection: "
+              + coll.getName()
+              + " node: "
+              + sourceNode
+              + " does not have any replica belonging to shard: "
+              + shardId);
+    }
+    Collections.shuffle(sliceReplicas, Utils.RANDOM);
+    return sliceReplicas.iterator().next();
   }
 }

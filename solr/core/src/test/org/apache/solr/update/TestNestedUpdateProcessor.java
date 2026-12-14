@@ -109,7 +109,7 @@ public class TestNestedUpdateProcessor extends SolrTestCaseJ4 {
 
   @BeforeClass
   public static void beforeClass() throws Exception {
-    initCore("solrconfig-minimal.xml", "schema-nest.xml");
+    initCore("solrconfig-nested-update-processor.xml", "schema-nest.xml");
   }
 
   @Before

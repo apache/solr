@@ -62,11 +62,29 @@ The `backup` API requires sending a command to the `/replication` handler to bac
 
 You can trigger a back-up with an HTTP command like this (replace "gettingstarted" with the name of the core you are working with):
 
-.Backup API Example
-[source,text]
+[tabs#replication-backup]
+======
+V1 API::
++
+====
+[source,bash]
 ----
-http://localhost:8983/solr/gettingstarted/replication?command=backup
+curl 'http://localhost:8983/solr/gettingstarted/replication?command=backup'
 ----
+====
+
+V2 API::
++
+====
+With the v2 API, the parameters below are sent as a JSON request body.
+
+[source,bash]
+----
+curl -X POST -H 'Content-Type: application/json' -d '{"name": "backup_name"}' \
+  'http://localhost:8983/api/cores/gettingstarted/replication/backups'
+----
+====
+======
 
 The `backup` command is an asynchronous call, and it will represent data from the latest index commit point.
 All indexing and search operations will continue to be executed against the index as usual.
@@ -190,14 +208,35 @@ Restoring the backup requires sending the `restore` command to the `/replication
 
 You can restore from a backup with a command like this:
 
-.Example Usage
-[source,text]
+[tabs#replication-restore]
+======
+V1 API::
++
+====
+[source,bash]
 ----
-http://localhost:8983/solr/gettingstarted/replication?command=restore&name=backup_name
+curl 'http://localhost:8983/solr/gettingstarted/replication?command=restore&name=backup_name'
 ----
+====
+
+V2 API::
++
+====
+With the v2 API, the parameters below are sent as a JSON request body.
+
+[source,bash]
+----
+curl -X POST -H 'Content-Type: application/json' -d '{"name": "backup_name"}' \
+  'http://localhost:8983/api/cores/gettingstarted/replication/restore'
+----
+====
+======
 
 This will restore the named index snapshot into the current core.
 Searches will start reflecting the snapshot data once the restore is complete.
+
+The v2 API's response includes a `snapshotName` identifying the backup being restored.
+If a `name` is given and no such backup exists, the v2 API returns a 404 error, while the v1 API accepts the request and reports the failure through the restore status.
 
 The `restore` request can take these additional parameters:
 
@@ -242,13 +281,28 @@ While an ongoing restore operation is happening subsequent calls for restoring w
 
 You can also check the status of a `restore` operation by sending the `restorestatus` command to the `/replication` handler, as in this example:
 
-.Status API Example
-[source,text]
+[tabs#replication-restore-status]
+======
+V1 API::
++
+====
+[source,bash]
 ----
-http://localhost:8983/solr/gettingstarted/replication?command=restorestatus&wt=xml
+curl 'http://localhost:8983/solr/gettingstarted/replication?command=restorestatus&wt=xml'
 ----
+====
 
-.Status API Output
+V2 API::
++
+====
+[source,bash]
+----
+curl 'http://localhost:8983/api/cores/gettingstarted/replication/restore/status'
+----
+====
+======
+
+.Status API Output (V1, XML)
 [source,xml]
 ----
 <response>
@@ -263,8 +317,68 @@ http://localhost:8983/solr/gettingstarted/replication?command=restorestatus&wt=x
 </response>
 ----
 
-The status value can be "In Progress", "success" or "failed".
+The status value can be "In Progress", "success" or "failed", or "No restore actions in progress" if no restore has been run.
 If it failed then an "exception" will also be sent in the response.
+
+=== Delete Backup API
+
+A backup created with the `backup` command can be deleted by sending the `deletebackup` command to the `/replication` handler.
+The deletion happens asynchronously.
+
+[tabs#replication-delete-backup]
+======
+V1 API::
++
+====
+[source,bash]
+----
+curl 'http://localhost:8983/solr/gettingstarted/replication?command=deletebackup&name=backup_name'
+----
+====
+
+V2 API::
++
+====
+With the v2 API, the backup name is part of the path, and `location` and `repository` are query parameters.
+
+[source,bash]
+----
+curl -X DELETE 'http://localhost:8983/api/cores/gettingstarted/replication/backups/backup_name'
+----
+====
+======
+
+The `deletebackup` request takes these parameters:
+
+`name`::
++
+[%autowidth,frame=none]
+|===
+s|Required |Default: none
+|===
++
+The name of the backup to delete.
+A backup in a directory called `snapshot.<name>` must exist, or the v1 API returns a 400 error and the v2 API a 404 error.
+
+`location`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: none
+|===
++
+The location of the backup.
+If not specified, it looks for the backup in Solr's data directory.
+
+`repository`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: none
+|===
++
+The name of the repository holding the backup.
+If no repository is specified then the local filesystem repository will be used automatically.
 
 [[create-snapshot-api]]
 == CREATESNAPSHOT: Create a Snapshot

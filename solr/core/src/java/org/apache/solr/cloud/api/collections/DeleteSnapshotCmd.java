@@ -25,6 +25,7 @@ import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.apache.solr.cloud.api.collections.CollectionHandlingUtils.ShardRequestTracker;
@@ -130,11 +131,10 @@ public class DeleteSnapshotCmd implements CollApiCmds.CollectionApiCommand {
     }
 
     shardRequestTracker.processResponses(shardRequestResults, shardHandler, false, null);
-    @SuppressWarnings("unchecked")
-    NamedList<Object> success = (NamedList<Object>) shardRequestResults.get("success");
+    Map<?, ?> success = (Map<?, ?>) shardRequestResults.get("success");
     if (success != null) {
-      for (int i = 0; i < success.size(); i++) {
-        NamedList<?> resp = (NamedList<?>) success.getVal(i);
+      for (Object value : success.values()) {
+        NamedList<?> resp = (NamedList<?>) value;
         // Unfortunately async processing logic doesn't provide the "core" name automatically.
         String coreName = (String) resp.get("core");
         coresWithSnapshot.remove(coreName);

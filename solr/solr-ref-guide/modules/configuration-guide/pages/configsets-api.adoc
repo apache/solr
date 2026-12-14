@@ -171,6 +171,10 @@ When overwriting an existing configset (`overwrite=true`), this parameter tells 
 When uploading an entire configset, the body of the request should be a zip file that contains the configset.
 The zip file must be created from within the `conf` directory (i.e., `solrconfig.xml` must be the top level entry in the zip file).
 
+Entry paths must be safe: an entry path is unsafe if it is empty, absolute, drive-qualified (such as `C:/...`), or contains `.` or `..` segments.
+All entry paths are checked before anything is written, so if any entry in the zip has an unsafe path, the upload fails with a 400 error naming the entry, and no part of the configset is stored.
+The one exception is a directory entry named `/`, the archive root marker found in configsets exported by older Solr versions: it is ignored.
+
 Here is an example on how to create the zip file named "myconfig.zip" and upload it as a configset named "myConfigSet":
 
 [tabs#uploadconfigset]
@@ -364,7 +368,7 @@ For binary files, the raw bytes are returned directly, preserving the binary con
 [[configsets-create]]
 == Create a Configset
 
-The `create` command creates a new configset based on a configset that has been previously been created.
+The `create` command creates a new configset by copying an existing configset.
 
 If you have not yet created any configsets, see the <<Upload a Configset>> command above.
 
@@ -387,6 +391,8 @@ The configset to be created.
 |===
 +
 The name of the configset to copy as a base.
+In a V2 request, omit this field, set it to `null`, or pass an empty string to copy `_default`.
+The source configset must exist. If `_default` is unavailable, specify another existing configset.
 
 `configSetProp._property_=_value_`::
 +

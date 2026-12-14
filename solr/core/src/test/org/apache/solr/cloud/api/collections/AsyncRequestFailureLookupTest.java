@@ -30,7 +30,6 @@ import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.NamedList;
-import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.handler.component.ShardHandler;
 import org.apache.solr.handler.component.ShardHandlerFactory;
 import org.apache.solr.handler.component.ShardRequest;
@@ -39,33 +38,6 @@ import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 
 public class AsyncRequestFailureLookupTest extends SolrTestCase {
-
-  @Test
-  public void testGetRequestFailureFindsFlatKey() {
-    String node = "node1";
-    String coreNodeName = "core_node1";
-    String key = CollectionHandlingUtils.requestKey(node, coreNodeName);
-    assertEquals(node + "/" + coreNodeName, key);
-
-    NamedList<Object> results = new NamedList<>();
-    SimpleOrderedMap<Object> failure = new SimpleOrderedMap<>();
-    Object err = "boom";
-    failure.add(key, err);
-    results.add("failure", failure);
-
-    assertSame(err, CollectionHandlingUtils.getRequestFailure(results, node, coreNodeName));
-  }
-
-  @Test
-  public void testGetRequestFailureMissing() {
-    NamedList<Object> results = new NamedList<>();
-    assertNull(CollectionHandlingUtils.getRequestFailure(results, "node1", "core_node1"));
-
-    SimpleOrderedMap<Object> failure = new SimpleOrderedMap<>();
-    failure.add(CollectionHandlingUtils.requestKey("other", "core_node9"), "x");
-    results.add("failure", failure);
-    assertNull(CollectionHandlingUtils.getRequestFailure(results, "node1", "core_node1"));
-  }
 
   @Test
   public void testWaitContinuesAfterAlreadyFailedAsyncCall() {
@@ -98,11 +70,17 @@ public class AsyncRequestFailureLookupTest extends SolrTestCase {
         new CollectionHandlingUtils.ShardRequestTracker(
             "parent-async", null, "/admin/cores", zkStateReader, factory);
 
-    tracker.sendShardRequest("node1", "core_node1", new ModifiableSolrParams(), submitHandler);
-    tracker.sendShardRequest("node2", "core_node2", new ModifiableSolrParams(), submitHandler);
+    String action = CoreAdminParams.CoreAdminAction.CREATE.toString();
+    ModifiableSolrParams params1 = new ModifiableSolrParams();
+    params1.set(CoreAdminParams.ACTION, action);
+    ModifiableSolrParams params2 = new ModifiableSolrParams();
+    params2.set(CoreAdminParams.ACTION, action);
+
+    tracker.sendShardRequest("node1", "core1", params1, submitHandler);
+    tracker.sendShardRequest("node2", "core2", params2, submitHandler);
 
     NamedList<Object> results = new NamedList<>();
-    CollectionHandlingUtils.addFailure(results, "node1", "core_node1", "already-failed");
+    CollectionHandlingUtils.addFailure(results, "node1", "core1", action, "already-failed");
 
     tracker.processResponses(results, submitHandler, false, "msg");
 
@@ -113,14 +91,17 @@ public class AsyncRequestFailureLookupTest extends SolrTestCase {
 
     ShardRequest polled = statusReqCaptor.getValue();
     assertEquals("node2", polled.nodeName);
-    assertEquals("core_node2", polled.coreNodeName);
+    assertEquals("core2", polled.coreName);
     assertEquals(
         CoreAdminParams.CoreAdminAction.REQUESTSTATUS.toString(),
         polled.params.get(CoreAdminParams.ACTION));
 
-    assertSame(
+    assertEquals(
         "already-failed",
-        CollectionHandlingUtils.getRequestFailure(results, "node1", "core_node1"));
-    assertNotNull(CollectionHandlingUtils.successMap(results).get("node2/core_node2"));
+        CollectionHandlingUtils.failureMap(results)
+            .get(CollectionHandlingUtils.requestKey("node1", "core1", action)));
+    assertNotNull(
+        CollectionHandlingUtils.successMap(results)
+            .get(CollectionHandlingUtils.requestKey("node2", "core2", action)));
   }
 }

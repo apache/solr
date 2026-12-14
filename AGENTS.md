@@ -1,6 +1,6 @@
 # AGENTS.md for Apache Solr
 
-While README.md and CONTRIBUTING.md are mainly written for humans, this file is a condensed knowledge base for LLM coding agents on the Solr codebase. See https://agents.md for more info and how to make various coding assistants consume this file. Also see `dev-docs/how-to-contribute.adoc` for some guidelines when using genAI to contribute to Solr.
+While README.md and CONTRIBUTING.md are mainly written for humans, this file is a condensed knowledge base for LLM coding agents on the Solr codebase. See https://agents.md for more info and how to make various coding assistants consume this file. Also see `dev-docs/how-to-contribute.adoc` for Solr's policy on using genAI to contribute to Solr.
 
 ## Licensing and Dependencies
 
@@ -9,6 +9,11 @@ While README.md and CONTRIBUTING.md are mainly written for humans, this file is 
 - All versions must be delcared in `gradle/libs.versions.toml`, never build.gradle files
 - Try first declaring a dependency without a version (the version might already be in a BOM); and if fails to resolve _then_ specify a version
 - Always run `gradlew updateLicenses resolveAndLockAll --write-locks` after adding or changing a dependency. See `dev-docs/gradle-help/dependencies.txt` for more info
+
+## AI Disclosure
+
+- Prose you write for humans to read (PR descriptions, JIRA issues, PR/JIRA comments, mailing list posts) must be marked as AI-written, e.g. with 🤖
+- When you substantially generated a commit's contents, include a trailer naming the tool in the commit message, e.g. `Generated-by: <tool>` (or similar, like `Co-authored-by:`)
 
 ## Build and Development Workflow
 
@@ -42,7 +47,7 @@ When adding a test to a suite that already exists, match the design choices of t
 
 ## Documentation
 
-- For major or breaking changes, add a prominent note in reference guide major-changes-in-solr-X.adoc
+- For major or breaking changes, add a prominent note in reference guide major-changes-in-solr-X.adoc; ask the user what X version to use.
 - Always consider whether a reference-guide page needs updating due to the new/changed features. Target audience is end user. To write or edit a page, see `dev-docs/ref-guide/` and the "About This Guide" page (`solr/solr-ref-guide/modules/getting-started/pages/about-this-guide.adoc`), which says how examples are presented to readers
 - For changes to build system and other developer-focused changes, consider updating or adding docs in dev-docs/ folder
 - Keep all documentation including javadoc concise
@@ -92,6 +97,7 @@ Solr issues are tracked at https://issues.apache.org/jira (project key `SOLR`). 
 - Exclude `releases/lucene/*` (pure Lucene releases, not Solr), and `grafts/*` / `history/branches/*` refs (historical/graft markers, not real releases) from any version lookup.
 - Example pattern to find the earliest release containing a commit: `git tag --contains <hash> | grep -E '^releases/(solr|lucene-solr)/[0-9]+\.[0-9]+(\.[0-9]+)?$' | sed -E 's#^releases/(solr|lucene-solr)/##' | sort -V | head -1`
 - The active development branch is `main`; its in-progress version is the `baseVersion` string in the root `build.gradle`. Maintenance branches for prior lines follow the `branch_9x`, `branch_10x`, etc. naming pattern.
+- Never rebase, amend, or force-push a PR branch, especially one that has received review: it rewrites commits and breaks reviewers' incremental diffs and inline comments. To bring a PR up to date with `main`, merge `main` into the branch instead. PRs are squash-merged, so extra merge commits are harmless. If unsure, ask first.
 
 ## Security
 

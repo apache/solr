@@ -465,7 +465,7 @@ solrAdminServices.factory('Metrics',
        return resource;
 }])
 .factory('SchemaDesigner',
-   ['$resource', function($resource) {
+   ['$resource', '$http', function($resource, $http) {
      // Schema Designer's analyze (sample-doc upload/paste, dynamic content-type) and query
      // (arbitrary forwarded Solr query params) endpoints read their request bodies/params in ways
      // the OpenAPI-generated SchemaDesignerApi client can't express: analyze() always sends a null
@@ -473,13 +473,21 @@ solrAdminServices.factory('Metrics',
      // rather than a formal parameter) and query() takes no query params at all (the server
      // forwards arbitrary SolrParams straight through). Both stay on this plain $resource, like
      // ParamSet. Every other Schema Designer endpoint uses SchemaDesignerV2.
-     return $resource('/api/schema-designer/:configSet/:path', {wt: 'json', path: '@path', configSet: '@configSet', filePath: '@filePath', _:Date.now()}, {
+     var resource = $resource('/api/schema-designer/:configSet/:path', {wt: 'json', path: '@path', configSet: '@configSet', filePath: '@filePath', _:Date.now()}, {
        get: {method: "GET"},
-       post: {method: "POST", timeout: 90000},
-       postXml: {headers: {'Content-type': 'text/xml'}, method: "POST", timeout: 90000},
-       postCsv: {headers: {'Content-type': 'application/csv'}, method: "POST", timeout: 90000},
        upload: {method: "POST", transformRequest: angular.identity, headers: {'Content-Type': undefined}, timeout: 90000}
-     })
+     });
+     // Posts pasted sample docs. Not a $resource action: those copy a string body into a Resource
+     // object one character at a time, which freezes the browser for a large sample.
+     resource.analyze = function (params, body, contentType, success, error) {
+       var query = angular.extend({wt: 'json', _: Date.now()}, params);
+       var url = '/api/schema-designer/' + encodeURIComponent(query.configSet) + '/analyze';
+       delete query.configSet;
+       delete query.path;
+       $http.post(url, body, {params: query, headers: {'Content-Type': contentType}, timeout: 90000})
+           .then(function (response) { success(response.data); }, error);
+     };
+     return resource;
 }])
 .factory('Security',
     ['$resource', function($resource) {

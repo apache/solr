@@ -185,6 +185,26 @@ public class CloudSolrClientCacheTest extends SolrTestCaseJ4 {
     }
   }
 
+  public void testStaleStateVersionsParsedAsLong() throws Exception {
+    String collName = "gettingstarted";
+    Set<String> liveNodes = new HashSet<>(Set.of("192.168.1.108:8983_solr"));
+    AtomicInteger refGets = new AtomicInteger();
+    AtomicReference<DocCollection> currentDoc = new AtomicReference<>(loadCollection(collName, 1));
+    Map<String, ClusterState.CollectionRef> refs =
+        Map.of(collName, new TestCollectionRef(currentDoc::get, refGets, null, null, -1));
+    try (ClusterStateProvider provider = getStateProvider(liveNodes, refs);
+        RecordingCloudSolrClient client = new RecordingCloudSolrClient(provider, 3)) {
+      // a JSON response parser reads the stale state versions as Longs
+      NamedList<Object> staleResponse = new NamedList<>();
+      staleResponse.add("responseHeader", new NamedList<>(Map.of("status", 0)));
+      staleResponse.add(CloudSolrClient.STATE_VERSION, Map.of(collName, 2L));
+      client.enqueue((req, cols) -> staleResponse);
+
+      NamedList<Object> resp = client.request(new DummyRequest(collName), collName);
+      assertNull(resp.get(CloudSolrClient.STATE_VERSION));
+    }
+  }
+
   public void testDirectUpdatesToLeadersSkipStateVersionBeforeWait() throws Exception {
     String collName = "gettingstarted";
     Set<String> liveNodes = new HashSet<>(Set.of("192.168.1.108:8983_solr"));

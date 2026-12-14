@@ -19,6 +19,7 @@ package org.apache.solr.client.api.endpoint;
 import static org.apache.solr.client.api.util.Constants.INDEX_PATH_PREFIX;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
@@ -118,7 +119,10 @@ public interface GetSchemaApi {
   @Operation(
       summary = "Fetch the entire schema of the specified core or collection",
       tags = {"schema"})
-  SchemaInfoResponse getSchemaInfo();
+  SchemaInfoResponse getSchemaInfo(
+      @Parameter(description = "Whether to include metadata. Defaults to false.")
+          @QueryParam("includeMetadata")
+          Boolean includeMetadata);
 
   @GET
   @Path("/name")
