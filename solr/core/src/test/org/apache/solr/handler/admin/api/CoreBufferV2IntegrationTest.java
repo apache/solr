@@ -19,6 +19,7 @@ package org.apache.solr.handler.admin.api;
 
 import java.net.HttpURLConnection;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.EnumSet;
 import java.util.List;
@@ -245,14 +246,14 @@ public class CoreBufferV2IntegrationTest extends SolrCloudTestCase {
       connection.setRequestProperty("Content-Type", "application/json");
       connection.setDoOutput(true);
       try (var output = connection.getOutputStream()) {
-        output.write("{}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        output.write("{}".getBytes(StandardCharsets.UTF_8));
       }
       assertEquals(200, connection.getResponseCode());
       if ("xml".equals(format)) {
         final String xml =
             new String(
                 connection.getInputStream().readAllBytes(),
-                java.nio.charset.StandardCharsets.UTF_8);
+                StandardCharsets.UTF_8);
         assertEquals(xml, 1, xml.split("name=\"core\"", -1).length - 1);
         assertEquals(xml, 1, xml.split("<str name=\"status\"", -1).length - 1);
         assertTrue(xml, xml.contains(status));
@@ -282,7 +283,7 @@ public class CoreBufferV2IntegrationTest extends SolrCloudTestCase {
       connection.setRequestProperty("Content-Type", "application/json");
       connection.setDoOutput(true);
       try (var output = connection.getOutputStream()) {
-        output.write("{}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        output.write("{}".getBytes(StandardCharsets.UTF_8));
       }
       assertEquals(404, connection.getResponseCode());
       assertTrue(connection.getContentType(), connection.getContentType().contains("xml"));
