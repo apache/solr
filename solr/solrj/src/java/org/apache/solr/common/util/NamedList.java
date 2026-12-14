@@ -207,10 +207,10 @@ public sealed class NamedList<T>
    * @return the value at the index removed
    */
   public T remove(int idx) {
-    int index = (idx << 1);
-    nvPairs.remove(index);
-    @SuppressWarnings("unchecked")
-    T result = (T) nvPairs.remove(index); // same index, as things shifted in previous remove
+    int index = idx << 1;
+    T result = (T) nvPairs.get(index + 1);
+    // remove name/value pair with a single shift
+    nvPairs.subList(index, index + 2).clear();
     return result;
   }
 

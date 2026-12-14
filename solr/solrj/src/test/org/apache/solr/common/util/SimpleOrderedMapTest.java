@@ -106,6 +106,34 @@ public class SimpleOrderedMapTest extends SolrTestCase {
     assertNotEquals(nl2, map2);
   }
 
+  @Test
+  public void testEqualsWithDuplicatedKey() {
+    var map1 = new SimpleOrderedMap<Integer>();
+    map1.add("one", 1);
+    map1.add("two", 2);
+    map1.add("one", 3);
+
+    var map2 = new SimpleOrderedMap<Integer>();
+    map2.add("one", 1);
+    map2.add("two", 2);
+    map2.add("one", 3);
+    assertEquals(map1, map2);
+  }
+
+  @Test
+  public void testEqualsWithDuplicatedKey2() {
+    var map1 = new SimpleOrderedMap<Integer>();
+    map1.add("one", 1);
+    map1.add("two", 2);
+    map1.add("one", 3);
+
+    var map2 = new SimpleOrderedMap<Integer>();
+    map2.add("two", 2);
+    map2.add("one", 3);
+
+    assertNotEquals(map1, map2);
+  }
+
   public void testToString() {
     SimpleOrderedMap<Object> map = new SimpleOrderedMap<>();
     map.add("one", 1);
