@@ -25,6 +25,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -1166,6 +1167,63 @@ public class SchemaTest extends RestTestBase {
     assertValidSchemaResponse(new SchemaRequest.ReplaceField(read).process(getSolrClient()));
     assertEquals(
         Map.of("ext:w", 1.5d, "ext:n", 3, "ext:added", "later"), readFieldMetadata("metaField"));
+  }
+
+  @Test
+  @SuppressWarnings("deprecation") // no replacement for SolrJettyTestRule.reset() yet
+  public void testNullMetadataValueIsKeptOnlyByAReplaceWithoutMetadata() throws Exception {
+    // only a schema file can hold a null value
+    solrTestRule.reset();
+    Path solrHome = createTempDir();
+    PathUtils.copyDirectory(getFile("solrj/solr/collection1").getParent(), solrHome);
+    Path schemaFile = solrHome.resolve("collection1/conf/schema.xml");
+    Files.writeString(
+        schemaFile,
+        Files.readString(schemaFile)
+            .replace(
+                "</schema>",
+                """
+                <fieldType name="metaType" class="solr.StrField">
+                  <meta><str name="ext:a">x</str><null name="ext:none"/></meta>
+                </fieldType>
+                <field name="metaField" type="string">
+                  <meta><str name="ext:a">x</str><null name="ext:none"/></meta>
+                </field>
+                </schema>"""));
+    createJettyAndHarness(solrHome, "solrconfig-managed-schema.xml", "schema.xml");
+
+    Map<String, Object> withNull = new HashMap<>();
+    withNull.put("ext:a", "x");
+    withNull.put("ext:none", null);
+    Map<String, Object> withoutNull = Map.of("ext:a", "x");
+
+    SchemaRequest.Field fieldRequest = new SchemaRequest.Field("metaField");
+    fieldRequest.setIncludeMetadata(true);
+    Map<String, Object> field = fieldRequest.process(getSolrClient()).getField();
+    assertEquals(withNull, SchemaResponse.getMetadata(field));
+
+    Map<String, Object> fieldWithoutMetadata = new LinkedHashMap<>(field);
+    fieldWithoutMetadata.remove("meta");
+    fieldWithoutMetadata.put("stored", false);
+    assertValidSchemaResponse(
+        new SchemaRequest.ReplaceField(fieldWithoutMetadata).process(getSolrClient()));
+    assertEquals(withNull, readFieldMetadata("metaField"));
+
+    assertValidSchemaResponse(new SchemaRequest.ReplaceField(field).process(getSolrClient()));
+    assertEquals(withoutNull, readFieldMetadata("metaField"));
+
+    SchemaRequest.FieldType typeRequest = new SchemaRequest.FieldType("metaType");
+    typeRequest.setIncludeMetadata(true);
+    FieldTypeDefinition type = typeRequest.process(getSolrClient()).getFieldType();
+    assertEquals(withNull, type.getMetadata());
+
+    type.setMetadata(null);
+    assertValidSchemaResponse(new SchemaRequest.ReplaceFieldType(type).process(getSolrClient()));
+    assertEquals(withNull, readFieldTypeMetadata("metaType"));
+
+    type.setMetadata(withNull);
+    assertValidSchemaResponse(new SchemaRequest.ReplaceFieldType(type).process(getSolrClient()));
+    assertEquals(withoutNull, readFieldTypeMetadata("metaType"));
   }
 
   @Test

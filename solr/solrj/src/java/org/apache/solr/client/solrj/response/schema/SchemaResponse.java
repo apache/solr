@@ -52,6 +52,10 @@ public class SchemaResponse extends SolrResponseBase {
    * replace as a {@code Double}, and a {@code Long} that fits in an {@code Integer} as an {@code
    * Integer}. Read numbers through {@link Number}.
    *
+   * <p>Solr drops an entry with a {@code null} value from metadata that is sent to it. To change
+   * other attributes and keep such an entry, remove {@code meta} from the attributes before the
+   * replace: a replace without {@code meta} keeps the metadata.
+   *
    * @param attributes the attributes of a field or dynamic field
    * @return the metadata, or null if the attributes have none
    */

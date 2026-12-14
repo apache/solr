@@ -101,6 +101,8 @@ public class FieldTypeDefinition {
    * replaces all of it. Null keeps it, unless the attributes have a {@code meta} entry: that entry
    * is sent only when the metadata is null.
    *
+   * <p>Solr drops an entry with a {@code null} value from the metadata that is sent.
+   *
    * @param metadata string keys with string, number, boolean, map and list values
    */
   public void setMetadata(Map<String, Object> metadata) {

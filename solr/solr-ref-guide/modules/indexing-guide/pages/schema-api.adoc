@@ -762,6 +762,7 @@ Map<String, Object> metadata = SchemaResponse.getMetadata(read);
 `SchemaRepresentation.getMetadata()` and `FieldTypeDefinition.getMetadata()` return the metadata of the schema and of a field type.
 A replace request keeps, replaces or removes metadata as described in <<Replacing an Element Keeps Its Metadata>>: leave `meta` out, or the field type metadata `null`, to keep it.
 A `FieldTypeDefinition` whose metadata is `null` still sends a `meta` entry that is in its attributes.
+Solr drops an entry with a `null` value from metadata that is sent to it, so leave the metadata out of a replace that only changes other attributes.
 The Java type of a number can change when metadata is sent back, because Solr stores the numbers of a request by size: a `float` from the schema file becomes a `Double`, and a `long` that fits in an `int` an `Integer`.
 `SchemaResponse.UpdateResponse.getReindexRequired()` returns `false` after a metadata-only change and `null` otherwise.
 
