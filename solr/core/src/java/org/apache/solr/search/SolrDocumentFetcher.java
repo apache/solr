@@ -18,7 +18,7 @@
 package org.apache.solr.search;
 
 import static java.util.Optional.ofNullable;
-import static java.util.stream.Collectors.toSet;
+import static java.util.stream.Collectors.toUnmodifiableSet;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -36,7 +36,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 import org.apache.lucene.analysis.Analyzer;
 import org.apache.lucene.analysis.TokenStream;
 import org.apache.lucene.document.Document;
@@ -608,7 +607,7 @@ public class SolrDocumentFetcher {
    * @param fields The fields with docValues to populate the document with. DocValues fields which
    *     do not exist or not decodable will be ignored.
    */
-  public void decorateDocValueFields(
+  public void decorateWithDocValueFields(
       SolrDocumentBase<?, ?> doc,
       int docid,
       Set<String> fields,
@@ -789,20 +788,22 @@ public class SolrDocumentFetcher {
 
   private Set<String> getRawVectorFieldsFrom(ReturnFields returnFields) {
     if (rawVectorsFields.isEmpty()) {
-      return new HashSet<>();
+      return Set.of();
     }
 
     if (returnFields.returnsAllFields()) {
-      return new HashSet<>(rawVectorsFields);
+      return rawVectorsFields.stream().collect(toUnmodifiableSet());
     }
 
     if (returnFields.hasPatternMatching()) {
-      return rawVectorsFields.stream().filter(returnFields::loadsField).collect(toSet());
+      return rawVectorsFields.stream()
+          .filter(returnFields::loadsField)
+          .collect(toUnmodifiableSet());
     } else {
       return ofNullable(returnFields.getLuceneFieldNames())
           .map(fields -> fields.stream().filter(rawVectorsFields::contains))
           .orElseGet(() -> rawVectorsFields.stream().filter(returnFields::loadsField))
-          .collect(Collectors.toSet());
+          .collect(toUnmodifiableSet());
     }
   }
 
@@ -963,7 +964,7 @@ public class SolrDocumentFetcher {
 
         // decorate the document with non-stored docValues fields
         if (returnDVFields()) {
-          decorateDocValueFields(sdoc, luceneDocId, getDvFields(), reuseDvIters);
+          decorateWithDocValueFields(sdoc, luceneDocId, getDvFields(), reuseDvIters);
         }
         decorateWithRawVectorFields(sdoc, luceneDocId, rawVectorFields);
       } catch (IOException e) {

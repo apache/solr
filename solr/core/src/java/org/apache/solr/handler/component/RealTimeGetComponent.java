@@ -366,7 +366,7 @@ public class RealTimeGetComponent extends SearchComponent {
         if (reuseDvIters == null) {
           reuseDvIters = new DocValuesIteratorCache(searcherInfo.getSearcher());
         }
-        docFetcher.decorateDocValueFields(
+        docFetcher.decorateWithDocValueFields(
             doc, docid, docFetcher.getNonStoredDVsUsedAsStored(), reuseDvIters);
 
         docFetcher.decorateWithRawVectorFields(doc, docid, rsp.getReturnFields());
@@ -597,7 +597,7 @@ public class RealTimeGetComponent extends SearchComponent {
       if (!doc.containsKey(VERSION_FIELD)) {
         searcher
             .getDocFetcher()
-            .decorateDocValueFields(
+            .decorateWithDocValueFields(
                 doc, docid, Set.of(VERSION_FIELD), new DocValuesIteratorCache(searcher, false));
       }
 
