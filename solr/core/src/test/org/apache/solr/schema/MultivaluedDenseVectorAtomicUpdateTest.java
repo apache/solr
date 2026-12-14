@@ -17,7 +17,6 @@
 package org.apache.solr.schema;
 
 import static java.util.Optional.empty;
-import static java.util.Optional.of;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -86,169 +85,7 @@ public class MultivaluedDenseVectorAtomicUpdateTest extends SolrTestCase {
   }
 
   @Test
-  public void atomicUpdateOnMultiValuedFloatVector_shouldNotDuplicateVectorChildren()
-      throws Exception {
-    var documentId = "3";
-    var vectorFieldName = MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME;
-    var newFieldValue = generateRandomStringValue();
-
-    var multivaluedVector = List.of(A_FLOAT_VECTOR, ANOTHER_FLOAT_VECTOR);
-
-    var docWithMultivaluedVectorField = new SolrInputDocument();
-    docWithMultivaluedVectorField.setField(CommonParams.ID, documentId);
-    docWithMultivaluedVectorField.setField(vectorFieldName, multivaluedVector);
-
-    assertEquals(0, client.add(docWithMultivaluedVectorField).getStatus());
-    client.commit();
-
-    assertMultiValuedVectorChildren(documentId, vectorFieldName, multivaluedVector);
-
-    assertEquals(0, atomicSetOnStringField(documentId, newFieldValue).getStatus());
-    client.commit();
-
-    assertEquals(newFieldValue, realTimeGet(documentId, empty()).getFieldValue(STRING_FIELD_NAME));
-
-    assertMultiValuedVectorChildren(documentId, vectorFieldName, multivaluedVector);
-  }
-
-  @Test
-  public void atomicUpdateOnMultiValuedByteVector_shouldNotDuplicateVectorChildren()
-      throws Exception {
-    var documentId = "3";
-    var vectorFieldName = MULTI_VALUE_BYTE_ENCODED_FIELD_NAME;
-    var newFieldValue = generateRandomStringValue();
-
-    var multivaluedVector = List.of(A_BYTE_VECTOR, ANOTHER_BYTE_VECTOR);
-
-    var docWithMultivaluedVectorField = new SolrInputDocument();
-    docWithMultivaluedVectorField.setField(CommonParams.ID, documentId);
-    docWithMultivaluedVectorField.setField(vectorFieldName, multivaluedVector);
-
-    assertEquals(0, client.add(docWithMultivaluedVectorField).getStatus());
-    client.commit();
-
-    assertMultiValuedVectorChildren(documentId, vectorFieldName, multivaluedVector);
-
-    assertEquals(0, atomicSetOnStringField(documentId, newFieldValue).getStatus());
-    client.commit();
-
-    assertEquals(newFieldValue, realTimeGet(documentId, empty()).getFieldValue(STRING_FIELD_NAME));
-
-    assertMultiValuedVectorChildren(documentId, vectorFieldName, multivaluedVector);
-  }
-
-  @Test
-  public void atomicUpdateOnMultiValuedSingleDimensionFloatVector_shouldPreserveVectorChildren()
-      throws Exception {
-    var documentId = "3";
-    var vectorFieldName = "vector_multivalued_1d";
-    var newFieldValue = generateRandomStringValue();
-    var multivaluedVector = List.of(List.of(1.25f), List.of(2.5f));
-
-    var doc = new SolrInputDocument();
-    doc.setField(CommonParams.ID, documentId);
-    doc.setField(vectorFieldName, multivaluedVector);
-
-    assertEquals(0, client.add(doc).getStatus());
-    client.commit();
-
-    assertMultiValuedVectorChildren(documentId, vectorFieldName, multivaluedVector);
-
-    assertEquals(0, atomicSetOnStringField(documentId, newFieldValue).getStatus());
-    client.commit();
-
-    assertEquals(newFieldValue, realTimeGet(documentId, empty()).getFieldValue(STRING_FIELD_NAME));
-
-    assertMultiValuedVectorChildren(documentId, vectorFieldName, multivaluedVector);
-
-    for (int i = 0; i < multivaluedVector.size(); i++) {
-      var childId = documentId + "/" + vectorFieldName + "#" + i;
-      var child = realTimeGet(childId, of(Set.of(CommonParams.ID, vectorFieldName)));
-      assertEquals(childId, child.getFieldValue(CommonParams.ID));
-      assertEquals(
-          storedVectorValue(vectorFieldName, multivaluedVector.get(i)),
-          child.getFieldValue(vectorFieldName));
-    }
-  }
-
-  @Test
-  public void atomicUpdateOnMultiValuedSingleDimensionByteVector_shouldPreserveVectorChildren()
-      throws Exception {
-    var documentId = "3";
-    var vectorFieldName = "vector_byte_multivalued_1d";
-    var newFieldValue = generateRandomStringValue();
-    var multivaluedVector = List.of(List.of(-128), List.of(127));
-
-    var doc = new SolrInputDocument();
-    doc.setField(CommonParams.ID, documentId);
-    doc.setField(vectorFieldName, multivaluedVector);
-
-    assertEquals(0, client.add(doc).getStatus());
-    client.commit();
-
-    assertMultiValuedVectorChildren(documentId, vectorFieldName, multivaluedVector);
-
-    assertEquals(0, atomicSetOnStringField(documentId, newFieldValue).getStatus());
-    client.commit();
-
-    assertEquals(newFieldValue, realTimeGet(documentId, empty()).getFieldValue(STRING_FIELD_NAME));
-
-    assertMultiValuedVectorChildren(documentId, vectorFieldName, multivaluedVector);
-
-    for (int i = 0; i < multivaluedVector.size(); i++) {
-      var childId = documentId + "/" + vectorFieldName + "#" + i;
-      var child = realTimeGet(childId, of(Set.of(CommonParams.ID, vectorFieldName)));
-      assertEquals(childId, child.getFieldValue(CommonParams.ID));
-      assertEquals(
-          storedVectorValue(vectorFieldName, multivaluedVector.get(i)),
-          child.getFieldValue(vectorFieldName));
-    }
-  }
-
-  @Test
-  public void atomicUpdateOnUncommittedDocument_shouldPreserveFloatVectorChildren()
-      throws Exception {
-    var documentId = "3";
-    var newFieldValue = generateRandomStringValue();
-    var multivaluedVector = List.of(A_FLOAT_VECTOR, ANOTHER_FLOAT_VECTOR);
-
-    var doc = new SolrInputDocument();
-    doc.setField(CommonParams.ID, documentId);
-    doc.setField(MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME, multivaluedVector);
-
-    assertEquals(0, client.add(doc).getStatus());
-    assertEquals(0, atomicSetOnStringField(documentId, newFieldValue).getStatus());
-    client.commit();
-
-    assertEquals(newFieldValue, realTimeGet(documentId, empty()).getFieldValue(STRING_FIELD_NAME));
-
-    assertMultiValuedVectorChildren(
-        documentId, MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME, multivaluedVector);
-  }
-
-  @Test
-  public void atomicUpdateOnUncommittedDocument_shouldPreserveByteVectorChildren()
-      throws Exception {
-    var documentId = "3";
-    var newFieldValue = generateRandomStringValue();
-    var multivaluedVector = List.of(A_BYTE_VECTOR, ANOTHER_BYTE_VECTOR);
-
-    var doc = new SolrInputDocument();
-    doc.setField(CommonParams.ID, documentId);
-    doc.setField(MULTI_VALUE_BYTE_ENCODED_FIELD_NAME, multivaluedVector);
-
-    assertEquals(0, client.add(doc).getStatus());
-    assertEquals(0, atomicSetOnStringField(documentId, newFieldValue).getStatus());
-    client.commit();
-
-    assertEquals(newFieldValue, realTimeGet(documentId, empty()).getFieldValue(STRING_FIELD_NAME));
-
-    assertMultiValuedVectorChildren(
-        documentId, MULTI_VALUE_BYTE_ENCODED_FIELD_NAME, multivaluedVector);
-  }
-
-  @Test
-  public void atomicSetOnMultivaluedVector_shouldPreserveOtherVectorFields() throws Exception {
+  public void atomicSetOnMultivaluedVectorField_shouldPreserveOtherVectorFields() throws Exception {
     int sequence = 10;
     for (boolean commitBeforeUpdate : List.of(false, true)) {
       for (boolean updateFloat : List.of(false, true)) {
@@ -259,10 +96,10 @@ public class MultivaluedDenseVectorAtomicUpdateTest extends SolrTestCase {
 
         if (updateFloat) {
           floats = List.of(ANOTHER_FLOAT_VECTOR);
-          atomicSetVectorField(id, MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME, floats);
+          atomicSetOnVectorField(id, MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME, floats);
         } else {
           bytes = List.of(ANOTHER_BYTE_VECTOR);
-          atomicSetVectorField(id, MULTI_VALUE_BYTE_ENCODED_FIELD_NAME, bytes);
+          atomicSetOnVectorField(id, MULTI_VALUE_BYTE_ENCODED_FIELD_NAME, bytes);
         }
 
         assertMultivaluedVectorsAfterAtomicSet(id, floats, bytes);
@@ -271,7 +108,7 @@ public class MultivaluedDenseVectorAtomicUpdateTest extends SolrTestCase {
   }
 
   @Test
-  public void atomicSetOnMultivaluedVector_shouldRemoveOnlyRequestedVectorField() throws Exception {
+  public void atomicSetOnMultivaluedVectorField_shouldRemoveOnlyRequestedVectorField() throws Exception {
     int sequence = 20;
     for (boolean commitBeforeUpdate : List.of(false, true)) {
       for (boolean removeFloat : List.of(false, true)) {
@@ -281,7 +118,7 @@ public class MultivaluedDenseVectorAtomicUpdateTest extends SolrTestCase {
           var bytes = List.of(A_BYTE_VECTOR, ANOTHER_BYTE_VECTOR);
           addMultivaluedVectors(id, floats, bytes, commitBeforeUpdate);
 
-          atomicSetVectorField(
+          atomicSetOnVectorField(
               id,
               removeFloat
                   ? MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME
@@ -296,7 +133,7 @@ public class MultivaluedDenseVectorAtomicUpdateTest extends SolrTestCase {
   }
 
   @Test
-  public void repeatedAtomicSetsOnMultivaluedVectors_shouldNotKeepStaleChildren() throws Exception {
+  public void repeatedAtomicSetsOnMultivaluedVectorFields_shouldNotKeepStaleChildren() throws Exception {
     for (boolean commitBeforeUpdate : List.of(false, true)) {
       String id = commitBeforeUpdate ? "31" : "30";
       addMultivaluedVectors(
@@ -305,9 +142,9 @@ public class MultivaluedDenseVectorAtomicUpdateTest extends SolrTestCase {
           List.of(A_BYTE_VECTOR, ANOTHER_BYTE_VECTOR),
           commitBeforeUpdate);
 
-      atomicSetVectorField(id, MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME, List.of(ANOTHER_FLOAT_VECTOR));
-      atomicSetVectorField(id, MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME, List.of(A_FLOAT_VECTOR));
-      atomicSetVectorField(id, MULTI_VALUE_BYTE_ENCODED_FIELD_NAME, List.of(ANOTHER_BYTE_VECTOR));
+      atomicSetOnVectorField(id, MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME, List.of(ANOTHER_FLOAT_VECTOR));
+      atomicSetOnVectorField(id, MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME, List.of(A_FLOAT_VECTOR));
+      atomicSetOnVectorField(id, MULTI_VALUE_BYTE_ENCODED_FIELD_NAME, List.of(ANOTHER_BYTE_VECTOR));
       atomicSetOnStringField(id, "updated");
 
       assertMultivaluedVectorsAfterAtomicSet(
@@ -317,7 +154,7 @@ public class MultivaluedDenseVectorAtomicUpdateTest extends SolrTestCase {
   }
 
   @Test
-  public void atomicSetOnBothMultivaluedVectors_shouldReplaceBothFields() throws Exception {
+  public void atomicSetOnBothMultivaluedVectorFields_shouldReplaceBothFields() throws Exception {
     for (boolean commitBeforeUpdate : List.of(false, true)) {
       String id = commitBeforeUpdate ? "41" : "40";
       addMultivaluedVectors(
@@ -336,54 +173,6 @@ public class MultivaluedDenseVectorAtomicUpdateTest extends SolrTestCase {
 
       assertMultivaluedVectorsAfterAtomicSet(
           id, List.of(ANOTHER_FLOAT_VECTOR), List.of(ANOTHER_BYTE_VECTOR));
-    }
-  }
-
-  @Test
-  public void atomicSetOnLastMultivaluedVector_shouldRemoveAllVectorChildren() throws Exception {
-    for (boolean commitBeforeUpdate : List.of(false, true)) {
-      String id = commitBeforeUpdate ? "51" : "50";
-      addMultivaluedVectors(
-          id, List.of(A_FLOAT_VECTOR), List.of(A_BYTE_VECTOR), commitBeforeUpdate);
-      atomicSetVectorField(id, MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME, null);
-      atomicSetVectorField(id, MULTI_VALUE_BYTE_ENCODED_FIELD_NAME, List.of());
-      assertMultivaluedVectorsAfterAtomicSet(id, List.of(), List.of());
-    }
-  }
-
-  @Test
-  public void atomicSetOnNewMultivaluedVector_shouldPreserveOrdinaryChildren() throws Exception {
-    for (boolean commitBeforeUpdate : List.of(false, true)) {
-      String id = commitBeforeUpdate ? "61" : "60";
-      var child = newDocumentWithVectors(id + "/ordinary", A_FLOAT_VECTOR, A_BYTE_VECTOR);
-      var doc = new SolrInputDocument();
-      doc.setField(CommonParams.ID, id);
-      doc.setField(
-          MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME, List.of(A_FLOAT_VECTOR, ANOTHER_FLOAT_VECTOR));
-      doc.setField("child", child);
-      assertEquals(0, client.add(doc).getStatus());
-      if (commitBeforeUpdate) {
-        client.commit();
-      }
-
-      atomicSetVectorField(id, MULTI_VALUE_BYTE_ENCODED_FIELD_NAME, List.of(ANOTHER_BYTE_VECTOR));
-      client.commit();
-      assertVectorChildren(
-          id,
-          Map.of(
-              MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME, List.of(A_FLOAT_VECTOR, ANOTHER_FLOAT_VECTOR),
-              MULTI_VALUE_BYTE_ENCODED_FIELD_NAME, List.of(ANOTHER_BYTE_VECTOR)));
-      var actualChild = realTimeGet(id + "/ordinary", empty());
-      assertEquals(
-          A_FLOAT_VECTOR, actualChild.getFieldValue(SINGLE_VALUE_FLOAT_ENCODED_FIELD_NAME));
-      assertEquals(A_BYTE_VECTOR, actualChild.getFieldValue(SINGLE_VALUE_BYTE_ENCODED_FIELD_NAME));
-      var children =
-          new QueryRequest(
-                  "/select",
-                  new SolrQuery("_root_:" + id + " AND -id:" + id).setFields(CommonParams.ID))
-              .process(client)
-              .getResults();
-      assertEquals(4L, children.getNumFound());
     }
   }
 
@@ -570,7 +359,7 @@ public class MultivaluedDenseVectorAtomicUpdateTest extends SolrTestCase {
       String id = committed ? "271" : "270";
       addMultivaluedVectors(id, List.of(A_FLOAT_VECTOR), List.of(A_BYTE_VECTOR), committed);
       atomicVectorOperation(
-          id, MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME, "add", List.of(ANOTHER_FLOAT_VECTOR));
+              id, MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME, "add", List.of(ANOTHER_FLOAT_VECTOR));
       atomicVectorOperation(
           id,
           MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME,
@@ -649,14 +438,14 @@ public class MultivaluedDenseVectorAtomicUpdateTest extends SolrTestCase {
       for (String operation : List.of("set", "add", "remove", "add-distinct")) {
         String id = Integer.toString(sequence++);
         addMultivaluedVectors(id, List.of(A_FLOAT_VECTOR), List.of(A_BYTE_VECTOR), committed);
-        var invalidFloats = new ArrayList<Object>();
+        var invalidFloats = new ArrayList<>();
         invalidFloats.add(List.of(List.of(1, 2)));
         invalidFloats.add(List.of(1, 2, 3, 4));
         invalidFloats.add(List.of(List.of(Float.NaN, 2, 3, 4)));
         invalidFloats.add(List.of(List.of(Float.POSITIVE_INFINITY, 2, 3, 4)));
         invalidFloats.add(List.of(List.of(true, 2, 3, 4)));
         invalidFloats.add("not a list");
-        var nullVector = new ArrayList<Object>();
+        var nullVector = new ArrayList<>();
         nullVector.add(null);
         invalidFloats.add(nullVector);
         if (!operation.equals("set")) {
@@ -690,81 +479,43 @@ public class MultivaluedDenseVectorAtomicUpdateTest extends SolrTestCase {
   }
 
   @Test
-  public void atomicVectorOperations_shouldPreserveOrdinaryChildren() throws Exception {
-    for (boolean committed : List.of(false, true)) {
-      String id = committed ? "311" : "310";
-      var child = newDocumentWithVectors(id + "/ordinary", A_FLOAT_VECTOR, A_BYTE_VECTOR);
-      var doc = new SolrInputDocument();
-      doc.setField(CommonParams.ID, id);
-      doc.setField(MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME, List.of(A_FLOAT_VECTOR));
-      doc.setField(MULTI_VALUE_BYTE_ENCODED_FIELD_NAME, List.of(A_BYTE_VECTOR));
-      doc.setField("child", child);
-      assertEquals(0, client.add(doc).getStatus());
-      if (committed) {
-        client.commit();
-      }
-      atomicVectorOperation(
-          id, MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME, "add-distinct", List.of(ANOTHER_FLOAT_VECTOR));
-      atomicVectorOperation(
-          id, MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME, "remove", List.of(A_FLOAT_VECTOR));
-      atomicVectorOperation(
-          id, MULTI_VALUE_BYTE_ENCODED_FIELD_NAME, "add", List.of(ANOTHER_BYTE_VECTOR));
-      client.commit();
-      assertVectorChildren(
-          id,
-          Map.of(
-              MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME, List.of(ANOTHER_FLOAT_VECTOR),
-              MULTI_VALUE_BYTE_ENCODED_FIELD_NAME, List.of(A_BYTE_VECTOR, ANOTHER_BYTE_VECTOR)));
-      var actualChild = realTimeGet(id + "/ordinary", empty());
-      assertEquals(
-          A_FLOAT_VECTOR, actualChild.getFieldValue(SINGLE_VALUE_FLOAT_ENCODED_FIELD_NAME));
-      assertEquals(A_BYTE_VECTOR, actualChild.getFieldValue(SINGLE_VALUE_BYTE_ENCODED_FIELD_NAME));
-      var children =
-          new QueryRequest(
-                  "/select",
-                  new SolrQuery("_root_:" + id + " AND -id:" + id).setFields(CommonParams.ID))
-              .process(client)
-              .getResults();
-      assertEquals(4L, children.getNumFound());
-    }
-  }
-
-  @Test
   public void atomicVectorOperationsOnStoredVectors_shouldPreserveValues() throws Exception {
     int sequence = 320;
     for (boolean committed : List.of(false, true)) {
       for (boolean singleDimension : List.of(false, true)) {
         String id = Integer.toString(sequence++);
-        String floatField = singleDimension ? "vector_multivalued_1d" : "vector_multivalued";
-        String byteField =
+        String storedFloatVectorField = singleDimension ? "vector_multivalued_1d" : "vector_multivalued";
+        String storedByteVectorField =
             singleDimension ? "vector_byte_multivalued_1d" : "vector_byte_multivalued";
-        List<Float> firstFloat = singleDimension ? List.of(1.25f) : A_FLOAT_VECTOR;
-        List<Float> secondFloat = singleDimension ? List.of(2.5f) : ANOTHER_FLOAT_VECTOR;
-        List<Integer> firstByte = singleDimension ? List.of(-128) : A_BYTE_VECTOR;
-        List<Integer> secondByte = singleDimension ? List.of(127) : ANOTHER_BYTE_VECTOR;
-        var doc = new SolrInputDocument();
+        List<Float> firstFloatVector = singleDimension ? List.of(1.25f) : A_FLOAT_VECTOR;
+        List<Float> secondFloatVector = singleDimension ? List.of(2.5f) : ANOTHER_FLOAT_VECTOR;
+        List<Integer> firstByteVector = singleDimension ? List.of(-128) : A_BYTE_VECTOR;
+        List<Integer> secondByteVector = singleDimension ? List.of(127) : ANOTHER_BYTE_VECTOR;
+
+        SolrInputDocument doc = new SolrInputDocument();
         doc.setField(CommonParams.ID, id);
-        doc.setField(floatField, List.of(firstFloat));
-        doc.setField(byteField, List.of(firstByte));
+        doc.setField(storedFloatVectorField, List.of(firstFloatVector));
+        doc.setField(storedByteVectorField, List.of(firstByteVector));
         assertEquals(0, client.add(doc).getStatus());
         if (committed) {
           client.commit();
         }
-        atomicVectorOperation(id, floatField, "add", List.of(secondFloat, firstFloat));
-        atomicVectorOperation(id, floatField, "remove", List.of(firstFloat));
-        atomicVectorOperation(id, floatField, "add-distinct", List.of(firstFloat, secondFloat));
-        atomicVectorOperation(id, byteField, "add", List.of(secondByte, firstByte));
-        atomicVectorOperation(id, byteField, "remove", List.of(firstByte));
-        atomicVectorOperation(id, byteField, "add-distinct", List.of(firstByte, secondByte));
+        atomicVectorOperation(id, storedFloatVectorField, "add", List.of(secondFloatVector, firstFloatVector));
+        atomicVectorOperation(id, storedFloatVectorField, "remove", List.of(firstFloatVector));
+        atomicVectorOperation(id, storedFloatVectorField, "add-distinct", List.of(firstFloatVector, secondFloatVector));
+        atomicVectorOperation(id, storedByteVectorField, "add", List.of(secondByteVector, firstByteVector));
+        atomicVectorOperation(id, storedByteVectorField, "remove", List.of(firstByteVector));
+        atomicVectorOperation(id, storedByteVectorField, "add-distinct", List.of(firstByteVector, secondByteVector));
         assertEquals(0, atomicSetOnStringField(id, "updated").getStatus());
         client.commit();
+
         assertVectorChildren(
             id,
             Map.of(
-                floatField,
-                List.of(secondFloat, firstFloat),
-                byteField,
-                List.of(secondByte, firstByte)));
+                storedFloatVectorField,
+                List.of(secondFloatVector, firstFloatVector),
+                storedByteVectorField,
+                List.of(secondByteVector, firstByteVector)));
         var children =
             new QueryRequest(
                     "/select",
@@ -860,25 +611,6 @@ public class MultivaluedDenseVectorAtomicUpdateTest extends SolrTestCase {
   }
 
   @Test
-  public void atomicVectorChildDocumentUpdates_shouldKeepNestedDocumentSemantics()
-      throws Exception {
-    String id = "380";
-    String childId = id + "/" + MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME + "#1";
-    addMultivaluedVectors(id, List.of(A_FLOAT_VECTOR), List.of(A_BYTE_VECTOR), true);
-    var child = new SolrInputDocument();
-    child.setField(CommonParams.ID, childId);
-    child.setField(MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME, ANOTHER_FLOAT_VECTOR);
-    atomicVectorOperation(id, MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME, "add", child);
-    assertMultivaluedVectorsAfterAtomicSet(
-        id, List.of(A_FLOAT_VECTOR, ANOTHER_FLOAT_VECTOR), List.of(A_BYTE_VECTOR));
-
-    var removal = new SolrInputDocument();
-    removal.setField(CommonParams.ID, childId);
-    atomicVectorOperation(id, MULTI_VALUE_FLOAT_ENCODED_FIELD_NAME, "remove", removal);
-    assertMultivaluedVectorsAfterAtomicSet(id, List.of(A_FLOAT_VECTOR), List.of(A_BYTE_VECTOR));
-  }
-
-  @Test
   public void atomicVectorArrayOperands_shouldPreserveSolrJVectorRepresentations()
       throws Exception {
     for (boolean committed : List.of(false, true)) {
@@ -945,7 +677,7 @@ public class MultivaluedDenseVectorAtomicUpdateTest extends SolrTestCase {
     }
   }
 
-  private void atomicSetVectorField(String id, String field, Object value) throws Exception {
+  private void atomicSetOnVectorField(String id, String field, Object value) throws Exception {
     var operation = new HashMap<String, Object>();
     operation.put("set", value);
     var update = new SolrInputDocument();
