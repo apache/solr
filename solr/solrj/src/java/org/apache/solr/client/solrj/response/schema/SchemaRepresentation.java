@@ -19,6 +19,7 @@ package org.apache.solr.client.solrj.response.schema;
 import java.util.List;
 import java.util.Map;
 import org.apache.solr.client.solrj.request.schema.FieldTypeDefinition;
+import org.apache.solr.client.solrj.request.schema.SchemaRequest;
 
 public class SchemaRepresentation {
 
@@ -108,7 +109,7 @@ public class SchemaRepresentation {
    * The metadata of the schema itself.
    *
    * @return the metadata, or null if the schema has none or the request did not ask for it
-   * @see org.apache.solr.client.solrj.request.schema.SchemaRequest#setIncludeMetadata(boolean)
+   * @see SchemaRequest#setIncludeMetadata(boolean)
    */
   public Map<String, Object> getMetadata() {
     return metadata;

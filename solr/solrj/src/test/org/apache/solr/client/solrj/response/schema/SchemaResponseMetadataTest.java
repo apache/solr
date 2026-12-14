@@ -161,6 +161,28 @@ public class SchemaResponseMetadataTest extends SolrTestCase {
   }
 
   @Test
+  public void testMetaAttributeThatIsNotMetadata() throws IOException {
+    // a custom field type can take a "meta" attribute, which Solr returns as a string
+    NamedList<Object> fieldType = fieldType("custom", null);
+    fieldType.add("meta", "v1");
+    NamedList<Object> response = new SimpleOrderedMap<>();
+    response.add("fieldType", fieldType);
+    SchemaResponse.FieldTypeResponse fieldTypeResponse = new SchemaResponse.FieldTypeResponse();
+    fieldTypeResponse.setResponse(overJavabin(response));
+    assertEquals("v1", fieldTypeResponse.getFieldType().getAttributes().get("meta"));
+    assertNull(fieldTypeResponse.getFieldType().getMetadata());
+
+    NamedList<Object> field = field("title", null);
+    field.add("meta", "v1");
+    response = new SimpleOrderedMap<>();
+    response.add("field", field);
+    SchemaResponse.FieldResponse fieldResponse = new SchemaResponse.FieldResponse();
+    fieldResponse.setResponse(overJavabin(response));
+    assertEquals("v1", fieldResponse.getField().get("meta"));
+    assertNull(SchemaResponse.getMetadata(fieldResponse.getField()));
+  }
+
+  @Test
   public void testReindexRequired() {
     SchemaResponse.UpdateResponse updateResponse = new SchemaResponse.UpdateResponse();
     NamedList<Object> header = new SimpleOrderedMap<>();

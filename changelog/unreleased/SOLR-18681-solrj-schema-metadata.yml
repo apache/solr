@@ -1,5 +1,4 @@
-title: >
-  SolrJ schema requests read and write schema metadata. Schema responses keep `meta` (SchemaResponse.getMetadata, FieldTypeDefinition.getMetadata, SchemaRepresentation.getMetadata), the read requests have setIncludeMetadata, FieldTypeDefinition.setMetadata sends the metadata of a field type, the new SchemaRequest.SetSchemaMeta sets the metadata of the schema, and SchemaResponse.UpdateResponse.getReindexRequired reports a metadata-only change.
+title: SolrJ schema requests and responses read and write schema metadata (`meta`)
 type: added
 authors:
   - name: Ivan Šarić

@@ -97,8 +97,9 @@ public class FieldTypeDefinition {
    * Sets the metadata that {@link SchemaRequest.AddFieldType} and {@link
    * SchemaRequest.ReplaceFieldType} send as {@code meta}.
    *
-   * <p>On a replace, null keeps the metadata that the field type has, an empty map removes it, and
-   * any other map replaces all of it.
+   * <p>On a replace, an empty map removes the metadata that the field type has, and any other map
+   * replaces all of it. Null keeps it, unless the attributes have a {@code meta} entry: that entry
+   * is sent only when the metadata is null.
    *
    * @param metadata string keys with string, number, boolean, map and list values
    */

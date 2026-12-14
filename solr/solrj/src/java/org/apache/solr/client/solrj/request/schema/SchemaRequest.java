@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.RequestWriter;
+import org.apache.solr.client.solrj.response.schema.SchemaRepresentation;
 import org.apache.solr.client.solrj.response.schema.SchemaResponse;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.SolrParams;
@@ -72,7 +73,7 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
    * Whether the response includes the metadata of the schema, its fields, its dynamic fields and
    * its field types. Solr leaves metadata out by default.
    *
-   * @see org.apache.solr.client.solrj.response.schema.SchemaRepresentation#getMetadata()
+   * @see SchemaRepresentation#getMetadata()
    */
   public void setIncludeMetadata(boolean includeMetadata) {
     includeMetadata(includeMetadata);
@@ -773,10 +774,12 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
   /**
    * Replaces the metadata of the schema itself. An empty map removes it.
    *
-   * <p>Solr validates the metadata and rejects the request if it breaks a rule. To find such errors
-   * before sending, call {@link SchemaMetadataValidator#validate(Map, String)}.
+   * <p>Solr validates the metadata and rejects the request if it breaks a rule. {@link
+   * SchemaMetadataValidator#validate(Map, String)} runs the checks of single values before sending,
+   * with the limits of this JVM. Solr can still reject what passes it: the limits of the server can
+   * be lower, and only the server checks the total size of the metadata in a schema.
    *
-   * @see org.apache.solr.client.solrj.response.schema.SchemaRepresentation#getMetadata()
+   * @see SchemaRepresentation#getMetadata()
    */
   public static class SetSchemaMeta extends SingleUpdate {
     /**

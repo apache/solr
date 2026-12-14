@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.params.SolrParams;
 import org.junit.Test;
 
 /**
@@ -221,17 +222,37 @@ public class SchemaRequestBodyTest extends SolrTestCase {
   }
 
   @Test
-  public void testIncludeMetadataKeepsTheCallersParams() {
+  public void testIncludeMetadataLeavesTheCallersParamsUnchanged() {
     ModifiableSolrParams callersParams = new ModifiableSolrParams().set("showDefaults", "true");
     SchemaRequest.Fields fields = new SchemaRequest.Fields(callersParams);
+    assertSame(callersParams, fields.getParams());
+
     fields.setIncludeMetadata(true);
     assertEquals("true", fields.getParams().get("showDefaults"));
     assertEquals("true", fields.getParams().get("includeMetadata"));
     assertNull(callersParams.get("includeMetadata"));
+  }
 
-    callersParams.set("showDefaults", "false").set("includeMetadata", "false");
-    assertEquals("false", fields.getParams().get("showDefaults"));
+  @Test
+  public void testParamsStayModifiableWithIncludeMetadata() {
+    // CloudSolrClient adds _stateVer_ only to ModifiableSolrParams
+    SchemaRequest.Fields fields = new SchemaRequest.Fields();
+    SolrParams ownParams = fields.getParams();
+    fields.setIncludeMetadata(true);
+    assertSame(ownParams, fields.getParams());
+    ((ModifiableSolrParams) fields.getParams()).set("_stateVer_", "collection1:1");
+    assertEquals("collection1:1", fields.getParams().get("_stateVer_"));
     assertEquals("true", fields.getParams().get("includeMetadata"));
+
+    SchemaRequest.Fields withFixedParams =
+        new SchemaRequest.Fields(SolrParams.of("showDefaults", "true"));
+    withFixedParams.setIncludeMetadata(true);
+    SolrParams copiedParams = withFixedParams.getParams();
+    assertTrue(copiedParams instanceof ModifiableSolrParams);
+    withFixedParams.setIncludeMetadata(false);
+    assertSame(copiedParams, withFixedParams.getParams());
+    assertEquals("true", copiedParams.get("showDefaults"));
+    assertEquals("false", copiedParams.get("includeMetadata"));
   }
 
   private static String body(SchemaRequest.Update request) throws IOException {

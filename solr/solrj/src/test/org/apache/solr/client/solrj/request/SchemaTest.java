@@ -21,6 +21,7 @@ import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.equalTo;
 import static org.hamcrest.CoreMatchers.is;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -1137,6 +1138,37 @@ public class SchemaTest extends RestTestBase {
   }
 
   @Test
+  @SuppressWarnings("deprecation") // no replacement for SolrJettyTestRule.reset() yet
+  public void testNumberTypesChangeWhenMetadataIsSentBack() throws Exception {
+    // only a schema file can hold a Float or a small Long, so start over with one that does
+    solrTestRule.reset();
+    Path solrHome = createTempDir();
+    PathUtils.copyDirectory(getFile("solrj/solr/collection1").getParent(), solrHome);
+    Path schemaFile = solrHome.resolve("collection1/conf/schema.xml");
+    Files.writeString(
+        schemaFile,
+        Files.readString(schemaFile)
+            .replace(
+                "</schema>",
+                """
+                <field name="metaField" type="string">
+                  <meta><float name="ext:w">1.5</float><long name="ext:n">3</long></meta>
+                </field>
+                </schema>"""));
+    createJettyAndHarness(solrHome, "solrconfig-managed-schema.xml", "schema.xml");
+
+    SchemaRequest.Field fieldRequest = new SchemaRequest.Field("metaField");
+    fieldRequest.setIncludeMetadata(true);
+    Map<String, Object> read = fieldRequest.process(getSolrClient()).getField();
+    assertEquals(Map.of("ext:w", 1.5f, "ext:n", 3L), SchemaResponse.getMetadata(read));
+
+    SchemaResponse.getMetadata(read).put("ext:added", "later");
+    assertValidSchemaResponse(new SchemaRequest.ReplaceField(read).process(getSolrClient()));
+    assertEquals(
+        Map.of("ext:w", 1.5d, "ext:n", 3, "ext:added", "later"), readFieldMetadata("metaField"));
+  }
+
+  @Test
   public void testInvalidMetadataIsRejected() {
     Map<String, Object> field = stringField("metaField", "string");
     field.put("meta", Map.of("bogus", "x"));
@@ -1154,7 +1186,7 @@ public class SchemaTest extends RestTestBase {
     assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, e.code());
     assertThat(e.getMessage(), containsString("unknown key 'meta/bogus'"));
 
-    // the validator that Solr runs is in SolrJ, so the same error is available before sending
+    // SolrJ has the validator for single values, which reports the same error before sending
     SolrException local =
         expectThrows(
             SolrException.class,

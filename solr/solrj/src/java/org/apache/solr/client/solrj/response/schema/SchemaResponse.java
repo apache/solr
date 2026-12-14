@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import org.apache.solr.client.solrj.request.schema.AnalyzerDefinition;
 import org.apache.solr.client.solrj.request.schema.FieldTypeDefinition;
+import org.apache.solr.client.solrj.request.schema.SchemaRequest.Fields;
 import org.apache.solr.client.solrj.response.SolrResponseBase;
 import org.apache.solr.common.schema.SchemaMetadataValidator;
 import org.apache.solr.common.util.NamedList;
@@ -42,20 +43,23 @@ public class SchemaResponse extends SolrResponseBase {
    * map from this class, e.g. from {@link FieldResponse#getField()}.
    *
    * <p>Solr returns metadata only to requests that ask for it, see {@link
-   * org.apache.solr.client.solrj.request.schema.SchemaRequest.Fields#setIncludeMetadata(boolean)}.
-   * Values are strings, numbers, booleans, {@code null}, maps and lists. Numbers have the type that
-   * Solr stores: {@code Integer}, {@code Long}, {@code Float} or {@code Double}. The returned map
-   * and the collections in it can be changed, for example before sending the attributes back in a
-   * replace request.
+   * Fields#setIncludeMetadata(boolean)}. Values are strings, numbers, booleans, {@code null}, maps
+   * and lists. The returned map and the collections in it can be changed, for example before
+   * sending the attributes back in a replace request.
+   *
+   * <p>The Java type of a number is not stable. It depends on the response format, and metadata
+   * that is sent back is stored by size: a {@code Float} read from a schema file comes back from a
+   * replace as a {@code Double}, and a {@code Long} that fits in an {@code Integer} as an {@code
+   * Integer}. Read numbers through {@link Number}.
    *
    * @param attributes the attributes of a field or dynamic field
    * @return the metadata, or null if the attributes have none
    */
   @SuppressWarnings("unchecked")
   public static Map<String, Object> getMetadata(Map<String, Object> attributes) {
-    return attributes == null
-        ? null
-        : (Map<String, Object>) attributes.get(SchemaMetadataValidator.META);
+    return attributes != null && attributes.get(SchemaMetadataValidator.META) instanceof Map<?, ?> m
+        ? (Map<String, Object>) m
+        : null;
   }
 
   /** The attributes of a field or dynamic field: the scalar values and the metadata. */
@@ -68,10 +72,15 @@ public class SchemaResponse extends SolrResponseBase {
     return result;
   }
 
-  /** Converts a {@code meta} value to plain maps and lists, or returns null if there is none. */
+  /**
+   * Converts a {@code meta} value to plain maps and lists. Returns null if there is none, or if the
+   * value is not metadata but a plain attribute that happens to have this name.
+   */
   @SuppressWarnings("unchecked")
   private static Map<String, Object> extractMetadata(Object meta) {
-    return meta == null ? null : (Map<String, Object>) toPlainValue(meta);
+    return meta instanceof NamedList<?> || meta instanceof Map<?, ?>
+        ? (Map<String, Object>) toPlainValue(meta)
+        : null;
   }
 
   private static Object toPlainValue(Object value) {
@@ -161,10 +170,13 @@ public class SchemaResponse extends SolrResponseBase {
   private static void fillFieldTypeDefinition(
       FieldTypeDefinition fieldTypeDefinition, NamedList<Object> fieldTypeNamedList) {
     Map<String, Object> fieldTypeAttributes = extractAttributeMap(fieldTypeNamedList);
-    fieldTypeAttributes.remove(SchemaMetadataValidator.META);
+    Map<String, Object> metadata =
+        extractMetadata(fieldTypeNamedList.get(SchemaMetadataValidator.META));
+    if (metadata != null) {
+      fieldTypeAttributes.remove(SchemaMetadataValidator.META);
+    }
     fieldTypeDefinition.setAttributes(fieldTypeAttributes);
-    fieldTypeDefinition.setMetadata(
-        extractMetadata(fieldTypeNamedList.get(SchemaMetadataValidator.META)));
+    fieldTypeDefinition.setMetadata(metadata);
     NamedList<Object> analyzerNamedList = (NamedList<Object>) fieldTypeNamedList.get("analyzer");
     if (analyzerNamedList != null) {
       AnalyzerDefinition analyzerDefinition = createAnalyzerDefinition(analyzerNamedList);
