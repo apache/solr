@@ -736,7 +736,8 @@ public class RealTimeGetComponent extends SearchComponent {
                 if (sdoc == null) {
                   return DELETED;
                 }
-                return toSolrInputDocument(sdoc, core.getLatestSchema()); // filters copy-field
+                return toSolrInputDocument(
+                    sdoc, core.getLatestSchema(), onlyTheseFields); // filters copy-field
               } catch (IOException ex) {
                 throw new SolrException(
                     ErrorCode.SERVER_ERROR, "Error while resolving full document. ", ex);
@@ -818,7 +819,9 @@ public class RealTimeGetComponent extends SearchComponent {
 
         SolrDocument solrDoc =
             fetchSolrDoc(searcher, docId, makeReturnFields(core, onlyTheseFields, resolveStrategy));
-        sid = toSolrInputDocument(solrDoc, searcher.getSchema()); // filters copy-field targets
+        sid =
+            toSolrInputDocument(
+                solrDoc, searcher.getSchema(), onlyTheseFields); // filters copy-field targets
         // the assertions above furthermore guarantee the result corresponds to idBytes
       } finally {
         searcherHolder.decref();
@@ -886,13 +889,14 @@ public class RealTimeGetComponent extends SearchComponent {
     return new SolrReturnFields(requestedFields, docTransformer);
   }
 
-  private static SolrInputDocument toSolrInputDocument(SolrDocument doc, IndexSchema schema) {
+  private static SolrInputDocument toSolrInputDocument(
+      SolrDocument doc, IndexSchema schema, Set<String> requestedFields) {
     SolrInputDocument out = new SolrInputDocument();
     for (String fname : doc.getFieldNames()) {
       boolean fieldArrayListCreated = false;
       SchemaField sf = schema.getFieldOrNull(fname);
       if (sf != null) {
-        if (!shouldKeepFieldInInputDocument(sf, schema)) {
+        if (!shouldKeepFieldInInputDocument(sf, schema, requestedFields)) {
           continue;
         }
         if (sf.getType() instanceof DenseVectorField) {
@@ -911,7 +915,7 @@ public class RealTimeGetComponent extends SearchComponent {
             if (val == null) val = f;
           }
         } else if (val instanceof SolrDocument) {
-          val = toSolrInputDocument((SolrDocument) val, schema);
+          val = toSolrInputDocument((SolrDocument) val, schema, requestedFields);
           if (!fieldArrayListCreated && doc.getFieldValue(fname) instanceof Collection) {
             // previous value was array so we must return as an array even if was a single value
             // array
@@ -929,12 +933,15 @@ public class RealTimeGetComponent extends SearchComponent {
 
   /**
    * Returns whether a schema field should be kept when rebuilding a {@link SolrInputDocument} from
-   * the index. For instance, the value must be recoverable from doc values, a stored field, or
-   * Lucene's vector values when {@code useRawVectorsAsStored} is enabled. Copy-field targets are
-   * excluded because indexing regenerates them from their source fields.
+   * the index. In-place updates explicitly request DocValues even when excluded from {@code fl=*}.
+   * Indexing regenerates copy-field targets from their sources.
    */
-  private static boolean shouldKeepFieldInInputDocument(SchemaField field, IndexSchema schema) {
-    return (field.hasDocValues() || field.stored() || field.useRawVectorsAsStored())
+  private static boolean shouldKeepFieldInInputDocument(
+      SchemaField field, IndexSchema schema, Set<String> requestedFields) {
+    return (field.isRetrievable()
+            || (requestedFields != null
+                && requestedFields.contains(field.getName())
+                && field.hasDocValues()))
         && !schema.isCopyFieldTarget(field);
   }
 

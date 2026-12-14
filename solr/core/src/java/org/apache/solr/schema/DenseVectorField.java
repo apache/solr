@@ -310,6 +310,11 @@ public class DenseVectorField extends FloatPointField {
   }
 
   @Override
+  public boolean isRetrievable(SchemaField field) {
+    return super.isRetrievable(field) || field.useRawVectorsAsStored();
+  }
+
+  @Override
   public void checkSchemaField(final SchemaField field) throws SolrException {
     super.checkSchemaField(field);
 

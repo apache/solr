@@ -153,6 +153,11 @@ public final class SchemaField extends FieldProperties implements IndexableField
     return (properties & USE_DOCVALUES_AS_STORED) != 0;
   }
 
+  /** Returns whether this field can be retrieved with {@code fl=*}. */
+  public boolean isRetrievable() {
+    return type.isRetrievable(this);
+  }
+
   public boolean multiValued() {
     return (properties & MULTIVALUED) != 0;
   }

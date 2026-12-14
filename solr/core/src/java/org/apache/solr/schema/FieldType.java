@@ -175,6 +175,11 @@ public abstract class FieldType extends FieldProperties {
     return (properties & USE_DOCVALUES_AS_STORED) != 0;
   }
 
+  /** Returns whether the field can be retrieved with {@code fl=*}. */
+  public boolean isRetrievable(SchemaField field) {
+    return field.stored() || (field.hasDocValues() && field.useDocValuesAsStored());
+  }
+
   /**
    * Returns true if a single field value of this type has multiple logical values for the purposes
    * of faceting, sorting, etc. Text fields normally return true since each token/word is a logical
