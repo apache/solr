@@ -203,17 +203,21 @@ public class TestUserManagedReplicationWithAuth extends SolrTestCaseJ4 {
       }
     }
     commitReq.commit(leaderClient, DEFAULT_TEST_CORENAME);
-    // wait for followers to fetchIndex
-    Thread.sleep(5000);
-    // follower with auth should be healthy
+    // wait for follower with auth to fetchIndex and become healthy
     HealthCheckRequest healthCheckRequestFollower = new HealthCheckRequest();
     healthCheckRequestFollower.setMaxGenerationLag(2);
-    assertEquals(
-        CommonParams.OK,
-        healthCheckRequestFollower
-            .process(followerClientWithAuth)
-            .getResponse()
-            .get(CommonParams.STATUS));
+    long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(60);
+    Object status = null;
+    while (System.nanoTime() < deadline) {
+      status =
+          healthCheckRequestFollower
+              .process(followerClientWithAuth)
+              .getResponse()
+              .get(CommonParams.STATUS);
+      if (CommonParams.OK.equals(status)) break;
+      Thread.sleep(500);
+    }
+    assertEquals(CommonParams.OK, status);
     // follower with auth should be unhealthy
     healthCheckRequestFollower = new HealthCheckRequest();
     healthCheckRequestFollower.setMaxGenerationLag(2);
