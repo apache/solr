@@ -25,33 +25,288 @@ The SolrCLI makes Solr easier to work with by providing simple commands and opti
 
 More examples of SolrCLI in use are available throughout this Guide, particularly in the sections xref:installing-solr.adoc#starting-solr[Starting Solr] and xref:getting-started:tutorial-solrcloud.adoc[].
 
-[NOTE]
-====
-By default, `bin/solr` uses a picocli-based implementation.
-See xref:cli/index.adoc[] for its commands and options.
+See xref:cli/index.adoc[] for every command and its options.
 
-xref:cli/commons-cli-reference.adoc[] describes the Apache Commons CLI implementation, which you can switch to by setting `SOLR_PICOCLI=false` in case you run into a problem with the default.
-Options and the output may differ from the Commons CLI.
-====
+== Settings
 
-== Setting Java System Properties
+Every option of `bin/solr` that is also a setting, such as the port or the ZooKeeper connection string, can come from four places.
+In order of precedence:
 
-The `bin/solr` script will pass any additional parameters that begin with `-D` to the JVM, which allows you to set arbitrary Java system properties.
+. The option on the command line, such as `--port 8984` or `-z zk1:2181`.
+. An environment variable, such as `SOLR_PORT=8984`.
+. The config file, a YAML file named by `--config` or `SOLR_CONFIG`.
+. The default.
 
-For example, to set the auto soft-commit frequency to 3 seconds, you can do:
+The environment variable of a setting is its key in upper case, with `.` and `-` replaced by `_`: `solr.zk.host` is `SOLR_ZK_HOST`.
+Settings that switch something on or off end in `.enabled`, such as `solr.ssl.enabled`.
 
-`bin/solr start -Dsolr.autoSoftCommit.maxTime=3000`
+The config file takes the place of the `solr.in.sh` and `solr.in.cmd` include scripts of earlier versions.
+`bin/solr config migrate /etc/default/solr.in.sh --output /etc/default/solr.yaml` turns such a script into a config file: renamed variables get their new keys, appended `SOLR_OPTS` add up to one list, and variables without a setting are listed and kept as comments.
+It holds the keys either as they are or nested, and camelCase keys are read as kebab-case:
 
-Solr will also convert any environment variable on the format `SOLR_FOO_BAR` to
-system property `solr.foo.bar`, making it possible to inject most properties
-through the environment, e.g:
+[source,yaml]
+----
+solr.port: 8983
+solr.zk.host: zk1:2181,zk2:2181,zk3:2181/solr
+solr:
+  heap: 4g
+  modules:
+    - extraction
+    - ltr
+----
 
-`SOLR_LOG_LEVEL=debug bin/solr start`
+A list in the config file, such as `solr.modules` or `solr.opts`, keeps each item whole, spaces included.
+In an environment variable, the items of a list are separated by whitespace.
 
-The `SOLR_OPTS` environment variable is also available to set additional System Properties for Solr.
+Point every invocation at the same file, for example with `export SOLR_CONFIG=/etc/default/solr.yaml`, so that `start`, `stop` and the other commands agree on the port, ZooKeeper and credentials.
 
-In order to set custom System Properties when running any Solr utility other than `start` (e.g. `stop`, `create`, `auth`, `status`, `api`),
-the `SOLR_TOOL_OPTS` environment variable should be used.
+Editors that check YAML against a JSON Schema, such as VS Code with the YAML extension or IntelliJ IDEA, complete and check the keys of the config file with the schema that `bin/solr config schema` prints:
+
+[source,bash]
+----
+bin/solr config schema > /etc/default/solr-config.schema.json
+----
+
+Name the schema in the first line of the config file: `# yaml-language-server: $schema=solr-config.schema.json`.
+
+=== Credentials
+
+Commands that talk to a Solr with basic authentication send the credentials of `--credentials` (`-u`), `SOLR_CREDENTIALS` or `solr.credentials`, else those of the file `solr.auth.client-config` names, which `bin/solr auth enable` writes.
+Other users of the machine can see a password given on the command line, so at a terminal `bin/solr` warns about it; give only the username, as in `-u admin`, and it asks for the password.
+
+=== Profiles
+
+A config file can hold profiles: named sets of settings, such as the ZooKeeper and credentials of each cluster you work with.
+The settings of the profile chosen with `--profile`, `SOLR_PROFILE` or `solr.profile` take precedence over those at the top level of the file, but not over environment variables and options.
+
+[source,yaml]
+----
+solr.port: 8983
+profiles:
+  prod:
+    solr.zk.host: zk1:2181,zk2:2181,zk3:2181/solr
+    solr.auth.client-config: /etc/solr/prod-basicAuth.conf
+  test:
+    solr.zk.host: zk-test:2181/solr
+----
+
+With this file, `bin/solr --profile prod zk ls /` lists the root of the production ZooKeeper.
+
+=== Inspecting the Settings
+
+`bin/solr config show` prints every setting that has a value and where the value comes from, with passwords and credentials masked; `--only-set` leaves out the defaults:
+
+[source,console]
+----
+$ bin/solr config show --only-set
+Config file: /etc/default/solr.yaml
+
+solr.port     8984            (env SOLR_PORT)
+solr.zk.host  zk1:2181/solr   (config file)
+----
+
+`bin/solr config check` reports values of the wrong type, ports out of range, files that do not exist, HTTPS without a key store, config file keys that nothing reads, and keys or environment variables spelled almost like a setting, such as `solr.prot`.
+It exits with 1 if any setting is unusable, so it can run before `start` in a deployment script.
+
+=== Java System Properties
+
+`bin/solr start` passes options that begin with `-D` to Solr as Java system properties.
+For example, to set the auto soft-commit frequency to 3 seconds:
+
+[source,bash]
+----
+bin/solr start -Dsolr.autoSoftCommit.maxTime=3000
+----
+
+Solr also converts any environment variable of the form `SOLR_FOO_BAR` to the system property `solr.foo.bar`, so most properties can be set through the environment:
+
+[source,bash]
+----
+SOLR_LOG_LEVEL=debug bin/solr start
+----
+
+The config file can set system properties too: a key that starts with `solr.` and is not one of the settings below reaches the nodes as a system property, spelled as written.
+List items are joined with commas.
+Options given with `-D` and in `solr.opts` take precedence.
+`bin/solr` warns about other keys it does not know, and ignores them.
+Values of these keys appear in the process list, so keep passwords in the settings meant for them.
+
+[source,yaml]
+----
+solr.autoSoftCommit.maxTime: 3000
+----
+
+`SOLR_OPTS` (`solr.opts`) holds further JVM options for the Solr nodes.
+`SOLR_TOOL_OPTS` (`solr.tool.opts`) holds the JVM options of `bin/solr` itself, which runs in a JVM of its own.
+
+=== All Settings
+
+// CLI-SETTINGS-START
+[cols="3,3,2",options="header"]
+|===
+|Key |Environment variable |Default
+
+|`solr.admin.enabled` |`SOLR_ADMIN_ENABLED` |`true`
+|`solr.advertise.host` |`SOLR_ADVERTISE_HOST` |
+|`solr.advertise.port` |`SOLR_ADVERTISE_PORT` |
+|`solr.auth.basic.user-as-password.enabled` |`SOLR_AUTH_BASIC_USER_AS_PASSWORD_ENABLED` |`false`
+|`solr.auth.client-config` |`SOLR_AUTH_CLIENT_CONFIG` |
+|`solr.auth.client.builder` |`SOLR_AUTH_CLIENT_BUILDER` |
+|`solr.auth.options` |`SOLR_AUTH_OPTIONS` |
+|`solr.auth.type` |`SOLR_AUTH_TYPE` |
+|`solr.bind.host` |`SOLR_BIND_HOST` |
+|`solr.config` |`SOLR_CONFIG` |
+|`solr.configset.upload.mimetypes.forbidden` |`SOLR_CONFIGSET_UPLOAD_MIMETYPES_FORBIDDEN` |`application/x-java-applet,application/zip,application/x-tar,text/x-shellscript`
+|`solr.cores.delete-unknown.enabled` |`SOLR_CORES_DELETE_UNKNOWN_ENABLED` |`false`
+|`solr.credentials` |`SOLR_CREDENTIALS` |
+|`solr.data.home` |`SOLR_DATA_HOME` |
+|`solr.default.confdir` |`SOLR_DEFAULT_CONFDIR` |
+|`solr.features.experimental.new-ui.enabled` |`SOLR_FEATURES_EXPERIMENTAL_NEW_UI_ENABLED` |`true`
+|`solr.features.remote-streaming.enabled` |`SOLR_FEATURES_REMOTE_STREAMING_ENABLED` |`false`
+|`solr.features.remote-streaming.mode` |`SOLR_FEATURES_REMOTE_STREAMING_MODE` |
+|`solr.features.stream-body.enabled` |`SOLR_FEATURES_STREAM_BODY_ENABLED` |`false`
+|`solr.gzip.enabled` |`SOLR_GZIP_ENABLED` |`true`
+|`solr.heap` |`SOLR_HEAP` |
+|`solr.heap-dump.dir` |`SOLR_HEAP_DUMP_DIR` |
+|`solr.heap-dump.enabled` |`SOLR_HEAP_DUMP_ENABLED` |`false`
+|`solr.home` |`SOLR_HOME` |
+|`solr.host` |`SOLR_HOST` |`127.0.0.1`
+|`solr.http.timeout` |`SOLR_HTTP_TIMEOUT` |`30000`
+|`solr.install.dir` |`SOLR_INSTALL_DIR` |
+|`solr.install.sym-dir` |`SOLR_INSTALL_SYM_DIR` |
+|`solr.internal-opts` |`SOLR_INTERNAL_OPTS` |
+|`solr.java.gc.log.options` |`SOLR_JAVA_GC_LOG_OPTIONS` |
+|`solr.java.gc.options` |`SOLR_JAVA_GC_OPTIONS` |
+|`solr.java.home` |`SOLR_JAVA_HOME` |
+|`solr.java.memory` |`SOLR_JAVA_MEMORY` |
+|`solr.java.stack-size` |`SOLR_JAVA_STACK_SIZE` |`256k`
+|`solr.jetty.graceful.enabled` |`SOLR_JETTY_GRACEFUL_ENABLED` |`false`
+|`solr.jetty.home` |`SOLR_JETTY_HOME` |
+|`solr.jmx.enabled` |`SOLR_JMX_ENABLED` |`false`
+|`solr.jmx.rmi.port` |`SOLR_JMX_RMI_PORT` |
+|`solr.log.level` |`SOLR_LOG_LEVEL` |`INFO`
+|`solr.log4j.props` |`SOLR_LOG4J_PROPS` |
+|`solr.logs.dir` |`SOLR_LOGS_DIR` |
+|`solr.modules` |`SOLR_MODULES` |
+|`solr.opts` |`SOLR_OPTS` |
+|`solr.pid.dir` |`SOLR_PID_DIR` |
+|`solr.plugins.placement.enabled` |`SOLR_PLUGINS_PLACEMENT_ENABLED` |`false`
+|`solr.plugins.placement.mode` |`SOLR_PLUGINS_PLACEMENT_MODE` |`simple`
+|`solr.port` |`SOLR_PORT` |`8983`
+|`solr.profile` |`SOLR_PROFILE` |
+|`solr.requestlog.enabled` |`SOLR_REQUESTLOG_ENABLED` |`true`
+|`solr.security.acls.allow` |`SOLR_SECURITY_ACLS_ALLOW` |
+|`solr.security.acls.deny` |`SOLR_SECURITY_ACLS_DENY` |
+|`solr.security.manager.enabled` |`SOLR_SECURITY_MANAGER_ENABLED` |
+|`solr.server.dir` |`SOLR_SERVER_DIR` |
+|`solr.solr-xml.required.enabled` |`SOLR_SOLR_XML_REQUIRED_ENABLED` |`false`
+|`solr.ssl.check-peer-name.enabled` |`SOLR_SSL_CHECK_PEER_NAME_ENABLED` |
+|`solr.ssl.client.hostname-verification.enabled` |`SOLR_SSL_CLIENT_HOSTNAME_VERIFICATION_ENABLED` |`true`
+|`solr.ssl.client.key-store` |`SOLR_SSL_CLIENT_KEY_STORE` |
+|`solr.ssl.client.key-store-password` |`SOLR_SSL_CLIENT_KEY_STORE_PASSWORD` |
+|`solr.ssl.client.key-store-type` |`SOLR_SSL_CLIENT_KEY_STORE_TYPE` |
+|`solr.ssl.client.need-auth.enabled` |`SOLR_SSL_CLIENT_NEED_AUTH_ENABLED` |
+|`solr.ssl.client.trust-store` |`SOLR_SSL_CLIENT_TRUST_STORE` |
+|`solr.ssl.client.trust-store-password` |`SOLR_SSL_CLIENT_TRUST_STORE_PASSWORD` |
+|`solr.ssl.client.trust-store-type` |`SOLR_SSL_CLIENT_TRUST_STORE_TYPE` |
+|`solr.ssl.client.want-auth.enabled` |`SOLR_SSL_CLIENT_WANT_AUTH_ENABLED` |
+|`solr.ssl.enabled` |`SOLR_SSL_ENABLED` |`false`
+|`solr.ssl.key-store` |`SOLR_SSL_KEY_STORE` |
+|`solr.ssl.key-store-password` |`SOLR_SSL_KEY_STORE_PASSWORD` |
+|`solr.ssl.key-store-type` |`SOLR_SSL_KEY_STORE_TYPE` |`PKCS12`
+|`solr.ssl.port` |`SOLR_SSL_PORT` |
+|`solr.ssl.reload.enabled` |`SOLR_SSL_RELOAD_ENABLED` |`true`
+|`solr.ssl.trust-store` |`SOLR_SSL_TRUST_STORE` |
+|`solr.ssl.trust-store-password` |`SOLR_SSL_TRUST_STORE_PASSWORD` |
+|`solr.ssl.trust-store-type` |`SOLR_SSL_TRUST_STORE_TYPE` |`PKCS12`
+|`solr.start.wait` |`SOLR_START_WAIT` |`180`
+|`solr.stop.key` |`SOLR_STOP_KEY` |`SolrRocks`
+|`solr.stop.port` |`SOLR_STOP_PORT` |
+|`solr.stop.wait` |`SOLR_STOP_WAIT` |`180`
+|`solr.timezone` |`SOLR_TIMEZONE` |`UTC`
+|`solr.tool.opts` |`SOLR_TOOL_OPTS` |
+|`solr.ulimit.checks.enabled` |`SOLR_ULIMIT_CHECKS_ENABLED` |`true`
+|`solr.ulimit.recommended.max-memory` |`SOLR_ULIMIT_RECOMMENDED_MAX_MEMORY` |`-1`
+|`solr.ulimit.recommended.max-processes` |`SOLR_ULIMIT_RECOMMENDED_MAX_PROCESSES` |`65000`
+|`solr.ulimit.recommended.open-files` |`SOLR_ULIMIT_RECOMMENDED_OPEN_FILES` |`65000`
+|`solr.ulimit.recommended.virtual-memory` |`SOLR_ULIMIT_RECOMMENDED_VIRTUAL_MEMORY` |`-1`
+|`solr.url` |`SOLR_URL` |
+|`solr.zk.client-timeout` |`SOLR_ZK_CLIENT_TIMEOUT` |`30000`
+|`solr.zk.create-chroot.enabled` |`SOLR_ZK_CREATE_CHROOT_ENABLED` |`false`
+|`solr.zk.creds-and-acls` |`SOLR_ZK_CREDS_AND_ACLS` |
+|`solr.zk.embedded.enabled` |`SOLR_ZK_EMBEDDED_ENABLED` |`true`
+|`solr.zk.embedded.host` |`SOLR_ZK_EMBEDDED_HOST` |`127.0.0.1`
+|`solr.zk.host` |`SOLR_ZK_HOST` |
+|===
+// CLI-SETTINGS-END
+
+== Watching the Cluster
+
+`bin/solr status --watch` shows the cluster live: every node with its version, heap and requests per second, and every replica with its state, redrawn every two seconds (`--interval`) until you press kbd:[Ctrl+C].
+Nodes that are down and replicas that are not active stand out, and a replica whose state changed since the last refresh says what it was, which helps to follow a rolling restart or a recovery.
+`bin/solr healthcheck -c films --watch` shows only one collection.
+Without a terminal, such as in a pipe, each refresh is one line of JSON; `--count` stops after that many refreshes.
+
+== Rolling Restarts
+
+`bin/solr restart --all` restarts every Solr node running on this host, one after the other.
+Each node is stopped and started again with the command line it was started with, so start options such as `-m` do not apply.
+The next node is only stopped once the one before answers again and all of its replicas are active, so collections with more than one replica stay available.
+If a node does not come back, or its replicas are not active within `--recovery-wait` seconds (300 by default), the restart stops there and leaves the remaining nodes running.
+
+Nodes on other hosts are not reached; run the command on each host in turn.
+The command reads the command lines of the Solr processes, so it cannot restart the processes of another user.
+Windows does not show the command lines of processes; there `bin/solr start` records each node's command line next to its PID file, and only nodes started that way can be restarted.
+
+== Upgrading
+
+`bin/solr upgrade --to <dir>` moves the nodes of this host to the Solr installation in `<dir>`, one at a time, like `restart --all`.
+It checks first that the cluster is healthy, that the version is not a downgrade or a change of the major version, and that the nodes' Solr home, data and logs lie outside the current installation; `--dry-run` stops after the checks and `--force` ignores those that can be ignored.
+See xref:upgrading-a-solr-cluster.adoc#upgrading-nodes-not-installed-as-a-service[Upgrading Nodes Not Installed as a Service].
+
+== Diagnosing Problems
+
+`bin/solr doctor` checks what a node needs on this machine: the Java version, the settings, the user limits, the Solr home and logs directories, the port, whether the node on it answers, ZooKeeper if one is set, and whether `bin/solr` has credentials when authentication is on.
+Each check prints `[ OK ]`, `[WARN]` or `[FAIL]`, and the command exits with 1 if any check failed.
+
+`bin/solr doctor --bundle support.zip` also writes a zip file for a support request: the report, the settings with passwords masked, the end of each log and, of a running node, its system information and a thread dump.
+The logs are not masked; look through them before you share the file.
+
+== Reading the Log
+
+`bin/solr logs` prints the last records of `solr.log`; a record with a stack trace counts as one.
+`-p <port>` reads the log of the node on that port, `--level WARN` keeps only warnings and errors, `-n` sets how many records to print, and `-f` keeps printing what is logged until you press kbd:[Ctrl+C]:
+
+[source,bash]
+----
+bin/solr logs -p 8983 --level WARN -f
+----
+
+== Scripting
+
+`bin/solr` exits with 0 when a command succeeded and with a non-zero code when it failed, such as when a Solr is not online, a request returned an error or an option is wrong; messages for people go to standard error.
+`bin/solr status`, `healthcheck`, `version`, `zk ls` and `package list-installed`/`list-available` print JSON for scripts with `--output json` (`healthcheck` always does):
+
+[source,bash]
+----
+bin/solr status --output json | jq '.[] | select(.status == null) | .port'
+bin/solr zk ls -r /configs/films --output json -z localhost:9983
+----
+
+`status --output json` prints an array of the nodes on this machine with their `pid`, `port`, `url` and, for a node that is online, its `status`; `status -p <port>` exits with 1 and prints `[]` when no node runs on that port.
+
+== Tab Completion
+
+`bin/solr completion` prints a script that completes the commands and options of `bin/solr` in bash, zsh or fish.
+The script completes the command `solr`, so put Solr's `bin` directory on the `PATH`.
+For bash, add this line to `~/.bashrc`:
+
+[source,bash]
+----
+eval "$(solr completion bash)"
+----
+
+For zsh, add `eval "$(solr completion zsh)"` to `~/.zshrc`; for fish, write the output of `solr completion fish` to `~/.config/fish/completions/solr.fish`.
 
 == SolrCloud Mode
 
@@ -59,9 +314,9 @@ This is the default mode for running Solr.
 
 If you specify a ZooKeeper connection string, such as `-z 192.168.1.4:2181`, then Solr will connect to ZooKeeper and join the cluster.
 
-NOTE: If you have defined `ZK_HOST` in `solr.in.sh`/`solr.in.cmd` (see xref:zookeeper-ensemble.adoc#updating-solr-include-files[Updating Solr Include Files]) you can omit `-z <zk host string>` from all `bin/solr` commands.
+NOTE: If you have set `SOLR_ZK_HOST`, or `solr.zk.host` in the config file of `bin/solr` (see xref:zookeeper-ensemble.adoc#setting-the-zookeeper-connection-string[Setting the ZooKeeper Connection String]), you can omit `-z <zk host string>` from all `bin/solr` commands.
 
-When starting Solr in SolrCloud mode, if you do not define `ZK_HOST` in `solr.in.sh`/`solr.in.cmd` nor specify the `-z` option, then Solr will launch an embedded ZooKeeper server listening on the Solr port + 1000.
+When starting Solr in SolrCloud mode, if you set neither `solr.zk.host` nor the `-z` option, then Solr will launch an embedded ZooKeeper server listening on the Solr port + 1000.
 For example, if Solr is running on port 8983, then the embedded ZooKeeper will listen on port 9983.
 
 [IMPORTANT]
@@ -70,6 +325,9 @@ If your ZooKeeper connection string uses a chroot, such as `localhost:2181/solr`
 
 To do this use the `mkroot` command outlined below, for example: `bin/solr zk mkroot /solr -z 192.168.1.4:2181`
 ====
+
+When Solr and ZooKeeper start together, such as in containers, `bin/solr zk wait -z zk1:2181,zk2:2181` waits until the ensemble has a leader, or a standalone server, before you start Solr.
+It asks every address a host name resolves to, such as the pods behind a headless Kubernetes service, with ZooKeeper's `srvr` command, and gives up after `--max-wait` seconds (600 by default).
 
 When starting in SolrCloud mode, the interactive script session will prompt you to choose a configset to use.
 
@@ -84,7 +342,7 @@ For more information about the different modes, see the section xref:getting-sta
 
 == Running with Example Configurations
 
-`bin/solr start -e <name>`
+`bin/solr start example <name>`
 
 The example configurations allow you to get started quickly with a configuration that mirrors what you hope to accomplish with Solr.
 
@@ -126,7 +384,7 @@ The film data used can be found in `$SOLR_HOME/example/films/films.json`.
 
 [IMPORTANT]
 ====
-The run in-foreground option (`-f`) is not compatible with the `-e` option since the script needs to perform additional tasks after starting the Solr server.
+The run in-foreground option (`-f`) is ignored by `start example`, since it needs to perform additional tasks after starting the Solr server.
 ====
 
 === Configsets and SolrCloud
@@ -139,7 +397,7 @@ The main decision you need to make is whether a configset should be shared acros
 
 Let's work through a few examples to illustrate how configsets work in SolrCloud.
 
-First, if you don't provide the `-d` or `-n` options, then the default configset (`$SOLR_TIP/server/solr/configsets/_default/conf`) is uploaded using the same name as the collection.
+First, if you don't provide the `--conf-dir` or `--conf-name` options, then the default configset (`$SOLR_TIP/server/solr/configsets/_default/conf`) is uploaded using the same name as the collection.
 For example, the following command will result in the `_default` configset being uploaded to ZooKeeper under `/configs/contacts`: `bin/solr create -c contacts`.
 
 If you create another collection with `bin/solr create -c contacts2`, then another copy of the `_default` configset will be uploaded to ZooKeeper under `/configs/contacts2`.
@@ -147,18 +405,18 @@ If you create another collection with `bin/solr create -c contacts2`, then anoth
 Any changes you make to the configset for the `contacts` collection will not affect the `contacts2` collection.
 Put simply, the default behavior creates a unique copy of the configset for each collection you create.
 
-You can override the name given to the uploaded configset by using the `-n` option.
-For instance, the command `bin/solr create -c logs -d _default -n basic` will upload the `server/solr/configsets/_default/conf` directory to ZooKeeper as `/configs/basic`.
+You can override the name given to the uploaded configset by using the `--conf-name` option.
+For instance, the command `bin/solr create -c logs --conf-dir _default --conf-name basic` will upload the `server/solr/configsets/_default/conf` directory to ZooKeeper as `/configs/basic`.
 
-Notice that we used the `-d` option to specify a different configset than the default.
+Notice that we used the `--conf-dir` option to specify a different configset than the default.
 Solr provides several built-in configsets under `server/solr/configsets`.
-However you can also provide the path to your own using the `-d` option.
-For instance, the command `bin/solr create -c mycoll -d /tmp/myconfigs`, will upload `/tmp/myconfigs` into ZooKeeper under `/configs/mycoll`.
+However you can also provide the path to your own using the `--conf-dir` option.
+For instance, the command `bin/solr create -c mycoll --conf-dir /tmp/myconfigs`, will upload `/tmp/myconfigs` into ZooKeeper under `/configs/mycoll`.
 
-To reiterate, the configset is named after the collection unless you override it using the `-n` option.
+To reiterate, the configset is named after the collection unless you override it using the `--conf-name` option.
 
-Other collections can share the same configset by using the `-n` option.
-For instance, the following command will create a new collection that shares the `basic` configset created previously: `bin/solr create -c logs2 -n basic`.
+Other collections can share the same configset by using the `--conf-name` option.
+For instance, the following command will create a new collection that shares the `basic` configset created previously: `bin/solr create -c logs2 --conf-name basic`.
 
 == Data-driven Schema and Shared Configsets
 
@@ -168,5 +426,5 @@ Consequently, we recommend that you do not share data-driven configsets between 
 You can turn off schemaless functionality for a collection with the following command, assuming the collection name is `mycollection`.
 
 [source,bash]
-$ bin/solr config -c mycollection --action set-user-property --property update.autoCreateFields --value false
+$ bin/solr config collection -c mycollection --action set-user-property --property update.autoCreateFields --value false
 

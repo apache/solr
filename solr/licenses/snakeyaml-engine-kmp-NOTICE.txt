@@ -1,0 +1,3 @@
+This product includes snakeyaml-engine-kmp, a Kotlin Multiplatform port of SnakeYAML Engine
+https://github.com/krzema12/snakeyaml-engine-kmp
+Copyright (c) 2018, SnakeYAML

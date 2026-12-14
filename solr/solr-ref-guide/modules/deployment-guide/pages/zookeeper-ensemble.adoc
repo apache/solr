@@ -364,7 +364,7 @@ zkServer.cmd stop
 == Solr Configuration
 
 When starting Solr, you must provide an address for ZooKeeper or Solr won't know how to use it.
-This can be done in two ways: by defining the _connect string_, a list of servers where ZooKeeper is running, at every startup on every node of the Solr cluster, or by editing Solr's include file as a permanent system parameter.
+This can be done in two ways: by defining the _connect string_, a list of servers where ZooKeeper is running, at every startup on every node of the Solr cluster, or by setting it once in the environment or in the config file of `bin/solr`.
 Both approaches are described below.
 
 When referring to the location of ZooKeeper within Solr, it's best to use the addresses of all the servers in the ensemble.
@@ -398,73 +398,33 @@ For example, to point the Solr instance to the ZooKeeper you've started on port 
 
 [source,bash]
 ----
-bin/solr start -e cloud -z zk1:2181,zk2:2181,zk3:2181/solr
+bin/solr start example cloud -z zk1:2181,zk2:2181,zk3:2181/solr
 ----
 
-If the znode does not exist, you can set the ZK_CREATE_CHROOT environment variable to true to create it automatically on start-up:
+If the znode does not exist, you can set the `SOLR_ZK_CREATE_CHROOT_ENABLED` environment variable to `true` to create it automatically on start-up:
 
 [source,bash]
 ----
-ZK_CREATE_CHROOT=true bin/solr start -e cloud -z zk1:2181,zk2:2181,zk3:2181/solr
+SOLR_ZK_CREATE_CHROOT_ENABLED=true bin/solr start example cloud -z zk1:2181,zk2:2181,zk3:2181/solr
 ----
 
-=== Updating Solr Include Files
+[#setting-the-zookeeper-connection-string]
+=== Setting the ZooKeeper Connection String
 
-If you update Solr include files (`solr.in.sh` or `solr.in.cmd`), which overrides defaults used with `bin/solr`, you will not have to use the `-z` parameter with `bin/solr` commands.
+If you set `solr.zk.host`, you will not have to use the `-z` parameter with `bin/solr` commands.
+Set it in the config file of `bin/solr` (see xref:solr-control-script-reference.adoc#settings[Settings]):
 
-
-[tabs]
-======
-Linux::
-+
-====
-.solr.in.sh
-The section to look for will be commented out:
-
-[source,properties]
+[source,yaml]
 ----
-# Set the ZooKeeper connection string if using an external ZooKeeper ensemble
-# e.g. host1:2181,host2:2181/chroot
-# Leave empty if not using SolrCloud
-#ZK_HOST=""
+solr.zk.host: zk1:2181,zk2:2181,zk3:2181/solr
 ----
 
-Remove the comment marks at the start of the line and enter the ZooKeeper connect string:
+Or set the environment variable `SOLR_ZK_HOST`:
 
-[source,properties]
+[source,bash]
 ----
-# Set the ZooKeeper connection string if using an external ZooKeeper ensemble
-# e.g. host1:2181,host2:2181/chroot
-# Leave empty if not using SolrCloud
-ZK_HOST="zk1:2181,zk2:2181,zk3:2181/solr"
+export SOLR_ZK_HOST=zk1:2181,zk2:2181,zk3:2181/solr
 ----
-====
-
-Windows::
-+
-====
-.solr.in.cmd
-The section to look for will be commented out:
-
-[source,bat]
-----
-REM Set the ZooKeeper connection string if using an external ZooKeeper ensemble
-REM e.g. host1:2181,host2:2181/chroot
-REM Leave empty if not using SolrCloud
-REM set ZK_HOST=
-----
-
-Remove the comment marks at the start of the line and enter the ZooKeeper connect string:
-
-[source,bat]
-----
-REM Set the ZooKeeper connection string if using an external ZooKeeper ensemble
-REM e.g. host1:2181,host2:2181/chroot
-REM Leave empty if not using SolrCloud
-set ZK_HOST=zk1:2181,zk2:2181,zk3:2181/solr
-----
-====
-======
 
 Now you will not have to enter the connection string when starting Solr.
 
@@ -501,50 +461,24 @@ JVMFLAGS="$JVMFLAGS -Djute.maxbuffer=5000000"
 The `bin/solr` script invokes Java programs that act as ZooKeeper clients.
 When you use Solr's bundled ZooKeeper server instead of setting up an external ZooKeeper ensemble, the configuration described below will also configure the ZooKeeper server.
 
-Add the setting to the `SOLR_OPTS` environment variable in Solr's include file (`bin/solr.in.sh` or `solr.in.cmd`):
+Add the setting to `solr.opts`, the JVM options of the Solr nodes, and to `solr.tool.opts`, the JVM options of `bin/solr` itself, which is a ZooKeeper client too.
+To increase the file size limit to 2MB, put this in the config file of `bin/solr`:
 
-[tabs]
-======
-Linux::
-+
-====
-.solr.in.sh
-The section to look for will start:
-
-[source,properties]
+[source,yaml]
 ----
-# Anything you add to the SOLR_OPTS variable will be included in the java
-# start command line as-is, in ADDITION to other options. If you specify the
-# --jvm-opts option on start script, those options will be appended as well. Examples:
+solr.opts:
+  - -Djute.maxbuffer=0x200000
+solr.tool.opts:
+  - -Djute.maxbuffer=0x200000
 ----
 
-Add the following line to increase the file size limit to 2MB:
+Or set the environment variables:
 
-[source,properties]
-SOLR_OPTS="$SOLR_OPTS -Djute.maxbuffer=0x200000"
-====
-
-Windows::
-+
-====
-.solr.in.cmd
-The section to look for will start:
-
-[source,bat]
+[source,bash]
 ----
-REM Anything you add to the SOLR_OPTS variable will be included in the java
-REM start command line as-is, in ADDITION to other options. If you specify the
-REM --jvm-opts option on start script, those options will be appended as well. Examples:
+export SOLR_OPTS="$SOLR_OPTS -Djute.maxbuffer=0x200000"
+export SOLR_TOOL_OPTS="$SOLR_TOOL_OPTS -Djute.maxbuffer=0x200000"
 ----
-
-Add the following line to increase the file size limit to 2MB:
-
-[source,bat]
-----
-set SOLR_OPTS=%SOLR_OPTS% -Djute.maxbuffer=0x200000
-----
-====
-======
 
 == Securing the ZooKeeper Connection
 

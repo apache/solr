@@ -1,0 +1,2 @@
+This product includes Mordant, a terminal text library for Kotlin, by AJ Alt
+https://github.com/ajalt/mordant

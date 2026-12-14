@@ -32,7 +32,7 @@ To start an example instance of Solr using these configs, run the following comm
 
 [source,bash]
 ----
-bin/solr start -e schemaless
+bin/solr start example schemaless
 ----
 
 This will launch a single Solr server, and automatically create a collection (named "```gettingstarted```") that contains only three fields in the initial schema: `id`, `\_version_`, and `\_text_`.
@@ -242,10 +242,10 @@ IMPORTANT: After all of these changes have been made, Solr should be restarted o
 === Disabling Automatic Field Guessing
 
 Automatic field creation can be disabled with the `update.autoCreateFields` property.
-To do this, you can use xref:deployment-guide:cli/solr-config.adoc[`bin/solr config`] with a command such as:
+To do this, you can use xref:deployment-guide:cli/solr-config-collection.adoc[`bin/solr config collection`] with a command such as:
 
 [source,bash]
-bin/solr config -c mycollection -p 8983 --action set-user-property --property update.autoCreateFields --value false
+bin/solr config collection -c mycollection -p 8983 --action set-user-property --property update.autoCreateFields --value false
 
 == Examples of Indexed Documents
 

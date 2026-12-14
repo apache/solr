@@ -25,6 +25,53 @@ This page highlights the most important changes including new features and chang
 Before starting an upgrade to this version of Solr, please be sure to review all information about changes from the version you are currently on up to this one, to include the minor version number changes as well.
 For example, if you are currently using Solr 10.1, you should review changes made in all subsequent 10.x releases in addition to the 11.0-specific changes on this page.
 
+== New `bin/solr` Command Line Tool
+
+*Breaking change for scripts and deployments that call `bin/solr`.*
+
+`bin/solr` and `bin/solr.bat` are now launchers of a new command line tool, which runs in a JVM of its own with its jars in `lib/cli`.
+The shell and batch scripts of earlier versions, the Java tools behind them and `bin/solr.cmd` are gone; Windows uses `bin\solr.bat`.
+See xref:deployment-guide:cli/index.adoc[] for every command and option.
+
+=== Settings and the config file
+
+* `solr.in.sh` and `solr.in.cmd` are replaced by a YAML config file, named by `--config` or `SOLR_CONFIG`.
+`SOLR_INCLUDE` is gone.
+`bin/solr config migrate solr.in.sh --output solr.yaml` writes the config file for an existing include script, with renamed variables under their new keys, and lists what has no setting.
+See xref:deployment-guide:solr-control-script-reference.adoc#settings[Settings] for the format and the list of every setting.
+* Several environment variables have new names, following one rule: the key in upper case, with `.` and `-` replaced by `_`, and `_ENABLED` at the end of every switch.
+Among them: `ZK_HOST` is `SOLR_ZK_HOST`, `ZK_CLIENT_TIMEOUT` is `SOLR_ZK_CLIENT_TIMEOUT`, `SOLR_JAVA_MEM` is `SOLR_JAVA_MEMORY`, `LOG4J_PROPS` is `SOLR_LOG4J_PROPS`, `SOLR_JETTY_HOST` is `SOLR_BIND_HOST`, `SOLR_TIP` is `SOLR_INSTALL_DIR`, `STOP_KEY` and `STOP_PORT` are `SOLR_STOP_KEY` and `SOLR_STOP_PORT`, `ENABLE_REMOTE_JMX_OPTS` is `SOLR_JMX_ENABLED` and `SOLR_SSL_NEED_CLIENT_AUTH` is `SOLR_SSL_CLIENT_NEED_AUTH_ENABLED`.
+* `SOLR_STOP_WAIT` and `SOLR_START_WAIT` are in seconds.
+The default stop key is `SolrRocks`.
+* `SOLR_OPTS` goes only to the Solr nodes; `SOLR_TOOL_OPTS` and `JAVA_OPTS` go to the JVM of `bin/solr`.
+* `SOLR_ZK_CREDS_AND_ACLS` reaches the SolrCloud nodes too, so it no longer needs to be repeated in `SOLR_OPTS`.
+* Setting `SOLR_SSL_KEY_STORE` no longer turns on HTTPS; set `SOLR_SSL_ENABLED=true`.
+* A heap dump on out-of-memory errors needs `SOLR_HEAP_DUMP_ENABLED=true`; `SOLR_HEAP_DUMP_DIR` alone does nothing.
+
+=== Commands and options
+
+* `bin/solr config`, which set a property of a collection's configuration, is `bin/solr config collection`; `bin/solr config` now groups the commands for the settings of `bin/solr`, such as `config show` and `config check`.
+The form `bin/solr config -c <collection> ...` still works, with a warning, and will be removed.
+* `bin/solr start -e <name>` is `bin/solr start example <name>`, with the options of `start` after the example name.
+* `bin/solr zk upconfig` and `zk downconfig` are `zk upload` and `zk download`, and `bin/solr cluster` is `bin/solr zk cluster`.
+* The `snapshot-*` commands are the subcommands of `bin/solr snapshot`, such as `bin/solr snapshot create`.
+* Short options are kept for `-c`, `-p`, `-z`, `-s`, `-h`, `-v` and a few others; the rest now have only their long form.
+For example, `create -sh`, `-rf`, `-d` and `-n` are `--shards`, `--replication-factor`, `--conf-dir` and `--conf-name`.
+* `bin/solr -v` and `bin/solr -V` are `bin/solr --version`; on a command, `-v` is `--verbose`.
+* Some long options are spelled with a hyphen: `--jetty-config`, `--exit-code`, `--file-types`, `--root-dir`.
+* `auth enable --update-include-file-only` is `--config-only`, `--type basicAuth` is `--type basic`, and `--solr-include-file` is gone: `auth enable` writes its settings into the config file.
+* `bin/solr auth enable` sets `blockUnknown` to `true` unless `--block-unknown false` is given, so requests without credentials are refused.
+* At a terminal, `delete`, `snapshot delete`, `zk rm --recursive` and `auth disable` ask for confirmation before they change anything; `--yes` skips the question.
+Scripts, whose input or output is not a terminal, are not asked.
+* `install_solr_service.sh` is `bin/solr service install`, on Linux hosts with systemd.
+The service reads `/etc/default/<service-name>.yaml` instead of `/etc/default/<service-name>.in.sh`.
+* A failed command exits with a non-zero code where the old tools often exited with 0, and errors start with `Error:`.
+`bin/solr` without a command, and a command group without its subcommand, print the help and exit with 2.
+
+=== Docker image
+
+The Docker image runs the new tool: it reads `SOLR_PORT` instead of `SOLR_PORT_LISTEN`, and its settings file is `/etc/default/solr.yaml`.
+
 == API Changes
 
 === V2 alias and collection snapshot responses

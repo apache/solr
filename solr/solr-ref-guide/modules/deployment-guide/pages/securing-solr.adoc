@@ -80,14 +80,14 @@ Learn more about audit logging and how to implement an audit logger plugin in th
 
 == IP Access Control
 
-Restrict network access to specific hosts, by setting `SOLR_IP_ALLOWLIST`/`SOLR_IP_DENYLIST` via environment variables or in `solr.in.sh`/`solr.in.cmd`.
+Restrict network access to specific hosts, by setting `SOLR_SECURITY_ACLS_ALLOW`/`SOLR_SECURITY_ACLS_DENY` as environment variables, or `solr.security.acls.allow`/`solr.security.acls.deny` in the config file of `bin/solr` (see xref:solr-control-script-reference.adoc#settings[Settings]).
 
 [source,bash]
 ----
 # Allow IPv4/IPv6 localhost, the 192.168.0.x IPv4 network, and 2000:123:4:5:: IPv6 network.
-SOLR_IP_ALLOWLIST="127.0.0.1, [::1], 192.168.0.0/24, [2000:123:4:5::]/64"
+SOLR_SECURITY_ACLS_ALLOW="127.0.0.1, [::1], 192.168.0.0/24, [2000:123:4:5::]/64"
 # Explicitly deny access to two problematic hosts.
-SOLR_IP_DENYLIST="192.168.0.3, 192.168.0.4"
+SOLR_SECURITY_ACLS_DENY="192.168.0.3, 192.168.0.4"
 ----
 
 == Securing ZooKeeper Traffic
@@ -107,23 +107,23 @@ Solr is not designed to be exposed on the open internet.
 It is also strongly recommended that Solr listen to only those network interfaces that are strictly required.
 To prevent administrators from unintentionally exposing Solr more broadly, Solr only listens on the loopback interface ("127.0.0.1") by default.
 Most deployments will need to change this value to something less restrictive so that it can be reached from other boxes.
-This can be done by setting a `SOLR_HOST_BIND` value in your environment's "include script" (`solr.in.sh` or `solr.in.cmd`):
+This can be done by setting `SOLR_BIND_HOST` in the environment, or `solr.bind.host` in the config file of `bin/solr` (see xref:solr-control-script-reference.adoc#settings[Settings]):
 
 [source,bash]
- ----
- SOLR_HOST_BIND="0.0.0.0"
- ----
+----
+SOLR_BIND_HOST="0.0.0.0"
+----
 
 The same setting is also available as the `-Dsolr.host.bind` System Property.
 
 The same is true for the embedded Zookeeper, if it is run with Solr.
 By default, the embedded Zookeeper only listens on the loopback interface ("127.0.0.1")
-The bind host is controlled via the `SOLR_ZOOKEEPER_EMBEDDED_HOST` value in your environment's "include script" (`solr.in.sh` or `solr.in.cmd`):
+The bind host is controlled by `SOLR_ZK_EMBEDDED_HOST` in the environment, or `solr.zk.embedded.host` in the config file of `bin/solr`:
 
 [source,bash]
- ----
- SOLR_ZOOKEEPER_EMBEDDED_HOST="0.0.0.0"
- ----
+----
+SOLR_ZK_EMBEDDED_HOST="0.0.0.0"
+----
 
 The same setting is also available as the `-Dsolr.zk.embedded.host` System Property.
 // end::security-network-binding-1[]

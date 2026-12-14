@@ -1,0 +1,46 @@
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+//
+// DO NOT EDIT -- this page is generated from the help of the CLI in cli/.
+// To update it, change the help there and run:
+//   ./gradlew -p cli generateRefGuidePages
+
+= bin/solr tls import-ca
+:page-toclevels: 2
+
+== Synopsis
+
+....
+bin/solr tls import-ca [<options>] <pem-file>
+....
+
+== Description
+
+Add the certificates of a PEM file, such as of your certificate authority, to the trust store of solr.ssl.trust-store, which is created if it does not exist. Restart the nodes to use it.
+
+== Options
+
+*--alias*=_name_::
+  Name of the entry in the trust store. Default: `ca`.
+
+*-h*, *--help*::
+  Show this message and exit
+
+== Arguments
+
+_<pem-file>_::
+  *(required)* The PEM file with one or more certificates.

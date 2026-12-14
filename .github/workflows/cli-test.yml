@@ -1,0 +1,50 @@
+name: CLI Tests
+
+on:
+  pull_request:
+    branches:
+      - '*'
+    paths:
+      - '.github/workflows/cli-test.yml'
+      - 'cli/**'
+      - 'gradle/solr/solr-cli.gradle'
+      - 'solr/packaging/build.gradle'
+      - 'solr/server/**'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: CLI tests on ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - uses: ./.github/actions/prepare-for-build
+
+    - name: Assemble a Solr distribution
+      run: ./gradlew -p solr/packaging dev
+
+    - name: Unit tests of the CLI
+      run: ./gradlew -p cli check
+
+    - name: End-to-end tests of the CLI against the distribution
+      run: ./gradlew -p cli e2eTest
+
+    - name: Archive test reports
+      if: ${{ failure() }}
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: cli-test-reports-${{ matrix.os }}
+        path: cli/build/reports/**

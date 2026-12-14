@@ -171,7 +171,7 @@ The parser maintains one pair column per (`from`-segment, `to`-segment) combinat
 
 [source,bash]
 ----
-GC_TUNE="-XX:G1HeapRegionSize=8m"
+SOLR_JAVA_GC_OPTIONS="-XX:+UseG1GC -XX:G1HeapRegionSize=8m"
 ----
 
 G1 treats any single allocation larger than half a region as "`humongous`", placing it in its own run of regions that ordinary young collections don't reclaim.

@@ -21,14 +21,14 @@ This exercise will walk you through how to start Solr as a two-node cluster (bot
 Then you will index some sample data that ships with Solr and do some basic searches.
 
 == Launch Solr
-To launch Solr, run: `bin/solr start -e cloud` on Unix or MacOS; `bin\solr.cmd start -e cloud` on Windows.
+To launch Solr, run: `bin/solr start example cloud` on Unix or MacOS; `bin\solr.bat start example cloud` on Windows.
 
 This will start an interactive session that will start two Solr "servers" on your machine.
 This command has an option to run without prompting you for input (`--no-prompt`), but we want to modify two of the defaults so we won't use that option now.
 
 [,console]
 ----
-$ bin/solr start -e cloud
+$ bin/solr start example cloud
 
 Welcome to the SolrCloud example!
 
@@ -486,7 +486,7 @@ And then create a new collection:
 
 [,bash]
 ----
-bin/solr create -c <yourCollection> --shards 2 -rf 2
+bin/solr create -c <yourCollection> --shards 2 --replication-factor 2
 ----
 
 To stop both of the Solr nodes we started, issue the command:

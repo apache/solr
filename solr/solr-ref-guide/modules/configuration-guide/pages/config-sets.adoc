@@ -36,7 +36,7 @@ To create a collection or core with the language-specific definitions, select `_
 
 [source,bash]
 ----
-bin/solr create -c mycollection -d _multilingual
+bin/solr create -c mycollection --conf-dir _multilingual
 ----
 
 Alternatively, use the xref:indexing-guide:schema-designer.adoc[Schema Designer] to add only the languages your application needs.
@@ -45,14 +45,14 @@ Alternatively, use the xref:indexing-guide:schema-designer.adoc[Schema Designer]
 
 In SolrCloud, it's critical to understand that by default, configsets are stored in ZooKeeper _and not_ in the file system.
 Solr's `_default` configset is uploaded to ZooKeeper on initialization, unless the `solr.configset.default.confdir` property is set to blank.
-The `_multilingual` configset is uploaded the first time the Schema Designer needs it, or when a collection is created from it with `bin/solr create -d _multilingual`.
+The `_multilingual` configset is uploaded the first time the Schema Designer needs it, or when a collection is created from it with `bin/solr create --conf-dir _multilingual`.
 Other configsets remain on the file system but Solr does not use them unless they are used with a new collection.
 Alternatively, configsets can be <<Configsets on the File System,stored on the file system>>.
 
 When you create a collection in SolrCloud, you can specify a named configset.
 If you don't, then the `_default` will be copied and given a unique name for use by the new collection.
 
-A configset can be uploaded to ZooKeeper either via the xref:configsets-api.adoc[] or more directly via xref:deployment-guide:cli/solr-zk-upconfig.adoc[`bin/solr zk upconfig`].
+A configset can be uploaded to ZooKeeper either via the xref:configsets-api.adoc[] or more directly via xref:deployment-guide:cli/solr-zk-upload.adoc[`bin/solr zk upload`].
 The Configsets API has some other operations as well, and likewise, so does the CLI.
 
 To upload a file to a configset already stored on ZooKeeper, you can use xref:deployment-guide:cli/solr-zk-cp.adoc[`bin/solr zk cp`] or the xref:configsets-api.adoc#configsets-upload-file[`API`].

@@ -66,7 +66,9 @@ def licenseTypes = [
 rootProject.ext.isDistShippingProject = { Project p ->
   p.path == ":solr:server" ||
       p.path.startsWith(":solr:modules:") ||
-      p.path == ":solr:cross-dc-manager"
+      p.path == ":solr:cross-dc-manager" ||
+      // lib/cli: the jars of the command line client, see the end of this file
+      p.path == ":solr:packaging"
 }
 
 allprojects {
@@ -476,6 +478,38 @@ configure(project(":solr")) {
     exclude += [
         "README.committers.txt"
     ]
+  }
+}
+
+// The command line client in cli/ is a Gradle build of its own, whose jars solr/packaging ships in
+// lib/cli. It lists them (group:name:version file per line), and they are checked like the
+// dependencies of the projects above.
+configure(project(":solr:packaging")) {
+  collectJarInfos {
+    dependsOn 'buildCli'
+    doLast {
+      def libDir = file("${cliInstallDir}/lib/cli")
+      def cliInfos = []
+      cliRuntimeArtifacts.readLines().findAll {it.trim()}.each {line ->
+        def (coordinates, fileName) = line.trim().split(' ') as List
+        def (group, name) = coordinates.split(':') as List
+        // Solr's own artifacts carry Solr's license
+        if (group == 'org.apache.solr') {
+          return
+        }
+        def jar = new File(libDir, fileName)
+        cliInfos.add([
+            name: name,
+            jarName: fileName,
+            path: jar,
+            module: new Expando(id: [group: group], toString: {-> coordinates}),
+            checksum: provider {buildinfra.sha1Digest().digestAsHex(jar).trim()},
+            referencedFiles: []
+        ])
+      }
+      project.ext.jarInfos = (jarInfos + cliInfos).sort {a, b -> "${a.module}".compareTo("${b.module}")}
+      project.ext.distJarFiles = distJarFiles + cliInfos.collect {it.path}
+    }
   }
 }
 
