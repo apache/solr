@@ -133,6 +133,17 @@ A request with no other parameters returns every collection.
 
 The v1 `CLUSTERSTATUS` command is unchanged, and `includeAll` still defaults to true.
 
+These v2 replication and health check APIs now report failures with an HTTP error status instead of HTTP 200 and `status: ERROR` or `status: FAILURE`:
+
+* `GET /api/cores/{coreName}/replication/files` returns HTTP 409 when the requested index generation is no longer available, and HTTP 500 when the file list cannot be read.
+* `POST /api/cores/{coreName}/replication/backups` returns HTTP 500 when the backup fails.
+* `GET /api/node/health` in user-managed mode returns HTTP 400 for a negative `maxGenerationLag`, and HTTP 503 when a follower is further behind than `maxGenerationLag`.
+
+Successful v2 replication responses no longer include a top-level `status: OK`; the HTTP status and `responseHeader.status` already report success.
+In SolrJ, the `status` field is removed from `FileListResponse`, `ReplicationBackupResponse` and `IndexVersionResponse`, and the `message` and `exception` fields are removed from `FileListResponse` and `ReplicationBackupResponse`.
+
+The v1 replication and health check responses are unchanged.
+
 === Delete-by-Query Deletes Nested Descendants
 
 When the schema has the `\_nest_path_` field, a delete-by-query now also deletes all nested descendants of the documents it matches, at any depth.
