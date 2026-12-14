@@ -283,9 +283,9 @@ public class SplitShardCmd implements CollApiCmds.CollectionApiCommand {
           // Extract the recommended splits from the shard response (if it exists)
           // example response:
           // getRangesResults={success={127.0.0.1:62086_solr={responseHeader={status=0,QTime=1},ranges=10-20,3a-3f}}}
-          NamedList<?> successes = (NamedList<?>) getRangesResults.get("success");
-          if (successes != null && successes.size() > 0) {
-            NamedList<?> shardRsp = (NamedList<?>) successes.getVal(0);
+          Map<?, ?> successes = (Map<?, ?>) getRangesResults.get("success");
+          if (successes != null && !successes.isEmpty()) {
+            NamedList<?> shardRsp = (NamedList<?>) successes.values().iterator().next();
             String splits = (String) shardRsp.get(CoreAdminParams.RANGES);
             if (splits != null) {
               log.info(
@@ -342,7 +342,7 @@ public class SplitShardCmd implements CollApiCmds.CollectionApiCommand {
                           .subRequestContext(DELETESHARD, null)
                           .withClusterState(clusterState),
                       m,
-                      new NamedList<>());
+                      new SimpleOrderedMap<>());
             } catch (Exception e) {
               throw new SolrException(
                   SolrException.ErrorCode.SERVER_ERROR,
@@ -992,7 +992,7 @@ public class SplitShardCmd implements CollApiCmds.CollectionApiCommand {
             .call(
                 adminCmdContext.subRequestContext(DELETESHARD, null).withClusterState(clusterState),
                 m,
-                new NamedList<>());
+                new SimpleOrderedMap<>());
       } catch (Exception e) {
         log.warn(
             "Cleanup failed after failed split of {}/{} : (deleting existing sub shard{})",

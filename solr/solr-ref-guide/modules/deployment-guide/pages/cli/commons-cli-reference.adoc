@@ -178,7 +178,7 @@ Solr will create core directories under this directory.
 This allows you to run multiple Solr instances on the same host while reusing the same server directory set using the `--server-dir` parameter.
 If set, the specified directory should contain a solr.xml file, unless solr.xml exists in Zookeeper.
 +
-This parameter is ignored when running examples (`-e`), as the `solr.solr.home` depends on which example is run.
+This parameter is ignored when running examples (`-e`), except for `secure`, which uses it as the parent directory for both node homes and the TLS configuration.
 +
 The default value is `server/solr`.
 If passed relative dir, validation with current dir will be done, before trying default `server/<dir>`.
@@ -265,6 +265,7 @@ These examples are provided to help you get started faster with Solr generally, 
 The available options are:
 
 * `cloud`: SolrCloud example
+* `secure`: Two-node SolrCloud example with HTTPS, Basic Authentication, and ZooKeeper ACLs (Bash only)
 * `techproducts`: Comprehensive example illustrating many of Solr's core capabilities
 * `schemaless`: Schema-less example (schema is inferred from data during indexing)
 * `films`: Example of starting with _default configset and adding explicit fields dynamically
@@ -603,9 +604,9 @@ Name of the collection or core to create.
 |Optional |Default: `_default`
 |===
 +
-The configuration directory.
+The configset: either the name of one under `server/solr/configsets` or a path to a configset directory.
 +
-See the section xref:solr-control-script-reference.adoc#configuration-directories-and-solrcloud[Configuration Directories and SolrCloud] for more details about this option when running in SolrCloud mode.
+See the section xref:solr-control-script-reference.adoc#configsets-and-solrcloud[Configsets and SolrCloud] for more details about this option when running in SolrCloud mode.
 +
 *Example*: `bin/solr create -d _default`
 

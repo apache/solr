@@ -40,7 +40,6 @@ import org.apache.solr.client.api.model.ReplicationDetailsResponse;
 import org.apache.solr.client.api.model.ReplicationDetailsResponse.ReplicationDetails;
 import org.apache.solr.client.api.model.ReplicationEnabledRequestBody;
 import org.apache.solr.client.api.model.ReplicationPollingRequestBody;
-import org.apache.solr.client.api.model.RestoreStatusResponse;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.core.SolrResourceLoader;
@@ -165,23 +164,6 @@ public class CoreReplicationAPITest extends SolrTestCaseJ4 {
         expectThrows(
             SolrException.class, () -> coreReplicationAPI.setReplicationPolling(emptyBody));
     assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, ex.code());
-  }
-
-  @Test
-  public void testGetRestoreStatus() {
-    RestoreStatusResponse expected = new RestoreStatusResponse();
-    expected.status = "OK";
-    expected.restoreStatus = new RestoreStatusResponse.RestoreStatus();
-    expected.restoreStatus.snapshotName = "snapshot.test";
-    expected.restoreStatus.status = RestoreStatusResponse.RestoreState.FAILED;
-    expected.restoreStatus.exception = "restore failed";
-    when(mockReplicationHandler.getRestoreStatusResponse()).thenReturn(expected);
-
-    RestoreStatusResponse actual = coreReplicationAPI.doFetchRestoreStatus();
-    assertEquals(expected.status, actual.status);
-    assertEquals(expected.restoreStatus.snapshotName, actual.restoreStatus.snapshotName);
-    assertEquals(expected.restoreStatus.status, actual.restoreStatus.status);
-    assertEquals(expected.restoreStatus.exception, actual.restoreStatus.exception);
   }
 
   @Test

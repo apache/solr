@@ -90,6 +90,7 @@ The end points are:
 
 * `PUT /api/cluster/filestore/files/{full/path/to/file}` to upload a new file and add it to the file store
 * `GET /api/cluster/filestore/files/{full/path/to/file}` to download a file already in the filestore
+* `DELETE /api/cluster/filestore/files/{full/path/to/file}` to remove a file from ZooKeeper and delete its copies on live nodes. Files used by an installed package, including its manifest, cannot be deleted. Removal of the copies on other nodes is best effort: the request does not wait for those nodes, and a failure on one of them is not reported.
 * `GET /api/cluster/filestore/metadata/{full/path/to/file}` to get the metadata of a particular file, or a list of files available in a directory
 
 === Signing Your Artifacts
@@ -179,10 +180,10 @@ For example:
 == API Endpoints
 
 * `GET /api/cluster/packages` Get the list of all packages
-* `GET /api/cluster/packages/{name}` Get the details of a specific package
-* `POST /api/cluster/packages/{name}/versions` Add a version of a package
-* `DELETE /api/cluster/packages/{name}/versions/{version}` Delete a specific version of a package
-* `POST /api/cluster/packages/{name}/refresh` Refresh a package on all nodes in the cluster
+* `GET /api/cluster/packages/\{name}` Get the details of a specific package
+* `POST /api/cluster/packages/\{name}/versions` Add a version of a package
+* `DELETE /api/cluster/packages/\{name}/versions/\{version}` Delete a specific version of a package
+* `POST /api/cluster/packages/\{name}/refresh` Refresh a package on all nodes in the cluster
 
 === How to Upgrade?
 

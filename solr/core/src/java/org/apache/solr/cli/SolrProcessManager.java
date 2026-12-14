@@ -24,6 +24,7 @@ import com.sun.jna.platform.win32.COM.WbemcliUtil.WmiResult;
 import com.sun.jna.platform.win32.Ole32;
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -51,9 +52,25 @@ public class SolrProcessManager {
   private final Map<Integer, SolrProcess> portProcessMap;
   private final Path pidDir;
   private static final Pattern pidFilePattern = Pattern.compile("^solr-([0-9]+)\\.(pid|port)$");
-  // Set this to true during testing to allow the SolrProcessManager to find only mock Solr
-  // processes
-  public static boolean enableTestingMode = false;
+
+  /**
+   * System property ({@code solr.process.scan.marker}, or the {@code SOLR_PROCESS_SCAN_MARKER}
+   * environment variable) restricting process discovery to Solr nodes whose command line contains
+   * the given string. Unset by default, in which case every Solr node on the host is discovered.
+   *
+   * <p>For automated tests: discovery is host-wide by nature, so without this a test asserting on
+   * the set of running nodes also sees a developer's own Solr or another suite sharing a CI
+   * machine. A harness sets this to a value unique to itself and starts its nodes carrying the same
+   * marker, via {@code SOLR_OPTS_INTERNAL}.
+   *
+   * <p>While it is set, a PID file belonging to a node without the marker counts as stale and is
+   * removed by {@link #scanSolrPidFiles()}. A marker therefore scopes a PID directory, not just a
+   * scan: whoever sets one must also point its nodes at a PID directory of their own, as the CATS
+   * harness does with {@code SOLR_PID_DIR}. Nodes that share a PID directory must share the marker,
+   * or run with none, or a live node outside the marker loses its PID file.
+   */
+  public static final String PROCESS_SCAN_MARKER = "solr.process.scan.marker";
+
   private static final Map<Long, String> pidToWindowsCommandLineMap = new HashMap<>();
 
   public SolrProcessManager() {
@@ -61,18 +78,14 @@ public class SolrProcessManager {
       pidToWindowsCommandLineMap.putAll(commandLinesWindows());
     }
 
+    String scanMarker = EnvUtils.getProperty(PROCESS_SCAN_MARKER);
     pidProcessMap =
         ProcessHandle.allProcesses()
             .filter(p -> p.info().command().orElse("").contains("java"))
             .filter(p -> commandLine(p).orElse("").contains("-Dsolr.port.listen="))
-            .filter(
-                p -> !enableTestingMode || commandLine(p).orElse("").contains("-DmockSolr=true"))
-            .collect(
-                Collectors.toUnmodifiableMap(
-                    ProcessHandle::pid,
-                    ph ->
-                        new SolrProcess(
-                            ph.pid(), parsePortFromProcess(ph).orElseThrow(), isProcessSsl(ph))));
+            .filter(p -> scanMarker == null || commandLine(p).orElse("").contains(scanMarker))
+            .flatMap(ph -> toSolrProcess(ph).stream())
+            .collect(Collectors.toUnmodifiableMap(SolrProcess::pid, p -> p));
     portProcessMap =
         pidProcessMap.values().stream().collect(Collectors.toUnmodifiableMap(p -> p.port, p -> p));
     String solrInstallDir = EnvUtils.getProperty(SOLR_INSTALL_DIR);
@@ -145,19 +158,19 @@ public class SolrProcessManager {
     return pidProcessMap.values();
   }
 
-  private Optional<Integer> parsePortFromProcess(ProcessHandle ph) {
-    Optional<String> portStr =
-        arguments(ph).stream()
-            .filter(a -> a.contains("-Dsolr.port.listen="))
-            .map(s -> s.split("=")[1])
-            .findFirst();
-    return portStr.isPresent() ? portStr.map(Integer::parseInt) : Optional.empty();
-  }
-
-  private boolean isProcessSsl(ProcessHandle ph) {
-    return arguments(ph).stream()
-        .anyMatch(
-            arg -> List.of("--module=https", "--module=ssl", "--module=ssl-reload").contains(arg));
+  /** Empty if the listen port can't be determined, e.g. the process just exited. */
+  private static Optional<SolrProcess> toSolrProcess(ProcessHandle ph) {
+    List<String> args = arguments(ph);
+    boolean isHttps =
+        args.stream()
+            .anyMatch(
+                arg ->
+                    List.of("--module=https", "--module=ssl", "--module=ssl-reload").contains(arg));
+    return args.stream()
+        .filter(a -> a.startsWith("-Dsolr.port.listen="))
+        .findFirst()
+        .map(a -> Integer.parseInt(a.substring(a.indexOf('=') + 1)))
+        .map(port -> new SolrProcess(ph.pid(), port, isHttps));
   }
 
   /**
@@ -168,7 +181,9 @@ public class SolrProcessManager {
    * @return the command line of the process
    */
   private static Optional<String> commandLine(ProcessHandle ph) {
-    if (!Constants.WINDOWS) {
+    if (Constants.LINUX) {
+      return Optional.of(String.join(" ", arguments(ph)));
+    } else if (!Constants.WINDOWS) {
       return ph.info().commandLine();
     } else {
       return Optional.ofNullable(pidToWindowsCommandLineMap.get(ph.pid()));
@@ -216,13 +231,22 @@ public class SolrProcessManager {
   }
 
   /**
-   * Gets the arguments of a process as a list of strings. With workaround for Windows.
+   * Gets the arguments of a process as a list of strings. With workarounds for Windows and Linux.
+   * On Linux, {@code ProcessHandle.Info} truncates long command lines (and then reports no
+   * arguments), so {@code /proc} is read instead.
    *
    * @param ph the process handle
    * @return the arguments of the process
    */
   private static List<String> arguments(ProcessHandle ph) {
-    if (!Constants.WINDOWS) {
+    if (Constants.LINUX) {
+      try {
+        byte[] cmdline = Files.readAllBytes(Path.of("/proc", Long.toString(ph.pid()), "cmdline"));
+        return Arrays.asList(new String(cmdline, Charset.defaultCharset()).split("\0"));
+      } catch (IOException e) {
+        return List.of(); // the process exited
+      }
+    } else if (!Constants.WINDOWS) {
       return Arrays.asList(ph.info().arguments().orElse(new String[] {}));
     } else {
       return Arrays.asList(commandLine(ph).orElse("").split("\\s+"));
