@@ -40,20 +40,12 @@ fun createDesktopRuntimeClasspath(name: String, platform: String) =
     }
   }
 
-val linuxArm64RuntimeClasspath = createDesktopRuntimeClasspath("linuxArm64", "linux-arm64")
-val linuxX64RuntimeClasspath = createDesktopRuntimeClasspath("linuxX64", "linux-x64")
-val macosX64RuntimeClasspath = createDesktopRuntimeClasspath("macosX64", "macos-x64")
-val macosArm64RuntimeClasspath = createDesktopRuntimeClasspath("macosArm64", "macos-arm64")
-val windowsX64RuntimeClasspath = createDesktopRuntimeClasspath("windowsX64", "windows-x64")
-
 val desktopRuntimeClasspaths =
-  listOf(
-    linuxArm64RuntimeClasspath,
-    linuxX64RuntimeClasspath,
-    macosX64RuntimeClasspath,
-    macosArm64RuntimeClasspath,
-    windowsX64RuntimeClasspath,
-  )
+  desktopRuntimePlatforms.map { platform ->
+    val name = platform.split("-").joinToString("") { it.replaceFirstChar(Char::uppercase) }
+      .replaceFirstChar(Char::lowercase)
+    createDesktopRuntimeClasspath(name, platform)
+  }
 
 dependencies {
   implementation(projects.shared)
@@ -64,11 +56,11 @@ dependencies {
 
   implementation(libs.compose.uiToolingPreview)
 
-  add(linuxArm64RuntimeClasspath.name, compose.desktop.linux_arm64)
-  add(linuxX64RuntimeClasspath.name, compose.desktop.linux_x64)
-  add(macosX64RuntimeClasspath.name, compose.desktop.macos_x64)
-  add(macosArm64RuntimeClasspath.name, compose.desktop.macos_arm64)
-  add(windowsX64RuntimeClasspath.name, compose.desktop.windows_x64)
+  val desktopDeps = listOf(
+    compose.desktop.linux_arm64, compose.desktop.linux_x64,
+    compose.desktop.macos_x64, compose.desktop.macos_arm64,
+    compose.desktop.windows_x64)
+  desktopRuntimeClasspaths.zip(desktopDeps).forEach { (cfg, dep) -> add(cfg.name, dep) }
 }
 
 val licensesDir = rootProject.file("licenses")
@@ -87,19 +79,20 @@ fun checksumFileName(artifact: ResolvedArtifactResult): String {
   return "${id.group}-${artifact.file.name}.sha1"
 }
 
-val updateLicenses by tasks.registering {
+val updateJarChecksums by tasks.registering {
   group = "Dependency validation"
   description = "Writes SHA-1 checksum files for supported desktop runtime jars."
   inputs.files(desktopRuntimeClasspaths)
   doLast {
     licensesDir.mkdirs()
+    licensesDir.listFiles { f -> f.name.endsWith(".sha1") }?.forEach { it.delete() }
     externalJars().forEach { artifact ->
       licensesDir.resolve(checksumFileName(artifact)).writeText(sha1Hex(artifact.file) + "\n")
     }
   }
 }
 
-val validateLicenses by tasks.registering {
+val validateJarChecksums by tasks.registering {
   group = "Dependency validation"
   description = "Checks supported desktop runtime jars against their SHA-1 checksum files."
   inputs.files(desktopRuntimeClasspaths)
@@ -119,13 +112,13 @@ val validateLicenses by tasks.registering {
     }
     if (errors.isNotEmpty()) {
       throw GradleException("Dependency checksum validation failed:\n  - " + errors.joinToString("\n  - ") +
-          "\n\nRegenerate with: ./gradlew -p ui :desktopApp:updateLicenses")
+          "\n\nRegenerate with: ./gradlew -p ui :desktopApp:updateJarChecksums")
     }
   }
 }
 
 tasks.named("check") {
-  dependsOn(validateLicenses)
+  dependsOn(validateJarChecksums)
 }
 
 compose.desktop {
