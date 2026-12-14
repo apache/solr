@@ -177,15 +177,55 @@ allprojects {
           exclude "gradle/validation/rat-config.xml"
           // Kotlin JS dependency store.
           exclude "kotlin-js-store"
+          exclude "ui/kotlin-js-store"
+          // The UI is a separate Gradle build without its own rat task, so it is scanned here.
+          // Its build output only matters outside a git checkout.
+          exclude "ui/.kotlin"
+          exclude "ui/build"
+          exclude "ui/*/build"
+          // Third-party files, listed explicitly. Google Material Symbols (Apache-2.0):
+          [
+              "add",
+              "analytics",
+              "analytics_filled",
+              "apps",
+              "broken_image",
+              "bug_report",
+              "chevron_left",
+              "close",
+              "code",
+              "dashboard",
+              "dashboard_filled",
+              "draft",
+              "edit",
+              "folder_data",
+              "folder_data_filled",
+              "folder_zip",
+              "groups",
+              "hub",
+              "hub_filled",
+              "info",
+              "logout",
+              "memory",
+              "memory_filled",
+              "menu_book",
+              "other_admission",
+              "other_admission_filled",
+              "search",
+              "security",
+              "tag",
+              "text_snippet",
+              "text_snippet_filled",
+              "upload",
+              "view_list",
+              "view_list_filled"
+          ].each { exclude "ui/shared/src/commonMain/composeResources/drawable/${it}.xml" }
 
           exclude "dev-tools"
 
           // Exclude new CHANGELOG and version-summary for each release
           exclude "CHANGELOG.md"
           exclude "changelog"
-
-          // solr/ui is a registered subproject with its own rat task, but it may be disabled
-          exclude "ui"
 
           break
 
