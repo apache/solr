@@ -353,6 +353,9 @@ public class ZkShardTermsTest extends SolrCloudTestCase {
       replica2Terms.registerTerm("replica2");
       replica3Terms.registerTerm("replica3");
 
+      // The leader's watcher may not yet have observed the other registrations.
+      leaderTerms.refreshTerms();
+
       expectThrows(
           SolrServerException.class,
           () ->
@@ -376,7 +379,7 @@ public class ZkShardTermsTest extends SolrCloudTestCase {
   }
 
   private <T> void waitFor(T expected, Supplier<T> supplier) throws InterruptedException {
-    TimeOut timeOut = new TimeOut(30, TimeUnit.SECONDS, new TimeSource.CurrentTimeSource());
+    TimeOut timeOut = new TimeOut(10, TimeUnit.SECONDS, new TimeSource.CurrentTimeSource());
     while (!timeOut.hasTimedOut()) {
       if (Objects.equals(expected, supplier.get())) return;
       Thread.sleep(100);
