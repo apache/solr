@@ -5,7 +5,7 @@ Asks an LLM the yes/no questions in .github/pr-triage/judgements.json (see its "
 key for the format) about a pull request, and writes the verdicts plus an advisory
 comment comparing each with what the PR includes.
 
-Run by .github/workflows/pr-triage-llm.yml when a PR is opened or marked ready. If the
+Run by .github/workflows/pr-triage-llm.yml for a ready PR until it has commented. If the
 model gives no usable answer, or there is nothing to judge (e.g. only docs or tests
 changed), it writes no result and exits 0.  It can also be executed by a custom skill, e.g.:
 https://github.com/dsmiley/solr-claude-skills/blob/main/skills/pr-judgements/SKILL.md
