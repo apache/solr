@@ -130,16 +130,24 @@ public class ClientUtilsTest extends SolrTestCase {
   public void testV2UrlBuildingPreservesProxyPrefixes() throws Exception {
     var request = new CollectionSnapshotsApi.ListSnapshots("someColl");
     var basePaths =
-        Map.of(
-            "", "/api",
-            "/solr", "/api",
-            "/api", "/api",
-            "/solr-tenant/solr", "/solr-tenant/api",
-            "/solr/tenant/solr", "/solr/tenant/api",
-            "/solr-tenant/api", "/solr-tenant/api",
-            "/solr/tenant/api", "/solr/tenant/api",
-            "/solr-tenant", "/solr-tenant/api",
-            "/tenant/solr/core", "/tenant/api/core");
+        Map.ofEntries(
+            Map.entry("", "/api"),
+            Map.entry("/", "/api"),
+            Map.entry("/solr", "/api"),
+            Map.entry("/solr/", "/api"),
+            Map.entry("/api", "/api"),
+            Map.entry("/api/", "/api"),
+            Map.entry("/solr-tenant/solr", "/solr-tenant/api"),
+            Map.entry("/solr/tenant/solr", "/solr/tenant/api"),
+            Map.entry("/solr-tenant/api", "/solr-tenant/api"),
+            Map.entry("/solr/tenant/api", "/solr/tenant/api"),
+            Map.entry("/solr-tenant", "/solr-tenant/api"),
+            Map.entry("/solr-tenant/", "/solr-tenant/api"),
+            Map.entry("/mysolr", "/mysolr/api"),
+            Map.entry("/tenant/solr/core", "/tenant/api/core"),
+            // Ambiguous: read as a proxy prefix, not a core named "solr" or "api"
+            Map.entry("/solr/solr", "/solr/api"),
+            Map.entry("/solr/api", "/solr/api"));
     for (var basePath : basePaths.entrySet()) {
       assertEquals(
           basePath.getKey(),

@@ -78,7 +78,16 @@ public class ClientUtils {
     return oldURI.resolve(revisedPath).toString();
   }
 
+  /**
+   * Rewrites a v1 base path to its v2 equivalent. Any proxy prefix is preserved: the last {@code
+   * /solr} segment is taken as Solr's context root, and a path already ending in {@code /api} is
+   * left unchanged. Consequently a base path ending in a core or collection named {@code solr} or
+   * {@code api} is read as a proxy prefix, not a core.
+   */
   private static String buildReplacementV2Path(String existingPath) {
+    while (existingPath.endsWith("/")) {
+      existingPath = existingPath.substring(0, existingPath.length() - 1);
+    }
     if (existingPath.endsWith("/api")) {
       return existingPath;
     }
