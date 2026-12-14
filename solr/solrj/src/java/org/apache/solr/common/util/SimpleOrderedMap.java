@@ -145,7 +145,7 @@ public final class SimpleOrderedMap<T> extends NamedList<T> implements Map<Strin
     if (obj == this) {
       return true;
     }
-    //comparing the nvPairs is more efficient compared to Map.equals
+    // comparing the nvPairs is more efficient compared to Map.equals
     if (obj instanceof SimpleOrderedMap<?> other) {
       if (other.nvPairs.equals(this.nvPairs)) {
         return true;
