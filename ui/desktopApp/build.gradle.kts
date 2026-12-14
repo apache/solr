@@ -68,8 +68,13 @@ val licensesDir = rootProject.file("licenses")
 fun sha1Hex(file: File): String =
   MessageDigest.getInstance("SHA-1").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
 
+fun extraClasspaths(): List<org.gradle.api.artifacts.Configuration> =
+  listOf(":shared" to "wasmJsRuntimeClasspath", ":shared" to "jvmTestRuntimeClasspath",
+         ":shared" to "wasmJsTestRuntimeClasspath", ":webApp" to "wasmJsRuntimeClasspath")
+    .mapNotNull { (proj, cfg) -> rootProject.project(proj).configurations.findByName(cfg) }
+
 fun externalJars(): List<ResolvedArtifactResult> =
-  desktopRuntimeClasspaths
+  (desktopRuntimeClasspaths + extraClasspaths())
     .flatMap { it.incoming.artifacts.artifacts }
     .filter { it.id.componentIdentifier is ModuleComponentIdentifier }
     .distinctBy(::checksumFileName)
@@ -82,7 +87,7 @@ fun checksumFileName(artifact: ResolvedArtifactResult): String {
 val updateJarChecksums by tasks.registering {
   group = "Dependency validation"
   description = "Writes SHA-1 checksum files for supported desktop runtime jars."
-  inputs.files(desktopRuntimeClasspaths)
+  inputs.files(desktopRuntimeClasspaths + extraClasspaths())
   doLast {
     licensesDir.mkdirs()
     licensesDir.listFiles { f -> f.name.endsWith(".sha1") }?.forEach { it.delete() }
@@ -95,7 +100,7 @@ val updateJarChecksums by tasks.registering {
 val validateJarChecksums by tasks.registering {
   group = "Dependency validation"
   description = "Checks supported desktop runtime jars against their SHA-1 checksum files."
-  inputs.files(desktopRuntimeClasspaths)
+  inputs.files(desktopRuntimeClasspaths + extraClasspaths())
   inputs.files(project.fileTree(licensesDir))
   doLast {
     val errors = mutableListOf<String>()
