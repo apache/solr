@@ -56,7 +56,8 @@ public class LeaderElector {
 
   public static final Pattern LEADER_SEQ = Pattern.compile(".*?/?.*?-n_(\\d+)");
   private static final Pattern SESSION_ID = Pattern.compile(".*?/?(.*?-.*?)-n_\\d+");
-  private static final Pattern NODE_NAME = Pattern.compile(".*?/?(.*?-)(.*?)-n_\\d+");
+  // the session ID may be signed in names written by older versions (see electionSessionId())
+  private static final Pattern NODE_NAME = Pattern.compile(".*?/?(-?\\d+-)(.*?)-n_\\d+");
 
   protected SolrZkClient zkClient;
 
@@ -106,7 +107,7 @@ public class LeaderElector {
 
     // If any double-registrations exist for me, remove all but this latest one!
     // TODO: can we even get into this state?
-    String prefix = zkClient.getZkSessionId() + "-" + context.id + "-";
+    String prefix = electionSessionId() + "-" + context.id + "-";
     Iterator<String> it = seqs.iterator();
     while (it.hasNext()) {
       String elec = it.next();
@@ -169,6 +170,18 @@ public class LeaderElector {
   }
 
   /**
+   * The ZooKeeper session ID as written into election node names. A session ID is an opaque 64-bit
+   * value; ZooKeeper puts its server ID into the top 8 bits, so with a server ID ({@code myid}) of
+   * 128 or more it is negative as a Java {@code long}. It is written unsigned so that the node name
+   * never starts with a "-", which older versions of {@link #getNodeName(String)} rely on. The
+   * parsers here also accept the signed form, which older versions still write during a rolling
+   * upgrade.
+   */
+  private String electionSessionId() {
+    return Long.toUnsignedString(zkClient.getZkSessionId());
+  }
+
+  /**
    * Returns int given String of form n_0000000001 or n_0000000003, etc.
    *
    * @return sequence number
@@ -225,8 +238,7 @@ public class LeaderElector {
 
     final String shardsElectZkPath = context.electionPath + LeaderElector.ELECTION_NODE;
 
-    long sessionId = zkClient.getZkSessionId();
-    String id = sessionId + "-" + context.id;
+    String id = electionSessionId() + "-" + context.id;
     String leaderSeqPath = null;
     boolean cont = true;
     int tries = 0;
