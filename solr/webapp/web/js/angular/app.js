@@ -628,6 +628,10 @@ solrAdminApp.controller('MainController', function($scope, $route, $rootScope, $
               } else {
                 NodeTarget.setLiveNodes(nodesData.nodes || []);
               }
+              // Core pages only show cores of the node serving the UI, so that node is the target.
+              if (pageType === Constants.IS_CORE_PAGE && NodeTarget.needsSelection()) {
+                NodeTarget.selectNode(NodeTarget.state.localNode);
+              }
               $scope.liveNodes = NodeTarget.state.liveNodes;
               $scope.selectedNode = NodeTarget.state.selectedNode;
               $scope.viewingRemoteNode = NodeTarget.isRemote();
