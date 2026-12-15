@@ -255,7 +255,6 @@ For example, to index a vector and return it without duplicating the storage:
 The vector can be returned by any SearchHandler (e.g. `/select`) and xref:configuration-guide:realtime-get.adoc[RealTime Get].
 RealTime Get also returns vectors from uncommitted updates.
 The `fl` parameter controls which fields are returned, including explicit field names, wildcards, and aliases.
-Single-valued raw vectors are also preserved when atomic updates change other fields in the document.
 Atomic updates are also supported.
 
 Reading raw vector values has a different access cost from reading stored fields.
