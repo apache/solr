@@ -22,6 +22,7 @@ import org.apache.solr.SolrTestCase;
 import org.apache.solr.util.configuration.ZookeeperSSLConfigurations;
 import org.apache.zookeeper.ClientCnxnSocketNetty;
 import org.apache.zookeeper.server.NettyServerCnxnFactory;
+import org.eclipse.jetty.util.security.Password;
 import org.junit.Test;
 
 /** Tests embedded ZooKeeper listener selection and automatic TLS configuration. */
@@ -116,6 +117,14 @@ public class SolrZkServerTest extends SolrTestCase {
         NettyServerCnxnFactory.class.getName(), System.getProperty("zookeeper.serverCnxnFactory"));
     assertNull(System.getProperty("zookeeper.ssl.keyStore.passwordPath"));
     assertNull(System.getProperty("zookeeper.ssl.trustStore.passwordPath"));
+  }
+
+  @Test
+  public void testHttpsDecodesJettyObfuscatedPasswords() throws Exception {
+    enableHttps();
+    System.setProperty("solr.jetty.keystore.password", Password.obfuscate("secret"));
+    server("");
+    assertEquals("secret", System.getProperty("zookeeper.ssl.keyStore.password"));
   }
 
   @Test

@@ -27,6 +27,7 @@ import org.apache.lucene.tests.util.TestRuleRestoreSystemProperties;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.util.configuration.providers.EnvSSLCredentialProvider;
 import org.apache.solr.util.configuration.providers.SysPropSSLCredentialProvider;
+import org.eclipse.jetty.util.security.Password;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -239,6 +240,17 @@ public class SSLConfigurationsTest extends SolrTestCase {
     assertEquals(SAMPLE_PW1, System.getProperty("zookeeper.ssl.trustStore.password"));
     assertEquals("PKCS12", System.getProperty("zookeeper.ssl.trustStore.type"));
     assertEquals("false", System.getProperty("zookeeper.ssl.hostnameVerification"));
+  }
+
+  @Test
+  public void testZooKeeperClientDecodesJettyObfuscatedPasswords() {
+    System.setProperty("zookeeper.client.secure", "true");
+    System.setProperty("javax.net.ssl.trustStore", "/client/truststore.p12");
+    envs.put(
+        EnvSSLCredentialProvider.EnvVars.SOLR_SSL_CLIENT_TRUST_STORE_PASSWORD,
+        Password.obfuscate(SAMPLE_PW2));
+    createSut().initZooKeeper();
+    assertEquals(SAMPLE_PW2, System.getProperty("zookeeper.ssl.trustStore.password"));
   }
 
   @Test

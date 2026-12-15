@@ -25,6 +25,7 @@ import org.apache.solr.common.util.EnvUtils;
 import org.apache.zookeeper.ClientCnxnSocketNetty;
 import org.apache.zookeeper.client.ZKClientConfig;
 import org.apache.zookeeper.server.NettyServerCnxnFactory;
+import org.eclipse.jetty.util.security.Password;
 
 /**
  * Derives ZooKeeper TLS settings from Solr's SSL settings. Solr owns these settings: it overwrites
@@ -121,13 +122,19 @@ public final class ZookeeperSSLConfigurations {
         });
   }
 
-  /** Adds a store's settings; a {@code null} value means the setting must be cleared. */
+  /**
+   * Adds a store's settings; a {@code null} value means the setting must be cleared. Like Jetty,
+   * this accepts passwords obfuscated with Jetty's {@code OBF:} prefix; ZooKeeper gets them
+   * decoded.
+   */
   private static void putStore(
       Map<String, String> settings, String store, String location, String type, String password) {
     String prefix = "ssl." + store + ".";
     settings.put(prefix + "location", location);
     settings.put(prefix + "type", location == null ? null : type);
-    settings.put(prefix + "password", location == null ? null : password);
+    settings.put(
+        prefix + "password",
+        location == null || password == null ? null : new Password(password).toString());
     settings.put(prefix + "passwordPath", null);
   }
 
