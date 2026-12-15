@@ -20,6 +20,7 @@ import static org.apache.solr.common.cloud.ZkStateReader.COLLECTION_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.CORE_NAME_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.CORE_NODE_NAME_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.LIVE_NODE_NODE_NAME;
+import static org.apache.solr.common.cloud.ZkStateReader.LIVE_NODE_PUBLIC_KEY;
 import static org.apache.solr.common.cloud.ZkStateReader.LIVE_NODE_ROLES;
 import static org.apache.solr.common.cloud.ZkStateReader.LIVE_NODE_SOLR_VERSION;
 import static org.apache.solr.common.cloud.ZkStateReader.REJOIN_AT_HEAD_PROP;
@@ -1366,6 +1367,11 @@ public class ZkController implements Closeable {
 
     Map<NodeRoles.Role, String> roles = cc.nodeRoles.getRoles();
     props.put(LIVE_NODE_ROLES, roles);
+
+    String publicKey = cc.getNodePublicKeyStr();
+    if (publicKey != null) {
+      props.put(LIVE_NODE_PUBLIC_KEY, publicKey);
+    }
 
     return Utils.toJSON(props);
   }
