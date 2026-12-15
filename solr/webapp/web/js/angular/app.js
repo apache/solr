@@ -573,6 +573,11 @@ solrAdminApp.controller('MainController', function($scope, $route, $rootScope, $
     var generation = ++menuGeneration;
     var currentCoreName = $route.current.params.core;
     var currentCollectionName = currentCoreName;
+    // Keep a same-collection selection while refreshing, but never show links for a different route.
+    if (pageType === Constants.IS_COLLECTION_PAGE && $scope.currentCollection &&
+        $scope.currentCollection.name !== currentCollectionName) {
+      delete $scope.currentCollection;
+    }
     // Standalone never hits listClusterNodes; fetch cores here (also before mode is known).
     if (!$scope.isCloudEnabled) {
       loadCoresForSelectedNode(pageType, generation, currentCoreName);
