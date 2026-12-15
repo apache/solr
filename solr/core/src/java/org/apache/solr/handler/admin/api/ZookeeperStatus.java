@@ -141,7 +141,7 @@ public class ZookeeperStatus extends AdminAPIBase implements ZooKeeperStatusApi 
     response.errors = (List<String>) zkStatus.get("errors");
     response.details = new ArrayList<>();
     for (Object detail : (List<Object>) zkStatus.get("details")) {
-      final var server = new ZooKeeperStatusResponse.ServerStatus();
+      final var server = new ZooKeeperStatusResponse.ZooKeeperServerStatus();
       for (Map.Entry<String, Object> entry : ((Map<String, Object>) detail).entrySet()) {
         switch (entry.getKey()) {
           case "host" -> server.host = (String) entry.getValue();

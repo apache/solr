@@ -26,7 +26,7 @@ limitations under the License.
         </a>
       </div>
 
-      <div class="zookeeper-status">Status: <span class="zkstatus-{{zkState.status}}">{{zkState.status}}</span></div>
+      <div class="zookeeper-status">Status: <span class="zkstatus-{{zkState.health}}">{{zkState.health}}</span></div>
       <div class="zookeeper-errors" ng-show="zkState.errors">
         Errors:
         <ul>

@@ -108,6 +108,10 @@ public class AdminUiNodeScreensTest extends AdminUiTestBase {
     // the embedded test ensemble is a single standalone zookeeper reported green
     waitForTextContains(By.cssSelector(".zookeeper-status"), "green");
     waitForPageContains("Ensemble size: 1");
+    // per-server rows come from the server's 'mntr' output, passed through as dynamic properties
+    waitForTextContains(
+        By.xpath("//table[@id='zk-table']//tr[td[1][normalize-space()='zk_server_state']]/td[2]"),
+        "standalone");
     assertNoSevereConsoleErrors();
   }
 

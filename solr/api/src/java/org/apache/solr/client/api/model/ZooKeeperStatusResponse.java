@@ -50,14 +50,14 @@ public class ZooKeeperStatusResponse extends SolrJerseyResponse {
   @JsonProperty public List<String> errors;
 
   /** One entry per ZooKeeper server checked. */
-  @JsonProperty public List<ServerStatus> details;
+  @JsonProperty public List<ZooKeeperServerStatus> details;
 
   /**
    * Status of a single ZooKeeper server. Besides the fields below, each entry carries the key/value
    * pairs the server reported for its 'mntr' and 'conf' commands (e.g. {@code zk_server_state},
    * {@code zk_version}, {@code clientPort}), which vary by ZooKeeper version.
    */
-  public static class ServerStatus {
+  public static class ZooKeeperServerStatus {
     /** host:port of the ZooKeeper server's client port. */
     @JsonProperty public String host;
 
