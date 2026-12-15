@@ -71,6 +71,21 @@ public class ZookeeperStatus extends AdminAPIBase implements ZooKeeperStatusApi 
   @Override
   @PermissionName(CONFIG_READ_PERM)
   public ZooKeeperStatusResponse getZooKeeperStatus() {
+    return toResponse(fetchZkStatus());
+  }
+
+  /**
+   * Serves the v1 {@code /admin/zookeeper/status} API, which nests the same data under {@code
+   * zkStatus} and reports {@link ZooKeeperStatusResponse#health} as {@code status} and {@link
+   * ZooKeeperStatusResponse#problems} as {@code errors}.
+   */
+  public static void invokeWithV1Params(
+      CoreContainer coreContainer, SolrQueryRequest req, SolrQueryResponse rsp) {
+    rsp.add("zkStatus", new ZookeeperStatus(coreContainer, req, rsp).fetchZkStatus());
+  }
+
+  /** Checks the ensemble Solr is connected to and returns the status in the v1 map format. */
+  private Map<String, Object> fetchZkStatus() {
     if (!coreContainer.isZooKeeperAware()) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST,
@@ -89,46 +104,7 @@ public class ZookeeperStatus extends AdminAPIBase implements ZooKeeperStatusApi 
         log.warn("{} - Continuing with static connection string", e.toString());
       }
     }
-    return toResponse(getZkStatus(zkHost, dynConfig));
-  }
-
-  /**
-   * Serves the v1 {@code /admin/zookeeper/status} API, which nests the same data under {@code
-   * zkStatus} and reports {@link ZooKeeperStatusResponse#health} as {@code status} and {@link
-   * ZooKeeperStatusResponse#problems} as {@code errors}.
-   */
-  public static void invokeWithV1Params(
-      CoreContainer coreContainer, SolrQueryRequest req, SolrQueryResponse rsp) {
-    final var response = new ZookeeperStatus(coreContainer, req, rsp).getZooKeeperStatus();
-    rsp.add("zkStatus", toV1Map(response));
-  }
-
-  /** Converts a v2 response back into the map the v1 API has always returned. */
-  static Map<String, Object> toV1Map(ZooKeeperStatusResponse response) {
-    final Map<String, Object> zkStatus = new HashMap<>();
-    zkStatus.put("ensembleSize", response.ensembleSize);
-    zkStatus.put("zkHost", response.zkHost);
-    final List<Object> details = new ArrayList<>();
-    for (var server : response.details) {
-      final Map<String, Object> stat = new HashMap<>();
-      stat.put("host", server.host);
-      stat.put("ok", server.ok);
-      stat.putAll(server.unknownProperties());
-      if (server.role != null) {
-        stat.put("role", server.role);
-      }
-      details.add(stat);
-    }
-    zkStatus.put("details", details);
-    zkStatus.put("dynamicReconfig", response.dynamicReconfig);
-    if (response.mode != null) {
-      zkStatus.put("mode", response.mode);
-    }
-    zkStatus.put("status", response.health);
-    if (response.problems != null) {
-      zkStatus.put("errors", response.problems);
-    }
-    return zkStatus;
+    return getZkStatus(zkHost, dynConfig);
   }
 
   @SuppressWarnings("unchecked")
@@ -165,8 +141,7 @@ public class ZookeeperStatus extends AdminAPIBase implements ZooKeeperStatusApi 
    * @param zkDynamicConfig list of zk dynamic config objects
    * @return map of zookeeper config and status per zk host
    */
-  @SuppressWarnings({"unchecked"})
-  protected Map<String, Object> getZkStatus(String zkHost, ZkDynamicConfig zkDynamicConfig) {
+  Map<String, Object> getZkStatus(String zkHost, ZkDynamicConfig zkDynamicConfig) {
     final ZkDynamicConfig hostsFromConnectionString = ZkDynamicConfig.fromZkConnectString(zkHost);
     final ZkDynamicConfig zookeepers;
     boolean dynamicReconfig;
@@ -226,10 +201,9 @@ public class ZookeeperStatus extends AdminAPIBase implements ZooKeeperStatusApi 
     for (ZkDynamicConfig.Server zk : zookeepers.getServers()) {
       final String zkClientHostPort = zk.resolveClientPortAddress() + ":" + zk.clientPort;
       try {
-        Map<String, Object> stat = monitorZookeeper(zkClientHostPort);
-        if (stat.containsKey("errors")) {
-          errors.addAll((List<String>) stat.get("errors"));
-          stat.remove("errors");
+        Map<String, Object> stat = monitorZookeeper(zkClientHostPort, errors);
+        if (Boolean.TRUE.equals(stat.get("ok"))) {
+          numOk++;
         }
         details.add(stat);
         String state = String.valueOf(stat.get("zk_server_state"));
@@ -258,11 +232,6 @@ public class ZookeeperStatus extends AdminAPIBase implements ZooKeeperStatusApi 
       }
     }
     zkStatus.put("details", details);
-    numOk =
-        (int)
-            details.stream()
-                .filter(m -> ((boolean) ((HashMap<String, Object>) m).get("ok")))
-                .count();
     zkStatus.put("dynamicReconfig", dynamicReconfig);
     if (followers + leaders > 0 && standalone > 0) {
       status = STATUS_RED;
@@ -329,9 +298,14 @@ public class ZookeeperStatus extends AdminAPIBase implements ZooKeeperStatusApi 
     return zkStatus;
   }
 
-  protected Map<String, Object> monitorZookeeper(String zkHostPort) throws SolrException {
+  /**
+   * Fetches the 'ruok', 'mntr' and 'conf' output of one ZooKeeper server. Unexpected lines are
+   * appended to {@code errors} only if all three commands succeed.
+   */
+  Map<String, Object> monitorZookeeper(String zkHostPort, List<String> errors)
+      throws SolrException {
     Map<String, Object> obj = new HashMap<>();
-    List<String> errors = new ArrayList<>();
+    List<String> parseErrors = new ArrayList<>();
     obj.put("host", zkHostPort);
     List<String> lines = getZkRawResponse(zkHostPort, "ruok");
     validateZkRawResponse(lines, zkHostPort, "ruok");
@@ -351,7 +325,7 @@ public class ZookeeperStatus extends AdminAPIBase implements ZooKeeperStatusApi 
                 zkHostPort,
                 line);
         log.warn(err);
-        errors.add(err);
+        parseErrors.add(err);
       }
     }
     lines = getZkRawResponse(zkHostPort, "conf");
@@ -368,10 +342,10 @@ public class ZookeeperStatus extends AdminAPIBase implements ZooKeeperStatusApi 
                 zkHostPort,
                 line);
         log.warn(err);
-        errors.add(err);
+        parseErrors.add(err);
       }
     }
-    obj.put("errors", errors);
+    errors.addAll(parseErrors);
     return obj;
   }
 
@@ -383,7 +357,7 @@ public class ZookeeperStatus extends AdminAPIBase implements ZooKeeperStatusApi 
    * @param fourLetterWordCommand the custom 4-letter command to send to Zookeeper
    * @return a list of lines returned from Zookeeper
    */
-  protected List<String> getZkRawResponse(String zkHostPort, String fourLetterWordCommand) {
+  List<String> getZkRawResponse(String zkHostPort, String fourLetterWordCommand) {
     String[] hostPort = zkHostPort.split(":");
     String host = hostPort[0];
     int port = ZOOKEEPER_DEFAULT_PORT;
@@ -417,10 +391,9 @@ public class ZookeeperStatus extends AdminAPIBase implements ZooKeeperStatusApi 
    * @param response the lines
    * @param zkHostPort the host
    * @param fourLetterWordCommand the 4lw command
-   * @return true if validation succeeds
    * @throws SolrException if validation fails
    */
-  protected boolean validateZkRawResponse(
+  void validateZkRawResponse(
       List<String> response, String zkHostPort, String fourLetterWordCommand) {
     if (response == null
         || response.isEmpty()
@@ -444,6 +417,5 @@ public class ZookeeperStatus extends AdminAPIBase implements ZooKeeperStatusApi 
           SolrException.ErrorCode.SERVER_ERROR,
           "Zookeeper " + zkHostPort + " is not currently serving requests.");
     }
-    return true;
   }
 }

@@ -88,7 +88,16 @@ public class ZookeeperStatusTest extends SolrTestCase {
             "Could not execute mntr towards ZK host zoo3:2181. Add this line to the 'zoo.cfg' configuration file on each zookeeper node: '4lw.commands.whitelist=mntr,conf,ruok'. See also chapter 'Setting Up an External ZooKeeper Ensemble' in the Solr Reference Guide."],
           "status":"yellow"}""";
     assertEquals(expected, JSONUtil.toJSON(mockStatus));
-    assertEquals(expected, v1JsonViaV2Response(mockStatus));
+
+    final var response = zkStatusApi.toResponse(mockStatus);
+    assertEquals("yellow", response.health);
+    assertEquals(mockStatus.get("errors"), response.problems);
+    assertEquals(3, response.details.size());
+    final var zoo1 = response.details.get(0);
+    assertEquals("zoo1:2181", zoo1.host);
+    assertTrue(zoo1.ok);
+    assertEquals("participant", zoo1.role);
+    assertEquals("1", zoo1.unknownProperties().get("zk_avg_latency"));
   }
 
   @Test(expected = SolrException.class)
@@ -145,7 +154,6 @@ public class ZookeeperStatusTest extends SolrTestCase {
           "errors":["Leader reports 2 followers, but we only found 0. Please check zkHost configuration"],
           "status":"red"}""";
     assertEquals(expected, JSONUtil.toJSON(mockStatus));
-    assertEquals(expected, v1JsonViaV2Response(mockStatus));
   }
 
   @Test
@@ -183,7 +191,6 @@ public class ZookeeperStatusTest extends SolrTestCase {
           "zkHost":"Zoo1:2181",
           "status":"green"}""";
     assertEquals(expected, JSONUtil.toJSON(mockStatus));
-    assertEquals(expected, v1JsonViaV2Response(mockStatus));
   }
 
   /**
@@ -194,15 +201,9 @@ public class ZookeeperStatusTest extends SolrTestCase {
   private static ZookeeperStatus withRawResponses(Map<String, List<String>> responses) {
     return new ZookeeperStatus(null, null, null) {
       @Override
-      protected List<String> getZkRawResponse(String zkHostPort, String fourLetterWordCommand) {
+      List<String> getZkRawResponse(String zkHostPort, String fourLetterWordCommand) {
         return responses.getOrDefault(zkHostPort + " " + fourLetterWordCommand, List.of());
       }
     };
-  }
-
-  /** Round-trips a status map through the v2 response, as the v1 handler does, back to JSON. */
-  private static String v1JsonViaV2Response(Map<String, Object> zkStatus) {
-    final var response = new ZookeeperStatus(null, null, null).toResponse(zkStatus);
-    return JSONUtil.toJSON(ZookeeperStatus.toV1Map(response));
   }
 }

@@ -24,7 +24,7 @@ import org.junit.BeforeClass;
 import org.junit.ClassRule;
 import org.junit.Test;
 
-/** The v2 ZooKeeper status API is only registered in SolrCloud mode. */
+/** The v2 ZooKeeper status API rejects requests outside SolrCloud mode. */
 public class ZookeeperStatusStandaloneAPITest extends SolrTestCase {
 
   @ClassRule public static final SolrJettyTestRule solrTestRule = new SolrJettyTestRule();
@@ -35,11 +35,12 @@ public class ZookeeperStatusStandaloneAPITest extends SolrTestCase {
   }
 
   @Test
-  public void testNotFoundInStandaloneMode() {
+  public void testBadRequestInStandaloneMode() {
     final var request = new ZookeeperStatusApi.GetZooKeeperStatus();
     final var ex =
         expectThrows(
             RemoteSolrException.class, () -> request.process(solrTestRule.getAdminClient()));
-    assertEquals(404, ex.code());
+    assertEquals(400, ex.code());
+    assertTrue(ex.getMessage(), ex.getMessage().contains("only available in Cloud mode"));
   }
 }

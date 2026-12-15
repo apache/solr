@@ -16,6 +16,10 @@
  */
 package org.apache.solr.handler.admin;
 
+import java.util.Collection;
+import java.util.List;
+import org.apache.solr.api.Api;
+import org.apache.solr.api.JerseyResource;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.handler.RequestHandlerBase;
 import org.apache.solr.handler.admin.api.ZookeeperStatus;
@@ -49,6 +53,21 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
   @Override
   public void handleRequestBody(SolrQueryRequest req, SolrQueryResponse rsp) {
     ZookeeperStatus.invokeWithV1Params(cores, req, rsp);
+  }
+
+  @Override
+  public Boolean registerV2() {
+    return Boolean.TRUE;
+  }
+
+  @Override
+  public Collection<Api> getApis() {
+    return List.of();
+  }
+
+  @Override
+  public Collection<Class<? extends JerseyResource>> getJerseyResources() {
+    return List.of(ZookeeperStatus.class);
   }
 
   @Override
