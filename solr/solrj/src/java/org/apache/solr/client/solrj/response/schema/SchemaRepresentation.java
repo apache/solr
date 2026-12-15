@@ -19,6 +19,7 @@ package org.apache.solr.client.solrj.response.schema;
 import java.util.List;
 import java.util.Map;
 import org.apache.solr.client.solrj.request.schema.FieldTypeDefinition;
+import org.apache.solr.client.solrj.request.schema.SchemaRequest;
 
 public class SchemaRepresentation {
 
@@ -37,6 +38,8 @@ public class SchemaRepresentation {
   private List<FieldTypeDefinition> fieldTypes;
 
   private List<Map<String, Object>> copyFields;
+
+  private Map<String, Object> metadata;
 
   public String getName() {
     return name;
@@ -100,5 +103,19 @@ public class SchemaRepresentation {
 
   public void setCopyFields(List<Map<String, Object>> copyFields) {
     this.copyFields = copyFields;
+  }
+
+  /**
+   * The metadata of the schema itself.
+   *
+   * @return the metadata, or null if the schema has none or the request did not ask for it
+   * @see SchemaRequest#setIncludeMetadata(boolean)
+   */
+  public Map<String, Object> getMetadata() {
+    return metadata;
+  }
+
+  public void setMetadata(Map<String, Object> metadata) {
+    this.metadata = metadata;
   }
 }
