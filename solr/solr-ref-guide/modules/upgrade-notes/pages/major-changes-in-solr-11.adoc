@@ -36,8 +36,7 @@ If only `clientPort` is configured, that port becomes `secureClientPort`; explic
 The secure listener rejects plaintext clients by default.
 
 For joining Solr nodes, add `-Dzookeeper.client.secure=true` to `SOLR_OPTS`; for command-line clients, add it to `SOLR_TOOL_OPTS`.
-With this explicit switch, missing ZooKeeper client TLS settings default from the existing client SSL settings (`javax.net.ssl.*` / `SOLR_SSL_CLIENT_*`, falling back to `SOLR_SSL_*`).
-Explicit ZooKeeper TLS overrides, including password-file settings, remain supported.
+With this explicit switch, ZooKeeper client TLS settings come from the existing client SSL settings (`javax.net.ssl.*` / `SOLR_SSL_CLIENT_*`, falling back to `SOLR_SSL_*`).
 See xref:getting-started:tutorial-securing-solr.adoc[] for a complete example.
 
 HTTPS does not automatically enable TLS for clients connecting to an external ZooKeeper ensemble; that ensemble's configuration remains unchanged and must be managed independently.

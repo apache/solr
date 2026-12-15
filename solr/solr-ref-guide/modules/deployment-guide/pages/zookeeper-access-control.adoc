@@ -242,14 +242,12 @@ Below examples are for `digest` scheme.
 
 NOTE: These examples build `SOLR_ZK_CREDS_AND_ACLS` to control credentials and ACLs.
 Configure transport encryption separately: set `-Dzookeeper.client.secure=true` in `SOLR_OPTS` for joining Solr nodes and `SOLR_TOOL_OPTS` for CLI commands.
-With that explicit switch, Solr derives missing ZooKeeper client TLS settings from the existing `javax.net.ssl.*` settings, populated by `SOLR_SSL_CLIENT_*` settings (falling back to `SOLR_SSL_*`).
-Explicit `zookeeper.ssl.*` settings, including password-file settings, take precedence, and hostname verification defaults to `SOLR_SSL_CHECK_PEER_NAME`.
+With that explicit switch, Solr derives the ZooKeeper client TLS settings from the existing `javax.net.ssl.*` settings, populated by `SOLR_SSL_CLIENT_*` settings (falling back to `SOLR_SSL_*`).
+Hostname verification follows `SOLR_SSL_CHECK_PEER_NAME`.
 When embedded ZooKeeper starts with Solr HTTPS enabled, Solr secures its client listener with the HTTPS SSL settings and credential providers, in memory at startup, without rewriting `zoo.cfg`, creating password files, or editing the include file.
 HTTPS alone does not enable TLS for an external ensemble or its clients; configure TLS on the ensemble independently.
 This covers ZooKeeper client connections, not quorum or election traffic.
 The server defaults to `ssl.clientAuth=none`; digest credentials and ACLs remain separate from TLS.
-ZooKeeper client-certificate authentication (`ssl.clientAuth=need` or `want`) requires a truststore containing trusted certificate entries.
-Use trusted certificate entries also when selecting a native ZooKeeper TLS provider or enabling `zookeeper.ssl.allowReverseDnsLookup`.
 
 * xref:#through-system-properties[System Properties]
 * xref:#through-a-file[Through a File]

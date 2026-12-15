@@ -199,7 +199,6 @@ Here, port 9983 is a `secureClientPort`, so it accepts TLS only and rejects plai
 
 The explicit `-Dzookeeper.client.secure=true` settings in the include file enable TLS for node 2's ZooKeeper client (`SOLR_OPTS`) and command-line ZooKeeper clients (`SOLR_TOOL_OPTS`).
 These clients reuse the outbound SSL settings, including the truststore and hostname verification configured above.
-Explicit ZooKeeper TLS settings, including password-file settings, take precedence over the derived defaults.
 ZooKeeper client certificates are not required by default (`ssl.clientAuth=none`); the digest credentials and ACLs configured later control access to ZooKeeper data separately.
 
 IMPORTANT: HTTPS does not enable ZooKeeper client TLS when a Solr node joins an external ensemble with `-z`/`--zk-host`.

@@ -187,12 +187,6 @@ grant {
 
   permission java.io.FilePermission "${javax.net.ssl.trustStore}", "read,readlink";
 
-  // Optional ZooKeeper overrides supplied as JVM properties.
-  permission java.io.FilePermission "${zookeeper.ssl.keyStore.location}", "read,readlink";
-  permission java.io.FilePermission "${zookeeper.ssl.keyStore.passwordPath}", "read,readlink";
-  permission java.io.FilePermission "${zookeeper.ssl.trustStore.location}", "read,readlink";
-  permission java.io.FilePermission "${zookeeper.ssl.trustStore.passwordPath}", "read,readlink";
-
   permission java.io.FilePermission "${solr.jetty.keystoreParentPath}", "read,readlink";
   permission java.io.FilePermission "${javax.net.ssl.keyStoreParentPath}", "read,readlink";
 
