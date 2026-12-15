@@ -27,10 +27,10 @@ limitations under the License.
       </div>
 
       <div class="zookeeper-status">Status: <span class="zkstatus-{{zkState.health}}">{{zkState.health}}</span></div>
-      <div class="zookeeper-errors" ng-show="zkState.errors">
+      <div class="zookeeper-errors" ng-show="zkState.problems">
         Errors:
         <ul>
-          <li ng-repeat="error in zkState.errors">{{error}}</li>
+          <li ng-repeat="error in zkState.problems">{{error}}</li>
         </ul>
       </div>
       <div>ZK connection string: {{zkState.zkHost}}</div>

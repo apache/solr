@@ -27,7 +27,7 @@ import java.util.Map;
  * Response of {@link org.apache.solr.client.api.endpoint.ZooKeeperStatusApi#getZooKeeperStatus()}.
  *
  * <p>The corresponding v1 API nests these fields under {@code zkStatus} and reports {@link #health}
- * as {@code status}.
+ * as {@code status} and {@link #problems} as {@code errors}.
  */
 public class ZooKeeperStatusResponse extends SolrJerseyResponse {
 
@@ -46,8 +46,11 @@ public class ZooKeeperStatusResponse extends SolrJerseyResponse {
   /** Overall health of the ensemble: "green", "yellow" or "red". */
   @JsonProperty public String health;
 
-  /** Problems found with the ensemble; absent when there are none. */
-  @JsonProperty public List<String> errors;
+  /**
+   * Problems found with the ensemble; absent when there are none. Unlike {@link #error}, these do
+   * not mean the request failed.
+   */
+  @JsonProperty public List<String> problems;
 
   /** One entry per ZooKeeper server checked. */
   @JsonProperty public List<ZooKeeperServerStatus> details;

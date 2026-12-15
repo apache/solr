@@ -40,7 +40,7 @@ public class ZookeeperStatusAPITest extends SolrCloudTestCase {
     assertEquals("standalone", response.mode);
     assertEquals(Integer.valueOf(1), response.ensembleSize);
     assertNotNull(response.zkHost);
-    assertNull(response.errors);
+    assertNull(response.problems);
     assertEquals(1, response.details.size());
     final var server = response.details.get(0);
     assertEquals(Boolean.TRUE, server.ok);

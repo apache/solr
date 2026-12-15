@@ -94,7 +94,8 @@ public class ZookeeperStatus extends AdminAPIBase implements ZooKeeperStatusApi 
 
   /**
    * Serves the v1 {@code /admin/zookeeper/status} API, which nests the same data under {@code
-   * zkStatus} and reports {@link ZooKeeperStatusResponse#health} as {@code status}.
+   * zkStatus} and reports {@link ZooKeeperStatusResponse#health} as {@code status} and {@link
+   * ZooKeeperStatusResponse#problems} as {@code errors}.
    */
   public static void invokeWithV1Params(
       CoreContainer coreContainer, SolrQueryRequest req, SolrQueryResponse rsp) {
@@ -124,8 +125,8 @@ public class ZookeeperStatus extends AdminAPIBase implements ZooKeeperStatusApi 
       zkStatus.put("mode", response.mode);
     }
     zkStatus.put("status", response.health);
-    if (response.errors != null) {
-      zkStatus.put("errors", response.errors);
+    if (response.problems != null) {
+      zkStatus.put("errors", response.problems);
     }
     return zkStatus;
   }
@@ -138,7 +139,7 @@ public class ZookeeperStatus extends AdminAPIBase implements ZooKeeperStatusApi 
     response.mode = (String) zkStatus.get("mode");
     response.dynamicReconfig = (Boolean) zkStatus.get("dynamicReconfig");
     response.health = (String) zkStatus.get("status");
-    response.errors = (List<String>) zkStatus.get("errors");
+    response.problems = (List<String>) zkStatus.get("errors");
     response.details = new ArrayList<>();
     for (Object detail : (List<Object>) zkStatus.get("details")) {
       final var server = new ZooKeeperStatusResponse.ZooKeeperServerStatus();
@@ -399,7 +400,9 @@ public class ZookeeperStatus extends AdminAPIBase implements ZooKeeperStatusApi 
       out.print(fourLetterWordCommand);
       out.flush();
       List<String> response = in.lines().collect(Collectors.toList());
-      log.debug("Got response from ZK on host {} and port {}: {}", host, port, response);
+      if (log.isDebugEnabled()) {
+        log.debug("Got response from ZK on host {} and port {}: {}", host, port, response);
+      }
       return response;
     } catch (IOException e) {
       throw new SolrException(
