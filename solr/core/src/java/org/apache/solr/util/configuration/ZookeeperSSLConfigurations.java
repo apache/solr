@@ -42,6 +42,10 @@ public final class ZookeeperSSLConfigurations {
    * {@code secureClientPort} is already set, the plaintext {@code clientPort} becomes the secure
    * one. ZooKeeper publishes these settings as {@code zookeeper.}-prefixed system properties when
    * it parses them, which the server and this node's client then read.
+   *
+   * <p>Only client connections are secured. TODO SOLR-18094: an embedded ensemble also needs quorum
+   * TLS ({@code sslQuorum=true}, {@code ssl.quorum.*} from the same stores, and {@code
+   * ssl.quorum.hostnameVerification} from {@code SOLR_SSL_CHECK_PEER_NAME}), derived here.
    */
   public static void configureServer(Properties props) {
     String clientPort = props.getProperty("clientPort");
