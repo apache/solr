@@ -36,7 +36,7 @@ public class ZookeeperStatusHandlerTest extends SolrCloudTestCase {
   }
 
   /*
-   Test the monitoring endpoint, used in the Cloud => ZkStatus Admin UI screen
+   Test the v1 monitoring endpoint; the Cloud => ZkStatus Admin UI screen uses the v2 API instead
    NOTE: We do not currently test with multiple zookeepers, but the only difference is that there are multiple "details" objects and mode is "ensemble"...
   */
   @Test
