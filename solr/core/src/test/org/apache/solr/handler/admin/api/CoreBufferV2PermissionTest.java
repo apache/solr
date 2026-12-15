@@ -21,14 +21,17 @@ import java.util.List;
 import java.util.Map;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest;
-import org.apache.solr.client.solrj.request.V2Request;
+import org.apache.solr.client.solrj.request.CoresApi;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.security.Sha256AuthenticationProvider;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
-/** Checks the authorization boundary of the migrated node/core mutations. */
+/**
+ * Checks that {@link RequestBufferUpdates} and {@link RequestApplyCoreUpdates} need
+ * core-admin-edit.
+ */
 public class CoreBufferV2PermissionTest extends SolrCloudTestCase {
   private static final String PASSWORD = "pwd";
 
@@ -61,24 +64,17 @@ public class CoreBufferV2PermissionTest extends SolrCloudTestCase {
 
   @Test
   public void testEditPermissionRequired() {
-    for (String[] example :
-        new String[][] {
-          {"/cores/missingCore/request-buffer-updates", "{}"},
-          {"/cores/missingCore/request-apply-updates", "{}"}
-        }) {
-      assertEquals(example[0], 403, execute(example, "reader").code());
-      // Editor gets through authorization to the resource's own missing-input/core validation.
-      assertEquals(example[0], 404, execute(example, "editor").code());
+    for (String user : new String[] {"reader", "editor"}) {
+      // Editors pass authorization and reach the API's own missing-core check.
+      final int expected = "reader".equals(user) ? 403 : 404;
+      final SolrRequest<?> buffer = new CoresApi.RequestBufferUpdates("missingCore");
+      final SolrRequest<?> apply = new CoresApi.RequestApplyCoreUpdates("missingCore");
+      for (SolrRequest<?> request : List.of(buffer, apply)) {
+        request.setBasicAuthCredentials(user, PASSWORD);
+        final var error =
+            expectThrows(RemoteSolrException.class, () -> request.process(cluster.getSolrClient()));
+        assertEquals(user + " " + request.getPath(), expected, error.code());
+      }
     }
-  }
-
-  private static RemoteSolrException execute(String[] example, String user) {
-    final var request =
-        new V2Request.Builder(example[0])
-            .withMethod(SolrRequest.METHOD.POST)
-            .withPayload(example[1])
-            .build();
-    request.setBasicAuthCredentials(user, PASSWORD);
-    return expectThrows(RemoteSolrException.class, () -> request.process(cluster.getSolrClient()));
   }
 }

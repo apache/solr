@@ -28,6 +28,7 @@ import org.apache.solr.common.SolrException.ErrorCode;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.handler.admin.CoreAdminHandler;
+import org.apache.solr.handler.api.V2ApiUtils;
 import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
@@ -36,9 +37,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * V2 API for the v1 /admin/cores?action=requestbufferupdates command.
+ * V2 API implementation for asking a core to start buffering updates.
  *
- * <p>This API is equivalent to the v1 CoreAdmin 'requestBufferUpdates' command.
+ * <p>This API is equivalent to the v1 /admin/cores?action=REQUESTBUFFERUPDATES command.
  */
 public class RequestBufferUpdates extends CoreAdminAPIBase implements RequestBufferUpdatesApi {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
@@ -57,35 +58,57 @@ public class RequestBufferUpdates extends CoreAdminAPIBase implements RequestBuf
   public CoreUpdateBufferResponse requestBufferUpdates(String coreName, String asyncId)
       throws Exception {
     ensureRequiredParameterProvided(NAME, coreName);
-    if (!coreContainer.isZooKeeperAware()) {
-      throw new SolrException(ErrorCode.BAD_REQUEST, "Only valid for SolrCloud");
-    }
+    validateCloudCoreWithUpdateLog(coreContainer, coreName);
 
     final var response = instantiateJerseyResponse(CoreUpdateBufferResponse.class);
     response.requestId = asyncId;
     return runCoreTask(
-        response, coreName, asyncId, "requestbufferupdates", () -> buffer(coreName, false));
+        response, coreName, asyncId, "requestbufferupdates", () -> bufferUpdates(coreName));
   }
 
-  public CoreUpdateBufferResponse bufferFromV1(String coreName) {
-    return buffer(coreName, true);
+  /**
+   * Handles a v1 REQUESTBUFFERUPDATES request.
+   *
+   * <p>v1 never required SolrCloud or validated the update log up front, so it skips {@link
+   * #validateCloudCoreWithUpdateLog}.
+   */
+  public static void invokeWithV1Params(
+      CoreContainer coreContainer,
+      CoreAdminHandler.CoreAdminAsyncTracker coreAdminAsyncTracker,
+      SolrQueryRequest req,
+      SolrQueryResponse rsp) {
+    final String coreName = req.getParams().required().get(NAME);
+    final var api = new RequestBufferUpdates(req, rsp, coreContainer, coreAdminAsyncTracker);
+    V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, api.bufferUpdates(coreName));
   }
 
-  private CoreUpdateBufferResponse buffer(String coreName, boolean legacy) {
+  /**
+   * Rejects requests that can never succeed, so that async requests fail before a task is queued.
+   */
+  static void validateCloudCoreWithUpdateLog(CoreContainer coreContainer, String coreName) {
+    if (!coreContainer.isZooKeeperAware()) {
+      throw new SolrException(ErrorCode.BAD_REQUEST, "Only valid for SolrCloud");
+    }
+    try (SolrCore core = coreContainer.getCore(coreName)) {
+      if (core == null) {
+        throw new SolrException(ErrorCode.NOT_FOUND, "Core [" + coreName + "] not found");
+      }
+      if (core.getUpdateHandler().getUpdateLog() == null) {
+        throw new SolrException(ErrorCode.BAD_REQUEST, "Core [" + coreName + "] has no update log");
+      }
+    }
+  }
+
+  private CoreUpdateBufferResponse bufferUpdates(String coreName) {
     log.info("Starting to buffer updates on core: {}", coreName);
     try (SolrCore core = coreContainer.getCore(coreName)) {
       if (core == null) {
-        throw new SolrException(
-            legacy ? ErrorCode.BAD_REQUEST : ErrorCode.NOT_FOUND,
-            "Core [" + coreName + "] does not exist");
+        throw new SolrException(ErrorCode.BAD_REQUEST, "Core [" + coreName + "] does not exist");
       }
       UpdateLog updateLog = core.getUpdateHandler().getUpdateLog();
-      if (!legacy && updateLog == null) {
-        throw new SolrException(ErrorCode.BAD_REQUEST, "Core [" + coreName + "] has no update log");
-      }
       if (updateLog.getState() != UpdateLog.State.ACTIVE) {
         throw new SolrException(
-            SolrException.ErrorCode.SERVER_ERROR, "Core " + coreName + " not in active state");
+            ErrorCode.SERVER_ERROR, "Core " + coreName + " not in active state");
       }
       updateLog.bufferUpdates();
       var result = new CoreUpdateBufferResponse();
@@ -95,8 +118,7 @@ public class RequestBufferUpdates extends CoreAdminAPIBase implements RequestBuf
     } catch (SolrException e) {
       throw e;
     } catch (Throwable e) {
-      throw new SolrException(
-          SolrException.ErrorCode.SERVER_ERROR, "Could not start buffering updates", e);
+      throw new SolrException(ErrorCode.SERVER_ERROR, "Could not start buffering updates", e);
     }
   }
 }

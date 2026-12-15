@@ -172,12 +172,9 @@ public enum CoreAdminOperation implements CoreAdminOp {
   REQUESTBUFFERUPDATES_OP(
       REQUESTBUFFERUPDATES,
       it -> {
-        String coreName = it.req.getParams().required().get(CoreAdminParams.NAME);
         try {
-          var api =
-              new RequestBufferUpdates(
-                  it.req, it.rsp, it.handler.coreContainer, it.handler.getCoreAdminAsyncTracker());
-          V2ApiUtils.squashIntoSolrResponseWithoutHeader(it.rsp, api.bufferFromV1(coreName));
+          RequestBufferUpdates.invokeWithV1Params(
+              it.handler.coreContainer, it.handler.getCoreAdminAsyncTracker(), it.req, it.rsp);
         } finally {
           it.req.close();
         }
@@ -185,12 +182,9 @@ public enum CoreAdminOperation implements CoreAdminOp {
   REQUESTAPPLYUPDATES_OP(
       REQUESTAPPLYUPDATES,
       it -> {
-        String coreName = it.req.getParams().required().get(CoreAdminParams.NAME);
         try {
-          var api =
-              new RequestApplyCoreUpdates(
-                  it.req, it.rsp, it.handler.coreContainer, it.handler.getCoreAdminAsyncTracker());
-          V2ApiUtils.squashIntoSolrResponseWithoutHeader(it.rsp, api.applyFromV1(coreName));
+          RequestApplyCoreUpdates.invokeWithV1Params(
+              it.handler.coreContainer, it.handler.getCoreAdminAsyncTracker(), it.req, it.rsp);
         } finally {
           it.req.close();
         }
@@ -235,9 +229,7 @@ public enum CoreAdminOperation implements CoreAdminOp {
         } else {
           log()
               .warn(
-                  "zkController is null in"
-                      + " CoreAdminHandler.handleRequestInternal:REJOINLEADERELECTION. No action"
-                      + " taken.");
+                  "zkController is null in CoreAdminHandler.handleRequestInternal:REJOINLEADERELECTION. No action taken.");
         }
       }),
   BACKUPCORE_OP(BACKUPCORE, new BackupCoreOp()),

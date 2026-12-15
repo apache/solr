@@ -14,43 +14,35 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
 package org.apache.solr.handler.admin.api;
 
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.util.concurrent.Future;
+import org.apache.solr.SolrTestCase;
 import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrCore;
+import org.apache.solr.request.SolrQueryRequest;
+import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.update.UpdateHandler;
 import org.apache.solr.update.UpdateLog;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
-public class CoreBufferApplyInterruptionTest extends SolrTestCaseJ4 {
+/** How {@link RequestApplyCoreUpdates} reports a replay interrupted while waiting. */
+public class RequestApplyCoreUpdatesInterruptionTest extends SolrTestCase {
+
   @BeforeClass
   public static void checkMockito() {
-    assumeWorkingMockito();
+    SolrTestCaseJ4.assumeWorkingMockito();
   }
 
   @Test
-  public void testV1KeepsEmptyResultOnReplayInterruption() throws Exception {
-    final var api = createInterruptedApply();
-    try {
-      final var response = api.applyFromV1("core");
-      assertNull(response.core);
-      assertNull(response.status);
-      assertTrue(Thread.currentThread().isInterrupted());
-    } finally {
-      Thread.interrupted();
-    }
-  }
-
-  @Test
-  public void testV2PropagatesReplayInterruption() throws Exception {
-    final var api = createInterruptedApply();
+  public void testV2PropagatesInterruption() throws Exception {
+    final var api = new RequestApplyCoreUpdates(null, null, interruptedReplayContainer(), null);
     try {
       expectThrows(InterruptedException.class, () -> api.requestApplyCoreUpdates("core", null));
       assertTrue(Thread.currentThread().isInterrupted());
@@ -59,20 +51,34 @@ public class CoreBufferApplyInterruptionTest extends SolrTestCaseJ4 {
     }
   }
 
-  private static RequestApplyCoreUpdates createInterruptedApply() throws Exception {
+  @Test
+  public void testV1ReturnsEmptyResponseOnInterruption() throws Exception {
+    final var req = mock(SolrQueryRequest.class);
+    when(req.getParams()).thenReturn(new ModifiableSolrParams().set("name", "core"));
+    final var rsp = new SolrQueryResponse();
+    try {
+      RequestApplyCoreUpdates.invokeWithV1Params(interruptedReplayContainer(), null, req, rsp);
+      assertEquals(0, rsp.getValues().size());
+      assertTrue(Thread.currentThread().isInterrupted());
+    } finally {
+      Thread.interrupted();
+    }
+  }
+
+  private static CoreContainer interruptedReplayContainer() throws Exception {
     final var container = mock(CoreContainer.class);
     final var core = mock(SolrCore.class);
     final var handler = mock(UpdateHandler.class);
-    final var log = mock(UpdateLog.class);
+    final var updateLog = mock(UpdateLog.class);
     @SuppressWarnings("unchecked")
     final Future<UpdateLog.RecoveryInfo> replay = mock(Future.class);
     when(container.isZooKeeperAware()).thenReturn(true);
     when(container.getCore("core")).thenReturn(core);
     when(core.getUpdateHandler()).thenReturn(handler);
-    when(handler.getUpdateLog()).thenReturn(log);
-    when(log.getState()).thenReturn(UpdateLog.State.BUFFERING);
-    when(log.applyBufferedUpdates()).thenReturn(replay);
+    when(handler.getUpdateLog()).thenReturn(updateLog);
+    when(updateLog.getState()).thenReturn(UpdateLog.State.BUFFERING);
+    when(updateLog.applyBufferedUpdates()).thenReturn(replay);
     when(replay.get()).thenThrow(new InterruptedException());
-    return new RequestApplyCoreUpdates(null, null, container, null);
+    return container;
   }
 }

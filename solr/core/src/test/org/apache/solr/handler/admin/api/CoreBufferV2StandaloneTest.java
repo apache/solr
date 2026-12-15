@@ -14,23 +14,18 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
 package org.apache.solr.handler.admin.api;
 
 import static org.apache.solr.core.CoreContainer.ALLOW_PATHS_SYSPROP;
 
-import java.util.List;
-import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.SolrTestCase;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest;
+import org.apache.solr.client.solrj.request.CoresApi;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.NodeApi;
-import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.EnvUtils;
-import org.apache.solr.request.SolrQueryRequestBase;
-import org.apache.solr.update.AddUpdateCommand;
-import org.apache.solr.update.UpdateCommand;
 import org.apache.solr.update.UpdateLog;
 import org.apache.solr.util.ExternalPaths;
 import org.apache.solr.util.SolrJettyTestRule;
@@ -38,67 +33,68 @@ import org.junit.BeforeClass;
 import org.junit.ClassRule;
 import org.junit.Test;
 
-public class CoreBufferV2StandaloneTest extends SolrTestCaseJ4 {
-  @ClassRule public static SolrJettyTestRule solrTestRule = new SolrJettyTestRule();
+/**
+ * Checks that {@link RequestBufferUpdates} and {@link RequestApplyCoreUpdates} reject standalone
+ * mode before touching the update log or queueing a task, while v1 keeps working.
+ */
+public class CoreBufferV2StandaloneTest extends SolrTestCase {
+  private static final String CORE_NAME = "standaloneCore";
+
+  @ClassRule public static final SolrJettyTestRule solrTestRule = new SolrJettyTestRule();
 
   @BeforeClass
   public static void setupSolr() throws Exception {
     EnvUtils.setProperty(
         ALLOW_PATHS_SYSPROP, ExternalPaths.SERVER_HOME.toAbsolutePath().toString());
     solrTestRule.startSolr(createTempDir());
-    solrTestRule
-        .newCollection(DEFAULT_TEST_CORENAME)
-        .withConfigSet(ExternalPaths.DEFAULT_CONFIGSET)
-        .create();
+    solrTestRule.newCollection(CORE_NAME).withConfigSet(ExternalPaths.DEFAULT_CONFIGSET).create();
   }
 
   @Test
-  public void testStandaloneCommandsAreRejectedBeforeBufferingOrReplay() throws Exception {
+  public void testStandaloneIsRejected() throws Exception {
     final var client = solrTestRule.getAdminClient();
-    final var container = solrTestRule.getJetty().getCoreContainer();
-    try (var core = container.getCore(DEFAULT_TEST_CORENAME);
-        var req = new SolrQueryRequestBase(core, params())) {
+    try (var core = solrTestRule.getJetty().getCoreContainer().getCore(CORE_NAME)) {
       final var updateLog = core.getUpdateHandler().getUpdateLog();
-      assertNotNull(updateLog);
-      assertEquals(UpdateLog.State.ACTIVE, updateLog.getState());
-      expectStandaloneRejection("request-buffer-updates");
       assertEquals(UpdateLog.State.ACTIVE, updateLog.getState());
 
-      final var legacyBuffer =
+      for (String asyncId : new String[] {null, "standalone-buffer"}) {
+        final var buffer = new CoresApi.RequestBufferUpdates(CORE_NAME);
+        buffer.setAsync(asyncId);
+        assertStandaloneRejection(buffer);
+      }
+      assertEquals(UpdateLog.State.ACTIVE, updateLog.getState());
+
+      final var v1Buffer =
           new GenericSolrRequest(
               SolrRequest.METHOD.GET,
               "/admin/cores",
               SolrRequest.SolrRequestType.ADMIN,
-              params("action", "REQUESTBUFFERUPDATES", "name", DEFAULT_TEST_CORENAME));
-      assertEquals("BUFFERING", legacyBuffer.process(client).getResponse().get("status"));
+              new ModifiableSolrParams()
+                  .set("action", "REQUESTBUFFERUPDATES")
+                  .set("name", CORE_NAME));
+      assertEquals("BUFFERING", v1Buffer.process(client).getResponse().get("status"));
       try {
-        final var add = new AddUpdateCommand(req);
-        add.solrDoc = sdoc("id", "buffered-doc", "_version_", 1L);
-        add.setVersion(1L);
-        add.setFlags(UpdateCommand.BUFFERING);
-        updateLog.add(add);
-
-        expectStandaloneRejection("request-apply-updates");
+        for (String asyncId : new String[] {null, "standalone-apply"}) {
+          final var apply = new CoresApi.RequestApplyCoreUpdates(CORE_NAME);
+          apply.setAsync(asyncId);
+          assertStandaloneRejection(apply);
+        }
         assertEquals(UpdateLog.State.BUFFERING, updateLog.getState());
       } finally {
         updateLog.dropBufferedUpdates();
       }
+
+      for (String taskId : new String[] {"standalone-buffer", "standalone-apply"}) {
+        assertEquals("notfound", new NodeApi.GetCommandStatus(taskId).process(client).status);
+      }
     }
   }
 
-  private static void expectStandaloneRejection(String command) throws Exception {
-    final var client = solrTestRule.getAdminClient();
-    final String taskId = "standalone-" + command;
-    for (ModifiableSolrParams params : List.of(params(), params("async", taskId))) {
-      final var request =
-          new V2Request.Builder("/cores/" + DEFAULT_TEST_CORENAME + "/" + command)
-              .withMethod(SolrRequest.METHOD.POST)
-              .withParams(params)
-              .build();
-      final var error = expectThrows(RemoteSolrException.class, () -> request.process(client));
-      assertEquals(400, error.code());
-      assertTrue(error.getMessage(), error.getMessage().contains("Only valid for SolrCloud"));
-    }
-    assertEquals("notfound", new NodeApi.GetCommandStatus(taskId).process(client).status);
+  private static void assertStandaloneRejection(SolrRequest<?> request) {
+    final var error =
+        expectThrows(
+            RemoteSolrException.class, () -> request.process(solrTestRule.getAdminClient()));
+    assertEquals(400, error.code());
+    assertTrue(error.getMessage(), error.getMessage().contains("Only valid for SolrCloud"));
   }
 }
