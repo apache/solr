@@ -367,10 +367,10 @@
      </meta>
    </dynamicField>
 
-   <dynamicField name="*_s_ns"  type="string"  indexed="true"  stored="false">
+   <dynamicField name="*_s_ns"  type="string"  indexed="true"  stored="false" useDocValuesAsStored="false">
      <meta><str name="dc:description">Sub-field that the currency type uses for the currency code.</str></meta>
    </dynamicField>
-   <dynamicField name="*_l_ns"  type="plong"   indexed="true"  stored="false">
+   <dynamicField name="*_l_ns"  type="plong"   indexed="true"  stored="false" useDocValuesAsStored="false">
      <meta><str name="dc:description">Sub-field that the currency type uses for the amount.</str></meta>
    </dynamicField>
 
