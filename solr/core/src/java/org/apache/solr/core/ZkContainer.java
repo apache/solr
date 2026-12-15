@@ -44,8 +44,8 @@ import org.apache.solr.metrics.SolrMetricProducer;
 import org.apache.solr.metrics.SolrMetricsContext;
 import org.apache.solr.metrics.otel.OtelUnit;
 import org.apache.solr.util.configuration.SSLConfigurationsFactory;
+import org.apache.solr.util.configuration.ZookeeperSSLConfigurations;
 import org.apache.zookeeper.KeeperException;
-import org.apache.zookeeper.client.ZKClientConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -104,9 +104,11 @@ public class ZkContainer {
               config.getSolrHostPort());
       zkServer.parseConfig();
       if (zkServer.isClientSecure()) {
-        System.setProperty(ZKClientConfig.SECURE_CLIENT, "true");
+        SSLConfigurationsFactory.current().init();
+        ZookeeperSSLConfigurations.configureEmbeddedClient();
+      } else {
+        SSLConfigurationsFactory.current().initZooKeeper();
       }
-      SSLConfigurationsFactory.current().initZooKeeper();
       zkServer.start();
 
       // set client from server config if not already set

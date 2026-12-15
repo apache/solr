@@ -17,6 +17,8 @@
 package org.apache.solr.util.configuration;
 
 import java.security.KeyStore;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Properties;
 import org.apache.solr.client.solrj.impl.SolrHttpConstants;
 import org.apache.solr.common.util.EnvUtils;
@@ -24,14 +26,21 @@ import org.apache.zookeeper.ClientCnxnSocketNetty;
 import org.apache.zookeeper.client.ZKClientConfig;
 import org.apache.zookeeper.server.NettyServerCnxnFactory;
 
-/** Derives ZooKeeper TLS defaults from Solr SSL settings, preserving ZooKeeper overrides. */
+/**
+ * Derives ZooKeeper TLS settings from Solr's SSL settings. Solr owns these settings: it overwrites
+ * any {@code ssl.*} values in {@code zoo.cfg} and any {@code zookeeper.ssl.*} system properties.
+ *
+ * <p>ZooKeeper's server and client both read their TLS settings from {@code zookeeper.ssl.*} system
+ * properties, so within one JVM they share a single set.
+ */
 public final class ZookeeperSSLConfigurations {
   private ZookeeperSSLConfigurations() {}
 
   /**
    * Configures an embedded server's TLS listener without changing its configuration file. Unless
    * {@code secureClientPort} is already set, the plaintext {@code clientPort} becomes the secure
-   * one.
+   * one. ZooKeeper publishes these settings as {@code zookeeper.}-prefixed system properties when
+   * it parses them, which the server and this node's client then read.
    */
   public static void configureServer(Properties props) {
     String clientPort = props.getProperty("clientPort");
@@ -40,87 +49,86 @@ public final class ZookeeperSSLConfigurations {
       props.remove("clientPort");
       props.remove("clientPortAddress");
     }
-    setDefault(props, "serverCnxnFactory", NettyServerCnxnFactory.class.getName());
     SSLConfigurations ssl = SSLConfigurationsFactory.current();
-    configureStore(
-        props,
+    Map<String, String> settings = new LinkedHashMap<>();
+    settings.put("serverCnxnFactory", NettyServerCnxnFactory.class.getName());
+    putStore(
+        settings,
         "keyStore",
         EnvUtils.getProperty("solr.jetty.keystore", "./etc/solr-ssl.keystore.jks"),
         EnvUtils.getProperty("solr.jetty.keystore.type", "PKCS12"),
         ssl.getKeyStorePassword());
-    boolean useSolrTrustStore =
-        configureStore(
-            props,
-            "trustStore",
-            EnvUtils.getProperty("solr.jetty.truststore", "./etc/solr-ssl.keystore.jks"),
-            EnvUtils.getProperty("solr.jetty.truststore.type", "PKCS12"),
-            ssl.getTrustStorePassword());
-    configureContextSupplier(props, useSolrTrustStore);
-    setDefault(props, "ssl.clientAuth", "none");
-    setDefault(props, "ssl.hostnameVerification", peerNameVerification());
+    putStore(
+        settings,
+        "trustStore",
+        EnvUtils.getProperty("solr.jetty.truststore", "./etc/solr-ssl.keystore.jks"),
+        EnvUtils.getProperty("solr.jetty.truststore.type", "PKCS12"),
+        ssl.getTrustStorePassword());
+    settings.put("ssl.context.supplier.class", ZookeeperSSLContextSupplier.class.getName());
+    settings.put("ssl.clientAuth", "none");
+    settings.put("ssl.hostnameVerification", peerNameVerification());
+    settings.forEach(
+        (key, value) -> {
+          if (value == null) {
+            props.remove(key);
+            System.clearProperty("zookeeper." + key);
+          } else {
+            props.setProperty(key, value);
+          }
+        });
   }
 
+  /**
+   * Enables TLS for this node's client to the embedded server, using the TLS settings the server
+   * already published.
+   */
+  public static void configureEmbeddedClient() {
+    System.setProperty(ZKClientConfig.SECURE_CLIENT, "true");
+    System.setProperty("zookeeper.clientCnxnSocket", ClientCnxnSocketNetty.class.getName());
+  }
+
+  /**
+   * When {@code zookeeper.client.secure} is set, configures the ZooKeeper client's TLS settings
+   * from the {@code javax.net.ssl.*} client settings.
+   */
   static void configureClient() {
     if (!EnvUtils.getPropertyAsBool(ZKClientConfig.SECURE_CLIENT, false)) {
       return;
     }
-    Properties props = new Properties();
-    setDefault(props, "client.secure", "true");
-    setDefault(props, "clientCnxnSocket", ClientCnxnSocketNetty.class.getName());
-    configureStore(
-        props,
+    Map<String, String> settings = new LinkedHashMap<>();
+    settings.put("clientCnxnSocket", ClientCnxnSocketNetty.class.getName());
+    putStore(
+        settings,
         "keyStore",
         EnvUtils.getProperty("javax.net.ssl.keyStore"),
         EnvUtils.getProperty("javax.net.ssl.keyStoreType", KeyStore.getDefaultType()),
         EnvUtils.getProperty("javax.net.ssl.keyStorePassword"));
-    boolean useSolrTrustStore =
-        configureStore(
-            props,
-            "trustStore",
-            EnvUtils.getProperty("javax.net.ssl.trustStore"),
-            EnvUtils.getProperty("javax.net.ssl.trustStoreType", KeyStore.getDefaultType()),
-            EnvUtils.getProperty("javax.net.ssl.trustStorePassword"));
-    configureContextSupplier(props, useSolrTrustStore);
-    setDefault(props, "ssl.hostnameVerification", peerNameVerification());
-    props.forEach((key, value) -> System.setProperty("zookeeper." + key, (String) value));
+    putStore(
+        settings,
+        "trustStore",
+        EnvUtils.getProperty("javax.net.ssl.trustStore"),
+        EnvUtils.getProperty("javax.net.ssl.trustStoreType", KeyStore.getDefaultType()),
+        EnvUtils.getProperty("javax.net.ssl.trustStorePassword"));
+    settings.put("ssl.context.supplier.class", ZookeeperSSLContextSupplier.class.getName());
+    settings.put("ssl.hostnameVerification", peerNameVerification());
+    settings.forEach(
+        (key, value) -> {
+          if (value == null) {
+            System.clearProperty("zookeeper." + key);
+          } else {
+            System.setProperty("zookeeper." + key, value);
+          }
+        });
   }
 
-  private static boolean configureStore(
-      Properties props, String store, String location, String type, String password) {
+  /** Adds a store's settings; a {@code null} value means the setting must be cleared. */
+  private static void putStore(
+      Map<String, String> settings, String store, String location, String type, String password) {
     String prefix = "ssl." + store + ".";
-    String configuredLocation = effective(props, prefix + "location", null);
-    boolean useSolrStore = configuredLocation == null || configuredLocation.equals(location);
-    setDefault(props, prefix + "location", location);
-    setDefault(props, prefix + "type", useSolrStore ? type : null);
-    setDefault(props, prefix + "passwordPath", null);
-    if (props.getProperty(prefix + "passwordPath") == null) {
-      setDefault(props, prefix + "password", useSolrStore ? password : null);
-    }
-    return useSolrStore && location != null;
-  }
-
-  private static void configureContextSupplier(Properties props, boolean useSolrTrustStore) {
-    String provider = effective(props, "ssl.sslProvider", "JDK");
-    boolean reverseDns =
-        Boolean.parseBoolean(effective(props, "ssl.allowReverseDnsLookup", "false").trim());
-    if (useSolrTrustStore && "JDK".equals(provider) && !reverseDns) {
-      setDefault(props, "ssl.context.supplier.class", ZookeeperSSLContextSupplier.class.getName());
-    }
-  }
-
-  /**
-   * The value ZooKeeper will actually use for {@code key}: the explicit setting in {@code props},
-   * else the {@code zookeeper.}-prefixed system property, else {@code defaultValue}.
-   */
-  private static String effective(Properties props, String key, String defaultValue) {
-    return props.getProperty(key, EnvUtils.getProperty("zookeeper." + key, defaultValue));
-  }
-
-  private static void setDefault(Properties props, String key, String value) {
-    String effectiveValue = effective(props, key, value);
-    if (effectiveValue != null) {
-      props.setProperty(key, effectiveValue);
-    }
+    settings.put(prefix + "location", location);
+    settings.put(prefix + "type", location == null ? null : type);
+    settings.put(prefix + "password", location == null ? null : password);
+    settings.put(prefix + "passwordPath", null);
   }
 
   private static String peerNameVerification() {

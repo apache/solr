@@ -19,6 +19,9 @@ package org.apache.solr.cloud;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.apache.solr.SolrTestCase;
+import org.apache.solr.util.configuration.ZookeeperSSLConfigurations;
+import org.apache.zookeeper.ClientCnxnSocketNetty;
+import org.apache.zookeeper.server.NettyServerCnxnFactory;
 import org.junit.Test;
 
 /** Tests embedded ZooKeeper listener selection and automatic TLS configuration. */
@@ -95,14 +98,37 @@ public class SolrZkServerTest extends SolrTestCase {
   }
 
   @Test
-  public void testExplicitZooKeeperSettingsPreserved() throws Exception {
+  public void testHttpsOverwritesZooKeeperTlsSettings() throws Exception {
     enableHttps();
     System.setProperty("solr.ssl.check.peer.name.enabled", "false");
+    System.setProperty("zookeeper.ssl.trustStore.passwordPath", "/zk/password");
     SolrZkServer server =
-        server("secureClientPort=2281\nssl.clientAuth=need\nssl.hostnameVerification=true\n");
+        server(
+            "secureClientPort=2281\n"
+                + "ssl.clientAuth=need\n"
+                + "ssl.hostnameVerification=true\n"
+                + "ssl.keyStore.passwordPath=/zk/password\n"
+                + "serverCnxnFactory=org.apache.zookeeper.server.NIOServerCnxnFactory\n");
     assertEquals("127.0.0.1:2281", server.getClientString());
-    assertEquals("need", System.getProperty("zookeeper.ssl.clientAuth"));
-    assertEquals("true", System.getProperty("zookeeper.ssl.hostnameVerification"));
+    assertEquals("none", System.getProperty("zookeeper.ssl.clientAuth"));
+    assertEquals("false", System.getProperty("zookeeper.ssl.hostnameVerification"));
+    assertEquals(
+        NettyServerCnxnFactory.class.getName(), System.getProperty("zookeeper.serverCnxnFactory"));
+    assertNull(System.getProperty("zookeeper.ssl.keyStore.passwordPath"));
+    assertNull(System.getProperty("zookeeper.ssl.trustStore.passwordPath"));
+  }
+
+  @Test
+  public void testEmbeddedClientUsesServerTlsSettings() throws Exception {
+    enableHttps();
+    server("");
+    ZookeeperSSLConfigurations.configureEmbeddedClient();
+    assertEquals("true", System.getProperty("zookeeper.client.secure"));
+    assertEquals(
+        ClientCnxnSocketNetty.class.getName(), System.getProperty("zookeeper.clientCnxnSocket"));
+    assertEquals(
+        System.getProperty("solr.jetty.keystore"),
+        System.getProperty("zookeeper.ssl.keyStore.location"));
   }
 
   @Test

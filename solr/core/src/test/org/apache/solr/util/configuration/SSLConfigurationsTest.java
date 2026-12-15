@@ -222,8 +222,9 @@ public class SSLConfigurationsTest extends SolrTestCase {
   }
 
   @Test
-  public void testZooKeeperExplicitSettingsTakePrecedence() {
+  public void testZooKeeperClientSettingsOverwriteExistingOnes() {
     System.setProperty("zookeeper.client.secure", "true");
+    System.setProperty("zookeeper.ssl.keyStore.location", "/zk/stale-keystore.jks");
     System.setProperty("zookeeper.ssl.trustStore.location", "/zk/custom.jks");
     System.setProperty("zookeeper.ssl.trustStore.passwordPath", "/zk/password");
     System.setProperty("zookeeper.ssl.hostnameVerification", "true");
@@ -232,11 +233,12 @@ public class SSLConfigurationsTest extends SolrTestCase {
     System.setProperty("solr.ssl.check.peer.name.enabled", "false");
     envs.put(EnvSSLCredentialProvider.EnvVars.SOLR_SSL_TRUST_STORE_PASSWORD, SAMPLE_PW1);
     createSut().initZooKeeper();
-    assertEquals("/zk/custom.jks", System.getProperty("zookeeper.ssl.trustStore.location"));
-    assertEquals("/zk/password", System.getProperty("zookeeper.ssl.trustStore.passwordPath"));
-    assertNull(System.getProperty("zookeeper.ssl.trustStore.password"));
-    assertNull(System.getProperty("zookeeper.ssl.trustStore.type"));
-    assertEquals("true", System.getProperty("zookeeper.ssl.hostnameVerification"));
+    assertNull(System.getProperty("zookeeper.ssl.keyStore.location"));
+    assertEquals("/solr/truststore.p12", System.getProperty("zookeeper.ssl.trustStore.location"));
+    assertNull(System.getProperty("zookeeper.ssl.trustStore.passwordPath"));
+    assertEquals(SAMPLE_PW1, System.getProperty("zookeeper.ssl.trustStore.password"));
+    assertEquals("PKCS12", System.getProperty("zookeeper.ssl.trustStore.type"));
+    assertEquals("false", System.getProperty("zookeeper.ssl.hostnameVerification"));
   }
 
   @Test
@@ -253,31 +255,12 @@ public class SSLConfigurationsTest extends SolrTestCase {
   }
 
   @Test
-  public void testZooKeeperExplicitContextSupplierPreserved() {
-    assertContextSupplier(
-        "zookeeper.ssl.context.supplier.class", "custom.Supplier", "custom.Supplier");
-  }
-
-  @Test
-  public void testZooKeeperNativeProviderPreserved() {
-    assertContextSupplier("zookeeper.ssl.sslProvider", "OPENSSL", null);
-  }
-
-  @Test
-  public void testZooKeeperReverseDnsVerificationPreserved() {
-    assertContextSupplier("zookeeper.ssl.allowReverseDnsLookup", "true", null);
-  }
-
-  /**
-   * Enables a secure ZK client with a Solr truststore, sets one extra ZooKeeper property, and
-   * asserts the resulting context supplier class ({@code null} means Solr's supplier was not
-   * installed).
-   */
-  private void assertContextSupplier(String key, String value, String expectedSupplier) {
+  public void testZooKeeperContextSupplierAlwaysSolrs() {
     System.setProperty("zookeeper.client.secure", "true");
-    System.setProperty("javax.net.ssl.trustStore", "/client/truststore.p12");
-    System.setProperty(key, value);
+    System.setProperty("zookeeper.ssl.context.supplier.class", "custom.Supplier");
     createSut().initZooKeeper();
-    assertEquals(expectedSupplier, System.getProperty("zookeeper.ssl.context.supplier.class"));
+    assertEquals(
+        ZookeeperSSLContextSupplier.class.getName(),
+        System.getProperty("zookeeper.ssl.context.supplier.class"));
   }
 }
