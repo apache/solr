@@ -24,7 +24,6 @@ import static org.apache.solr.handler.component.ResponseBuilder.STAGE_GET_FIELDS
 import static org.apache.solr.handler.component.ResponseBuilder.STAGE_PARSE_QUERY;
 import static org.apache.solr.handler.component.ResponseBuilder.STAGE_START;
 import static org.apache.solr.handler.component.ResponseBuilder.STAGE_TOP_GROUPS;
-import static org.apache.solr.request.SolrRequestInfo.getQueryLimits;
 import static org.apache.solr.response.SolrQueryResponse.RESPONSE_HEADER_PARTIAL_RESULTS_DETAILS_KEY;
 
 import io.opentelemetry.api.common.AttributeKey;
@@ -424,7 +423,7 @@ public class SearchHandler extends RequestHandlerBase
     if (timer == null) {
       // non-debugging prepare phase
       for (SearchComponent component : components) {
-        if (checkLimitsBefore(component, "prepare", rb.req, rb.rsp, components)) {
+        if (checkLimitsBefore(component, "prepare", components)) {
           shortCircuitedResults(req, rb);
           return false;
         }
@@ -434,7 +433,7 @@ public class SearchHandler extends RequestHandlerBase
       // debugging prepare phase
       RTimerTree subt = timer.sub("prepare");
       for (SearchComponent c : components) {
-        if (checkLimitsBefore(c, "prepare debug", rb.req, rb.rsp, components)) {
+        if (checkLimitsBefore(c, "prepare debug", components)) {
           shortCircuitedResults(req, rb);
           return false;
         }
@@ -480,7 +479,7 @@ public class SearchHandler extends RequestHandlerBase
       if (!rb.isDebug()) {
         // Process
         for (SearchComponent c : components) {
-          if (checkLimitsBefore(c, "process", rb.req, rb.rsp, components)) {
+          if (checkLimitsBefore(c, "process", components)) {
             shortCircuitedResults(req, rb);
             return;
           }
@@ -490,7 +489,7 @@ public class SearchHandler extends RequestHandlerBase
         // Process
         RTimerTree subt = timer.sub("process");
         for (SearchComponent c : components) {
-          if (checkLimitsBefore(c, "process debug", rb.req, rb.rsp, components)) {
+          if (checkLimitsBefore(c, "process debug", components)) {
             shortCircuitedResults(req, rb);
             return;
           }
@@ -719,7 +718,7 @@ public class SearchHandler extends RequestHandlerBase
       List<SearchComponent> components,
       long totalShardCpuTime) {
     try {
-      if (checkLimitsBefore(c, when, rb.req, rb.rsp, components)) {
+      if (checkLimitsBefore(c, when, components)) {
         addShardCpuTimeIfAnyResponses(rb, totalShardCpuTime);
         return true;
       }
@@ -827,13 +826,9 @@ public class SearchHandler extends RequestHandlerBase
   }
 
   private static boolean checkLimitsBefore(
-      SearchComponent c,
-      String when,
-      SolrQueryRequest req,
-      SolrQueryResponse resp,
-      List<SearchComponent> components) {
+      SearchComponent c, String when, List<SearchComponent> components) {
 
-    return getQueryLimits(req, resp)
+    return QueryLimits.getCurrentLimits()
         .maybeExitWithPartialResults(
             () ->
                 "["

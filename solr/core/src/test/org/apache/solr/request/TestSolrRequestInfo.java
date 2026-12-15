@@ -16,8 +16,6 @@
  */
 package org.apache.solr.request;
 
-import static org.apache.solr.request.SolrRequestInfo.LIMITS_KEY;
-
 import java.util.Objects;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -94,26 +92,15 @@ public class TestSolrRequestInfo extends SolrTestCaseJ4 {
       SolrQueryRequestBase timeAllowed20000 =
           new SolrQueryRequestBase(h.getCore(), params("timeAllowed", "20000"));
 
-      assertNull(timeAllowed1000.getContext().get(LIMITS_KEY));
-      assertNull(timeAllowed20000.getContext().get(LIMITS_KEY));
-
       final SolrRequestInfo info1k = new SolrRequestInfo(timeAllowed1000, new SolrQueryResponse());
       final SolrRequestInfo info20k =
           new SolrRequestInfo(timeAllowed20000, new SolrQueryResponse());
 
-      // request not modified yet
-      Object limitFrom1k = timeAllowed1000.getContext().get(LIMITS_KEY);
-      assertNull(limitFrom1k);
-      Object limitFrom20k = timeAllowed20000.getContext().get(LIMITS_KEY);
-      assertNull(limitFrom20k);
-
       SolrRequestInfo.setRequestInfo(info1k);
       SolrRequestInfo solrRequestInfo = Objects.requireNonNull(SolrRequestInfo.getRequestInfo());
       assertEquals(solrRequestInfo, info1k);
-
       QueryLimits limits1k = solrRequestInfo.getLimits();
-      QueryLimits limitsFromReq = (QueryLimits) timeAllowed1000.getContext().get(LIMITS_KEY);
-      assertEquals(limitsFromReq, limits1k);
+      assertTrue(limits1k.isLimitsEnabled());
 
       SolrRequestInfo.setRequestInfo(info20k); // sub-request
 
@@ -121,10 +108,8 @@ public class TestSolrRequestInfo extends SolrTestCaseJ4 {
       assertEquals(solrRequestInfo, info20k); // pushed onto stack successfully
 
       // Now verify that the sub-request inherited the limit from the parent
-      limitsFromReq = (QueryLimits) timeAllowed20000.getContext().get(LIMITS_KEY);
-      assertEquals(limitsFromReq, limits1k);
-      QueryLimits limitsFromSRI = SolrRequestInfo.getRequestInfo().getLimits();
-      assertEquals(limitsFromSRI, limits1k);
+      assertSame(limits1k, info20k.getLimits());
+      assertSame(limits1k, QueryLimits.getCurrentLimits());
     } finally {
       SolrRequestInfo.clearRequestInfo();
       SolrRequestInfo.clearRequestInfo();

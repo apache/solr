@@ -1,0 +1,7 @@
+title: Query limit checks, made frequently by the ExitableDirectoryReader while searching, no longer allocate or do map lookups. This removes about 8% of the garbage allocated by term-expanding queries such as prefix queries.
+type: changed
+authors:
+- name: Houston Putman
+links:
+- name: SOLR-18761
+  url: https://issues.apache.org/jira/browse/SOLR-18761
