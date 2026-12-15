@@ -23,6 +23,7 @@ import java.util.Map;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
+import org.apache.solr.client.solrj.request.ZookeeperStatusApi;
 import org.apache.solr.client.solrj.response.json.JsonMapResponseParser;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.util.NamedList;
@@ -59,5 +60,18 @@ public class ZookeeperStatusHandlerFailureTest extends SolrCloudTestCase {
     @SuppressWarnings({"unchecked"})
     Map<String, Object> details = (Map<String, Object>) detailsList.get(0);
     assertEquals(false, details.get("ok"));
+  }
+
+  /** The v2 API reports the same unhealthy ensemble, still with an HTTP 200 response. */
+  @Test
+  public void monitorZookeeperV2AfterZkShutdown() throws Exception {
+    final var response =
+        new ZookeeperStatusApi.GetZooKeeperStatus()
+            .process(cluster.getJettySolrRunner(0).getSolrClient());
+
+    assertEquals("red", response.health);
+    assertEquals("standalone", response.mode);
+    assertEquals(1, response.details.size());
+    assertEquals(Boolean.FALSE, response.details.get(0).ok);
   }
 }

@@ -122,6 +122,7 @@ import org.apache.solr.handler.admin.SecurityConfHandlerZk;
 import org.apache.solr.handler.admin.ZookeeperInfoHandler;
 import org.apache.solr.handler.admin.ZookeeperRead;
 import org.apache.solr.handler.admin.ZookeeperStatusHandler;
+import org.apache.solr.handler.admin.api.ZookeeperStatus;
 import org.apache.solr.handler.component.ShardHandlerFactory;
 import org.apache.solr.handler.designer.SchemaDesigner;
 import org.apache.solr.jersey.InjectionFactories;
@@ -845,6 +846,7 @@ public class CoreContainer {
       packageLoader = new SolrPackageLoader(this);
       registerV2Api(ClusterPackage.class);
       registerV2Api(ZookeeperRead.class);
+      registerV2Api(ZookeeperStatus.class);
     }
 
     MDCLoggingContext.setNode(this);
