@@ -561,7 +561,7 @@ public final class SolrRangeQuery extends ExtendedQueryBase implements DocSetPro
     public ScorerSupplier scorerSupplier(LeafReaderContext context) throws IOException {
       Scorer sc = scorerInternal(context);
       if (sc == null) {
-        return new MatchNoDocsQuery()
+        return MatchNoDocsQuery.INSTANCE
             .createWeight(searcher, ScoreMode.COMPLETE, 0f)
             .scorerSupplier(context);
       }

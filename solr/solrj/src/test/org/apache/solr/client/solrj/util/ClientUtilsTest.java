@@ -16,9 +16,11 @@
  */
 package org.apache.solr.client.solrj.util;
 
+import java.util.Map;
 import org.apache.lucene.tests.util.TestUtil;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
+import org.apache.solr.client.solrj.request.CollectionSnapshotsApi;
 import org.apache.solr.client.solrj.request.HealthCheckRequest;
 import org.apache.solr.client.solrj.request.QueryRequest;
 import org.apache.solr.client.solrj.request.UpdateRequest;
@@ -121,6 +123,36 @@ public class ClientUtilsTest extends SolrTestCase {
       final var url =
           ClientUtils.buildRequestUrl(request, "http://localhost:8983/solr", "unneededCollection");
       assertEquals("http://localhost:8983/solr/admin/info/health", url);
+    }
+  }
+
+  @Test
+  public void testV2UrlBuildingPreservesProxyPrefixes() throws Exception {
+    var request = new CollectionSnapshotsApi.ListSnapshots("someColl");
+    var basePaths =
+        Map.ofEntries(
+            Map.entry("", "/api"),
+            Map.entry("/", "/api"),
+            Map.entry("/solr", "/api"),
+            Map.entry("/solr/", "/api"),
+            Map.entry("/api", "/api"),
+            Map.entry("/api/", "/api"),
+            Map.entry("/solr-tenant/solr", "/solr-tenant/api"),
+            Map.entry("/solr/tenant/solr", "/solr/tenant/api"),
+            Map.entry("/solr-tenant/api", "/solr-tenant/api"),
+            Map.entry("/solr/tenant/api", "/solr/tenant/api"),
+            Map.entry("/solr-tenant", "/solr-tenant/api"),
+            Map.entry("/solr-tenant/", "/solr-tenant/api"),
+            Map.entry("/mysolr", "/mysolr/api"),
+            Map.entry("/tenant/solr/core", "/tenant/api/core"),
+            // Ambiguous: read as a proxy prefix, not a core named "solr" or "api"
+            Map.entry("/solr/solr", "/solr/api"),
+            Map.entry("/solr/api", "/solr/api"));
+    for (var basePath : basePaths.entrySet()) {
+      assertEquals(
+          basePath.getKey(),
+          "http://localhost:8983" + basePath.getValue() + "/collections/someColl/snapshots",
+          ClientUtils.buildRequestUrl(request, "http://localhost:8983" + basePath.getKey(), null));
     }
   }
 }

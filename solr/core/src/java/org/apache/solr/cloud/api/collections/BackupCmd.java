@@ -317,10 +317,10 @@ public class BackupCmd implements CollApiCmds.CollectionApiCommand {
     Optional<Integer> uploadedIndexFileCount = Optional.empty();
     Optional<Double> indexSizeMB = Optional.empty();
     Optional<Double> uploadedIndexFileMB = Optional.empty();
-    NamedList<?> shards = (NamedList<?>) results.get("success");
+    Map<?, ?> shards = (Map<?, ?>) results.get("success");
     List<String> shardBackupIds = new ArrayList<>(shards.size());
-    for (int i = 0; i < shards.size(); i++) {
-      NamedList<?> shardResp = (NamedList<?>) ((NamedList<?>) shards.getVal(i)).get("response");
+    for (Object shard : shards.values()) {
+      NamedList<?> shardResp = (NamedList<?>) ((NamedList<?>) shard).get("response");
       if (shardResp == null) continue;
       Integer shardIndexFileCount = (Integer) shardResp.get("indexFileCount");
       if (shardIndexFileCount != null) {

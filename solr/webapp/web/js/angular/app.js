@@ -431,7 +431,7 @@ solrAdminApp.config([
     var isHandledBySecurity = rejection.config.url && rejection.config.url.startsWith("/api/cluster/security/");
     // HTTP 510 means a feature is switched off in solr.xml, e.g. metrics collection. The screen
     // asking for that data explains it in place, so skip the global error banner.
-    var isDisabledFeature = rejection.status === 510 && rejection.config.url && rejection.config.url.endsWith("admin/metrics");
+    var isDisabledFeature = rejection.status === 510 && rejection.config.url && rejection.config.url.endsWith("/api/metrics");
     if (rejection.status === 0) {
       $rootScope.$broadcast('connectionStatusActive');
       if (!$rootScope.retryCount) $rootScope.retryCount=0;
@@ -513,7 +513,7 @@ solrAdminApp.config([
     };
 });
 
-solrAdminApp.controller('MainController', function($scope, $route, $rootScope, $location, $timeout, CoresV2, CollectionsV2, AliasesV2, SystemV2, ClusterV2, Ping, Constants, SchemaDesigner, ApiErrorHandler, NodeTarget) {
+solrAdminApp.controller('MainController', function($scope, $route, $rootScope, $location, $timeout, CoresV2, CollectionsV2, AliasesV2, SystemV2, ClusterV2, Constants, SchemaDesigner, ApiErrorHandler, NodeTarget) {
 
   $rootScope.exceptions={};
   var cloudLandingDone = false;
@@ -651,11 +651,8 @@ solrAdminApp.controller('MainController', function($scope, $route, $rootScope, $
                   var collections = [];
                   var currentCollection;
                   for (var key in adata.aliases) {
-                    var props = {};
-                    if (key in adata.properties) {
-                      props = adata.properties[key];
-                    }
-                    var alias = {name: key, collections: adata.aliases[key], type: 'alias', properties: props};
+                    var details = adata.aliases[key];
+                    var alias = {name: details.name, collections: details.collections, type: 'alias', properties: details.properties};
                     aliases.push(alias);
                     if (pageType == Constants.IS_COLLECTION_PAGE && alias.name == currentCollectionName) {
                       currentCollection = alias;
@@ -800,15 +797,7 @@ solrAdminApp.controller('MainController', function($scope, $route, $rootScope, $
   };
 
   $scope.isMultiDestAlias = function(selectedColl) {
-    return selectedColl && selectedColl.type === 'alias' && selectedColl.collections.includes(',');
-  };
-
-  $scope.ping = function() {
-    Ping.ping({core: $scope.currentCore.name}, function(data) {
-      $scope.showPing = true;
-      $scope.pingMS = data.responseHeader.QTime;
-    });
-    // @todo .attr( 'title', '/admin/ping is not configured (' + xhr.status + ': ' + error_thrown + ')' );
+    return selectedColl && selectedColl.type === 'alias' && selectedColl.collections.length > 1;
   };
 
   $scope.dumpCloud = function() {

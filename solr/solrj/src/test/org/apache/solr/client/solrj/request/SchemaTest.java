@@ -21,9 +21,11 @@ import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.equalTo;
 import static org.hamcrest.CoreMatchers.is;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -34,11 +36,15 @@ import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.schema.AnalyzerDefinition;
 import org.apache.solr.client.solrj.request.schema.FieldTypeDefinition;
 import org.apache.solr.client.solrj.request.schema.SchemaRequest;
+import org.apache.solr.client.solrj.response.JavaBinResponseParser;
+import org.apache.solr.client.solrj.response.ResponseParser;
 import org.apache.solr.client.solrj.response.SolrResponseBase;
+import org.apache.solr.client.solrj.response.XMLResponseParser;
 import org.apache.solr.client.solrj.response.schema.FieldTypeRepresentation;
 import org.apache.solr.client.solrj.response.schema.SchemaRepresentation;
 import org.apache.solr.client.solrj.response.schema.SchemaResponse;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.common.schema.SchemaMetadataValidator;
 import org.apache.solr.util.RestTestBase;
 import org.junit.After;
 import org.junit.Before;
@@ -935,5 +941,333 @@ public class SchemaTest extends RestTestBase {
     assertThat(fieldTypeName, is(equalTo(field2Attributes.get("type"))));
     assertThat(true, is(equalTo(field2Attributes.get("stored"))));
     assertThat(true, is(equalTo(field2Attributes.get("indexed"))));
+  }
+
+  private static Map<String, Object> sampleMetadata() {
+    Map<String, Object> metadata = new LinkedHashMap<>();
+    metadata.put("dc:description", "The title");
+    metadata.put("ext:rank", 3);
+    metadata.put("ext:big", 5_000_000_000L);
+    metadata.put("ext:ratio", 2.25d);
+    metadata.put("ext:public", true);
+    metadata.put("ext:owner", Map.of("team", "search"));
+    metadata.put("ext:tags", List.of("a", "b"));
+    return metadata;
+  }
+
+  private static FieldTypeDefinition stringFieldType(String name) {
+    FieldTypeDefinition fieldType = new FieldTypeDefinition();
+    Map<String, Object> attributes = new LinkedHashMap<>();
+    attributes.put("name", name);
+    attributes.put("class", "solr.StrField");
+    fieldType.setAttributes(attributes);
+    return fieldType;
+  }
+
+  private static Map<String, Object> stringField(String name, String type) {
+    Map<String, Object> attributes = new LinkedHashMap<>();
+    attributes.put("name", name);
+    attributes.put("type", type);
+    return attributes;
+  }
+
+  @Test
+  public void testMetadataOnAllLevels() throws Exception {
+    final Map<String, Object> metadata = sampleMetadata();
+    final Map<String, Object> schemaMetadata = Map.of("dc:title", "Products");
+
+    FieldTypeDefinition fieldType = stringFieldType("metaType");
+    fieldType.setMetadata(metadata);
+    Map<String, Object> field = stringField("metaField", "metaType");
+    field.put("meta", metadata);
+    Map<String, Object> dynamicField = stringField("*_meta", "metaType");
+    dynamicField.put("meta", metadata);
+    SchemaResponse.UpdateResponse added =
+        new SchemaRequest.MultiUpdate(
+                List.of(
+                    new SchemaRequest.AddFieldType(fieldType),
+                    new SchemaRequest.AddField(field),
+                    new SchemaRequest.AddDynamicField(dynamicField)))
+            .process(getSolrClient());
+    assertValidSchemaResponse(added);
+    assertNull(added.getReindexRequired());
+
+    SchemaResponse.UpdateResponse schemaMetaSet =
+        new SchemaRequest.SetSchemaMeta(schemaMetadata).process(getSolrClient());
+    assertValidSchemaResponse(schemaMetaSet);
+    assertEquals(Boolean.FALSE, schemaMetaSet.getReindexRequired());
+
+    for (ResponseParser parser : List.of(new JavaBinResponseParser(), new XMLResponseParser())) {
+      // without includeMetadata, the response has no metadata
+      SchemaRequest.Field plainFieldRequest = new SchemaRequest.Field("metaField");
+      plainFieldRequest.setResponseParser(parser);
+      assertNull(SchemaResponse.getMetadata(plainFieldRequest.process(getSolrClient()).getField()));
+      SchemaRequest plainSchemaRequest = new SchemaRequest();
+      plainSchemaRequest.setResponseParser(parser);
+      assertNull(
+          plainSchemaRequest.process(getSolrClient()).getSchemaRepresentation().getMetadata());
+
+      SchemaRequest.Field fieldRequest = new SchemaRequest.Field("metaField");
+      fieldRequest.setIncludeMetadata(true);
+      fieldRequest.setResponseParser(parser);
+      assertEquals(
+          metadata, SchemaResponse.getMetadata(fieldRequest.process(getSolrClient()).getField()));
+
+      SchemaRequest.Fields fieldsRequest = new SchemaRequest.Fields();
+      fieldsRequest.setIncludeMetadata(true);
+      fieldsRequest.setResponseParser(parser);
+      assertEquals(
+          metadata,
+          SchemaResponse.getMetadata(
+              byName(fieldsRequest.process(getSolrClient()).getFields(), "metaField")));
+
+      SchemaRequest.DynamicField dynamicFieldRequest = new SchemaRequest.DynamicField("*_meta");
+      dynamicFieldRequest.setIncludeMetadata(true);
+      dynamicFieldRequest.setResponseParser(parser);
+      assertEquals(
+          metadata,
+          SchemaResponse.getMetadata(
+              dynamicFieldRequest.process(getSolrClient()).getDynamicField()));
+
+      SchemaRequest.DynamicFields dynamicFieldsRequest = new SchemaRequest.DynamicFields();
+      dynamicFieldsRequest.setIncludeMetadata(true);
+      dynamicFieldsRequest.setResponseParser(parser);
+      assertEquals(
+          metadata,
+          SchemaResponse.getMetadata(
+              byName(dynamicFieldsRequest.process(getSolrClient()).getDynamicFields(), "*_meta")));
+
+      SchemaRequest.FieldType fieldTypeRequest = new SchemaRequest.FieldType("metaType");
+      fieldTypeRequest.setIncludeMetadata(true);
+      fieldTypeRequest.setResponseParser(parser);
+      assertEquals(
+          metadata, fieldTypeRequest.process(getSolrClient()).getFieldType().getMetadata());
+
+      SchemaRequest.FieldTypes fieldTypesRequest = new SchemaRequest.FieldTypes();
+      fieldTypesRequest.setIncludeMetadata(true);
+      fieldTypesRequest.setResponseParser(parser);
+      assertEquals(
+          metadata,
+          fieldTypesRequest.process(getSolrClient()).getFieldTypes().stream()
+              .filter(type -> "metaType".equals(type.getAttributes().get("name")))
+              .findFirst()
+              .orElseThrow()
+              .getMetadata());
+
+      SchemaRequest schemaRequest = new SchemaRequest();
+      schemaRequest.setIncludeMetadata(true);
+      schemaRequest.setResponseParser(parser);
+      SchemaRepresentation schema =
+          schemaRequest.process(getSolrClient()).getSchemaRepresentation();
+      assertEquals(schemaMetadata, schema.getMetadata());
+      assertEquals(metadata, SchemaResponse.getMetadata(byName(schema.getFields(), "metaField")));
+      assertEquals(
+          metadata, SchemaResponse.getMetadata(byName(schema.getDynamicFields(), "*_meta")));
+      assertEquals(
+          metadata,
+          schema.getFieldTypes().stream()
+              .filter(type -> "metaType".equals(type.getAttributes().get("name")))
+              .findFirst()
+              .orElseThrow()
+              .getMetadata());
+      // an element without metadata has none in the response either
+      assertNull(SchemaResponse.getMetadata(byName(schema.getFields(), "id")));
+    }
+  }
+
+  @Test
+  public void testReplaceKeepsReplacesOrRemovesMetadata() throws Exception {
+    FieldTypeDefinition fieldType = stringFieldType("metaType");
+    fieldType.setMetadata(Map.of("ext:a", "type"));
+    Map<String, Object> field = stringField("metaField", "metaType");
+    field.put("meta", Map.of("ext:a", "field"));
+    assertValidSchemaResponse(
+        new SchemaRequest.MultiUpdate(
+                List.of(
+                    new SchemaRequest.AddFieldType(fieldType), new SchemaRequest.AddField(field)))
+            .process(getSolrClient()));
+
+    // a replace without metadata keeps it
+    SchemaResponse.UpdateResponse replaced =
+        new SchemaRequest.ReplaceField(stringField("metaField", "metaType"))
+            .process(getSolrClient());
+    assertEquals(Boolean.FALSE, replaced.getReindexRequired());
+    assertEquals(Map.of("ext:a", "field"), readFieldMetadata("metaField"));
+    replaced =
+        new SchemaRequest.ReplaceFieldType(stringFieldType("metaType")).process(getSolrClient());
+    assertEquals(Boolean.FALSE, replaced.getReindexRequired());
+    assertEquals(Map.of("ext:a", "type"), readFieldTypeMetadata("metaType"));
+
+    // a replace with metadata replaces all of it
+    field.put("meta", Map.of("ext:b", "field"));
+    new SchemaRequest.ReplaceField(field).process(getSolrClient());
+    assertEquals(Map.of("ext:b", "field"), readFieldMetadata("metaField"));
+    fieldType.setMetadata(Map.of("ext:b", "type"));
+    new SchemaRequest.ReplaceFieldType(fieldType).process(getSolrClient());
+    assertEquals(Map.of("ext:b", "type"), readFieldTypeMetadata("metaType"));
+
+    // a replace that changes more than metadata does not say that no reindex is needed
+    field.put("stored", false);
+    assertNull(new SchemaRequest.ReplaceField(field).process(getSolrClient()).getReindexRequired());
+
+    // a replace with empty metadata removes it
+    field.put("meta", Map.of());
+    new SchemaRequest.ReplaceField(field).process(getSolrClient());
+    assertNull(readFieldMetadata("metaField"));
+    fieldType.setMetadata(Map.of());
+    new SchemaRequest.ReplaceFieldType(fieldType).process(getSolrClient());
+    assertNull(readFieldTypeMetadata("metaType"));
+  }
+
+  @Test
+  public void testFieldReadWithMetadataCanBeSentBack() throws Exception {
+    Map<String, Object> field = stringField("metaField", "string");
+    field.put("meta", sampleMetadata());
+    assertValidSchemaResponse(new SchemaRequest.AddField(field).process(getSolrClient()));
+
+    SchemaRequest.Field fieldRequest = new SchemaRequest.Field("metaField");
+    fieldRequest.setIncludeMetadata(true);
+    Map<String, Object> read = fieldRequest.process(getSolrClient()).getField();
+    SchemaResponse.getMetadata(read).put("ext:added", "later");
+    SchemaResponse.UpdateResponse replaced =
+        new SchemaRequest.ReplaceField(read).process(getSolrClient());
+    assertEquals(Boolean.FALSE, replaced.getReindexRequired());
+
+    Map<String, Object> expected = sampleMetadata();
+    expected.put("ext:added", "later");
+    assertEquals(expected, readFieldMetadata("metaField"));
+  }
+
+  @Test
+  @SuppressWarnings("deprecation") // no replacement for SolrJettyTestRule.reset() yet
+  public void testNumberTypesChangeWhenMetadataIsSentBack() throws Exception {
+    // only a schema file can hold a Float or a small Long, so start over with one that does
+    solrTestRule.reset();
+    Path solrHome = createTempDir();
+    PathUtils.copyDirectory(getFile("solrj/solr/collection1").getParent(), solrHome);
+    Path schemaFile = solrHome.resolve("collection1/conf/schema.xml");
+    Files.writeString(
+        schemaFile,
+        Files.readString(schemaFile)
+            .replace(
+                "</schema>",
+                """
+                <field name="metaField" type="string">
+                  <meta><float name="ext:w">1.5</float><long name="ext:n">3</long></meta>
+                </field>
+                </schema>"""));
+    createJettyAndHarness(solrHome, "solrconfig-managed-schema.xml", "schema.xml");
+
+    SchemaRequest.Field fieldRequest = new SchemaRequest.Field("metaField");
+    fieldRequest.setIncludeMetadata(true);
+    Map<String, Object> read = fieldRequest.process(getSolrClient()).getField();
+    assertEquals(Map.of("ext:w", 1.5f, "ext:n", 3L), SchemaResponse.getMetadata(read));
+
+    SchemaResponse.getMetadata(read).put("ext:added", "later");
+    assertValidSchemaResponse(new SchemaRequest.ReplaceField(read).process(getSolrClient()));
+    assertEquals(
+        Map.of("ext:w", 1.5d, "ext:n", 3, "ext:added", "later"), readFieldMetadata("metaField"));
+  }
+
+  @Test
+  @SuppressWarnings("deprecation") // no replacement for SolrJettyTestRule.reset() yet
+  public void testNullMetadataValueIsKeptOnlyByAReplaceWithoutMetadata() throws Exception {
+    // only a schema file can hold a null value
+    solrTestRule.reset();
+    Path solrHome = createTempDir();
+    PathUtils.copyDirectory(getFile("solrj/solr/collection1").getParent(), solrHome);
+    Path schemaFile = solrHome.resolve("collection1/conf/schema.xml");
+    Files.writeString(
+        schemaFile,
+        Files.readString(schemaFile)
+            .replace(
+                "</schema>",
+                """
+                <fieldType name="metaType" class="solr.StrField">
+                  <meta><str name="ext:a">x</str><null name="ext:none"/></meta>
+                </fieldType>
+                <field name="metaField" type="string">
+                  <meta><str name="ext:a">x</str><null name="ext:none"/></meta>
+                </field>
+                </schema>"""));
+    createJettyAndHarness(solrHome, "solrconfig-managed-schema.xml", "schema.xml");
+
+    Map<String, Object> withNull = new HashMap<>();
+    withNull.put("ext:a", "x");
+    withNull.put("ext:none", null);
+    Map<String, Object> withoutNull = Map.of("ext:a", "x");
+
+    SchemaRequest.Field fieldRequest = new SchemaRequest.Field("metaField");
+    fieldRequest.setIncludeMetadata(true);
+    Map<String, Object> field = fieldRequest.process(getSolrClient()).getField();
+    assertEquals(withNull, SchemaResponse.getMetadata(field));
+
+    Map<String, Object> fieldWithoutMetadata = new LinkedHashMap<>(field);
+    fieldWithoutMetadata.remove("meta");
+    fieldWithoutMetadata.put("stored", false);
+    assertValidSchemaResponse(
+        new SchemaRequest.ReplaceField(fieldWithoutMetadata).process(getSolrClient()));
+    assertEquals(withNull, readFieldMetadata("metaField"));
+
+    assertValidSchemaResponse(new SchemaRequest.ReplaceField(field).process(getSolrClient()));
+    assertEquals(withoutNull, readFieldMetadata("metaField"));
+
+    SchemaRequest.FieldType typeRequest = new SchemaRequest.FieldType("metaType");
+    typeRequest.setIncludeMetadata(true);
+    FieldTypeDefinition type = typeRequest.process(getSolrClient()).getFieldType();
+    assertEquals(withNull, type.getMetadata());
+
+    type.setMetadata(null);
+    assertValidSchemaResponse(new SchemaRequest.ReplaceFieldType(type).process(getSolrClient()));
+    assertEquals(withNull, readFieldTypeMetadata("metaType"));
+
+    type.setMetadata(withNull);
+    assertValidSchemaResponse(new SchemaRequest.ReplaceFieldType(type).process(getSolrClient()));
+    assertEquals(withoutNull, readFieldTypeMetadata("metaType"));
+  }
+
+  @Test
+  public void testInvalidMetadataIsRejected() {
+    Map<String, Object> field = stringField("metaField", "string");
+    field.put("meta", Map.of("bogus", "x"));
+    RemoteSolrException e =
+        expectThrows(
+            RemoteSolrException.class,
+            () -> new SchemaRequest.AddField(field).process(getSolrClient()));
+    assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, e.code());
+    assertThat(e.getMessage(), containsString("unknown key 'meta/bogus'"));
+
+    e =
+        expectThrows(
+            RemoteSolrException.class,
+            () -> new SchemaRequest.SetSchemaMeta(Map.of("bogus", "x")).process(getSolrClient()));
+    assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, e.code());
+    assertThat(e.getMessage(), containsString("unknown key 'meta/bogus'"));
+
+    // SolrJ has the validator for single values, which reports the same error before sending
+    SolrException local =
+        expectThrows(
+            SolrException.class,
+            () -> SchemaMetadataValidator.validate(Map.of("bogus", "x"), "field 'metaField'"));
+    assertThat(local.getMessage(), containsString("unknown key 'meta/bogus'"));
+  }
+
+  private static Map<String, Object> byName(List<Map<String, Object>> elements, String name) {
+    return elements.stream()
+        .filter(element -> name.equals(element.get("name")))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  private static Map<String, Object> readFieldMetadata(String name) throws Exception {
+    SchemaRequest.Field request = new SchemaRequest.Field(name);
+    request.setIncludeMetadata(true);
+    return SchemaResponse.getMetadata(request.process(getSolrClient()).getField());
+  }
+
+  private static Map<String, Object> readFieldTypeMetadata(String name) throws Exception {
+    SchemaRequest.FieldType request = new SchemaRequest.FieldType(name);
+    request.setIncludeMetadata(true);
+    return request.process(getSolrClient()).getFieldType().getMetadata();
   }
 }
