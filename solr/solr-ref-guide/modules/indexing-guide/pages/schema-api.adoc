@@ -1170,6 +1170,7 @@ If `false`, only explicitly specified field properties will be included.
 +
 If `true`, the `meta` object of each field that has metadata is included in the response.
 If `false`, metadata is left out.
+With `showDefaults=true` as well, the fields that Solr uses itself also get the `solr:role` and `solr:system` keys that Solr derives; see xref:fields.adoc#keys-derived-by-solr[Keys Derived by Solr].
 See xref:fields.adoc#field-metadata[Field Metadata].
 
 ==== List Fields Response

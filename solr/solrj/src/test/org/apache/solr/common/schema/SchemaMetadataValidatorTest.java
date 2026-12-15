@@ -16,6 +16,7 @@
  */
 package org.apache.solr.common.schema;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.apache.solr.SolrTestCase;
@@ -48,6 +49,52 @@ public class SchemaMetadataValidatorTest extends SolrTestCase {
     assertRejected(Map.of("ext:a", "abcd"), limits, "longer than 3 characters");
     assertRejected(Map.of("ext:a", 1, "ext:b", 2, "ext:c", 3), limits, "more than 2 entries");
     assertRejected(Map.of("ext:a", List.of(List.of(1))), limits, "nested deeper than 1 levels");
+  }
+
+  @Test
+  public void testSolrKeysIgnored() {
+    Limits limits = new Limits(16, 3, 1, 1, 100);
+    Map<String, Object> meta = new LinkedHashMap<>();
+    meta.put("ext:a", "abc");
+    meta.put("solr:role", "a value longer than the limits allow");
+    meta.put("SOLR:future", List.of(List.of(1, 2, 3)));
+    meta.put("solr:1x", "invalid name");
+    SchemaMetadataValidator.validate(meta, "test", limits);
+    assertRejected(Map.of("ext:a", "abcd", "solr:role", "x"), limits, "longer than 3 characters");
+  }
+
+  @Test
+  public void testDerivedRole() {
+    assertEquals(
+        SchemaMetadataVocabulary.ROLE_VERSION,
+        SchemaMetadataVocabulary.derivedRole("_version_", "id"));
+    assertEquals(
+        SchemaMetadataVocabulary.ROLE_ROOT, SchemaMetadataVocabulary.derivedRole("_root_", null));
+    assertEquals(
+        SchemaMetadataVocabulary.ROLE_NEST_PATH,
+        SchemaMetadataVocabulary.derivedRole("_nest_path_", "id"));
+    assertEquals(
+        SchemaMetadataVocabulary.ROLE_NEST_PARENT,
+        SchemaMetadataVocabulary.derivedRole("_nest_parent_", "id"));
+    assertEquals(
+        SchemaMetadataVocabulary.ROLE_IS_ROOT,
+        SchemaMetadataVocabulary.derivedRole("_is_root_", "id"));
+    assertEquals(
+        SchemaMetadataVocabulary.ROLE_UNIQUE_KEY, SchemaMetadataVocabulary.derivedRole("id", "id"));
+    assertNull(SchemaMetadataVocabulary.derivedRole("id", null));
+    assertNull(SchemaMetadataVocabulary.derivedRole("name", "id"));
+    assertEquals(
+        List.of(SchemaMetadataVocabulary.SOLR_ROLE, SchemaMetadataVocabulary.SOLR_SYSTEM),
+        List.copyOf(SchemaMetadataVocabulary.derivedEntries("version").keySet()));
+    assertEquals(Boolean.TRUE, SchemaMetadataVocabulary.derivedEntries("root").get("solr:system"));
+    assertTrue(SchemaMetadataVocabulary.derivedEntries(null).isEmpty());
+    assertTrue(SchemaMetadataVocabulary.isDerivedKey("solr:system"));
+    assertTrue(SchemaMetadataVocabulary.isDerivedKey("SOLR:role"));
+    assertFalse(SchemaMetadataVocabulary.isDerivedKey("solr:future"));
+    assertTrue(SchemaMetadataVocabulary.isSolrKey("solr:role"));
+    assertTrue(SchemaMetadataVocabulary.isSolrKey("Solr:role"));
+    assertFalse(SchemaMetadataVocabulary.isSolrKey("ext:solr"));
+    assertFalse(SchemaMetadataVocabulary.isSolrKey("solr"));
   }
 
   @Test

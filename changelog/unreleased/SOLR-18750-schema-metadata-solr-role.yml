@@ -1,0 +1,9 @@
+title: >
+  Schema API reads with includeMetadata=true and showDefaults=true add solr:role and solr:system
+  metadata keys to the fields Solr uses itself.
+type: added
+authors:
+  - name: Andrzej Białecki
+links:
+  - name: SOLR-18750
+    url: https://issues.apache.org/jira/browse/SOLR-18750

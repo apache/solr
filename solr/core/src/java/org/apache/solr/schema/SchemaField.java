@@ -312,9 +312,21 @@ public final class SchemaField extends FieldProperties implements IndexableField
    * holds the field's metadata as a map (e.g. parsed JSON).
    */
   static SchemaField create(String name, FieldType ft, Map<String, ?> props) {
+    return createWithDerivedRole(name, ft, props, null);
+  }
+
+  /**
+   * Like {@link #create(String, FieldType, Map)}, for a field that Solr derives a {@code solr:role}
+   * for. The metadata may repeat that role; any other {@code solr:role} is rejected.
+   *
+   * @param derivedRole the field's derived role, or null if it has none
+   */
+  static SchemaField createWithDerivedRole(
+      String name, FieldType ft, Map<String, ?> props, String derivedRole) {
     Map<String, Object> args = new HashMap<>(props);
     Object meta = args.remove(SchemaMetadata.META);
-    return create(name, ft, args, SchemaMetadata.fromObject(meta, "field '" + name + "'"));
+    return create(
+        name, ft, args, SchemaMetadata.fromObject(meta, "field '" + name + "'", derivedRole));
   }
 
   /** Creates a field from declared properties and metadata. */
