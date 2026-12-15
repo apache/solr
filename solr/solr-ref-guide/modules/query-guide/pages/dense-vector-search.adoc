@@ -158,15 +158,17 @@ Set `stored="false"` to avoid that duplicate storage.
 +
 With `indexed="false"` and `useRawVectorsAsStored="true"`, Solr still writes the raw vector values needed for retrieval.
 The `{!knn}`, `{!vectorSimilarity}`, and `{!knn_text_to_vector}` query parsers reject queries on these fields, with or without a pre-filter.
-`SchemaCodecFactory` uses a flat vector format for these fields without building an HNSW graph.
-The cuVS codec delegates `knnAlgorithm="hnsw"` to `SchemaCodecFactory`, but selects the accelerated HNSW graph format directly for `knnAlgorithm="cagra_hnsw"` even when `indexed="false"`.
-The `useRawVectorsAsStored` is only supported by `DenseVectorField` and its subclasses.
++
+`SchemaCodecFactory` and the cuVS codec store these vectors in a flat format without building an HNSW graph, even when the field type specifies `knnAlgorithm="cagra_hnsw"`.
+
 +
 Accepted values: `true`, `false`.
 
 +
 Choosing whether to reuse raw vector values depends on the vector encoding, dimensionality, and retrieval patterns.
 For indexed vectors, the following table summarizes the trade-offs observed in https://issues.apache.org/jira/browse/SOLR-18207[SOLR-18207].
++
+For more details, see https://sease.io/2026/12/use-raw-vectors-as-stored-apache-solr-vector-retrieval-benchmark.html[Use Raw Vectors As Stored: Apache Solr Vector Retrieval Benchmark]
 +
 [cols="1,1,1,5",options="header"]
 |===
@@ -175,7 +177,7 @@ For indexed vectors, the following table summarizes the trade-offs observed in h
 |Both
 |`false`
 |`false`
-|When vectors are used exclusively for search and do not need to be returned.
+|Recommended when vectors are used exclusively for search and do not need to be returned.
 
 |`FLOAT32`
 |`false`
@@ -186,18 +188,20 @@ Reduces disk usage and can improve both indexing throughput and retrieval latenc
 |`FLOAT32`
 |`true`
 |`false`
-|Consider for low-dimensional vectors, particularly when the document cache has a high hit rate.
+|Recommended if you are retrieving other non-vector fields and your vector fields are low-dimensional.
+N.B. that improves latency but occupies disk space.
 
 |`BYTE`
 |`false`
 |`true`
-|Recommended when minimizing disk usage or retrieving vectors alone.
-Indexing throughput is generally comparable to storing a separate copy.
+|Recommended when minimizing disk usage or retrieving only vector fields.
+Indexing throughput is generally comparable to stored="true".
 
 |`BYTE`
 |`true`
 |`false`
-|Consider when queries typically return vectors alongside other stored fields, as this can offer slightly lower retrieval latency.
+|Recommended if you are retrieving other non-vector fields.
+N.B. that improves latency but occupies disk space.
 
 |===
 +

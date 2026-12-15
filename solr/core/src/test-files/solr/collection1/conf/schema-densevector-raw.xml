@@ -51,6 +51,8 @@
   <fieldType name="raw_scalar" class="solr.ScalarQuantizedDenseVectorField" vectorDimension="4" similarityFunction="cosine" useRawVectorsAsStored="true"/>
   <fieldType name="raw_binary" class="solr.BinaryQuantizedDenseVectorField" vectorDimension="4" useRawVectorsAsStored="true"/>
   <fieldType name="raw_flat" class="solr.DenseVectorField" vectorDimension="4" knnAlgorithm="flat" useRawVectorsAsStored="true"/>
+  <fieldType name="raw_cagra" class="solr.DenseVectorField" vectorDimension="4" knnAlgorithm="cagra_hnsw"/>
+  <field name="raw_only_cagra_vector" type="raw_cagra" indexed="false" stored="false" useRawVectorsAsStored="true"/>
   <fieldType name="raw_scalar_flat" class="solr.ScalarQuantizedDenseVectorField" vectorDimension="4" knnAlgorithm="flat" similarityFunction="cosine" useRawVectorsAsStored="true"/>
   <fieldType name="raw_flat_byte" class="solr.DenseVectorField" vectorDimension="4" knnAlgorithm="flat" vectorEncoding="BYTE" useRawVectorsAsStored="true"/>
 

@@ -967,6 +967,7 @@ public class DenseVectorFieldRetrievalTest extends SolrTestCase {
         Map.of(
             "scalar_quantized_vector", A_FLOAT_VECTOR,
             "binary_quantized_vector", A_FLOAT_VECTOR,
+            "raw_only_cagra_vector", A_FLOAT_VECTOR,
             "flat_float_vector", A_FLOAT_VECTOR,
             "flat_scalar_quantized_vector", A_FLOAT_VECTOR,
             "flat_byte_vector", A_BYTE_VECTOR);

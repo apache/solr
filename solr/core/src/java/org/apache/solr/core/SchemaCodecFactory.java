@@ -128,8 +128,12 @@ public class SchemaCodecFactory extends CodecFactory implements SolrCoreAware {
             FieldType fieldType = (field == null ? null : field.getType());
             if (fieldType instanceof DenseVectorField vectorFieldType) {
               final String knnAlgorithm = vectorFieldType.getKnnAlgorithm();
+              boolean retrievalOnlyCagra =
+                  DenseVectorField.CAGRA_HNSW_ALGORITHM.equals(knnAlgorithm)
+                      && (!field.indexed() && field.useRawVectorsAsStored());
               if (!DenseVectorField.HNSW_ALGORITHM.equals(knnAlgorithm)
-                  && !DenseVectorField.FLAT_ALGORITHM.equals(knnAlgorithm)) {
+                  && !DenseVectorField.FLAT_ALGORITHM.equals(knnAlgorithm)
+                  && !retrievalOnlyCagra) {
                 throw new SolrException(
                     ErrorCode.SERVER_ERROR, knnAlgorithm + " KNN algorithm is not supported");
               }
