@@ -20,8 +20,8 @@ function($scope, $routeParams, Constants) {
   $scope.resetMenu("collection-overview", Constants.IS_COLLECTION_PAGE);
 
   $scope.refresh = function() {
-    var collection = $scope.currentCollection;
-    $scope.selectedCollection = collection && collection.type === 'alias' && collection.name === $routeParams.core
+    const collection = $scope.currentCollection;
+    $scope.selectedCollection = collection?.type === 'alias' && collection.name === $routeParams.core
       ? collection : undefined;
   };
 
