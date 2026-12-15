@@ -22,6 +22,7 @@ import static org.apache.solr.common.util.Utils.fromJSONString;
 
 import com.carrotsearch.randomizedtesting.annotations.ThreadLeakFilters;
 import com.carrotsearch.randomizedtesting.annotations.ThreadLeakLingering;
+import com.carrotsearch.randomizedtesting.annotations.TimeoutSuite;
 import com.carrotsearch.randomizedtesting.rules.SystemPropertiesRestoreRule;
 import com.carrotsearch.randomizedtesting.rules.TestRuleAdapter;
 import java.lang.invoke.MethodHandles;
@@ -32,6 +33,7 @@ import java.util.regex.Pattern;
 import org.apache.lucene.tests.util.LuceneTestCase;
 import org.apache.lucene.tests.util.LuceneTestCase.SuppressSysoutChecks;
 import org.apache.lucene.tests.util.QuickPatchThreadsFilter;
+import org.apache.lucene.tests.util.TimeUnits;
 import org.apache.lucene.tests.util.VerifyTestClassNamingConvention;
 import org.apache.solr.common.util.EnvUtils;
 import org.apache.solr.common.util.ObjectReleaseTracker;
@@ -75,6 +77,7 @@ import org.slf4j.LoggerFactory;
 // on slow machines it could take up to 1s. See discussion on SOLR-15660
 // and SOLR-16187 regarding why this is necessary.
 @ThreadLeakLingering(linger = 1000)
+@TimeoutSuite(millis = 5 * TimeUnits.MINUTE)
 @SuppressSysoutChecks(bugUrl = "Solr dumps tons of logs to console.")
 public class SolrTestCase extends LuceneTestCase {
 
