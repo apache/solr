@@ -72,8 +72,8 @@ public class RequestApplyCoreUpdates extends CoreAdminAPIBase
   /**
    * Handles a v1 REQUESTAPPLYUPDATES request.
    *
-   * <p>v1 never required SolrCloud or validated the update log up front, and reports an interrupted
-   * replay as an empty success.
+   * <p>v1 keeps its own errors for a missing core or update log, and reports an interrupted replay
+   * as an empty success.
    */
   public static void invokeWithV1Params(
       CoreContainer coreContainer,
@@ -82,6 +82,7 @@ public class RequestApplyCoreUpdates extends CoreAdminAPIBase
       SolrQueryResponse rsp)
       throws Exception {
     final String coreName = req.getParams().required().get(NAME);
+    RequestBufferUpdates.requireSolrCloud(coreContainer);
     final var api = new RequestApplyCoreUpdates(req, rsp, coreContainer, coreAdminAsyncTracker);
     try {
       V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, api.applyBufferedUpdates(coreName));

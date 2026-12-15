@@ -16,12 +16,17 @@
  */
 package org.apache.solr.handler.admin.api;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.List;
 import java.util.concurrent.Future;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrCore;
@@ -32,12 +37,39 @@ import org.apache.solr.update.UpdateLog;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
-/** How {@link RequestApplyCoreUpdates} reports a replay interrupted while waiting. */
-public class RequestApplyCoreUpdatesInterruptionTest extends SolrTestCase {
+/**
+ * Unit tests for {@link RequestBufferUpdates} and {@link RequestApplyCoreUpdates} behavior that is
+ * hard to reach on a live node: standalone rejection and an interrupted replay.
+ */
+public class CoreUpdateBufferUnitTest extends SolrTestCase {
 
   @BeforeClass
   public static void checkMockito() {
     SolrTestCaseJ4.assumeWorkingMockito();
+  }
+
+  @Test
+  public void testStandaloneIsRejectedBeforeTouchingTheCore() throws Exception {
+    final var container = mock(CoreContainer.class);
+    when(container.isZooKeeperAware()).thenReturn(false);
+    final var req = v1Request();
+    final var rsp = new SolrQueryResponse();
+    final List<ThrowingRunnable> calls =
+        List.of(
+            () ->
+                new RequestBufferUpdates(null, null, container, null)
+                    .requestBufferUpdates("core", "id"),
+            () ->
+                new RequestApplyCoreUpdates(null, null, container, null)
+                    .requestApplyCoreUpdates("core", "id"),
+            () -> RequestBufferUpdates.invokeWithV1Params(container, null, req, rsp),
+            () -> RequestApplyCoreUpdates.invokeWithV1Params(container, null, req, rsp));
+    for (ThrowingRunnable call : calls) {
+      final var error = expectThrows(SolrException.class, call);
+      assertEquals(400, error.code());
+      assertEquals("Only valid for SolrCloud", error.getMessage());
+    }
+    verify(container, never()).getCore(any());
   }
 
   @Test
@@ -53,8 +85,7 @@ public class RequestApplyCoreUpdatesInterruptionTest extends SolrTestCase {
 
   @Test
   public void testV1ReturnsEmptyResponseOnInterruption() throws Exception {
-    final var req = mock(SolrQueryRequest.class);
-    when(req.getParams()).thenReturn(new ModifiableSolrParams().set("name", "core"));
+    final var req = v1Request();
     final var rsp = new SolrQueryResponse();
     try {
       RequestApplyCoreUpdates.invokeWithV1Params(interruptedReplayContainer(), null, req, rsp);
@@ -63,6 +94,12 @@ public class RequestApplyCoreUpdatesInterruptionTest extends SolrTestCase {
     } finally {
       Thread.interrupted();
     }
+  }
+
+  private static SolrQueryRequest v1Request() {
+    final var req = mock(SolrQueryRequest.class);
+    when(req.getParams()).thenReturn(new ModifiableSolrParams().set("name", "core"));
+    return req;
   }
 
   private static CoreContainer interruptedReplayContainer() throws Exception {

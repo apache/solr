@@ -69,8 +69,8 @@ public class RequestBufferUpdates extends CoreAdminAPIBase implements RequestBuf
   /**
    * Handles a v1 REQUESTBUFFERUPDATES request.
    *
-   * <p>v1 never required SolrCloud or validated the update log up front, so it skips {@link
-   * #validateCloudCoreWithUpdateLog}.
+   * <p>v1 keeps its own errors for a missing core or update log, so it only shares the SolrCloud
+   * check with v2.
    */
   public static void invokeWithV1Params(
       CoreContainer coreContainer,
@@ -78,6 +78,7 @@ public class RequestBufferUpdates extends CoreAdminAPIBase implements RequestBuf
       SolrQueryRequest req,
       SolrQueryResponse rsp) {
     final String coreName = req.getParams().required().get(NAME);
+    requireSolrCloud(coreContainer);
     final var api = new RequestBufferUpdates(req, rsp, coreContainer, coreAdminAsyncTracker);
     V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, api.bufferUpdates(coreName));
   }
@@ -86,9 +87,7 @@ public class RequestBufferUpdates extends CoreAdminAPIBase implements RequestBuf
    * Rejects requests that can never succeed, so that async requests fail before a task is queued.
    */
   static void validateCloudCoreWithUpdateLog(CoreContainer coreContainer, String coreName) {
-    if (!coreContainer.isZooKeeperAware()) {
-      throw new SolrException(ErrorCode.BAD_REQUEST, "Only valid for SolrCloud");
-    }
+    requireSolrCloud(coreContainer);
     try (SolrCore core = coreContainer.getCore(coreName)) {
       if (core == null) {
         throw new SolrException(ErrorCode.NOT_FOUND, "Core [" + coreName + "] not found");
@@ -96,6 +95,13 @@ public class RequestBufferUpdates extends CoreAdminAPIBase implements RequestBuf
       if (core.getUpdateHandler().getUpdateLog() == null) {
         throw new SolrException(ErrorCode.BAD_REQUEST, "Core [" + coreName + "] has no update log");
       }
+    }
+  }
+
+  /** Buffering is part of SolrCloud recovery; standalone has nothing to ever apply the buffer. */
+  static void requireSolrCloud(CoreContainer coreContainer) {
+    if (!coreContainer.isZooKeeperAware()) {
+      throw new SolrException(ErrorCode.BAD_REQUEST, "Only valid for SolrCloud");
     }
   }
 
