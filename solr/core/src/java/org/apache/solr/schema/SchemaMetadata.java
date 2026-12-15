@@ -166,7 +166,7 @@ public final class SchemaMetadata {
 
   private static SchemaMetadata of(
       Map<String, Object> parsed, String context, Map<String, Object> derived) {
-    checkDerivedKeys(parsed, context, derived);
+    checkSolrKeys(parsed, context, derived);
     Map<String, Object> entries = SchemaMetadataVocabulary.withoutSolrKeys(parsed);
     SchemaMetadataValidator.validate(entries, context);
     if (entries.isEmpty()) {
@@ -176,26 +176,40 @@ public final class SchemaMetadata {
   }
 
   /**
-   * Rejects a derived key whose value differs from the one Solr derives for the element. Other
-   * {@code solr:} keys are dropped later, so that metadata read from a newer Solr version can be
-   * sent back.
+   * Checks {@code solr:} keys, which {@link #of} then removes. A {@code solr:} key must be one Solr
+   * derives, with the value Solr derives for the element, so that metadata read with the derived
+   * keys can be sent back.
    */
-  private static void checkDerivedKeys(
+  private static void checkSolrKeys(
       Map<String, Object> entries, String context, Map<String, Object> derived) {
     for (Map.Entry<String, Object> e : entries.entrySet()) {
       String key = e.getKey();
-      if (!DerivedFieldMetadata.isDerivedKey(key)) {
+      if (!SchemaMetadataVocabulary.isSolrKey(key)) {
         continue;
       }
-      Object expected = derived.get(SchemaMetadataVocabulary.qualifiedKey(key));
-      if (expected == null || !expected.equals(e.getValue())) {
-        String reason =
-            expected == null
-                ? "; this element has none"
-                : ". Its value is "
-                    + (expected instanceof String ? "'" + expected + "'" : expected);
+      String path = "'" + META + "/" + key + "'";
+      if (!DerivedFieldMetadata.isDerivedKey(key)) {
         throw error(
-            context, "'" + META + "/" + key + "' is derived by Solr and can't be set" + reason);
+            context,
+            "unknown key "
+                + path
+                + ": the "
+                + SchemaMetadataVocabulary.SOLR_PREFIX
+                + ": prefix is for the keys Solr derives, "
+                + DerivedFieldMetadata.KEYS_DESCRIPTION);
+      }
+      Object expected = derived.get(SchemaMetadataVocabulary.qualifiedKey(key));
+      if (expected == null) {
+        throw error(context, path + " is derived by Solr and can't be set; this element has none");
+      }
+      if (!expected.equals(e.getValue())) {
+        throw error(
+            context,
+            path
+                + " is derived by Solr and can't be set. Its value must be the "
+                + (expected instanceof String
+                    ? "string '" + expected + "'"
+                    : "boolean " + expected));
       }
     }
   }

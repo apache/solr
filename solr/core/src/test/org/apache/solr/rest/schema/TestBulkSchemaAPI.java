@@ -406,6 +406,13 @@ public class TestBulkSchemaAPI extends RestTestBase {
     assertEquals(Map.of("solr:role", "uniqueKey", "solr:system", true), id.get("meta"));
     assertTrue(
         hasMetaIn(getAsMap("/schema/fields" + both, restTestHarness), "fields", "_version_"));
+    Map schema = (Map) getAsMap("/schema" + both, restTestHarness).get("schema");
+    assertTrue(hasMetaIn(schema, "fields", "_version_"));
+    assertFalse(
+        hasMetaIn(
+            (Map) getAsMap("/schema?includeMetadata=true", restTestHarness).get("schema"),
+            "fields",
+            "_version_"));
 
     for (String q : List.of("", "?includeMetadata=true", "?showDefaults=true")) {
       assertFalse(q, hasMeta(getAsMap("/schema/fields/_version_" + q, restTestHarness), "field"));

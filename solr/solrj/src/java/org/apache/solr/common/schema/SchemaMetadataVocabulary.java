@@ -32,8 +32,8 @@ import java.util.Set;
  * <p>{@code solr:} keys are derived by Solr and never stored. A field that Solr uses itself has
  * {@link #SOLR_ROLE}, which says what Solr uses it for, and {@link #SOLR_SYSTEM} set to {@code
  * true}. Schema API reads return them with {@code includeMetadata=true&showDefaults=true}. Solr
- * drops a {@code solr:} key that it receives when the key is unknown or has the derived value, and
- * rejects a known key with any other value.
+ * drops a derived key that it receives with the derived value, so metadata read with them can be
+ * sent back to the same element, and rejects any other {@code solr:} key.
  */
 public final class SchemaMetadataVocabulary {
 

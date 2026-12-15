@@ -55,6 +55,9 @@ final class DerivedFieldMetadata {
 
   private static final Set<String> KEYS = Set.of(SOLR_ROLE, SOLR_SYSTEM);
 
+  /** Names the derived keys in error messages. */
+  static final String KEYS_DESCRIPTION = SOLR_ROLE + " and " + SOLR_SYSTEM;
+
   private DerivedFieldMetadata() {}
 
   private static Map<String, Object> entries(String role) {
@@ -70,8 +73,11 @@ final class DerivedFieldMetadata {
    * @param uniqueKeyFieldName name of the schema's {@code uniqueKey} field, may be null
    */
   static Map<String, Object> forField(String fieldName, String uniqueKeyFieldName) {
+    if (fieldName == null) {
+      return Map.of();
+    }
     String role = FIXED_FIELD_ROLES.get(fieldName);
-    if (role == null && fieldName != null && fieldName.equals(uniqueKeyFieldName)) {
+    if (role == null && fieldName.equals(uniqueKeyFieldName)) {
       role = ROLE_UNIQUE_KEY;
     }
     return role == null ? Map.of() : ENTRIES_BY_ROLE.get(role);

@@ -1613,8 +1613,19 @@ public class IndexSchema {
 
   /** Get a map of property name -&gt; value for the whole schema. */
   public Map<String, Object> getNamedPropertyValues(boolean includeMetadata) {
+    return getNamedPropertyValues(includeMetadata, false);
+  }
+
+  /**
+   * Get a map of property name -&gt; value for the whole schema, with the default properties of
+   * fields and field types if {@code showDefaults} is true.
+   */
+  public Map<String, Object> getNamedPropertyValues(boolean includeMetadata, boolean showDefaults) {
     return getNamedPropertyValues(
-        null, SolrParams.of(SchemaMetadata.INCLUDE_METADATA, String.valueOf(includeMetadata)));
+        null,
+        new ModifiableSolrParams()
+            .set(SchemaMetadata.INCLUDE_METADATA, includeMetadata)
+            .set("showDefaults", showDefaults));
   }
 
   public static class SchemaProps implements MapWriter {

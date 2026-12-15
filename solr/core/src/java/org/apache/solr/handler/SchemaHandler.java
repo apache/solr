@@ -165,7 +165,9 @@ public class SchemaHandler extends RequestHandlerBase
                     "schema.xml".equals(params.get(CommonParams.WT))
                         || SchemaMetadata.INCLUDE_METADATA_DEFAULT);
             V2ApiUtils.squashIntoSolrResponseWithoutHeader(
-                rsp, new GetSchema(req.getCore(), req.getSchema()).getSchemaInfo(includeMetadata));
+                rsp,
+                new GetSchema(req.getCore(), req.getSchema())
+                    .getSchemaInfo(includeMetadata, params.getBool("showDefaults", false)));
             break;
           }
         case "/schema/version":

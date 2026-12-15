@@ -777,7 +777,8 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
    * <p>Solr validates the metadata and rejects the request if it breaks a rule. {@link
    * SchemaMetadataValidator#validate(Map, String)} runs the checks of single values before sending,
    * with the limits of this JVM. Solr can still reject what passes it: the limits of the server can
-   * be lower, and only the server checks the total size of the metadata in a schema.
+   * be lower, and only the server checks {@code solr:} keys and the total size of the metadata in a
+   * schema.
    *
    * @see SchemaRepresentation#getMetadata()
    */

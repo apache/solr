@@ -122,7 +122,13 @@ public interface GetSchemaApi {
   SchemaInfoResponse getSchemaInfo(
       @Parameter(description = "Whether to include metadata. Defaults to false.")
           @QueryParam("includeMetadata")
-          Boolean includeMetadata);
+          Boolean includeMetadata,
+      @Parameter(
+              description =
+                  "Whether to include the default properties of fields, and with metadata, the"
+                      + " metadata keys Solr derives. Defaults to false.")
+          @QueryParam("showDefaults")
+          Boolean showDefaults);
 
   @GET
   @Path("/name")

@@ -25,7 +25,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -815,11 +814,10 @@ public class TestSchemaMetadata extends SolrTestCase {
     assertRejected(Map.of("foo", "x"), "unknown key 'meta/foo'");
     assertRejected(Map.of("Description", "x"), "unknown key 'meta/Description'");
     assertRejected(Map.of("dc:descripton", "x"), "'meta/dc:descripton' is not a DCMI Term");
-    // unknown solr: keys are dropped
-    assertTrue(SchemaMetadata.fromObject(Map.of("solr:pii", true), "test").isEmpty());
+    assertRejected(Map.of("solr:pii", true), "unknown key 'meta/solr:pii': the solr: prefix");
 
     // prefixes are case-insensitive, names are case-sensitive
-    assertTrue(SchemaMetadata.fromObject(Map.of("Solr:pii", true), "test").isEmpty());
+    assertRejected(Map.of("Solr:pii", true), "unknown key 'meta/Solr:pii': the solr: prefix");
     assertRejected(Map.of("DC:descripton", "x"), "'meta/DC:descripton' is not a DCMI Term");
     assertRejected(Map.of("dc:Title", "x"), "'meta/dc:Title' is not a DCMI Term");
     Map<String, Object> sameKey = new LinkedHashMap<>();
@@ -923,9 +921,14 @@ public class TestSchemaMetadata extends SolrTestCase {
           schema.getDerivedMetadata(name).get(SchemaMetadataVocabulary.SOLR_ROLE));
     }
 
-    for (String handler : Arrays.asList(null, "fields")) {
-      Map<String, SimpleOrderedMap<Object>> fields =
-          fieldsByName(schema, handler, readParams(true, true));
+    // the whole schema, as the /schema endpoint reads it, and the fields
+    Map<String, SimpleOrderedMap<Object>> whole = new HashMap<>();
+    for (Object field : elements(schema.getNamedPropertyValues(true, true), "fields")) {
+      SimpleOrderedMap<Object> props = (SimpleOrderedMap<Object>) field;
+      whole.put((String) props.get("name"), props);
+    }
+    for (Map<String, SimpleOrderedMap<Object>> fields :
+        List.of(whole, fieldsByName(schema, "fields", readParams(true, true)))) {
       for (Map.Entry<String, String> e : EXPECTED_ROLES.entrySet()) {
         Map<String, Object> meta = (Map<String, Object>) fields.get(e.getKey()).get("meta");
         assertEquals(e.getKey(), e.getValue(), meta.get(SchemaMetadataVocabulary.SOLR_ROLE));
@@ -966,7 +969,7 @@ public class TestSchemaMetadata extends SolrTestCase {
 
   @Test
   public void testDerivedRoleInXml() throws IOException {
-    // matching derived keys and unknown solr: keys are dropped
+    // matching derived keys are dropped
     String xml =
         withMeta(
                 withMeta(
@@ -974,7 +977,7 @@ public class TestSchemaMetadata extends SolrTestCase {
                     fieldTag(CommonParams.VERSION_FIELD),
                     role("version") + "<bool name=\"solr:system\">true</bool>"),
                 fieldTag("plain"),
-                "<bool name=\"solr:future\">true</bool><str name=\"dc:title\">Plain</str>")
+                "<str name=\"dc:title\">Plain</str>")
             .replace(
                 "<str name=\"dc:description\">the key</str>",
                 "<str name=\"dc:description\">the key</str><str name=\"SOLR:role\">uniqueKey</str>");
@@ -989,13 +992,25 @@ public class TestSchemaMetadata extends SolrTestCase {
     // any other value, or a derived key on an element that has none, is rejected
     assertLoadFails(
         withMeta(ROLE_SCHEMA, fieldTag(CommonParams.VERSION_FIELD), role("root")),
-        "'meta/solr:role' is derived by Solr and can't be set. Its value is 'version'");
+        "'meta/solr:role' is derived by Solr and can't be set. Its value must be the string 'version'");
     assertLoadFails(
         withMeta(
             ROLE_SCHEMA,
             fieldTag(CommonParams.VERSION_FIELD),
             "<bool name=\"solr:system\">false</bool>"),
-        "'meta/solr:system' is derived by Solr and can't be set. Its value is true");
+        "'meta/solr:system' is derived by Solr and can't be set. Its value must be the boolean true");
+    assertLoadFails(
+        withMeta(
+            ROLE_SCHEMA,
+            fieldTag(CommonParams.VERSION_FIELD),
+            "<str name=\"solr:system\">true</str>"),
+        "Its value must be the boolean true");
+    // unknown solr: keys, including derived names in another case, are rejected
+    for (String key : List.of("solr:future", "solr:System")) {
+      assertLoadFails(
+          withMeta(ROLE_SCHEMA, fieldTag("plain"), "<bool name=\"" + key + "\">true</bool>"),
+          "unknown key 'meta/" + key + "': the solr: prefix is for the keys Solr derives");
+    }
     for (String tag :
         List.of(
             fieldTag("plain"),
@@ -1038,7 +1053,6 @@ public class TestSchemaMetadata extends SolrTestCase {
     meta.put("dc:description", "the key");
     meta.put(SchemaMetadataVocabulary.SOLR_ROLE, SchemaMetadataVocabulary.ROLE_UNIQUE_KEY);
     meta.put(SchemaMetadataVocabulary.SOLR_SYSTEM, true);
-    meta.put("solr:future", List.of(1, 2, 3));
     schema = schema.replaceField("key", string, Map.of(SchemaMetadata.META, meta));
     assertEquals(
         Map.of("dc:description", "the key"), schema.getField("key").getMetadata().getEntries());
@@ -1075,13 +1089,18 @@ public class TestSchemaMetadata extends SolrTestCase {
     }
     expectThrows(
         SolrException.class, () -> current.replaceField("key", string, meta("SOLR:system", false)));
-    // a name in another case is an unknown key, and is dropped
-    schema = schema.replaceField("key", string, meta("solr:System", false));
-    assertTrue(schema.getField("key").getMetadata().isEmpty());
-
-    // unknown solr: keys are dropped everywhere
-    schema = schema.replaceSchemaMetadata(Map.of("solr:future", 1, "dc:title", "t"));
-    assertEquals(Map.of("dc:title", "t"), schema.getMetadata().getEntries());
+    // unknown solr: keys are rejected, so they can't clear stored metadata
+    for (Runnable change :
+        List.<Runnable>of(
+            () -> current.replaceField("key", string, meta("solr:System", false)),
+            () -> current.replaceField("key", string, meta("solr:future", 1)),
+            () -> current.replaceSchemaMetadata(Map.of("solr:future", 1, "dc:title", "t")))) {
+      SolrException e = expectThrows(SolrException.class, change::run);
+      assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, e.code());
+      assertTrue(e.getMessage(), e.getMessage().contains("unknown key 'meta/solr:"));
+    }
+    assertEquals(
+        Map.of("dc:description", "the key"), current.getField("key").getMetadata().getEntries());
   }
 
   @Test

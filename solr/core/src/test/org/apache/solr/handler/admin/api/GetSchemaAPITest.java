@@ -59,10 +59,10 @@ public class GetSchemaAPITest extends SolrTestCaseJ4 {
 
   @Test
   public void testReliesOnIndexSchemaWhenFetchingWholeSchema() {
-    when(mockSchema.getNamedPropertyValues(anyBoolean()))
+    when(mockSchema.getNamedPropertyValues(anyBoolean(), anyBoolean()))
         .thenReturn(Map.of("flagKey", "flagValue"));
 
-    final var response = api.getSchemaInfo(null);
+    final var response = api.getSchemaInfo(null, null);
 
     assertNotNull(response);
     assertNotNull(response.schema);
@@ -71,16 +71,19 @@ public class GetSchemaAPITest extends SolrTestCaseJ4 {
   }
 
   @Test
-  public void testPassesIncludeMetadataWhenFetchingWholeSchema() {
-    when(mockSchema.getNamedPropertyValues(anyBoolean())).thenReturn(Map.of());
-    final var captor = ArgumentCaptor.forClass(Boolean.class);
+  public void testPassesReadParametersWhenFetchingWholeSchema() {
+    when(mockSchema.getNamedPropertyValues(anyBoolean(), anyBoolean())).thenReturn(Map.of());
+    final var includeMetadata = ArgumentCaptor.forClass(Boolean.class);
+    final var showDefaults = ArgumentCaptor.forClass(Boolean.class);
 
     for (Boolean requested : new Boolean[] {null, true, false}) {
-      api.getSchemaInfo(requested);
+      api.getSchemaInfo(requested, requested);
     }
 
-    verify(mockSchema, times(3)).getNamedPropertyValues(captor.capture());
-    assertEquals(List.of(false, true, false), captor.getAllValues());
+    verify(mockSchema, times(3))
+        .getNamedPropertyValues(includeMetadata.capture(), showDefaults.capture());
+    assertEquals(List.of(false, true, false), includeMetadata.getAllValues());
+    assertEquals(List.of(false, true, false), showDefaults.getAllValues());
   }
 
   @Test
