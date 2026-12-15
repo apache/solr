@@ -463,12 +463,11 @@ public class DenseVectorField extends FloatPointField {
   }
 
   public final KnnVectorsFormat buildKnnVectorsFormatFor(SchemaField field) {
-    boolean isNotIndexedButWeWantRawVectorsAsStored =
-        !field.indexed() && field.useRawVectorsAsStored();
-    if (isNotIndexedButWeWantRawVectorsAsStored) {
+    if (!field.indexed() && field.useRawVectorsAsStored()) {
       return new Solr101FlatVectorFormat();
+    } else {
+      return buildIndexedKnnVectorsFormat();
     }
-    return buildIndexedKnnVectorsFormat();
   }
 
   protected KnnVectorsFormat buildIndexedKnnVectorsFormat() {

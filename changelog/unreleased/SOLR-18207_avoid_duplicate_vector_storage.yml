@@ -9,6 +9,7 @@ authors:
   - name: Andrea Gazzarini
   - name: Alessandro Benedetti
   - name: David Smiley
+  - name: Sanjay Dutt
 links:
   - name: SOLR-18207
     url: https://issues.apache.org/jira/browse/SOLR-18207
