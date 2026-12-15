@@ -13,6 +13,7 @@ jobs:
   validate-changelog:
     name: Check changelog entry
     runs-on: ubuntu-latest
+    timeout-minutes: 5
 
     steps:
     - name: Checkout code

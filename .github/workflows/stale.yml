@@ -4,16 +4,17 @@
 name: Mark stale pull requests
 
 on:
-  # Run every day at 00:00 UTC
+  # Run every day at 00:17 UTC (off the hour, when runners are busiest)
   schedule:
-    - cron: '0 0 * * *'
+    - cron: '17 0 * * *'
   # Or run on demand
   workflow_dispatch:
 
 jobs:
   stale:
     if: github.repository == 'apache/solr'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
     permissions:
       pull-requests: write
       actions: write
