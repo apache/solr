@@ -23,8 +23,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.client.api.model.CreatePermissionResponse;
 import org.apache.solr.client.api.model.ListPermissionsResponse;
@@ -35,6 +40,8 @@ import org.apache.solr.client.solrj.SolrRequest.METHOD;
 import org.apache.solr.client.solrj.request.AuthorizationApi;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.GenericV2SolrRequest;
+import org.apache.solr.common.util.ExecutorUtil;
+import org.apache.solr.common.util.SolrNamedThreadFactory;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.util.SecurityJson;
 import org.apache.solr.util.SolrJettyTestRule;
@@ -435,6 +442,126 @@ public class PermissionsAPITest extends SolrTestCase {
                     "{\"path\": [\"/create-id/*\"], \"role\": [\"admin\"], \"id\": \"x\"}"));
     assertEquals(400, e.code());
     assertEquals(countBefore, listPermissions().size());
+  }
+
+  @Test
+  public void testCreateRejectsIdWithBefore() throws Exception {
+    String idA = createPermission("/create-id-a/*");
+    String idB = createPermission("/create-id-b/*");
+    int countBefore = listPermissions().size();
+    RemoteSolrException e =
+        expectThrows(
+            RemoteSolrException.class,
+            () ->
+                sendPermission(
+                    METHOD.POST,
+                    "",
+                    "{\"path\": [\"/create-id-evil/*\"], \"role\": [\"admin\"], \"id\": \""
+                        + idA
+                        + "\", \"before\": \""
+                        + idB
+                        + "\"}"));
+    assertEquals(400, e.code());
+    assertThat(e.getMessage(), containsString("'id' is assigned by Solr"));
+    assertEquals(countBefore, listPermissions().size());
+    assertEquals(List.of("/create-id-a/*"), getPermission(idA).path);
+
+    authed(new AuthorizationApi.DeletePermission(idA)).process(solrTestRule.getAdminClient());
+    authed(new AuthorizationApi.DeletePermission(idB)).process(solrTestRule.getAdminClient());
+  }
+
+  @Test
+  public void testConcurrentCreatesReturnTheirOwnIds() throws Exception {
+    int numCreates = 8;
+    for (int round = 0; round < 5; round++) {
+      List<String> paths = new ArrayList<>();
+      for (int i = 0; i < numCreates; i++) {
+        paths.add("/concurrent-" + round + "-" + i + "/*");
+      }
+      List<String> ids = createConcurrently(paths, null);
+
+      assertEquals(numCreates, new HashSet<>(ids).size());
+      for (int i = 0; i < numCreates; i++) {
+        assertEquals(List.of(paths.get(i)), getPermission(ids.get(i)).path);
+      }
+      deletePermissions(ids);
+    }
+  }
+
+  @Test
+  public void testConcurrentCreatesBeforeIdLandBeforeIt() throws Exception {
+    int numCreates = 4;
+    for (int round = 0; round < 10; round++) {
+      String first = createPermission("/first-" + round + "/*");
+      String second = createPermission("/second-" + round + "/*");
+      List<String> paths = new ArrayList<>();
+      List<String> befores = new ArrayList<>();
+      for (int i = 0; i < numCreates; i++) {
+        paths.add("/before-first-" + round + "-" + i + "/*");
+        befores.add(first);
+        paths.add("/before-second-" + round + "-" + i + "/*");
+        befores.add(second);
+      }
+      List<String> created = createConcurrently(paths, befores);
+
+      List<String> order = listPermissions().stream().map(p -> p.id).toList();
+      int firstPos = order.indexOf(first);
+      int secondPos = order.indexOf(second);
+      for (int i = 0; i < created.size(); i++) {
+        int pos = order.indexOf(created.get(i));
+        if (befores.get(i).equals(first)) {
+          assertTrue(paths.get(i) + " not before first", pos < firstPos);
+        } else {
+          assertTrue(paths.get(i) + " not between", firstPos < pos && pos < secondPos);
+        }
+      }
+      deletePermissions(created);
+      deletePermissions(List.of(first, second));
+    }
+  }
+
+  private static List<String> createConcurrently(List<String> paths, List<String> befores)
+      throws Exception {
+    CyclicBarrier barrier = new CyclicBarrier(paths.size());
+    ExecutorService executor =
+        ExecutorUtil.newMDCAwareFixedThreadPool(
+            paths.size(), new SolrNamedThreadFactory("permissionCreate"));
+    try {
+      List<Future<String>> futures = new ArrayList<>();
+      for (int i = 0; i < paths.size(); i++) {
+        var create = authed(new AuthorizationApi.CreatePermission());
+        create.setPath(List.of(paths.get(i)));
+        create.setRole(List.of("admin"));
+        if (befores != null) {
+          create.setBefore(befores.get(i));
+        }
+        futures.add(
+            executor.submit(
+                () -> {
+                  barrier.await(30, TimeUnit.SECONDS);
+                  return create.process(solrTestRule.getAdminClient()).id;
+                }));
+      }
+      List<String> ids = new ArrayList<>();
+      for (Future<String> future : futures) {
+        ids.add(future.get());
+      }
+      return ids;
+    } finally {
+      ExecutorUtil.shutdownAndAwaitTermination(executor);
+    }
+  }
+
+  private static PermissionDetails getPermission(String id) throws Exception {
+    return authed(new AuthorizationApi.GetPermission(id))
+        .process(solrTestRule.getAdminClient())
+        .permission;
+  }
+
+  private static void deletePermissions(List<String> ids) throws Exception {
+    for (String id : new HashSet<>(ids)) {
+      authed(new AuthorizationApi.DeletePermission(id)).process(solrTestRule.getAdminClient());
+    }
   }
 
   private static void sendPermission(METHOD method, String suffix, String json) throws Exception {

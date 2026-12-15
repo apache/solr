@@ -64,18 +64,18 @@ enum AutorizationEditOperation {
     @SuppressWarnings({"unchecked"})
     public Map<String, Object> edit(Map<String, Object> latestConf, CommandOperation op) {
       Integer index = op.getInt(INDEX, null);
-      Integer beforeIdx = op.getInt(BEFORE, null);
+      Object before = op.getVal(BEFORE);
       Map<String, Object> dataMap = op.getDataMap();
       if (op.hasError()) return null;
       dataMap = getDeepCopy(dataMap, 3);
       dataMap.remove(BEFORE);
-      if (beforeIdx != null && index != null) {
+      if (before != null && index != null) {
         op.addError("Cannot use 'index' and 'before together ");
         return null;
       }
       Object clientId = dataMap.remove(ID);
       // An id with 'before' and no 'index' moves that permission, keeping its id.
-      boolean moving = clientId != null && index == null && beforeIdx != null;
+      boolean moving = clientId != null && index == null && before != null;
       if (clientId != null && index == null && !moving) {
         op.addError("'id' is assigned by Solr");
         return null;
@@ -94,8 +94,17 @@ enum AutorizationEditOperation {
 
       List<Map<String, Object>> permissions =
           AutorizationEditOperation.ensureIndexOnPermissions(latestConf);
+      Integer beforeIdx =
+          before == null
+              ? null
+              : permissions.stream()
+                  .filter(p -> before.equals(p.get(ID)))
+                  .findFirst()
+                  .map(AutorizationEditOperation::getIndex)
+                  .orElseGet(() -> op.getInt(BEFORE, null));
+      if (op.hasError()) return null;
       List<Map<String, Object>> permissionsCopy = new ArrayList<>();
-      boolean beforeSatisfied = beforeIdx == null;
+      boolean beforeSatisfied = before == null;
       boolean indexSatisfied = index == null;
       boolean movedFound = !moving;
       for (Map<String, Object> perm : permissions) {
@@ -123,7 +132,7 @@ enum AutorizationEditOperation {
       }
 
       if (!beforeSatisfied) {
-        op.addError("Invalid 'before' :" + beforeIdx);
+        op.addError("Invalid 'before' :" + before);
         return null;
       }
       if (!indexSatisfied) {
@@ -143,6 +152,9 @@ enum AutorizationEditOperation {
         permissionsCopy.add(dataMap);
       }
       dataMap.putIfAbsent(ID, UUID.randomUUID().toString());
+      Map<String, Object> applied = new LinkedHashMap<>(op.getDataMap());
+      applied.put(ID, dataMap.get(ID));
+      op.setCommandData(applied);
 
       setIndex(permissionsCopy);
 

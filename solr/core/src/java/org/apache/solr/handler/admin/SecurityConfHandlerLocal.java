@@ -49,10 +49,10 @@ public class SecurityConfHandlerLocal extends SecurityConfHandler {
    * ZooKeeper does. Reads take the same lock so they never see a partially written file.
    */
   @Override
-  public void editSecurityConfig(SolrQueryRequest req, String key, List<CommandOperation> ops)
-      throws IOException {
+  public List<CommandOperation> editSecurityConfig(
+      SolrQueryRequest req, String key, List<CommandOperation> ops) throws IOException {
     synchronized (securityJsonLock) {
-      super.editSecurityConfig(req, key, ops);
+      return super.editSecurityConfig(req, key, ops);
     }
   }
 

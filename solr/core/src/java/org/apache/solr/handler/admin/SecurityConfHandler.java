@@ -109,9 +109,13 @@ public abstract class SecurityConfHandler extends RequestHandlerBase
     editSecurityConfig(req, key, ops);
   }
 
-  /** Applies security commands, retrying when a concurrent edit prevents persistence. */
-  public void editSecurityConfig(SolrQueryRequest req, String key, List<CommandOperation> ops)
-      throws IOException {
+  /**
+   * Applies security commands, retrying when a concurrent edit prevents persistence.
+   *
+   * @return the commands as applied by the edit that was persisted
+   */
+  public List<CommandOperation> editSecurityConfig(
+      SolrQueryRequest req, String key, List<CommandOperation> ops) throws IOException {
     Object plugin = getPlugin(key);
     if (plugin == null) {
       throw new SolrException(
@@ -141,7 +145,7 @@ public abstract class SecurityConfHandler extends RequestHandlerBase
               SolrException.ErrorCode.BAD_REQUEST, "error processing commands", errs);
         }
         log.debug("No edits made");
-        return;
+        return commandsCopy;
       } else {
         if (!Objects.equals(latestConf.get("class"), out.get("class"))) {
           throw new SolrException(SERVER_ERROR, "class cannot be modified");
@@ -153,7 +157,7 @@ public abstract class SecurityConfHandler extends RequestHandlerBase
         if (persistConf(securityConfig)) {
           securityConfEdited();
           updateTraceOps(req, configEditablePlugin.getClass().getSimpleName(), commandsCopy);
-          return;
+          return commandsCopy;
         }
       }
       log.debug("Security edit operation failed {} time(s)", count);

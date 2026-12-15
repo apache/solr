@@ -21,11 +21,9 @@ import static org.apache.solr.security.PermissionNameProvider.Name.SECURITY_READ
 
 import jakarta.inject.Inject;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.apache.solr.client.api.endpoint.AuthorizationPermissionsApi;
 import org.apache.solr.client.api.model.CreatePermissionResponse;
 import org.apache.solr.client.api.model.GetPermissionResponse;
@@ -87,16 +85,13 @@ public class Permissions extends AdminAPIBase implements AuthorizationPermission
   public CreatePermissionResponse createPermission(PermissionDefinition requestBody)
       throws Exception {
     requireBody(requestBody);
-    List<Map<String, Object>> existing = fetchPermissions();
-    Map<String, Object> dataMap = toDataMap(requestBody, existing);
-    editPermissions("set-permission", dataMap);
-
-    Set<Object> existingIds = new HashSet<>();
-    existing.forEach(p -> existingIds.add(p.get(ID)));
-    int position =
-        requestBody.before == null ? existing.size() : positionOf(existing, requestBody.before);
+    if (requestBody.unknownProperties().containsKey(ID)) {
+      throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "'id' is assigned by Solr");
+    }
+    Map<String, Object> dataMap = toDataMap(requestBody, fetchPermissions());
+    CommandOperation applied = editPermissions("set-permission", dataMap).get(0);
     final var response = instantiateJerseyResponse(CreatePermissionResponse.class);
-    response.id = createdId(fetchPermissions(), existingIds, position);
+    response.id = applied.getStr(ID);
     return response;
   }
 
@@ -128,8 +123,9 @@ public class Permissions extends AdminAPIBase implements AuthorizationPermission
     return instantiateJerseyResponse(SolrJerseyResponse.class);
   }
 
-  private void editPermissions(String command, Map<String, Object> dataMap) throws Exception {
-    securityConfHandler.editSecurityConfig(
+  private List<CommandOperation> editPermissions(String command, Map<String, Object> dataMap)
+      throws Exception {
+    return securityConfHandler.editSecurityConfig(
         solrQueryRequest, AUTHORIZATION_KEY, List.of(new CommandOperation(command, dataMap)));
   }
 
@@ -156,25 +152,6 @@ public class Permissions extends AdminAPIBase implements AuthorizationPermission
       }
     }
     return -1;
-  }
-
-  /**
-   * Picks the permission this request created: the one whose id is new, preferring the expected
-   * position when concurrent creates added others.
-   */
-  private static String createdId(
-      List<Map<String, Object>> permissions, Set<Object> previousIds, int expectedPosition) {
-    String created = null;
-    for (int i = 0; i < permissions.size(); i++) {
-      Object id = permissions.get(i).get(ID);
-      if (previousIds.contains(id)) {
-        continue;
-      }
-      if (i == expectedPosition || created == null) {
-        created = (String) id;
-      }
-    }
-    return created;
   }
 
   /** Reads the permissions with the index and id that edit commands address them by. */
@@ -222,8 +199,7 @@ public class Permissions extends AdminAPIBase implements AuthorizationPermission
 
   /**
    * Converts the non-null fields of a {@link PermissionDefinition} request body into the {@code
-   * Map} shape the {@code set-permission}/{@code update-permission} commands expect, translating
-   * {@code before} from an id to the index those commands take.
+   * Map} shape the {@code set-permission}/{@code update-permission} commands expect.
    */
   private static Map<String, Object> toDataMap(
       PermissionDefinition def, List<Map<String, Object>> existing) {
@@ -252,13 +228,12 @@ public class Permissions extends AdminAPIBase implements AuthorizationPermission
       dataMap.put("params", def.params);
     }
     if (def.before != null) {
-      int position = positionOf(existing, def.before);
-      if (position < 0) {
+      if (positionOf(existing, def.before) < 0) {
         throw new SolrException(
             SolrException.ErrorCode.BAD_REQUEST,
             "No permission exists with id [" + def.before + "] to place before");
       }
-      dataMap.put(BEFORE, existing.get(position).get(INDEX));
+      dataMap.put(BEFORE, def.before);
     }
     return dataMap;
   }
