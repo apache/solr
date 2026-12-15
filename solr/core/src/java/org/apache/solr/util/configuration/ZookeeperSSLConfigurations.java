@@ -57,7 +57,6 @@ public final class ZookeeperSSLConfigurations {
             ssl.getTrustStorePassword());
     configureContextSupplier(props, useSolrTrustStore);
     setDefault(props, "ssl.clientAuth", "none");
-    setDefault(props, "client.portUnification", "false");
     setDefault(props, "ssl.hostnameVerification", peerNameVerification());
   }
 

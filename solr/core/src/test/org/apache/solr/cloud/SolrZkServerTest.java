@@ -63,7 +63,6 @@ public class SolrZkServerTest extends SolrTestCase {
     assertEquals(9983, server.zkProps.getSecureClientPortAddress().getPort());
     assertEquals("127.0.0.1:9983", server.getClientString());
     assertEquals("none", System.getProperty("zookeeper.ssl.clientAuth"));
-    assertEquals("false", System.getProperty("zookeeper.client.portUnification"));
     assertEquals("secret", System.getProperty("zookeeper.ssl.keyStore.password"));
   }
 
