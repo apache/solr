@@ -1142,6 +1142,39 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
     assertEquals(Map.of("add", "x"), d.getFieldValue("mixed"));
   }
 
+  public void testAtomicRemoveOfBlankKeepsOriginalOperand() throws Exception {
+    SolrInputDocument d =
+        processAdd(
+            "remove-all-blanks", doc(f("id", "1111"), f("blank_remove", Map.of("remove", ""))));
+    assertEquals(Map.of("remove", ""), d.getFieldValue("blank_remove"));
+  }
+
+  public void testAtomicOperationsWithoutValuesNotPassedToMutate() throws Exception {
+    UpdateRequestProcessor rejectMaps =
+        FieldMutatingUpdateProcessor.mutator(
+            fieldName -> true,
+            null,
+            src -> {
+              for (Object value : src.getValues()) {
+                assertFalse("mutate got an atomic update map", value instanceof Map);
+              }
+              return src;
+            },
+            true);
+    Map<String, Object> ops = Map.of("inc", 1, "removeregex", "x.*");
+    SolrInputDocument d = runProcessor(rejectMaps, doc(f("id", "1111"), f("ops", ops)));
+    assertEquals(ops, d.getFieldValue("ops"));
+  }
+
+  public void testChildDocumentInAtomicOperationMutated() throws Exception {
+    SolrInputDocument child = doc(f("id", "2222"), f("blank", ""), f("name", "x"));
+    SolrInputDocument d =
+        processAdd("remove-all-blanks", doc(f("id", "1111"), f("reviews", Map.of("add", child))));
+    assertSame(child, ((Map<?, ?>) d.getFieldValue("reviews")).get("add"));
+    assertNull(child.getField("blank"));
+    assertEquals("x", child.getFieldValue("name"));
+  }
+
   public void testAtomicOperandsOfChildDocumentNotMutated() throws Exception {
     SolrInputDocument child = doc(f("id", "2222"), f("set", ""), f("add", "x"));
     SolrInputDocument d = processAdd("remove-all-blanks", doc(f("id", "1111"), f("review", child)));

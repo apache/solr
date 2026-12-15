@@ -92,6 +92,24 @@ public class ParsingFieldUpdateProcessorsTest extends UpdateProcessorTestBase {
     assertEquals(Map.of("set", dateString), d.getFieldValue("name_s"));
   }
 
+  public void testParseDateAtomicOperationsAllOrNone() throws Exception {
+    String dateString = "2010-11-12T13:14:15.168Z";
+    Map<String, String> ops = new LinkedHashMap<>();
+    ops.put("set", dateString);
+    ops.put("add", "not-a-date");
+    SolrInputDocument d =
+        processAdd("parse-date-no-run-processor", doc(f("id", "9101"), f("dates_dt", ops)));
+    assertEquals(ops, d.getFieldValue("dates_dt"));
+  }
+
+  public void testParseDateInChildOfAtomicOperation() throws Exception {
+    String dateString = "2010-11-12T13:14:15.168Z";
+    SolrInputDocument child = doc(f("id", "9103"), f("date_dt", dateString));
+    processAdd(
+        "parse-date-no-run-processor", doc(f("id", "9102"), f("reviews", Map.of("add", child))));
+    assertEquals(Instant.parse(dateString), ((Date) child.getFieldValue("date_dt")).toInstant());
+  }
+
   public void testParseTrieDateRoundTrip() throws Exception {
     IndexSchema schema = h.getCore().getLatestSchema();
     assertNotNull(schema.getFieldOrNull("date_tdt")); // should match "*_tdt" dynamic field
