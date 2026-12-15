@@ -44,8 +44,11 @@ import org.apache.solr.common.util.ExecutorUtil;
 import org.apache.solr.common.util.SolrNamedThreadFactory;
 import org.apache.solr.util.SSLTestConfig;
 
-/** Tests socket deadlines independently of a running ZooKeeper ensemble. */
-public class ZookeeperStatusHandlerSocketTest extends SolrTestCase {
+/**
+ * Tests {@link ZkFourLetterWordClient}'s socket deadlines, TLS and reply validation, independently
+ * of a running ZooKeeper ensemble.
+ */
+public class ZkFourLetterWordClientTest extends SolrTestCase {
   private static final int SOCKET_TIMEOUT_MS = 1000;
   private static final int REQUEST_DEADLINE_MS = SOCKET_TIMEOUT_MS * 10;
 
@@ -62,7 +65,7 @@ public class ZookeeperStatusHandlerSocketTest extends SolrTestCase {
     ExecutorService executor =
         ExecutorUtil.newMDCAwareSingleThreadExecutor(new SolrNamedThreadFactory("zk-status-sni"));
     try (SSLServerSocket server = newTlsServer(ssl);
-        ZookeeperStatusHandler handler = new ZookeeperStatusHandler(null)) {
+        ZkFourLetterWordClient client = new ZkFourLetterWordClient()) {
       var parameters = server.getSSLParameters();
       parameters.setSNIMatchers(
           List.of(
@@ -88,11 +91,10 @@ public class ZookeeperStatusHandlerSocketTest extends SolrTestCase {
                   return names;
                 }
               });
-      assertEquals(
-          List.of("imok"), handler.getZkRawResponse("localhost:" + server.getLocalPort(), "ruok"));
+      assertEquals(List.of("imok"), client.fetch("localhost:" + server.getLocalPort(), "ruok"));
       assertEquals(
           List.of(new SNIHostName("localhost")),
-          request.get(REQUEST_DEADLINE_MS, TimeUnit.MILLISECONDS));
+          List.copyOf(request.get(REQUEST_DEADLINE_MS, TimeUnit.MILLISECONDS)));
     } finally {
       executor.shutdownNow();
       assertTrue(executor.awaitTermination(REQUEST_DEADLINE_MS, TimeUnit.MILLISECONDS));
@@ -116,7 +118,7 @@ public class ZookeeperStatusHandlerSocketTest extends SolrTestCase {
           ExecutorUtil.newMDCAwareSingleThreadExecutor(
               new SolrNamedThreadFactory("zk-status-hostname"));
       try (SSLServerSocket server = newTlsServer(ssl);
-          ZookeeperStatusHandler handler = new ZookeeperStatusHandler(null)) {
+          ZkFourLetterWordClient client = new ZkFourLetterWordClient()) {
         server.setSoTimeout(REQUEST_DEADLINE_MS);
         Future<String> command =
             executor.submit(
@@ -133,13 +135,13 @@ public class ZookeeperStatusHandlerSocketTest extends SolrTestCase {
         String address = "localhost:" + server.getLocalPort();
         if (verifyHostname) {
           SolrException failure =
-              expectThrows(SolrException.class, () -> handler.getZkRawResponse(address, "ruok"));
+              expectThrows(SolrException.class, () -> client.fetch(address, "ruok"));
           assertTrue(failure.toString(), failure.getCause() instanceof SSLHandshakeException);
           expectThrows(
               ExecutionException.class,
               () -> command.get(REQUEST_DEADLINE_MS, TimeUnit.MILLISECONDS));
         } else {
-          assertEquals(List.of("imok"), handler.getZkRawResponse(address, "ruok"));
+          assertEquals(List.of("imok"), client.fetch(address, "ruok"));
           assertEquals("ruok", command.get(REQUEST_DEADLINE_MS, TimeUnit.MILLISECONDS));
         }
       } finally {
@@ -147,6 +149,36 @@ public class ZookeeperStatusHandlerSocketTest extends SolrTestCase {
         assertTrue(executor.awaitTermination(REQUEST_DEADLINE_MS, TimeUnit.MILLISECONDS));
       }
     }
+  }
+
+  public void testValidateNotWhitelisted() {
+    SolrException e =
+        expectThrows(
+            SolrException.class,
+            () ->
+                ZkFourLetterWordClient.validate(
+                    List.of("mntr is not executed because it is not in the whitelist."),
+                    "zoo1:2181",
+                    "mntr"));
+    assertTrue(e.getMessage(), e.getMessage().contains("4lw.commands.whitelist"));
+  }
+
+  public void testValidateEmptyResponse() {
+    expectThrows(
+        SolrException.class, () -> ZkFourLetterWordClient.validate(List.of(), "zoo1:2181", "mntr"));
+    expectThrows(
+        SolrException.class,
+        () -> ZkFourLetterWordClient.validate(List.of(" "), "zoo1:2181", "mntr"));
+  }
+
+  public void testValidateNotServingRequests() {
+    expectThrows(
+        SolrException.class,
+        () ->
+            ZkFourLetterWordClient.validate(
+                List.of("This ZooKeeper instance is not currently serving requests"),
+                "zoo1:2181",
+                "mntr"));
   }
 
   /** A loopback TLS server socket on an ephemeral port, using {@code ssl}'s server keystore. */
@@ -188,11 +220,10 @@ public class ZookeeperStatusHandlerSocketTest extends SolrTestCase {
         ExecutorUtil.newMDCAwareSingleThreadExecutor(
             new SolrNamedThreadFactory("zk-status-timeout"));
     try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
-        ZookeeperStatusHandler handler = new ZookeeperStatusHandler(null)) {
+        ZkFourLetterWordClient client = new ZkFourLetterWordClient()) {
       server.setSoTimeout(REQUEST_DEADLINE_MS);
       Future<List<String>> response =
-          executor.submit(
-              () -> handler.getZkRawResponse("localhost:" + server.getLocalPort(), "ruok"));
+          executor.submit(() -> client.fetch("localhost:" + server.getLocalPort(), "ruok"));
       try (Socket peer = server.accept()) {
         peer.setSoTimeout(REQUEST_DEADLINE_MS);
         assertTrue(

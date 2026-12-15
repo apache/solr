@@ -31,13 +31,10 @@ import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.response.json.JsonMapResponseParser;
 import org.apache.solr.cloud.SolrCloudTestCase;
-import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.ZkDynamicConfig;
 import org.apache.solr.common.util.NamedList;
 import org.junit.BeforeClass;
 import org.junit.Test;
-import org.mockito.Answers;
-import org.mockito.ArgumentMatchers;
 import org.noggit.JSONUtil;
 
 public class ZookeeperStatusHandlerTest extends SolrCloudTestCase {
@@ -99,8 +96,6 @@ public class ZookeeperStatusHandlerTest extends SolrCloudTestCase {
 
     when(zkStatusHandler.getZkStatus(anyString(), any())).thenCallRealMethod();
     when(zkStatusHandler.monitorZookeeper(anyString())).thenCallRealMethod();
-    when(zkStatusHandler.validateZkRawResponse(ArgumentMatchers.any(), any(), any()))
-        .thenAnswer(Answers.CALLS_REAL_METHODS);
 
     ZkDynamicConfig zkDynamicConfig =
         ZkDynamicConfig.parseLines(
@@ -139,37 +134,6 @@ public class ZookeeperStatusHandlerTest extends SolrCloudTestCase {
     assertEquals(expected, JSONUtil.toJSON(mockStatus));
   }
 
-  @Test(expected = SolrException.class)
-  public void validateNotWhitelisted() {
-    try (ZookeeperStatusHandler zsh = new ZookeeperStatusHandler(null)) {
-      zsh.validateZkRawResponse(
-          List.of("mntr is not executed because it is not in the whitelist."), "zoo1:2181", "mntr");
-    } catch (IOException e) {
-      fail("Error closing ZookeeperStatusHandler");
-    }
-  }
-
-  @Test(expected = SolrException.class)
-  public void validateEmptyResponse() {
-    try (ZookeeperStatusHandler zsh = new ZookeeperStatusHandler(null)) {
-      zsh.validateZkRawResponse(List.of(), "zoo1:2181", "mntr");
-    } catch (IOException e) {
-      fail("Error closing ZookeeperStatusHandler");
-    }
-  }
-
-  @Test(expected = SolrException.class)
-  public void validateNotServingRequestsResponse() {
-    try (ZookeeperStatusHandler zsh = new ZookeeperStatusHandler(null)) {
-      zsh.validateZkRawResponse(
-          List.of("This ZooKeeper instance is not currently serving requests"),
-          "zoo1:2181",
-          "mntr");
-    } catch (IOException e) {
-      fail("Error closing ZookeeperStatusHandler");
-    }
-  }
-
   @Test
   public void testMntrBugZk36Solr14463() {
     assumeWorkingMockito();
@@ -186,8 +150,6 @@ public class ZookeeperStatusHandlerTest extends SolrCloudTestCase {
         .thenReturn(Arrays.asList("clientPort=2181"));
     when(zkStatusHandler.getZkStatus(anyString(), any())).thenCallRealMethod();
     when(zkStatusHandler.monitorZookeeper(anyString())).thenCallRealMethod();
-    when(zkStatusHandler.validateZkRawResponse(ArgumentMatchers.any(), any(), any()))
-        .thenAnswer(Answers.CALLS_REAL_METHODS);
 
     Map<String, Object> mockStatus =
         zkStatusHandler.getZkStatus("zoo1:2181", ZkDynamicConfig.fromZkConnectString("zoo1:2181"));
@@ -226,8 +188,6 @@ public class ZookeeperStatusHandlerTest extends SolrCloudTestCase {
         .thenReturn(Arrays.asList("clientPort=2181"));
     when(zkStatusHandler.getZkStatus(anyString(), any())).thenCallRealMethod();
     when(zkStatusHandler.monitorZookeeper(anyString())).thenCallRealMethod();
-    when(zkStatusHandler.validateZkRawResponse(ArgumentMatchers.any(), any(), any()))
-        .thenAnswer(Answers.CALLS_REAL_METHODS);
 
     // Verifying that parsing the status strings with floating point no longer triggers a
     // NumberFormatException, although floats are still displayed in UI

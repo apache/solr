@@ -16,29 +16,17 @@
  */
 package org.apache.solr.handler.admin;
 
-import com.google.common.net.InetAddresses;
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
-import java.io.Writer;
 import java.lang.invoke.MethodHandles;
-import java.net.InetSocketAddress;
-import java.net.Socket;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
-import javax.net.ssl.SNIHostName;
-import javax.net.ssl.SSLSocket;
-import org.apache.solr.client.solrj.impl.SolrZkClientTimeout;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.cloud.ZkDynamicConfig;
-import org.apache.solr.common.util.EnvUtils;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.handler.RequestHandlerBase;
@@ -46,9 +34,6 @@ import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.security.AuthorizationContext;
 import org.apache.zookeeper.KeeperException;
-import org.apache.zookeeper.client.ZKClientConfig;
-import org.apache.zookeeper.common.ClientX509Util;
-import org.apache.zookeeper.common.X509Exception;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -60,19 +45,13 @@ import org.slf4j.LoggerFactory;
 public class ZookeeperStatusHandler extends RequestHandlerBase {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
-  private static final int ZOOKEEPER_DEFAULT_PORT = 2181;
   private static final String STATUS_RED = "red";
   private static final String STATUS_GREEN = "green";
   private static final String STATUS_YELLOW = "yellow";
   private static final String STATUS_NA = "N/A";
   private CoreContainer cores;
 
-  // Reused across requests: it caches the SSLContext it builds, so the truststore is read and
-  // parsed once rather than for every four-letter-word command.
-  // TODO: that cached context is never rebuilt, so after a keystore or truststore is replaced on
-  // disk this page keeps using the old one until Solr restarts, while ZooKeeper's own client
-  // builds a fresh context for each connection and picks up the new files.
-  private final ClientX509Util x509Util = new ClientX509Util();
+  private final ZkFourLetterWordClient fourLetterWordClient = new ZkFourLetterWordClient();
 
   public ZookeeperStatusHandler(CoreContainer cc) {
     this.cores = cc;
@@ -80,7 +59,7 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
 
   @Override
   public void close() throws IOException {
-    x509Util.close();
+    fourLetterWordClient.close();
     super.close();
   }
 
@@ -297,11 +276,11 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
     List<String> errors = new ArrayList<>();
     obj.put("host", zkHostPort);
     List<String> lines = getZkRawResponse(zkHostPort, "ruok");
-    validateZkRawResponse(lines, zkHostPort, "ruok");
+    ZkFourLetterWordClient.validate(lines, zkHostPort, "ruok");
     boolean ok = "imok".equals(lines.get(0));
     obj.put("ok", ok);
     lines = getZkRawResponse(zkHostPort, "mntr");
-    validateZkRawResponse(lines, zkHostPort, "mntr");
+    ZkFourLetterWordClient.validate(lines, zkHostPort, "mntr");
     for (String line : lines) {
       String[] parts = line.split("\t");
       if (parts.length >= 2) {
@@ -318,7 +297,7 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
       }
     }
     lines = getZkRawResponse(zkHostPort, "conf");
-    validateZkRawResponse(lines, zkHostPort, "conf");
+    ZkFourLetterWordClient.validate(lines, zkHostPort, "conf");
     for (String line : lines) {
       String[] parts = line.split("=");
       if (parts.length >= 2) {
@@ -339,110 +318,12 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
   }
 
   /**
-   * Sends a four-letter-word command to one particular Zookeeper server and returns the response as
-   * list of strings
+   * Sends a four-letter-word command to one ZooKeeper server and returns the raw reply lines.
    *
-   * @param zkHostPort the host:port for one zookeeper server to access
-   * @param fourLetterWordCommand the custom 4-letter command to send to Zookeeper
-   * @return a list of lines returned from Zookeeper
+   * @see ZkFourLetterWordClient#fetch(String, String)
    */
   protected List<String> getZkRawResponse(String zkHostPort, String fourLetterWordCommand) {
-    String[] hostPort = zkHostPort.split(":");
-    String host = hostPort[0];
-    int port = ZOOKEEPER_DEFAULT_PORT;
-    if (hostPort.length > 1) {
-      port = Integer.parseInt(hostPort[1]);
-    }
-
-    boolean zkClientSecure = EnvUtils.getPropertyAsBool(ZKClientConfig.SECURE_CLIENT, false);
-    try (Socket socket = zkClientSecure ? createSecureSocket() : new Socket()) {
-      socket.setSoTimeout(
-          EnvUtils.getPropertyAsInteger(
-              "solr.zookeeper.client.timeout", SolrZkClientTimeout.DEFAULT_ZK_CLIENT_TIMEOUT));
-      // TODO: SNIHostName rejects names the JDK doesn't consider valid DNS names, such as ones
-      // with "_" (e.g. "zoo_1"); that IllegalArgumentException isn't caught below, so such hosts
-      // fail this request instead of connecting without SNI.
-      if (socket instanceof SSLSocket sslSocket && !InetAddresses.isInetAddress(host)) {
-        var parameters = sslSocket.getSSLParameters();
-        parameters.setServerNames(List.of(new SNIHostName(host)));
-        sslSocket.setSSLParameters(parameters);
-      }
-      socket.connect(
-          new InetSocketAddress(host, port),
-          EnvUtils.getPropertyAsInteger(
-              "solr.zookeeper.client.connect.timeout",
-              SolrZkClientTimeout.DEFAULT_ZK_CONNECT_TIMEOUT));
-      if (socket instanceof SSLSocket sslSocket) {
-        sslSocket.startHandshake();
-      }
-      try (Writer out = new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8);
-          BufferedReader in =
-              new BufferedReader(
-                  new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))) {
-        out.write(fourLetterWordCommand);
-        out.flush();
-        List<String> response = new ArrayList<>();
-        String line;
-        while ((line = in.readLine()) != null) {
-          response.add(line);
-        }
-        log.debug("Got response from ZK on host {} and port {}: {}", host, port, response);
-        return response;
-      }
-    } catch (IOException e) {
-      throw new SolrException(
-          SolrException.ErrorCode.SERVER_ERROR, "Failed talking to Zookeeper " + zkHostPort, e);
-    }
-  }
-
-  /**
-   * Creates a TLS socket using the same {@code zookeeper.ssl.*} trust material {@code
-   * -Dzookeeper.client.secure=true} already configures for the regular ZooKeeper client (see {@link
-   * ClientX509Util}), rather than Solr's own HTTPS keystore/truststore system properties.
-   */
-  private SSLSocket createSecureSocket() throws IOException {
-    try {
-      return x509Util.getDefaultSSLContextAndOptions().createSSLSocket();
-    } catch (X509Exception e) {
-      throw new IOException("Failed to create a secure ZooKeeper socket", e);
-    }
-  }
-
-  /**
-   * Takes the raw response lines returned by {@link #getZkRawResponse(String, String)} and runs
-   * some validations
-   *
-   * @param response the lines
-   * @param zkHostPort the host
-   * @param fourLetterWordCommand the 4lw command
-   * @return true if validation succeeds
-   * @throws SolrException if validation fails
-   */
-  protected boolean validateZkRawResponse(
-      List<String> response, String zkHostPort, String fourLetterWordCommand) {
-    if (response == null
-        || response.isEmpty()
-        || (response.size() == 1 && response.get(0).isBlank())) {
-      throw new SolrException(
-          SolrException.ErrorCode.SERVER_ERROR, "Empty response from Zookeeper " + zkHostPort);
-    }
-    if (response.size() == 1 && response.get(0).contains("not in the whitelist")) {
-      throw new SolrException(
-          SolrException.ErrorCode.SERVER_ERROR,
-          "Could not execute "
-              + fourLetterWordCommand
-              + " towards ZK host "
-              + zkHostPort
-              + ". Add this line to the 'zoo.cfg' "
-              + "configuration file on each zookeeper node: '4lw.commands.whitelist=mntr,conf,ruok'. See also chapter "
-              + "'Setting Up an External ZooKeeper Ensemble' in the Solr Reference Guide.");
-    }
-    if (response.size() == 1 && response.get(0).contains("not currently serving requests")) {
-      throw new SolrException(
-          SolrException.ErrorCode.SERVER_ERROR,
-          "Zookeeper " + zkHostPort + " is not currently serving requests.");
-    }
-    return true;
+    return fourLetterWordClient.fetch(zkHostPort, fourLetterWordCommand);
   }
 
   @Override
