@@ -1,7 +1,7 @@
 title: >
-  Admin UI: removed unused references to v1 update and replication-details calls from the Core Admin
-  and Core Overview screens.
-type: other
+  Admin UI: the Nodes view and Plugins screen now read metrics from the v2 /api/metrics endpoint instead
+  of the v1 /admin/metrics handler. Also removed unused v1 update and replication-details references.
+type: changed
 authors:
   - name: Eric Pugh
 links:
