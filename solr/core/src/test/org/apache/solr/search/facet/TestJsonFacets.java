@@ -17,6 +17,7 @@
 package org.apache.solr.search.facet;
 
 import com.carrotsearch.randomizedtesting.annotations.ParametersFactory;
+import com.carrotsearch.randomizedtesting.annotations.TimeoutSuite;
 import com.tdunning.math.stats.AVLTreeDigest;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -30,6 +31,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import org.apache.lucene.tests.util.LuceneTestCase;
+import org.apache.lucene.tests.util.TimeUnits;
 import org.apache.solr.JSONTestUtil;
 import org.apache.solr.SolrTestCaseHS;
 import org.apache.solr.client.solrj.SolrClient;
@@ -60,6 +62,8 @@ import org.junit.Test;
   "Lucene45",
   "Appending"
 })
+// Takes longer with tests.nightly.
+@TimeoutSuite(millis = 10 * TimeUnits.MINUTE)
 public class TestJsonFacets extends SolrTestCaseHS {
 
   private static SolrInstances servers; // for distributed testing
