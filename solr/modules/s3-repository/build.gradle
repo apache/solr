@@ -75,7 +75,7 @@ dependencies {
   })
 }
 
-test {
+tasks.withType(Test).configureEach {
   environment "aws.accessKeyId", "foo"
   environment "aws.secretAccessKey", "bar"
 }

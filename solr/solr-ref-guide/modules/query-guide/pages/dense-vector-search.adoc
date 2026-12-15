@@ -143,6 +143,71 @@ Please note that the `knnAlgorithm` accepted values may change in future release
 +
 Accepted values: `FLOAT32`, `BYTE`.
 
+`useRawVectorsAsStored`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `false`
+|===
++
+When true, Solr returns vectors from Lucene's raw vector values (.vec file in the Lucene index) rather than the stored values (.fdt file in the Lucene index). This option supports both FLOAT32 and BYTE encodings, single-valued and multivalued dense vector fields.
+It can be set on the field type or an individual field.
++
+When both `useRawVectorsAsStored="true"` and `stored="true"` are set, raw vector values take precedence for retrieval, but Solr still writes the stored-field copy.
+Set `stored="false"` to avoid that duplicate storage.
++
+With `indexed="false"` and `useRawVectorsAsStored="true"`, Solr still writes the raw vector values needed for retrieval.
+The `{!knn}`, `{!vectorSimilarity}`, and `{!knn_text_to_vector}` query parsers reject queries on these fields, with or without a pre-filter.
++
+`SchemaCodecFactory` and the cuVS codec store these vectors in a flat format without building an HNSW graph, even when the field type specifies `knnAlgorithm="cagra_hnsw"`.
+
++
+Accepted values: `true`, `false`.
+
++
+Choosing whether to reuse raw vector values depends on the vector encoding, dimensionality, and retrieval patterns.
+For indexed vectors, the following table summarizes the trade-offs observed in https://issues.apache.org/jira/browse/SOLR-18207[SOLR-18207].
++
+For more details, see https://sease.io/2026/12/use-raw-vectors-as-stored-apache-solr-vector-retrieval-benchmark.html[Use Raw Vectors As Stored: Apache Solr Vector Retrieval Benchmark]
++
+[cols="1,1,1,5",options="header"]
+|===
+|Encoding |`stored` |`useRawVectorsAsStored` |When to use
+
+|Both
+|`false`
+|`false`
+|Recommended when vectors are used exclusively for search and do not need to be returned.
+
+|`FLOAT32`
+|`false`
+|`true`
+|Recommended for high-dimensional embeddings.
+Reduces disk usage and can improve both indexing throughput and retrieval latency.
+
+|`FLOAT32`
+|`true`
+|`false`
+|Recommended if you are retrieving other non-vector fields and your vector fields are low-dimensional.
+N.B. that improves latency but occupies disk space.
+
+|`BYTE`
+|`false`
+|`true`
+|Recommended when minimizing disk usage or retrieving only vector fields.
+Indexing throughput is generally comparable to stored="true".
+
+|`BYTE`
+|`true`
+|`false`
+|Recommended if you are retrieving other non-vector fields.
+N.B. that improves latency but occupies disk space.
+
+|===
++
+Actual performance depends on vector dimensionality, the number of vector fields, the requested field list (`fl`), and the document cache hit rate.
+Benchmark both configurations with a representative workload.
+
 
 `hnswM`::
 +
@@ -176,7 +241,23 @@ For more details, refer to the official https://arxiv.org/pdf/1603.09320[2018 pa
 Accepted values:
 Any integer.
 
-`DenseVectorField` supports the attributes: `indexed`, `stored`, `multivalued`.
+`DenseVectorField` supports the attributes: `indexed`, `stored`, `multiValued`, `useRawVectorsAsStored`.
+
+For example, to index a vector and return it without duplicating the storage:
+
+[source,xml]
+----
+<fieldType name="raw_vector" class="solr.DenseVectorField" vectorDimension="4"
+           similarityFunction="cosine" useRawVectorsAsStored="true"/>
+<field name="vector" type="raw_vector" indexed="true" stored="false"/>
+----
+
+The vector can be returned by any SearchHandler (e.g. `/select`) and xref:configuration-guide:realtime-get.adoc[RealTime Get].
+RealTime Get also returns vectors from uncommitted updates.
+The `fl` parameter controls which fields are returned, including explicit field names, wildcards, and aliases.
+Atomic updates are also supported.
+
+Reading raw vector values has a different access cost from reading stored fields.
 
 Here's how a `DenseVectorField` should be indexed when single valued:
 
@@ -188,11 +269,11 @@ JSON::
 [source,json]
 ----
 [
-  { 
+  {
     "id": "1",
     "vector": [1.0, 2.5, 3.7, 4.1]
   },
-  { 
+  {
     "id": "2",
     "vector": [1.5, 5.5, 6.7, 65.1]
   }
@@ -255,11 +336,11 @@ JSON::
 [source,json]
 ----
 [
-  { 
+  {
     "id": "1",
     "vector_multivalued": [[1.0, 2.0, 3.0, 4.0],[5.0, 6.0, 7.0, 8.0]]
   },
-  { 
+  {
     "id": "2",
     "vector_multivalued": [[1.0, 2.0, 3.0, 4.0],[5.0, 6.0, 7.0, 8.0]]
   }
@@ -344,6 +425,8 @@ by Cecilia Aguerrebere et al., previous work on globally optimized scalar quanti
 https://arxiv.org/abs/1908.10396[Accelerating Large-Scale Inference with Anisotropic Vector Quantization] by Ruiqi Guo et al.
 
 This vector type is best utilized for data sets consisting of large amounts of high dimensionality vectors.
+
+`NOTE:` Because binary quantization is particularly lossy, it is recommended to use this in conjunction with `rerankOversample` param to improve recall
 
 Here is how a BinaryQuantizedDenseVectorField can be defined in the schema:
 
@@ -490,6 +573,20 @@ Here's an example of a `knn` search using the early termination with input param
 [source,text]
 ?q={!knn f=vector topK=10 earlyTermination=true saturationThreshold=0.989 patience=10 efSearchScaleFactor=3.0}[1.0, 2.0, 3.0, 4.0]
 
+`rerankOversample`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: none
+|===
++
+If provided, the query will retrieve a candidate pool of documents equal to topK multiplied by the rerankOversample value provided. The candidate set of documents will then be rescored with their raw vector values, and reranked down to a topK result set.
++
+Only supported for `ScalarQuantizedDenseVectorField` and `BinaryQuantizedDenseVectorField`, and particularly recommended for binary quantized fields. For other dense vector field types, the parameter is ignored and a normal `knn` query is executed.
++
+Accepted values:
+Any int >= 1
+
 `seedQuery`::
 +
 [%autowidth,frame=none]
@@ -620,7 +717,6 @@ So you should query a multivalued vector fields following the same syntax:
 &someParents=color_s:RED
 
 In terms of rendering the results, you need the child transformer if you want to output them flat (you can choose to only return the best vector per result or all vectors):
-
 All Children
 [source,text]
 fl=id,vector_multivalued,[child fl="vector_multivalued"]

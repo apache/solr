@@ -48,7 +48,7 @@ public class BlockJoinChildQParser extends BlockJoinParentQParser {
     final Query parents = parseLegacyParentFilter();
     final BooleanQuery notParents =
         new BooleanQuery.Builder()
-            .add(new MatchAllDocsQuery(), Occur.MUST)
+            .add(MatchAllDocsQuery.INSTANCE, Occur.MUST)
             .add(parents, Occur.MUST_NOT)
             .build();
     return new BitSetProducerQuery(getBitSetProducer(notParents));
@@ -86,7 +86,7 @@ public class BlockJoinChildQParser extends BlockJoinParentQParser {
 
     if (parsedParentQuery.clauses().isEmpty()) { // i.e. match all parents
       // no block-join needed; just filter to certain children
-      return wrapWithChildPathConstraint(parentPath, childPath, new MatchAllDocsQuery());
+      return wrapWithChildPathConstraint(parentPath, childPath, MatchAllDocsQuery.INSTANCE);
     }
 
     // allParents filter: (*:* -{!prefix f="_nest_path_" v="<parentPath>/"})

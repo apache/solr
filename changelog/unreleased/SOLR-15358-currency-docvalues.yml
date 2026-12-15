@@ -1,0 +1,12 @@
+title: >
+  Range queries, sorting and currency() on CurrencyFieldType fields failed with schema 1.7 defaults,
+  because Solr never wrote docValues for the amount and currency code fields (amountLongSuffix,
+  codeStrSuffix). Solr now writes them when luceneMatchVersion is 10.6 or later; configsets with an
+  older luceneMatchVersion index as before.
+type: fixed
+authors:
+  - name: Adrian Antal
+    nick: aadrian
+links:
+  - name: SOLR-15358
+    url: https://issues.apache.org/jira/browse/SOLR-15358

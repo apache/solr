@@ -185,6 +185,10 @@ A replica is the actual running instance that holds and serves the documents bel
 A shard must have at least one replica to exist physically, and may have multiple replicas for redundancy and fault tolerance.
 All replicas of the same shard contain the same subset of documents.
 See also <<solrclouddef,SolrCloud>>.
++
+A replica has two names.
+Its _replica name_ (also called `coreNodeName`), e.g., `core_node3`, identifies it in cluster state and is unique within its collection; this is what the `replica` parameter of the Collections API expects.
+Its _core name_, e.g., `techproducts_shard1_replica_n1`, is the name of its <<core,Core>>, which is unique within its <<node,Node>> and appears in request URLs like `/solr/techproducts_shard1_replica_n1/select`.
 
 [[replication]]xref:deployment-guide:user-managed-index-replication.adoc[Replication]::
 

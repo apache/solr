@@ -5,8 +5,8 @@ name: Nightly Docker Build & Publish
 
 on:
   schedule:
-    # Run daily at 2 AM UTC
-    - cron: '0 2 * * *'
+    # Run daily at 02:43 UTC (off the hour, when runners are busiest)
+    - cron: '43 2 * * *'
   workflow_dispatch:
     # Allow manual triggering
 
