@@ -326,7 +326,6 @@ solrAdminServices.factory('Metrics',
 .factory('Replication',
   ['$resource', function($resource) {
     return $resource(':core/replication', {'wt':'json', core: "@core", '_':Date.now()}, {
-      "details": {params: {command: "details"}},
       "command": {params: {}}
     });
   }])
