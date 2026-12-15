@@ -1,0 +1,9 @@
+title: >
+  Admin UI: removed unused references to v1 update and replication-details calls from the Core Admin
+  and Core Overview screens.
+type: other
+authors:
+  - name: Eric Pugh
+links:
+  - name: PR#5510
+    url: https://github.com/apache/solr/pull/5510
