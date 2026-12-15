@@ -195,8 +195,7 @@ Do not use `curl -k` to bypass verification.
 Because node 1 starts embedded ZooKeeper with HTTPS enabled, Solr's Java startup configures that ZooKeeper's client listener for TLS in memory, using the HTTPS keystore, truststore, and SSL credential providers.
 It does not rewrite `zoo.cfg`, create password files, or modify the include file.
 If only `clientPort` is configured, its port becomes `secureClientPort`; explicitly configured plain and secure ports are both preserved, and Solr uses the secure port.
-Here, port 9983 accepts TLS only.
-`client.portUnification=false` is already the default, so the secure listener rejects plaintext connections.
+Here, port 9983 is a `secureClientPort`, so it accepts TLS only and rejects plaintext connections.
 
 The explicit `-Dzookeeper.client.secure=true` settings in the include file enable TLS for node 2's ZooKeeper client (`SOLR_OPTS`) and command-line ZooKeeper clients (`SOLR_TOOL_OPTS`).
 These clients reuse the outbound SSL settings, including the truststore and hostname verification configured above.
