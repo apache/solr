@@ -40,7 +40,7 @@ Prior to Solr 9, this xml file was referred to as `managed-schema` with no file 
 ====
 
 The API allows two output modes for all calls: JSON or XML.
-When requesting the complete schema, there is another output mode which is XML modeled after the managed-schema.xml file itself, which is in XML format.
+When requesting the complete schema, there is another output mode which is XML modeled after the managed-schema.xml file itself, which is in XML 1.0 format.
 
 A request containing only `add-field`, `add-dynamic-field`, and `add-copy-field` commands is applied without a core reload, which would otherwise pause indexing.
 Documents indexed after the command returns can use the new schema elements immediately.

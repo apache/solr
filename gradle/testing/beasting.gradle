@@ -69,6 +69,8 @@ if (beastingMode) {
           onlyIf("'test' is enabled in this project") { testTask.get().enabled }
 
           failFast = true
+          // Repeated beasting at the same code state must always re-run.
+          outputs.upToDateWhen {false}
           doFirst {
             // If there is a global root seed, use it (all duplicated tasks will run
             // from the same starting seed). Otherwise pick a sequential derivative.

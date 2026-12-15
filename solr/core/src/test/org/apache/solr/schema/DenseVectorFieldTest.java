@@ -1384,7 +1384,7 @@ public class DenseVectorFieldTest extends AbstractBadConfigTestBase {
     try {
       initCore("solrconfig-basic.xml", "schema-densevector.xml");
       DenseVectorField type = getVectorFieldType("vector");
-      Query seedQuery = new MatchAllDocsQuery();
+      Query seedQuery = MatchAllDocsQuery.INSTANCE;
 
       Query query =
           type.getKnnVectorQuery("vector", "[2, 1, 3, 4]", 3, 6, null, seedQuery, null, null, 2);

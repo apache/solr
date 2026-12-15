@@ -1494,6 +1494,11 @@ public class TestReplicationHandler extends SolrTestCaseJ4 {
     assertNotNull(resp);
     assertEquals("ERROR", resp.get("status"));
     assertEquals("invalid index generation", resp.get("message"));
+
+    final var v2Request = new ReplicationApi.FetchFileList(DEFAULT_TEST_CORENAME, -2L);
+    final var error = expectThrows(SolrException.class, () -> v2Request.process(followerClient));
+    assertEquals(SolrException.ErrorCode.CONFLICT.code, error.code());
+    assertThat(error.getMessage(), containsString("invalid index generation: -2"));
   }
 
   @Test
@@ -1888,7 +1893,6 @@ public class TestReplicationHandler extends SolrTestCaseJ4 {
 
   private void assertReplicationResponseSucceeded(IndexVersionResponse response) {
     assertNotNull("null response from server", response);
-    assertNotNull("Expected replication response to have 'status' field", response.status);
-    assertEquals("OK", response.status);
+    assertNotNull(response.generation);
   }
 }
