@@ -67,7 +67,6 @@ import org.apache.solr.common.cloud.SolrClassLoader;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
-import org.apache.solr.common.schema.SchemaMetadataVocabulary;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.core.ConfigSetService;
@@ -592,12 +591,11 @@ public class IndexSchema {
             "Setting default operator in schema (solrQueryParser/@defaultOperator) not supported");
       }
 
-      node = rootNode.child(UNIQUE_KEY);
-
-      if (node == null) {
+      String uniqueKeyName = uniqueKeyName(rootNode);
+      if (uniqueKeyName == null) {
         log.warn("no {} specified in schema.", UNIQUE_KEY);
       } else {
-        uniqueKeyField = getIndexedField(node.txt().trim());
+        uniqueKeyField = getIndexedField(uniqueKeyName);
         uniqueKeyFieldName = uniqueKeyField.getName();
         uniqueKeyFieldType = uniqueKeyField.getType();
 
@@ -710,9 +708,8 @@ public class IndexSchema {
 
     ArrayList<DynamicField> dFields = new ArrayList<>();
 
-    // uniqueKey is set after the fields are loaded; read its name now to derive field roles
-    ConfigNode uniqueKeyNode = n.child(UNIQUE_KEY);
-    String uniqueKeyName = uniqueKeyNode == null ? null : uniqueKeyNode.txt().trim();
+    // uniqueKey is set after the fields are loaded; read its name now to derive field metadata
+    String uniqueKeyName = uniqueKeyName(n);
 
     List<ConfigNode> nodes = n.getAll(FIELD_KEYS, null);
     ConfigNode child = n.child(FIELDS);
@@ -737,12 +734,9 @@ public class IndexSchema {
       if (null != args.get(REQUIRED)) {
         explicitRequiredProp.put(name, Boolean.valueOf(args.get(REQUIRED)));
       }
-      String derivedRole =
-          node.name().equals(FIELD)
-              ? SchemaMetadataVocabulary.derivedRole(name, uniqueKeyName)
-              : null;
       SchemaMetadata metadata =
-          SchemaMetadata.fromConfigNode(node, "field '" + name + "'", derivedRole);
+          SchemaMetadata.fromConfigNode(
+              node, "field '" + name + "'", DerivedFieldMetadata.forField(name, uniqueKeyName));
 
       SchemaField f = SchemaField.create(name, ft, args, metadata);
 
@@ -788,6 +782,12 @@ public class IndexSchema {
     dynamicFields = dynamicFieldListToSortedArray(dFields);
 
     return explicitRequiredProp;
+  }
+
+  /** Returns the name in the schema's {@code <uniqueKey>} element, or null if there is none. */
+  private static String uniqueKeyName(ConfigNode schemaNode) {
+    ConfigNode node = schemaNode.child(UNIQUE_KEY);
+    return node == null ? null : node.txt().trim();
   }
 
   /** Sort the dynamic fields and stuff them in a normal array for faster access. */
@@ -1594,11 +1594,11 @@ public class IndexSchema {
   }
 
   /**
-   * Returns the {@link SchemaMetadataVocabulary#SOLR_ROLE} that Solr derives for a field, or null
-   * if the field has none.
+   * Returns the {@code solr:} metadata entries Solr derives for a field, empty if Solr doesn't use
+   * the field itself. They are never stored.
    */
-  public String getDerivedRole(String fieldName) {
-    return SchemaMetadataVocabulary.derivedRole(fieldName, uniqueKeyFieldName);
+  Map<String, Object> getDerivedMetadata(String fieldName) {
+    return DerivedFieldMetadata.forField(fieldName, uniqueKeyFieldName);
   }
 
   /**
@@ -1741,10 +1741,11 @@ public class IndexSchema {
     }
 
     SimpleOrderedMap<Object> getProperties(SchemaField sf) {
-      SimpleOrderedMap<Object> result = sf.getNamedPropertyValues(showDefaults, includeMetadata);
-      if (showDefaults && includeMetadata) {
-        addDerivedMetadata(sf, result);
-      }
+      SimpleOrderedMap<Object> result =
+          sf.getNamedPropertyValues(
+              showDefaults,
+              includeMetadata,
+              showDefaults ? schema.getDerivedMetadata(sf.getName()) : Map.of());
       if (schema.isDynamicField(sf.name)) {
         String dynamicBase = schema.getDynamicPattern(sf.getName());
         // Add dynamicBase property if it's different from the field name.
@@ -1753,24 +1754,6 @@ public class IndexSchema {
         }
       }
       return result;
-    }
-
-    /** Adds the {@code solr:} keys Solr derives for the field after its stored metadata. */
-    @SuppressWarnings("unchecked")
-    private void addDerivedMetadata(SchemaField sf, SimpleOrderedMap<Object> properties) {
-      String role = schema.getDerivedRole(sf.getName());
-      if (role == null) {
-        return;
-      }
-      SimpleOrderedMap<Object> meta =
-          (SimpleOrderedMap<Object>) properties.get(SchemaMetadata.META);
-      if (meta == null) {
-        meta = new SimpleOrderedMap<>();
-        properties.add(SchemaMetadata.META, meta);
-      }
-      for (Map.Entry<String, Object> e : SchemaMetadataVocabulary.derivedEntries(role).entrySet()) {
-        meta.add(e.getKey(), e.getValue());
-      }
     }
 
     @Override

@@ -51,8 +51,6 @@ public final class SchemaMetadataVocabulary {
   /** Derived key, {@code true} on every field that has a {@link #SOLR_ROLE}. */
   public static final String SOLR_SYSTEM = SOLR_PREFIX + ":system";
 
-  private static final Set<String> DERIVED_KEYS = Set.of(SOLR_ROLE, SOLR_SYSTEM);
-
   /** {@link #SOLR_ROLE} of the {@code _version_} field. */
   public static final String ROLE_VERSION = "version";
 
@@ -70,14 +68,6 @@ public final class SchemaMetadataVocabulary {
 
   /** {@link #SOLR_ROLE} of the schema's {@code uniqueKey} field. */
   public static final String ROLE_UNIQUE_KEY = "uniqueKey";
-
-  private static final Map<String, String> FIXED_FIELD_ROLES =
-      Map.of(
-          "_version_", ROLE_VERSION,
-          "_root_", ROLE_ROOT,
-          "_nest_path_", ROLE_NEST_PATH,
-          "_nest_parent_", ROLE_NEST_PARENT,
-          "_is_root_", ROLE_IS_ROOT);
 
   /** The DCMI Terms, from the {@code http://purl.org/dc/terms/} namespace. */
   public static final Set<String> DCMI_TERMS =
@@ -147,40 +137,20 @@ public final class SchemaMetadataVocabulary {
 
   /** Returns true if the key has the {@code solr:} prefix, in any case. */
   public static boolean isSolrKey(String key) {
-    return SOLR_PREFIX.equalsIgnoreCase(prefix(key));
+    int length = SOLR_PREFIX.length();
+    return key.length() > length
+        && key.charAt(length) == ':'
+        && key.regionMatches(true, 0, SOLR_PREFIX, 0, length);
   }
 
-  /**
-   * Returns the {@link #SOLR_ROLE} that Solr derives for a field, or null if it has none.
-   *
-   * @param fieldName name of the field
-   * @param uniqueKeyFieldName name of the schema's {@code uniqueKey} field, may be null
-   */
-  public static String derivedRole(String fieldName, String uniqueKeyFieldName) {
-    String role = FIXED_FIELD_ROLES.get(fieldName);
-    if (role == null && fieldName != null && fieldName.equals(uniqueKeyFieldName)) {
-      role = ROLE_UNIQUE_KEY;
+  /** Returns the entries without {@code solr:} keys: the same map if it has none, else a copy. */
+  public static <V> Map<String, V> withoutSolrKeys(Map<String, V> entries) {
+    if (entries.keySet().stream().noneMatch(SchemaMetadataVocabulary::isSolrKey)) {
+      return entries;
     }
-    return role;
-  }
-
-  /** Returns true if the key, in any spelling of its prefix, is one that Solr derives. */
-  public static boolean isDerivedKey(String key) {
-    return DERIVED_KEYS.contains(qualifiedKey(key));
-  }
-
-  /**
-   * Returns the keys Solr derives for a field with the given role, in output order: {@link
-   * #SOLR_ROLE} and {@link #SOLR_SYSTEM}. Returns an empty map if the role is null.
-   */
-  public static Map<String, Object> derivedEntries(String role) {
-    if (role == null) {
-      return Map.of();
-    }
-    Map<String, Object> entries = new LinkedHashMap<>();
-    entries.put(SOLR_ROLE, role);
-    entries.put(SOLR_SYSTEM, Boolean.TRUE);
-    return Collections.unmodifiableMap(entries);
+    Map<String, V> result = new LinkedHashMap<>(entries);
+    result.keySet().removeIf(SchemaMetadataVocabulary::isSolrKey);
+    return Collections.unmodifiableMap(result);
   }
 
   /** Returns the prefix of a key, or null if the key has none. */

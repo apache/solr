@@ -554,11 +554,7 @@ public final class ManagedIndexSchema extends IndexSchema {
       // Add the replacement field
       SchemaField replacementField =
           createReplacement(
-              fieldName,
-              replacementFieldType,
-              replacementArgs,
-              oldField.getMetadata(),
-              getDerivedRole(fieldName));
+              fieldName, replacementFieldType, replacementArgs, oldField.getMetadata());
       newSchema.fields.put(fieldName, replacementField);
       if (null != replacementField.getDefaultValue()) {
         if (log.isDebugEnabled()) {
@@ -817,8 +813,7 @@ public final class ManagedIndexSchema extends IndexSchema {
               fieldNamePattern,
               replacementFieldType,
               replacementArgs,
-              oldDynamicField.getPrototype().getMetadata(),
-              null);
+              oldDynamicField.getPrototype().getMetadata());
       newSchema.dynamicFields[dfPos] = new DynamicField(prototype);
 
       // Find dynamic copy fields where this dynamic field is the source or target base; remember
@@ -1347,7 +1342,7 @@ public final class ManagedIndexSchema extends IndexSchema {
           log.error(msg);
           throw new SolrException(ErrorCode.BAD_REQUEST, msg);
         }
-        sf = SchemaField.createWithDerivedRole(fieldName, type, options, getDerivedRole(fieldName));
+        sf = SchemaField.create(fieldName, type, options, getDerivedMetadata(fieldName));
       } catch (SolrException e) {
         throw e;
       } catch (Exception e) {
@@ -1429,17 +1424,11 @@ public final class ManagedIndexSchema extends IndexSchema {
    * Creates the replacement of a field or dynamic field. A replacement that has no {@value
    * SchemaMetadata#META} property, or a null one, keeps the metadata of the element it replaces; an
    * empty map clears it.
-   *
-   * @param derivedRole the {@code solr:role} Solr derives for a field, or null
    */
-  private static SchemaField createReplacement(
-      String name,
-      FieldType type,
-      Map<String, ?> args,
-      SchemaMetadata existingMetadata,
-      String derivedRole) {
+  private SchemaField createReplacement(
+      String name, FieldType type, Map<String, ?> args, SchemaMetadata existingMetadata) {
     if (args.get(SchemaMetadata.META) != null) {
-      return SchemaField.createWithDerivedRole(name, type, args, derivedRole);
+      return SchemaField.create(name, type, args, getDerivedMetadata(name));
     }
     Map<String, Object> declared = new HashMap<>(args);
     declared.remove(SchemaMetadata.META);

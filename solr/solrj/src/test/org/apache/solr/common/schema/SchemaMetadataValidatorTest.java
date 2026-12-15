@@ -64,37 +64,20 @@ public class SchemaMetadataValidatorTest extends SolrTestCase {
   }
 
   @Test
-  public void testDerivedRole() {
-    assertEquals(
-        SchemaMetadataVocabulary.ROLE_VERSION,
-        SchemaMetadataVocabulary.derivedRole("_version_", "id"));
-    assertEquals(
-        SchemaMetadataVocabulary.ROLE_ROOT, SchemaMetadataVocabulary.derivedRole("_root_", null));
-    assertEquals(
-        SchemaMetadataVocabulary.ROLE_NEST_PATH,
-        SchemaMetadataVocabulary.derivedRole("_nest_path_", "id"));
-    assertEquals(
-        SchemaMetadataVocabulary.ROLE_NEST_PARENT,
-        SchemaMetadataVocabulary.derivedRole("_nest_parent_", "id"));
-    assertEquals(
-        SchemaMetadataVocabulary.ROLE_IS_ROOT,
-        SchemaMetadataVocabulary.derivedRole("_is_root_", "id"));
-    assertEquals(
-        SchemaMetadataVocabulary.ROLE_UNIQUE_KEY, SchemaMetadataVocabulary.derivedRole("id", "id"));
-    assertNull(SchemaMetadataVocabulary.derivedRole("id", null));
-    assertNull(SchemaMetadataVocabulary.derivedRole("name", "id"));
-    assertEquals(
-        List.of(SchemaMetadataVocabulary.SOLR_ROLE, SchemaMetadataVocabulary.SOLR_SYSTEM),
-        List.copyOf(SchemaMetadataVocabulary.derivedEntries("version").keySet()));
-    assertEquals(Boolean.TRUE, SchemaMetadataVocabulary.derivedEntries("root").get("solr:system"));
-    assertTrue(SchemaMetadataVocabulary.derivedEntries(null).isEmpty());
-    assertTrue(SchemaMetadataVocabulary.isDerivedKey("solr:system"));
-    assertTrue(SchemaMetadataVocabulary.isDerivedKey("SOLR:role"));
-    assertFalse(SchemaMetadataVocabulary.isDerivedKey("solr:future"));
+  public void testSolrKeys() {
     assertTrue(SchemaMetadataVocabulary.isSolrKey("solr:role"));
     assertTrue(SchemaMetadataVocabulary.isSolrKey("Solr:role"));
     assertFalse(SchemaMetadataVocabulary.isSolrKey("ext:solr"));
     assertFalse(SchemaMetadataVocabulary.isSolrKey("solr"));
+    assertFalse(SchemaMetadataVocabulary.isSolrKey("solrx:role"));
+
+    Map<String, Object> noSolrKeys = Map.of("ext:a", 1);
+    assertSame(noSolrKeys, SchemaMetadataVocabulary.withoutSolrKeys(noSolrKeys));
+    Map<String, Object> mixed = new LinkedHashMap<>();
+    mixed.put("SOLR:role", "x");
+    mixed.put("ext:a", 1);
+    mixed.put("solr:future", true);
+    assertEquals(Map.of("ext:a", 1), SchemaMetadataVocabulary.withoutSolrKeys(mixed));
   }
 
   @Test

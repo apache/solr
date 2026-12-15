@@ -17,7 +17,6 @@
 package org.apache.solr.common.schema;
 
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -41,10 +40,8 @@ import org.apache.solr.common.util.EnvUtils;
  *       DCMI Term, and a {@code dc:} key must name one. {@code description} and {@code
  *       dc:description} are the same key and can't both be given. Prefixes are case-insensitive,
  *       names are case-sensitive. Keys in nested maps are checked for syntax only.
- *   <li>Top-level {@code solr:} keys are ignored: they are not checked and don't count toward the
- *       limits. Solr derives them and never stores them, so metadata read with {@code
- *       showDefaults=true} can be validated and sent back as it is. Solr itself checks the value of
- *       a known {@code solr:} key and drops the key.
+ *   <li>Top-level {@code solr:} keys, which Solr derives (see {@link SchemaMetadataVocabulary}),
+ *       are skipped: they are not checked and don't count toward the limits.
  *   <li>Values are strings, integers, longs, floats, doubles, booleans, null, and nested maps and
  *       lists of those.
  *   <li>Key length, string length, the number of entries, the nesting depth and the total size per
@@ -164,18 +161,9 @@ public final class SchemaMetadataValidator {
 
   /** Validates one element's metadata with the given limits. */
   public static void validate(Map<String, ?> entries, String context, Limits limits) {
-    Map<String, ?> checked = withoutSolrKeys(entries);
+    Map<String, ?> checked = SchemaMetadataVocabulary.withoutSolrKeys(entries);
     new Walk(context, limits).map(checked, META, 0);
     checkVocabulary(checked, context);
-  }
-
-  private static Map<String, ?> withoutSolrKeys(Map<String, ?> entries) {
-    if (entries.keySet().stream().noneMatch(SchemaMetadataVocabulary::isSolrKey)) {
-      return entries;
-    }
-    Map<String, Object> result = new LinkedHashMap<>(entries);
-    result.keySet().removeIf(SchemaMetadataVocabulary::isSolrKey);
-    return result;
   }
 
   /**
