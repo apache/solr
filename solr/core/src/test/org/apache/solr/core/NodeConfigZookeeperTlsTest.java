@@ -26,8 +26,9 @@ import org.apache.solr.SolrTestCase;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.util.ExecutorUtil;
 import org.apache.solr.common.util.SolrNamedThreadFactory;
+import org.apache.solr.util.configuration.ZookeeperSSLConfigurations;
 
-/** Tests the startup ZooKeeper connection check, and its TLS initialization. */
+/** Tests the startup ZooKeeper connection check, including over TLS. */
 @ThreadLeakLingering(linger = NodeConfigZookeeperTlsTest.NETTY_SHUTDOWN_DEADLINE_MS)
 public class NodeConfigZookeeperTlsTest extends SolrTestCase {
   static final int NETTY_SHUTDOWN_DEADLINE_MS = 5000;
@@ -64,6 +65,7 @@ public class NodeConfigZookeeperTlsTest extends SolrTestCase {
                   return peer.getInputStream().read();
                 }
               });
+      ZookeeperSSLConfigurations.initClient();
       Properties properties = new Properties();
       properties.setProperty("zkHost", "127.0.0.1:" + server.getLocalPort());
       Path home = createTempDir();

@@ -151,6 +151,9 @@ public class SolrZkServer {
         props.setProperty("secureClientPortAddress", bindHost);
       }
       zkProps.parseProperties(props);
+      if (isClientSecure()) {
+        ZookeeperSSLConfigurations.configureEmbeddedClient();
+      }
     } catch (QuorumPeerConfig.ConfigException | IOException e) {
       if (zkRun) {
         throw new SolrException(SolrException.ErrorCode.SERVER_ERROR, e);

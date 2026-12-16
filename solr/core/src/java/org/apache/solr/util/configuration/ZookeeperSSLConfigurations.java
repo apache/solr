@@ -86,10 +86,25 @@ public final class ZookeeperSSLConfigurations {
   }
 
   /**
+   * Prepares this process's ZooKeeper clients: resolves Solr's outbound SSL settings and, when
+   * {@code zookeeper.client.secure} is set, derives the ZooKeeper client TLS settings from them.
+   * Call it once, before any ZooKeeper client is created. On a node running the embedded server,
+   * the server's own settings replace these when it starts.
+   */
+  public static void initClient() {
+    initClient(SSLConfigurationsFactory.current());
+  }
+
+  static void initClient(SSLConfigurations ssl) {
+    ssl.init();
+    configureClient();
+  }
+
+  /**
    * When {@code zookeeper.client.secure} is set, configures the ZooKeeper client's TLS settings
    * from the {@code javax.net.ssl.*} client settings.
    */
-  static void configureClient() {
+  private static void configureClient() {
     if (!EnvUtils.getPropertyAsBool(ZKClientConfig.SECURE_CLIENT, false)) {
       return;
     }

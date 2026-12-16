@@ -45,7 +45,6 @@ import org.apache.solr.search.CacheConfig;
 import org.apache.solr.servlet.CoreContainerProvider;
 import org.apache.solr.update.UpdateShardHandlerConfig;
 import org.apache.solr.util.ModuleUtils;
-import org.apache.solr.util.configuration.SSLConfigurationsFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -243,7 +242,6 @@ public class NodeConfig {
     // An embedded ZooKeeper isn't running yet: this node starts it later, in ZkContainer.
     boolean embeddedZk = EnvUtils.getPropertyAsBool("solr.zookeeper.server.enabled", false);
     if (StrUtils.isNotNullOrEmpty(zkHost) && !embeddedZk) {
-      SSLConfigurationsFactory.current().initZooKeeper();
       int startUpZkTimeOutMillis =
           EnvUtils.getPropertyAsInteger("solr.zookeeper.client.timeout", 30_000);
 

@@ -194,7 +194,7 @@ public class SSLConfigurationsTest extends SolrTestCase {
   public void testZooKeeperTlsRequiresExplicitClientSwitch() {
     System.setProperty("javax.net.ssl.trustStore", "/client/truststore.p12");
     envs.put(EnvSSLCredentialProvider.EnvVars.SOLR_SSL_TRUST_STORE_PASSWORD, SAMPLE_PW1);
-    createSut().initZooKeeper();
+    ZookeeperSSLConfigurations.initClient(createSut());
     assertNull(System.getProperty("zookeeper.client.secure"));
     assertNull(System.getProperty("zookeeper.ssl.trustStore.location"));
   }
@@ -209,7 +209,7 @@ public class SSLConfigurationsTest extends SolrTestCase {
     System.setProperty("solr.ssl.check.peer.name.enabled", "false");
     envs.put(EnvSSLCredentialProvider.EnvVars.SOLR_SSL_CLIENT_KEY_STORE_PASSWORD, SAMPLE_PW1);
     envs.put(EnvSSLCredentialProvider.EnvVars.SOLR_SSL_CLIENT_TRUST_STORE_PASSWORD, SAMPLE_PW2);
-    createSut().initZooKeeper();
+    ZookeeperSSLConfigurations.initClient(createSut());
     assertEquals(
         "org.apache.zookeeper.ClientCnxnSocketNetty",
         System.getProperty("zookeeper.clientCnxnSocket"));
@@ -232,7 +232,7 @@ public class SSLConfigurationsTest extends SolrTestCase {
     System.setProperty("javax.net.ssl.trustStoreType", "PKCS12");
     System.setProperty("solr.ssl.check.peer.name.enabled", "false");
     envs.put(EnvSSLCredentialProvider.EnvVars.SOLR_SSL_TRUST_STORE_PASSWORD, SAMPLE_PW1);
-    createSut().initZooKeeper();
+    ZookeeperSSLConfigurations.initClient(createSut());
     assertNull(System.getProperty("zookeeper.ssl.keyStore.location"));
     assertEquals("/solr/truststore.p12", System.getProperty("zookeeper.ssl.trustStore.location"));
     assertEquals(SAMPLE_PW1, System.getProperty("zookeeper.ssl.trustStore.password"));
@@ -247,7 +247,7 @@ public class SSLConfigurationsTest extends SolrTestCase {
     envs.put(
         EnvSSLCredentialProvider.EnvVars.SOLR_SSL_CLIENT_TRUST_STORE_PASSWORD,
         Password.obfuscate(SAMPLE_PW2));
-    createSut().initZooKeeper();
+    ZookeeperSSLConfigurations.initClient(createSut());
     assertEquals(SAMPLE_PW2, System.getProperty("zookeeper.ssl.trustStore.password"));
   }
 
@@ -256,7 +256,7 @@ public class SSLConfigurationsTest extends SolrTestCase {
     System.setProperty("zookeeper.client.secure", "true");
     System.setProperty("javax.net.ssl.keyStore", "/client/keystore");
     System.setProperty("javax.net.ssl.trustStore", "/client/truststore");
-    createSut().initZooKeeper();
+    ZookeeperSSLConfigurations.initClient(createSut());
     assertEquals(KeyStore.getDefaultType(), System.getProperty("zookeeper.ssl.keyStore.type"));
     assertEquals(KeyStore.getDefaultType(), System.getProperty("zookeeper.ssl.trustStore.type"));
     assertEquals(
@@ -268,7 +268,7 @@ public class SSLConfigurationsTest extends SolrTestCase {
   public void testZooKeeperContextSupplierAlwaysSolrs() {
     System.setProperty("zookeeper.client.secure", "true");
     System.setProperty("zookeeper.ssl.context.supplier.class", "custom.Supplier");
-    createSut().initZooKeeper();
+    ZookeeperSSLConfigurations.initClient(createSut());
     assertEquals(
         ZookeeperSSLContextSupplier.class.getName(),
         System.getProperty("zookeeper.ssl.context.supplier.class"));

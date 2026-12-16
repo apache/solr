@@ -125,15 +125,22 @@ public class SolrZkServerTest extends SolrTestCase {
 
   @Test
   public void testEmbeddedClientUsesServerTlsSettings() throws Exception {
+    // Client setup runs first, at startup; the embedded server's settings must replace its stores.
+    System.setProperty("zookeeper.client.secure", "true");
+    System.setProperty("javax.net.ssl.keyStore", "/client/keystore.p12");
+    System.setProperty("javax.net.ssl.trustStore", "/client/truststore.p12");
+    ZookeeperSSLConfigurations.initClient();
     enableHttps();
     server("");
-    ZookeeperSSLConfigurations.configureEmbeddedClient();
     assertEquals("true", System.getProperty("zookeeper.client.secure"));
     assertEquals(
         ClientCnxnSocketNetty.class.getName(), System.getProperty("zookeeper.clientCnxnSocket"));
     assertEquals(
         System.getProperty("solr.jetty.keystore"),
         System.getProperty("zookeeper.ssl.keyStore.location"));
+    assertEquals(
+        System.getProperty("solr.jetty.truststore"),
+        System.getProperty("zookeeper.ssl.trustStore.location"));
   }
 
   @Test

@@ -43,8 +43,6 @@ import org.apache.solr.logging.MDCLoggingContext;
 import org.apache.solr.metrics.SolrMetricProducer;
 import org.apache.solr.metrics.SolrMetricsContext;
 import org.apache.solr.metrics.otel.OtelUnit;
-import org.apache.solr.util.configuration.SSLConfigurationsFactory;
-import org.apache.solr.util.configuration.ZookeeperSSLConfigurations;
 import org.apache.zookeeper.KeeperException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -103,20 +101,12 @@ public class ZkContainer {
               zkConfHome,
               config.getSolrHostPort());
       zkServer.parseConfig();
-      if (zkServer.isClientSecure()) {
-        SSLConfigurationsFactory.current().init();
-        ZookeeperSSLConfigurations.configureEmbeddedClient();
-      } else {
-        SSLConfigurationsFactory.current().initZooKeeper();
-      }
       zkServer.start();
 
       // set client from server config if not already set
       if (zookeeperHost == null) {
         zookeeperHost = zkServer.getClientString();
       }
-    } else {
-      SSLConfigurationsFactory.current().initZooKeeper();
     }
 
     int zkClientConnectTimeout = SolrZkClientTimeout.DEFAULT_ZK_CONNECT_TIMEOUT;
