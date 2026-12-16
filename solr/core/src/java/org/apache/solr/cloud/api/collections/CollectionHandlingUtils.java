@@ -808,7 +808,7 @@ public class CollectionHandlingUtils {
             results._get("failure/" + requestKey(asyncCmdInfo.nodeName, asyncCmdInfo.coreNodeName));
         // Do not wait for Async calls that have already failed
         if (failure != null) {
-          return;
+          continue;
         }
         final String node = asyncCmdInfo.nodeName;
         final String coreNodeName = asyncCmdInfo.coreNodeName;
