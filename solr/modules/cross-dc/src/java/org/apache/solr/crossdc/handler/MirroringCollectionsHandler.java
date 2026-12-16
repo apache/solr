@@ -26,9 +26,7 @@ import java.util.Set;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.response.CollectionAdminResponse;
 import org.apache.solr.common.cloud.SolrZkClient;
-import org.apache.solr.common.params.CollectionAdminParams;
 import org.apache.solr.common.params.CollectionParams;
-import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.StrUtils;
@@ -110,12 +108,8 @@ public class MirroringCollectionsHandler extends CollectionsHandler {
     }
     // select collection names only when they are mirrored
     if (!collections.isEmpty()) {
-      String collection;
-      if (action == CollectionParams.CollectionAction.CREATE) {
-        collection = req.getParams().get(CommonParams.NAME);
-      } else {
-        collection = req.getParams().get(CollectionAdminParams.COLLECTION);
-      }
+      String collection =
+          MirroredSolrRequest.MirroredAdminRequest.targetCollection(action, req.getParams());
       if (!collections.contains(collection)) {
         log.debug("collection {} not enabled for mirroring, skipping...", collection);
         return;

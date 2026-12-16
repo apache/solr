@@ -50,10 +50,6 @@ public class ExternalPaths {
   public static Path DEFAULT_CONFIGSET =
       SOURCE_HOME == null ? null : SOURCE_HOME.resolve("server/solr/configsets/_default/conf");
 
-  /** Path to the bundled configset containing language-specific analysis. */
-  public static Path MULTILINGUAL_CONFIGSET =
-      SOURCE_HOME == null ? null : SOURCE_HOME.resolve("server/solr/configsets/_multilingual/conf");
-
   /**
    * @see #SOURCE_HOME
    */
@@ -61,6 +57,12 @@ public class ExternalPaths {
       SOURCE_HOME == null
           ? null
           : SOURCE_HOME.resolve("server/solr/configsets/sample_techproducts_configs/conf");
+
+  /**
+   * @see #SOURCE_HOME
+   */
+  public static Path MULTILINGUAL_CONFIGSET =
+      SOURCE_HOME == null ? null : SOURCE_HOME.resolve("server/solr/configsets/_multilingual/conf");
 
   /**
    * @see #SOURCE_HOME

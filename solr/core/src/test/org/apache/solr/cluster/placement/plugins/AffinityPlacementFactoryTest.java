@@ -17,6 +17,7 @@
 
 package org.apache.solr.cluster.placement.plugins;
 
+import com.carrotsearch.randomizedtesting.annotations.TimeoutSuite;
 import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -34,6 +35,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
+import org.apache.lucene.tests.util.TimeUnits;
 import org.apache.solr.cluster.Cluster;
 import org.apache.solr.cluster.Node;
 import org.apache.solr.cluster.Replica;
@@ -62,6 +64,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /** Unit test for {@link AffinityPlacementFactory} */
+// Takes longer with tests.nightly.
+@TimeoutSuite(millis = 10 * TimeUnits.MINUTE)
 public class AffinityPlacementFactoryTest extends AbstractPlacementFactoryTest {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 

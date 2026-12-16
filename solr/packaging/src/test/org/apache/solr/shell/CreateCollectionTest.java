@@ -49,7 +49,6 @@ public class CreateCollectionTest extends SolrCatsTestCase {
 
   @Test
   public void acceptDOptionWithMultilingualConfig() {
-    assertTrue(configExists("_multilingual"));
     run("solr create -c coll_multilingual -d _multilingual"
             + " --solr-url http://localhost:${SOLR_PORT}")
         .assertContains("Created collection 'coll_multilingual'");

@@ -35,7 +35,6 @@ import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.Utils;
-import org.apache.solr.core.ConfigSetService;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrConfig;
 import org.apache.solr.filestore.FileStore;
@@ -43,6 +42,7 @@ import org.apache.solr.handler.configsets.DownloadConfigSet;
 import org.apache.solr.schema.FieldType;
 import org.apache.solr.schema.ManagedIndexSchema;
 import org.apache.solr.schema.SchemaField;
+import org.apache.solr.schema.SchemaMetadata;
 import org.apache.solr.util.ExternalPaths;
 import org.junit.AfterClass;
 import org.junit.Before;
@@ -94,32 +94,37 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
   }
 
   @Test
-  public void testMultilingualConfigSetIsBootstrapped() throws Exception {
-    assertTrue(cc.getConfigSetService().checkConfigExists("_multilingual"));
-    ManagedIndexSchema schema = helper.loadLatestSchema("_multilingual");
+  public void testMultilingualConfigSetUploadedOnDemand() throws Exception {
+    var service = cc.getConfigSetService();
+    if (service.checkConfigExists(MULTILINGUAL_CONFIGSET_NAME)) {
+      service.deleteConfig(MULTILINGUAL_CONFIGSET_NAME);
+    }
+    assertTrue(helper.ensureMultilingualConfigSet());
+    assertTrue(service.checkConfigExists(MULTILINGUAL_CONFIGSET_NAME));
+    ManagedIndexSchema schema = helper.loadLatestSchema(MULTILINGUAL_CONFIGSET_NAME);
     assertNotNull(schema.getFieldTypeByName("text_general"));
     assertNotNull(schema.getFieldTypeByName("text_en"));
     assertNotNull(schema.getFieldTypeByName("text_fr"));
     assertNotNull(schema.getFieldOrNull("*_txt_en"));
     assertNotNull(schema.getFieldOrNull("*_txt_fr"));
     assertTrue(
-        cc.getConfigSetService()
-            .getAllConfigFiles("_multilingual")
-            .contains("lang/protwords_en.txt"));
+        service.getAllConfigFiles(MULTILINGUAL_CONFIGSET_NAME).contains("lang/protwords_en.txt"));
   }
 
   @Test
-  public void testBootstrapPreservesExistingMultilingualConfigSet() throws Exception {
+  public void testEnsureMultilingualPreservesExistingConfigSet() throws Exception {
     var service = cc.getConfigSetService();
+    assertTrue(helper.ensureMultilingualConfigSet());
     String file = "lang/stopwords_fr.txt";
-    byte[] original = service.downloadFileFromConfig("_multilingual", file);
+    byte[] original = service.downloadFileFromConfig(MULTILINGUAL_CONFIGSET_NAME, file);
     byte[] customized = "custom-stopword\n".getBytes(StandardCharsets.UTF_8);
     try {
-      service.uploadFileToConfig("_multilingual", file, customized, true);
-      ConfigSetService.createConfigSetService(cc);
-      assertArrayEquals(customized, service.downloadFileFromConfig("_multilingual", file));
+      service.uploadFileToConfig(MULTILINGUAL_CONFIGSET_NAME, file, customized, true);
+      assertTrue(helper.ensureMultilingualConfigSet());
+      assertArrayEquals(
+          customized, service.downloadFileFromConfig(MULTILINGUAL_CONFIGSET_NAME, file));
     } finally {
-      service.uploadFileToConfig("_multilingual", file, original, true);
+      service.uploadFileToConfig(MULTILINGUAL_CONFIGSET_NAME, file, original, true);
     }
   }
 
@@ -127,7 +132,8 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
   public void testLanguageRestorePreservesCustomSource() throws Exception {
     String source = "customLanguageSource";
     var service = cc.getConfigSetService();
-    service.copyConfig("_multilingual", source);
+    assertTrue(helper.ensureMultilingualConfigSet());
+    service.copyConfig(MULTILINGUAL_CONFIGSET_NAME, source);
     ManagedIndexSchema custom = helper.loadLatestSchema(source);
     custom =
         custom.replaceFieldType(
@@ -213,6 +219,43 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
   }
 
   @Test
+  public void testLanguageRestoreKeepsDynamicFieldMetadata() throws Exception {
+    String source = "metadataLanguageSource";
+    var service = cc.getConfigSetService();
+    assertTrue(helper.ensureMultilingualConfigSet());
+    service.copyConfig(MULTILINGUAL_CONFIGSET_NAME, source);
+    ManagedIndexSchema custom = helper.loadLatestSchema(source);
+    custom =
+        custom.replaceDynamicField(
+            "*_txt_es",
+            custom.getFieldTypeByName("text_es"),
+            Map.of(
+                "indexed",
+                "true",
+                "stored",
+                "true",
+                SchemaMetadata.META,
+                Map.of("dc:description", "Spanish text")));
+    custom.persistManagedSchema(false);
+
+    String target = getMutableId("languageRestoreKeepsMetadata");
+    service.copyConfig(DEFAULT_CONFIGSET_NAME, target);
+
+    ManagedIndexSchema schema =
+        helper.syncLanguageSpecificObjectsAndFiles(
+            target, helper.loadLatestSchema(target), List.of("es"), true, source);
+    assertEquals(
+        "Spanish text", schema.getFieldOrNull("*_txt_es").getMetadata().get("dc:description"));
+    assertEquals(
+        "Spanish text",
+        helper
+            .loadLatestSchema(target)
+            .getFieldOrNull("*_txt_es")
+            .getMetadata()
+            .get("dc:description"));
+  }
+
+  @Test
   public void testSetupMutable() throws Exception {
     String configSet = "testSetupMutable";
     String mutableId = getMutableId(configSet);
@@ -253,7 +296,9 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
 
   @Test
   public void testDownloadAndZip() throws IOException {
-    byte[] zipped = DownloadConfigSet.zipConfigSet(cc.getConfigSetService(), "_multilingual");
+    assertTrue(helper.ensureMultilingualConfigSet());
+    byte[] zipped =
+        DownloadConfigSet.zipConfigSet(cc.getConfigSetService(), MULTILINGUAL_CONFIGSET_NAME);
     ZipInputStream stream = new ZipInputStream(new ByteArrayInputStream(zipped));
 
     boolean foundSolrConfig = false;
@@ -261,8 +306,11 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
 
     ZipEntry entry;
     while ((entry = stream.getNextEntry()) != null) {
-      // ZipEntry names have file separators that are OS specific. This normalizes to forward slash.
-      String entryName = entry.getName().replace('\\', '/');
+      String entryName = entry.getName();
+      assertFalse(
+          "ZIP entry names must use / and must not be empty: " + entryName, entryName.isEmpty());
+      assertFalse("ZIP must not include a nameless root directory", "/".equals(entryName));
+      assertFalse("ZIP entry names must use / not \\: " + entryName, entryName.contains("\\"));
       if ("solrconfig.xml".equals(entryName)) {
         foundSolrConfig = true;
       } else if ("lang/stopwords_en.txt".equals(entryName)) {
@@ -271,6 +319,51 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
     }
     assertTrue("Did not find solrconfig.xml in downloaded configset", foundSolrConfig);
     assertTrue("Did not find stopwords_en.txt in downloaded configset", foundStopWords);
+  }
+
+  @Test
+  public void testLanguageSyncKeepsVariantsOfKeptLanguages() throws Exception {
+    String mutableId = getMutableId("testLanguageSyncKeepsVariants");
+    cc.getConfigSetService().copyConfig(DEFAULT_CONFIGSET_NAME, mutableId);
+    ManagedIndexSchema schema = helper.loadLatestSchema(helper.loadSolrConfig(mutableId));
+
+    schema =
+        helper.syncLanguageSpecificObjectsAndFiles(
+            mutableId, schema, List.of("es"), true, DEFAULT_CONFIGSET_NAME);
+    assertNotNull(schema.getFieldTypeByName("text_es"));
+    assertNotNull(schema.getFieldOrNull("*_txt_es"));
+    assertNull(schema.getFieldTypeByName("text_fr"));
+    assertNull(schema.getFieldTypeByName("text_en_splitting"));
+    // text_general_rev is a variant of the generic text type, not a language
+    assertNotNull(schema.getFieldTypeByName("text_general_rev"));
+    assertNotNull(schema.getFieldOrNull("*_txt_rev"));
+
+    schema =
+        helper.syncLanguageSpecificObjectsAndFiles(
+            mutableId, schema, List.of("en"), true, DEFAULT_CONFIGSET_NAME);
+    assertNotNull(schema.getFieldTypeByName("text_en_splitting"));
+    assertNotNull(schema.getFieldTypeByName("text_en_splitting_tight"));
+    assertNotNull(schema.getFieldOrNull("*_txt_en_split"));
+    assertNotNull(schema.getFieldTypeByName("text_general_rev"));
+  }
+
+  @Test
+  public void testLanguageOf() {
+    assertEquals("en", SchemaDesignerConfigSetHelper.languageOf("en"));
+    assertEquals("en", SchemaDesignerConfigSetHelper.languageOf("en_splitting_tight"));
+    assertEquals("general", SchemaDesignerConfigSetHelper.languageOf("general_rev"));
+  }
+
+  @Test
+  public void testRemoveDynamicFieldsKeepsThoseUsedByCopyFields() throws Exception {
+    String mutableId = getMutableId("testRemoveDynamicFieldsKeepsCopyFields");
+    cc.getConfigSetService().copyConfig(DEFAULT_CONFIGSET_NAME, mutableId);
+    ManagedIndexSchema schema = helper.loadLatestSchema(helper.loadSolrConfig(mutableId));
+    schema = schema.addCopyFields(Map.of("id", List.of("id_s")), false);
+
+    schema = helper.removeDynamicFields(schema);
+    assertNotNull(schema.getFieldOrNull("*_s"));
+    assertNull(schema.getFieldOrNull("*_i"));
   }
 
   @Test
@@ -358,15 +451,17 @@ public class TestSchemaDesignerConfigSetHelper extends SolrCloudTestCase
     assertNotNull(schema.getFieldTypeByName("text_ga"));
     assertNull(schema.getFieldOrNull("*_txt_ga"));
 
-    schema = helper.toggleNestedDocsFields(schema, true);
+    boolean rootDocValues = schema.getField(ROOT_FIELD_NAME).hasDocValues();
+    schema = helper.enableNestedDocsFields(schema, true);
     assertTrue(schema.hasExplicitField(ROOT_FIELD_NAME));
     assertTrue(schema.hasExplicitField(NEST_PATH_FIELD_NAME));
-    schema = helper.toggleNestedDocsFields(schema, false);
+    schema = helper.deleteNestedDocsFieldsIfNeeded(schema, true);
     assertFalse(schema.hasExplicitField(ROOT_FIELD_NAME));
     assertFalse(schema.hasExplicitField(NEST_PATH_FIELD_NAME));
-    schema = helper.toggleNestedDocsFields(schema, true);
+    schema = helper.enableNestedDocsFields(schema, true);
     assertTrue(schema.hasExplicitField(ROOT_FIELD_NAME));
     assertTrue(schema.hasExplicitField(NEST_PATH_FIELD_NAME));
+    assertEquals(rootDocValues, schema.getField(ROOT_FIELD_NAME).hasDocValues());
   }
 
   @Test
