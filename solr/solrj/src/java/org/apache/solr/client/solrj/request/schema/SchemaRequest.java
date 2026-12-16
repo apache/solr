@@ -23,10 +23,13 @@ import java.util.List;
 import java.util.Map;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.RequestWriter;
+import org.apache.solr.client.solrj.response.schema.SchemaRepresentation;
 import org.apache.solr.client.solrj.response.schema.SchemaResponse;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.SolrParams;
+import org.apache.solr.common.schema.SchemaMetadataValidator;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.Utils;
 
 /**
@@ -66,9 +69,19 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
     super(METHOD.GET, "/schema", q);
   }
 
+  /**
+   * Whether the response includes the metadata of the schema, its fields, its dynamic fields and
+   * its field types. Solr leaves metadata out by default.
+   *
+   * @see SchemaRepresentation#getMetadata()
+   */
+  public void setIncludeMetadata(boolean includeMetadata) {
+    includeMetadata(includeMetadata);
+  }
+
   private static NamedList<Object> createAddFieldTypeNamedList(
       FieldTypeDefinition fieldTypeDefinition) {
-    final NamedList<Object> addFieldTypeNamedList = new NamedList<>();
+    final SimpleOrderedMap<Object> addFieldTypeNamedList = new SimpleOrderedMap<>();
     addFieldTypeNamedList.addAll(fieldTypeDefinition.getAttributes());
     AnalyzerDefinition analyzerDefinition = fieldTypeDefinition.getAnalyzer();
     if (analyzerDefinition != null) {
@@ -93,39 +106,38 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
     }
     Map<String, Object> similarityAttributes = fieldTypeDefinition.getSimilarity();
     if (similarityAttributes != null && !similarityAttributes.isEmpty()) {
-      addFieldTypeNamedList.add("similarity", new NamedList<>(similarityAttributes));
+      addFieldTypeNamedList.add("similarity", similarityAttributes);
+    }
+    Map<String, Object> metadata = fieldTypeDefinition.getMetadata();
+    if (metadata != null) {
+      // put, not add: the attributes can have a "meta" entry too
+      addFieldTypeNamedList.put(SchemaMetadataValidator.META, metadata);
     }
 
     return addFieldTypeNamedList;
   }
 
   private static NamedList<Object> createAnalyzerNamedList(AnalyzerDefinition analyzerDefinition) {
-    NamedList<Object> analyzerNamedList = new NamedList<>();
+    NamedList<Object> analyzerNamedList = new SimpleOrderedMap<>();
     Map<String, Object> analyzerAttributes = analyzerDefinition.getAttributes();
     if (analyzerAttributes != null) analyzerNamedList.addAll(analyzerAttributes);
     List<Map<String, Object>> charFiltersAttributes = analyzerDefinition.getCharFilters();
     if (charFiltersAttributes != null) {
-      List<NamedList<Object>> charFiltersList = new ArrayList<>();
-      for (Map<String, Object> charFilterAttributes : charFiltersAttributes)
-        charFiltersList.add(new NamedList<>(charFilterAttributes));
-      analyzerNamedList.add("charFilters", charFiltersList);
+      analyzerNamedList.add("charFilters", charFiltersAttributes);
     }
     Map<String, Object> tokenizerAttributes = analyzerDefinition.getTokenizer();
     if (tokenizerAttributes != null) {
-      analyzerNamedList.add("tokenizer", new NamedList<>(tokenizerAttributes));
+      analyzerNamedList.add("tokenizer", tokenizerAttributes);
     }
     List<Map<String, Object>> filtersAttributes = analyzerDefinition.getFilters();
     if (filtersAttributes != null) {
-      List<NamedList<Object>> filtersList = new ArrayList<>();
-      for (Map<String, Object> filterAttributes : filtersAttributes)
-        filtersList.add(new NamedList<>(filterAttributes));
-      analyzerNamedList.add("filters", filtersList);
+      analyzerNamedList.add("filters", filtersAttributes);
     }
     return analyzerNamedList;
   }
 
   private static NamedList<Object> createAddFieldNamedList(Map<String, Object> fieldAttributes) {
-    final NamedList<Object> addFieldProps = new NamedList<>();
+    final NamedList<Object> addFieldProps = new SimpleOrderedMap<>();
     if (fieldAttributes != null) addFieldProps.addAll(fieldAttributes);
     return addFieldProps;
   }
@@ -181,6 +193,16 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
       super(METHOD.GET, "/schema/fields", q);
     }
 
+    /**
+     * Whether the response includes the metadata of the fields. Solr leaves metadata out by
+     * default.
+     *
+     * @see SchemaResponse#getMetadata(Map)
+     */
+    public void setIncludeMetadata(boolean includeMetadata) {
+      includeMetadata(includeMetadata);
+    }
+
     @Override
     protected SchemaResponse.FieldsResponse createResponse(NamedList<Object> namedList) {
       return new SchemaResponse.FieldsResponse();
@@ -205,6 +227,15 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
       super(METHOD.GET, "/schema/fields/" + fieldName, q);
     }
 
+    /**
+     * Whether the response includes the metadata of the field. Solr leaves metadata out by default.
+     *
+     * @see SchemaResponse#getMetadata(Map)
+     */
+    public void setIncludeMetadata(boolean includeMetadata) {
+      includeMetadata(includeMetadata);
+    }
+
     @Override
     protected SchemaResponse.FieldResponse createResponse(NamedList<Object> namedList) {
       return new SchemaResponse.FieldResponse();
@@ -221,6 +252,16 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
 
     public DynamicFields(SolrParams q) {
       super(METHOD.GET, "/schema/dynamicfields", q);
+    }
+
+    /**
+     * Whether the response includes the metadata of the dynamic fields. Solr leaves metadata out by
+     * default.
+     *
+     * @see SchemaResponse#getMetadata(Map)
+     */
+    public void setIncludeMetadata(boolean includeMetadata) {
+      includeMetadata(includeMetadata);
     }
 
     @Override
@@ -249,6 +290,16 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
       super(METHOD.GET, "/schema/dynamicfields/" + dynamicFieldName, q);
     }
 
+    /**
+     * Whether the response includes the metadata of the dynamic field. Solr leaves metadata out by
+     * default.
+     *
+     * @see SchemaResponse#getMetadata(Map)
+     */
+    public void setIncludeMetadata(boolean includeMetadata) {
+      includeMetadata(includeMetadata);
+    }
+
     @Override
     protected SchemaResponse.DynamicFieldResponse createResponse(NamedList<Object> namedList) {
       return new SchemaResponse.DynamicFieldResponse();
@@ -263,6 +314,16 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
 
     public FieldTypes(SolrParams q) {
       super(METHOD.GET, "/schema/fieldtypes", q);
+    }
+
+    /**
+     * Whether the response includes the metadata of the field types. Solr leaves metadata out by
+     * default.
+     *
+     * @see FieldTypeDefinition#getMetadata()
+     */
+    public void setIncludeMetadata(boolean includeMetadata) {
+      includeMetadata(includeMetadata);
     }
 
     @Override
@@ -287,6 +348,16 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
 
     public FieldType(String fieldTypeName, SolrParams q) {
       super(METHOD.GET, "/schema/fieldtypes/" + fieldTypeName, q);
+    }
+
+    /**
+     * Whether the response includes the metadata of the field type. Solr leaves metadata out by
+     * default.
+     *
+     * @see FieldTypeDefinition#getMetadata()
+     */
+    public void setIncludeMetadata(boolean includeMetadata) {
+      includeMetadata(includeMetadata);
     }
 
     @Override
@@ -373,7 +444,7 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
 
     private static NamedList<Object> createRequestParameters(Map<String, Object> fieldAttributes) {
       final NamedList<Object> addFieldParameters = createAddFieldNamedList(fieldAttributes);
-      final NamedList<Object> requestParameters = new NamedList<>();
+      final NamedList<Object> requestParameters = new SimpleOrderedMap<>();
       requestParameters.add("add-field", addFieldParameters);
       return requestParameters;
     }
@@ -403,7 +474,7 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
 
     private static NamedList<Object> createRequestParameters(Map<String, Object> fieldAttributes) {
       final NamedList<Object> replaceFieldParameters = createAddFieldNamedList(fieldAttributes);
-      final NamedList<Object> requestParameters = new NamedList<>();
+      final NamedList<Object> requestParameters = new SimpleOrderedMap<>();
       requestParameters.add("replace-field", replaceFieldParameters);
       return requestParameters;
     }
@@ -430,9 +501,9 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
     }
 
     private static NamedList<Object> createRequestParameters(String fieldName) {
-      final NamedList<Object> deleteFieldParameters = new NamedList<>();
+      final NamedList<Object> deleteFieldParameters = new SimpleOrderedMap<>();
       deleteFieldParameters.add("name", fieldName);
-      final NamedList<Object> requestParameters = new NamedList<>();
+      final NamedList<Object> requestParameters = new SimpleOrderedMap<>();
       requestParameters.add("delete-field", deleteFieldParameters);
       return requestParameters;
     }
@@ -463,7 +534,7 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
 
     private static NamedList<Object> createRequestParameters(Map<String, Object> fieldAttributes) {
       final NamedList<Object> addDynamicFieldParameters = createAddFieldNamedList(fieldAttributes);
-      final NamedList<Object> requestParameters = new NamedList<>();
+      final NamedList<Object> requestParameters = new SimpleOrderedMap<>();
       requestParameters.add("add-dynamic-field", addDynamicFieldParameters);
       return requestParameters;
     }
@@ -499,7 +570,7 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
         Map<String, Object> dynamicFieldAttributes) {
       final NamedList<Object> replaceDynamicFieldParameters =
           createAddFieldNamedList(dynamicFieldAttributes);
-      final NamedList<Object> requestParameters = new NamedList<>();
+      final NamedList<Object> requestParameters = new SimpleOrderedMap<>();
       requestParameters.add("replace-dynamic-field", replaceDynamicFieldParameters);
       return requestParameters;
     }
@@ -525,9 +596,9 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
     }
 
     private static NamedList<Object> createRequestParameters(String fieldName) {
-      final NamedList<Object> deleteDynamicFieldParameters = new NamedList<>();
+      final NamedList<Object> deleteDynamicFieldParameters = new SimpleOrderedMap<>();
       deleteDynamicFieldParameters.add("name", fieldName);
-      final NamedList<Object> requestParameters = new NamedList<>();
+      final NamedList<Object> requestParameters = new SimpleOrderedMap<>();
       requestParameters.add("delete-dynamic-field", deleteDynamicFieldParameters);
       return requestParameters;
     }
@@ -553,7 +624,7 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
         FieldTypeDefinition fieldTypeDefinition) {
       final NamedList<Object> addFieldTypeParameters =
           createAddFieldTypeNamedList(fieldTypeDefinition);
-      final NamedList<Object> requestParameters = new NamedList<>();
+      final NamedList<Object> requestParameters = new SimpleOrderedMap<>();
       requestParameters.add("add-field-type", addFieldTypeParameters);
       return requestParameters;
     }
@@ -584,7 +655,7 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
         FieldTypeDefinition fieldTypeDefinition) {
       final NamedList<Object> replaceFieldTypeParameters =
           createAddFieldTypeNamedList(fieldTypeDefinition);
-      final NamedList<Object> requestParameters = new NamedList<>();
+      final NamedList<Object> requestParameters = new SimpleOrderedMap<>();
       requestParameters.add("replace-field-type", replaceFieldTypeParameters);
       return requestParameters;
     }
@@ -610,9 +681,9 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
     }
 
     private static NamedList<Object> createRequestParameters(String fieldTypeName) {
-      final NamedList<Object> deleteFieldTypeParameters = new NamedList<>();
+      final NamedList<Object> deleteFieldTypeParameters = new SimpleOrderedMap<>();
       deleteFieldTypeParameters.add("name", fieldTypeName);
-      final NamedList<Object> requestParameters = new NamedList<>();
+      final NamedList<Object> requestParameters = new SimpleOrderedMap<>();
       requestParameters.add("delete-field-type", deleteFieldTypeParameters);
       return requestParameters;
     }
@@ -658,13 +729,13 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
 
     private static NamedList<Object> createRequestParameters(
         String source, List<String> dest, Integer maxchars) {
-      final NamedList<Object> addCopyFieldParameters = new NamedList<>();
+      final NamedList<Object> addCopyFieldParameters = new SimpleOrderedMap<>();
       addCopyFieldParameters.add("source", source);
       addCopyFieldParameters.add("dest", dest);
       if (maxchars != null) {
         addCopyFieldParameters.add("maxChars", maxchars);
       }
-      final NamedList<Object> requestParameters = new NamedList<>();
+      final NamedList<Object> requestParameters = new SimpleOrderedMap<>();
       requestParameters.add("add-copy-field", addCopyFieldParameters);
       return requestParameters;
     }
@@ -691,11 +762,48 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
     }
 
     private static NamedList<Object> createRequestParameters(String source, List<String> dest) {
-      final NamedList<Object> addCopyFieldParameters = new NamedList<>();
+      final NamedList<Object> addCopyFieldParameters = new SimpleOrderedMap<>();
       addCopyFieldParameters.add("source", source);
       addCopyFieldParameters.add("dest", dest);
-      final NamedList<Object> requestParameters = new NamedList<>();
+      final NamedList<Object> requestParameters = new SimpleOrderedMap<>();
       requestParameters.add("delete-copy-field", addCopyFieldParameters);
+      return requestParameters;
+    }
+  }
+
+  /**
+   * Replaces the metadata of the schema itself. An empty map removes it.
+   *
+   * <p>Solr validates the metadata and rejects the request if it breaks a rule. {@link
+   * SchemaMetadataValidator#validate(Map, String)} runs the checks of single values before sending,
+   * with the limits of this JVM. Solr can still reject what passes it: the limits of the server can
+   * be lower, and only the server checks the total size of the metadata in a schema.
+   *
+   * @see SchemaRepresentation#getMetadata()
+   */
+  public static class SetSchemaMeta extends SingleUpdate {
+    /**
+     * Creates a new instance of the request.
+     *
+     * @param metadata string keys with string, number, boolean, map and list values
+     */
+    public SetSchemaMeta(Map<String, Object> metadata) {
+      this(metadata, null);
+    }
+
+    public SetSchemaMeta(Map<String, Object> metadata, SolrParams q) {
+      super(createRequestParameters(metadata), q);
+    }
+
+    private static NamedList<Object> createRequestParameters(Map<String, Object> metadata) {
+      if (metadata == null) {
+        throw new IllegalArgumentException(
+            "metadata must be non-null; an empty map removes the metadata");
+      }
+      final NamedList<Object> setSchemaMetaParameters = new SimpleOrderedMap<>();
+      setSchemaMetaParameters.add(SchemaMetadataValidator.META, metadata);
+      final NamedList<Object> requestParameters = new SimpleOrderedMap<>();
+      requestParameters.add("set-schema-meta", setSchemaMetaParameters);
       return requestParameters;
     }
   }

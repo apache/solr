@@ -16,6 +16,7 @@
  */
 package org.apache.solr.cli;
 
+import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
@@ -119,8 +120,7 @@ public class AssertToolTest extends SolrCloudTestCase {
 
   @Test
   public void checksForThePresenceOfSolrOnIncorrectUrl() throws Exception {
-    final String[] args =
-        new String[] {"assert", "--exitcode", "--started", "http://www.google.com"};
+    final String[] args = new String[] {"assert", "--exitcode", "--started", closedLocalPortUrl()};
 
     final int numAssertionsFailed = runTool(args, AssertTool.class);
 
@@ -146,7 +146,7 @@ public class AssertToolTest extends SolrCloudTestCase {
   @Test
   public void checksForTheAbsenceOfSolrOnIncorrectUrl() throws Exception {
     final String[] args =
-        new String[] {"assert", "--exitcode", "--not-started", "http://www.google.com"};
+        new String[] {"assert", "--exitcode", "--not-started", closedLocalPortUrl()};
 
     final int numAssertionsFailed = runTool(args, AssertTool.class);
 
@@ -154,6 +154,13 @@ public class AssertToolTest extends SolrCloudTestCase {
         "Expected AssertTool to pass assertion when Solr isn't running on provided URL",
         0,
         numAssertionsFailed);
+  }
+
+  /** A URL on a local port where nothing is listening, so connecting fails immediately. */
+  private static String closedLocalPortUrl() throws Exception {
+    try (ServerSocket socket = new ServerSocket(0)) {
+      return "http://127.0.0.1:" + socket.getLocalPort();
+    }
   }
 
   private String getRealSolrBaseUrl() {

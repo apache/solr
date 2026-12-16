@@ -133,7 +133,7 @@ public class SnapShooter {
       }
       if (dirFound == false) {
         throw new SolrException(
-            SolrException.ErrorCode.BAD_REQUEST,
+            SolrException.ErrorCode.NOT_FOUND,
             "Snapshot " + snapshotName + " cannot be found in directory: " + baseSnapDirPath);
       }
     } catch (IOException e) {
@@ -144,14 +144,15 @@ public class SnapShooter {
     }
   }
 
-  protected void deleteSnapAsync(final ReplicationHandler replicationHandler) {
+  public void deleteSnapAsync(final ReplicationHandler replicationHandler) {
     new Thread(() -> deleteNamedSnapshot(replicationHandler), "DeleteNamedSnapshot").start();
   }
 
   public void validateCreateSnapshot() throws IOException {
     // Note - Removed the current behavior of creating the directory hierarchy.
     // Do we really need to provide this support?
-    if (!backupRepo.exists(baseSnapDirPath)) {
+    // Checked even when a missing location is allowed, to fail early on an unreachable repository
+    if (!backupRepo.exists(baseSnapDirPath) && backupRepo.supportsEmptyDirectories()) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST, " Directory does not exist: " + snapshotDirPath);
     }

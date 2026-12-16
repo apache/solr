@@ -200,6 +200,30 @@ public class TestConfigSetsAPI extends SolrCloudTestCase {
         "solr");
   }
 
+  @Test
+  public void testV2CreateWithoutBaseConfigsetUsesDefault() throws Exception {
+    final String configSetName = "v2ConfigSetNoBase";
+    final String configFile = "solrconfig.xml";
+    final var jetty = cluster.getJettySolrRunners().get(0);
+    final var configSetService = getConfigSetService();
+    final byte[] defaultConfig = configSetService.downloadFileFromConfig("_default", configFile);
+    assertNotNull(defaultConfig);
+    assertFalse(configSetService.checkConfigExists(configSetName));
+
+    final var response =
+        postDataAndGetResponse(
+            jetty,
+            jetty.getBaseURLV2() + "/configsets",
+            "application/json",
+            ByteBuffer.wrap(Utils.toJSON(Map.of("name", configSetName))),
+            "solr",
+            false);
+
+    assertEquals(response.toString(), 0, getStatusCode(response));
+    assertArrayEquals(
+        defaultConfig, configSetService.downloadFileFromConfig(configSetName, configFile));
+  }
+
   private void setupBaseConfigSet(String baseConfigSetName, Map<String, String> oldProps)
       throws Exception {
     final Path configDir = getFile("solr").resolve("configsets/configset-2/conf");
@@ -1653,6 +1677,32 @@ public class TestConfigSetsAPI extends SolrCloudTestCase {
     // ConfigSet is immutable
     delete.setConfigSetName("configSet");
     verifyException(solrClient, delete, "Requested delete of immutable ConfigSet");
+  }
+
+  @Test
+  @SuppressWarnings("try")
+  public void testDeleteErrorsV2() throws Exception {
+    final SolrClient solrClient = cluster.getJettySolrRunners().get(0).getSolrClient();
+    final String configSet = "immutableV2";
+    final Path tmpConfigDir = createTempDir();
+    PathUtils.copyDirectory(configset("configset-2"), tmpConfigDir);
+    Files.writeString(
+        tmpConfigDir.resolve("configsetprops.json"),
+        getConfigSetProps(Map.of("immutable", "true")),
+        UTF_8);
+    getConfigSetService().uploadConfig(configSet, tmpConfigDir);
+
+    final String errorContains = "Requested delete of immutable ConfigSet";
+    try (ErrorLogMuter ignored = ErrorLogMuter.regex(errorContains)) {
+      Exception e =
+          expectThrows(
+              Exception.class,
+              () -> solrClient.request(new ConfigsetsApi.DeleteConfigSet(configSet)));
+      assertTrue(
+          "Expected exception message to contain: " + errorContains + " got: " + e.getMessage(),
+          e.getMessage().contains(errorContains));
+    }
+    assertTrue(getConfigSetService().checkConfigExists(configSet));
   }
 
   @SuppressWarnings("try")

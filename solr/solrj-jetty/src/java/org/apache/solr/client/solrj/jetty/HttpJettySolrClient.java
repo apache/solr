@@ -87,6 +87,7 @@ import org.eclipse.jetty.http2.client.transport.HttpClientTransportOverHTTP2;
 import org.eclipse.jetty.io.ClientConnector;
 import org.eclipse.jetty.util.ssl.KeyStoreScanner;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
+import org.eclipse.jetty.util.thread.Scheduler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -211,7 +212,11 @@ public class HttpJettySolrClient extends HttpSolrClient {
     }
   }
 
-  /** internal use only */
+  /**
+   * FOR INTERNAL USE: The underlying Jetty HttpClient. Warning: a request created directly from it
+   * doesn't have some settings applied that {@link #decorateRequest(Request, SolrRequest, boolean)}
+   * will do. Call {@link #applyListeners} to apply the listeners.
+   */
   public HttpClient getHttpClient() {
     return httpClient;
   }
@@ -395,6 +400,7 @@ public class HttpJettySolrClient extends HttpSolrClient {
       future.completeExceptionally(e);
       return future;
     }
+    AtomicBoolean responded = new AtomicBoolean();
     mrrv.request.send(
         new InputStreamResponseListener() {
           // MDC snapshot from requestAsync's thread
@@ -402,6 +408,7 @@ public class HttpJettySolrClient extends HttpSolrClient {
 
           @Override
           public void onHeaders(Response response) {
+            responded.set(true);
             super.onHeaders(response);
             InputStreamResponseListener listener = this;
             executor.execute(
@@ -432,6 +439,7 @@ public class HttpJettySolrClient extends HttpSolrClient {
 
           @Override
           public void onFailure(Response response, Throwable failure) {
+            responded.set(true);
             super.onFailure(response, failure);
             // Dispatch off the IO thread to avoid blocking semaphore.acquire() on retry.
             // Fall back to IO thread if executor rejects (shutdown/overloaded).
@@ -460,6 +468,25 @@ public class HttpJettySolrClient extends HttpSolrClient {
       } catch (IOException ioe) {
         future.completeExceptionally(ioe);
       }
+    }
+
+    // Like the sync path, bound the wait for response headers by the idle timeout. Jetty's
+    // per-request idle timeout doesn't cover this on HTTP/2 until the stream is established.
+    if (!responded.get()) {
+      Scheduler.Task headersTimeout =
+          httpClient
+              .getScheduler()
+              .schedule(
+                  () -> {
+                    if (!responded.get()) {
+                      mrrv.request.abort(
+                          new TimeoutException(
+                              "Timeout occurred while waiting response from server at: " + url));
+                    }
+                  },
+                  idleTimeoutMillis,
+                  TimeUnit.MILLISECONDS);
+      future.whenComplete((r, e) -> headersTimeout.cancel());
     }
     return future;
   }
@@ -637,11 +664,28 @@ public class HttpJettySolrClient extends HttpSolrClient {
     }
   }
 
+  /**
+   * FOR INTERNAL USE: Applies this client's request listeners (e.g. internode authentication and
+   * tracing) to a request created directly from {@link #getHttpClient()}.
+   */
+  public void applyListeners(Request req) {
+    for (HttpListenerFactory factory : listenerFactory) {
+      HttpListenerFactory.RequestResponseListener listener = factory.get();
+      listener.onQueued(req);
+      req.onRequestBegin(listener);
+      req.onComplete(listener);
+    }
+  }
+
   protected void decorateRequest(Request req, SolrRequest<?> solrRequest, boolean isAsync) {
     req.headers(h -> h.remove(HttpHeader.ACCEPT_ENCODING));
     Map<String, String> customHeaders = solrRequest.getHeaders();
     if (customHeaders != null) {
       req.headers(h -> customHeaders.forEach(h::add));
+    }
+    final String acceptHeader = acceptHeaderFor(solrRequest);
+    if (acceptHeader != null) {
+      req.headers(h -> h.add(HttpHeader.ACCEPT, acceptHeader));
     }
     // note: if subsequent headers already added, the existing values win (first value considered)
     req.headers(
@@ -659,12 +703,7 @@ public class HttpJettySolrClient extends HttpSolrClient {
     }
 
     setBasicAuthHeader(solrRequest, req);
-    for (HttpListenerFactory factory : listenerFactory) {
-      HttpListenerFactory.RequestResponseListener listener = factory.get();
-      listener.onQueued(req);
-      req.onRequestBegin(listener);
-      req.onComplete(listener);
-    }
+    applyListeners(req);
 
     AsyncTracker asyncTracker = isAsync ? this.asyncTracker : null;
     AbortTracker abortTracker = this.abortTracker;

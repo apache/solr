@@ -26,6 +26,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 import org.apache.commons.io.file.PathUtils;
+import org.apache.lucene.codecs.perfield.PerFieldKnnVectorsFormat;
 import org.apache.lucene.document.Document;
 import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.search.KnnFloatVectorQuery;
@@ -34,6 +35,7 @@ import org.apache.lucene.search.TopDocs;
 import org.apache.lucene.tests.mockfile.FilterPath;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.common.SolrInputDocument;
+import org.apache.solr.core.Solr101FlatVectorFormat;
 import org.apache.solr.core.SolrConfig;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.search.SolrIndexSearcher;
@@ -68,7 +70,6 @@ public class TestCuVSCodecSupportIT extends SolrTestCaseJ4 {
 
   @BeforeClass
   public static void beforeClass() throws Exception {
-    assumeTrue("Skipping cuvs tests", Lucene99AcceleratedHNSWVectorsFormat.supported());
     Path tmpSolrHome = createTempDir();
     Path tmpConfDir = FilterPath.unwrap(tmpSolrHome.resolve(CONF_DIR));
     Path testHomeConfDir = TEST_HOME().resolve(CONF_DIR);
@@ -83,7 +84,17 @@ public class TestCuVSCodecSupportIT extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void testRetrievalOnlyCagraFieldUsesFlatFormat() {
+    assertTrue(h.getCore().getCodec() instanceof CuVSCodec);
+    var formats = (PerFieldKnnVectorsFormat) h.getCore().getCodec().knnVectorsFormat();
+    assertEquals(
+        new Solr101FlatVectorFormat().getName(),
+        formats.getKnnVectorsFormatForField("vector_raw_only").getName());
+  }
+
+  @Test
   public void testIndexAndSearch() throws IOException {
+    assumeTrue("Skipping cuvs tests", Lucene99AcceleratedHNSWVectorsFormat.supported());
     SolrCore solrCore = h.getCore();
     SolrConfig config = solrCore.getSolrConfig();
     String codecFactory = config.get("codecFactory").attr("class");
@@ -91,7 +102,7 @@ public class TestCuVSCodecSupportIT extends SolrTestCaseJ4 {
         "Unexpected solrconfig codec factory",
         "org.apache.solr.cuvs.CuVSCodecFactory",
         codecFactory);
-    assertEquals("Unexpected core codec", "Lucene103", solrCore.getCodec().getName());
+    assertTrue(solrCore.getCodec() instanceof CuVSCodec);
 
     // Index documents
     for (int i = 0; i < DATASET_SIZE; i++) {

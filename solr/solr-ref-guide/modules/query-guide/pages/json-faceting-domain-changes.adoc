@@ -43,7 +43,7 @@ curl::
 ====
 [source,bash]
 ----
-curl http://localhost:8983/solr/techproducts/query -d '
+curl 'http://localhost:8983/solr/techproducts/query' -d '
 {
   "query": "*:*",
   "facet": {
@@ -84,7 +84,7 @@ Here is the example of referencing DSL queries:
 
 [source,bash]
 ----
-curl http://localhost:8983/solr/techproducts/query -d '
+curl 'http://localhost:8983/solr/techproducts/query' -d '
 {
   "query": "*:*",
   "queries": {
@@ -133,7 +133,7 @@ curl::
 ====
 [source,bash]
 ----
-curl http://localhost:8983/solr/techproducts/query -d '
+curl 'http://localhost:8983/solr/techproducts/query' -d '
 {
   "query": "cat:electronics",
   "filter": "{!tag=MANU}manu_id_s:apple",
@@ -162,6 +162,9 @@ include::example$JsonRequestApiTest.java[tag=solrj-json-facet-excludetags-domain
 
 The value of `excludeTags` can be a single string tag, an array of string tags, or comma-separated tags in the single string.
 
+`excludeTags` can also be given directly in the facet, outside of `domain`, with the same effect.
+If both are given, the one in `domain` is used.
+
 When an `excludeTags` option is combined with other `domain` changing options, it expands the domain _before_ any other domain changes take place.
 
 See also the section on xref:faceting.adoc#tagging-and-excluding-filters[multi-select faceting].
@@ -181,7 +184,7 @@ curl::
 ====
 [source,bash]
 ----
-curl http://localhost:8983/solr/techproducts/query -d '
+curl 'http://localhost:8983/solr/techproducts/query' -d '
 {
   "query": "apple",
   "facet": {

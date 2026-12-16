@@ -18,10 +18,10 @@
 package org.apache.solr.handler.admin.api;
 
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.opentelemetry.api.trace.Span;
-import jakarta.ws.rs.core.Response;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -30,11 +30,15 @@ import java.util.Arrays;
 import java.util.List;
 import org.apache.lucene.util.Constants;
 import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.client.api.model.CommitsResponse;
+import org.apache.solr.client.api.model.CommitsResponse.CommitDetails;
 import org.apache.solr.client.api.model.FileListResponse;
 import org.apache.solr.client.api.model.FileMetaData;
 import org.apache.solr.client.api.model.IndexVersionResponse;
 import org.apache.solr.client.api.model.ReplicationDetailsResponse;
 import org.apache.solr.client.api.model.ReplicationDetailsResponse.ReplicationDetails;
+import org.apache.solr.client.api.model.ReplicationEnabledRequestBody;
+import org.apache.solr.client.api.model.ReplicationPollingRequestBody;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.core.SolrResourceLoader;
@@ -80,8 +84,7 @@ public class CoreReplicationAPITest extends SolrTestCaseJ4 {
     details.isFollower = false;
     details.indexVersion = 42L;
     details.generation = 7L;
-    ReplicationDetailsResponse expectedResponse =
-        new ReplicationDetailsResponse(details, Response.Status.OK.getReasonPhrase());
+    ReplicationDetailsResponse expectedResponse = new ReplicationDetailsResponse(details);
 
     when(mockReplicationHandler.getReplicationDetails(true)).thenReturn(expectedResponse);
     when(mockReplicationHandler.getReplicationDetails(false)).thenReturn(expectedResponse);
@@ -101,14 +104,88 @@ public class CoreReplicationAPITest extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void testSetReplicationEnabled() {
+    for (boolean enabled : new boolean[] {true, false}) {
+      final var body = new ReplicationEnabledRequestBody();
+      body.enabled = enabled;
+      assertNotNull(coreReplicationAPI.setReplicationEnabled(body));
+    }
+  }
+
+  @Test
+  public void testSetReplicationEnabledRejectsNullBody() {
+    SolrException ex =
+        expectThrows(SolrException.class, () -> coreReplicationAPI.setReplicationEnabled(null));
+    assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, ex.code());
+  }
+
+  @Test
+  public void testSetReplicationEnabledRejectsBadBody() {
+    final var emptyBody = new ReplicationEnabledRequestBody();
+    SolrException ex =
+        expectThrows(
+            SolrException.class, () -> coreReplicationAPI.setReplicationEnabled(emptyBody));
+    assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, ex.code());
+  }
+
+  @Test
+  public void testSetReplicationPolling() {
+    for (boolean enabled : new boolean[] {true, false}) {
+      when(mockReplicationHandler.setPollingEnabled(enabled)).thenReturn(true);
+      final var body = new ReplicationPollingRequestBody();
+      body.enabled = enabled;
+      assertNotNull(coreReplicationAPI.setReplicationPolling(body));
+      verify(mockReplicationHandler).setPollingEnabled(enabled);
+    }
+  }
+
+  @Test
+  public void testSetReplicationPollingRejectsNoFollower() {
+    final var body = new ReplicationPollingRequestBody();
+    body.enabled = true;
+    SolrException ex =
+        expectThrows(SolrException.class, () -> coreReplicationAPI.setReplicationPolling(body));
+    assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, ex.code());
+  }
+
+  @Test
+  public void testSetReplicationPollingRejectsNullBody() {
+    SolrException ex =
+        expectThrows(SolrException.class, () -> coreReplicationAPI.setReplicationPolling(null));
+    assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, ex.code());
+  }
+
+  @Test
+  public void testSetReplicationPollingRejectsBadBody() {
+    final var emptyBody = new ReplicationPollingRequestBody();
+    SolrException ex =
+        expectThrows(
+            SolrException.class, () -> coreReplicationAPI.setReplicationPolling(emptyBody));
+    assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, ex.code());
+  }
+
+  @Test
+  public void testGetCommits() {
+    CommitDetails commit = new CommitDetails(42L, 7L, List.of("segments_7", "_0.cfs"));
+    CommitsResponse expected = new CommitsResponse();
+    expected.commits = List.of(commit);
+    when(mockReplicationHandler.getCommitsResponse()).thenReturn(expected);
+
+    CommitsResponse actual = coreReplicationAPI.doFetchCommits();
+    assertEquals(1, actual.commits.size());
+    assertEquals(expected.commits.getFirst().indexVersion, actual.commits.getFirst().indexVersion);
+    assertEquals(expected.commits.getFirst().generation, actual.commits.getFirst().generation);
+    assertEquals(expected.commits.getFirst().filelist, actual.commits.getFirst().filelist);
+  }
+
+  @Test
   public void testGetIndexVersion() throws Exception {
-    IndexVersionResponse expected = new IndexVersionResponse(123L, 123L, "testGeneration");
+    IndexVersionResponse expected = new IndexVersionResponse(123L, 123L);
     when(mockReplicationHandler.getIndexVersionResponse()).thenReturn(expected);
 
     IndexVersionResponse actual = coreReplicationAPI.doFetchIndexVersion();
     assertEquals(expected.indexVersion, actual.indexVersion);
     assertEquals(expected.generation, actual.generation);
-    assertEquals(expected.status, actual.status);
   }
 
   @Test

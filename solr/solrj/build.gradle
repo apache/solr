@@ -110,6 +110,7 @@ dependencies {
 openApiGenerate {
   generatorName = "java"
   inputSpec = project(":solr:api").openApiSpecFile
+  quiet = true // Suppress the "Thanks for using OpenAPI Generator" banner.
 
   // Add 'debugModels: ""' or 'debugOperations: ""' to get the JSON input to mustache templating for those components
   globalProperties.set([apis: "", models: "false"])
@@ -121,6 +122,8 @@ openApiGenerate {
   generateApiDocumentation = false
   generateModelDocumentation = false
   cleanupOutput = true
+  // strips the '<tag>_' prefix of operationIds that would otherwise collide; see dev-docs/apis-v2-conventions.adoc
+  removeOperationIdPrefix = true
   additionalProperties = ["modelPackage": "org.apache.solr.client.api.model"]
 }
 

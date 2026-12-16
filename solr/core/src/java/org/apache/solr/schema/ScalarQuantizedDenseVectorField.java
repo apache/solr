@@ -22,9 +22,9 @@ import java.util.Map;
 import org.apache.lucene.codecs.KnnVectorsFormat;
 import org.apache.lucene.codecs.lucene104.Lucene104HnswScalarQuantizedVectorsFormat;
 import org.apache.lucene.codecs.lucene104.Lucene104ScalarQuantizedVectorsFormat;
-import org.apache.lucene.codecs.lucene104.Lucene104ScalarQuantizedVectorsFormat.ScalarEncoding;
 import org.apache.lucene.index.VectorEncoding;
 import org.apache.lucene.index.VectorSimilarityFunction;
+import org.apache.lucene.util.quantization.QuantizedByteVectorValues.ScalarEncoding;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.logging.DeprecationLog;
 
@@ -111,7 +111,12 @@ public class ScalarQuantizedDenseVectorField extends DenseVectorField {
   }
 
   @Override
-  public KnnVectorsFormat buildKnnVectorsFormat() {
+  public boolean isQuantized() {
+    return true;
+  }
+
+  @Override
+  public KnnVectorsFormat buildIndexedKnnVectorsFormat() {
     ScalarEncoding encoding = ScalarEncoding.fromNumBits(getBits());
     if (FLAT_ALGORITHM.equals(getKnnAlgorithm())) {
       return new Lucene104ScalarQuantizedVectorsFormat(encoding);
@@ -124,11 +129,10 @@ public class ScalarQuantizedDenseVectorField extends DenseVectorField {
   @Override
   public void checkSchemaField(final SchemaField field) throws SolrException {
     super.checkSchemaField(field);
-
     try {
       // format does not expose any validation, however by constructing
       // we will run lucene level argument validation
-      buildKnnVectorsFormat();
+      buildKnnVectorsFormatFor(field);
     } catch (IllegalArgumentException e) {
       throw new SolrException(
           SolrException.ErrorCode.SERVER_ERROR,
