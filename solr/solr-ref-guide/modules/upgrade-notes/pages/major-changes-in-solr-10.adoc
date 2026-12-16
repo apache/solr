@@ -170,6 +170,11 @@ A request with no other parameters returns every collection.
 
 The v1 `CLUSTERSTATUS` command is unchanged, and `includeAll` still defaults to true.
 
+The V2 real-time get API has moved from `GET /api/collections/<collection>/get` to two endpoints:
+`GET /api/collections/<collection>/documents/<id>` returns a single document under `document`, or HTTP 404 if it does not exist, and `GET /api/collections/<collection>/documents?ids=...` returns the documents found under `documents`.
+The `/api/cores/<core>/...` forms move the same way.
+The V1 `/get` handler is unchanged.
+See xref:configuration-guide:realtime-get.adoc[] for examples.
 These v2 replication and health check APIs now report failures with an HTTP error status instead of HTTP 200 and `status: ERROR` or `status: FAILURE`:
 
 * `GET /api/cores/{coreName}/replication/files` returns HTTP 409 when the requested index generation is no longer available, and HTTP 500 when the file list cannot be read.
