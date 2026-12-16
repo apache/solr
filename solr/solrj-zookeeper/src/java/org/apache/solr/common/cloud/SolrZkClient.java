@@ -199,11 +199,13 @@ public class SolrZkClient implements Closeable {
     client.start();
     try {
       if (!client.blockUntilConnected(clientConnectTimeout, TimeUnit.MILLISECONDS)) {
+        String hint = ZkTlsDiagnosis.explain(zkHost, Math.min(clientConnectTimeout, 2000));
         throw new TimeoutException(
             String.format(
-                Locale.ROOT,
-                "Timeout while waiting for Zookeeper Client to connect: %d ms",
-                clientConnectTimeout));
+                    Locale.ROOT,
+                    "Timeout while waiting for Zookeeper Client to connect: %d ms",
+                    clientConnectTimeout)
+                + (hint == null ? "" : ". " + hint));
       }
     } catch (Exception e) {
       if (e instanceof InterruptedException) {

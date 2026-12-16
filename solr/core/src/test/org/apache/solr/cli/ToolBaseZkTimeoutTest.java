@@ -42,4 +42,17 @@ public class ToolBaseZkTimeoutTest extends SolrTestCase {
     assertFalse(ToolBase.isZkConnectTimeout(otherFailure));
     assertEquals("other failure", ToolBase.errorMessage(otherFailure));
   }
+
+  @Test
+  public void testTlsHintLeadsTheMessage() {
+    var timeout =
+        new TimeoutException(
+            "Timeout while waiting for Zookeeper Client to connect: 15000 ms."
+                + " ZooKeeper at localhost:9983 requires TLS.");
+    var exception = new SolrException(SolrException.ErrorCode.SERVER_ERROR, timeout);
+    assertEquals(
+        "ZooKeeper at localhost:9983 requires TLS."
+            + " (Timeout while waiting for Zookeeper Client to connect: 15000 ms)",
+        ToolBase.errorMessage(exception));
+  }
 }

@@ -146,6 +146,15 @@ public abstract class ToolBase implements Tool, Callable<Integer> {
 
   static String errorMessage(Exception exc) {
     if (isZkConnectTimeout(exc)) {
+      // SolrZkClient appends a hint after the timeout when TLS settings explain the failure.
+      String timeout = exc.getCause().getMessage();
+      int hint = timeout.indexOf(" ms. ");
+      if (hint > 0) {
+        return timeout.substring(hint + " ms. ".length())
+            + " ("
+            + timeout.substring(0, hint + " ms".length())
+            + ")";
+      }
       return "ZooKeeper did not respond within the connection timeout. "
           + "Check that ZooKeeper is running and reachable; if it is embedded in Solr, "
           + "check that the Solr node hosting it is running. ("
