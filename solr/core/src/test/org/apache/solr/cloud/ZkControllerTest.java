@@ -873,6 +873,8 @@ public class ZkControllerTest extends SolrCloudTestCase {
 
   @Test
   public void testReconnectRecoveryRequiresSessionExpiration() throws Exception {
+    // Curator's TestingCluster only speaks plaintext, even when ZkTestTls enables TLS.
+    System.setProperty("zookeeper.client.secure", "false");
     try (TestingCluster zkCluster = new TestingCluster(3)) {
       zkCluster.start();
       CoreContainer cc = getCoreContainer();

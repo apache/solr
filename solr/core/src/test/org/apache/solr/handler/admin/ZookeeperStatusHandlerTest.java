@@ -73,6 +73,8 @@ public class ZookeeperStatusHandlerTest extends SolrCloudTestCase {
   @Test
   public void testEnsembleStatusMock() {
     assumeWorkingMockito();
+    // Tests the plaintext status check; testSecureEnsembleProbesConnectionStringPorts covers TLS.
+    System.setProperty("zookeeper.client.secure", "false");
     ZookeeperStatusHandler zkStatusHandler = mock(ZookeeperStatusHandler.class);
     when(zkStatusHandler.getZkRawResponse("zoo1:2181", "ruok")).thenReturn(Arrays.asList("imok"));
     when(zkStatusHandler.getZkRawResponse("zoo1:2181", "mntr"))
@@ -175,6 +177,8 @@ public class ZookeeperStatusHandlerTest extends SolrCloudTestCase {
   @Test
   public void testMntrBugZk36Solr14463() {
     assumeWorkingMockito();
+    // Tests the plaintext status check; testSecureEnsembleProbesConnectionStringPorts covers TLS.
+    System.setProperty("zookeeper.client.secure", "false");
     ZookeeperStatusHandler zkStatusHandler = mock(ZookeeperStatusHandler.class);
     when(zkStatusHandler.getZkRawResponse("zoo1:2181", "ruok")).thenReturn(Arrays.asList("imok"));
     when(zkStatusHandler.getZkRawResponse("zoo1:2181", "mntr"))
@@ -213,6 +217,8 @@ public class ZookeeperStatusHandlerTest extends SolrCloudTestCase {
   @Test
   public void testZkWithPrometheusSolr14752() {
     assumeWorkingMockito();
+    // Tests the plaintext status check; testSecureEnsembleProbesConnectionStringPorts covers TLS.
+    System.setProperty("zookeeper.client.secure", "false");
     ZookeeperStatusHandler zkStatusHandler = mock(ZookeeperStatusHandler.class);
     when(zkStatusHandler.getZkRawResponse("zoo1:2181", "ruok")).thenReturn(Arrays.asList("imok"));
     when(zkStatusHandler.getZkRawResponse("zoo1:2181", "mntr"))
