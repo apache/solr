@@ -27,7 +27,6 @@ import java.util.List;
 import org.apache.lucene.tests.util.LuceneTestCase.Nightly;
 import org.apache.solr.cats.EnabledOnShell;
 import org.apache.solr.cats.exec.CommandResult;
-import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -54,8 +53,6 @@ public class SecureExampleTest extends SolrCatsTestCase {
 
   @Before
   public void setUpSecureExample() {
-    // The example shells out to openssl to print the certificate it generated.
-    Assume.assumeTrue("OpenSSL is not available", tryRun("openssl version").succeeded());
     // The distribution's own include file is shared with every test class, so the example is
     // handed a private one and must come back without having written to it.
     globalInclude = touch("global-solr.in.sh");
@@ -85,8 +82,8 @@ public class SecureExampleTest extends SolrCatsTestCase {
             "solr start -e secure --no-prompt --solr-home \"${SOLR_HOME}\" -p ${SOLR_PORT}");
     example
         .assertContains("Two-node secure example is ready")
-        .assertContains("http://localhost:${SOLR_PORT}/api/node/health")
-        .assertContains("http://localhost:${SOLR2_PORT}/api/node/health")
+        .assertContains("http://127.0.0.1:${SOLR_PORT}/api/node/health")
+        .assertContains("http://127.0.0.1:${SOLR2_PORT}/api/node/health")
         .assertNotContains("forcefully killing it now")
         .assertNotContains("set SOLR_ULIMIT_CHECKS to false")
         .assertContains("Check status: SOLR_INCLUDE=");
