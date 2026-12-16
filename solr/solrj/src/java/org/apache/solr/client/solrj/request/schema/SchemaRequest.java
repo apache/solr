@@ -23,9 +23,11 @@ import java.util.List;
 import java.util.Map;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.RequestWriter;
+import org.apache.solr.client.solrj.response.schema.SchemaRepresentation;
 import org.apache.solr.client.solrj.response.schema.SchemaResponse;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.SolrParams;
+import org.apache.solr.common.schema.SchemaMetadataValidator;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.Utils;
@@ -67,9 +69,19 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
     super(METHOD.GET, "/schema", q);
   }
 
+  /**
+   * Whether the response includes the metadata of the schema, its fields, its dynamic fields and
+   * its field types. Solr leaves metadata out by default.
+   *
+   * @see SchemaRepresentation#getMetadata()
+   */
+  public void setIncludeMetadata(boolean includeMetadata) {
+    includeMetadata(includeMetadata);
+  }
+
   private static NamedList<Object> createAddFieldTypeNamedList(
       FieldTypeDefinition fieldTypeDefinition) {
-    final NamedList<Object> addFieldTypeNamedList = new SimpleOrderedMap<>();
+    final SimpleOrderedMap<Object> addFieldTypeNamedList = new SimpleOrderedMap<>();
     addFieldTypeNamedList.addAll(fieldTypeDefinition.getAttributes());
     AnalyzerDefinition analyzerDefinition = fieldTypeDefinition.getAnalyzer();
     if (analyzerDefinition != null) {
@@ -95,6 +107,11 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
     Map<String, Object> similarityAttributes = fieldTypeDefinition.getSimilarity();
     if (similarityAttributes != null && !similarityAttributes.isEmpty()) {
       addFieldTypeNamedList.add("similarity", similarityAttributes);
+    }
+    Map<String, Object> metadata = fieldTypeDefinition.getMetadata();
+    if (metadata != null) {
+      // put, not add: the attributes can have a "meta" entry too
+      addFieldTypeNamedList.put(SchemaMetadataValidator.META, metadata);
     }
 
     return addFieldTypeNamedList;
@@ -176,6 +193,16 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
       super(METHOD.GET, "/schema/fields", q);
     }
 
+    /**
+     * Whether the response includes the metadata of the fields. Solr leaves metadata out by
+     * default.
+     *
+     * @see SchemaResponse#getMetadata(Map)
+     */
+    public void setIncludeMetadata(boolean includeMetadata) {
+      includeMetadata(includeMetadata);
+    }
+
     @Override
     protected SchemaResponse.FieldsResponse createResponse(NamedList<Object> namedList) {
       return new SchemaResponse.FieldsResponse();
@@ -200,6 +227,15 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
       super(METHOD.GET, "/schema/fields/" + fieldName, q);
     }
 
+    /**
+     * Whether the response includes the metadata of the field. Solr leaves metadata out by default.
+     *
+     * @see SchemaResponse#getMetadata(Map)
+     */
+    public void setIncludeMetadata(boolean includeMetadata) {
+      includeMetadata(includeMetadata);
+    }
+
     @Override
     protected SchemaResponse.FieldResponse createResponse(NamedList<Object> namedList) {
       return new SchemaResponse.FieldResponse();
@@ -216,6 +252,16 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
 
     public DynamicFields(SolrParams q) {
       super(METHOD.GET, "/schema/dynamicfields", q);
+    }
+
+    /**
+     * Whether the response includes the metadata of the dynamic fields. Solr leaves metadata out by
+     * default.
+     *
+     * @see SchemaResponse#getMetadata(Map)
+     */
+    public void setIncludeMetadata(boolean includeMetadata) {
+      includeMetadata(includeMetadata);
     }
 
     @Override
@@ -244,6 +290,16 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
       super(METHOD.GET, "/schema/dynamicfields/" + dynamicFieldName, q);
     }
 
+    /**
+     * Whether the response includes the metadata of the dynamic field. Solr leaves metadata out by
+     * default.
+     *
+     * @see SchemaResponse#getMetadata(Map)
+     */
+    public void setIncludeMetadata(boolean includeMetadata) {
+      includeMetadata(includeMetadata);
+    }
+
     @Override
     protected SchemaResponse.DynamicFieldResponse createResponse(NamedList<Object> namedList) {
       return new SchemaResponse.DynamicFieldResponse();
@@ -258,6 +314,16 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
 
     public FieldTypes(SolrParams q) {
       super(METHOD.GET, "/schema/fieldtypes", q);
+    }
+
+    /**
+     * Whether the response includes the metadata of the field types. Solr leaves metadata out by
+     * default.
+     *
+     * @see FieldTypeDefinition#getMetadata()
+     */
+    public void setIncludeMetadata(boolean includeMetadata) {
+      includeMetadata(includeMetadata);
     }
 
     @Override
@@ -282,6 +348,16 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
 
     public FieldType(String fieldTypeName, SolrParams q) {
       super(METHOD.GET, "/schema/fieldtypes/" + fieldTypeName, q);
+    }
+
+    /**
+     * Whether the response includes the metadata of the field type. Solr leaves metadata out by
+     * default.
+     *
+     * @see FieldTypeDefinition#getMetadata()
+     */
+    public void setIncludeMetadata(boolean includeMetadata) {
+      includeMetadata(includeMetadata);
     }
 
     @Override
@@ -691,6 +767,43 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
       addCopyFieldParameters.add("dest", dest);
       final NamedList<Object> requestParameters = new SimpleOrderedMap<>();
       requestParameters.add("delete-copy-field", addCopyFieldParameters);
+      return requestParameters;
+    }
+  }
+
+  /**
+   * Replaces the metadata of the schema itself. An empty map removes it.
+   *
+   * <p>Solr validates the metadata and rejects the request if it breaks a rule. {@link
+   * SchemaMetadataValidator#validate(Map, String)} runs the checks of single values before sending,
+   * with the limits of this JVM. Solr can still reject what passes it: the limits of the server can
+   * be lower, and only the server checks the total size of the metadata in a schema.
+   *
+   * @see SchemaRepresentation#getMetadata()
+   */
+  public static class SetSchemaMeta extends SingleUpdate {
+    /**
+     * Creates a new instance of the request.
+     *
+     * @param metadata string keys with string, number, boolean, map and list values
+     */
+    public SetSchemaMeta(Map<String, Object> metadata) {
+      this(metadata, null);
+    }
+
+    public SetSchemaMeta(Map<String, Object> metadata, SolrParams q) {
+      super(createRequestParameters(metadata), q);
+    }
+
+    private static NamedList<Object> createRequestParameters(Map<String, Object> metadata) {
+      if (metadata == null) {
+        throw new IllegalArgumentException(
+            "metadata must be non-null; an empty map removes the metadata");
+      }
+      final NamedList<Object> setSchemaMetaParameters = new SimpleOrderedMap<>();
+      setSchemaMetaParameters.add(SchemaMetadataValidator.META, metadata);
+      final NamedList<Object> requestParameters = new SimpleOrderedMap<>();
+      requestParameters.add("set-schema-meta", setSchemaMetaParameters);
       return requestParameters;
     }
   }

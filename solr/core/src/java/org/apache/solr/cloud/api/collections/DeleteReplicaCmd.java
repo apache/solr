@@ -21,6 +21,7 @@ import static org.apache.solr.common.cloud.ZkStateReader.REPLICA_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.SHARD_ID_PROP;
 import static org.apache.solr.common.params.CollectionAdminParams.COUNT_PROP;
 import static org.apache.solr.common.params.CollectionAdminParams.FOLLOW_ALIASES;
+import static org.apache.solr.common.params.CollectionParams.CollectionAction.DELETEREPLICA;
 
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
@@ -341,7 +342,12 @@ public class DeleteReplicaCmd implements CollectionApiCommand {
               return Boolean.TRUE;
             return Boolean.FALSE;
           } catch (Exception e) {
-            results.add("failure", "Could not complete delete " + e.getMessage());
+            CollectionHandlingUtils.addFailure(
+                results,
+                replica.getNodeName(),
+                replica.getCoreName(),
+                DELETEREPLICA.toString(),
+                "Could not complete delete " + e.getMessage());
             throw e;
           } finally {
             if (onComplete != null) onComplete.run();

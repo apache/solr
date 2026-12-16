@@ -24,6 +24,10 @@ import java.io.IOException;
 import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import org.apache.solr.common.SolrException;
@@ -53,6 +57,12 @@ public abstract class FieldMutatingUpdateProcessor extends UpdateRequestProcesso
 
   private final FieldNameSelector selector;
 
+  /**
+   * Child documents already mutated while processing the current document; only allocated once a
+   * child document is found.
+   */
+  private Set<SolrInputDocument> visited;
+
   public FieldMutatingUpdateProcessor(FieldNameSelector selector, UpdateRequestProcessor next) {
     super(next);
     this.selector = selector;
@@ -69,46 +79,88 @@ public abstract class FieldMutatingUpdateProcessor extends UpdateRequestProcesso
   protected abstract SolrInputField mutate(final SolrInputField src);
 
   /**
-   * Calls <code>mutate</code> on any fields identified by the selector before forwarding the
-   * command down the chain. Any SolrExceptions thrown by <code>mutate</code> will be logged with
-   * the Field name, wrapped and re-thrown.
+   * Calls <code>mutate</code> on any fields identified by the selector, in the document and in its
+   * child documents at any depth, before forwarding the command down the chain. Any SolrExceptions
+   * thrown by <code>mutate</code> will be logged with the Field name, wrapped and re-thrown.
    */
   @Override
   public void processAdd(AddUpdateCommand cmd) throws IOException {
-    final SolrInputDocument doc = cmd.getSolrInputDocument();
+    visited = null;
+    mutateDocument(cmd.getSolrInputDocument());
+    super.processAdd(cmd);
+  }
 
+  private void mutateDocument(SolrInputDocument doc) {
     // make a copy we can iterate over while mutating the doc
     final Collection<String> fieldNames = new ArrayList<>(doc.getFieldNames());
 
     for (final String fname : fieldNames) {
-
-      if (!selector.shouldMutate(fname)) continue;
-
-      final SolrInputField src = doc.get(fname);
-
-      SolrInputField dest = null;
-      try {
-        dest = mutate(src);
-      } catch (SolrException e) {
-        String msg = "Unable to mutate field '" + fname + "': " + e.getMessage();
-        log.error(msg, e);
-        throw new SolrException(BAD_REQUEST, msg, e);
+      if (selector.shouldMutate(fname)) {
+        mutateField(doc, fname);
       }
-      if (null == dest) {
-        doc.remove(fname);
-      } else {
-        // semantics of what happens if dest has diff name are hard
-        // we could treat it as a copy, or a rename
-        // for now, don't allow it.
-        if (!fname.equals(dest.getName())) {
-          throw new SolrException(
-              SERVER_ERROR,
-              "mutate returned field with different name: " + fname + " => " + dest.getName());
-        }
-        doc.put(dest.getName(), dest);
+      // The selector applies to fields within each child, independently of its label.
+      // Read the field after mutation so removed child values are not visited.
+      final SolrInputField field = doc.get(fname);
+      if (field != null) {
+        mutateChildren(field.getValue());
       }
     }
-    super.processAdd(cmd);
+
+    final List<SolrInputDocument> childDocs = doc.getChildDocuments();
+    if (childDocs != null) {
+      childDocs.forEach(this::mutateChild);
+    }
+  }
+
+  private void mutateField(SolrInputDocument doc, String fname) {
+    final SolrInputField src = doc.get(fname);
+
+    SolrInputField dest = null;
+    try {
+      dest = mutate(src);
+    } catch (SolrException e) {
+      String msg = "Unable to mutate field '" + fname + "': " + e.getMessage();
+      log.error(msg, e);
+      throw new SolrException(BAD_REQUEST, msg, e);
+    }
+    if (null == dest) {
+      doc.remove(fname);
+    } else {
+      // semantics of what happens if dest has diff name are hard
+      // we could treat it as a copy, or a rename
+      // for now, don't allow it.
+      if (!fname.equals(dest.getName())) {
+        throw new SolrException(
+            SERVER_ERROR,
+            "mutate returned field with different name: " + fname + " => " + dest.getName());
+      }
+      doc.put(dest.getName(), dest);
+    }
+  }
+
+  /** Mutates the child documents in a field value, without copying single values into a list. */
+  private void mutateChildren(Object fieldValue) {
+    if (fieldValue instanceof SolrInputDocument childDoc) {
+      mutateChild(childDoc);
+    } else if (fieldValue instanceof Collection<?> values) {
+      for (Object value : values) {
+        if (value instanceof SolrInputDocument childDoc) {
+          mutateChild(childDoc);
+        }
+      }
+    }
+  }
+
+  private void mutateChild(SolrInputDocument child) {
+    if (visited == null) {
+      visited = Collections.newSetFromMap(new IdentityHashMap<>());
+    }
+    // The same document instance can be reachable by more than one path: an anonymous
+    // child that is also a field value, or one shared by several fields. Mutate it only
+    // once, since not every mutation is idempotent.
+    if (visited.add(child)) {
+      mutateDocument(child);
+    }
   }
 
   /** Interface for identifying which fields should be mutated */
