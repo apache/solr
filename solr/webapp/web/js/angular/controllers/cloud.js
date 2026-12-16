@@ -37,7 +37,7 @@ solrAdminApp.controller('CloudController',
             graphSubController($scope, $timeout, Zookeeper, ClusterV2, ApiErrorHandler);
         } else if (view === "nodes") {
             $scope.resetMenu("cloud-nodes", Constants.IS_ROOT_PAGE);
-            nodesSubController($scope, $location, $timeout, ClusterV2, CollectionsV2, SystemV2, Metrics, MetricsExtractor, ApiErrorHandler, NodeTarget);
+            nodesSubController($scope, $location, $timeout, $q, ClusterV2, CollectionsV2, SystemV2, Metrics, MetricsExtractor, ApiErrorHandler, NodeTarget);
         } else if (view === "zkstatus") {
             $scope.resetMenu("cloud-zkstatus", Constants.IS_ROOT_PAGE);
             zkStatusSubController($scope, ZookeeperStatus, false);
@@ -115,7 +115,7 @@ function isNumeric(n) {
   return !isNaN(parseFloat(n)) && isFinite(n);
 }
 
-var nodesSubController = function($scope, $location, $timeout, ClusterV2, CollectionsV2, SystemV2, Metrics, MetricsExtractor, ApiErrorHandler, NodeTarget) {
+var nodesSubController = function($scope, $location, $timeout, $q, ClusterV2, CollectionsV2, SystemV2, Metrics, MetricsExtractor, ApiErrorHandler, NodeTarget) {
   $scope.pageSize = 10;
   $scope.showNodes = true;
   $scope.showTree = false;
@@ -472,8 +472,9 @@ var nodesSubController = function($scope, $location, $timeout, ClusterV2, Collec
       metricsPromises.push(promise);
     });
 
-    // Wait for all requests to complete (success or failure)
-    Promise.all(metricsPromises).then(function(results) {
+    // Wait for all requests to complete (success or failure). $q rather than Promise so the
+    // results are rendered: a native Promise resolves outside Angular's digest.
+    $q.all(metricsPromises).then(function(results) {
       // Separate successful and failed results
       var successfulResults = results.filter(function(r) { return r.success; });
       var failedResults = results.filter(function(r) { return !r.success; });

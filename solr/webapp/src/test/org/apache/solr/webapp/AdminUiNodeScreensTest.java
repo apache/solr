@@ -69,7 +69,7 @@ public class AdminUiNodeScreensTest extends AdminUiTestBase {
   }
 
   @Test
-  public void testCloudNodesListsAllNodes() {
+  public void testCloudNodesListsAllNodes() throws InterruptedException {
     openPage("~cloud?view=nodes", By.id("nodes-table"));
     // both cluster nodes run on the same host, shown as two node rows
     waitForPageContains("Hosts 1 - 1 of 1");
@@ -78,6 +78,17 @@ public class AdminUiNodeScreensTest extends AdminUiTestBase {
     for (var jetty : cluster.getJettySolrRunners()) {
       waitForPageContains(":" + jetty.getLocalPort());
     }
+    // disk sizes come from each node's metrics, so they only render once those were fetched
+    waitUntil(
+        "every node shows its disk size from metrics",
+        () -> {
+          List<WebElement> disks = driver.findElements(By.cssSelector("#nodes-table .node-disk"));
+          return disks.size() == 2
+              && disks.stream()
+                  .allMatch(
+                      d ->
+                          d.getDomAttribute("title").matches("Available disk: [0-9.]+[KMGT]?b .*"));
+        });
     assertNoSevereConsoleErrors();
   }
 
