@@ -61,6 +61,7 @@ Solr configures the embedded server in Java at runtime, reusing the HTTPS keysto
 If only `clientPort` is configured, that port becomes `secureClientPort`; explicitly configured plain and secure ports are both preserved, and Solr selects the secure port.
 The secure listener rejects plaintext clients by default.
 Solr manages the embedded server's TLS settings: any `ssl.*` or `serverCnxnFactory` settings in `zoo.cfg` are replaced.
+As with `clientPortAddress`, the secure listener binds to `SOLR_ZOOKEEPER_EMBEDDED_HOST` (default `127.0.0.1`); a `secureClientPortAddress` in `zoo.cfg` is replaced.
 
 For joining Solr nodes, add `-Dzookeeper.client.secure=true` to `SOLR_OPTS`; for command-line clients, add it to `SOLR_TOOL_OPTS`.
 With this explicit switch, ZooKeeper client TLS settings come from the existing client SSL settings (`javax.net.ssl.*` / `SOLR_SSL_CLIENT_*`, falling back to `SOLR_SSL_*`).

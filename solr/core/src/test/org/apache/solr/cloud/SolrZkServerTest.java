@@ -141,6 +141,16 @@ public class SolrZkServerTest extends SolrTestCase {
   }
 
   @Test
+  public void testSecureListenerBindsToEmbeddedHost() throws Exception {
+    SolrZkServer server = server("secureClientPort=2281\nsecureClientPortAddress=0.0.0.0\n");
+    assertTrue(server.zkProps.getSecureClientPortAddress().getAddress().isLoopbackAddress());
+
+    System.setProperty("solr.zookeeper.embedded.host", "0.0.0.0");
+    server = server("secureClientPort=2281\n");
+    assertTrue(server.zkProps.getSecureClientPortAddress().getAddress().isAnyLocalAddress());
+  }
+
+  @Test
   public void testHttpsSelectsSecurePortWhenBothExist() throws Exception {
     enableHttps();
     SolrZkServer server = server("clientPort=2181\nsecureClientPort=2281\n");
