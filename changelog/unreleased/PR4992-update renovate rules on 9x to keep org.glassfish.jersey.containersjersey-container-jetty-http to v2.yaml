@@ -1,0 +1,8 @@
+title: Update renovate rules on 9x to keep org.glassfish.jersey.containers:jersey-container-jetty-http
+  to v2
+type: dependency_update
+authors:
+- name: solrbot
+links:
+- name: PR#4992
+  url: https://github.com/apache/solr/pull/4992

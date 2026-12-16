@@ -1,0 +1,7 @@
+title: Update all non-major test dependencies to v1.18.16
+type: dependency_update
+authors:
+- name: solrbot
+links:
+- name: PR#5275
+  url: https://github.com/apache/solr/pull/5275
