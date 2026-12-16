@@ -18,10 +18,13 @@ package org.apache.solr.core;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.apache.lucene.tests.util.LuceneTestCase;
 import org.apache.solr.SolrTestCase;
 import org.junit.Test;
 
 /** Tests how an embedded ZK quorum node handles the ZooKeeper state left by a previous run. */
+// ExtrasFS adds stray files to new directories, so an empty version-2 would not stay empty.
+@LuceneTestCase.SuppressFileSystems("ExtrasFS")
 public class ZkContainerPersistedMembershipTest extends SolrTestCase {
 
   private static final String PREFIX = "zookeeper.configuration123.properties.dynamic.";
