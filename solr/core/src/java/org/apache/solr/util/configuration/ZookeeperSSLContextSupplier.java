@@ -48,10 +48,7 @@ public class ZookeeperSSLContextSupplier implements Supplier<SSLContext> {
             new KeyManager[] {
               X509Util.createKeyManager(
                   location,
-                  x509.getPasswordFromConfigPropertyOrFile(
-                      config,
-                      x509.getSslKeystorePasswdProperty(),
-                      x509.getSslKeystorePasswdPathProperty()),
+                  config.getProperty(x509.getSslKeystorePasswdProperty()),
                   config.getProperty(x509.getSslKeystoreTypeProperty()))
             };
       }
@@ -74,10 +71,7 @@ public class ZookeeperSSLContextSupplier implements Supplier<SSLContext> {
       store =
           X509Util.loadTrustStore(
               location,
-              x509.getPasswordFromConfigPropertyOrFile(
-                  config,
-                  x509.getSslTruststorePasswdProperty(),
-                  x509.getSslTruststorePasswdPathProperty()),
+              config.getProperty(x509.getSslTruststorePasswdProperty()),
               config.getProperty(x509.getSslTruststoreTypeProperty()));
     }
     TrustManagerFactory factory = TrustManagerFactory.getInstance("PKIX");

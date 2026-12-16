@@ -128,23 +128,19 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
       dynamicReconfig = true;
       List<String> connStringHosts =
           hostsFromConnectionString.getServers().stream()
-              .map(
-                  h ->
-                      h.resolveClientPortAddress().toLowerCase(Locale.ROOT)
-                          + (secure ? "" : ":" + h.clientPort))
+              .map(h -> hostKey(h, h.clientPort, secure))
               .sorted()
               .collect(Collectors.toList());
       List<String> dynamicHosts =
           zkDynamicConfig.getServers().stream()
               .map(
                   h ->
-                      h.resolveClientPortAddress().toLowerCase(Locale.ROOT)
-                          + (secure
-                              ? ""
-                              : ":"
-                                  + (h.clientPort != null
-                                      ? h.clientPort
-                                      : hostsFromConnectionString.getServers().get(0).clientPort)))
+                      hostKey(
+                          h,
+                          h.clientPort != null
+                              ? h.clientPort
+                              : hostsFromConnectionString.getServers().get(0).clientPort,
+                          secure))
               .sorted()
               .collect(Collectors.toList());
       if (!connStringHosts.containsAll(dynamicHosts)) {
@@ -279,6 +275,12 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
       zkStatus.put("errors", errors);
     }
     return zkStatus;
+  }
+
+  /** How a server is compared between the connection string and the dynamic config. */
+  private static String hostKey(ZkDynamicConfig.Server server, Integer port, boolean secure) {
+    String host = server.resolveClientPortAddress().toLowerCase(Locale.ROOT);
+    return secure ? host : host + ":" + port;
   }
 
   protected Map<String, Object> monitorZookeeper(String zkHostPort) throws SolrException {

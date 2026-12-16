@@ -681,7 +681,6 @@ public class RunExampleTool extends ToolBase {
         "Generated password: "
             + password
             + " (used for the keystore and all basic-auth/ZooKeeper demonstration accounts below).");
-
     resetSecureExampleHome(home, environment);
     Files.setPosixFilePermissions(home, PosixFilePermissions.fromString("rwx------"));
     Files.createDirectories(tls);
@@ -1041,8 +1040,6 @@ public class RunExampleTool extends ToolBase {
                   Integer.toString(params.basePort() + node - 1)));
       // Node 1 runs the embedded ZooKeeper, so it can't be started with -z (that would mean an
       // external ensemble); it gets the chrooted connect string as -DzkHost instead.
-      // Deciding if an bin/solr start -e secure can take in other params like -z or not would
-      // simplify a lot of logic.
       if (node == 1) command.add("-DzkHost=" + zkHost);
       if (node == 2) command.addAll(List.of("-z", zkHost));
       if (params.start().force()) command.add("--force");

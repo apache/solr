@@ -102,21 +102,17 @@ public class SolrZkServerTest extends SolrTestCase {
   public void testHttpsOverwritesZooKeeperTlsSettings() throws Exception {
     enableHttps();
     System.setProperty("solr.ssl.check.peer.name.enabled", "false");
-    System.setProperty("zookeeper.ssl.trustStore.passwordPath", "/zk/password");
     SolrZkServer server =
         server(
             "secureClientPort=2281\n"
                 + "ssl.clientAuth=need\n"
                 + "ssl.hostnameVerification=true\n"
-                + "ssl.keyStore.passwordPath=/zk/password\n"
                 + "serverCnxnFactory=org.apache.zookeeper.server.NIOServerCnxnFactory\n");
     assertEquals("127.0.0.1:2281", server.getClientString());
     assertEquals("none", System.getProperty("zookeeper.ssl.clientAuth"));
     assertEquals("false", System.getProperty("zookeeper.ssl.hostnameVerification"));
     assertEquals(
         NettyServerCnxnFactory.class.getName(), System.getProperty("zookeeper.serverCnxnFactory"));
-    assertNull(System.getProperty("zookeeper.ssl.keyStore.passwordPath"));
-    assertNull(System.getProperty("zookeeper.ssl.trustStore.passwordPath"));
   }
 
   @Test
@@ -156,13 +152,5 @@ public class SolrZkServerTest extends SolrTestCase {
     SolrZkServer server = server("clientPort=2181\nsecureClientPort=2281\n");
     assertNotNull(server.zkProps.getClientPortAddress());
     assertEquals("127.0.0.1:2281", server.getClientString());
-  }
-
-  @Test
-  public void testHttpsHonorsSolrPeerNameVerification() throws Exception {
-    enableHttps();
-    System.setProperty("solr.ssl.check.peer.name.enabled", "false");
-    server("");
-    assertEquals("false", System.getProperty("zookeeper.ssl.hostnameVerification"));
   }
 }

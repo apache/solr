@@ -315,12 +315,3 @@ grant {
     permission java.lang.RuntimePermission "accessClassInPackage.jdk.jfr.internal.event";
     permission java.lang.RuntimePermission "accessClassInPackage.jdk.internal.event";
 };
-
-// Netty's buffer allocator registers its own JFR event on first use, which happens during the
-// first TLS handshake of a TLS-secured ZooKeeper connection (ZooKeeper's Netty transport).
-// Mirrors solr/server/etc/security.policy.
-grant {
-    permission jdk.jfr.FlightRecorderPermission "registerEvent";
-    permission java.lang.RuntimePermission "accessClassInPackage.jdk.jfr.internal.event";
-    permission java.lang.RuntimePermission "accessClassInPackage.jdk.internal.event";
-};

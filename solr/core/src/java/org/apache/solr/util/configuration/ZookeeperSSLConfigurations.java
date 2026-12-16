@@ -55,23 +55,16 @@ public final class ZookeeperSSLConfigurations {
       props.remove("clientPortAddress");
     }
     SSLConfigurations ssl = SSLConfigurationsFactory.current();
-    Map<String, String> settings = new LinkedHashMap<>();
+    Map<String, String> settings =
+        tlsSettings(
+            EnvUtils.getProperty("solr.jetty.keystore", "./etc/solr-ssl.keystore.jks"),
+            EnvUtils.getProperty("solr.jetty.keystore.type", "PKCS12"),
+            ssl.getKeyStorePassword(),
+            EnvUtils.getProperty("solr.jetty.truststore", "./etc/solr-ssl.keystore.jks"),
+            EnvUtils.getProperty("solr.jetty.truststore.type", "PKCS12"),
+            ssl.getTrustStorePassword());
     settings.put("serverCnxnFactory", NettyServerCnxnFactory.class.getName());
-    putStore(
-        settings,
-        "keyStore",
-        EnvUtils.getProperty("solr.jetty.keystore", "./etc/solr-ssl.keystore.jks"),
-        EnvUtils.getProperty("solr.jetty.keystore.type", "PKCS12"),
-        ssl.getKeyStorePassword());
-    putStore(
-        settings,
-        "trustStore",
-        EnvUtils.getProperty("solr.jetty.truststore", "./etc/solr-ssl.keystore.jks"),
-        EnvUtils.getProperty("solr.jetty.truststore.type", "PKCS12"),
-        ssl.getTrustStorePassword());
-    settings.put("ssl.context.supplier.class", ZookeeperSSLContextSupplier.class.getName());
     settings.put("ssl.clientAuth", "none");
-    settings.put("ssl.hostnameVerification", peerNameVerification());
     settings.forEach(
         (key, value) -> {
           if (value == null) {
@@ -100,22 +93,15 @@ public final class ZookeeperSSLConfigurations {
     if (!EnvUtils.getPropertyAsBool(ZKClientConfig.SECURE_CLIENT, false)) {
       return;
     }
-    Map<String, String> settings = new LinkedHashMap<>();
+    Map<String, String> settings =
+        tlsSettings(
+            EnvUtils.getProperty("javax.net.ssl.keyStore"),
+            EnvUtils.getProperty("javax.net.ssl.keyStoreType", KeyStore.getDefaultType()),
+            EnvUtils.getProperty("javax.net.ssl.keyStorePassword"),
+            EnvUtils.getProperty("javax.net.ssl.trustStore"),
+            EnvUtils.getProperty("javax.net.ssl.trustStoreType", KeyStore.getDefaultType()),
+            EnvUtils.getProperty("javax.net.ssl.trustStorePassword"));
     settings.put("clientCnxnSocket", ClientCnxnSocketNetty.class.getName());
-    putStore(
-        settings,
-        "keyStore",
-        EnvUtils.getProperty("javax.net.ssl.keyStore"),
-        EnvUtils.getProperty("javax.net.ssl.keyStoreType", KeyStore.getDefaultType()),
-        EnvUtils.getProperty("javax.net.ssl.keyStorePassword"));
-    putStore(
-        settings,
-        "trustStore",
-        EnvUtils.getProperty("javax.net.ssl.trustStore"),
-        EnvUtils.getProperty("javax.net.ssl.trustStoreType", KeyStore.getDefaultType()),
-        EnvUtils.getProperty("javax.net.ssl.trustStorePassword"));
-    settings.put("ssl.context.supplier.class", ZookeeperSSLContextSupplier.class.getName());
-    settings.put("ssl.hostnameVerification", peerNameVerification());
     settings.forEach(
         (key, value) -> {
           if (value == null) {
@@ -124,6 +110,25 @@ public final class ZookeeperSSLConfigurations {
             System.setProperty("zookeeper." + key, value);
           }
         });
+  }
+
+  /**
+   * The TLS settings shared by the embedded server and the client; a {@code null} value means the
+   * setting must be cleared.
+   */
+  private static Map<String, String> tlsSettings(
+      String keyStore,
+      String keyStoreType,
+      String keyStorePassword,
+      String trustStore,
+      String trustStoreType,
+      String trustStorePassword) {
+    Map<String, String> settings = new LinkedHashMap<>();
+    putStore(settings, "keyStore", keyStore, keyStoreType, keyStorePassword);
+    putStore(settings, "trustStore", trustStore, trustStoreType, trustStorePassword);
+    settings.put("ssl.context.supplier.class", ZookeeperSSLContextSupplier.class.getName());
+    settings.put("ssl.hostnameVerification", peerNameVerification());
+    return settings;
   }
 
   /**
@@ -139,7 +144,6 @@ public final class ZookeeperSSLConfigurations {
     settings.put(
         prefix + "password",
         location == null || password == null ? null : new Password(password).toString());
-    settings.put(prefix + "passwordPath", null);
   }
 
   private static String peerNameVerification() {

@@ -47,17 +47,6 @@ public class ZookeeperSSLContextSupplierTest extends SolrTestCase {
     }
   }
 
-  public void testPasswordPathsOverridePasswords() throws Exception {
-    configureTls(true, random().nextBoolean());
-    Path password = createTempDir().resolve("password");
-    Files.writeString(password, new SSLTestConfig(true, false).defaultKeyStorePassword());
-    System.setProperty("zookeeper.ssl.keyStore.passwordPath", password.toString());
-    System.setProperty("zookeeper.ssl.trustStore.passwordPath", password.toString());
-    System.setProperty("zookeeper.ssl.keyStore.password", "incorrect");
-    System.setProperty("zookeeper.ssl.trustStore.password", "incorrect");
-    assertHandshake(true);
-  }
-
   public void testHostnameVerificationRejectsMismatch() throws Exception {
     for (boolean fips : List.of(false, true)) {
       configureTls(false, fips);

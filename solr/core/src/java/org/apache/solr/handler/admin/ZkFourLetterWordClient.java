@@ -60,20 +60,6 @@ public class ZkFourLetterWordClient implements Closeable {
   // builds a fresh context for each connection and picks up the new files.
   private final ClientX509Util x509Util = new ClientX509Util();
 
-  /**
-   * Sends a four-letter-word command to one ZooKeeper server and returns its validated reply.
-   *
-   * @param zkHostPort the host:port of the ZooKeeper server's client port
-   * @param fourLetterWordCommand the four-letter-word command to send
-   * @return the lines of the reply
-   * @throws SolrException if the server can't be reached, or its reply is empty or a refusal
-   */
-  public List<String> send(String zkHostPort, String fourLetterWordCommand) {
-    final List<String> response = fetch(zkHostPort, fourLetterWordCommand);
-    validate(response, zkHostPort, fourLetterWordCommand);
-    return response;
-  }
-
   /** Sends a four-letter-word command and returns the raw reply lines, without validating them. */
   List<String> fetch(String zkHostPort, String fourLetterWordCommand) {
     String[] hostPort = zkHostPort.split(":");

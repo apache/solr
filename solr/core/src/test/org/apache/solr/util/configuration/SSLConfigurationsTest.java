@@ -227,7 +227,6 @@ public class SSLConfigurationsTest extends SolrTestCase {
     System.setProperty("zookeeper.client.secure", "true");
     System.setProperty("zookeeper.ssl.keyStore.location", "/zk/stale-keystore.jks");
     System.setProperty("zookeeper.ssl.trustStore.location", "/zk/custom.jks");
-    System.setProperty("zookeeper.ssl.trustStore.passwordPath", "/zk/password");
     System.setProperty("zookeeper.ssl.hostnameVerification", "true");
     System.setProperty("javax.net.ssl.trustStore", "/solr/truststore.p12");
     System.setProperty("javax.net.ssl.trustStoreType", "PKCS12");
@@ -236,7 +235,6 @@ public class SSLConfigurationsTest extends SolrTestCase {
     createSut().initZooKeeper();
     assertNull(System.getProperty("zookeeper.ssl.keyStore.location"));
     assertEquals("/solr/truststore.p12", System.getProperty("zookeeper.ssl.trustStore.location"));
-    assertNull(System.getProperty("zookeeper.ssl.trustStore.passwordPath"));
     assertEquals(SAMPLE_PW1, System.getProperty("zookeeper.ssl.trustStore.password"));
     assertEquals("PKCS12", System.getProperty("zookeeper.ssl.trustStore.type"));
     assertEquals("false", System.getProperty("zookeeper.ssl.hostnameVerification"));

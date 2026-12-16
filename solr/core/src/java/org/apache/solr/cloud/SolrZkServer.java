@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.util.EnvUtils;
+import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.servlet.CoreContainerProvider;
 import org.apache.solr.util.AddressUtils;
 import org.apache.solr.util.configuration.ZookeeperSSLConfigurations;
@@ -106,7 +107,7 @@ public class SolrZkServer {
   }
 
   private static boolean isHttpsEnabled() {
-    return EnvUtils.getProperty(ZkStateReader.HTTPS_PORT_PROP) != null;
+    return StrUtils.isNotNullOrEmpty(EnvUtils.getProperty(ZkStateReader.HTTPS_PORT_PROP));
   }
 
   public void parseConfig() {
