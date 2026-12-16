@@ -27,6 +27,7 @@ import static org.apache.solr.common.params.CollectionAdminParams.FOLLOW_ALIASES
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.ADDREPLICA;
 import static org.apache.solr.common.params.CommonAdminParams.TIMEOUT;
 import static org.apache.solr.common.params.CommonAdminParams.WAIT_FOR_FINAL_STATE;
+import static org.apache.solr.response.SolrQueryResponse.RESPONSE_HEADER_KEY;
 
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
@@ -58,6 +59,7 @@ import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.ShardParams;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.CoreContainer;
@@ -188,11 +190,28 @@ public class AddReplicaCmd implements CollApiCmds.CollectionApiCommand {
         () -> {
           shardRequestTracker.processResponses(
               results, shardHandler, true, "ADDREPLICA failed to create replica");
-          if (adminCmdContext.getAsyncId() == null && results.get("failure") != null) {
-            throw new SolrException(
-                SolrException.ErrorCode.SERVER_ERROR,
-                "ADDREPLICA failed to create replica: "
-                    + Utils.toJSONString(results.get("failure")));
+          if (adminCmdContext.getAsyncId() == null) {
+            if (results.get("failure") != null) {
+              throw new SolrException(
+                  SolrException.ErrorCode.SERVER_ERROR,
+                  "ADDREPLICA failed to create replica: "
+                      + Utils.toJSONString(results.get("failure")));
+            }
+            Map<String, Object> success = CollectionHandlingUtils.successMap(results);
+            for (CreateReplica replica : createReplicas) {
+              success.computeIfPresent(
+                  CollectionHandlingUtils.requestKey(
+                      replica.node,
+                      replica.coreName,
+                      CoreAdminParams.CoreAdminAction.CREATE.toString()),
+                  (key, status) -> {
+                    SimpleOrderedMap<Object> created = new SimpleOrderedMap<>();
+                    created.add(
+                        RESPONSE_HEADER_KEY, ((NamedList<?>) status).get(RESPONSE_HEADER_KEY));
+                    created.add(CoreAdminParams.CORE, replica.coreName);
+                    return created;
+                  });
+            }
           }
           for (CreateReplica replica : createReplicas) {
             CollectionHandlingUtils.waitForCoreNodeName(
