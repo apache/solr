@@ -135,6 +135,44 @@ public class ZookeeperStatusHandlerTest extends SolrCloudTestCase {
   }
 
   @Test
+  @SuppressWarnings("unchecked")
+  public void testSecureEnsembleProbesConnectionStringPorts() {
+    assumeWorkingMockito();
+    System.setProperty("zookeeper.client.secure", "true");
+    ZookeeperStatusHandler zkStatusHandler = mock(ZookeeperStatusHandler.class);
+    for (String host : List.of("zoo1", "zoo2", "zoo3")) {
+      String hostPort = host + ":2281";
+      when(zkStatusHandler.getZkRawResponse(hostPort, "ruok")).thenReturn(List.of("imok"));
+      when(zkStatusHandler.getZkRawResponse(hostPort, "mntr"))
+          .thenReturn(
+              host.equals("zoo1")
+                  ? List.of("zk_server_state\tleader", "zk_synced_followers\t2")
+                  : List.of("zk_server_state\tfollower"));
+      when(zkStatusHandler.getZkRawResponse(hostPort, "conf"))
+          .thenReturn(List.of("secureClientPort=2281"));
+    }
+    when(zkStatusHandler.getZkStatus(anyString(), any())).thenCallRealMethod();
+    when(zkStatusHandler.monitorZookeeper(anyString())).thenCallRealMethod();
+
+    // ZooKeeper's dynamic config advertises the plaintext client port, not the secure one.
+    ZkDynamicConfig zkDynamicConfig =
+        ZkDynamicConfig.parseLines(
+            "server.1=zoo1:2780:2783:participant;0.0.0.0:2181\n"
+                + "server.2=zoo2:2781:2784:participant;0.0.0.0:2181\n"
+                + "server.3=zoo3:2782:2785:participant;0.0.0.0:2181\n"
+                + "version=400000003");
+    Map<String, Object> status =
+        zkStatusHandler.getZkStatus("zoo1:2281,zoo2:2281,zoo3:2281", zkDynamicConfig);
+
+    assertEquals(status.toString(), "green", status.get("status"));
+    assertNull(status.get("errors"));
+    assertEquals(
+        List.of("zoo1:2281", "zoo2:2281", "zoo3:2281"),
+        ((List<Map<String, Object>>) status.get("details"))
+            .stream().map(server -> server.get("host")).toList());
+  }
+
+  @Test
   public void testMntrBugZk36Solr14463() {
     assumeWorkingMockito();
     ZookeeperStatusHandler zkStatusHandler = mock(ZookeeperStatusHandler.class);

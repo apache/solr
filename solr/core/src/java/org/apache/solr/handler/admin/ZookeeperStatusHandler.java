@@ -27,6 +27,7 @@ import java.util.stream.Collectors;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.cloud.ZkDynamicConfig;
+import org.apache.solr.common.util.EnvUtils;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.handler.RequestHandlerBase;
@@ -34,6 +35,7 @@ import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.security.AuthorizationContext;
 import org.apache.zookeeper.KeeperException;
+import org.apache.zookeeper.client.ZKClientConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -114,6 +116,9 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
     boolean dynamicReconfig;
     final List<String> errors = new ArrayList<>();
     String status = STATUS_NA;
+    // The dynamic config only lists plaintext client ports, so over TLS compare hosts alone and
+    // probe the connection string's ports, which are the ones Solr's ZooKeeper client uses.
+    final boolean secure = EnvUtils.getPropertyAsBool(ZKClientConfig.SECURE_CLIENT, false);
 
     if (zkDynamicConfig == null || zkDynamicConfig.size() == 0) {
       // Fallback to parsing zkHost for older zk servers without support for dynamic reconfiguration
@@ -123,7 +128,10 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
       dynamicReconfig = true;
       List<String> connStringHosts =
           hostsFromConnectionString.getServers().stream()
-              .map(h -> h.resolveClientPortAddress().toLowerCase(Locale.ROOT) + ":" + h.clientPort)
+              .map(
+                  h ->
+                      h.resolveClientPortAddress().toLowerCase(Locale.ROOT)
+                          + (secure ? "" : ":" + h.clientPort))
               .sorted()
               .collect(Collectors.toList());
       List<String> dynamicHosts =
@@ -131,10 +139,12 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
               .map(
                   h ->
                       h.resolveClientPortAddress().toLowerCase(Locale.ROOT)
-                          + ":"
-                          + (h.clientPort != null
-                              ? h.clientPort
-                              : hostsFromConnectionString.getServers().get(0).clientPort))
+                          + (secure
+                              ? ""
+                              : ":"
+                                  + (h.clientPort != null
+                                      ? h.clientPort
+                                      : hostsFromConnectionString.getServers().get(0).clientPort)))
               .sorted()
               .collect(Collectors.toList());
       if (!connStringHosts.containsAll(dynamicHosts)) {
@@ -148,11 +158,11 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
                 + "dynamic reconfiguration and will only be able to connect to the zk hosts in your connection string.");
         status = STATUS_YELLOW;
       }
-      if (zkDynamicConfig.getServers().get(0).clientPort != null) {
+      if (!secure && zkDynamicConfig.getServers().get(0).clientPort != null) {
         // If we have dynamic config with client ports, use this list to iterate servers
         zookeepers = zkDynamicConfig;
       } else {
-        // Use list from connection string since client port is missing on dynamic config from ZK
+        // Use the connection string: the dynamic config has no client port, or only plaintext ones
         zookeepers = hostsFromConnectionString;
       }
     }
