@@ -1,0 +1,11 @@
+# See https://github.com/apache/solr/blob/main/dev-docs/changelog.adoc
+title: >
+  Recovery no longer ignores a failed PrepRecovery request. Previously a replica could recover from
+  a replica that was no longer the leader, or that could not be reached.
+type: fixed # added, changed, fixed, deprecated, removed, dependency_update, security, other
+authors:
+  - name: Houston Putman
+    nick: HoustonPutman
+links:
+  - name: SOLR-18734
+    url: https://issues.apache.org/jira/browse/SOLR-18734
