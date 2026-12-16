@@ -7,5 +7,5 @@ authors:
   - name: Siju Varghese
     nick: sijuv
 links:
-  - name: PR#5503
-    url: https://github.com/apache/solr/pull/5503
+  - name: SOLR-18759
+    url: https://issues.apache.org/jira/browse/SOLR-18759
