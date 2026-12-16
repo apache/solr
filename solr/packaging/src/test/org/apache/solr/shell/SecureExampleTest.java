@@ -22,7 +22,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
-import org.apache.lucene.tests.util.LuceneTestCase.Nightly;
 import org.apache.solr.cats.exec.CommandResult;
 import org.junit.Before;
 import org.junit.Test;
@@ -38,7 +37,6 @@ import org.junit.Test;
  * <p>{@code curl --fail} turned an HTTP error into a non-zero exit and a message naming the status,
  * which is what the original asserted on; here the status itself is.
  */
-@Nightly // The BATS original was tagged nightly: the example starts both nodes three times over.
 public class SecureExampleTest extends SolrCatsTestCase {
 
   /** Stands in for the distribution's include file, which the example must leave alone. */
