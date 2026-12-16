@@ -18,6 +18,9 @@ package org.apache.solr.cloud;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyStore;
+import java.util.Collections;
+import java.util.Locale;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.util.configuration.ZookeeperSSLConfigurations;
 import org.apache.zookeeper.ClientCnxnSocketNetty;
@@ -39,16 +42,33 @@ public class SolrZkServerTest extends SolrTestCase {
   }
 
   private void enableHttps() throws Exception {
-    Path store = createTempDir().resolve("keystore.jks");
+    enableHttps("PKCS12");
+  }
+
+  /** Enables HTTPS with the test keystore, stored as {@code storeType}, as key and trust store. */
+  private void enableHttps(String storeType) throws Exception {
+    KeyStore keyStore = KeyStore.getInstance("JKS");
     try (var in = getClass().getResourceAsStream("/SSLTestConfig.testing.keystore")) {
-      Files.copy(in, store);
+      keyStore.load(in, "secret".toCharArray());
+    }
+    KeyStore converted = KeyStore.getInstance(storeType);
+    converted.load(null, null);
+    for (String alias : Collections.list(keyStore.aliases())) {
+      converted.setEntry(
+          alias,
+          keyStore.getEntry(alias, new KeyStore.PasswordProtection("secret".toCharArray())),
+          new KeyStore.PasswordProtection("secret".toCharArray()));
+    }
+    Path store = createTempDir().resolve("keystore." + storeType.toLowerCase(Locale.ROOT));
+    try (var out = Files.newOutputStream(store)) {
+      converted.store(out, "secret".toCharArray());
     }
     System.setProperty("solr.jetty.https.port", "8983");
     System.setProperty("solr.jetty.keystore", store.toString());
-    System.setProperty("solr.jetty.keystore.type", "JKS");
+    System.setProperty("solr.jetty.keystore.type", storeType);
     System.setProperty("solr.jetty.keystore.password", "secret");
     System.setProperty("solr.jetty.truststore", store.toString());
-    System.setProperty("solr.jetty.truststore.type", "JKS");
+    System.setProperty("solr.jetty.truststore.type", storeType);
     System.setProperty("solr.jetty.truststore.password", "secret");
   }
 
@@ -68,6 +88,27 @@ public class SolrZkServerTest extends SolrTestCase {
     assertEquals("127.0.0.1:9983", server.getClientString());
     assertEquals("none", System.getProperty("zookeeper.ssl.clientAuth"));
     assertEquals("secret", System.getProperty("zookeeper.ssl.keyStore.password"));
+  }
+
+  @Test
+  public void testHttpsUsesPkcs12StoresByDefault() throws Exception {
+    enableHttps();
+    server("");
+    assertEquals("PKCS12", System.getProperty("zookeeper.ssl.keyStore.type"));
+    assertEquals("PKCS12", System.getProperty("zookeeper.ssl.trustStore.type"));
+  }
+
+  /** JKS is a legacy store type whose support may be removed; it still works for now. */
+  @Test
+  public void testHttpsWithLegacyJksStores() throws Exception {
+    enableHttps("JKS");
+    SolrZkServer server = server("");
+    assertEquals(9983, server.zkProps.getSecureClientPortAddress().getPort());
+    assertEquals("JKS", System.getProperty("zookeeper.ssl.keyStore.type"));
+    assertEquals("JKS", System.getProperty("zookeeper.ssl.trustStore.type"));
+    assertEquals(
+        System.getProperty("solr.jetty.keystore"),
+        System.getProperty("zookeeper.ssl.keyStore.location"));
   }
 
   @Test

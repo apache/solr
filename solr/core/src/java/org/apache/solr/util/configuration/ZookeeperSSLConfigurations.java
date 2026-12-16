@@ -55,6 +55,8 @@ public final class ZookeeperSSLConfigurations {
       props.remove("clientPortAddress");
     }
     SSLConfigurations ssl = SSLConfigurationsFactory.current();
+    // TODO: these defaults mirror jetty-ssl.xml, whose default store path ends in ".jks" although
+    //  the default type is PKCS12 (JKS is legacy). Rename to ".p12" there and here together.
     Map<String, String> settings =
         tlsSettings(
             EnvUtils.getProperty("solr.jetty.keystore", "./etc/solr-ssl.keystore.jks"),

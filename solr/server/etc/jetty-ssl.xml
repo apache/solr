@@ -15,6 +15,8 @@
     <Get name="keyStorePassword" id="keyStorePassword"/>
     <Get name="trustStorePassword" id="trustStorePassword"/>
   </Call>
+  <!-- TODO: the default store paths end in ".jks" although the default type is PKCS12 (JKS is
+       legacy). Rename to ".p12" here and in ZookeeperSSLConfigurations together. -->
   <Set name="KeyStorePath"><Property name="solr.jetty.keystore" default="./etc/solr-ssl.keystore.jks"/></Set>
   <Set name="KeyStorePassword"><Ref refid="keyStorePassword"/></Set>
   <Set name="TrustStorePath"><Property name="solr.jetty.truststore" default="./etc/solr-ssl.keystore.jks"/></Set>
