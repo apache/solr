@@ -30,9 +30,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Function;
@@ -133,7 +136,84 @@ import org.slf4j.LoggerFactory;
  */
 public class SolrIndexSearcher extends IndexSearcher implements Closeable, SolrInfoBean {
   private static final TaskExecutor INLINE_TASK_EXECUTOR = new TaskExecutor(Runnable::run);
-  private final ThreadLocal<Boolean> requestMultiThreaded = new ThreadLocal<>();
+  private static final int MAX_SHARED_TASKS_PER_REQUEST = 1;
+  private static final ThreadLocal<RequestExecutionContext> REQUEST_EXECUTION_CONTEXT =
+      new ThreadLocal<>();
+
+  private static Executor requestAwareExecutor(Executor executor) {
+    return executor == null ? null : new RequestAwareExecutor(executor);
+  }
+
+  private static final class RequestExecutionContext {
+    private final boolean multiThreaded;
+    private final AtomicInteger sharedTasksInFlight = new AtomicInteger();
+
+    private RequestExecutionContext(boolean multiThreaded) {
+      this.multiThreaded = multiThreaded;
+    }
+
+    private boolean tryAcquireSharedTask() {
+      int inFlight = sharedTasksInFlight.incrementAndGet();
+      if (inFlight <= MAX_SHARED_TASKS_PER_REQUEST) {
+        return true;
+      }
+      sharedTasksInFlight.decrementAndGet();
+      return false;
+    }
+
+    private void releaseSharedTask() {
+      sharedTasksInFlight.decrementAndGet();
+    }
+
+    private void runWithContext(Runnable task) {
+      RequestExecutionContext previous = REQUEST_EXECUTION_CONTEXT.get();
+      REQUEST_EXECUTION_CONTEXT.set(this);
+      try {
+        task.run();
+      } finally {
+        if (previous == null) {
+          REQUEST_EXECUTION_CONTEXT.remove();
+        } else {
+          REQUEST_EXECUTION_CONTEXT.set(previous);
+        }
+      }
+    }
+  }
+
+  private static final class RequestAwareExecutor implements Executor {
+    private final Executor delegate;
+
+    private RequestAwareExecutor(Executor delegate) {
+      this.delegate = delegate;
+    }
+
+    @Override
+    public void execute(Runnable task) {
+      RequestExecutionContext context = REQUEST_EXECUTION_CONTEXT.get();
+      if (context == null) {
+        delegate.execute(task);
+      } else if (!context.multiThreaded || !context.tryAcquireSharedTask()) {
+        context.runWithContext(task);
+      } else {
+        try {
+          delegate.execute(
+              () -> {
+                try {
+                  context.runWithContext(task);
+                } finally {
+                  context.releaseSharedTask();
+                }
+              });
+        } catch (RejectedExecutionException e) {
+          context.releaseSharedTask();
+          context.runWithContext(task);
+        } catch (RuntimeException e) {
+          context.releaseSharedTask();
+          throw e;
+        }
+      }
+    }
+  }
 
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
@@ -394,7 +474,9 @@ public class SolrIndexSearcher extends IndexSearcher implements Closeable, SolrI
       boolean reserveDirectory,
       DirectoryFactory directoryFactory)
       throws IOException {
-    super(wrapReader(core, r), core.getCoreContainer().getIndexSearcherExecutor());
+    super(
+        wrapReader(core, r),
+        requestAwareExecutor(core.getCoreContainer().getIndexSearcherExecutor()));
 
     this.path = path;
     this.directoryFactory = directoryFactory;
@@ -792,22 +874,23 @@ public class SolrIndexSearcher extends IndexSearcher implements Closeable, SolrI
 
   /** Primary entrypoint for searching, using a {@link QueryCommand}. */
   public QueryResult search(QueryCommand cmd) throws IOException {
-    Boolean previousMultiThreaded = requestMultiThreaded.get();
-    requestMultiThreaded.set(cmd.getMultiThreaded());
+    RequestExecutionContext previous = REQUEST_EXECUTION_CONTEXT.get();
+    REQUEST_EXECUTION_CONTEXT.set(new RequestExecutionContext(cmd.getMultiThreaded()));
     try {
       return getDocListC(cmd);
     } finally {
-      if (previousMultiThreaded == null) {
-        requestMultiThreaded.remove();
+      if (previous == null) {
+        REQUEST_EXECUTION_CONTEXT.remove();
       } else {
-        requestMultiThreaded.set(previousMultiThreaded);
+        REQUEST_EXECUTION_CONTEXT.set(previous);
       }
     }
   }
 
   @Override
   public TaskExecutor getTaskExecutor() {
-    return Boolean.FALSE.equals(requestMultiThreaded.get())
+    RequestExecutionContext context = REQUEST_EXECUTION_CONTEXT.get();
+    return context != null && !context.multiThreaded
         ? INLINE_TASK_EXECUTOR
         : super.getTaskExecutor();
   }
