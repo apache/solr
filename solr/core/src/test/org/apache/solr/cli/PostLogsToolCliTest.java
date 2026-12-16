@@ -23,6 +23,7 @@ import java.util.Locale;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.SolrQuery;
 import org.apache.solr.cloud.SolrCloudTestCase;
+import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -40,6 +41,12 @@ public class PostLogsToolCliTest extends SolrCloudTestCase {
     CollectionAdminRequest.createCollection(COLLECTION, "conf", 1, 1)
         .process(cluster.getSolrClient());
     cluster.waitForActiveCollection(COLLECTION, 1, 1);
+  }
+
+  @Before
+  public void clearCollection() throws Exception {
+    cluster.getSolrClient().deleteByQuery(COLLECTION, "*:*");
+    cluster.getSolrClient().commit(COLLECTION);
   }
 
   private String solrUrl() {
@@ -78,6 +85,33 @@ public class PostLogsToolCliTest extends SolrCloudTestCase {
   @Test
   public void testFailsWithoutAConnectionTarget() throws Exception {
     String[] args = {"postlogs", "-c", COLLECTION, "--rootdir", logDirWithTwoQueries().toString()};
+    assertNotEquals(0, runTool(args, PostLogsTool.class));
+  }
+
+  @Test
+  public void testQueryWithoutParamsStillIndexed() throws Exception {
+    Path dir = createTempDir();
+    Files.writeString(
+        dir.resolve("solr.log"),
+        "2019-12-09 15:05:11.931 INFO  (qtp2103763750-21) [c:logs4 s:shard1 r:core_node2 x:logs4_shard1_replica_n1] o.a.s.c.S.Request [logs4_shard1_replica_n1]  path=/select hits=1 status=0 QTime=8\n",
+        StandardCharsets.UTF_8);
+    String[] args = {
+      "postlogs", "-c", COLLECTION, "--solr-url", solrUrl(), "--rootdir", dir.toString()
+    };
+    assertEquals(0, runTool(args, PostLogsTool.class));
+  }
+
+  @Test
+  public void testParseFailureExitsNonZero() throws Exception {
+    Path dir = createTempDir();
+    Files.writeString(
+        dir.resolve("solr.log"),
+        "2019-12-09 15:05:11.931 INFO  (qtp2103763750-21) [c:logs4 s:shard1 r:core_node2 x:logs4_shard1_replica_n1] o.a.s.c.S.Request [logs4_shard1_replica_n1]  path=/select params={q=*:*&wt=javabin} hits=1 status=0 QTime=8\n"
+            + "2019-12-09 15:05:12.931 INFO  (qtp2103763750-21) [c:logs4 s:shard1 r:core_node2 x:logs4_shard1_replica_n1] o.a.s.c.S.Request [logs4_shard1_replica_n1]  path=/select params={ status=0 QTime=8\n",
+        StandardCharsets.UTF_8);
+    String[] args = {
+      "postlogs", "-c", COLLECTION, "--solr-url", solrUrl(), "--rootdir", dir.toString()
+    };
     assertNotEquals(0, runTool(args, PostLogsTool.class));
   }
 }

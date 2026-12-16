@@ -152,11 +152,11 @@ public class PostLogsTool extends ToolBase {
     runCommand(params);
   }
 
-  void runCommand(PostLogsParams params) throws IOException {
+  void runCommand(PostLogsParams params) throws Exception {
     runCommand(params.url(), params.rootDir(), params.credentials());
   }
 
-  public void runCommand(String baseUrl, String root, String credentials) throws IOException {
+  public void runCommand(String baseUrl, String root, String credentials) throws Exception {
     if (URLUtil.isBaseUrl(baseUrl)) {
       throw new IllegalArgumentException(
           "'url' parameter ["
@@ -171,6 +171,7 @@ public class PostLogsTool extends ToolBase {
             .withOptionalBasicAuthCredentials(credentials);
     try (SolrClient client = builder.build()) {
       int rec = 0;
+      int parseErrors = 0;
       UpdateRequest request = new UpdateRequest();
 
       List<Path> files;
@@ -188,6 +189,7 @@ public class PostLogsTool extends ToolBase {
             try {
               doc = recordReader.readRecord();
             } catch (Throwable t) {
+              parseErrors++;
               CLIO.err(
                   "Error reading log record:" + reader.getLineNumber() + " from file:" + fileName);
               CLIO.err(t.getMessage());
@@ -214,6 +216,11 @@ public class PostLogsTool extends ToolBase {
 
       if (rec > 0) {
         sendBatch(client, request, true /* last batch */);
+      }
+
+      if (parseErrors > 0) {
+        throw new Exception(
+            "Failed to parse " + parseErrors + " log record(s); index may be incomplete");
       }
     }
   }
@@ -409,7 +416,7 @@ public class PostLogsTool extends ToolBase {
 
       if (path != null && path.contains("/admin")) {
         lineRecord.setField("type_s", "admin");
-      } else if (path != null && params.contains("/replication")) {
+      } else if (path != null && path.contains("/replication")) {
         lineRecord.setField("type_s", "replication");
       } else if (path != null && path.contains("/get")) {
         lineRecord.setField("type_s", "get");
@@ -560,6 +567,13 @@ public class PostLogsTool extends ToolBase {
     }
 
     private void addParams(SolrInputDocument doc, String params) {
+      if (params == null) {
+        setFieldIfUnset(doc, "distrib_s", "true");
+        setFieldIfUnset(doc, "shards_s", "false");
+        setFieldIfUnset(doc, "ids_s", "false");
+        return;
+      }
+
       String[] pairs = params.split("&");
       for (String pair : pairs) {
         String[] parts = pair.split("=");

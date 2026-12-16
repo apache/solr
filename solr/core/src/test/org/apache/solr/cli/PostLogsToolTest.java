@@ -309,6 +309,49 @@ public class PostLogsToolTest extends SolrTestCaseJ4 {
     assertEquals(collection.getValue(), "test");
   }
 
+  @Test
+  public void testQueryRecordWithoutParams() throws Exception {
+    String record =
+        sometimesSolr9Format(
+            "2019-12-09 15:05:11.931 INFO  (qtp2103763750-21) [c:logs4 s:shard1 r:core_node2 x:logs4_shard1_replica_n1] o.a.s.c.S.Request [logs4_shard1_replica_n1]  path=/select hits=234868 status=0 QTime=8\n");
+    List<SolrInputDocument> docs = readDocs(record);
+    assertEquals(1, docs.size());
+    SolrInputDocument doc = docs.get(0);
+
+    assertEquals("query", doc.getField("type_s").getValue());
+    assertEquals("/select", doc.getField("path_s").getValue());
+    assertEquals("0", doc.getField("status_s").getValue());
+    assertEquals("8", doc.getField("qtime_i").getValue());
+    assertNull(doc.getFieldValue("params_t"));
+    assertEquals("true", doc.getField("distrib_s").getValue());
+    assertEquals("false", doc.getField("shards_s").getValue());
+    assertEquals("false", doc.getField("ids_s").getValue());
+  }
+
+  @Test
+  public void testQueryRecordWithJerseyQueryParamsDoesNotNpe() throws Exception {
+    String record =
+        "2026-11-12 20:38:17.299 INFO  (qtp2103763750-21) [c:logs4 s:shard1 r:core_node2 x:logs4_shard1_replica_n1] o.a.s.c.S.Request method=GET path=/select query-params={q=*:*&wt=javabin} entity={} status=0 QTime=8\n";
+    List<SolrInputDocument> docs = readDocs(record);
+    assertEquals(1, docs.size());
+    SolrInputDocument doc = docs.get(0);
+
+    assertEquals("query", doc.getField("type_s").getValue());
+    assertEquals("/select", doc.getField("path_s").getValue());
+    assertNull(doc.getFieldValue("params_t"));
+    assertNull(doc.getFieldValue("q_s"));
+  }
+
+  @Test
+  public void testReplicationPathType() throws Exception {
+    String record =
+        sometimesSolr9Format(
+            "2019-12-09 15:05:11.931 INFO  (qtp2103763750-21) [c:logs4 s:shard1 r:core_node2 x:logs4_shard1_replica_n1] o.a.s.c.S.Request [logs4_shard1_replica_n1]  path=/replication params={command=details&wt=javabin} status=0 QTime=2\n");
+    List<SolrInputDocument> docs = readDocs(record);
+    assertEquals(1, docs.size());
+    assertEquals("replication", docs.get(0).getField("type_s").getValue());
+  }
+
   // Ensure PostLogsTool parses _all_ log lines into searchable records
   @Test
   public void testOtherRecord() throws Exception {

@@ -1384,7 +1384,7 @@ public class DenseVectorFieldTest extends AbstractBadConfigTestBase {
     try {
       initCore("solrconfig-basic.xml", "schema-densevector.xml");
       DenseVectorField type = getVectorFieldType("vector");
-      Query seedQuery = new MatchAllDocsQuery();
+      Query seedQuery = MatchAllDocsQuery.INSTANCE;
 
       Query query =
           type.getKnnVectorQuery("vector", "[2, 1, 3, 4]", 3, 6, null, seedQuery, null, null, 2);
@@ -1411,5 +1411,18 @@ public class DenseVectorFieldTest extends AbstractBadConfigTestBase {
     SchemaField schemaField = schema.getField(fieldName);
     assertNotNull(schemaField);
     return (DenseVectorField) schemaField.getType();
+  }
+
+  @Test
+  public void fieldDefinition_useRawVectorsAsStoredOnNonVectorFieldType_shouldThrowException()
+      throws Exception {
+    for (var fieldType : List.of("string", "boolean", "pint", "plong", "pfloat", "pdouble")) {
+      System.setProperty("solr.tests.rawvectors.invalidFieldType", fieldType);
+
+      assertConfigs(
+          "solrconfig-basic.xml",
+          "bad-schema-use-raw-vectors-as-stored-non-vector.xml",
+          "\"useRawVectorsAsStored\" is only supported for vector types.");
+    }
   }
 }

@@ -839,7 +839,7 @@ public class CollectionHandlingUtils {
         Map<?, ?> failures = (Map<?, ?>) results.get("failure");
         // Do not wait for Async calls that have already failed
         if (failures != null && failures.get(requestKey(node, coreName, action)) != null) {
-          return;
+          continue;
         }
         log.info("I am Waiting for: {}/{}/{}", node, coreName, shardAsyncId);
         NamedList<Object> reqResult =

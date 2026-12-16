@@ -175,6 +175,11 @@ public abstract class FieldType extends FieldProperties {
     return (properties & USE_DOCVALUES_AS_STORED) != 0;
   }
 
+  /** Returns whether the field can be retrieved with {@code fl=*}. */
+  public boolean isRetrievable(SchemaField field) {
+    return field.stored() || (field.hasDocValues() && field.useDocValuesAsStored());
+  }
+
   /**
    * Returns true if a single field value of this type has multiple logical values for the purposes
    * of faceting, sorting, etc. Text fields normally return true since each token/word is a logical
@@ -1234,6 +1239,14 @@ public abstract class FieldType extends FieldProperties {
     if (field.isLarge() && getNumberType() != null) {
       throw new SolrException(
           ErrorCode.SERVER_ERROR, "Field type " + this + " is 'large'; can't support numerics");
+    }
+
+    if (field.useRawVectorsAsStored() && !(this instanceof DenseVectorField)) {
+      throw new SolrException(
+          SolrException.ErrorCode.SERVER_ERROR,
+          "Invalid option on field type "
+              + this
+              + ": \"useRawVectorsAsStored\" is only supported for vector types.");
     }
   }
 
