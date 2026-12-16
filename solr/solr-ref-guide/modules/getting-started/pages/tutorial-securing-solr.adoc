@@ -214,7 +214,8 @@ SOLR_INCLUDE=/dev/null SOLR_ZK_CREDS_AND_ACLS= bin/solr zk ls / -z localhost:998
 ----
 
 The first command succeeds, using the explicit client TLS switch and SSL settings in `$SOLR_INCLUDE`.
-The second, which bypasses the include file entirely, times out instead of getting a clean rejection: the port no longer speaks plaintext at all.
+The second, which bypasses the include file entirely, times out instead of getting a clean rejection, because the port no longer speaks plaintext at all.
+Its error names the fix: `ZooKeeper at localhost:9983 requires TLS. Add -Dzookeeper.client.secure=true to SOLR_TOOL_OPTS ...`.
 
 == Authenticate Users and Assign Roles
 
@@ -431,7 +432,8 @@ SOLR_LOGS_DIR="$TUTORIAL_HOME/node2/logs" SOLR_START_WAIT=30 \
 
 Node 2's client truststore is also its ZooKeeper truststore, because the include file sets `-Dzookeeper.client.secure=true`.
 Node 2 cannot verify ZooKeeper's certificate, so it never finishes starting, and `bin/solr start` reports that Solr is not running on port 8984.
-Inspect `tutorial/secure/node2/logs/solr.log` for the certificate trust error from ZooKeeper's client: `SSLHandshakeException` with `PKIX path building failed`.
+Inspect `tutorial/secure/node2/logs/solr.log` for the startup failure, which explains it: `The certificate of ZooKeeper at localhost:9983 was rejected (PKIX path building failed: ...)`.
+Earlier in the log, ZooKeeper's client reports each failed attempt as an `SSLHandshakeException`.
 Node 1 is unaffected:
 
 [source,bash]
