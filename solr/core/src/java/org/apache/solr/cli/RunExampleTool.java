@@ -685,9 +685,6 @@ public class RunExampleTool extends ToolBase {
     environment.put("SOLR_HOME", tls.toString());
     environment.remove("SOLR_ZK_CREDS_AND_ACLS");
     environment.remove("ZK_HOST");
-    // solr.cmd keeps the example name in EXAMPLE; a child solr.cmd that inherits it runs the
-    // example again instead of the requested command.
-    environment.remove("EXAMPLE");
     echo(
         "Generated password: "
             + password

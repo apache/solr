@@ -23,6 +23,7 @@ IF "%OS%"=="Windows_NT" setlocal enabledelayedexpansion enableextensions
 @REM What version of Java is required to run this version of Solr.
 set REQUIRED_JAVA_VERSION=21
 set "PASS_TO_RUN_EXAMPLE="
+set "EXAMPLE="
 
 REM Determine top-level Solr directory
 set SDIR=%~dp0

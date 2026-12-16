@@ -48,7 +48,7 @@ public class SecureExampleTest extends SolrCatsTestCase {
   public void setUpSecureExample() {
     // The distribution's own include file is shared with every test class, so the example is
     // handed a private one and must come back without having written to it.
-    globalInclude = touch("global-solr.in.sh");
+    globalInclude = touch("global-" + includeFileName());
     env("SOLR_INCLUDE", globalInclude.toString());
     env("SOLR_STOP_WAIT", "15");
     // The example gives each node a SOLR_HOME of its own under ${SOLR_HOME}/node<n>/solr, with a
@@ -149,11 +149,11 @@ public class SecureExampleTest extends SolrCatsTestCase {
       http(port, "/api/node/health").assertConnectionFailed();
     }
 
-    String includeFile = "bash".equals(cli.shell().id()) ? "solr.in.sh" : "solr.in.cmd";
-    env("SOLR_INCLUDE", home.resolve("tls").resolve(includeFile).toString());
+    env("SOLR_INCLUDE", home.resolve("tls").resolve(includeFileName()).toString());
     run("solr zk ls / --zk-host \"localhost:${ZK_PORT}\"").assertContains("collections");
 
-    env("SOLR_INCLUDE", "/dev/null");
+    // Both scripts skip an include file that does not exist.
+    env("SOLR_INCLUDE", workDir().resolve("no-include").toString());
     env("SOLR_ZK_CREDS_AND_ACLS", "");
     runFail("solr zk ls / --zk-host \"localhost:${ZK_PORT}\"").assertContains("NoAuth");
 
