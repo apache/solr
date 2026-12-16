@@ -18,7 +18,9 @@ package org.apache.solr.cloud;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.client.solrj.impl.CloudSolrClient;
 import org.apache.solr.client.solrj.request.AbstractUpdateRequest;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.common.SolrInputDocument;
@@ -98,12 +100,22 @@ public class RecoveryAfterSoftCommitTest extends AbstractFullDistribZkTestBase {
     proxy.close();
 
     // add more than ULOG_NUM_RECORDS_TO_KEEP docs so that peer sync cannot be used for recovery
+    // Route only to the leader so no add uses the client's dead connection to the cut replica.
     int MAX_DOCS = 2 + MAX_BUFFERED_DOCS + ULOG_NUM_RECORDS_TO_KEEP;
-    for (; i < MAX_DOCS; i++) {
-      SolrInputDocument document = new SolrInputDocument();
-      document.addField("id", String.valueOf(i));
-      document.addField("a_t", "text_" + i);
-      cloudClient.add(document);
+    try (CloudSolrClient leaderClient =
+        new RandomizingCloudSolrClientBuilder(List.of(zkServer.getZkAddress()), Optional.empty())
+            .withDefaultCollection(DEFAULT_COLLECTION)
+            .sendUpdatesOnlyToShardLeaders()
+            .sendDirectUpdatesToShardLeadersOnly()
+            .build()) {
+      assertTrue(leaderClient.isUpdatesToLeaders());
+      assertTrue(leaderClient.isDirectUpdatesToLeadersOnly());
+      for (; i < MAX_DOCS; i++) {
+        SolrInputDocument document = new SolrInputDocument();
+        document.addField("id", String.valueOf(i));
+        document.addField("a_t", "text_" + i);
+        leaderClient.add(document);
+      }
     }
 
     // Have the partition last at least 1 sec

@@ -40,7 +40,7 @@ Prior to Solr 9, this xml file was referred to as `managed-schema` with no file 
 ====
 
 The API allows two output modes for all calls: JSON or XML.
-When requesting the complete schema, there is another output mode which is XML modeled after the managed-schema.xml file itself, which is in XML format.
+When requesting the complete schema, there is another output mode which is XML modeled after the managed-schema.xml file itself, which is in XML 1.0 format.
 
 A request containing only `add-field`, `add-dynamic-field`, and `add-copy-field` commands is applied without a core reload, which would otherwise pause indexing.
 Documents indexed after the command returns can use the new schema elements immediately.
@@ -738,6 +738,33 @@ Any other response omits `reindexRequired` from its header.
 Solr does not work out whether other changes need a reindex, so the absence of the key does not mean that one is required - the presence of `"reindexRequired": false` simply means that the request modified only schema metadata.
 
 A request that changes metadata still reloads the core, like any other command except the additions listed in <<Modify the Schema>>.
+
+==== Metadata in SolrJ
+
+The SolrJ schema requests send and read metadata as maps.
+Fields and dynamic fields take `meta` as an entry of their attribute map, field types have `FieldTypeDefinition.setMetadata`, and `SchemaRequest.SetSchemaMeta` sets the metadata of the schema.
+The read requests return metadata only after `setIncludeMetadata(true)`.
+
+[source,java]
+----
+Map<String, Object> field = new LinkedHashMap<>();
+field.put("name", "sell_by");
+field.put("type", "pdate");
+field.put("meta", Map.of("dc:description", "Last day the product is sold"));
+new SchemaRequest.AddField(field).process(client, "techproducts");
+
+SchemaRequest.Field request = new SchemaRequest.Field("sell_by");
+request.setIncludeMetadata(true);
+Map<String, Object> read = request.process(client, "techproducts").getField();
+Map<String, Object> metadata = SchemaResponse.getMetadata(read);
+----
+
+`SchemaRepresentation.getMetadata()` and `FieldTypeDefinition.getMetadata()` return the metadata of the schema and of a field type.
+A replace request keeps, replaces or removes metadata as described in <<Replacing an Element Keeps Its Metadata>>: leave `meta` out, or the field type metadata `null`, to keep it.
+A `FieldTypeDefinition` whose metadata is `null` still sends a `meta` entry that is in its attributes.
+Solr drops an entry with a `null` value from metadata that is sent to it, so leave the metadata out of a replace that only changes other attributes.
+The Java type of a number can change when metadata is sent back, because Solr stores the numbers of a request by size: a `float` from the schema file becomes a `Double`, and a `long` that fits in an `int` an `Integer`.
+`SchemaResponse.UpdateResponse.getReindexRequired()` returns `false` after a metadata-only change and `null` otherwise.
 
 === Multiple Commands in a Single POST
 

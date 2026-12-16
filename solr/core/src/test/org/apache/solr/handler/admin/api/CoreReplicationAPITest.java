@@ -22,7 +22,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.opentelemetry.api.trace.Span;
-import jakarta.ws.rs.core.Response;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -85,8 +84,7 @@ public class CoreReplicationAPITest extends SolrTestCaseJ4 {
     details.isFollower = false;
     details.indexVersion = 42L;
     details.generation = 7L;
-    ReplicationDetailsResponse expectedResponse =
-        new ReplicationDetailsResponse(details, Response.Status.OK.getReasonPhrase());
+    ReplicationDetailsResponse expectedResponse = new ReplicationDetailsResponse(details);
 
     when(mockReplicationHandler.getReplicationDetails(true)).thenReturn(expectedResponse);
     when(mockReplicationHandler.getReplicationDetails(false)).thenReturn(expectedResponse);
@@ -170,12 +168,10 @@ public class CoreReplicationAPITest extends SolrTestCaseJ4 {
   public void testGetCommits() {
     CommitDetails commit = new CommitDetails(42L, 7L, List.of("segments_7", "_0.cfs"));
     CommitsResponse expected = new CommitsResponse();
-    expected.status = "OK";
     expected.commits = List.of(commit);
     when(mockReplicationHandler.getCommitsResponse()).thenReturn(expected);
 
     CommitsResponse actual = coreReplicationAPI.doFetchCommits();
-    assertEquals(expected.status, actual.status);
     assertEquals(1, actual.commits.size());
     assertEquals(expected.commits.getFirst().indexVersion, actual.commits.getFirst().indexVersion);
     assertEquals(expected.commits.getFirst().generation, actual.commits.getFirst().generation);
@@ -184,13 +180,12 @@ public class CoreReplicationAPITest extends SolrTestCaseJ4 {
 
   @Test
   public void testGetIndexVersion() throws Exception {
-    IndexVersionResponse expected = new IndexVersionResponse(123L, 123L, "testGeneration");
+    IndexVersionResponse expected = new IndexVersionResponse(123L, 123L);
     when(mockReplicationHandler.getIndexVersionResponse()).thenReturn(expected);
 
     IndexVersionResponse actual = coreReplicationAPI.doFetchIndexVersion();
     assertEquals(expected.indexVersion, actual.indexVersion);
     assertEquals(expected.generation, actual.generation);
-    assertEquals(expected.status, actual.status);
   }
 
   @Test

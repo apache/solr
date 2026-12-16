@@ -116,7 +116,7 @@ public abstract class NumericFieldType extends PrimitiveFieldType {
       } else {
         minVal = parseFloatFromUser(sf.getName(), min);
         if (!minInclusive) {
-          if (minVal.floatValue() == Float.POSITIVE_INFINITY) return new MatchNoDocsQuery();
+          if (minVal.floatValue() == Float.POSITIVE_INFINITY) return MatchNoDocsQuery.INSTANCE;
           minVal = FloatPoint.nextUp(minVal.floatValue());
         }
       }
@@ -125,7 +125,7 @@ public abstract class NumericFieldType extends PrimitiveFieldType {
       } else {
         maxVal = parseFloatFromUser(sf.getName(), max);
         if (!maxInclusive) {
-          if (maxVal.floatValue() == Float.NEGATIVE_INFINITY) return new MatchNoDocsQuery();
+          if (maxVal.floatValue() == Float.NEGATIVE_INFINITY) return MatchNoDocsQuery.INSTANCE;
           maxVal = FloatPoint.nextDown(maxVal.floatValue());
         }
       }
@@ -140,7 +140,7 @@ public abstract class NumericFieldType extends PrimitiveFieldType {
       } else {
         minVal = parseDoubleFromUser(sf.getName(), min);
         if (!minInclusive) {
-          if (minVal.doubleValue() == Double.POSITIVE_INFINITY) return new MatchNoDocsQuery();
+          if (minVal.doubleValue() == Double.POSITIVE_INFINITY) return MatchNoDocsQuery.INSTANCE;
           minVal = DoublePoint.nextUp(minVal.doubleValue());
         }
       }
@@ -149,7 +149,7 @@ public abstract class NumericFieldType extends PrimitiveFieldType {
       } else {
         maxVal = parseDoubleFromUser(sf.getName(), max);
         if (!maxInclusive) {
-          if (maxVal.doubleValue() == Double.NEGATIVE_INFINITY) return new MatchNoDocsQuery();
+          if (maxVal.doubleValue() == Double.NEGATIVE_INFINITY) return MatchNoDocsQuery.INSTANCE;
           maxVal = DoublePoint.nextDown(maxVal.doubleValue());
         }
       }
@@ -181,7 +181,7 @@ public abstract class NumericFieldType extends PrimitiveFieldType {
     } else {
       minVal = parseDoubleFromUser(sf.getName(), min);
       if (!minInclusive) {
-        if (minVal == Double.POSITIVE_INFINITY) return new MatchNoDocsQuery();
+        if (minVal == Double.POSITIVE_INFINITY) return MatchNoDocsQuery.INSTANCE;
         minVal = DoublePoint.nextUp(minVal);
       }
     }
@@ -190,7 +190,7 @@ public abstract class NumericFieldType extends PrimitiveFieldType {
     } else {
       maxVal = parseDoubleFromUser(sf.getName(), max);
       if (!maxInclusive) {
-        if (maxVal == Double.NEGATIVE_INFINITY) return new MatchNoDocsQuery();
+        if (maxVal == Double.NEGATIVE_INFINITY) return MatchNoDocsQuery.INSTANCE;
         maxVal = DoublePoint.nextDown(maxVal);
       }
     }
@@ -207,7 +207,7 @@ public abstract class NumericFieldType extends PrimitiveFieldType {
     } else {
       minVal = parseFloatFromUser(sf.getName(), min);
       if (!minInclusive) {
-        if (minVal == Float.POSITIVE_INFINITY) return new MatchNoDocsQuery();
+        if (minVal == Float.POSITIVE_INFINITY) return MatchNoDocsQuery.INSTANCE;
         minVal = FloatPoint.nextUp(minVal);
       }
     }
@@ -216,7 +216,7 @@ public abstract class NumericFieldType extends PrimitiveFieldType {
     } else {
       maxVal = parseFloatFromUser(sf.getName(), max);
       if (!maxInclusive) {
-        if (maxVal == Float.NEGATIVE_INFINITY) return new MatchNoDocsQuery();
+        if (maxVal == Float.NEGATIVE_INFINITY) return MatchNoDocsQuery.INSTANCE;
         maxVal = FloatPoint.nextDown(maxVal);
       }
     }
@@ -238,7 +238,7 @@ public abstract class NumericFieldType extends PrimitiveFieldType {
       actualLowerValue = lowerValue.longValue();
       if (lowerInclusive == false) {
         if (actualLowerValue == Long.MAX_VALUE) {
-          return new MatchNoDocsQuery();
+          return MatchNoDocsQuery.INSTANCE;
         }
         ++actualLowerValue;
       }
@@ -249,7 +249,7 @@ public abstract class NumericFieldType extends PrimitiveFieldType {
       actualUpperValue = upperValue.longValue();
       if (upperInclusive == false) {
         if (actualUpperValue == Long.MIN_VALUE) {
-          return new MatchNoDocsQuery();
+          return MatchNoDocsQuery.INSTANCE;
         }
         --actualUpperValue;
       }
