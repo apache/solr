@@ -22,7 +22,9 @@ import java.util.List;
 import java.util.Map;
 import org.apache.solr.client.solrj.request.schema.AnalyzerDefinition;
 import org.apache.solr.client.solrj.request.schema.FieldTypeDefinition;
+import org.apache.solr.client.solrj.request.schema.SchemaRequest.Fields;
 import org.apache.solr.client.solrj.response.SolrResponseBase;
+import org.apache.solr.common.schema.SchemaMetadataValidator;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 
@@ -35,6 +37,72 @@ import org.apache.solr.common.util.SimpleOrderedMap;
  */
 public class SchemaResponse extends SolrResponseBase {
   private SchemaRepresentation schemaRepresentation;
+
+  /**
+   * Returns the metadata of a field or dynamic field, as found under {@code meta} in an attribute
+   * map from this class, e.g. from {@link FieldResponse#getField()}.
+   *
+   * <p>Solr returns metadata only to requests that ask for it, see {@link
+   * Fields#setIncludeMetadata(boolean)}. Values are strings, numbers, booleans, {@code null}, maps
+   * and lists. The returned map and the collections in it can be changed, for example before
+   * sending the attributes back in a replace request.
+   *
+   * <p>The Java type of a number is not stable. It depends on the response format, and metadata
+   * that is sent back is stored by size: a {@code Float} read from a schema file comes back from a
+   * replace as a {@code Double}, and a {@code Long} that fits in an {@code Integer} as an {@code
+   * Integer}. Read numbers through {@link Number}.
+   *
+   * <p>Solr drops an entry with a {@code null} value from metadata that is sent to it. To change
+   * other attributes and keep such an entry, remove {@code meta} from the attributes before the
+   * replace: a replace without {@code meta} keeps the metadata.
+   *
+   * @param attributes the attributes of a field or dynamic field
+   * @return the metadata, or null if the attributes have none
+   */
+  @SuppressWarnings("unchecked")
+  public static Map<String, Object> getMetadata(Map<String, Object> attributes) {
+    return attributes != null && attributes.get(SchemaMetadataValidator.META) instanceof Map<?, ?> m
+        ? (Map<String, Object>) m
+        : null;
+  }
+
+  /** The attributes of a field or dynamic field: the scalar values and the metadata. */
+  private static Map<String, Object> extractFieldAttributeMap(NamedList<Object> namedList) {
+    Map<String, Object> result = new LinkedHashMap<>(extractAttributeMap(namedList));
+    Map<String, Object> metadata = extractMetadata(namedList.get(SchemaMetadataValidator.META));
+    if (metadata != null) {
+      result.put(SchemaMetadataValidator.META, metadata);
+    }
+    return result;
+  }
+
+  /**
+   * Converts a {@code meta} value to plain maps and lists. Returns null if there is none, or if the
+   * value is not metadata but a plain attribute that happens to have this name.
+   */
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> extractMetadata(Object meta) {
+    return meta instanceof NamedList<?> || meta instanceof Map<?, ?>
+        ? (Map<String, Object>) toPlainValue(meta)
+        : null;
+  }
+
+  private static Object toPlainValue(Object value) {
+    if (value instanceof NamedList<?> namedList) {
+      Map<String, Object> result = new LinkedHashMap<>();
+      namedList.forEach((name, val) -> result.put(name, toPlainValue(val)));
+      return result;
+    } else if (value instanceof Map<?, ?> map) {
+      Map<String, Object> result = new LinkedHashMap<>();
+      map.forEach((name, val) -> result.put(String.valueOf(name), toPlainValue(val)));
+      return result;
+    } else if (value instanceof List<?> list) {
+      List<Object> result = new ArrayList<>(list.size());
+      list.forEach(val -> result.add(toPlainValue(val)));
+      return result;
+    }
+    return value;
+  }
 
   private static <T> Map<String, T> extractAttributeMap(NamedList<T> namedList) {
     if (namedList == null) return null;
@@ -106,7 +174,13 @@ public class SchemaResponse extends SolrResponseBase {
   private static void fillFieldTypeDefinition(
       FieldTypeDefinition fieldTypeDefinition, NamedList<Object> fieldTypeNamedList) {
     Map<String, Object> fieldTypeAttributes = extractAttributeMap(fieldTypeNamedList);
+    Map<String, Object> metadata =
+        extractMetadata(fieldTypeNamedList.get(SchemaMetadataValidator.META));
+    if (metadata != null) {
+      fieldTypeAttributes.remove(SchemaMetadataValidator.META);
+    }
     fieldTypeDefinition.setAttributes(fieldTypeAttributes);
+    fieldTypeDefinition.setMetadata(metadata);
     NamedList<Object> analyzerNamedList = (NamedList<Object>) fieldTypeNamedList.get("analyzer");
     if (analyzerNamedList != null) {
       AnalyzerDefinition analyzerDefinition = createAnalyzerDefinition(analyzerNamedList);
@@ -150,6 +224,7 @@ public class SchemaResponse extends SolrResponseBase {
     schemaRepresentation.setDynamicFields(getDynamicFields(schemaObj));
     schemaRepresentation.setFieldTypes(getFieldTypeDefinitions(schemaObj));
     schemaRepresentation.setCopyFields(getCopyFields(schemaObj));
+    schemaRepresentation.setMetadata(extractMetadata(schemaObj.get(SchemaMetadataValidator.META)));
     return schemaRepresentation;
   }
 
@@ -182,9 +257,7 @@ public class SchemaResponse extends SolrResponseBase {
     List<NamedList<Object>> fieldsResponse =
         (List<NamedList<Object>>) schemaNamedList.get("fields");
     for (NamedList<Object> fieldNamedList : fieldsResponse) {
-      Map<String, Object> fieldAttributes =
-          new LinkedHashMap<>(extractAttributeMap(fieldNamedList));
-      fieldsAttributes.add(fieldAttributes);
+      fieldsAttributes.add(extractFieldAttributeMap(fieldNamedList));
     }
 
     return fieldsAttributes;
@@ -197,9 +270,7 @@ public class SchemaResponse extends SolrResponseBase {
     List<NamedList<Object>> dynamicFieldsResponse =
         (List<NamedList<Object>>) schemaNamedList.get("dynamicFields");
     for (NamedList<Object> fieldNamedList : dynamicFieldsResponse) {
-      Map<String, Object> dynamicFieldAttributes =
-          new LinkedHashMap<>(extractAttributeMap(fieldNamedList));
-      dynamicFieldsAttributes.add(dynamicFieldAttributes);
+      dynamicFieldsAttributes.add(extractFieldAttributeMap(fieldNamedList));
     }
 
     return dynamicFieldsAttributes;
@@ -301,7 +372,7 @@ public class SchemaResponse extends SolrResponseBase {
       super.setResponse(response);
 
       NamedList<Object> fieldResponse = (NamedList<Object>) response.get("field");
-      field.putAll(extractAttributeMap(fieldResponse));
+      field.putAll(extractFieldAttributeMap(fieldResponse));
     }
 
     public Map<String, Object> getField() {
@@ -333,7 +404,7 @@ public class SchemaResponse extends SolrResponseBase {
       super.setResponse(response);
 
       NamedList<Object> dynamicFieldResponse = (NamedList<Object>) response.get("dynamicField");
-      dynamicField.putAll(extractAttributeMap(dynamicFieldResponse));
+      dynamicField.putAll(extractFieldAttributeMap(dynamicFieldResponse));
     }
 
     public Map<String, Object> getDynamicField() {
@@ -437,6 +508,17 @@ public class SchemaResponse extends SolrResponseBase {
     @Override
     public void setResponse(NamedList<Object> response) {
       super.setResponse(response);
+    }
+
+    /**
+     * Whether the change requires existing documents to be reindexed, as far as Solr reports it.
+     *
+     * @return {@code false} if the request changed nothing but metadata; null otherwise, which says
+     *     nothing either way
+     */
+    public Boolean getReindexRequired() {
+      NamedList<?> header = getResponseHeader();
+      return header == null ? null : (Boolean) header.get("reindexRequired");
     }
   }
 }

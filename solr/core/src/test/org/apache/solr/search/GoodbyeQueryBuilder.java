@@ -32,6 +32,6 @@ public class GoodbyeQueryBuilder extends SolrQueryBuilder {
 
   @Override
   public Query getQuery(Element e) {
-    return new MatchNoDocsQuery();
+    return MatchNoDocsQuery.INSTANCE;
   }
 }
