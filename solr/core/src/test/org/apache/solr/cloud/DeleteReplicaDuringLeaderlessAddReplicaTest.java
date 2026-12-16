@@ -44,7 +44,7 @@ public class DeleteReplicaDuringLeaderlessAddReplicaTest extends SolrCloudTestCa
   // production default; the test solr.xml uses 10s, which lets the new replica take over
   private static final int LEADER_VOTE_WAIT_MS = 180_000;
   private static final int STATE_TIMEOUT_SEC = 6 * SOCKET_TIMEOUT_MS / 1000;
-  private static final int COMPLETION_TIMEOUT_SEC = 45;
+  private static final int COMPLETION_TIMEOUT_SEC = 3 * SOCKET_TIMEOUT_MS / 1000;
 
   private static ExecutorService executor;
 
