@@ -14,6 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+// HIGH-SCRUTINY: highly referenced core type; API and back-compat sensitive.
 package org.apache.solr.common;
 
 import java.io.IOException;

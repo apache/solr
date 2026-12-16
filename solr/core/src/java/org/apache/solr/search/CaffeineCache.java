@@ -14,6 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+// HIGH-SCRUTINY: performance-sensitive cache; changes affect query latency and memory.
 package org.apache.solr.search;
 
 import com.github.benmanes.caffeine.cache.AsyncCache;
