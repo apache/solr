@@ -57,6 +57,9 @@ public class SecureExampleTest extends SolrCatsTestCase {
   }
 
   @Test
+  // The setup runs in RunExampleTool, not the CLI parser, and takes minutes, so the deprecated
+  // commons-cli pass would only repeat it.
+  @EnabledOnCli("picocli")
   public void startsTwoHttpsNodesWithAuthenticationAndZooKeeperAcls() throws IOException {
     Path home = harnessEnv.solrHome();
     Files.createDirectories(home.resolve("node1"));
