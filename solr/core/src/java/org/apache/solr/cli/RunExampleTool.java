@@ -1744,6 +1744,11 @@ public class RunExampleTool extends ToolBase {
     var startCmd = new org.apache.commons.exec.CommandLine(command.get(0));
     startCmd.addArguments(command.subList(1, command.size()).toArray(String[]::new), false);
 
+    // Cloud nodes share one machine; a shared SOLR_LOGS_DIR would interleave and rotate away each
+    // other's solr.log, so give every node <node>/logs, as bin/solr does under example/.
+    String nodeLogsDir =
+        cloudMode ? solrHomeDir.toAbsolutePath().getParent().resolve("logs").toString() : null;
+
     if (isWindows) {
       // On Windows, the execution doesn't return, so we have to execute async
       // and when calling the script, it seems to be inheriting the environment that launched this
@@ -1758,6 +1763,9 @@ public class RunExampleTool extends ToolBase {
             startEnv.put(envVar, envVarVal);
           }
         }
+      }
+      if (nodeLogsDir != null) {
+        startEnv.put("SOLR_LOGS_DIR", nodeLogsDir);
       }
       DefaultExecuteResultHandler handler = new DefaultExecuteResultHandler();
       executor.execute(startCmd, startEnv, handler);
@@ -1777,7 +1785,14 @@ public class RunExampleTool extends ToolBase {
       }
     } else {
       try {
-        int code = executor.execute(startCmd);
+        int code;
+        if (nodeLogsDir != null) {
+          Map<String, String> startEnv = new HashMap<>(EnvironmentUtils.getProcEnvironment());
+          startEnv.put("SOLR_LOGS_DIR", nodeLogsDir);
+          code = executor.execute(startCmd, startEnv);
+        } else {
+          code = executor.execute(startCmd);
+        }
         if (code != 0) throw new Exception("Failed to start Solr using command: " + cmdStr);
       } catch (ExecuteException e) {
         throw new Exception("Failed to start Solr using command: " + cmdStr + " Exception : " + e);

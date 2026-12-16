@@ -97,6 +97,11 @@ public class TestSolrCLIRunExample extends SolrTestCaseJ4 {
     }
 
     @Override
+    public int execute(CommandLine cmd, Map<String, String> env) throws IOException {
+      return execute(cmd);
+    }
+
+    @Override
     public int execute(CommandLine cmd) throws IOException {
       String exe = cmd.getExecutable();
       assert (exe.endsWith("solr") || exe.endsWith("solr.cmd"));
