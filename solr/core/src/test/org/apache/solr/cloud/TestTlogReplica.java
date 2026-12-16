@@ -69,6 +69,7 @@ import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.embedded.JettySolrRunner;
+import org.apache.solr.update.DirectUpdateHandler2;
 import org.apache.solr.update.SolrIndexWriter;
 import org.apache.solr.util.RefCounted;
 import org.apache.solr.util.TestInjection;
@@ -150,6 +151,26 @@ public class TestTlogReplica extends SolrCloudTestCase {
         } finally {
           core.close();
         }
+      }
+    }
+  }
+
+  /**
+   * TLOG and PULL followers only see what the TLOG leader hard commits, so every TLOG core must
+   * apply commitWithin as a hard commit that opens a searcher, both when the core is created and
+   * after a reload (SOLR-18727).
+   */
+  private void assertTlogCommitSettings(DocCollection collection) {
+    for (Replica r : collection.getReplicas(EnumSet.of(Replica.Type.TLOG))) {
+      try (SolrCore core = cluster.getReplicaJetty(r).getCoreContainer().getCore(r.getCoreName())) {
+        assertNotNull(core);
+        DirectUpdateHandler2 updateHandler = (DirectUpdateHandler2) core.getUpdateHandler();
+        assertFalse(
+            "commitWithin should be a hard commit on TLOG replica " + r.getName(),
+            updateHandler.isCommitWithinSoftCommit());
+        assertTrue(
+            "Hard commits should open a searcher on TLOG replica " + r.getName(),
+            updateHandler.getCommitTracker().getOpenSearcher());
       }
     }
   }
@@ -236,6 +257,7 @@ public class TestTlogReplica extends SolrCloudTestCase {
             shardElectionNodes.size());
       }
       assertUlogPresence(docCollection);
+      assertTlogCommitSettings(docCollection);
       if (reloaded) {
         break;
       } else {
