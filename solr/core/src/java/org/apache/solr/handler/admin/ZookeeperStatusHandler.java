@@ -16,15 +16,8 @@
  */
 package org.apache.solr.handler.admin;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
-import java.io.PrintWriter;
-import java.io.Writer;
 import java.lang.invoke.MethodHandles;
-import java.net.Socket;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -34,6 +27,7 @@ import java.util.stream.Collectors;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.cloud.ZkDynamicConfig;
+import org.apache.solr.common.util.EnvUtils;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.handler.RequestHandlerBase;
@@ -41,6 +35,7 @@ import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.security.AuthorizationContext;
 import org.apache.zookeeper.KeeperException;
+import org.apache.zookeeper.client.ZKClientConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -52,15 +47,22 @@ import org.slf4j.LoggerFactory;
 public class ZookeeperStatusHandler extends RequestHandlerBase {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
-  private static final int ZOOKEEPER_DEFAULT_PORT = 2181;
   private static final String STATUS_RED = "red";
   private static final String STATUS_GREEN = "green";
   private static final String STATUS_YELLOW = "yellow";
   private static final String STATUS_NA = "N/A";
   private CoreContainer cores;
 
+  private final ZkFourLetterWordClient fourLetterWordClient = new ZkFourLetterWordClient();
+
   public ZookeeperStatusHandler(CoreContainer cc) {
     this.cores = cc;
+  }
+
+  @Override
+  public void close() throws IOException {
+    fourLetterWordClient.close();
+    super.close();
   }
 
   @Override
@@ -114,6 +116,9 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
     boolean dynamicReconfig;
     final List<String> errors = new ArrayList<>();
     String status = STATUS_NA;
+    // The dynamic config only lists plaintext client ports, so over TLS compare hosts alone and
+    // probe the connection string's ports, which are the ones Solr's ZooKeeper client uses.
+    final boolean secure = EnvUtils.getPropertyAsBool(ZKClientConfig.SECURE_CLIENT, false);
 
     if (zkDynamicConfig == null || zkDynamicConfig.size() == 0) {
       // Fallback to parsing zkHost for older zk servers without support for dynamic reconfiguration
@@ -123,18 +128,19 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
       dynamicReconfig = true;
       List<String> connStringHosts =
           hostsFromConnectionString.getServers().stream()
-              .map(h -> h.resolveClientPortAddress().toLowerCase(Locale.ROOT) + ":" + h.clientPort)
+              .map(h -> hostKey(h, h.clientPort, secure))
               .sorted()
               .collect(Collectors.toList());
       List<String> dynamicHosts =
           zkDynamicConfig.getServers().stream()
               .map(
                   h ->
-                      h.resolveClientPortAddress().toLowerCase(Locale.ROOT)
-                          + ":"
-                          + (h.clientPort != null
+                      hostKey(
+                          h,
+                          h.clientPort != null
                               ? h.clientPort
-                              : hostsFromConnectionString.getServers().get(0).clientPort))
+                              : hostsFromConnectionString.getServers().get(0).clientPort,
+                          secure))
               .sorted()
               .collect(Collectors.toList());
       if (!connStringHosts.containsAll(dynamicHosts)) {
@@ -148,11 +154,11 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
                 + "dynamic reconfiguration and will only be able to connect to the zk hosts in your connection string.");
         status = STATUS_YELLOW;
       }
-      if (zkDynamicConfig.getServers().get(0).clientPort != null) {
+      if (!secure && zkDynamicConfig.getServers().get(0).clientPort != null) {
         // If we have dynamic config with client ports, use this list to iterate servers
         zookeepers = zkDynamicConfig;
       } else {
-        // Use list from connection string since client port is missing on dynamic config from ZK
+        // Use the connection string: the dynamic config has no client port, or only plaintext ones
         zookeepers = hostsFromConnectionString;
       }
     }
@@ -271,16 +277,22 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
     return zkStatus;
   }
 
+  /** How a server is compared between the connection string and the dynamic config. */
+  private static String hostKey(ZkDynamicConfig.Server server, Integer port, boolean secure) {
+    String host = server.resolveClientPortAddress().toLowerCase(Locale.ROOT);
+    return secure ? host : host + ":" + port;
+  }
+
   protected Map<String, Object> monitorZookeeper(String zkHostPort) throws SolrException {
     Map<String, Object> obj = new HashMap<>();
     List<String> errors = new ArrayList<>();
     obj.put("host", zkHostPort);
     List<String> lines = getZkRawResponse(zkHostPort, "ruok");
-    validateZkRawResponse(lines, zkHostPort, "ruok");
+    ZkFourLetterWordClient.validate(lines, zkHostPort, "ruok");
     boolean ok = "imok".equals(lines.get(0));
     obj.put("ok", ok);
     lines = getZkRawResponse(zkHostPort, "mntr");
-    validateZkRawResponse(lines, zkHostPort, "mntr");
+    ZkFourLetterWordClient.validate(lines, zkHostPort, "mntr");
     for (String line : lines) {
       String[] parts = line.split("\t");
       if (parts.length >= 2) {
@@ -297,7 +309,7 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
       }
     }
     lines = getZkRawResponse(zkHostPort, "conf");
-    validateZkRawResponse(lines, zkHostPort, "conf");
+    ZkFourLetterWordClient.validate(lines, zkHostPort, "conf");
     for (String line : lines) {
       String[] parts = line.split("=");
       if (parts.length >= 2) {
@@ -318,73 +330,12 @@ public class ZookeeperStatusHandler extends RequestHandlerBase {
   }
 
   /**
-   * Sends a four-letter-word command to one particular Zookeeper server and returns the response as
-   * list of strings
+   * Sends a four-letter-word command to one ZooKeeper server and returns the raw reply lines.
    *
-   * @param zkHostPort the host:port for one zookeeper server to access
-   * @param fourLetterWordCommand the custom 4-letter command to send to Zookeeper
-   * @return a list of lines returned from Zookeeper
+   * @see ZkFourLetterWordClient#fetch(String, String)
    */
   protected List<String> getZkRawResponse(String zkHostPort, String fourLetterWordCommand) {
-    String[] hostPort = zkHostPort.split(":");
-    String host = hostPort[0];
-    int port = ZOOKEEPER_DEFAULT_PORT;
-    if (hostPort.length > 1) {
-      port = Integer.parseInt(hostPort[1]);
-    }
-
-    try (Socket socket = new Socket(host, port);
-        Writer writer = new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8);
-        PrintWriter out = new PrintWriter(writer, true);
-        BufferedReader in =
-            new BufferedReader(
-                new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))) {
-      out.print(fourLetterWordCommand);
-      out.flush();
-      List<String> response = in.lines().collect(Collectors.toList());
-      log.debug("Got response from ZK on host {} and port {}: {}", host, port, response);
-      return response;
-    } catch (IOException e) {
-      throw new SolrException(
-          SolrException.ErrorCode.SERVER_ERROR, "Failed talking to Zookeeper " + zkHostPort, e);
-    }
-  }
-
-  /**
-   * Takes the raw response lines returned by {@link #getZkRawResponse(String, String)} and runs
-   * some validations
-   *
-   * @param response the lines
-   * @param zkHostPort the host
-   * @param fourLetterWordCommand the 4lw command
-   * @return true if validation succeeds
-   * @throws SolrException if validation fails
-   */
-  protected boolean validateZkRawResponse(
-      List<String> response, String zkHostPort, String fourLetterWordCommand) {
-    if (response == null
-        || response.isEmpty()
-        || (response.size() == 1 && response.get(0).isBlank())) {
-      throw new SolrException(
-          SolrException.ErrorCode.SERVER_ERROR, "Empty response from Zookeeper " + zkHostPort);
-    }
-    if (response.size() == 1 && response.get(0).contains("not in the whitelist")) {
-      throw new SolrException(
-          SolrException.ErrorCode.SERVER_ERROR,
-          "Could not execute "
-              + fourLetterWordCommand
-              + " towards ZK host "
-              + zkHostPort
-              + ". Add this line to the 'zoo.cfg' "
-              + "configuration file on each zookeeper node: '4lw.commands.whitelist=mntr,conf,ruok'. See also chapter "
-              + "'Setting Up an External ZooKeeper Ensemble' in the Solr Reference Guide.");
-    }
-    if (response.size() == 1 && response.get(0).contains("not currently serving requests")) {
-      throw new SolrException(
-          SolrException.ErrorCode.SERVER_ERROR,
-          "Zookeeper " + zkHostPort + " is not currently serving requests.");
-    }
-    return true;
+    return fourLetterWordClient.fetch(zkHostPort, fourLetterWordCommand);
   }
 
   @Override

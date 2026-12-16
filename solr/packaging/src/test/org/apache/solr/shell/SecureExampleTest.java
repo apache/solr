@@ -22,6 +22,7 @@ import static org.apache.solr.cats.EnabledOnShell.BASH;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
 import org.apache.lucene.tests.util.LuceneTestCase.Nightly;
@@ -158,12 +159,42 @@ public class SecureExampleTest extends SolrCatsTestCase {
       http(port, "/api/node/health").assertConnectionFailed();
     }
 
+    // The example uses a /solr chroot: ZooKeeper's root holds the chroot, not Solr's own znodes.
     env("SOLR_INCLUDE", home.resolve("tls").resolve("solr.in.sh").toString());
-    run("solr zk ls / --zk-host \"localhost:${ZK_PORT}\"").assertContains("collections");
+    run("solr zk ls / --zk-host \"localhost:${ZK_PORT}/solr\"").assertContains("collections");
+    run("solr zk ls / --zk-host \"localhost:${ZK_PORT}\"")
+        .assertContains("solr")
+        .assertNotContains("collections");
 
+    // The ZK status page talks to ZooKeeper with four-letter-word commands over its own socket,
+    // separately from the ZooKeeper client used above; it must also work over TLS.
+    https("/solr/admin/zookeeper/status?wt=json")
+        .trustStore(trustStore, password)
+        .basicAuth("admin", password)
+        .get()
+        .assertStatus(200)
+        .assertContains("\"ok\":true")
+        .assertContains("\"status\":\"green\"");
+
+    // TLS is configured in memory; zoo.cfg on disk is left untouched.
+    String zooCfg = read(home.resolve("node1").resolve("solr").resolve("zoo.cfg").toString());
+    assertFalse(zooCfg, zooCfg.contains("secureClientPort="));
+    assertFalse(zooCfg, zooCfg.contains("ssl.keyStore.password"));
+
+    // The embedded ZooKeeper's client port is TLS-only: a client that doesn't speak TLS can't
+    // even reach the ACL check, so it times out instead of getting a clean rejection.
     env("SOLR_INCLUDE", "/dev/null");
     env("SOLR_ZK_CREDS_AND_ACLS", "");
-    runFail("solr zk ls / --zk-host \"localhost:${ZK_PORT}\"").assertContains("NoAuth");
+    env("SOLR_TOOL_OPTS", "");
+    runFail("solr zk ls / --zk-host \"localhost:${ZK_PORT}\"")
+        .assertContains("Timeout while waiting for Zookeeper Client to connect");
+
+    env("SOLR_SSL_ENABLED", "true");
+    env("SOLR_SSL_CLIENT_TRUST_STORE", trustStore.toString());
+    env("SOLR_SSL_CLIENT_TRUST_STORE_TYPE", "PKCS12");
+    env("SOLR_SSL_CLIENT_TRUST_STORE_PASSWORD", password);
+    env("SOLR_TOOL_OPTS", "-Dzookeeper.client.secure=true");
+    runFail("solr zk ls / --zk-host \"localhost:${ZK_PORT}/solr\"").assertContains("NoAuth");
 
     env(
         "SOLR_ZK_CREDS_AND_ACLS",
@@ -171,15 +202,55 @@ public class SecureExampleTest extends SolrCatsTestCase {
             + " -DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider"
             + " -DzkDigestUsername=zk-readonly -DzkDigestPassword="
             + password);
-    run("solr zk ls /collections --zk-host \"localhost:${ZK_PORT}\"")
+    run("solr zk ls /collections --zk-host \"localhost:${ZK_PORT}/solr\"")
         .assertContains("techproducts");
     runFail(
             "solr zk cp zk:/security.json \""
                 + workDir().resolve("security.json")
-                + "\" --zk-host \"localhost:${ZK_PORT}\"")
+                + "\" --zk-host \"localhost:${ZK_PORT}/solr\"")
         .assertContains("NoAuth");
-    runFail("solr zk mkroot /forbidden --zk-host \"localhost:${ZK_PORT}\"")
+    runFail("solr zk mkroot /forbidden --zk-host \"localhost:${ZK_PORT}/solr\"")
         .assertContains("NoAuth");
+
+    startsHttpsNodeWithTlsEmbeddedZooKeeper(home, trustStore, password);
+  }
+
+  /**
+   * A normal HTTPS start, outside the example, also secures its embedded ZooKeeper without an
+   * explicit client switch, and writes neither its include file nor a zoo.cfg.
+   */
+  private void startsHttpsNodeWithTlsEmbeddedZooKeeper(Path home, Path trustStore, String password)
+      throws IOException {
+    Path automaticHome = Files.createDirectories(home.resolve("automatic-tls"));
+    Files.copy(
+        harnessEnv.solrTip().resolve("server").resolve("solr").resolve("solr.xml"),
+        automaticHome.resolve("solr.xml"));
+    Path keyStore = home.resolve("tls").resolve("solr-ssl.keystore.p12");
+    StringBuilder include = new StringBuilder();
+    for (String line : Files.readAllLines(home.resolve("tls").resolve("solr.in.sh"))) {
+      if (line.startsWith("SOLR_SSL_")) {
+        include.append(line).append('\n');
+      }
+    }
+    include.append("SOLR_SSL_TRUST_STORE=\"").append(keyStore).append("\"\n");
+    include.append("SOLR_SSL_CLIENT_TRUST_STORE=\"").append(keyStore).append("\"\n");
+    Path automaticInclude = write("automatic-tls.in.sh", include.toString());
+    Files.setPosixFilePermissions(automaticInclude, PosixFilePermissions.fromString("rw-------"));
+
+    env("SOLR_INCLUDE", automaticInclude.toString());
+    env("SOLR_OPTS", "");
+    env("SOLR_TOOL_OPTS", "");
+    env("SOLR_ZK_CREDS_AND_ACLS", "");
+    run("solr start -c -p " + ports().solr3() + " --solr-home \"" + automaticHome + "\"");
+    https(ports().solr3(), "/solr/admin/zookeeper/status?wt=json")
+        .trustStore(trustStore, password)
+        .get()
+        .assertStatus(200)
+        .assertContains("\"ok\":true")
+        .assertContains("\"status\":\"green\"");
+
+    assertEquals(include.toString(), Files.readString(automaticInclude));
+    assertFalse(names(automaticHome).contains("zoo.cfg"));
   }
 
   @Test

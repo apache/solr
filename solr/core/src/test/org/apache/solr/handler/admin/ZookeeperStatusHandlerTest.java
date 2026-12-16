@@ -31,13 +31,10 @@ import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.response.json.JsonMapResponseParser;
 import org.apache.solr.cloud.SolrCloudTestCase;
-import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.ZkDynamicConfig;
 import org.apache.solr.common.util.NamedList;
 import org.junit.BeforeClass;
 import org.junit.Test;
-import org.mockito.Answers;
-import org.mockito.ArgumentMatchers;
 import org.noggit.JSONUtil;
 
 public class ZookeeperStatusHandlerTest extends SolrCloudTestCase {
@@ -76,6 +73,8 @@ public class ZookeeperStatusHandlerTest extends SolrCloudTestCase {
   @Test
   public void testEnsembleStatusMock() {
     assumeWorkingMockito();
+    // Tests the plaintext status check; testSecureEnsembleProbesConnectionStringPorts covers TLS.
+    System.setProperty("zookeeper.client.secure", "false");
     ZookeeperStatusHandler zkStatusHandler = mock(ZookeeperStatusHandler.class);
     when(zkStatusHandler.getZkRawResponse("zoo1:2181", "ruok")).thenReturn(Arrays.asList("imok"));
     when(zkStatusHandler.getZkRawResponse("zoo1:2181", "mntr"))
@@ -99,8 +98,6 @@ public class ZookeeperStatusHandlerTest extends SolrCloudTestCase {
 
     when(zkStatusHandler.getZkStatus(anyString(), any())).thenCallRealMethod();
     when(zkStatusHandler.monitorZookeeper(anyString())).thenCallRealMethod();
-    when(zkStatusHandler.validateZkRawResponse(ArgumentMatchers.any(), any(), any()))
-        .thenAnswer(Answers.CALLS_REAL_METHODS);
 
     ZkDynamicConfig zkDynamicConfig =
         ZkDynamicConfig.parseLines(
@@ -139,40 +136,49 @@ public class ZookeeperStatusHandlerTest extends SolrCloudTestCase {
     assertEquals(expected, JSONUtil.toJSON(mockStatus));
   }
 
-  @Test(expected = SolrException.class)
-  public void validateNotWhitelisted() {
-    try (ZookeeperStatusHandler zsh = new ZookeeperStatusHandler(null)) {
-      zsh.validateZkRawResponse(
-          List.of("mntr is not executed because it is not in the whitelist."), "zoo1:2181", "mntr");
-    } catch (IOException e) {
-      fail("Error closing ZookeeperStatusHandler");
+  @Test
+  @SuppressWarnings("unchecked")
+  public void testSecureEnsembleProbesConnectionStringPorts() {
+    assumeWorkingMockito();
+    System.setProperty("zookeeper.client.secure", "true");
+    ZookeeperStatusHandler zkStatusHandler = mock(ZookeeperStatusHandler.class);
+    for (String host : List.of("zoo1", "zoo2", "zoo3")) {
+      String hostPort = host + ":2281";
+      when(zkStatusHandler.getZkRawResponse(hostPort, "ruok")).thenReturn(List.of("imok"));
+      when(zkStatusHandler.getZkRawResponse(hostPort, "mntr"))
+          .thenReturn(
+              host.equals("zoo1")
+                  ? List.of("zk_server_state\tleader", "zk_synced_followers\t2")
+                  : List.of("zk_server_state\tfollower"));
+      when(zkStatusHandler.getZkRawResponse(hostPort, "conf"))
+          .thenReturn(List.of("secureClientPort=2281"));
     }
-  }
+    when(zkStatusHandler.getZkStatus(anyString(), any())).thenCallRealMethod();
+    when(zkStatusHandler.monitorZookeeper(anyString())).thenCallRealMethod();
 
-  @Test(expected = SolrException.class)
-  public void validateEmptyResponse() {
-    try (ZookeeperStatusHandler zsh = new ZookeeperStatusHandler(null)) {
-      zsh.validateZkRawResponse(List.of(), "zoo1:2181", "mntr");
-    } catch (IOException e) {
-      fail("Error closing ZookeeperStatusHandler");
-    }
-  }
+    // ZooKeeper's dynamic config advertises the plaintext client port, not the secure one.
+    ZkDynamicConfig zkDynamicConfig =
+        ZkDynamicConfig.parseLines(
+            "server.1=zoo1:2780:2783:participant;0.0.0.0:2181\n"
+                + "server.2=zoo2:2781:2784:participant;0.0.0.0:2181\n"
+                + "server.3=zoo3:2782:2785:participant;0.0.0.0:2181\n"
+                + "version=400000003");
+    Map<String, Object> status =
+        zkStatusHandler.getZkStatus("zoo1:2281,zoo2:2281,zoo3:2281", zkDynamicConfig);
 
-  @Test(expected = SolrException.class)
-  public void validateNotServingRequestsResponse() {
-    try (ZookeeperStatusHandler zsh = new ZookeeperStatusHandler(null)) {
-      zsh.validateZkRawResponse(
-          List.of("This ZooKeeper instance is not currently serving requests"),
-          "zoo1:2181",
-          "mntr");
-    } catch (IOException e) {
-      fail("Error closing ZookeeperStatusHandler");
-    }
+    assertEquals(status.toString(), "green", status.get("status"));
+    assertNull(status.get("errors"));
+    assertEquals(
+        List.of("zoo1:2281", "zoo2:2281", "zoo3:2281"),
+        ((List<Map<String, Object>>) status.get("details"))
+            .stream().map(server -> server.get("host")).toList());
   }
 
   @Test
   public void testMntrBugZk36Solr14463() {
     assumeWorkingMockito();
+    // Tests the plaintext status check; testSecureEnsembleProbesConnectionStringPorts covers TLS.
+    System.setProperty("zookeeper.client.secure", "false");
     ZookeeperStatusHandler zkStatusHandler = mock(ZookeeperStatusHandler.class);
     when(zkStatusHandler.getZkRawResponse("zoo1:2181", "ruok")).thenReturn(Arrays.asList("imok"));
     when(zkStatusHandler.getZkRawResponse("zoo1:2181", "mntr"))
@@ -186,8 +192,6 @@ public class ZookeeperStatusHandlerTest extends SolrCloudTestCase {
         .thenReturn(Arrays.asList("clientPort=2181"));
     when(zkStatusHandler.getZkStatus(anyString(), any())).thenCallRealMethod();
     when(zkStatusHandler.monitorZookeeper(anyString())).thenCallRealMethod();
-    when(zkStatusHandler.validateZkRawResponse(ArgumentMatchers.any(), any(), any()))
-        .thenAnswer(Answers.CALLS_REAL_METHODS);
 
     Map<String, Object> mockStatus =
         zkStatusHandler.getZkStatus("zoo1:2181", ZkDynamicConfig.fromZkConnectString("zoo1:2181"));
@@ -213,6 +217,8 @@ public class ZookeeperStatusHandlerTest extends SolrCloudTestCase {
   @Test
   public void testZkWithPrometheusSolr14752() {
     assumeWorkingMockito();
+    // Tests the plaintext status check; testSecureEnsembleProbesConnectionStringPorts covers TLS.
+    System.setProperty("zookeeper.client.secure", "false");
     ZookeeperStatusHandler zkStatusHandler = mock(ZookeeperStatusHandler.class);
     when(zkStatusHandler.getZkRawResponse("zoo1:2181", "ruok")).thenReturn(Arrays.asList("imok"));
     when(zkStatusHandler.getZkRawResponse("zoo1:2181", "mntr"))
@@ -226,8 +232,6 @@ public class ZookeeperStatusHandlerTest extends SolrCloudTestCase {
         .thenReturn(Arrays.asList("clientPort=2181"));
     when(zkStatusHandler.getZkStatus(anyString(), any())).thenCallRealMethod();
     when(zkStatusHandler.monitorZookeeper(anyString())).thenCallRealMethod();
-    when(zkStatusHandler.validateZkRawResponse(ArgumentMatchers.any(), any(), any()))
-        .thenAnswer(Answers.CALLS_REAL_METHODS);
 
     // Verifying that parsing the status strings with floating point no longer triggers a
     // NumberFormatException, although floats are still displayed in UI

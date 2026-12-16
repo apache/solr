@@ -47,6 +47,10 @@ keytool -genkeypair -alias solr-ssl -keyalg RSA -keysize 2048 -keypass secret -s
 
 The above command will create a keystore file named `solr-ssl.keystore.p12` in the current directory.
 
+NOTE: Use PKCS12 key and trust stores, Solr's default store type.
+The JKS format is legacy: Solr still reads JKS stores when `SOLR_SSL_KEY_STORE_TYPE` and `SOLR_SSL_TRUST_STORE_TYPE` are set to `JKS`, but support may be removed in a future release.
+To convert a JKS store, use `keytool -importkeystore -srckeystore <store>.jks -destkeystore <store>.p12 -deststoretype PKCS12`.
+
 === Convert the Certificate and Key to PEM Format for Use with curl
 
 Convert the PKCS12 format keystore, including both the certificate and the key, into PEM format using the http://www.openssl.org[`openssl`] command:
