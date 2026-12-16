@@ -101,6 +101,12 @@ public abstract class BaseHttpClusterStateProvider implements ClusterStateProvid
 
   @Override
   public ClusterState.CollectionRef getState(String collection) {
+    // Alias names are probed as collections before they are resolved. Avoid a CLUSTERSTATUS
+    // request for a known alias, which would also fail while ZooKeeper is down.
+    Map<String, List<String>> knownAliases = this.aliases;
+    if (knownAliases != null && knownAliases.containsKey(collection)) {
+      return null;
+    }
     for (String nodeName : getLiveNodes()) {
       String baseUrl = URLUtil.getBaseUrlForNodeName(nodeName, urlScheme);
       try (SolrClient client = getSolrClient(baseUrl)) {
