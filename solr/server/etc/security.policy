@@ -144,10 +144,6 @@ grant {
   permission java.security.SecurityPermission "getProperty.org.bouncycastle.asn1.max_cons_depth";
   permission java.security.SecurityPermission "getProperty.org.bouncycastle.constraints.quantum_vulnerable";
 
-  // Read by ZookeeperSSLContextSupplier when ZooKeeper TLS revocation checking is enabled
-  // (zookeeper.ssl.crl or zookeeper.ssl.ocsp)
-  permission java.security.SecurityPermission "getProperty.com.sun.security.onlyCheckRevocationOfEECert";
-
   permission javax.xml.bind.JAXBPermission "setDatatypeConverter";
 
   // SSL related properties for Solr tests

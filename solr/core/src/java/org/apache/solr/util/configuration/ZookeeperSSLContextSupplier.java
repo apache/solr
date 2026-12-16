@@ -20,17 +20,9 @@ import java.io.IOException;
 import java.net.Socket;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
-import java.security.Security;
-import java.security.cert.CertPathValidator;
 import java.security.cert.CertificateException;
-import java.security.cert.PKIXBuilderParameters;
-import java.security.cert.PKIXRevocationChecker;
-import java.security.cert.X509CertSelector;
 import java.security.cert.X509Certificate;
-import java.util.Collections;
-import java.util.EnumSet;
 import java.util.function.Supplier;
-import javax.net.ssl.CertPathTrustManagerParameters;
 import javax.net.ssl.KeyManager;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLEngine;
@@ -89,34 +81,7 @@ public class ZookeeperSSLContextSupplier implements Supplier<SSLContext> {
               config.getProperty(x509.getSslTruststoreTypeProperty()));
     }
     TrustManagerFactory factory = TrustManagerFactory.getInstance("PKIX");
-    boolean crl = config.getBoolean(x509.getSslCrlEnabledProperty());
-    boolean ocsp = config.getBoolean(x509.getSslOcspEnabledProperty());
-    if (store != null && (crl || ocsp)) {
-      KeyStore certificates = KeyStore.getInstance(KeyStore.getDefaultType());
-      certificates.load(null, null);
-      for (String alias : Collections.list(store.aliases())) {
-        var certificate = store.getCertificate(alias);
-        if (certificate != null) certificates.setCertificateEntry(alias, certificate);
-      }
-      PKIXBuilderParameters parameters =
-          new PKIXBuilderParameters(certificates, new X509CertSelector());
-      PKIXRevocationChecker checker =
-          (PKIXRevocationChecker) CertPathValidator.getInstance("PKIX").getRevocationChecker();
-      var options = EnumSet.noneOf(PKIXRevocationChecker.Option.class);
-      if (!ocsp) {
-        options.add(PKIXRevocationChecker.Option.NO_FALLBACK);
-        options.add(PKIXRevocationChecker.Option.PREFER_CRLS);
-      }
-      if (Boolean.parseBoolean(
-          Security.getProperty("com.sun.security.onlyCheckRevocationOfEECert"))) {
-        options.add(PKIXRevocationChecker.Option.ONLY_END_ENTITY);
-      }
-      checker.setOptions(options);
-      parameters.addCertPathChecker(checker);
-      factory.init(new CertPathTrustManagerParameters(parameters));
-    } else {
-      factory.init(store);
-    }
+    factory.init(store);
     for (TrustManager manager : factory.getTrustManagers()) {
       if (manager instanceof X509ExtendedTrustManager extended) {
         return X509Util.getFipsMode(config)

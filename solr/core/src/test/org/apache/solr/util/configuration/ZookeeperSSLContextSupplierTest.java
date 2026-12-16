@@ -58,15 +58,6 @@ public class ZookeeperSSLContextSupplierTest extends SolrTestCase {
     assertHandshake(true);
   }
 
-  public void testRevocationOptionsAcceptPrivateKeyTrustStore() throws Exception {
-    configureTls(true, random().nextBoolean());
-    for (String option : List.of("crl", "ocsp")) {
-      System.setProperty("zookeeper.ssl." + option, "true");
-      assertHandshake(true);
-      System.setProperty("zookeeper.ssl." + option, "false");
-    }
-  }
-
   public void testHostnameVerificationRejectsMismatch() throws Exception {
     for (boolean fips : List.of(false, true)) {
       configureTls(false, fips);
