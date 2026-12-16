@@ -408,7 +408,7 @@ curl --cacert "$TUTORIAL_HOME/tls/cert.pem" -w '\nHTTP %{http_code}\n' \
 == Test Trust Between the Nodes
 
 A successful `curl` request verifies curl's trust in the server.
-To also test the outbound trust used by Solr, temporarily give node 2 a truststore containing an unrelated certificate.
+To also test the outbound trust used by Solr, temporarily give node 2 a client truststore containing an unrelated certificate.
 Keep the normal server keystore and truststore unchanged:
 
 [source,bash]
@@ -425,40 +425,22 @@ keytool -importcert -noprompt -alias unrelated -storetype PKCS12 \
   -keystore "$TUTORIAL_HOME/tls/untrusted-truststore.p12" -storepass SolrRocks
 bin/solr stop -p 8984
 SOLR_SSL_CLIENT_TRUST_STORE="$TUTORIAL_HOME/tls/untrusted-truststore.p12" \
-SOLR_LOGS_DIR="$TUTORIAL_HOME/node2/logs" \
+SOLR_LOGS_DIR="$TUTORIAL_HOME/node2/logs" SOLR_START_WAIT=30 \
   bin/solr start -p 8984 --solr-home "$TUTORIAL_HOME/node2/solr" -z localhost:9983/solr
+----
+
+Node 2's client truststore is also its ZooKeeper truststore, because the include file sets `-Dzookeeper.client.secure=true`.
+Node 2 cannot verify ZooKeeper's certificate, so it never finishes starting, and `bin/solr start` reports that Solr is not running on port 8984.
+Inspect `tutorial/secure/node2/logs/solr.log` for the certificate trust error from ZooKeeper's client: `SSLHandshakeException` with `PKIX path building failed`.
+Node 1 is unaffected:
+
+[source,bash]
+----
 curl --fail --cacert "$TUTORIAL_HOME/tls/cert.pem" -u admin:SolrRocks \
   'https://localhost:8983/api/node/health'
-curl --fail --cacert "$TUTORIAL_HOME/tls/cert.pem" -u admin:SolrRocks \
-  'https://localhost:8984/api/node/health'
 ----
 
-Wait for node 2's replica to finish loading before testing the distributed query.
-Inspect collection state and confirm a local query succeeds:
-
-[source,bash]
-----
-curl --fail --cacert "$TUTORIAL_HOME/tls/cert.pem" -u admin:SolrRocks \
-  'https://localhost:8983/api/collections?detailed=true&collection=techproducts'
-curl --fail --cacert "$TUTORIAL_HOME/tls/cert.pem" -u search:SolrRocks \
-  'https://localhost:8984/api/collections/techproducts/select?q=*:*&rows=0&distrib=false'
-----
-
-Repeat these checks until both replicas are `active` and the local query returns node 2's document count.
-Then issue the distributed query:
-
-[source,bash]
-----
-curl --cacert "$TUTORIAL_HOME/tls/cert.pem" -u search:SolrRocks \
-  -w '\nHTTP %{http_code}\n' \
-  'https://localhost:8984/api/collections/techproducts/select?q=*:*&rows=0&shards.info=true&shards.tolerant=false'
-----
-
-Both external HTTPS checks still succeed with the original certificate.
-The distributed query through node 2 must fail when its outbound client cannot verify node 1's certificate.
-Inspect `tutorial/secure/node2/logs/solr-8984-console.log` or `tutorial/secure/node2/logs/solr.log` for the certificate trust error, such as `SSLHandshakeException` or `PKIX path building failed`.
-
-Restore node 2's normal outbound trust by starting it without the temporary override, then repeat the same query:
+Restore node 2's normal outbound trust by starting it without the temporary override:
 
 [source,bash]
 ----
@@ -467,15 +449,18 @@ SOLR_LOGS_DIR="$TUTORIAL_HOME/node2/logs" \
   bin/solr start -p 8984 --solr-home "$TUTORIAL_HOME/node2/solr" -z localhost:9983/solr
 ----
 
-Repeat the collection-state and local-query checks above until node 2's replica is `active`, then run:
+Wait for node 2's replica to finish loading, then confirm the distributed query succeeds:
 
 [source,bash]
 ----
+curl --fail --cacert "$TUTORIAL_HOME/tls/cert.pem" -u admin:SolrRocks \
+  'https://localhost:8983/api/collections?detailed=true&collection=techproducts'
 curl --fail --cacert "$TUTORIAL_HOME/tls/cert.pem" -u search:SolrRocks \
   'https://localhost:8984/api/collections/techproducts/select?q=*:*&rows=0&shards.info=true&shards.tolerant=false'
 ----
 
-The distributed query should succeed again with the original total count and HTTPS shard addresses.
+Repeat the first check until both replicas are `active`.
+The distributed query should return the original total count and HTTPS shard addresses.
 
 == Stop, Restart, and Retain the Configuration
 
