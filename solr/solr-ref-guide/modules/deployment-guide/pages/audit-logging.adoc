@@ -132,6 +132,18 @@ Defines the circumstances when events should not be logged (muted).
 Possible rules can exclude requests from certain users, IPs, paths, or request parameters.
 See the section <<Muting Certain Events>> below for mute rule options.
 
+`logRequestBody`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `true`
+|===
++
+Whether to include the request body of `ADMIN` requests, such as V2 API commands, in the event as `requestBody`.
+Only JSON, XML and plain text bodies are included, truncated at 8 KB.
+The body is available on `COMPLETED` and `ERROR` events.
+For the authentication configuration API, which carries credentials, all values are replaced by `--REDACTED--`.
+
 [#audit-event-types]
 === Event Types
 

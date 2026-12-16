@@ -67,7 +67,12 @@ public class SolrLogAuditLoggerPlugin extends AuditLoggerPlugin {
                 + event.getHttpQueryString()
                 + "\""
                 + " collections="
-                + event.getCollections());
+                + event.getCollections()
+                + (event.getRequestBody() == null
+                    ? ""
+                    : " requestBody=\""
+                        + event.getRequestBody().replaceAll("[\\r\\n]+", " ")
+                        + "\""));
     if (pluginConfig.size() > 0) {
       throw new SolrException(
           SolrException.ErrorCode.INVALID_STATE,
