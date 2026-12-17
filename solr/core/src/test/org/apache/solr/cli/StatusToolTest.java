@@ -17,7 +17,10 @@
 package org.apache.solr.cli;
 
 import java.io.Reader;
+import java.net.ServerSocket;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.embedded.JettySolrRunner;
@@ -52,5 +55,21 @@ public class StatusToolTest extends SolrCloudTestCase {
     assertTrue(obj.containsKey("startTime"));
     assertTrue(obj.containsKey("uptime"));
     assertTrue(obj.containsKey("memory"));
+  }
+
+  /** A timed-out wait names the URL it polled and why the last attempt failed. */
+  @Test
+  public void testWaitTimeoutReportsLastFailure() throws Exception {
+    String url;
+    try (ServerSocket closed = new ServerSocket(0)) {
+      url = "http://127.0.0.1:" + closed.getLocalPort() + "/solr";
+    }
+    StatusTool tool = new StatusTool(new CLITestHelper.TestingRuntime(true));
+    TimeoutException timedOut =
+        expectThrows(
+            TimeoutException.class, () -> tool.waitToSeeSolrUp(url, null, 1, TimeUnit.SECONDS));
+    assertTrue(timedOut.getMessage(), timedOut.getMessage().contains(url));
+    assertTrue(timedOut.getMessage(), timedOut.getMessage().contains("Last error: "));
+    assertNotNull(timedOut.getCause());
   }
 }
