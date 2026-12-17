@@ -57,17 +57,19 @@ bin/solr start -e cloud
 
 This starts an interactive session to walk you through the steps of setting up a simple SolrCloud cluster with embedded ZooKeeper.
 
-The script starts by asking you how many Solr nodes you want to run in your local cluster, with the default being 2.
+Each node in the example runs its own embedded ZooKeeper, and together they form a ZooKeeper ensemble (see xref:deployment-guide:zookeeper-ensemble.adoc#embedded-zookeeper-ensemble[Embedded ZooKeeper Ensemble]).
+The script starts by asking how many nodes should form that ensemble, and how many additional nodes to start that only connect to it:
 
 [,text]
 ----
 Welcome to the SolrCloud example!
 
 This interactive session will help you launch a SolrCloud cluster on your local workstation.
-To begin, how many Solr nodes would you like to run in your local cluster? (specify 1-4 nodes) [2]
+How many nodes should form the embedded ZooKeeper ensemble? [3]
+How many additional Solr nodes do you want? (these just connect to the ensemble) [0]
 ----
 
-The script supports starting up to 4 nodes, but we recommend using the default of 2 when starting out.
+We recommend the defaults of 3 ensemble nodes and no additional nodes when starting out.
 These nodes will each exist on a single machine, but will use different ports to mimic operation on different servers.
 
 Next, the script will prompt you for the port to bind each of the Solr nodes to, such as:
@@ -77,16 +79,17 @@ Next, the script will prompt you for the port to bind each of the Solr nodes to,
  Please enter the port for node1 [8983]
 ----
 
-Choose any available port for each node; the default for the first node is 8983 and 7574 for the second node.
-The script will start each node in order and show you the command it uses to start the server, such as:
+Choose any available port for each node; the defaults are 8983, 9083 and 9183.
+Each ensemble node also uses its port plus 1000, 1010 and 1020 for ZooKeeper, so the defaults leave 100 ports between nodes.
+The script starts the first node as a one-member ZooKeeper ensemble, then adds the others to it one at a time, showing the command it uses for each, such as:
 
 [,bash]
 ----
-bin/solr start --solr-home example/cloud/node1/solr -p 8983
+bin/solr start -p 9083 --solr-home example/cloud/node2/solr -z localhost:9983,localhost:10083 -Dsolr.node.roles=data:on,overseer:allowed,zookeeper_quorum:on
 ----
 
-The first node will also start an embedded ZooKeeper server bound to port 9983.
-The Solr home for the first node is in `example/cloud/node1/solr` as indicated by the `--solr-home` option.
+The first node's embedded ZooKeeper listens on port 9983.
+The Solr home for the second node is in `example/cloud/node2/solr` as indicated by the `--solr-home` option.
 
 After starting up all nodes in the cluster, the script prompts you for the name of the collection to create:
 
@@ -139,7 +142,7 @@ To verify this, you can run the status command:
 bin/solr status
 ----
 
-If you encounter any errors during this process, check the Solr log files in `example/cloud/node1/logs` and `example/cloud/node2/logs`.
+If you encounter any errors during this process, check each node's Solr log files, in `example/cloud/node1/logs`, `example/cloud/node2/logs` and so on.
 
 You can see how your collection is deployed across the cluster by visiting the cloud panel in the Solr Admin UI: http://localhost:8983/solr/#/~cloud.
 Solr also provides a way to perform basic diagnostics for a collection using the healthcheck command:
@@ -172,26 +175,20 @@ bin/solr start -e cloud --no-prompt
 === Restarting Nodes
 
 You can restart your SolrCloud nodes using the `bin/solr` script.
-For instance, to restart node1 running on port 8983 (with an embedded ZooKeeper server), you would do:
+Each ensemble node must be restarted with the `zookeeper_quorum` role and a ZooKeeper address that includes its own ZooKeeper port, or it comes back as a plain node and the ensemble loses a member.
+For instance, to restart node2 running on port 9083, you would do:
 
 [,bash]
 ----
-bin/solr restart -p 8983 --solr-home example/cloud/node1/solr
+bin/solr restart -p 9083 --solr-home example/cloud/node2/solr -z localhost:9983,localhost:10083,localhost:10183 -Dsolr.node.roles=data:on,overseer:allowed,zookeeper_quorum:on
 ----
 
-To restart node2 running on port 7574, you can do:
-
-[,bash]
-----
-bin/solr restart -p 7574 -z localhost:9983 --solr-home example/cloud/node2/solr
-----
-
-Notice that you need to specify the ZooKeeper address (`-z localhost:9983`) when starting node2 so that it can join the cluster with node1.
+The node rejoins the ensemble it belonged to when it stopped.
 
 === Adding a Node to a Cluster
 
 Adding a node to an existing cluster is a bit advanced and involves a little more understanding of Solr.
-Once you start a SolrCloud cluster using the startup scripts, you can add a new node to it by:
+Once you start a SolrCloud cluster using the startup scripts, you can add a new node that connects to its ZooKeeper ensemble by:
 
 [,bash]
 ----
@@ -205,11 +202,12 @@ Example (with directory structure) that adds a node to an example started with "
 
 [,bash]
 ----
-mkdir -p example/cloud/node3/solr
-bin/solr start --solr-home example/cloud/node3/solr -p 8987 -z localhost:9983
+mkdir -p example/cloud/node4/solr
+bin/solr start --solr-home example/cloud/node4/solr -p 9283 -z localhost:9983,localhost:10083,localhost:10183
 ----
 
-The previous command will start another Solr node on port 8987 with Solr home set to `example/cloud/node3/solr`.
-The new node will write its log files to `example/cloud/node3/logs`.
+The previous command will start another Solr node on port 9283 with Solr home set to `example/cloud/node4/solr`.
+The new node will write its log files to `example/cloud/node4/logs`.
+To grow the ZooKeeper ensemble itself instead, see xref:deployment-guide:zookeeper-ensemble.adoc#embedded-zookeeper-ensemble[Embedded ZooKeeper Ensemble].
 
 Once you're comfortable with how the SolrCloud example works, we recommend using the process described in xref:deployment-guide:taking-solr-to-production.adoc[] for setting up SolrCloud nodes in production.

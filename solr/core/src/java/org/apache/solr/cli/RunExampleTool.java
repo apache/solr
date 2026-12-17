@@ -1545,11 +1545,14 @@ public class RunExampleTool extends ToolBase {
               + quorumSize
               + " to it one at a time ...");
       StartSolrParams quorumStart = withExtraArg(params.start(), ZK_QUORUM_ROLE_ARG);
+      // The nodes find their own entry in zkHost by the host they advertise.
+      String zkHostName = params.start().host() != null ? params.start().host() : "localhost";
       StringBuilder ensemble = new StringBuilder();
       for (int n = 0; n < quorumSize; n++) {
         if (n > 0) ensemble.append(",");
         ensemble
-            .append("localhost:")
+            .append(zkHostName)
+            .append(":")
             .append(cloudPorts[n] + ZkContainer.DEFAULT_ZK_CLIENT_PORT_OFFSET);
         Path nodeDir =
             (n == 0)
@@ -1877,7 +1880,7 @@ public class RunExampleTool extends ToolBase {
 
         // Test for existence and then prompt to either create another collection or skip the
         // creation step
-        if (CLIUtils.safeCheckCollectionExists(solrUrl, credentials, collectionName)) {
+        if (CLIUtils.safeCheckCollectionExists(solrUrl, collectionName, credentials)) {
           echo("\nCollection '" + collectionName + "' already exists!");
           int oneOrTwo =
               promptForInt(
@@ -1962,6 +1965,12 @@ public class RunExampleTool extends ToolBase {
       CreateTool createTool = new CreateTool(runtime);
       createCode = createTool.runTool(SolrCLI.processCommandLineArgs(createTool, createArgs));
       if (createCode == 0) break;
+      // A failed attempt (e.g. a timeout while the cluster settled) may still have created it.
+      if (CLIUtils.safeCheckCollectionExists(solrUrl, collectionName, credentials)) {
+        echo("\nCollection '" + collectionName + "' was created despite the error; continuing.");
+        createCode = 0;
+        break;
+      }
       attempts--;
       if (attempts > 0) {
         echo("\nRetrying collection creation, cluster may still be settling in ...");

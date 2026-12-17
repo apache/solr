@@ -243,6 +243,11 @@ A new `zookeeper_quorum` xref:deployment-guide:node-roles.adoc[node role] has be
 When enabled, each participating Solr node starts an embedded ZooKeeper that joins a multi-node quorum, allowing a self-contained SolrCloud cluster without a separate ZooKeeper deployment.
 See xref:deployment-guide:zookeeper-ensemble.adoc#embedded-zookeeper-ensemble[Embedded ZooKeeper Ensemble] for details.
 
+The embedded ZooKeeper started by `solr.zookeeper.server.enabled` (as `bin/solr start -c` does without `-z`) now always runs as a single server.
+Starting it with `server.N` entries in `zoo.cfg`, or with a `zkHost` naming several hosts, to form a multi-server ensemble is no longer supported and fails at startup; use the `zookeeper_quorum` role instead.
+
+`bin/solr start -e cloud` now starts 3 nodes, on ports 8983, 9083 and 9183, that form an embedded ZooKeeper ensemble.
+
 === Misc
 
 For SSL (https), it's no longer necessary to set the "urlScheme" cluster property since the `SOLR_SSL_ENABLED` env var (or `solr.ssl.enabled` sys-prop) suffices.

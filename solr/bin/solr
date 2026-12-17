@@ -803,7 +803,7 @@ if [ $# -gt 0 ]; then
               exit 1
             fi
             SOLR_HOST_ADVERTISE="$2"
-            PASS_TO_RUN_EXAMPLE+=("--solr.host.advertise" "$SOLR_HOST_ADVERTISE")
+            PASS_TO_RUN_EXAMPLE+=("--host" "$SOLR_HOST_ADVERTISE")
             shift 2
         ;;
         -m|--memory)

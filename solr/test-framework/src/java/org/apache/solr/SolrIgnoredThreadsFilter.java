@@ -89,13 +89,6 @@ public class SolrIgnoredThreadsFilter implements ThreadFilter {
       return true;
     }
 
-    // ZK's QuorumCnxManager spawns WorkerSender/WorkerReceiver threads that may briefly
-    // outlive ZooKeeperServerEmbedded.close() (which is asynchronous). ZkContainer.close()
-    // waits up to 5s for them, but suppress any stragglers here as a safety net.
-    if (threadName.startsWith("WorkerSender") || threadName.startsWith("WorkerReceiver")) {
-      return true;
-    }
-
     // ZooKeeper's LearnerHandler leaks its Sender thread, parked in take(), when the leader shuts
     // down: an interrupt drops its "proposal of death" packet. A ZK server that was never closed is
     // still caught through its other threads.

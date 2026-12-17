@@ -28,6 +28,7 @@ import java.io.StringReader;
 import java.lang.invoke.MethodHandles;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
@@ -37,6 +38,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -48,7 +50,9 @@ import org.apache.solr.client.solrj.impl.SolrZkClientTimeout;
 import org.apache.solr.cloud.ZkController;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.ClusterProperties;
+import org.apache.solr.common.cloud.DefaultZkACLProvider;
 import org.apache.solr.common.cloud.Replica;
+import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.cloud.ZkDynamicConfig;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.cloud.ZooKeeperException;
@@ -123,6 +127,9 @@ public class ZkContainer {
 
   private volatile ZooKeeperServerEmbedded zkServerEmbedded;
 
+  // The quorum server id of zkServerEmbedded, or -1 when it runs standalone.
+  private volatile int zkServerId = -1;
+
   private ExecutorService coreZkRegister =
       ExecutorUtil.newMDCAwareCachedThreadPool(new SolrNamedThreadFactory("coreZkRegister"));
 
@@ -166,11 +173,21 @@ public class ZkContainer {
       // ZK hardcodes /zookeeper/config (the dynamic membership znode) to a read-only ACL
       // regardless of our own ACL provider (ZOOKEEPER-2014), so an anonymous client can never
       // pass its authorization check for dynamic reconfiguration (used when a new node joins an
-      // already-running ensemble below). Since this quorum already runs fully open
-      // (OPEN_ACL_UNSAFE on every znode we control), skipACL just extends that same no-auth
-      // posture to this one ZK-managed node too, rather than adding real security. This must be
-      // set on every quorum member from its own startup — it's a JVM-wide, read-once-at-class-load
-      // property, so a node that booted before this was set can't pick it up without restarting.
+      // already-running ensemble below). skipACL turns off every ACL check on this node's
+      // embedded server, which is only acceptable while Solr's own znodes are open anyway
+      // (OPEN_ACL_UNSAFE), so refuse to run as a quorum node with ZK ACLs configured. This must
+      // be set on every quorum member from its own startup — it's a JVM-wide,
+      // read-once-at-class-load property, so a node that booted before this was set can't pick it
+      // up without restarting.
+      final String aclProvider = configuredZkAclProvider(config);
+      if (aclProvider != null) {
+        throw new SolrException(
+            SolrException.ErrorCode.SERVER_ERROR,
+            "The zookeeper_quorum node role cannot be used with ZooKeeper ACLs (zkACLProvider="
+                + aclProvider
+                + "): joining an embedded ensemble requires zookeeper.skipACL, which would"
+                + " disable those ACLs. Use an external ZooKeeper ensemble to protect znodes.");
+      }
       Object skipAclPrev = System.getProperties().putIfAbsent("zookeeper.skipACL", "yes");
       if (skipAclPrev == null) {
         log.warn(
@@ -205,7 +222,8 @@ public class ZkContainer {
       final var zkConfDir =
           solrHome.resolve(EnvUtils.getProperty("solr.zookeeper.server.confdir", ""));
 
-      // Populate a zoo.cfg
+      // Populate a zoo.cfg. The client port (and the address it binds to) comes from this
+      // node's own server.N line, not a static clientPort, so the two can never disagree.
       final String zooCfgTemplate =
           """
               tickTime=2000
@@ -216,21 +234,16 @@ public class ZkContainer {
               admin.enableServer=false
               reconfigEnabled=true
               standaloneEnabled=false
-              clientPort=@@ZK_CLIENT_PORT@@
               """;
-      String zooCfgContents =
-          zooCfgTemplate
-              .replace("@@DATA_DIR@@", zkDataDir.toString())
-              .replace("@@ZK_CLIENT_PORT@@", String.valueOf(zkPort));
+      String zooCfgContents = zooCfgTemplate.replace("@@DATA_DIR@@", zkDataDir.toString());
       // A chroot (if any) is appended once to the whole connect string, e.g.
       // "host1:9983,host2:9983,host3:9983/solr" — strip it before splitting into per-host
       // entries, matching the stripChroot() behavior of the SolrZkServer this replaces.
       final String zkHostNoChroot = stripChroot(config.getZkHost());
       final String[] zkHosts = zkHostNoChroot.split(",");
-      // TODO: myId detection uses exact string matching between config.getHost() and the host
-      // portion of zkHost entries. This fails when zkHost uses "localhost" but Solr is
-      // configured with "127.0.0.1" (or vice versa). Consider resolving hostnames/IPs before
-      // matching, or matching by port alone (which is unique per node in a single-machine setup).
+      // Find our own entry: one that names our advertised host and our ZK client port, or
+      // failing that, the one entry on our ZK port whose host resolves to this machine (so
+      // "localhost" in zkHost still matches a node advertising "127.0.0.1" or its hostname).
       final String targetConnStringSection = config.getHost() + ":" + zkPort;
       if (log.isInfoEnabled()) {
         log.info(
@@ -239,37 +252,44 @@ public class ZkContainer {
             zkHostNoChroot);
       }
 
-      final List<ZkQuorumPeer> peers = new ArrayList<>();
-      int myId = -1;
-      for (int i = 0; i < zkHosts.length; i++) {
-        final String host = zkHosts[i].trim();
-        final var hostComponents = host.split(":");
+      final List<String> entryHosts = new ArrayList<>();
+      final List<Integer> entryPorts = new ArrayList<>();
+      for (String rawEntry : zkHosts) {
+        final String entry = rawEntry.trim();
+        final var hostComponents = entry.split(":");
         if (hostComponents.length < 2) {
           throw new IllegalStateException(
-              "Invalid zkHost entry (expected 'host:port'): '" + host + "'");
+              "Invalid zkHost entry (expected 'host:port'): '" + entry + "'");
         }
-        final var zkServer = hostComponents[0];
-        final int zkClientPort;
         try {
-          zkClientPort = Integer.parseInt(hostComponents[1]);
+          entryPorts.add(Integer.parseInt(hostComponents[1]));
         } catch (NumberFormatException e) {
           throw new IllegalStateException(
-              "Invalid port in zkHost entry '" + host + "': " + hostComponents[1], e);
+              "Invalid port in zkHost entry '" + entry + "': " + hostComponents[1], e);
         }
-        final boolean isSelf = targetConnStringSection.equals(host);
-        if (isSelf) {
-          myId = i + 1;
-        }
+        entryHosts.add(hostComponents[0]);
+      }
+      int myId = findSelfInZkHost(entryHosts, entryPorts, config.getHost(), zkPort);
+      if (myId == -1) {
+        throw new IllegalStateException(
+            "Unable to determine ZK 'myid': no entry in zkHost "
+                + zkHostNoChroot
+                + " names this node ("
+                + targetConnStringSection
+                + ") or a local address with ZK client port "
+                + zkPort);
+      }
+
+      final List<ZkQuorumPeer> peers = new ArrayList<>();
+      for (int i = 0; i < entryHosts.size(); i++) {
+        final int zkClientPort = entryPorts.get(i);
         // Derive quorum/election ports from the peer's ZK client port using the same offsets.
         // All nodes are assumed to use the same offset configuration.
         final var zkQuorumPort = zkClientPort - zkClientPortOffset + zkQuorumPortOffset;
         final var zkLeaderPort = zkClientPort - zkClientPortOffset + zkElectionPortOffset;
-        peers.add(new ZkQuorumPeer(zkServer, zkClientPort, zkQuorumPort, zkLeaderPort, isSelf));
-      }
-
-      if (myId == -1) {
-        throw new IllegalStateException(
-            "Unable to determine ZK 'myid' for target " + targetConnStringSection);
+        peers.add(
+            new ZkQuorumPeer(
+                entryHosts.get(i), zkClientPort, zkQuorumPort, zkLeaderPort, i == myId - 1));
       }
 
       // An ensemble only ever grows by live joins. A starting node joins the running ensemble
@@ -337,6 +357,7 @@ public class ZkContainer {
         }
 
         Files.writeString(zkDataDir.resolve("myid"), String.valueOf(myId));
+        zkServerId = myId;
         Properties zkProps = new Properties();
         zkProps.load(new StringReader(zooCfgContents));
         startZooKeeperServerEmbedded(zkPort, zkConfDir, zkProps);
@@ -371,7 +392,7 @@ public class ZkContainer {
         Path zooCfgPath = zkConfHome.resolve("zoo.cfg");
         if (!Files.exists(zooCfgPath)) {
           log.info("Zookeeper configuration not found in {}, using built-in default", zkConfHome);
-          String solrInstallDir = System.getProperty(CoreContainerProvider.SOLR_INSTALL_DIR);
+          String solrInstallDir = EnvUtils.getProperty(CoreContainerProvider.SOLR_INSTALL_DIR);
           if (solrInstallDir == null) {
             throw new SolrException(
                 SolrException.ErrorCode.SERVER_ERROR,
@@ -384,6 +405,19 @@ public class ZkContainer {
         final Properties zkProps = new Properties();
         try (Reader reader = Files.newBufferedReader(zooCfgPath)) {
           zkProps.load(reader);
+        }
+        // A multi-server ensemble from server.N lines or a multi-host zkHost was the earlier way
+        // to run embedded ZooKeeper as a quorum; it is replaced by the zookeeper_quorum role.
+        final boolean multiServer =
+            zkProps.stringPropertyNames().stream().anyMatch(key -> key.startsWith("server."))
+                || (zookeeperHost != null && stripChroot(zookeeperHost).contains(","));
+        if (multiServer) {
+          throw new SolrException(
+              SolrException.ErrorCode.SERVER_ERROR,
+              "solr.zookeeper.server.enabled runs a single embedded ZooKeeper; "
+                  + zooCfgPath
+                  + " lists server.N entries or zkHost names several hosts. For an embedded"
+                  + " ensemble, give the nodes the zookeeper_quorum node role instead.");
         }
         if (zkProps.getProperty("dataDir") == null) {
           zkProps.setProperty("dataDir", zkDataHome.toString());
@@ -398,7 +432,7 @@ public class ZkContainer {
           zkProps.setProperty(
               "clientPort", Integer.toString(config.getSolrHostPort() + clientPortOffset));
         }
-        if (System.getProperty(ZK_WHITELIST_PROPERTY) == null) {
+        if (EnvUtils.getProperty(ZK_WHITELIST_PROPERTY) == null) {
           System.setProperty(ZK_WHITELIST_PROPERTY, "ruok, mntr, conf");
         }
 
@@ -1027,18 +1061,94 @@ public class ZkContainer {
     return false;
   }
 
-  /** The {@code server.N=} dynamic-config line for {@code peer} as voting member {@code id}. */
-  private static String serverLine(int id, ZkQuorumPeer peer) {
+  /**
+   * The {@code server.N=} dynamic-config line for this node ({@code self}) as voting member {@code
+   * id}, with its client port bound to {@link #clientBindAddress}.
+   */
+  private static String serverLine(int id, ZkQuorumPeer self) {
+    final String bindAddress = clientBindAddress(self);
     return "server."
         + id
         + "="
-        + peer.host()
+        + self.host()
         + ":"
-        + peer.quorumPort()
+        + self.quorumPort()
         + ":"
-        + peer.leaderPort()
+        + self.leaderPort()
         + ":participant;"
-        + peer.clientPort();
+        + (bindAddress != null ? bindAddress + ":" : "")
+        + self.clientPort();
+  }
+
+  /**
+   * The address this node's embedded ZK client port binds to: {@code solr.zookeeper.embedded.host}
+   * if set, else the host it is listed under in zkHost when that resolves to this machine, else
+   * null (all interfaces).
+   */
+  static String clientBindAddress(ZkQuorumPeer self) {
+    final String configured = EnvUtils.getProperty("solr.zookeeper.embedded.host");
+    if (StrUtils.isNotNullOrEmpty(configured)) {
+      return configured;
+    }
+    return isLocalHost(self.host()) ? self.host() : null;
+  }
+
+  /** Whether {@code host} resolves to an address of this machine. */
+  static boolean isLocalHost(String host) {
+    try {
+      for (InetAddress address : InetAddress.getAllByName(host)) {
+        if (address.isLoopbackAddress()
+            || address.isAnyLocalAddress()
+            || NetworkInterface.getByInetAddress(address) != null) {
+          return true;
+        }
+      }
+    } catch (IOException | SecurityException e) {
+      // unresolvable, or not allowed to resolve: not ours
+    }
+    return false;
+  }
+
+  /**
+   * This node's 1-based position in zkHost: the entry naming {@code advertisedHost} and {@code
+   * zkPort}, or else the only entry on {@code zkPort} whose host resolves to this machine. Returns
+   * -1 if there is no such entry, or several.
+   */
+  static int findSelfInZkHost(
+      List<String> hosts, List<Integer> ports, String advertisedHost, int zkPort) {
+    for (int i = 0; i < hosts.size(); i++) {
+      if (ports.get(i) == zkPort && hosts.get(i).equals(advertisedHost)) {
+        return i + 1;
+      }
+    }
+    int match = -1;
+    for (int i = 0; i < hosts.size(); i++) {
+      if (ports.get(i) == zkPort && isLocalHost(hosts.get(i))) {
+        if (match != -1) {
+          return -1;
+        }
+        match = i + 1;
+      }
+    }
+    return match;
+  }
+
+  /**
+   * The ZK ACL provider configured for this node (solr.xml or {@code -DzkACLProvider}), or null if
+   * it uses the default, open one.
+   */
+  static String configuredZkAclProvider(CloudConfig config) {
+    String provider = config.getZkACLProviderClass();
+    if (StrUtils.isNullOrEmpty(provider)) {
+      provider = EnvUtils.getProperty(SolrZkClient.ZK_ACL_PROVIDER_CLASS_NAME_VM_PARAM_NAME);
+    }
+    if (StrUtils.isNullOrEmpty(provider)
+        || provider.equals(DefaultZkACLProvider.class.getName())
+        || provider.endsWith("." + DefaultZkACLProvider.class.getSimpleName())
+        || provider.equals(DefaultZkACLProvider.class.getSimpleName())) {
+      return null;
+    }
+    return provider;
   }
 
   /**
@@ -1224,16 +1334,21 @@ public class ZkContainer {
         if (zkServerEmbedded != null) {
           try {
             zkServerEmbedded.close();
-            // ZooKeeperServerEmbedded.close() is asynchronous: ZK's QuorumCnxManager
-            // WorkerSender/WorkerReceiver threads may still be running. Wait up to 5s.
+            // ZooKeeperServerEmbedded.close() is asynchronous: this server's QuorumCnxManager
+            // WorkerSender/WorkerReceiver threads may still be running. Wait up to 5s for them
+            // (not for other servers' threads sharing this JVM, as in tests).
+            final int serverId = zkServerId;
+            final Set<String> ownThreads =
+                serverId < 0
+                    ? Set.of()
+                    : Set.of(
+                        "WorkerSender[myid=" + serverId + "]",
+                        "WorkerReceiver[myid=" + serverId + "]");
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-            while (System.nanoTime() < deadline) {
+            while (!ownThreads.isEmpty() && System.nanoTime() < deadline) {
               boolean quorumThreadsRunning =
                   Thread.getAllStackTraces().keySet().stream()
-                      .anyMatch(
-                          t ->
-                              t.getName().startsWith("WorkerSender")
-                                  || t.getName().startsWith("WorkerReceiver"));
+                      .anyMatch(t -> ownThreads.contains(t.getName()));
               if (!quorumThreadsRunning) break;
               try {
                 Thread.sleep(100);

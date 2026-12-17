@@ -33,6 +33,7 @@ import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.jetty.HttpJettySolrClient;
 import org.apache.solr.client.solrj.request.ClusterApi;
 import org.apache.solr.client.solrj.request.HealthCheckRequest;
+import org.apache.solr.common.util.EnvUtils;
 import org.apache.solr.common.util.NamedList;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -539,7 +540,7 @@ public class AssertTool extends ToolBase {
               cli, SOLR_URL_OPTION, "solr.url", CLIUtils.getDefaultSolrUrl());
       assertions.add(
           new Assertion.CloudNodes(
-              solrUrl, Integer.parseInt(cli.getOptionValue(CLOUD_NODES_OPTION))));
+              solrUrl, parseCloudNodes(cli.getOptionValue(CLOUD_NODES_OPTION))));
     }
     return runAssert(
         new AssertParams(
@@ -678,7 +679,7 @@ public class AssertTool extends ToolBase {
    */
   public int assertCloudNodes(String url, int expectedNodes, String credentials) throws Exception {
     if (expectedNodes < 1) {
-      throw new IllegalArgumentException("--cloud-nodes must be a positive integer");
+      return exitOrException("--cloud-nodes must be a positive integer");
     }
     long timeoutNanos =
         System.nanoTime() + TimeUnit.NANOSECONDS.convert(timeoutMs, TimeUnit.MILLISECONDS);
@@ -789,6 +790,15 @@ public class AssertTool extends ToolBase {
     }
   }
 
+  /** Parses a --cloud-nodes value, mapping a non-number to 0 so it is reported as invalid. */
+  private static int parseCloudNodes(String value) {
+    try {
+      return Integer.parseInt(value.trim());
+    } catch (NumberFormatException e) {
+      return 0;
+    }
+  }
+
   private int exitOrException(String msg) throws AssertionFailureException {
     if (useExitCode) {
       return 1;
@@ -847,7 +857,10 @@ public class AssertTool extends ToolBase {
       assertions.add(new Assertion.NotCloudMode(cloudOptions.notCloudUrl));
     }
     if (cloudNodesOpt != null) {
-      String solrUrl = solrUrlOpt != null ? solrUrlOpt : CLIUtils.getDefaultSolrUrl();
+      String solrUrl =
+          solrUrlOpt != null
+              ? solrUrlOpt
+              : EnvUtils.getProperty("solr.url", CLIUtils.getDefaultSolrUrl());
       assertions.add(new Assertion.CloudNodes(solrUrl, cloudNodesOpt));
     }
 

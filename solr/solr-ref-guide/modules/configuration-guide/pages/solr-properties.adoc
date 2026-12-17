@@ -130,7 +130,7 @@ NOTE: Properties marked with "!" indicate inverted meaning between pre Solr 10 a
 
 |solr.zookeeper.chroot.create|createZkChroot|false|Controls whether a ZooKeeper chroot is created if it doesn't exist.
 
-|solr.zookeeper.embedded.host|solr.zk.embedded.host|127.0.0.1|Sets the network interface the Embedded ZooKeeper binds to.
+|solr.zookeeper.embedded.host|solr.zk.embedded.host|127.0.0.1|Sets the network interface the Embedded ZooKeeper binds its client port to. For a node with the `zookeeper_quorum` role it has no default: the client port binds to the node's host in the ZK connection string when that resolves to the node itself, and to all interfaces otherwise.
 
 |solr.zookeeper.server.confdir|zkServerConfDir|Defaults to solr.home dir.|Where to store ZooKeeper configuration when running embedded ZooKeeper.
 

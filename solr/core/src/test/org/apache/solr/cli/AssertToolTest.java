@@ -241,9 +241,12 @@ public class AssertToolTest extends SolrCloudTestCase {
   @Test
   public void rejectsNonPositiveCloudNodeCounts() throws Exception {
     final String[] args =
-        new String[] {"assert", "--cloud-nodes", "0", "--solr-url", getRealSolrBaseUrl()};
+        new String[] {
+          "assert", "--exitcode", "--cloud-nodes", "0", "--solr-url", getRealSolrBaseUrl()
+        };
 
-    assertEquals(100, runTool(args, AssertTool.class));
+    // Reported as a failed assertion, like any other, rather than an unexpected error.
+    assertEquals(1, runTool(args, AssertTool.class));
   }
 
   /** A URL on a local port where nothing is listening, so connecting fails immediately. */
