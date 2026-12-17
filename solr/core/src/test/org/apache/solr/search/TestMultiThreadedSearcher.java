@@ -17,6 +17,11 @@
 package org.apache.solr.search;
 
 import java.io.IOException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.lucene.index.Term;
 import org.apache.lucene.search.Explanation;
 import org.apache.lucene.search.IndexSearcher;
@@ -27,11 +32,14 @@ import org.apache.lucene.search.ScoreDoc;
 import org.apache.lucene.search.ScoreMode;
 import org.apache.lucene.search.Sort;
 import org.apache.lucene.search.SortField;
+import org.apache.lucene.search.TaskExecutor;
 import org.apache.lucene.search.TermQuery;
 import org.apache.lucene.search.TopDocs;
 import org.apache.lucene.search.TopDocsCollector;
 import org.apache.lucene.search.Weight;
 import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.common.util.ExecutorUtil;
+import org.apache.solr.common.util.SolrNamedThreadFactory;
 import org.apache.solr.core.NodeConfig;
 import org.apache.solr.handler.component.MergeStrategy;
 import org.apache.solr.index.NoMergePolicyFactory;
@@ -152,6 +160,109 @@ public class TestMultiThreadedSearcher extends SolrTestCaseJ4 {
               assertTrue(DocSetUtil.equals(stSet, mtSet));
               return null;
             });
+  }
+
+  public void testTaskExecutorFollowsMultiThreadedCommandPerRequest() throws Exception {
+    h.getCore()
+        .withSearcher(
+            searcher -> {
+              TaskExecutorProbeQuery singleQuery = new TaskExecutorProbeQuery();
+              TaskExecutorProbeQuery multiQuery = new TaskExecutorProbeQuery();
+              QueryCommand singleCommand = command(singleQuery, false);
+              QueryCommand multiCommand = command(multiQuery, true);
+              CountDownLatch start = new CountDownLatch(1);
+              ExecutorService requestThreads =
+                  ExecutorUtil.newMDCAwareFixedThreadPool(
+                      2, new SolrNamedThreadFactory("TestMultiThreadedSearcher"));
+              try {
+                Future<QueryResult> singleResult =
+                    requestThreads.submit(
+                        () -> {
+                          start.await();
+                          return searcher.search(singleCommand);
+                        });
+                Future<QueryResult> multiResult =
+                    requestThreads.submit(
+                        () -> {
+                          start.await();
+                          return searcher.search(multiCommand);
+                        });
+                start.countDown();
+
+                assertEquals(
+                    getResult(singleResult).getDocList().matches(),
+                    getResult(multiResult).getDocList().matches());
+                TaskExecutor sharedExecutor = searcher.getTaskExecutor();
+                assertNotNull(singleQuery.selectedExecutor.get());
+                assertNotNull(multiQuery.selectedExecutor.get());
+                assertNotSame(sharedExecutor, singleQuery.selectedExecutor.get());
+                assertSame(sharedExecutor, multiQuery.selectedExecutor.get());
+              } finally {
+                ExecutorUtil.shutdownAndAwaitTermination(requestThreads);
+              }
+              return null;
+            });
+  }
+
+  private static QueryCommand command(Query query, boolean multiThreaded) {
+    QueryCommand command = new QueryCommand();
+    command.setFlags(
+        SolrIndexSearcher.GET_SCORES
+            | SolrIndexSearcher.NO_CHECK_QCACHE
+            | SolrIndexSearcher.NO_SET_QCACHE
+            | SolrIndexSearcher.NO_CHECK_FILTERCACHE);
+    command.setQuery(query);
+    command.setLen(10);
+    command.setMultiThreaded(multiThreaded);
+    return command;
+  }
+
+  private static QueryResult getResult(Future<QueryResult> result) {
+    try {
+      return result.get();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new RuntimeException(e);
+    } catch (ExecutionException e) {
+      throw new RuntimeException(e.getCause());
+    }
+  }
+
+  private static final class TaskExecutorProbeQuery extends Query {
+    private final AtomicReference<TaskExecutor> selectedExecutor = new AtomicReference<>();
+
+    @Override
+    public Query rewrite(IndexSearcher searcher) throws IOException {
+      selectedExecutor.compareAndSet(null, searcher.getTaskExecutor());
+      return new TermQuery(new Term("field1_s", "xyzrareterm"));
+    }
+
+    @Override
+    public Weight createWeight(IndexSearcher searcher, ScoreMode scoreMode, float boost)
+        throws IOException {
+      return new TermQuery(new Term("field1_s", "xyzrareterm"))
+          .createWeight(searcher, scoreMode, boost);
+    }
+
+    @Override
+    public void visit(QueryVisitor visitor) {
+      new TermQuery(new Term("field1_s", "xyzrareterm")).visit(visitor);
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return sameClassAs(other);
+    }
+
+    @Override
+    public int hashCode() {
+      return classHash();
+    }
+
+    @Override
+    public String toString(String field) {
+      return "TaskExecutorProbeQuery";
+    }
   }
 
   private static final class SimpleReRankQuery extends RankQuery {

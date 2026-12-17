@@ -70,6 +70,7 @@ import org.apache.lucene.search.SimpleCollector;
 import org.apache.lucene.search.Sort;
 import org.apache.lucene.search.SortField;
 import org.apache.lucene.search.SortField.Type;
+import org.apache.lucene.search.TaskExecutor;
 import org.apache.lucene.search.TermQuery;
 import org.apache.lucene.search.TermStatistics;
 import org.apache.lucene.search.TopDocs;
@@ -131,6 +132,8 @@ import org.slf4j.LoggerFactory;
  * @since solr 0.9
  */
 public class SolrIndexSearcher extends IndexSearcher implements Closeable, SolrInfoBean {
+  private static final TaskExecutor INLINE_TASK_EXECUTOR = new TaskExecutor(Runnable::run);
+  private final ThreadLocal<Boolean> requestMultiThreaded = new ThreadLocal<>();
 
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
@@ -780,7 +783,7 @@ public class SolrIndexSearcher extends IndexSearcher implements Closeable, SolrI
                   .setSupersetMaxDoc(nDocs)
                   .setFlags(flags);
               // called for its cache side effect; the returned QueryResult is unused
-              newSearcher.getDocListC(qc);
+              newSearcher.search(qc);
               return true;
             }
           });
@@ -789,7 +792,24 @@ public class SolrIndexSearcher extends IndexSearcher implements Closeable, SolrI
 
   /** Primary entrypoint for searching, using a {@link QueryCommand}. */
   public QueryResult search(QueryCommand cmd) throws IOException {
-    return getDocListC(cmd);
+    Boolean previousMultiThreaded = requestMultiThreaded.get();
+    requestMultiThreaded.set(cmd.getMultiThreaded());
+    try {
+      return getDocListC(cmd);
+    } finally {
+      if (previousMultiThreaded == null) {
+        requestMultiThreaded.remove();
+      } else {
+        requestMultiThreaded.set(previousMultiThreaded);
+      }
+    }
+  }
+
+  @Override
+  public TaskExecutor getTaskExecutor() {
+    return Boolean.FALSE.equals(requestMultiThreaded.get())
+        ? INLINE_TASK_EXECUTOR
+        : super.getTaskExecutor();
   }
 
   // make sure that searchLeaf searches with QueryLimits never call the
