@@ -1,0 +1,7 @@
+title: Lower shared arena permit limit to 64 for MMapDirectory to avoid native memory/mapping failures
+type: fixed
+authors:
+  - name: Nick Shanin
+links:
+  - name: SOLR-18552
+    url: https://issues.apache.org/jira/browse/SOLR-18552
