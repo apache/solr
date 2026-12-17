@@ -530,9 +530,7 @@ public final class SchemaField extends FieldProperties implements IndexableField
       }
     }
     if (includeMetadata && !(metadata.isEmpty() && derived.isEmpty())) {
-      SimpleOrderedMap<Object> meta = metadata.toMap();
-      meta.addAll(derived);
-      properties.add(SchemaMetadata.META, meta);
+      properties.add(SchemaMetadata.META, metadata.toMap(derived));
     }
     return properties;
   }

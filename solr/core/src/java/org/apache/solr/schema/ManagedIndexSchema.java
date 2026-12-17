@@ -766,7 +766,8 @@ public final class ManagedIndexSchema extends IndexSchema {
       log.error(msg);
       throw new SolrException(ErrorCode.SERVER_ERROR, msg);
     }
-    SchemaMetadata replacement = SchemaMetadata.fromObject(meta, "schema");
+    SchemaMetadata replacement =
+        SchemaMetadata.fromObject(meta, "schema", DerivedMetadata.forSchema());
     ManagedIndexSchema newSchema = shallowCopy(true);
     newSchema.metadata = replacement;
     newSchema.postReadInform();

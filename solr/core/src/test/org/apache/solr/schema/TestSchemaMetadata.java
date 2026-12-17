@@ -850,7 +850,6 @@ public class TestSchemaMetadata extends SolrTestCase {
         <field name="_root_" type="string"/>
         <field name="_nest_path_" type="string"/>
         <field name="_nest_parent_" type="string"/>
-        <field name="_is_root_" type="string"/>
         <field name="plain" type="string"/>
         <dynamicField name="*_s" type="string"/>
         <uniqueKey>key</uniqueKey>
@@ -868,9 +867,7 @@ public class TestSchemaMetadata extends SolrTestCase {
           IndexSchema.NEST_PATH_FIELD_NAME,
           SchemaMetadataVocabulary.ROLE_NEST_PATH,
           IndexSchema.NEST_PARENT_FIELD_NAME,
-          SchemaMetadataVocabulary.ROLE_NEST_PARENT,
-          IndexSchema.IS_ROOT_FIELD_NAME,
-          SchemaMetadataVocabulary.ROLE_IS_ROOT);
+          SchemaMetadataVocabulary.ROLE_NEST_PARENT);
 
   /** Gives the self-closing element {@code tag} in {@code xml} a {@code <meta>} child. */
   private static String withMeta(String xml, String tag, String metaBody) {
@@ -1102,11 +1099,11 @@ public class TestSchemaMetadata extends SolrTestCase {
 
     // the prefix is case-insensitive, the name case-sensitive
     for (String key : List.of("solr:internal", "SOLR:internal", "Solr:internal")) {
-      assertTrue(key, DerivedFieldMetadata.isDerivedKey(key));
+      assertTrue(key, DerivedMetadata.isDerivedKey(key));
     }
     for (String key :
         List.of("solr:Internal", "SOLR:ROLE", "internal", "ext:internal", "solrinternal")) {
-      assertFalse(key, DerivedFieldMetadata.isDerivedKey(key));
+      assertFalse(key, DerivedMetadata.isDerivedKey(key));
     }
     expectThrows(
         SolrException.class,
@@ -1123,6 +1120,93 @@ public class TestSchemaMetadata extends SolrTestCase {
     }
     assertEquals(
         Map.of("dc:description", "the key"), current.getField("key").getMetadata().getEntries());
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  public void testDerivedSchemaPrefixes() throws IOException {
+    final Map<String, Object> prefixes =
+        Map.of(
+            SchemaMetadataVocabulary.DC_PREFIX,
+            SchemaMetadataVocabulary.DC_NAMESPACE,
+            SchemaMetadataVocabulary.SOLR_PREFIX,
+            SchemaMetadataVocabulary.SOLR_NAMESPACE);
+    final String schemaTag = "<schema name=\"roles\" version=\"1.7\">";
+    final String prefixesXml =
+        "<lst name=\"solr:prefix\"><str name=\"dc\">http://purl.org/dc/terms/</str>"
+            + "<str name=\"solr\">http://solr.apache.org/</str></lst>";
+
+    // read: added to the schema's metadata, after the stored keys, even when it has none
+    IndexSchema bare = load(ROLE_SCHEMA);
+    Map<String, Object> meta =
+        (Map<String, Object>) bare.getNamedPropertyValues(true, true, false).get("meta");
+    assertEquals(Map.of(SchemaMetadataVocabulary.SOLR_PREFIXES, prefixes), meta);
+    assertEquals(
+        List.of(SchemaMetadataVocabulary.DC_PREFIX, SchemaMetadataVocabulary.SOLR_PREFIX),
+        new ArrayList<>(
+            ((Map<String, Object>) meta.get(SchemaMetadataVocabulary.SOLR_PREFIXES)).keySet()));
+    for (ModifiableSolrParams params :
+        List.of(readParams(true, false), readParams(false, true), readParams(false, false))) {
+      assertNull(params.toString(), bare.getNamedPropertyValues(null, params).get("meta"));
+    }
+    IndexSchema titled =
+        load(
+            ROLE_SCHEMA.replace(
+                schemaTag, schemaTag + "<meta><str name=\"dc:title\">Roles</str></meta>"));
+    meta = (Map<String, Object>) titled.getNamedPropertyValues(true, true, false).get("meta");
+    assertEquals(
+        List.of("dc:title", SchemaMetadataVocabulary.SOLR_PREFIXES),
+        new ArrayList<>(meta.keySet()));
+    assertEquals(
+        Map.of("dc:title", "Roles"), titled.getNamedPropertyValues(true, false, false).get("meta"));
+    // not on fields
+    for (SimpleOrderedMap<Object> field :
+        fieldsByName(titled, "fields", readParams(true, true)).values()) {
+      Map<String, Object> fieldMeta = (Map<String, Object>) field.get("meta");
+      assertTrue(
+          fieldMeta == null || !fieldMeta.containsKey(SchemaMetadataVocabulary.SOLR_PREFIXES));
+    }
+
+    // the derived value is dropped from a schema file, any other value is rejected
+    IndexSchema loaded =
+        load(
+            ROLE_SCHEMA.replace(
+                schemaTag,
+                schemaTag + "<meta><str name=\"dc:title\">Roles</str>" + prefixesXml + "</meta>"));
+    assertEquals(Map.of("dc:title", "Roles"), loaded.getMetadata().getEntries());
+    assertFalse(persist(loaded).contains("solr:"));
+    assertLoadFails(
+        ROLE_SCHEMA.replace(
+            schemaTag,
+            schemaTag
+                + "<meta><lst name=\"solr:prefix\"><str name=\"dc\">urn:other</str></lst></meta>"),
+        "'meta/solr:prefix' is derived by Solr and can't be set. Its value must be the map");
+    assertLoadFails(
+        withMeta(ROLE_SCHEMA, fieldTag("plain"), prefixesXml),
+        "'meta/solr:prefix' is derived by Solr and can't be set; Solr doesn't derive it");
+
+    // the metadata that a read returns can be sent back with set-schema-meta
+    ManagedIndexSchema managed = loadManaged(ROLE_SCHEMA);
+    Map<String, Object> read = new LinkedHashMap<>(meta);
+    managed = managed.replaceSchemaMetadata(read);
+    assertEquals(Map.of("dc:title", "Roles"), managed.getMetadata().getEntries());
+    assertFalse(persist(managed).contains("solr:"));
+    ManagedIndexSchema current = managed;
+    for (Object wrong :
+        List.of(
+            Map.of("dc", "urn:other"),
+            Map.of(SchemaMetadataVocabulary.DC_PREFIX, SchemaMetadataVocabulary.DC_NAMESPACE),
+            Map.of(),
+            "dc")) {
+      SolrException e =
+          expectThrows(
+              SolrException.class,
+              () ->
+                  current.replaceSchemaMetadata(
+                      Map.of(SchemaMetadataVocabulary.SOLR_PREFIXES, wrong)));
+      assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, e.code());
+      assertTrue(e.getMessage(), e.getMessage().contains("is derived by Solr and can't be set"));
+    }
   }
 
   @Test

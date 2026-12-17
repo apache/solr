@@ -112,6 +112,15 @@ public final class SchemaMetadata {
     return toSimpleOrderedMap(entries);
   }
 
+  /** Like {@link #toMap()}, with the given derived entries after the stored ones. */
+  SimpleOrderedMap<Object> toMap(Map<String, Object> derived) {
+    SimpleOrderedMap<Object> result = toMap();
+    for (Map.Entry<String, Object> e : derived.entrySet()) {
+      result.add(e.getKey(), toOutput(e.getValue()));
+    }
+    return result;
+  }
+
   /** Like {@link #fromConfigNode(ConfigNode, String, Map)}, for an element with no derived keys. */
   public static SchemaMetadata fromConfigNode(ConfigNode owner, String context) {
     return fromConfigNode(owner, context, Map.of());
@@ -125,7 +134,7 @@ public final class SchemaMetadata {
    * @param owner the element that may have a {@code <meta>} child, e.g. a {@code <field>}
    * @param context names the owning element in error messages, e.g. {@code field 'id'}
    * @param derived the {@code solr:} entries Solr derives for the element, see {@link
-   *     IndexSchema#getDerivedMetadata(String)}
+   *     DerivedMetadata}
    */
   static SchemaMetadata fromConfigNode(
       ConfigNode owner, String context, Map<String, Object> derived) {
@@ -154,7 +163,7 @@ public final class SchemaMetadata {
    * @param value the property value, may be null
    * @param context names the owning element in error messages, e.g. {@code field 'id'}
    * @param derived the {@code solr:} entries Solr derives for the element, see {@link
-   *     IndexSchema#getDerivedMetadata(String)}
+   *     DerivedMetadata}
    */
   static SchemaMetadata fromObject(Object value, String context, Map<String, Object> derived) {
     if (value == null) {
@@ -195,7 +204,7 @@ public final class SchemaMetadata {
         continue;
       }
       String path = "'" + META + "/" + key + "'";
-      if (!DerivedFieldMetadata.isDerivedKey(key)) {
+      if (!DerivedMetadata.isDerivedKey(key)) {
         throw error(
             context,
             "unknown key "
@@ -203,7 +212,7 @@ public final class SchemaMetadata {
                 + ": the "
                 + SchemaMetadataVocabulary.SOLR_PREFIX
                 + ": prefix is for the keys Solr derives, "
-                + DerivedFieldMetadata.KEYS_DESCRIPTION);
+                + DerivedMetadata.KEYS_DESCRIPTION);
       }
       Object expected = derived.get(SchemaMetadataVocabulary.qualifiedKey(key));
       if (expected == null) {
@@ -216,9 +225,11 @@ public final class SchemaMetadata {
             context,
             path
                 + " is derived by Solr and can't be set. Its value must be the "
-                + (expected instanceof String
-                    ? "string '" + expected + "'"
-                    : "boolean " + expected));
+                + switch (expected) {
+                  case String s -> "string '" + s + "'";
+                  case Boolean b -> "boolean " + b;
+                  default -> "map " + expected;
+                });
       }
     }
   }

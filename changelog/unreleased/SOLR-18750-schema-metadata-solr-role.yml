@@ -1,6 +1,7 @@
 title: >
   Schema API reads with includeMetadata=true and showSolrMetadata=true add a solr:role metadata key
-  to the fields Solr uses itself, and solr:internal=true to all of them except the uniqueKey field.
+  to the fields Solr uses itself, solr:internal=true to all of them except the uniqueKey field, and
+  a solr:prefix map of prefixes to namespaces to the schema's metadata.
 type: added
 authors:
   - name: Andrzej Białecki

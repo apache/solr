@@ -31,7 +31,8 @@ import java.util.Set;
  *
  * <p>{@code solr:} keys are derived by Solr and never stored. A field that Solr uses itself has
  * {@link #SOLR_ROLE}, which says what Solr uses it for. Except for the {@code uniqueKey} field,
- * which users choose, it also has {@link #SOLR_INTERNAL} set to {@code true}. Schema API reads
+ * which users choose, it also has {@link #SOLR_INTERNAL} set to {@code true}. The schema itself has
+ * {@link #SOLR_PREFIXES}, which maps prefixes to the namespaces they stand for. Schema API reads
  * return them with {@code includeMetadata=true&showSolrMetadata=true}. Solr drops a derived key
  * that it receives with the derived value, so metadata read with them can be sent back to the same
  * element, and rejects any other {@code solr:} key.
@@ -41,8 +42,14 @@ public final class SchemaMetadataVocabulary {
   /** Prefix of the DCMI Terms. */
   public static final String DC_PREFIX = "dc";
 
+  /** Namespace of the DCMI Terms, which {@link #DC_PREFIX} stands for. */
+  public static final String DC_NAMESPACE = "http://purl.org/dc/terms/";
+
   /** Prefix of the keys that Solr derives. */
   public static final String SOLR_PREFIX = "solr";
+
+  /** Namespace of the keys that Solr derives, which {@link #SOLR_PREFIX} stands for. */
+  public static final String SOLR_NAMESPACE = "http://solr.apache.org/";
 
   /**
    * Derived key naming the role of a field that Solr itself uses; one of the {@code ROLE_*} values.
@@ -54,6 +61,13 @@ public final class SchemaMetadataVocabulary {
    * #ROLE_UNIQUE_KEY}.
    */
   public static final String SOLR_INTERNAL = SOLR_PREFIX + ":internal";
+
+  /**
+   * Derived key of the schema's metadata: a map from each predefined prefix to the namespace it
+   * stands for: {@link #DC_PREFIX} to {@link #DC_NAMESPACE} and {@link #SOLR_PREFIX} to {@link
+   * #SOLR_NAMESPACE}.
+   */
+  public static final String SOLR_PREFIXES = SOLR_PREFIX + ":prefix";
 
   /** {@link #SOLR_ROLE} of the {@code _version_} field. */
   public static final String ROLE_VERSION = "version";
@@ -67,13 +81,10 @@ public final class SchemaMetadataVocabulary {
   /** {@link #SOLR_ROLE} of the {@code _nest_parent_} field. */
   public static final String ROLE_NEST_PARENT = "nestParent";
 
-  /** {@link #SOLR_ROLE} of the {@code _is_root_} field. */
-  public static final String ROLE_IS_ROOT = "isRoot";
-
   /** {@link #SOLR_ROLE} of the schema's {@code uniqueKey} field. */
   public static final String ROLE_UNIQUE_KEY = "uniqueKey";
 
-  /** The DCMI Terms, from the {@code http://purl.org/dc/terms/} namespace. */
+  /** The DCMI Terms, from the {@link #DC_NAMESPACE} namespace. */
   public static final Set<String> DCMI_TERMS =
       Set.of(
           "abstract",

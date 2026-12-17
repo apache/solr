@@ -1261,6 +1261,14 @@ public class SchemaTest extends RestTestBase {
             SchemaMetadataVocabulary.ROLE_VERSION,
             SchemaMetadataVocabulary.SOLR_INTERNAL,
             true);
+    final Map<String, Object> schemaDerived =
+        Map.of(
+            SchemaMetadataVocabulary.SOLR_PREFIXES,
+            Map.of(
+                SchemaMetadataVocabulary.DC_PREFIX,
+                SchemaMetadataVocabulary.DC_NAMESPACE,
+                SchemaMetadataVocabulary.SOLR_PREFIX,
+                SchemaMetadataVocabulary.SOLR_NAMESPACE));
     for (ResponseParser parser : List.of(new JavaBinResponseParser(), new XMLResponseParser())) {
       for (boolean showSolrMetadata : List.of(true, false)) {
         Map<String, Object> expected = showSolrMetadata ? derived : null;
@@ -1285,14 +1293,27 @@ public class SchemaTest extends RestTestBase {
         schemaRequest.setIncludeMetadata(true);
         schemaRequest.setShowSolrMetadata(showSolrMetadata);
         schemaRequest.setResponseParser(parser);
-        assertEquals(
-            expected,
-            SchemaResponse.getMetadata(
-                byName(
-                    schemaRequest.process(getSolrClient()).getSchemaRepresentation().getFields(),
-                    "_version_")));
+        SchemaRepresentation schema =
+            schemaRequest.process(getSolrClient()).getSchemaRepresentation();
+        assertEquals(expected, SchemaResponse.getMetadata(byName(schema.getFields(), "_version_")));
+        assertEquals(showSolrMetadata ? schemaDerived : null, schema.getMetadata());
       }
     }
+
+    // the schema's metadata, as read, can be sent back
+    SchemaRequest schemaRequest = new SchemaRequest();
+    schemaRequest.setIncludeMetadata(true);
+    schemaRequest.setShowSolrMetadata(true);
+    Map<String, Object> read =
+        new LinkedHashMap<>(
+            schemaRequest.process(getSolrClient()).getSchemaRepresentation().getMetadata());
+    read.put("dc:title", "Products");
+    assertValidSchemaResponse(new SchemaRequest.SetSchemaMeta(read).process(getSolrClient()));
+    SchemaRequest storedRequest = new SchemaRequest();
+    storedRequest.setIncludeMetadata(true);
+    assertEquals(
+        Map.of("dc:title", "Products"),
+        storedRequest.process(getSolrClient()).getSchemaRepresentation().getMetadata());
 
     // without includeMetadata, there is no metadata to add to
     SchemaRequest.Field fieldRequest = new SchemaRequest.Field("_version_");

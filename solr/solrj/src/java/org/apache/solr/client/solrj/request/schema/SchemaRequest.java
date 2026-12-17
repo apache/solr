@@ -81,10 +81,11 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
   }
 
   /**
-   * Whether the metadata of the fields that Solr uses itself includes the {@code solr:} keys that
-   * Solr derives, {@link SchemaMetadataVocabulary#SOLR_ROLE} and {@link
-   * SchemaMetadataVocabulary#SOLR_INTERNAL}. Takes effect only with {@code
-   * setIncludeMetadata(true)}. Solr leaves them out by default.
+   * Whether the metadata includes the {@code solr:} keys that Solr derives: {@link
+   * SchemaMetadataVocabulary#SOLR_PREFIXES} for the schema, and {@link
+   * SchemaMetadataVocabulary#SOLR_ROLE} and {@link SchemaMetadataVocabulary#SOLR_INTERNAL} for the
+   * fields that Solr uses itself. Takes effect only with {@code setIncludeMetadata(true)}. Solr
+   * leaves them out by default.
    */
   public void setShowSolrMetadata(boolean showSolrMetadata) {
     showSolrMetadata(showSolrMetadata);

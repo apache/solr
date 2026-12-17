@@ -16,13 +16,17 @@
  */
 package org.apache.solr.schema;
 
-import static org.apache.solr.common.schema.SchemaMetadataVocabulary.ROLE_IS_ROOT;
+import static org.apache.solr.common.schema.SchemaMetadataVocabulary.DC_NAMESPACE;
+import static org.apache.solr.common.schema.SchemaMetadataVocabulary.DC_PREFIX;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.ROLE_NEST_PARENT;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.ROLE_NEST_PATH;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.ROLE_ROOT;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.ROLE_UNIQUE_KEY;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.ROLE_VERSION;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_INTERNAL;
+import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_NAMESPACE;
+import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_PREFIX;
+import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_PREFIXES;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_ROLE;
 
 import java.util.Collections;
@@ -35,30 +39,41 @@ import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.schema.SchemaMetadataVocabulary;
 
 /**
- * The {@code solr:} metadata keys Solr derives for the fields it uses itself. They are never
- * stored; see {@link SchemaMetadataVocabulary}.
+ * The {@code solr:} metadata keys Solr derives for the schema and for the fields it uses itself.
+ * They are never stored; see {@link SchemaMetadataVocabulary}.
  */
-final class DerivedFieldMetadata {
+final class DerivedMetadata {
+
+  private static final Map<String, Object> SCHEMA_ENTRIES =
+      Map.of(SOLR_PREFIXES, prefixes(DC_PREFIX, DC_NAMESPACE, SOLR_PREFIX, SOLR_NAMESPACE));
 
   private static final Map<String, String> FIXED_FIELD_ROLES =
       Map.of(
           CommonParams.VERSION_FIELD, ROLE_VERSION,
           IndexSchema.ROOT_FIELD_NAME, ROLE_ROOT,
           IndexSchema.NEST_PATH_FIELD_NAME, ROLE_NEST_PATH,
-          IndexSchema.NEST_PARENT_FIELD_NAME, ROLE_NEST_PARENT,
-          IndexSchema.IS_ROOT_FIELD_NAME, ROLE_IS_ROOT);
+          IndexSchema.NEST_PARENT_FIELD_NAME, ROLE_NEST_PARENT);
 
   /** The derived entries of each role, in output order. */
   private static final Map<String, Map<String, Object>> ENTRIES_BY_ROLE =
       Stream.concat(FIXED_FIELD_ROLES.values().stream(), Stream.of(ROLE_UNIQUE_KEY))
-          .collect(Collectors.toUnmodifiableMap(role -> role, DerivedFieldMetadata::entries));
+          .collect(Collectors.toUnmodifiableMap(role -> role, DerivedMetadata::entries));
 
-  private static final Set<String> KEYS = Set.of(SOLR_ROLE, SOLR_INTERNAL);
+  private static final Set<String> KEYS = Set.of(SOLR_ROLE, SOLR_INTERNAL, SOLR_PREFIXES);
 
   /** Names the derived keys in error messages. */
-  static final String KEYS_DESCRIPTION = SOLR_ROLE + " and " + SOLR_INTERNAL;
+  static final String KEYS_DESCRIPTION = SOLR_ROLE + ", " + SOLR_INTERNAL + " and " + SOLR_PREFIXES;
 
-  private DerivedFieldMetadata() {}
+  private DerivedMetadata() {}
+
+  /** Returns the given prefix and namespace pairs as a map, in output order. */
+  private static Map<String, String> prefixes(String... prefixesAndNamespaces) {
+    Map<String, String> result = new LinkedHashMap<>();
+    for (int i = 0; i < prefixesAndNamespaces.length; i += 2) {
+      result.put(prefixesAndNamespaces[i], prefixesAndNamespaces[i + 1]);
+    }
+    return Collections.unmodifiableMap(result);
+  }
 
   private static Map<String, Object> entries(String role) {
     Map<String, Object> entries = new LinkedHashMap<>();
@@ -68,6 +83,11 @@ final class DerivedFieldMetadata {
       entries.put(SOLR_INTERNAL, Boolean.TRUE);
     }
     return Collections.unmodifiableMap(entries);
+  }
+
+  /** Returns the derived entries of the schema itself. */
+  static Map<String, Object> forSchema() {
+    return SCHEMA_ENTRIES;
   }
 
   /**

@@ -536,7 +536,7 @@ public class IndexSchema {
       name = rootNode.attributes().get("name");
 
       version = Float.parseFloat(rootNode.attributes().getOrDefault("version", "1.0f"));
-      metadata = SchemaMetadata.fromConfigNode(rootNode, "schema");
+      metadata = SchemaMetadata.fromConfigNode(rootNode, "schema", DerivedMetadata.forSchema());
 
       // load the Field Types
       final FieldTypePluginLoader typeLoader =
@@ -736,7 +736,7 @@ public class IndexSchema {
       }
       SchemaMetadata metadata =
           SchemaMetadata.fromConfigNode(
-              node, "field '" + name + "'", DerivedFieldMetadata.forField(name, uniqueKeyName));
+              node, "field '" + name + "'", DerivedMetadata.forField(name, uniqueKeyName));
 
       SchemaField f = SchemaField.create(name, ft, args, metadata);
 
@@ -1598,7 +1598,7 @@ public class IndexSchema {
    * the field itself. They are never stored.
    */
   Map<String, Object> getDerivedMetadata(String fieldName) {
-    return DerivedFieldMetadata.forField(fieldName, uniqueKeyFieldName);
+    return DerivedMetadata.forField(fieldName, uniqueKeyFieldName);
   }
 
   /**
@@ -1652,10 +1652,16 @@ public class IndexSchema {
       VERSION(IndexSchema.VERSION, sp -> sp.schema.getVersion()),
       META(
           SchemaMetadata.META,
-          sp ->
-              !sp.includeMetadata || sp.schema.metadata.isEmpty()
-                  ? null
-                  : sp.schema.metadata.toMap()),
+          sp -> {
+            if (!sp.includeMetadata) {
+              return null;
+            }
+            Map<String, Object> derived =
+                sp.showSolrMetadata ? DerivedMetadata.forSchema() : Map.of();
+            return sp.schema.metadata.isEmpty() && derived.isEmpty()
+                ? null
+                : sp.schema.metadata.toMap(derived);
+          }),
       UNIQUE_KEY(IndexSchema.UNIQUE_KEY, sp -> sp.schema.uniqueKeyFieldName),
       SIMILARITY(
           IndexSchema.SIMILARITY,

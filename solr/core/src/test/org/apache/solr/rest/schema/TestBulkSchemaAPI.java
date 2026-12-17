@@ -433,6 +433,32 @@ public class TestBulkSchemaAPI extends RestTestBase {
         hasMeta(
             getAsMap("/schema/fields/_version_?includeMetadata=true", restTestHarness), "field"));
     assertFalse(restTestHarness.query("/schema?wt=schema.xml").contains("solr:role"));
+
+    // the schema's metadata gets solr:prefix, which can be sent back with set-schema-meta
+    Map prefixes = Map.of("dc", "http://purl.org/dc/terms/", "solr", "http://solr.apache.org/");
+    assertEquals(Map.of("solr:prefix", prefixes), schema.get("meta"));
+    assertNull(
+        ((Map) getAsMap("/schema?includeMetadata=true", restTestHarness).get("schema"))
+            .get("meta"));
+    payload =
+        "{'set-schema-meta': {'meta': {'dc:title': 'Bulk',"
+            + " 'solr:prefix': {'dc': 'http://purl.org/dc/terms/', 'solr': 'http://solr.apache.org/'}}}}";
+    map = (Map) fromJSONString(restTestHarness.post("/schema", json(payload)));
+    assertNull(map.toString(), map.get("error"));
+    assertEquals(
+        Map.of("dc:title", "Bulk"),
+        ((Map) getAsMap("/schema?includeMetadata=true", restTestHarness).get("schema"))
+            .get("meta"));
+    assertEquals(
+        Map.of("dc:title", "Bulk", "solr:prefix", prefixes),
+        ((Map) getAsMap("/schema" + both, restTestHarness).get("schema")).get("meta"));
+    assertFalse(restTestHarness.query("/schema?wt=schema.xml").contains("solr:prefix"));
+    String xml = restTestHarness.query("/schema?wt=schema.xml&showSolrMetadata=true");
+    assertTrue(xml, xml.contains("<lst name=\"solr:prefix\">"));
+    payload = "{'set-schema-meta': {'meta': {'solr:prefix': {'dc': 'urn:other'}}}}";
+    map = (Map) fromJSONString(restTestHarness.post("/schema", json(payload)));
+    assertNotNull(map.get("error"));
+    assertTrue(map.toString(), map.toString().contains("'meta/solr:prefix' is derived by Solr"));
   }
 
   @SuppressWarnings({"rawtypes"})
