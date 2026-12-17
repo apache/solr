@@ -58,6 +58,9 @@ import org.apache.solr.core.ZkContainer;
 import org.apache.solr.embedded.JettySolrRunner;
 import org.apache.solr.metrics.SolrMetricsContext;
 import org.apache.solr.util.TimeOut;
+import org.apache.zookeeper.KeeperException;
+import org.apache.zookeeper.Watcher;
+import org.apache.zookeeper.ZooKeeper;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.slf4j.Logger;
@@ -117,7 +120,7 @@ public class TestEmbeddedZkQuorum extends SolrCloudTestCase {
    * to be added, since the resulting 2-of-2 quorum needs the joiner itself synced.
    */
   @Test
-  public void testColdBootstrapWithOneNodeThenGrowsToThreeViaLiveJoins() throws Exception {
+  public void testSingleNodeSeedsThenGrowsToThreeViaLiveJoins() throws Exception {
     Path configPath = TEST_PATH().resolve("collection1").resolve("conf");
     MiniSolrCloudCluster privateCluster =
         configureCluster(1).addConfig("conf1", configPath).withEmbeddedZkQuorum().build();
@@ -428,19 +431,14 @@ public class TestEmbeddedZkQuorum extends SolrCloudTestCase {
   }
 
   /**
-   * Stress-tests the race between a node deciding to cold-bootstrap alongside its peers versus
-   * joining an already-running ensemble (see {@code ZkContainer#planJoinExistingEnsemble}): every
-   * node in a fresh quorum starts concurrently, and under unlucky timing one node could mistake a
-   * sibling's barely-open port for an already-serving ensemble to join, instead of bootstrapping
-   * together with it -- which would fragment the 3 nodes across two different ensemble views
-   * instead of one.
-   *
-   * <p>Repeats a full cold start from scratch many times (rather than relying on any single run's
-   * scheduling luck) and asserts every single one converges to exactly one 3-member quorum: a
-   * leader with 2 synced followers, never a node stuck alone or a split ensemble.
+   * Starts every node of a fresh quorum concurrently: the first host in zkHost seeds a one-member
+   * ensemble while the others wait for it and then join at the same time (see {@code
+   * ZkContainer#awaitEnsembleToJoin}). Repeats this from scratch many times (rather than relying on
+   * any single run's scheduling luck) and asserts every run converges to exactly one 3-member
+   * quorum: a leader with 2 synced followers, never a node stuck alone or a split ensemble.
    */
   @Test
-  public void testRepeatedColdBootstrapConvergesConsistently() throws Exception {
+  public void testRepeatedParallelStartConvergesConsistently() throws Exception {
     final int iterations = 8;
     Path configPath = TEST_PATH().resolve("collection1").resolve("conf");
 
@@ -454,26 +452,20 @@ public class TestEmbeddedZkQuorum extends SolrCloudTestCase {
         assertEquals(
             "iteration " + iter + ": expected " + NUM_NODES + " nodes", NUM_NODES, jettys.size());
 
-        int leaderIndex = findZkLeaderIndex(jettys, 30);
-        assertTrue(
-            "iteration "
-                + iter
-                + ": no ZK leader found among "
-                + NUM_NODES
-                + " freshly cold-started nodes",
-            leaderIndex >= 0);
-
-        int syncedFollowers = zkSyncedFollowerCount(jettys.get(leaderIndex).getLocalPort() + 1000);
-        assertEquals(
-            "iteration "
-                + iter
-                + ": leader should have "
-                + (NUM_NODES - 1)
-                + " synced followers in a single "
-                + NUM_NODES
-                + "-member quorum, not a split ensemble or a node left stuck alone",
-            NUM_NODES - 1,
-            syncedFollowers);
+        // Every node's own ZK server must be serving the same 3-voter config. (mntr's leader
+        // metrics are unreliable here: all three servers share one JVM-wide metrics registry.)
+        Set<String> expected = null;
+        for (JettySolrRunner jetty : jettys) {
+          Set<String> voters = awaitVotersSeenBy(jetty.getLocalPort() + 1000, NUM_NODES, 30);
+          assertEquals(
+              "iteration " + iter + ": ZK on " + jetty.getLocalPort() + " voters " + voters,
+              NUM_NODES,
+              voters.size());
+          if (expected == null) {
+            expected = voters;
+          }
+          assertEquals("iteration " + iter + ": split ensemble", expected, voters);
+        }
       } finally {
         privateCluster.shutdown();
       }
@@ -792,6 +784,51 @@ public class TestEmbeddedZkQuorum extends SolrCloudTestCase {
    *
    * @return the leader's index, or -1 if no leader is found within the timeout
    */
+  /**
+   * Waits for the ZK server on {@code zkPort} to serve a config with {@code expectedVoters} voting
+   * members, and returns its voting members' {@code server.N=} lines (whatever it last served on
+   * timeout, or an empty set if it never served).
+   */
+  private static Set<String> awaitVotersSeenBy(int zkPort, int expectedVoters, int timeoutSeconds)
+      throws InterruptedException {
+    Set<String> voters = Set.of();
+    long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
+    while (System.nanoTime() < deadlineNanos) {
+      CountDownLatch connected = new CountDownLatch(1);
+      ZooKeeper zk = null;
+      try {
+        zk =
+            new ZooKeeper(
+                "127.0.0.1:" + zkPort,
+                10000,
+                event -> {
+                  if (event.getState() == Watcher.Event.KeeperState.SyncConnected) {
+                    connected.countDown();
+                  }
+                });
+        if (connected.await(5, TimeUnit.SECONDS)) {
+          String config = new String(zk.getConfig(false, null), StandardCharsets.UTF_8);
+          voters =
+              config
+                  .lines()
+                  .filter(line -> line.startsWith("server.") && line.contains(":participant"))
+                  .collect(Collectors.toSet());
+          if (voters.size() == expectedVoters) {
+            return voters;
+          }
+        }
+      } catch (IOException | KeeperException e) {
+        // not serving yet
+      } finally {
+        if (zk != null) {
+          zk.close();
+        }
+      }
+      Thread.sleep(200);
+    }
+    return voters;
+  }
+
   private static int findZkLeaderIndex(List<JettySolrRunner> jettys, int timeoutSeconds)
       throws InterruptedException {
     long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
@@ -821,22 +858,6 @@ public class TestEmbeddedZkQuorum extends SolrCloudTestCase {
   }
 
   /**
-   * Issues the ZK "mntr" four-letter word against {@code zkPort} and returns the value of
-   * zk_synced_followers (only meaningful on the leader), or -1 if absent/unparseable.
-   */
-  private static int zkSyncedFollowerCount(int zkPort) {
-    String value = mntr(zkPort).get("zk_synced_followers");
-    if (value == null) {
-      return -1;
-    }
-    try {
-      return Integer.parseInt(value);
-    } catch (NumberFormatException e) {
-      return -1;
-    }
-  }
-
-  /**
    * Issues the ZK "mntr" four-letter word against {@code zkPort} and returns its key/value pairs,
    * or an empty map if the port isn't reachable/serving yet.
    */
@@ -844,7 +865,9 @@ public class TestEmbeddedZkQuorum extends SolrCloudTestCase {
     Map<String, String> values = new HashMap<>();
     try (Socket socket = new Socket()) {
       socket.connect(new InetSocketAddress("127.0.0.1", zkPort), 1000);
-      socket.getOutputStream().write("mntr\n".getBytes(StandardCharsets.UTF_8));
+      // Exactly the 4 command bytes: ZooKeeper reads no more, and unread input left behind when
+      // it closes the socket turns the close into a reset that truncates the output.
+      socket.getOutputStream().write("mntr".getBytes(StandardCharsets.UTF_8));
       socket.getOutputStream().flush();
       try (BufferedReader reader =
           new BufferedReader(

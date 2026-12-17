@@ -88,6 +88,10 @@ Docker (Testcontainers) based tests are skipped if Docker isn't available.
 -Ptests.docker=false (or env var TESTS_DOCKER) skips them without contacting
 Docker; =true fails them if Docker is unavailable.
 
+The embedded ZooKeeper quorum suites in solr/core (listed in its build.gradle)
+run in their own JVMs, via a 'testEmbeddedZkQuorum' task that 'test' depends on
+and that honors the same --tests filters.
+
 
 Reiteration ("beasting")
 ------------------------

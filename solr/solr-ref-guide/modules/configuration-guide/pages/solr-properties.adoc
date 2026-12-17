@@ -146,9 +146,11 @@ NOTE: Properties marked with "!" indicate inverted meaning between pre Solr 10 a
 
 |solr.zookeeper.server.join.timeout.ms||15000|How long, in milliseconds, a node with the `zookeeper_quorum` role keeps trying to join a running embedded ZooKeeper ensemble: to connect to it and to have the ensemble accept it as a member.
 
+|solr.zookeeper.server.join.wait.ms||120000|How long, in milliseconds, a node with the `zookeeper_quorum` role that is not the first host in its connection string waits for a running embedded ZooKeeper ensemble to join before failing to start.
+
 |solr.zookeeper.server.quorum.port.offset||1010|Port offset from the Solr port to the embedded ZooKeeper quorum peer port when running in quorum mode. All nodes in the ensemble must use the same offset.
 
-|solr.zookeeper.server.quorum.wait.log.interval.ms||30000|How often, in milliseconds, a node with the `zookeeper_quorum` role logs that it is still waiting for a quorum to form.
+|solr.zookeeper.server.quorum.wait.log.interval.ms||30000|How often, in milliseconds, a restarted node with the `zookeeper_quorum` role logs that it is still waiting for a majority of its ensemble to come back.
 
 |===
 

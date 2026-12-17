@@ -27,6 +27,7 @@ import java.io.Reader;
 import java.io.StringReader;
 import java.lang.invoke.MethodHandles;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
@@ -97,17 +98,21 @@ public class ZkContainer {
   public static final int DEFAULT_ZK_ELECTION_PORT_OFFSET = 1020;
 
   // How long to wait for a quick TCP probe when deciding whether a zkHost peer is already
-  // serving (and thus whether we should join its ensemble via reconfig instead of bootstrapping).
+  // serving (and thus whether there is an ensemble to join via reconfig right now).
   private static final long ZK_JOIN_PROBE_TIMEOUT_MS =
       EnvUtils.getPropertyAsLong("solr.zookeeper.server.join.probe.timeout.ms", 1500L);
   // How long to wait for our ZooKeeperAdmin client to connect to the existing ensemble when
   // joining it.
   private static final long ZK_JOIN_CONNECT_TIMEOUT_MS =
       EnvUtils.getPropertyAsLong("solr.zookeeper.server.join.timeout.ms", 15000L);
+  // How long a node that must not seed a new ensemble waits for one to appear in zkHost (e.g.
+  // for the seed, the first host in zkHost, to start up) before giving up.
+  private static final long ZK_JOIN_WAIT_MS =
+      EnvUtils.getPropertyAsLong("solr.zookeeper.server.join.wait.ms", 120000L);
 
-  // How often to re-announce that this quorum node is still waiting for the rest of the
-  // ensemble to form, while cold-bootstrapping. Quorum mode's ZK connect timeout is a full day
-  // (see runAsQuorum below), so without a repeating message, the one-shot "Waiting for a
+  // How often to re-announce that this quorum node is still waiting for a majority of its
+  // persisted ensemble to come back. That wait's ZK connect timeout is a full day (see
+  // awaitPersistedQuorum below), so without a repeating message, the one-shot "Waiting for a
   // quorum" log line logged when the wait begins is easy to miss -- an operator attaching
   // minutes or hours later sees only raw ZooKeeper/Curator connection-retry noise, which reads
   // identically to a genuinely broken deployment.
@@ -151,6 +156,9 @@ public class ZkContainer {
 
     String zookeeperHost = config.getZkHost();
     final var solrHome = cc.getSolrHome();
+    // Only a node rejoining its persisted membership may have to wait for others to come back;
+    // a seeded or joined node is part of a serving ensemble by the time we connect to it.
+    boolean awaitPersistedQuorum = false;
     // runAsQuorum takes precedence: the zookeeper_quorum node role alone is sufficient to start
     // embedded ZK in quorum mode — no need to also set solr.zookeeper.server.enabled=true.
     // zkServerEnabled is only used for legacy standalone embedded ZK (bin/solr -c without ZK_HOST).
@@ -264,15 +272,12 @@ public class ZkContainer {
             "Unable to determine ZK 'myid' for target " + targetConnStringSection);
       }
 
-      // If any OTHER peer in zkHost is already a genuinely serving ensemble member, we're
-      // joining an ensemble that's already up and running (e.g. growing it later) rather than
-      // cold-bootstrapping a brand-new one alongside our peers (the typical case when all nodes
-      // in zkHost start up together). Detection and join are a single atomic attempt against
-      // every other peer at once -- a cold-starting sibling may have its ZK port open yet still
-      // be alone and unable to serve requests (no leader elected among its own static peers
-      // yet), so a plain "is the port open" probe can't reliably tell bootstrap and join apart;
-      // only a successful getConfig() call (which requires a functioning, leader-having server)
-      // can. Giving the ZK client every other peer at once (rather than trying one at a time
+      // An ensemble only ever grows by live joins. A starting node joins the running ensemble
+      // reachable through zkHost, rejoins the membership it last committed to, or -- only if it
+      // is the FIRST host in zkHost and no other peer is up -- seeds a new one-member ensemble.
+      // Every other node waits for an ensemble to join rather than forming its own, so nodes
+      // started together converge on the seed's ensemble instead of splitting into several.
+      // Giving the ZK client every other peer at once (rather than trying one at a time
       // ourselves) also means it transparently fails over to another live member if the one it
       // first connects to dies mid-join.
       final ZkQuorumPeer self = peers.get(myId - 1);
@@ -290,9 +295,17 @@ public class ZkContainer {
         // answers does a restarting node fall back to the membership it last committed to, since
         // zkHost goes stale as nodes join. Files on disk may describe an ensemble that no longer
         // exists, and rejoining that one while a live ensemble runs would leave this node rejected.
-        final ZkJoinPlan joinPlan = planJoinExistingEnsemble(otherPeers, self);
+        ZkJoinPlan joinPlan = planJoinExistingEnsemble(otherPeers, self, myId);
         final PersistedMembership persisted =
             joinPlan == null ? readPersistedMembership(zkConfDir, zkDataDir, zkPort) : null;
+        if (joinPlan == null && persisted == null) {
+          if (myId == 1 && !anyPeerRunningZk(otherPeers)) {
+            log.info("Seeding a new one-member ZooKeeper ensemble as server.1");
+          } else {
+            joinPlan = awaitEnsembleToJoin(otherPeers, self, myId, peers.get(0));
+          }
+        }
+        awaitPersistedQuorum = joinPlan == null && persisted != null;
 
         if (joinPlan != null) {
           zooCfgContents = zooCfgContents + joinPlan.serverLines();
@@ -308,22 +321,7 @@ public class ZkContainer {
           zooCfgContents = zooCfgContents + persisted.serverLines();
           myId = persisted.myId();
         } else {
-          for (int i = 0; i < peers.size(); i++) {
-            final ZkQuorumPeer peer = peers.get(i);
-            zooCfgContents =
-                zooCfgContents
-                    + "server."
-                    + (i + 1)
-                    + "="
-                    + peer.host()
-                    + ":"
-                    + peer.quorumPort()
-                    + ":"
-                    + peer.leaderPort()
-                    + ":participant;"
-                    + peer.clientPort()
-                    + "\n";
-          }
+          zooCfgContents = zooCfgContents + serverLine(myId, self) + "\n";
         }
 
         if (joinPlan != null && joinPlan.joiningServer() != null) {
@@ -359,7 +357,7 @@ public class ZkContainer {
         closeEmbeddedZkServer(e);
         throw new ZooKeeperException(
             SolrException.ErrorCode.SERVER_ERROR,
-            "IOException bootstrapping zk quorum instance",
+            "Exception starting embedded zk quorum instance",
             e);
       }
     } else if (zkServerEnabled) {
@@ -433,7 +431,7 @@ public class ZkContainer {
       try {
         // If this is an ensemble, allow for a long connect time for other servers to come up
         ScheduledExecutorService quorumWaitLogger = null;
-        if (runAsQuorum) {
+        if (awaitPersistedQuorum) {
           zkClientConnectTimeout = 24 * 60 * 60 * 1000; // 1 day for embedded quorum
           log.info("Zookeeper client={} (quorum mode)  Waiting for a quorum.", zookeeperHost);
           quorumWaitLogger = startQuorumWaitLogger(zookeeperHost);
@@ -810,21 +808,20 @@ public class ZkContainer {
    * Attempts, in one atomic step, to detect whether any of {@code otherPeers} is part of a
    * genuinely live, already-serving ensemble and, if so, join it by asking it (via dynamic
    * reconfiguration) to add us as a new voting member. Returns {@code null} if none of {@code
-   * otherPeers} is reachable, or reachable but not actually serving yet (e.g. a sibling that's
-   * itself mid cold-bootstrap, with no leader elected among its own static peers) -- the caller
-   * should treat that the same as "no live ensemble to join" and fall back to cold-bootstrapping
-   * alongside every peer in zkHost instead. Requires the existing ensemble's members to have been
-   * started with {@code reconfigEnabled=true} (the default for quorum nodes started by this class).
+   * otherPeers} is reachable, or reachable but not actually serving yet (e.g. a member waiting for
+   * a majority of its persisted ensemble to return). New members take {@code preferredId} unless
+   * another member holds it. Requires the existing ensemble's members to have been started with
+   * {@code reconfigEnabled=true} (the default for quorum nodes started by this class).
    *
    * <p>{@code otherPeers} is given to the ZK client as a single multi-host connect string rather
    * than tried one at a time ourselves, so the client's own built-in failover transparently picks
    * another live member if the one it first connects to dies partway through the join.
    */
-  private ZkJoinPlan planJoinExistingEnsemble(List<ZkQuorumPeer> otherPeers, ZkQuorumPeer self)
-      throws Exception {
-    // A single-node zkHost (bootstrapping a 1-node quorum, meant to grow via later live joins)
-    // has no other peers to check at all -- vacuously "none of otherPeers is reachable", so fall
-    // straight through to cold-bootstrap. Skipping this would otherwise build an empty ZK
+  private ZkJoinPlan planJoinExistingEnsemble(
+      List<ZkQuorumPeer> otherPeers, ZkQuorumPeer self, int preferredId) throws Exception {
+    // A single-node zkHost (seeding a 1-node quorum, meant to grow via later live joins) has no
+    // other peers to check at all -- vacuously "none of otherPeers is reachable". Skipping this
+    // would otherwise build an empty ZK
     // connect string below, which ZooKeeperAdmin's constructor rejects outright
     // (StaticHostProvider: "A HostProvider may not be empty!"), aborting Solr's startup entirely.
     if (otherPeers.isEmpty()) {
@@ -833,7 +830,7 @@ public class ZkContainer {
 
     final String connectString = connectString(otherPeers);
     // Bound how long we wait to find out whether this peer is reachable at all right now --
-    // kept short so cold-bootstrap (where siblings aren't up yet) isn't needlessly delayed; a
+    // kept short so seeding (where siblings aren't up yet) isn't needlessly delayed; a
     // genuinely live ensemble member will typically respond almost immediately.
     final ZooKeeperAdmin admin = connectAdmin(connectString, ZK_JOIN_PROBE_TIMEOUT_MS);
     if (admin == null) {
@@ -844,8 +841,8 @@ public class ZkContainer {
       try {
         currentConfig = new String(admin.getConfig(false, new Stat()), StandardCharsets.UTF_8);
       } catch (Exception e) {
-        // Connected, but couldn't read the dynamic config -- most likely this peer is itself
-        // mid cold-bootstrap and hasn't elected a leader yet, so it can't service requests.
+        // Connected, but couldn't read the dynamic config -- most likely this peer is waiting
+        // for a quorum and hasn't elected a leader yet, so it can't service requests.
         if (log.isDebugEnabled()) {
           log.debug(
               "Peer {} is reachable but not serving yet, not joining it: {}",
@@ -870,24 +867,19 @@ public class ZkContainer {
         return new ZkJoinPlan(existingId, extractServerLines(currentConfig), null);
       }
 
+      // Take our position in zkHost as our id, so nodes joining at the same time get distinct
+      // ids; fall back to the next free id if a different member already holds it.
       int maxId = 0;
+      boolean preferredIdTaken = false;
       for (String line : currentConfig.split("\n")) {
         if (line.startsWith("server.")) {
-          maxId = Math.max(maxId, Integer.parseInt(line.substring(7, line.indexOf('='))));
+          final int id = Integer.parseInt(line.substring(7, line.indexOf('=')));
+          maxId = Math.max(maxId, id);
+          preferredIdTaken |= id == preferredId;
         }
       }
-      final int newId = maxId + 1;
-      final String joiningServer =
-          "server."
-              + newId
-              + "="
-              + self.host()
-              + ":"
-              + self.quorumPort()
-              + ":"
-              + self.leaderPort()
-              + ":participant;"
-              + self.clientPort();
+      final int newId = preferredIdTaken ? maxId + 1 : preferredId;
+      final String joiningServer = serverLine(newId, self);
 
       log.info("Joining existing ZK ensemble at {} as server.{}", connectString, newId);
       // Seed our own static config with the ensemble's current members plus ourselves; the
@@ -928,7 +920,8 @@ public class ZkContainer {
           admin.reconfigure(List.of(joiningServer), null, null, -1, new Stat());
           log.info("Joined ZK ensemble at {} as {}", connectString, joiningServer);
           return;
-        } catch (KeeperException.NewConfigNoQuorum e) {
+        } catch (KeeperException.NewConfigNoQuorum | KeeperException.ReconfigInProgress e) {
+          // ReconfigInProgress: another node is joining at the same moment; ours goes next.
           if (System.nanoTime() >= deadlineNanos) {
             throw e;
           }
@@ -944,6 +937,83 @@ public class ZkContainer {
     } finally {
       closeQuietly(admin);
     }
+  }
+
+  /**
+   * Waits up to {@link #ZK_JOIN_WAIT_MS} for a running ensemble to appear among {@code otherPeers},
+   * for a node that must not seed one itself.
+   *
+   * @throws TimeoutException if none appears in time
+   */
+  private ZkJoinPlan awaitEnsembleToJoin(
+      List<ZkQuorumPeer> otherPeers, ZkQuorumPeer self, int myId, ZkQuorumPeer seed)
+      throws Exception {
+    if (log.isInfoEnabled()) {
+      log.info(
+          "No running ZooKeeper ensemble at {} yet; waiting up to {}ms for one to join"
+              + " (only {}:{}, the first host in zkHost, starts a new ensemble)",
+          connectString(otherPeers),
+          ZK_JOIN_WAIT_MS,
+          seed.host(),
+          seed.clientPort());
+    }
+    final long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ZK_JOIN_WAIT_MS);
+    while (System.nanoTime() < deadlineNanos) {
+      Thread.sleep(1000);
+      final ZkJoinPlan plan = planJoinExistingEnsemble(otherPeers, self, myId);
+      if (plan != null) {
+        return plan;
+      }
+    }
+    throw new TimeoutException(
+        "No running ZooKeeper ensemble to join at "
+            + connectString(otherPeers)
+            + " after "
+            + ZK_JOIN_WAIT_MS
+            + "ms. Only the first host in zkHost ("
+            + seed.host()
+            + ":"
+            + seed.clientPort()
+            + ") starts a new ensemble; start it first, or raise"
+            + " solr.zookeeper.server.join.wait.ms.");
+  }
+
+  /**
+   * Whether a ZooKeeper server runs on any of {@code peers}' client ports, serving or not (e.g. a
+   * member waiting for its persisted ensemble). Asks with {@code ruok} rather than just connecting,
+   * since some other process may hold the port.
+   */
+  private static boolean anyPeerRunningZk(List<ZkQuorumPeer> peers) {
+    for (ZkQuorumPeer peer : peers) {
+      try (Socket socket = new Socket()) {
+        socket.connect(
+            new InetSocketAddress(peer.host(), peer.clientPort()), (int) ZK_JOIN_PROBE_TIMEOUT_MS);
+        socket.setSoTimeout((int) ZK_JOIN_PROBE_TIMEOUT_MS);
+        socket.getOutputStream().write("ruok".getBytes(StandardCharsets.UTF_8));
+        socket.getOutputStream().flush();
+        final byte[] reply = socket.getInputStream().readNBytes(4);
+        if ("imok".equals(new String(reply, StandardCharsets.UTF_8))) {
+          return true;
+        }
+      } catch (IOException e) {
+        // no ZooKeeper there
+      }
+    }
+    return false;
+  }
+
+  /** The {@code server.N=} dynamic-config line for {@code peer} as voting member {@code id}. */
+  private static String serverLine(int id, ZkQuorumPeer peer) {
+    return "server."
+        + id
+        + "="
+        + peer.host()
+        + ":"
+        + peer.quorumPort()
+        + ":"
+        + peer.leaderPort()
+        + ":participant;"
+        + peer.clientPort();
   }
 
   private static String connectString(List<ZkQuorumPeer> peers) {

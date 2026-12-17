@@ -224,3 +224,33 @@ dependencies {
   cliDocsRuntime files(sourceSets.main.output.classesDirs)
   cliDocsRuntime files(sourceSets.main.output.resourcesDir)
 }
+
+// Embedded ZooKeeper quorum suites need zookeeper.skipACL=yes for live joins. ZooKeeper reads it
+// once per JVM, when its server classes load, so a suite that started a ZkTestServer earlier in a
+// shared JVM leaves it off. Run these suites in their own JVMs, with it set from the start.
+def embeddedZkQuorumSuites = [
+    'org/apache/solr/cloud/TestEmbeddedZkQuorum',
+    'org/apache/solr/handler/admin/api/ZooKeeperEnsembleAPITest',
+].collectMany { [it + '.class', it + '$*.class'] }
+
+def testEmbeddedZkQuorum = tasks.register('testEmbeddedZkQuorum', Test) {
+  description = 'Runs the embedded ZooKeeper quorum test suites in their own JVMs.'
+  group = 'verification'
+  testClassesDirs = sourceSets.test.output.classesDirs
+  classpath = sourceSets.test.runtimeClasspath
+  include embeddedZkQuorumSuites
+  systemProperty 'zookeeper.skipACL', 'yes'
+  // Honor --tests given to the test task (as CI's package slices and developers do).
+  def testFilter = tasks.named('test').map { it.filter }
+  doFirst {
+    def patterns = testFilter.get().commandLineIncludePatterns
+    if (!patterns.isEmpty()) {
+      filter.commandLineIncludePatterns = patterns
+    }
+  }
+}
+
+tasks.named('test') {
+  exclude embeddedZkQuorumSuites
+  dependsOn testEmbeddedZkQuorum
+}
