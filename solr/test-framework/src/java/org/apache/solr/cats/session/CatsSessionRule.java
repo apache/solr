@@ -99,6 +99,11 @@ public final class CatsSessionRule<E extends CatsHarnessEnv> implements TestRule
   private CliSession classSession;
   private CliSession session;
 
+  // The last closed class scope's environment and transcript, for a class-failure snapshot taken
+  // after its teardown has stopped (and so flushed) everything it started.
+  private E closedEnv;
+  private String closedClassTranscript;
+
   /**
    * @param envForClass resolves the environment for one test class
    * @param program what the sessions drive: how one of its processes is found, stopped and cleaned
@@ -181,7 +186,9 @@ public final class CatsSessionRule<E extends CatsHarnessEnv> implements TestRule
     } finally {
       if (classSession != null) {
         classSession.recordOutcome(outcome);
+        closedClassTranscript = classSession.transcript().text();
       }
+      closedEnv = env;
       classSession = null;
     }
     try {
@@ -244,6 +251,9 @@ public final class CatsSessionRule<E extends CatsHarnessEnv> implements TestRule
           throw failure;
         } finally {
           closeClass(outcome);
+          if (outcome != null) {
+            saveClassFailure(description.getTestClass(), outcome);
+          }
         }
       }
     };
@@ -407,21 +417,40 @@ public final class CatsSessionRule<E extends CatsHarnessEnv> implements TestRule
     if (failure instanceof AssumptionViolatedException) {
       return;
     }
-    Path target =
-        env.failureDir()
-            .resolve(
-                description.getTestClass().getSimpleName() + "-" + description.getMethodName());
+    writeSnapshot(
+        env,
+        description.getTestClass().getSimpleName() + "-" + description.getMethodName(),
+        session.transcript().text());
+  }
+
+  /**
+   * Snapshots a failed class scope -- its class setup, say -- as {@code <Class>-classMethod}, from
+   * the class scope {@link #closeClass} last closed. A base class that drives the class scope from
+   * its own {@code @BeforeClass}/{@code @AfterClass} calls this from a {@code @ClassRule}, which
+   * learns of the failure only once {@code @AfterClass} has run.
+   */
+  public void saveClassFailure(Class<?> testClass, Throwable failure) {
+    if (failure instanceof AssumptionViolatedException || closedEnv == null) {
+      return;
+    }
+    writeSnapshot(
+        closedEnv,
+        testClass.getSimpleName() + "-classMethod",
+        closedClassTranscript != null ? closedClassTranscript : "");
+  }
+
+  private void writeSnapshot(E snapshotEnv, String name, String transcript) {
+    Path target = snapshotEnv.failureDir().resolve(name);
     try {
       if (Files.exists(target)) {
         CatsFiles.rm(target);
       }
       Files.createDirectories(target);
       for (Function<E, Path> dir : snapshotDirs) {
-        Path source = dir.apply(env);
+        Path source = dir.apply(snapshotEnv);
         copyRecursively(source, target.resolve(source.getFileName().toString()));
       }
-      Files.writeString(
-          target.resolve("transcript.log"), session.transcript().text(), StandardCharsets.UTF_8);
+      Files.writeString(target.resolve("transcript.log"), transcript, StandardCharsets.UTF_8);
       System.err.println("Snapshot of the failed test is at: " + target);
     } catch (IOException e) {
       log.warn("Could not write failure snapshot to {}", target, e);
