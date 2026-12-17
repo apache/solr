@@ -1,0 +1,12 @@
+title: >
+  Grouping on an EnumFieldType field now returns the enum names as group values instead of their
+  index numbers, and distributed grouping on such a field no longer fails with a ClassCastException.
+type: fixed
+authors:
+  - name: Adrian Antal
+    nick: aadrian
+  - name: Tomás Fernández Löbbe
+  - name: Christine Poerschke
+links:
+  - name: SOLR-16750
+    url: https://issues.apache.org/jira/browse/SOLR-16750
