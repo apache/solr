@@ -321,9 +321,20 @@ public final class SchemaField extends FieldProperties implements IndexableField
    * holds the field's metadata as a map (e.g. parsed JSON).
    */
   static SchemaField create(String name, FieldType ft, Map<String, ?> props) {
+    return create(name, ft, props, Map.of());
+  }
+
+  /**
+   * Like {@link #create(String, FieldType, Map)}, for a field that Solr derives {@code solr:}
+   * metadata for. The metadata may repeat the derived entries; other values for them are rejected.
+   *
+   * @param derived the field's derived entries, see {@link IndexSchema#getDerivedMetadata(String)}
+   */
+  static SchemaField create(
+      String name, FieldType ft, Map<String, ?> props, Map<String, Object> derived) {
     Map<String, Object> args = new HashMap<>(props);
     Object meta = args.remove(SchemaMetadata.META);
-    return create(name, ft, args, SchemaMetadata.fromObject(meta, "field '" + name + "'"));
+    return create(name, ft, args, SchemaMetadata.fromObject(meta, "field '" + name + "'", derived));
   }
 
   /** Creates a field from declared properties and metadata. */
@@ -473,6 +484,15 @@ public final class SchemaField extends FieldProperties implements IndexableField
    */
   public SimpleOrderedMap<Object> getNamedPropertyValues(
       boolean showDefaults, boolean includeMetadata) {
+    return getNamedPropertyValues(showDefaults, includeMetadata, Map.of());
+  }
+
+  /**
+   * Like {@link #getNamedPropertyValues(boolean, boolean)}, and with metadata included, adds the
+   * given derived entries after the stored metadata.
+   */
+  SimpleOrderedMap<Object> getNamedPropertyValues(
+      boolean showDefaults, boolean includeMetadata, Map<String, Object> derived) {
     SimpleOrderedMap<Object> properties = new SimpleOrderedMap<>();
     properties.add(FIELD_NAME, getName());
     properties.add(TYPE_NAME, getType().getTypeName());
@@ -519,8 +539,8 @@ public final class SchemaField extends FieldProperties implements IndexableField
         }
       }
     }
-    if (includeMetadata && !metadata.isEmpty()) {
-      properties.add(SchemaMetadata.META, metadata.toMap());
+    if (includeMetadata && !(metadata.isEmpty() && derived.isEmpty())) {
+      properties.add(SchemaMetadata.META, metadata.toMap(derived));
     }
     return properties;
   }
