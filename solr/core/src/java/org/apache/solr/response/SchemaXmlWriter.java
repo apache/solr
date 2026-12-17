@@ -25,14 +25,15 @@ import java.lang.invoke.MethodHandles;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
 import org.apache.lucene.util.UnicodeUtil;
 import org.apache.solr.common.SolrDocument;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
-import org.apache.solr.common.util.XML;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.request.SolrQueryRequestBase;
 import org.apache.solr.schema.FieldType;
@@ -44,6 +45,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
+ * Writes a schema as {@code schema.xml}. Unlike the {@code wt=xml} response writer, it preserves
+ * every string it writes: characters that XML 1.0 cannot store are rejected with a {@link
+ * SolrException} with code {@code BAD_REQUEST}, and whitespace that an XML parser would normalize
+ * is written as a character reference.
+ *
+ * @see <a href="https://www.w3.org/TR/xml/#charsets">XML 1.0, section 2.2 Characters</a>
  * @lucene.internal
  */
 public class SchemaXmlWriter extends TextResponseWriter {
@@ -54,6 +61,9 @@ public class SchemaXmlWriter extends TextResponseWriter {
       "<!-- Solr managed schema - automatically generated - DO NOT EDIT -->".toCharArray();
 
   private boolean emitManagedSchemaDoNotEditWarning = false;
+
+  // What is being written, for error messages
+  private String context = "schema";
 
   public void setEmitManagedSchemaDoNotEditWarning(boolean emitManagedSchemaDoNotEditWarning) {
     this.emitManagedSchemaDoNotEditWarning = emitManagedSchemaDoNotEditWarning;
@@ -90,8 +100,10 @@ public class SchemaXmlWriter extends TextResponseWriter {
     Map<String, Object> schemaProperties =
         (Map<String, Object>) rsp.getValues().get(IndexSchema.SCHEMA);
 
+    final String schemaName = schemaProperties.get(IndexSchema.NAME).toString();
+    context = IndexSchema.SCHEMA + " '" + schemaName + "'";
     openStartTag(IndexSchema.SCHEMA);
-    writeAttr(IndexSchema.NAME, schemaProperties.get(IndexSchema.NAME).toString());
+    writeAttr(IndexSchema.NAME, schemaName);
     writeAttr(IndexSchema.VERSION, schemaProperties.get(IndexSchema.VERSION).toString());
     closeStartTag(false);
     incLevel();
@@ -107,7 +119,7 @@ public class SchemaXmlWriter extends TextResponseWriter {
       } else if (schemaPropName.equals(IndexSchema.UNIQUE_KEY)) {
         openStartTag(IndexSchema.UNIQUE_KEY);
         closeStartTag(false);
-        writer.write(val.toString());
+        writeEscaped(val.toString(), null);
         endTag(IndexSchema.UNIQUE_KEY, false);
       } else if (schemaPropName.equals(IndexSchema.SIMILARITY)) {
         writeSimilarity((SimpleOrderedMap<Object>) val);
@@ -145,6 +157,8 @@ public class SchemaXmlWriter extends TextResponseWriter {
   @SuppressWarnings({"unchecked"})
   private void writeField(String tag, SimpleOrderedMap<Object> fieldProperties) throws IOException {
     Map<String, Object> meta = null;
+    final String outerContext = context;
+    context = tag + " '" + fieldProperties.get(NAME) + "'";
     openStartTag(tag);
     for (Entry<String, Object> fieldProperty : fieldProperties) {
       if (SchemaMetadata.META.equals(fieldProperty.getKey())) {
@@ -162,6 +176,7 @@ public class SchemaXmlWriter extends TextResponseWriter {
       decLevel();
       endTag(tag);
     }
+    context = outerContext;
   }
 
   /**
@@ -188,13 +203,21 @@ public class SchemaXmlWriter extends TextResponseWriter {
     return UnicodeUtil.calcUTF16toUTF8Length(xml, 0, xml.length());
   }
 
+  /** Writes a value, naming it with {@code what} and {@code name} in an error message. */
+  private void writeValIn(String what, String name, Object val) throws IOException {
+    final String outerContext = context;
+    context = outerContext + ", " + what + " '" + name + "'";
+    writeVal(name, val);
+    context = outerContext;
+  }
+
   /** Writes a {@code <meta>} element with typed children. */
   private void writeMeta(Map<String, Object> meta) throws IOException {
     openStartTag(SchemaMetadata.META);
     closeStartTag(false);
     incLevel();
     for (Entry<String, Object> entry : meta.entrySet()) {
-      writeVal(entry.getKey(), escapePropertyRefs(entry.getValue()));
+      writeValIn("meta entry", entry.getKey(), escapePropertyRefs(entry.getValue()));
     }
     decLevel();
     endTag(SchemaMetadata.META);
@@ -226,6 +249,7 @@ public class SchemaXmlWriter extends TextResponseWriter {
   @SuppressWarnings({"unchecked"})
   private void writeFieldTypes(List<SimpleOrderedMap<Object>> fieldTypePropertiesList)
       throws IOException {
+    final String outerContext = context;
     for (SimpleOrderedMap<Object> fieldTypeProperties : fieldTypePropertiesList) {
       SimpleOrderedMap<Object> analyzerProperties = null;
       SimpleOrderedMap<Object> indexAnalyzerProperties = null;
@@ -233,6 +257,7 @@ public class SchemaXmlWriter extends TextResponseWriter {
       SimpleOrderedMap<Object> multiTermAnalyzerProperties = null;
       SimpleOrderedMap<Object> perFieldSimilarityProperties = null;
       Map<String, Object> metaProperties = null;
+      context = IndexSchema.FIELD_TYPE + " '" + fieldTypeProperties.get(NAME) + "'";
       openStartTag(IndexSchema.FIELD_TYPE);
 
       for (Entry<String, Object> fieldTypeProperty : fieldTypeProperties) {
@@ -287,6 +312,7 @@ public class SchemaXmlWriter extends TextResponseWriter {
         endTag(IndexSchema.FIELD_TYPE);
       }
     }
+    context = outerContext;
   }
 
   private void writeSimilarity(SimpleOrderedMap<Object> similarityProperties) throws IOException {
@@ -299,7 +325,7 @@ public class SchemaXmlWriter extends TextResponseWriter {
       incLevel();
       for (Entry<String, Object> entry : similarityProperties) {
         if (!SimilarityFactory.CLASS_NAME.equals(entry.getKey())) {
-          writeVal(entry.getKey(), entry.getValue());
+          writeValIn("similarity parameter", entry.getKey(), entry.getValue());
         }
       }
       decLevel();
@@ -406,15 +432,91 @@ public class SchemaXmlWriter extends TextResponseWriter {
 
   public void writeAttr(String name, String val, boolean escape) throws IOException {
     if (val != null) {
+      if (!isXmlName(name)) {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST,
+            context + ": attribute name '" + name + "' cannot be stored in the schema");
+      }
       writer.write(' ');
       writer.write(name);
       writer.write("=\"");
       if (escape) {
-        XML.escapeAttributeValue(val, writer);
+        writeEscaped(val, name);
       } else {
         writer.write(val);
       }
       writer.write('"');
+    }
+  }
+
+  /** Whether a string is usable as an XML name; a bit stricter than the XML 1.0 specification. */
+  private static boolean isXmlName(String name) {
+    int[] codePoints = name.codePoints().toArray();
+    if (codePoints.length == 0) {
+      return false;
+    }
+    for (int i = 0; i < codePoints.length; i++) {
+      int cp = codePoints[i];
+      boolean ok =
+          cp == '_'
+              || cp == ':'
+              || Character.isLetter(cp)
+              || (i > 0 && (cp == '-' || cp == '.' || Character.isDigit(cp)));
+      if (!ok) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** Whether XML 1.0 can store the code point. */
+  private static boolean isXmlChar(int cp) {
+    return cp == 0x9
+        || cp == 0xA
+        || cp == 0xD
+        || (cp >= 0x20 && cp <= 0xD7FF)
+        || (cp >= 0xE000 && cp <= 0xFFFD)
+        || (cp >= 0x10000 && cp <= 0x10FFFF);
+  }
+
+  /** Fails with a 400 if the string has a character that XML 1.0 cannot store. */
+  private void checkXmlChars(String val, String attribute) {
+    val.codePoints()
+        .filter(cp -> !isXmlChar(cp))
+        .findFirst()
+        .ifPresent(
+            cp -> {
+              throw new SolrException(
+                  SolrException.ErrorCode.BAD_REQUEST,
+                  context
+                      + (attribute == null ? "" : ", attribute '" + attribute + "'")
+                      + String.format(
+                          Locale.ROOT, ": character U+%04X cannot be stored in the schema", cp));
+            });
+  }
+
+  /**
+   * Writes a string as an attribute value, or as element text if {@code attribute} is null. The XML
+   * parser turns a raw carriage return into a newline, and in an attribute value a raw tab or
+   * newline into a space, so these are written as character references.
+   *
+   * @param attribute the name of the attribute, or null for element text
+   */
+  private void writeEscaped(String val, String attribute) throws IOException {
+    checkXmlChars(val, attribute);
+    final boolean text = attribute == null;
+    for (int i = 0; i < val.length(); i++) {
+      char ch = val.charAt(i);
+      switch (ch) {
+        case '&' -> writer.write("&amp;");
+        case '<' -> writer.write("&lt;");
+        case '\r' -> writer.write("&#13;");
+        case '>' -> writer.write(text ? "&gt;" : ">");
+        case '"' -> writer.write(text ? "\"" : "&quot;");
+        case '\t' -> writer.write(text ? "\t" : "&#9;");
+        case '\n' -> writer.write(text ? "\n" : "&#10;");
+        default -> writer.write(ch);
+      }
     }
   }
 
@@ -571,7 +673,7 @@ public class SchemaXmlWriter extends TextResponseWriter {
     if (contentLen == 0) return;
 
     if (escape) {
-      XML.escapeCharData(val, writer);
+      writeEscaped(val, null);
     } else {
       writer.write(val, 0, contentLen);
     }

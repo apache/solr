@@ -241,6 +241,8 @@ An atomic update operation is performed using this In-Place approach only when t
 * the `\_version_` field is also a non-indexed, non-stored single valued docValues field; and,
 * copy targets of updated fields, if any, are also non-indexed, non-stored single valued numeric docValues fields.
 
+By default an in-place update rewrites the field's doc-values column in each affected segment; see xref:configuration-guide:index-segments-merging.adoc#maxdocvaluesoverlays[maxDocValuesOverlays] to write only the updated documents.
+
 To use in-place updates, add a modifier to the field that needs to be updated.
 The content can be updated or incremented/decremented.
 

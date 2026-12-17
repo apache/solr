@@ -29,6 +29,7 @@ import org.openqa.selenium.JavascriptExecutor;
 public class AdminUiNodePickerTest extends AdminUiTestBase {
 
   private static final By DASHBOARD_NODE = By.cssSelector("#content #index .node dd");
+  private static final String CORE_COLLECTION = "pickercore";
 
   @Before
   public void clearPersistedNodeSelection() {
@@ -112,6 +113,25 @@ public class AdminUiNodePickerTest extends AdminUiTestBase {
     waitFor(By.cssSelector("#java-properties li"));
     waitForTextContains(By.cssSelector("#selected-node-badge .badge-value"), remoteNode);
     assertTrue(waitFor(By.id("selected-node-badge")).getAttribute("class").contains("remote"));
+    assertNoSevereConsoleErrors();
+  }
+
+  @Test
+  public void testCorePageWithoutNodeSelectionTargetsLocalNode() throws Exception {
+    createFixtureCollection(CORE_COLLECTION, 1, 1);
+    String coreName = coreNameOnNode0(CORE_COLLECTION);
+    String localNode = cluster.getJettySolrRunner(0).getNodeName();
+
+    // Boot the app directly on the core page with no node selected (cleared in @Before), as a
+    // bookmark or a fresh login does; openPage() would pick the local node first.
+    driver.get(baseUrl + "/index.html#/" + coreName + "/plugins");
+    driver.navigate().refresh();
+
+    waitFor(By.cssSelector("#plugins #navigation a[rel]"));
+    assertFalse(
+        "a core page should not ask for a node",
+        driver.findElement(By.id("select-node-prompt")).isDisplayed());
+    waitForTextContains(By.id("node_selector_select_chosen"), localNode);
     assertNoSevereConsoleErrors();
   }
 

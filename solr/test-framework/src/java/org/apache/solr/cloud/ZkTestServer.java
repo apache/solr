@@ -107,6 +107,7 @@ public class ZkTestServer {
     private volatile ZooKeeperServer zooKeeperServer;
     private volatile LimitViolationAction violationReportAction = LimitViolationAction.REPORT;
     private volatile WatchLimiter limiter = new WatchLimiter(1, LimitViolationAction.IGNORE);
+    private volatile int sessionTrackerServerId = 1;
 
     private class WatchLimit {
       private long limit;
@@ -275,6 +276,7 @@ public class ZkTestServer {
                 config.getClientPortListenBacklog(),
                 new TestZKDatabase(ftxn, limiter),
                 "");
+        zooKeeperServer.setCreateSessionTrackerServerId(sessionTrackerServerId);
         cnxnFactory = new NIOServerCnxnFactory();
         cnxnFactory.configure(config.getClientPortAddress(), config.getMaxClientCnxns());
         cnxnFactory.startup(zooKeeperServer);
@@ -358,6 +360,10 @@ public class ZkTestServer {
 
     public void setViolationReportAction(LimitViolationAction violationReportAction) {
       this.violationReportAction = violationReportAction;
+    }
+
+    public void setSessionTrackerServerId(int sessionTrackerServerId) {
+      this.sessionTrackerServerId = sessionTrackerServerId;
     }
 
     public WatchLimiter getLimiter() {
@@ -612,6 +618,15 @@ public class ZkTestServer {
 
   public void setViolationReportAction(LimitViolationAction violationReportAction) {
     zkServer.setViolationReportAction(violationReportAction);
+  }
+
+  /**
+   * Sets the server ID this standalone server uses to generate session IDs; call before {@link
+   * #run()}. ZooKeeper puts it into the top 8 bits of each session ID, so a value of 128 or more
+   * gives negative session IDs, as on an ensemble with such a {@code myid}. Default: 1.
+   */
+  public void setSessionTrackerServerId(int sessionTrackerServerId) {
+    zkServer.setSessionTrackerServerId(sessionTrackerServerId);
   }
 
   public ZKServerMain.WatchLimiter getLimiter() {

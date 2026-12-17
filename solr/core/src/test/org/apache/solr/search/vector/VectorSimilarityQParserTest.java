@@ -114,6 +114,19 @@ public class VectorSimilarityQParserTest extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void retrievalOnlyField_shouldRejectVectorSimilarityWithAndWithoutPreFilter() {
+    for (String filter : new String[] {"", " preFilter='id:1'"}) {
+      assertQEx(
+          "Vector similarity queries should reject retrieval-only fields",
+          "Vector query parsers require indexed=true for field 'vector_raw_only'",
+          req(
+              CommonParams.Q,
+              "{!vectorSimilarity f=vector_raw_only minReturn=0.8" + filter + "}[1,2,3,4]"),
+          SolrException.ErrorCode.BAD_REQUEST);
+    }
+  }
+
+  @Test
   public void incorrectVectorFieldType_shouldThrowException() {
     String vectorToSearch = "[1.0, 2.0, 3.0, 4.0]";
 

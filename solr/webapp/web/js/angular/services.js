@@ -30,9 +30,10 @@ function newV2Api(apiName) {
 
 solrAdminServices.factory('Metrics',
   ['$resource', 'PrometheusParser', function($resource, PrometheusParser) {
-    return $resource('admin/metrics', {"wt":"prometheus", "node": "@node", "_":Date.now()}, {
+    return $resource('/api/metrics', {"node": "@node", "_":Date.now()}, {
       get: {
         method: 'GET',
+        headers: {'Accept': 'text/plain'},
         transformResponse: function(data) {
           // Parse the merged Prometheus text response
           try {
@@ -44,7 +45,8 @@ solrAdminServices.factory('Metrics',
       },
       "raw": {
         method: 'GET',
-        params: {wt: 'prometheus', core: '@core'},
+        headers: {'Accept': 'text/plain'},
+        params: {core: '@core'},
         transformResponse: function(data) {
           return {data: data};
         }
@@ -289,12 +291,7 @@ solrAdminServices.factory('Metrics',
       "clusterState": {params: {detail: "true", path: "/clusterstate.json"}}
     });
   }])
-.factory('ZookeeperStatus',
-  ['$resource', function($resource) {
-    return $resource('admin/zookeeper/status', {wt:'json', _:Date.now()}, {
-      "monitor": {}
-    });
-  }])
+.factory('ZookeeperStatusV2', function() { return newV2Api('ZookeeperStatusApi'); })
 .factory('ZookeeperReadV2',
   ['$http', function($http) {
     // Hand-rolled rather than the generated solrApi.ZookeeperReadApi client: the generated
@@ -326,7 +323,6 @@ solrAdminServices.factory('Metrics',
 .factory('Replication',
   ['$resource', function($resource) {
     return $resource(':core/replication', {'wt':'json', core: "@core", '_':Date.now()}, {
-      "details": {params: {command: "details"}},
       "command": {params: {}}
     });
   }])

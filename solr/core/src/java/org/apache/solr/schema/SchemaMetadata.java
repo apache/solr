@@ -20,6 +20,7 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +29,7 @@ import java.util.Set;
 import org.apache.solr.common.ConfigNode;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.schema.SchemaMetadataValidator;
+import org.apache.solr.common.schema.SchemaMetadataVocabulary;
 import org.apache.solr.common.util.DOMUtil;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.response.SchemaXmlWriter;
@@ -56,6 +58,13 @@ public final class SchemaMetadata {
 
   /** Whether Schema API reads include metadata when the request does not say. */
   public static final boolean INCLUDE_METADATA_DEFAULT = false;
+
+  /**
+   * Boolean Schema API read parameter, default false: whether the metadata of the schema and of the
+   * fields that Solr uses itself includes the {@code solr:} keys that Solr derives. Takes effect
+   * only with {@link #INCLUDE_METADATA}, and never in the {@code schema.xml} format.
+   */
+  public static final String SHOW_SOLR_METADATA = "showSolrMetadata";
 
   /** Attribute names that suggest metadata was meant; errors about them point to {@code <meta>}. */
   private static final Set<String> METADATA_LIKE_ATTRIBUTES =
@@ -104,14 +113,33 @@ public final class SchemaMetadata {
     return toSimpleOrderedMap(entries);
   }
 
+  /** Like {@link #toMap()}, with the given derived entries after the stored ones. */
+  SimpleOrderedMap<Object> toMap(Map<String, Object> derived) {
+    SimpleOrderedMap<Object> result = toMap();
+    for (Map.Entry<String, Object> e : derived.entrySet()) {
+      result.add(e.getKey(), toOutput(e.getValue()));
+    }
+    return result;
+  }
+
+  /** Like {@link #fromConfigNode(ConfigNode, String, Map)}, for an element with no derived keys. */
+  public static SchemaMetadata fromConfigNode(ConfigNode owner, String context) {
+    return fromConfigNode(owner, context, Map.of());
+  }
+
   /**
    * Parses the {@code <meta>} child of a schema element. Rejects more than one {@code <meta>}
-   * child, unknown tags, missing names and duplicate names, then validates the result.
+   * child, unknown tags, missing names and duplicate names, checks {@code solr:} keys, then
+   * validates the result. A {@code solr:} key with the value Solr derives for the element is
+   * dropped; any other {@code solr:} key is rejected.
    *
    * @param owner the element that may have a {@code <meta>} child, e.g. a {@code <field>}
    * @param context names the owning element in error messages, e.g. {@code field 'id'}
+   * @param derived the {@code solr:} entries Solr derives for the element, see {@link
+   *     DerivedMetadata}
    */
-  public static SchemaMetadata fromConfigNode(ConfigNode owner, String context) {
+  static SchemaMetadata fromConfigNode(
+      ConfigNode owner, String context, Map<String, Object> derived) {
     List<ConfigNode> metaNodes = owner.getAll(META);
     if (metaNodes.isEmpty()) {
       return EMPTY;
@@ -120,18 +148,27 @@ public final class SchemaMetadata {
       throw error(context, "more than one <" + META + "> element");
     }
     Map<String, Object> parsed = parseMap(metaNodes.get(0), context, META, 0);
-    return of(parsed, context);
+    return of(parsed, context, derived);
+  }
+
+  /** Like {@link #fromObject(Object, String, Map)}, for an element with no derived keys. */
+  public static SchemaMetadata fromObject(Object value, String context) {
+    return fromObject(value, context, Map.of());
   }
 
   /**
    * Builds metadata from a property value: an existing {@link SchemaMetadata} or a {@link Map}
    * (e.g. parsed JSON). Integral numbers become {@link Integer} when they fit, otherwise {@link
-   * Long}; other numbers keep their type, except {@link BigDecimal} which becomes {@link Double}.
+   * Long}; other numbers keep their type, except {@link BigDecimal} which becomes {@link Double}. A
+   * {@code solr:} key with the value Solr derives for the element is dropped; any other {@code
+   * solr:} key is rejected.
    *
    * @param value the property value, may be null
    * @param context names the owning element in error messages, e.g. {@code field 'id'}
+   * @param derived the {@code solr:} entries Solr derives for the element, see {@link
+   *     DerivedMetadata}
    */
-  public static SchemaMetadata fromObject(Object value, String context) {
+  static SchemaMetadata fromObject(Object value, String context, Map<String, Object> derived) {
     if (value == null) {
       return EMPTY;
     }
@@ -143,15 +180,67 @@ public final class SchemaMetadata {
     }
     @SuppressWarnings("unchecked")
     Map<String, Object> normalized = (Map<String, Object>) normalize(value, context, META, 0);
-    return of(normalized, context);
+    return of(normalized, context, derived);
   }
 
-  private static SchemaMetadata of(Map<String, Object> entries, String context) {
+  private static SchemaMetadata of(
+      Map<String, Object> parsed, String context, Map<String, Object> derived) {
+    checkSolrKeys(parsed, context, derived);
+    Map<String, Object> entries = SchemaMetadataVocabulary.withoutSolrKeys(parsed);
     SchemaMetadataValidator.validate(entries, context);
     if (entries.isEmpty()) {
       return EMPTY;
     }
     return new SchemaMetadata(entries);
+  }
+
+  /**
+   * Checks {@code solr:} keys, which {@link #of} then removes. A {@code solr:} key must be one Solr
+   * derives, with the value Solr derives for the element, so that metadata read with the derived
+   * keys can be sent back.
+   */
+  private static void checkSolrKeys(
+      Map<String, Object> entries, String context, Map<String, Object> derived) {
+    Map<String, String> seen = new HashMap<>();
+    for (Map.Entry<String, Object> e : entries.entrySet()) {
+      String key = e.getKey();
+      if (!SchemaMetadataVocabulary.isSolrKey(key)) {
+        continue;
+      }
+      String path = "'" + META + "/" + key + "'";
+      String previous = seen.put(SchemaMetadataVocabulary.qualifiedKey(key), key);
+      if (previous != null) {
+        throw error(
+            context, "duplicate key " + path + ", also given as '" + META + "/" + previous + "'");
+      }
+      if (!DerivedMetadata.isDerivedKey(key)) {
+        throw error(
+            context,
+            "unknown key "
+                + path
+                + ": the "
+                + SchemaMetadataVocabulary.SOLR_PREFIX
+                + ": prefix is for the keys Solr derives, "
+                + DerivedMetadata.KEYS_DESCRIPTION);
+      }
+      Object expected = derived.get(SchemaMetadataVocabulary.qualifiedKey(key));
+      if (expected == null) {
+        throw error(
+            context,
+            path + " is derived by Solr and can't be set; Solr doesn't derive it for this element");
+      }
+      if (!expected.equals(e.getValue())) {
+        throw error(
+            context,
+            path
+                + " is derived by Solr and can't be set. Its value must be the "
+                + switch (expected) {
+                  case String s -> "string '" + s + "'";
+                  case Boolean b -> "boolean " + b;
+                  default -> "map " + expected;
+                });
+      }
+    }
   }
 
   private static void checkNesting(String context, String path, int depth) {
