@@ -254,6 +254,67 @@ The thread dump is an array of objects, each containing a `"thread"` property:
 +
 Paramset: none
 
+ZooKeeper Status:: Report the health of the ZooKeeper ensemble Solr is connected to, with details for each ZooKeeper server.
+SolrCloud mode only.
+The Admin UI's xref:deployment-guide:cloud-screens.adoc#zk-status-view[ZK Status view] shows this data.
++
+Solr gathers the details by sending the `ruok`, `mntr` and `conf` commands to each ZooKeeper server, so these must be allowed with `4lw.commands.whitelist`; see xref:deployment-guide:zookeeper-ensemble.adoc[].
+An unhealthy ensemble is still reported with HTTP status 200: check the `red`, `yellow` or `green` value in the response.
++
+[tabs#zookeeper-status-endpoint]
+======
+V1 API::
++
+====
+`solr/admin/zookeeper/status`
+
+Abbreviated JSON response:
+
+[source,json]
+----
+{
+  "zkStatus": {
+    "status": "green",
+    "mode": "standalone",
+    "ensembleSize": 1,
+    "zkHost": "localhost:2181",
+    "dynamicReconfig": true,
+    "details": [
+      {"host": "localhost:2181", "ok": true, "zk_server_state": "standalone", "zk_version": "3.9.3"}
+    ]
+  }
+}
+----
+
+Any problems found are listed in `errors`.
+====
+
+V2 API::
++
+====
+`api/cluster/zookeeper/status`
+
+Abbreviated JSON response.
+The fields are not nested, the health is reported as `health`, and any problems found are listed in `problems`:
+
+[source,json]
+----
+{
+  "health": "green",
+  "mode": "standalone",
+  "ensembleSize": 1,
+  "zkHost": "localhost:2181",
+  "dynamicReconfig": true,
+  "details": [
+    {"host": "localhost:2181", "ok": true, "zk_server_state": "standalone", "zk_version": "3.9.3"}
+  ]
+}
+----
+====
+======
++
+Paramset: none
+
 === Analysis Handlers
 
 [horizontal]
