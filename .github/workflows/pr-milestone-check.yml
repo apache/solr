@@ -1,0 +1,57 @@
+name: PR Milestone Check
+
+# When a PR is merged to main without a milestone, comments on it once (to the person who merged
+# it) that backport automation needs the milestone (e.g. 10.x) to know which release
+# branches the commit goes to.
+#
+# Triggered by the push to main, not pull_request_target: it runs from main with a write token
+# for PRs from forks too, and the PR is only read through the API; no PR code is checked out or
+# executed. Direct pushes with no PR are ignored. PRs opened by bots are checked too: they are
+# merged by a committer, who decides on backporting (Renovate sets its own milestone).
+on:
+  push:
+    branches:
+      - main
+
+permissions: {}
+
+env:
+  # The comment. {merger} becomes the GitHub login of the person who merged the PR.
+  COMMENT_BODY: |
+    🤖 @{merger}, there is no Milestone. Please set one so that backport automation knows what to do with it.
+    If you wish to manually backport, then defer setting this till later; it will notice backports were already taken care of.
+
+jobs:
+  check:
+    if: github.repository == 'apache/solr'
+    runs-on: ubuntu-slim
+    timeout-minutes: 3
+    permissions:
+      contents: read  # the commits' PRs
+      pull-requests: write  # read the PR and its comments; post the comment
+    steps:
+      - name: Comment on merged PRs lacking a milestone
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          marker='<!-- pr-milestone-check -->'
+          # A squash merge is one commit; cap the rest (e.g. a pushed branch merge).
+          jq -r '.commits[].id' "$GITHUB_EVENT_PATH" | head -n 20 | while read -r sha; do
+            for n in $(gh api "repos/${REPO}/commits/${sha}/pulls" \
+                --jq '.[] | select(.merged_at != null and .base.ref == "main") | .number'); do
+              gh api "repos/${REPO}/pulls/${n}" --jq '{milestone, merged_by: .merged_by.login}' > pr.json
+              if jq -e '.milestone != null' pr.json > /dev/null; then
+                echo "PR $n has a milestone"; continue
+              fi
+              existing=$(gh api --paginate "repos/${REPO}/issues/${n}/comments" \
+                --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"${marker}\"))) | .id" | sed -n 1p)
+              if [ -n "$existing" ]; then
+                echo "PR $n already has the comment"; continue
+              fi
+              merger=$(jq -r '.merged_by // ""' pr.json)
+              { echo "$marker"; printf '%s' "${COMMENT_BODY//\{merger\}/$merger}"; } > comment.md
+              gh pr comment "$n" --repo "$REPO" --body-file comment.md
+            done
+          done
