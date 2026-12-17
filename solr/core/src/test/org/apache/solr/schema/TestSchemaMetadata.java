@@ -839,6 +839,8 @@ public class TestSchemaMetadata extends SolrTestCase {
     assertEquals(5, SchemaMetadata.fromObject(ok, "test").getEntries().size());
   }
 
+  private static final String ROLE_SCHEMA_TAG = "<schema name=\"roles\" version=\"1.7\">";
+
   private static final String ROLE_SCHEMA =
       """
       <schema name="roles" version="1.7">
@@ -951,6 +953,25 @@ public class TestSchemaMetadata extends SolrTestCase {
             elements(
                 schema.getNamedPropertyValues(null, readParams(true, true)), "dynamicFields")));
 
+    // a field matched by a dynamic field has no derived keys, even with a reserved name
+    IndexSchema dynamicOnly =
+        load(
+            ROLE_SCHEMA
+                .replace(fieldTag(CommonParams.VERSION_FIELD), "")
+                .replace(
+                    "<dynamicField name=\"*_s\" type=\"string\"/>",
+                    "<dynamicField name=\"*\" type=\"string\"/>"));
+    SimpleOrderedMap<Object> matched =
+        fieldsByName(
+                dynamicOnly,
+                "fields",
+                readParams(true, true)
+                    .set(CommonParams.FL, CommonParams.VERSION_FIELD)
+                    .set("includeDynamic", true))
+            .get(CommonParams.VERSION_FIELD);
+    assertEquals("*", matched.get("dynamicBase"));
+    assertNull(matched.get("meta"));
+
     // only when both are asked for; showDefaults doesn't add them
     for (ModifiableSolrParams params :
         List.of(
@@ -1034,9 +1055,9 @@ public class TestSchemaMetadata extends SolrTestCase {
     assertLoadFails(
         withMeta(ROLE_SCHEMA, fieldTag("plain"), "<bool name=\"solr:internal\">true</bool>"),
         "'meta/solr:internal' is derived by Solr and can't be set; Solr doesn't derive it for this element");
-    String schemaTag = "<schema name=\"roles\" version=\"1.7\">";
     assertLoadFails(
-        ROLE_SCHEMA.replace(schemaTag, schemaTag + "<meta>" + role("version") + "</meta>"),
+        ROLE_SCHEMA.replace(
+            ROLE_SCHEMA_TAG, ROLE_SCHEMA_TAG + "<meta>" + role("version") + "</meta>"),
         "Solr doesn't derive it for this element");
   }
 
@@ -1108,6 +1129,21 @@ public class TestSchemaMetadata extends SolrTestCase {
     expectThrows(
         SolrException.class,
         () -> current.replaceField("key", string, meta("SOLR:internal", false)));
+    // two spellings of the same key are a duplicate, as for any other prefix
+    Map<String, Object> twice = new LinkedHashMap<>();
+    twice.put(SchemaMetadataVocabulary.SOLR_ROLE, SchemaMetadataVocabulary.ROLE_VERSION);
+    twice.put("SOLR:role", SchemaMetadataVocabulary.ROLE_VERSION);
+    SolrException duplicate =
+        expectThrows(
+            SolrException.class,
+            () ->
+                current.replaceField(
+                    CommonParams.VERSION_FIELD, string, Map.of(SchemaMetadata.META, twice)));
+    assertTrue(
+        duplicate.getMessage(),
+        duplicate
+            .getMessage()
+            .contains("duplicate key 'meta/SOLR:role', also given as 'meta/solr:role'"));
     // unknown solr: keys are rejected, so they can't clear stored metadata
     for (Runnable change :
         List.<Runnable>of(
@@ -1131,7 +1167,6 @@ public class TestSchemaMetadata extends SolrTestCase {
             SchemaMetadataVocabulary.DC_NAMESPACE,
             SchemaMetadataVocabulary.SOLR_PREFIX,
             SchemaMetadataVocabulary.SOLR_NAMESPACE);
-    final String schemaTag = "<schema name=\"roles\" version=\"1.7\">";
     final String prefixesXml =
         "<lst name=\"solr:prefix\"><str name=\"dc\">http://purl.org/dc/terms/</str>"
             + "<str name=\"solr\">http://solr.apache.org/</str></lst>";
@@ -1152,7 +1187,8 @@ public class TestSchemaMetadata extends SolrTestCase {
     IndexSchema titled =
         load(
             ROLE_SCHEMA.replace(
-                schemaTag, schemaTag + "<meta><str name=\"dc:title\">Roles</str></meta>"));
+                ROLE_SCHEMA_TAG,
+                ROLE_SCHEMA_TAG + "<meta><str name=\"dc:title\">Roles</str></meta>"));
     meta = (Map<String, Object>) titled.getNamedPropertyValues(true, true, false).get("meta");
     assertEquals(
         List.of("dc:title", SchemaMetadataVocabulary.SOLR_PREFIXES),
@@ -1171,14 +1207,17 @@ public class TestSchemaMetadata extends SolrTestCase {
     IndexSchema loaded =
         load(
             ROLE_SCHEMA.replace(
-                schemaTag,
-                schemaTag + "<meta><str name=\"dc:title\">Roles</str>" + prefixesXml + "</meta>"));
+                ROLE_SCHEMA_TAG,
+                ROLE_SCHEMA_TAG
+                    + "<meta><str name=\"dc:title\">Roles</str>"
+                    + prefixesXml
+                    + "</meta>"));
     assertEquals(Map.of("dc:title", "Roles"), loaded.getMetadata().getEntries());
     assertFalse(persist(loaded).contains("solr:"));
     assertLoadFails(
         ROLE_SCHEMA.replace(
-            schemaTag,
-            schemaTag
+            ROLE_SCHEMA_TAG,
+            ROLE_SCHEMA_TAG
                 + "<meta><lst name=\"solr:prefix\"><str name=\"dc\">urn:other</str></lst></meta>"),
         "'meta/solr:prefix' is derived by Solr and can't be set. Its value must be the map");
     assertLoadFails(

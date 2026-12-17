@@ -30,13 +30,11 @@ import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_PREFIX
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_ROLE;
 
 import java.util.Collections;
-import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.schema.SchemaMetadataVocabulary;
+import org.apache.solr.common.util.Utils;
 
 /**
  * The {@code solr:} metadata keys Solr derives for the schema and for the fields it uses itself.
@@ -45,44 +43,32 @@ import org.apache.solr.common.schema.SchemaMetadataVocabulary;
 final class DerivedMetadata {
 
   private static final Map<String, Object> SCHEMA_ENTRIES =
-      Map.of(SOLR_PREFIXES, prefixes(DC_PREFIX, DC_NAMESPACE, SOLR_PREFIX, SOLR_NAMESPACE));
-
-  private static final Map<String, String> FIXED_FIELD_ROLES =
       Map.of(
-          CommonParams.VERSION_FIELD, ROLE_VERSION,
-          IndexSchema.ROOT_FIELD_NAME, ROLE_ROOT,
-          IndexSchema.NEST_PATH_FIELD_NAME, ROLE_NEST_PATH,
-          IndexSchema.NEST_PARENT_FIELD_NAME, ROLE_NEST_PARENT);
+          SOLR_PREFIXES,
+          Collections.unmodifiableMap(
+              Utils.makeMap(DC_PREFIX, DC_NAMESPACE, SOLR_PREFIX, SOLR_NAMESPACE)));
 
-  /** The derived entries of each role, in output order. */
-  private static final Map<String, Map<String, Object>> ENTRIES_BY_ROLE =
-      Stream.concat(FIXED_FIELD_ROLES.values().stream(), Stream.of(ROLE_UNIQUE_KEY))
-          .collect(Collectors.toUnmodifiableMap(role -> role, DerivedMetadata::entries));
+  /** The derived entries of the fields with fixed names, which are internal to Solr. */
+  private static final Map<String, Map<String, Object>> FIXED_FIELD_ENTRIES =
+      Map.of(
+          CommonParams.VERSION_FIELD, internal(ROLE_VERSION),
+          IndexSchema.ROOT_FIELD_NAME, internal(ROLE_ROOT),
+          IndexSchema.NEST_PATH_FIELD_NAME, internal(ROLE_NEST_PATH),
+          IndexSchema.NEST_PARENT_FIELD_NAME, internal(ROLE_NEST_PARENT));
 
-  private static final Set<String> KEYS = Set.of(SOLR_ROLE, SOLR_INTERNAL, SOLR_PREFIXES);
+  /** Users choose and change the uniqueKey field, so it isn't internal. */
+  private static final Map<String, Object> UNIQUE_KEY_ENTRIES = Map.of(SOLR_ROLE, ROLE_UNIQUE_KEY);
+
+  private static final List<String> KEYS = List.of(SOLR_ROLE, SOLR_INTERNAL, SOLR_PREFIXES);
 
   /** Names the derived keys in error messages. */
-  static final String KEYS_DESCRIPTION = SOLR_ROLE + ", " + SOLR_INTERNAL + " and " + SOLR_PREFIXES;
+  static final String KEYS_DESCRIPTION = String.join(", ", KEYS);
 
   private DerivedMetadata() {}
 
-  /** Returns the given prefix and namespace pairs as a map, in output order. */
-  private static Map<String, String> prefixes(String... prefixesAndNamespaces) {
-    Map<String, String> result = new LinkedHashMap<>();
-    for (int i = 0; i < prefixesAndNamespaces.length; i += 2) {
-      result.put(prefixesAndNamespaces[i], prefixesAndNamespaces[i + 1]);
-    }
-    return Collections.unmodifiableMap(result);
-  }
-
-  private static Map<String, Object> entries(String role) {
-    Map<String, Object> entries = new LinkedHashMap<>();
-    entries.put(SOLR_ROLE, role);
-    // users choose and change the uniqueKey field, so it isn't internal
-    if (!ROLE_UNIQUE_KEY.equals(role)) {
-      entries.put(SOLR_INTERNAL, Boolean.TRUE);
-    }
-    return Collections.unmodifiableMap(entries);
+  private static Map<String, Object> internal(String role) {
+    return Collections.unmodifiableMap(
+        Utils.<Object>makeMap(SOLR_ROLE, role, SOLR_INTERNAL, Boolean.TRUE));
   }
 
   /** Returns the derived entries of the schema itself. */
@@ -99,11 +85,11 @@ final class DerivedMetadata {
     if (fieldName == null) {
       return Map.of();
     }
-    String role = FIXED_FIELD_ROLES.get(fieldName);
-    if (role == null && fieldName.equals(uniqueKeyFieldName)) {
-      role = ROLE_UNIQUE_KEY;
+    Map<String, Object> entries = FIXED_FIELD_ENTRIES.get(fieldName);
+    if (entries != null) {
+      return entries;
     }
-    return role == null ? Map.of() : ENTRIES_BY_ROLE.get(role);
+    return fieldName.equals(uniqueKeyFieldName) ? UNIQUE_KEY_ENTRIES : Map.of();
   }
 
   /**

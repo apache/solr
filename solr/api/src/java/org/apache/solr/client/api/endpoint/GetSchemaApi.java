@@ -126,7 +126,8 @@ public interface GetSchemaApi {
       @Parameter(
               description =
                   "With includeMetadata, whether to include the solr: metadata keys that Solr"
-                      + " derives for the fields it uses itself. Defaults to false.")
+                      + " derives for the schema and for the fields it uses itself. Defaults to"
+                      + " false.")
           @QueryParam("showSolrMetadata")
           Boolean showSolrMetadata);
 

@@ -20,6 +20,7 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -59,9 +60,9 @@ public final class SchemaMetadata {
   public static final boolean INCLUDE_METADATA_DEFAULT = false;
 
   /**
-   * Boolean Schema API read parameter, default false: whether the metadata of the fields that Solr
-   * uses itself includes the {@code solr:} keys that Solr derives. Takes effect only with {@link
-   * #INCLUDE_METADATA}.
+   * Boolean Schema API read parameter, default false: whether the metadata of the schema and of the
+   * fields that Solr uses itself includes the {@code solr:} keys that Solr derives. Takes effect
+   * only with {@link #INCLUDE_METADATA}, and never in the {@code schema.xml} format.
    */
   public static final String SHOW_SOLR_METADATA = "showSolrMetadata";
 
@@ -128,8 +129,9 @@ public final class SchemaMetadata {
 
   /**
    * Parses the {@code <meta>} child of a schema element. Rejects more than one {@code <meta>}
-   * child, unknown tags, missing names and duplicate names, removes {@code solr:} keys, then
-   * validates the result.
+   * child, unknown tags, missing names and duplicate names, checks {@code solr:} keys, then
+   * validates the result. A {@code solr:} key with the value Solr derives for the element is
+   * dropped; any other {@code solr:} key is rejected.
    *
    * @param owner the element that may have a {@code <meta>} child, e.g. a {@code <field>}
    * @param context names the owning element in error messages, e.g. {@code field 'id'}
@@ -157,8 +159,9 @@ public final class SchemaMetadata {
   /**
    * Builds metadata from a property value: an existing {@link SchemaMetadata} or a {@link Map}
    * (e.g. parsed JSON). Integral numbers become {@link Integer} when they fit, otherwise {@link
-   * Long}; other numbers keep their type, except {@link BigDecimal} which becomes {@link Double}.
-   * {@code solr:} keys in a map are removed.
+   * Long}; other numbers keep their type, except {@link BigDecimal} which becomes {@link Double}. A
+   * {@code solr:} key with the value Solr derives for the element is dropped; any other {@code
+   * solr:} key is rejected.
    *
    * @param value the property value, may be null
    * @param context names the owning element in error messages, e.g. {@code field 'id'}
@@ -198,12 +201,18 @@ public final class SchemaMetadata {
    */
   private static void checkSolrKeys(
       Map<String, Object> entries, String context, Map<String, Object> derived) {
+    Map<String, String> seen = new HashMap<>();
     for (Map.Entry<String, Object> e : entries.entrySet()) {
       String key = e.getKey();
       if (!SchemaMetadataVocabulary.isSolrKey(key)) {
         continue;
       }
       String path = "'" + META + "/" + key + "'";
+      String previous = seen.put(SchemaMetadataVocabulary.qualifiedKey(key), key);
+      if (previous != null) {
+        throw error(
+            context, "duplicate key " + path + ", also given as '" + META + "/" + previous + "'");
+      }
       if (!DerivedMetadata.isDerivedKey(key)) {
         throw error(
             context,

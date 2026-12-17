@@ -1621,7 +1621,7 @@ public class IndexSchema {
    *
    * @param includeMetadata if true, include metadata
    * @param showSolrMetadata if true and metadata is included, add the {@code solr:} keys that Solr
-   *     derives to the metadata of the fields that Solr uses itself
+   *     derives to the metadata of the schema and of the fields that Solr uses itself
    * @param showDefaults if true, include the default properties of fields and field types
    */
   public Map<String, Object> getNamedPropertyValues(
@@ -1765,12 +1765,14 @@ public class IndexSchema {
     }
 
     SimpleOrderedMap<Object> getProperties(SchemaField sf) {
+      boolean dynamic = schema.isDynamicField(sf.name);
+      // Solr derives keys only for explicit fields; a field matched by a dynamic field has none
       SimpleOrderedMap<Object> result =
           sf.getNamedPropertyValues(
               showDefaults,
               includeMetadata,
-              showSolrMetadata ? schema.getDerivedMetadata(sf.getName()) : Map.of());
-      if (schema.isDynamicField(sf.name)) {
+              showSolrMetadata && !dynamic ? schema.getDerivedMetadata(sf.getName()) : Map.of());
+      if (dynamic) {
         String dynamicBase = schema.getDynamicPattern(sf.getName());
         // Add dynamicBase property if it's different from the field name.
         if (!sf.getName().equals(dynamicBase)) {

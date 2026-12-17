@@ -453,8 +453,13 @@ public class TestBulkSchemaAPI extends RestTestBase {
         Map.of("dc:title", "Bulk", "solr:prefix", prefixes),
         ((Map) getAsMap("/schema" + both, restTestHarness).get("schema")).get("meta"));
     assertFalse(restTestHarness.query("/schema?wt=schema.xml").contains("solr:prefix"));
-    String xml = restTestHarness.query("/schema?wt=schema.xml&showSolrMetadata=true");
-    assertTrue(xml, xml.contains("<lst name=\"solr:prefix\">"));
+    // a schema file never gets the derived keys
+    for (String q :
+        List.of("&showSolrMetadata=true", "&showSolrMetadata=true&includeMetadata=true")) {
+      String xml = restTestHarness.query("/schema?wt=schema.xml" + q);
+      assertTrue(xml, xml.contains("Bulk"));
+      assertFalse(xml, xml.contains("solr:"));
+    }
     payload = "{'set-schema-meta': {'meta': {'solr:prefix': {'dc': 'urn:other'}}}}";
     map = (Map) fromJSONString(restTestHarness.post("/schema", json(payload)));
     assertNotNull(map.get("error"));

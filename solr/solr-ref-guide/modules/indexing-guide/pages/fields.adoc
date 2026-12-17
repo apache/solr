@@ -143,7 +143,7 @@ The metadata of the schema itself gets `solr:prefix`, which maps each predefined
 ----
 
 Solr works out these keys from the schema each time and never stores them, so they are not in the schema file and don't count toward the limits.
-The xref:schema-api.adoc[Schema API] returns them only when a request has both `includeMetadata=true` and `showSolrMetadata=true`.
+The xref:schema-api.adoc[Schema API] returns them only when a request has both `includeMetadata=true` and `showSolrMetadata=true`, and never in the `schema.xml` format, so a schema exported with `wt=schema.xml` doesn't contain them.
 Other reads return exactly the metadata that was stored.
 
 Metadata read with these keys can be sent back unchanged to the same element.
