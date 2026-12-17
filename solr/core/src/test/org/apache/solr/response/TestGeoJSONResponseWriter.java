@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.request.SolrQueryRequestBase;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.locationtech.spatial4j.context.SpatialContext;
@@ -268,6 +269,40 @@ public class TestGeoJSONResponseWriter extends SolrTestCaseJ4 {
 
         assertEquals("Bad result: " + field + "/" + fmt, expect, v.toString());
       }
+    }
+  }
+
+  @Test
+  public void testGeoTransformerWithoutWtParam() throws Exception {
+    try (var req =
+        new SolrQueryRequestBase(
+            h.getCore(), params("q", "id:R.A", "fl", "id,loc:[geo f=srptgeom]"))) {
+      assertSame(
+          h.getCore().getQueryResponseWriter("json"), h.getCore().getQueryResponseWriter(req));
+      String json = h.query(req);
+      Map<String, Object> doc = readFirstDoc(json);
+      assertEquals("R.A", doc.get("id"));
+      assertTrue("Expected GeoJSON Map, got " + doc.get("loc"), doc.get("loc") instanceof Map);
+      assertEquals("{type=Point,coordinates=[1,2]}", normalizeMapToJSON(doc.get("loc").toString()));
+    }
+
+    try (var req =
+        new SolrQueryRequestBase(
+            h.getCore(), params("q", "id:R.A", "wt", "", "fl", "id,loc:[geo f=srptgeom]"))) {
+      assertSame(
+          h.getCore().getQueryResponseWriter("json"), h.getCore().getQueryResponseWriter(req));
+      String json = h.query(req);
+      Map<String, Object> doc = readFirstDoc(json);
+      assertEquals("R.A", doc.get("id"));
+      assertTrue("Expected GeoJSON Map, got " + doc.get("loc"), doc.get("loc") instanceof Map);
+      assertEquals("{type=Point,coordinates=[1,2]}", normalizeMapToJSON(doc.get("loc").toString()));
+    }
+
+    try (var req =
+        new SolrQueryRequestBase(h.getCore(), params("q", "id:R.A", "wt", "nonexistent"))) {
+      SolrException ex =
+          expectThrows(SolrException.class, () -> h.getCore().getQueryResponseWriter(req));
+      assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, ex.code());
     }
   }
 }

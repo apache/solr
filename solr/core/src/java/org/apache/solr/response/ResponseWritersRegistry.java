@@ -96,6 +96,10 @@ public class ResponseWritersRegistry {
    * @throws SolrException if an explicitly requested writer type is not found
    */
   public static QueryResponseWriter getWriter(String writerName, SolrCore core) {
+    if (writerName == null || writerName.isEmpty()) {
+      writerName = CommonParams.JSON;
+    }
+
     QueryResponseWriter writer = null;
 
     // Try core registry first if available
