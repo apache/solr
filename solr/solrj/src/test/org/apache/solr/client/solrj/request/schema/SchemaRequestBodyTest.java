@@ -222,6 +222,34 @@ public class SchemaRequestBodyTest extends SolrTestCase {
   }
 
   @Test
+  public void testShowSolrMetadataParam() {
+    assertNull(new SchemaRequest().getParams().get("showSolrMetadata"));
+
+    SchemaRequest schemaRequest = new SchemaRequest();
+    schemaRequest.setShowSolrMetadata(true);
+    assertEquals("true", schemaRequest.getParams().get("showSolrMetadata"));
+    schemaRequest.setShowSolrMetadata(false);
+    assertEquals("false", schemaRequest.getParams().get("showSolrMetadata"));
+
+    SchemaRequest.Fields fields = new SchemaRequest.Fields();
+    fields.setShowSolrMetadata(true);
+    SchemaRequest.Field field = new SchemaRequest.Field("f1");
+    field.setShowSolrMetadata(true);
+    for (AbstractSchemaRequest<?> request : List.of(fields, field)) {
+      assertEquals(request.getPath(), "true", request.getParams().get("showSolrMetadata"));
+      assertNull(request.getPath(), request.getParams().get("includeMetadata"));
+    }
+
+    // the caller's params are copied, not changed
+    ModifiableSolrParams callersParams = new ModifiableSolrParams().set("includeMetadata", "true");
+    SchemaRequest.Field withParams = new SchemaRequest.Field("f1", callersParams);
+    withParams.setShowSolrMetadata(true);
+    assertEquals("true", withParams.getParams().get("includeMetadata"));
+    assertEquals("true", withParams.getParams().get("showSolrMetadata"));
+    assertNull(callersParams.get("showSolrMetadata"));
+  }
+
+  @Test
   public void testIncludeMetadataLeavesTheCallersParamsUnchanged() {
     ModifiableSolrParams callersParams = new ModifiableSolrParams().set("showDefaults", "true");
     SchemaRequest.Fields fields = new SchemaRequest.Fields(callersParams);
