@@ -58,6 +58,13 @@ public final class SchemaMetadata {
   /** Whether Schema API reads include metadata when the request does not say. */
   public static final boolean INCLUDE_METADATA_DEFAULT = false;
 
+  /**
+   * Boolean Schema API read parameter, default false: whether the metadata of the fields that Solr
+   * uses itself includes the {@code solr:} keys that Solr derives. Takes effect only with {@link
+   * #INCLUDE_METADATA}.
+   */
+  public static final String SHOW_SOLR_METADATA = "showSolrMetadata";
+
   /** Attribute names that suggest metadata was meant; errors about them point to {@code <meta>}. */
   private static final Set<String> METADATA_LIKE_ATTRIBUTES =
       Set.of(META, "metadata", "description");
@@ -200,7 +207,9 @@ public final class SchemaMetadata {
       }
       Object expected = derived.get(SchemaMetadataVocabulary.qualifiedKey(key));
       if (expected == null) {
-        throw error(context, path + " is derived by Solr and can't be set; this element has none");
+        throw error(
+            context,
+            path + " is derived by Solr and can't be set; Solr doesn't derive it for this element");
       }
       if (!expected.equals(e.getValue())) {
         throw error(

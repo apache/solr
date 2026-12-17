@@ -1613,18 +1613,24 @@ public class IndexSchema {
 
   /** Get a map of property name -&gt; value for the whole schema. */
   public Map<String, Object> getNamedPropertyValues(boolean includeMetadata) {
-    return getNamedPropertyValues(includeMetadata, false);
+    return getNamedPropertyValues(includeMetadata, false, false);
   }
 
   /**
-   * Get a map of property name -&gt; value for the whole schema, with the default properties of
-   * fields and field types if {@code showDefaults} is true.
+   * Get a map of property name -&gt; value for the whole schema.
+   *
+   * @param includeMetadata if true, include metadata
+   * @param showSolrMetadata if true and metadata is included, add the {@code solr:} keys that Solr
+   *     derives to the metadata of the fields that Solr uses itself
+   * @param showDefaults if true, include the default properties of fields and field types
    */
-  public Map<String, Object> getNamedPropertyValues(boolean includeMetadata, boolean showDefaults) {
+  public Map<String, Object> getNamedPropertyValues(
+      boolean includeMetadata, boolean showSolrMetadata, boolean showDefaults) {
     return getNamedPropertyValues(
         null,
         new ModifiableSolrParams()
             .set(SchemaMetadata.INCLUDE_METADATA, includeMetadata)
+            .set(SchemaMetadata.SHOW_SOLR_METADATA, showSolrMetadata)
             .set("showDefaults", showDefaults));
   }
 
@@ -1635,7 +1641,7 @@ public class IndexSchema {
     public final String name;
     private final SolrParams params;
     private final IndexSchema schema;
-    boolean showDefaults, includeDynamic, includeMetadata;
+    boolean showDefaults, includeDynamic, includeMetadata, showSolrMetadata;
     Set<String> requestedFields;
     private Set<String> requestedSourceFields;
     private Set<String> requestedDestinationFields;
@@ -1725,6 +1731,7 @@ public class IndexSchema {
       includeDynamic = params.getBool("includeDynamic", false);
       includeMetadata =
           params.getBool(SchemaMetadata.INCLUDE_METADATA, SchemaMetadata.INCLUDE_METADATA_DEFAULT);
+      showSolrMetadata = params.getBool(SchemaMetadata.SHOW_SOLR_METADATA, false);
       requestedSourceFields = readMultiVals(SOURCE_FIELD_LIST);
       requestedDestinationFields = readMultiVals(DESTINATION_FIELD_LIST);
       requestedFields = readMultiVals(CommonParams.FL);
@@ -1756,7 +1763,7 @@ public class IndexSchema {
           sf.getNamedPropertyValues(
               showDefaults,
               includeMetadata,
-              showDefaults ? schema.getDerivedMetadata(sf.getName()) : Map.of());
+              showSolrMetadata ? schema.getDerivedMetadata(sf.getName()) : Map.of());
       if (schema.isDynamicField(sf.name)) {
         String dynamicBase = schema.getDynamicPattern(sf.getName());
         // Add dynamicBase property if it's different from the field name.

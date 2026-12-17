@@ -167,7 +167,8 @@ public class SchemaHandler extends RequestHandlerBase
             V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                 rsp,
                 new GetSchema(req.getCore(), req.getSchema())
-                    .getSchemaInfo(includeMetadata, params.getBool("showDefaults", false)));
+                    .getSchemaInfo(
+                        includeMetadata, params.getBool(SchemaMetadata.SHOW_SOLR_METADATA, false)));
             break;
           }
         case "/schema/version":

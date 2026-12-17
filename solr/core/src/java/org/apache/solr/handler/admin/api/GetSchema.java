@@ -54,13 +54,14 @@ public class GetSchema extends JerseyResource implements GetSchemaApi {
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaInfoResponse getSchemaInfo(Boolean includeMetadata, Boolean showDefaults) {
+  public SchemaInfoResponse getSchemaInfo(Boolean includeMetadata, Boolean showSolrMetadata) {
     final var response = instantiateJerseyResponse(SchemaInfoResponse.class);
 
     response.schema =
         indexSchema.getNamedPropertyValues(
             includeMetadata != null ? includeMetadata : SchemaMetadata.INCLUDE_METADATA_DEFAULT,
-            Boolean.TRUE.equals(showDefaults));
+            Boolean.TRUE.equals(showSolrMetadata),
+            false);
 
     return response;
   }

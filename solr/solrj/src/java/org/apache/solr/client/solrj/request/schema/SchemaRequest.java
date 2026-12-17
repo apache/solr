@@ -28,6 +28,7 @@ import org.apache.solr.client.solrj.response.schema.SchemaResponse;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.schema.SchemaMetadataValidator;
+import org.apache.solr.common.schema.SchemaMetadataVocabulary;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.Utils;
@@ -77,6 +78,16 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
    */
   public void setIncludeMetadata(boolean includeMetadata) {
     includeMetadata(includeMetadata);
+  }
+
+  /**
+   * Whether the metadata of the fields that Solr uses itself includes the {@code solr:} keys that
+   * Solr derives, {@link SchemaMetadataVocabulary#SOLR_ROLE} and {@link
+   * SchemaMetadataVocabulary#SOLR_INTERNAL}. Takes effect only with {@code
+   * setIncludeMetadata(true)}. Solr leaves them out by default.
+   */
+  public void setShowSolrMetadata(boolean showSolrMetadata) {
+    showSolrMetadata(showSolrMetadata);
   }
 
   private static NamedList<Object> createAddFieldTypeNamedList(
@@ -203,6 +214,16 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
       includeMetadata(includeMetadata);
     }
 
+    /**
+     * Whether the metadata of the fields that Solr uses itself includes the {@code solr:} keys that
+     * Solr derives, {@link SchemaMetadataVocabulary#SOLR_ROLE} and {@link
+     * SchemaMetadataVocabulary#SOLR_INTERNAL}. Takes effect only with {@code
+     * setIncludeMetadata(true)}. Solr leaves them out by default.
+     */
+    public void setShowSolrMetadata(boolean showSolrMetadata) {
+      showSolrMetadata(showSolrMetadata);
+    }
+
     @Override
     protected SchemaResponse.FieldsResponse createResponse(NamedList<Object> namedList) {
       return new SchemaResponse.FieldsResponse();
@@ -234,6 +255,16 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
      */
     public void setIncludeMetadata(boolean includeMetadata) {
       includeMetadata(includeMetadata);
+    }
+
+    /**
+     * Whether the metadata of the fields that Solr uses itself includes the {@code solr:} keys that
+     * Solr derives, {@link SchemaMetadataVocabulary#SOLR_ROLE} and {@link
+     * SchemaMetadataVocabulary#SOLR_INTERNAL}. Takes effect only with {@code
+     * setIncludeMetadata(true)}. Solr leaves them out by default.
+     */
+    public void setShowSolrMetadata(boolean showSolrMetadata) {
+      showSolrMetadata(showSolrMetadata);
     }
 
     @Override

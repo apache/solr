@@ -399,11 +399,11 @@ public class TestBulkSchemaAPI extends RestTestBase {
 
   @SuppressWarnings({"rawtypes", "unchecked"})
   public void testDerivedRoleOnReads() throws Exception {
-    String both = "?includeMetadata=true&showDefaults=true";
+    String both = "?includeMetadata=true&showSolrMetadata=true";
     Map version = (Map) getAsMap("/schema/fields/_version_" + both, restTestHarness).get("field");
-    assertEquals(Map.of("solr:role", "version", "solr:system", true), version.get("meta"));
+    assertEquals(Map.of("solr:role", "version", "solr:internal", true), version.get("meta"));
     Map id = (Map) getAsMap("/schema/fields/id" + both, restTestHarness).get("field");
-    assertEquals(Map.of("solr:role", "uniqueKey", "solr:system", true), id.get("meta"));
+    assertEquals(Map.of("solr:role", "uniqueKey"), id.get("meta"));
     assertTrue(
         hasMetaIn(getAsMap("/schema/fields" + both, restTestHarness), "fields", "_version_"));
     Map schema = (Map) getAsMap("/schema" + both, restTestHarness).get("schema");
@@ -414,14 +414,19 @@ public class TestBulkSchemaAPI extends RestTestBase {
             "fields",
             "_version_"));
 
-    for (String q : List.of("", "?includeMetadata=true", "?showDefaults=true")) {
+    for (String q :
+        List.of(
+            "",
+            "?includeMetadata=true",
+            "?showSolrMetadata=true",
+            "?includeMetadata=true&showDefaults=true")) {
       assertFalse(q, hasMeta(getAsMap("/schema/fields/_version_" + q, restTestHarness), "field"));
     }
 
     // what the read returned can be sent back, and nothing is stored
     String payload =
         "{'replace-field': {'name': '_version_', 'type': 'long', 'indexed': true, 'stored': true,"
-            + " 'meta': {'solr:role': 'version', 'solr:system': true}}}";
+            + " 'meta': {'solr:role': 'version', 'solr:internal': true}}}";
     Map map = (Map) fromJSONString(restTestHarness.post("/schema", json(payload)));
     assertNull(map.toString(), map.get("error"));
     assertFalse(

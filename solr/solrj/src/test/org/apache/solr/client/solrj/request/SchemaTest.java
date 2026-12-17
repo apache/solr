@@ -45,6 +45,7 @@ import org.apache.solr.client.solrj.response.schema.SchemaRepresentation;
 import org.apache.solr.client.solrj.response.schema.SchemaResponse;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.schema.SchemaMetadataValidator;
+import org.apache.solr.common.schema.SchemaMetadataVocabulary;
 import org.apache.solr.util.RestTestBase;
 import org.junit.After;
 import org.junit.Before;
@@ -1250,6 +1251,53 @@ public class SchemaTest extends RestTestBase {
             SolrException.class,
             () -> SchemaMetadataValidator.validate(Map.of("bogus", "x"), "field 'metaField'"));
     assertThat(local.getMessage(), containsString("unknown key 'meta/bogus'"));
+  }
+
+  @Test
+  public void testShowSolrMetadata() throws Exception {
+    final Map<String, Object> derived =
+        Map.of(
+            SchemaMetadataVocabulary.SOLR_ROLE,
+            SchemaMetadataVocabulary.ROLE_VERSION,
+            SchemaMetadataVocabulary.SOLR_INTERNAL,
+            true);
+    for (ResponseParser parser : List.of(new JavaBinResponseParser(), new XMLResponseParser())) {
+      for (boolean showSolrMetadata : List.of(true, false)) {
+        Map<String, Object> expected = showSolrMetadata ? derived : null;
+
+        SchemaRequest.Field fieldRequest = new SchemaRequest.Field("_version_");
+        fieldRequest.setIncludeMetadata(true);
+        fieldRequest.setShowSolrMetadata(showSolrMetadata);
+        fieldRequest.setResponseParser(parser);
+        assertEquals(
+            expected, SchemaResponse.getMetadata(fieldRequest.process(getSolrClient()).getField()));
+
+        SchemaRequest.Fields fieldsRequest = new SchemaRequest.Fields();
+        fieldsRequest.setIncludeMetadata(true);
+        fieldsRequest.setShowSolrMetadata(showSolrMetadata);
+        fieldsRequest.setResponseParser(parser);
+        assertEquals(
+            expected,
+            SchemaResponse.getMetadata(
+                byName(fieldsRequest.process(getSolrClient()).getFields(), "_version_")));
+
+        SchemaRequest schemaRequest = new SchemaRequest();
+        schemaRequest.setIncludeMetadata(true);
+        schemaRequest.setShowSolrMetadata(showSolrMetadata);
+        schemaRequest.setResponseParser(parser);
+        assertEquals(
+            expected,
+            SchemaResponse.getMetadata(
+                byName(
+                    schemaRequest.process(getSolrClient()).getSchemaRepresentation().getFields(),
+                    "_version_")));
+      }
+    }
+
+    // without includeMetadata, there is no metadata to add to
+    SchemaRequest.Field fieldRequest = new SchemaRequest.Field("_version_");
+    fieldRequest.setShowSolrMetadata(true);
+    assertNull(SchemaResponse.getMetadata(fieldRequest.process(getSolrClient()).getField()));
   }
 
   private static Map<String, Object> byName(List<Map<String, Object>> elements, String name) {

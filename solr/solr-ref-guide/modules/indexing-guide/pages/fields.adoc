@@ -120,28 +120,30 @@ Names are case-sensitive, including the names of DCMI Terms, for example `access
 
 === Keys Derived by Solr
 
-Solr adds two keys to the metadata of the fields it uses itself: `solr:system`, which is always `true`, and `solr:role`, which says what Solr uses the field for:
+Solr adds the `solr:role` key to the metadata of the fields it uses itself, to say what Solr uses the field for.
+All of them except the `uniqueKey` field also get `solr:internal`, which is always `true`.
+Users choose the `uniqueKey` field and can change it, so it is not internal.
 
 [%autowidth.stretch,options="header"]
 |===
-|Field |`solr:role`
-|The schema's `uniqueKey` field |`uniqueKey`
-|`_version_` |`version`
-|`_root_` |`root`
-|`_nest_path_` |`nestPath`
-|`_nest_parent_` |`nestParent`
-|`_is_root_` |`isRoot`
+|Field |`solr:role` |`solr:internal`
+|The schema's `uniqueKey` field |`uniqueKey` |
+|`_version_` |`version` |`true`
+|`_root_` |`root` |`true`
+|`_nest_path_` |`nestPath` |`true`
+|`_nest_parent_` |`nestParent` |`true`
+|`_is_root_` |`isRoot` |`true`
 |===
 
-Tools can use it, for example, to hide these fields from a list of fields to edit, or to warn before one of them is changed or removed.
+Tools can use these keys, for example, to hide internal fields from a list of fields to edit, or to warn before a field with a role is changed or removed.
 
 Solr works out these keys from the schema each time and never stores them, so they are not in the schema file and don't count toward the limits.
-The xref:schema-api.adoc[Schema API] returns them only when a request has both `includeMetadata=true` and `showDefaults=true`.
+The xref:schema-api.adoc[Schema API] returns them only when a request has both `includeMetadata=true` and `showSolrMetadata=true`.
 Other reads return exactly the metadata that was stored.
 
 Metadata read with these keys can be sent back unchanged to the same field.
-When Solr receives `solr:role` or `solr:system` with the value Solr derives for the field, in a schema file or through the Schema API, it drops the key.
-Any other `solr:` key is rejected: a key Solr doesn't derive, a derived key with another value, or a derived key on a field type, a dynamic field, the schema itself, or a field that has no role.
+When Solr receives `solr:role` or `solr:internal` with the value Solr derives for the field, in a schema file or through the Schema API, it drops the key.
+Any other `solr:` key is rejected: a key Solr doesn't derive, a derived key with another value, or a derived key on an element Solr doesn't derive it for: a field type, a dynamic field, the schema itself, a field that has no role, or `solr:internal` on the `uniqueKey` field.
 To reuse metadata on another element, for example to copy a field definition, remove the `solr:` keys first.
 
 === Metadata Limits

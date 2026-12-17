@@ -22,8 +22,8 @@ import static org.apache.solr.common.schema.SchemaMetadataVocabulary.ROLE_NEST_P
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.ROLE_ROOT;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.ROLE_UNIQUE_KEY;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.ROLE_VERSION;
+import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_INTERNAL;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_ROLE;
-import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_SYSTEM;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -53,17 +53,20 @@ final class DerivedFieldMetadata {
       Stream.concat(FIXED_FIELD_ROLES.values().stream(), Stream.of(ROLE_UNIQUE_KEY))
           .collect(Collectors.toUnmodifiableMap(role -> role, DerivedFieldMetadata::entries));
 
-  private static final Set<String> KEYS = Set.of(SOLR_ROLE, SOLR_SYSTEM);
+  private static final Set<String> KEYS = Set.of(SOLR_ROLE, SOLR_INTERNAL);
 
   /** Names the derived keys in error messages. */
-  static final String KEYS_DESCRIPTION = SOLR_ROLE + " and " + SOLR_SYSTEM;
+  static final String KEYS_DESCRIPTION = SOLR_ROLE + " and " + SOLR_INTERNAL;
 
   private DerivedFieldMetadata() {}
 
   private static Map<String, Object> entries(String role) {
     Map<String, Object> entries = new LinkedHashMap<>();
     entries.put(SOLR_ROLE, role);
-    entries.put(SOLR_SYSTEM, Boolean.TRUE);
+    // users choose and change the uniqueKey field, so it isn't internal
+    if (!ROLE_UNIQUE_KEY.equals(role)) {
+      entries.put(SOLR_INTERNAL, Boolean.TRUE);
+    }
     return Collections.unmodifiableMap(entries);
   }
 

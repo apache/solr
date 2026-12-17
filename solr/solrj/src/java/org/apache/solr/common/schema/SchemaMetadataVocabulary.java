@@ -30,10 +30,11 @@ import java.util.Set;
  * Prefixes are case-insensitive; names, including DCMI Terms, are case-sensitive.
  *
  * <p>{@code solr:} keys are derived by Solr and never stored. A field that Solr uses itself has
- * {@link #SOLR_ROLE}, which says what Solr uses it for, and {@link #SOLR_SYSTEM} set to {@code
- * true}. Schema API reads return them with {@code includeMetadata=true&showDefaults=true}. Solr
- * drops a derived key that it receives with the derived value, so metadata read with them can be
- * sent back to the same element, and rejects any other {@code solr:} key.
+ * {@link #SOLR_ROLE}, which says what Solr uses it for. Except for the {@code uniqueKey} field,
+ * which users choose, it also has {@link #SOLR_INTERNAL} set to {@code true}. Schema API reads
+ * return them with {@code includeMetadata=true&showSolrMetadata=true}. Solr drops a derived key
+ * that it receives with the derived value, so metadata read with them can be sent back to the same
+ * element, and rejects any other {@code solr:} key.
  */
 public final class SchemaMetadataVocabulary {
 
@@ -48,8 +49,11 @@ public final class SchemaMetadataVocabulary {
    */
   public static final String SOLR_ROLE = SOLR_PREFIX + ":role";
 
-  /** Derived key, {@code true} on every field that has a {@link #SOLR_ROLE}. */
-  public static final String SOLR_SYSTEM = SOLR_PREFIX + ":system";
+  /**
+   * Derived key, {@code true} on every field that has a {@link #SOLR_ROLE} other than {@link
+   * #ROLE_UNIQUE_KEY}.
+   */
+  public static final String SOLR_INTERNAL = SOLR_PREFIX + ":internal";
 
   /** {@link #SOLR_ROLE} of the {@code _version_} field. */
   public static final String ROLE_VERSION = "version";

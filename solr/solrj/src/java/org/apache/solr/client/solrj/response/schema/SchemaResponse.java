@@ -57,10 +57,10 @@ public class SchemaResponse extends SolrResponseBase {
    * other attributes and keep such an entry, remove {@code meta} from the attributes before the
    * replace: a replace without {@code meta} keeps the metadata.
    *
-   * <p>When the request had {@code showDefaults=true}, a field that Solr uses itself also has the
-   * derived keys {@link SchemaMetadataVocabulary#SOLR_ROLE} and {@link
-   * SchemaMetadataVocabulary#SOLR_SYSTEM}. Solr never stores them, and drops them when they are
-   * sent back unchanged.
+   * <p>When the request had {@code showSolrMetadata=true}, a field that Solr uses itself also has
+   * the derived key {@link SchemaMetadataVocabulary#SOLR_ROLE} and, unless it is the {@code
+   * uniqueKey} field, {@link SchemaMetadataVocabulary#SOLR_INTERNAL}. Solr never stores them, and
+   * drops them when they are sent back unchanged.
    *
    * @param attributes the attributes of a field or dynamic field
    * @return the metadata, or null if the attributes have none

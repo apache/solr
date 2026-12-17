@@ -929,15 +929,14 @@ If `false`, metadata is left out.
 On the v1 API, with `wt=schema.xml` the default is `true`, so that the output reproduces the schema.
 See xref:fields.adoc#field-metadata[Field Metadata].
 
-`showDefaults`::
+`showSolrMetadata`::
 +
 [%autowidth,frame=none]
 |===
 |Optional |Default: `false`
 |===
 +
-If `true`, all default properties of each field and field type are included in the response.
-With `includeMetadata=true` as well, the fields that Solr uses itself also get the `solr:role` and `solr:system` keys that Solr derives; see xref:fields.adoc#keys-derived-by-solr[Keys Derived by Solr].
+If `true` and `includeMetadata=true`, the fields that Solr uses itself also get the `solr:role` and `solr:internal` keys that Solr derives; see xref:fields.adoc#keys-derived-by-solr[Keys Derived by Solr].
 
 ==== Retrieve Schema Response
 
@@ -1180,8 +1179,16 @@ If `false`, only explicitly specified field properties will be included.
 +
 If `true`, the `meta` object of each field that has metadata is included in the response.
 If `false`, metadata is left out.
-With `showDefaults=true` as well, the fields that Solr uses itself also get the `solr:role` and `solr:system` keys that Solr derives; see xref:fields.adoc#keys-derived-by-solr[Keys Derived by Solr].
 See xref:fields.adoc#field-metadata[Field Metadata].
+
+`showSolrMetadata`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `false`
+|===
++
+If `true` and `includeMetadata=true`, the fields that Solr uses itself also get the `solr:role` and `solr:internal` keys that Solr derives; see xref:fields.adoc#keys-derived-by-solr[Keys Derived by Solr].
 
 ==== List Fields Response
 

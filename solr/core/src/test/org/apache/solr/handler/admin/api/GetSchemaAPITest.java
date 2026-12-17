@@ -17,6 +17,7 @@
 package org.apache.solr.handler.admin.api;
 
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -59,7 +60,7 @@ public class GetSchemaAPITest extends SolrTestCaseJ4 {
 
   @Test
   public void testReliesOnIndexSchemaWhenFetchingWholeSchema() {
-    when(mockSchema.getNamedPropertyValues(anyBoolean(), anyBoolean()))
+    when(mockSchema.getNamedPropertyValues(anyBoolean(), anyBoolean(), anyBoolean()))
         .thenReturn(Map.of("flagKey", "flagValue"));
 
     final var response = api.getSchemaInfo(null, null);
@@ -72,18 +73,20 @@ public class GetSchemaAPITest extends SolrTestCaseJ4 {
 
   @Test
   public void testPassesReadParametersWhenFetchingWholeSchema() {
-    when(mockSchema.getNamedPropertyValues(anyBoolean(), anyBoolean())).thenReturn(Map.of());
+    when(mockSchema.getNamedPropertyValues(anyBoolean(), anyBoolean(), anyBoolean()))
+        .thenReturn(Map.of());
     final var includeMetadata = ArgumentCaptor.forClass(Boolean.class);
-    final var showDefaults = ArgumentCaptor.forClass(Boolean.class);
+    final var showSolrMetadata = ArgumentCaptor.forClass(Boolean.class);
 
     for (Boolean requested : new Boolean[] {null, true, false}) {
       api.getSchemaInfo(requested, requested);
     }
+    api.getSchemaInfo(true, false);
 
-    verify(mockSchema, times(3))
-        .getNamedPropertyValues(includeMetadata.capture(), showDefaults.capture());
-    assertEquals(List.of(false, true, false), includeMetadata.getAllValues());
-    assertEquals(List.of(false, true, false), showDefaults.getAllValues());
+    verify(mockSchema, times(4))
+        .getNamedPropertyValues(includeMetadata.capture(), showSolrMetadata.capture(), eq(false));
+    assertEquals(List.of(false, true, false, true), includeMetadata.getAllValues());
+    assertEquals(List.of(false, true, false, false), showSolrMetadata.getAllValues());
   }
 
   @Test
