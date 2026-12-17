@@ -92,7 +92,8 @@ public class MoveReplicaCmd implements CollApiCmds.CollectionApiCommand {
         selectReplica(
             coll,
             message.getStr(REPLICA_PROP),
-            message.getStr(CollectionParams.SOURCE_NODE, message.getStr(CollectionParams.FROM_NODE)),
+            message.getStr(
+                CollectionParams.SOURCE_NODE, message.getStr(CollectionParams.FROM_NODE)),
             message.getStr(SHARD_ID_PROP));
 
     log.info("Replica will be moved to node {}: {}", targetNode, replica);
