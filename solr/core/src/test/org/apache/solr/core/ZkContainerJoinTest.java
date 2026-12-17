@@ -103,6 +103,23 @@ public class ZkContainerJoinTest extends SolrTestCase {
   }
 
   @Test
+  public void testLoopbackNames() {
+    assertTrue(ZkContainer.isLoopbackName("localhost"));
+    assertTrue(ZkContainer.isLoopbackName("127.0.0.1"));
+    assertTrue(ZkContainer.isLoopbackName("::1"));
+    // A hostname is never a loopback name, even where /etc/hosts maps it to 127.0.1.1.
+    assertFalse(ZkContainer.isLoopbackName("solr1"));
+    assertFalse(ZkContainer.isLoopbackName("10.0.0.5"));
+  }
+
+  @Test
+  public void testLoopbackOrUnresolvableHostIsNotNonLoopbackLocal() {
+    assertFalse(ZkContainer.resolvesOnlyToNonLoopbackLocal("localhost"));
+    assertFalse(ZkContainer.resolvesOnlyToNonLoopbackLocal("127.0.0.1"));
+    assertFalse(ZkContainer.resolvesOnlyToNonLoopbackLocal("no-such-host.invalid"));
+  }
+
+  @Test
   public void testDefaultAclProviderIsAllowed() {
     assertNull(ZkContainer.configuredZkAclProvider(cloudConfig(null)));
     assertNull(

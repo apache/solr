@@ -130,6 +130,9 @@ public class ZkContainer {
   // The quorum server id of zkServerEmbedded, or -1 when it runs standalone.
   private volatile int zkServerId = -1;
 
+  // Where to reach zkServerEmbedded's client port from this JVM.
+  private volatile InetAddress zkClientProbeAddress = InetAddress.getLoopbackAddress();
+
   private ExecutorService coreZkRegister =
       ExecutorUtil.newMDCAwareCachedThreadPool(new SolrNamedThreadFactory("coreZkRegister"));
 
@@ -238,7 +241,7 @@ public class ZkContainer {
       String zooCfgContents = zooCfgTemplate.replace("@@DATA_DIR@@", zkDataDir.toString());
       // A chroot (if any) is appended once to the whole connect string, e.g.
       // "host1:9983,host2:9983,host3:9983/solr" — strip it before splitting into per-host
-      // entries, matching the stripChroot() behavior of the SolrZkServer this replaces.
+      // entries.
       final String zkHostNoChroot = stripChroot(config.getZkHost());
       final String[] zkHosts = zkHostNoChroot.split(",");
       // Find our own entry: one that names our advertised host and our ZK client port, or
@@ -358,14 +361,13 @@ public class ZkContainer {
 
         Files.writeString(zkDataDir.resolve("myid"), String.valueOf(myId));
         zkServerId = myId;
+        zkClientProbeAddress = probeAddress(clientBindAddress(self));
         Properties zkProps = new Properties();
         zkProps.load(new StringReader(zooCfgContents));
         startZooKeeperServerEmbedded(zkPort, zkConfDir, zkProps);
 
         // Only now -- with our own server up and syncing with the leader as a non-voting
-        // follower -- ask the ensemble to add us as a voting member. Doing this BEFORE starting
-        // our server (the previous order) only worked when the existing members alone already
-        // formed a quorum of the grown config (2->3, 3->4, ...); growing 1->2 makes the new
+        // follower -- ask the ensemble to add us as a voting member. Growing 1->2 makes the new
         // quorum 2-of-2, which needs the joiner itself synced first, or ZK rejects the
         // reconfiguration with NewConfigNoQuorum. This is also the order ZooKeeper's own
         // reconfiguration docs prescribe for adding a server.
@@ -795,8 +797,7 @@ public class ZkContainer {
     if (zkServerEmbedded == null) {
       return false;
     }
-    try (Socket socket =
-            new Socket(InetAddress.getLoopbackAddress(), zkServerEmbedded.getClientPort());
+    try (Socket socket = new Socket(zkClientProbeAddress, zkServerEmbedded.getClientPort());
         BufferedReader in =
             new BufferedReader(
                 new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))) {
@@ -956,8 +957,16 @@ public class ZkContainer {
         // Re-read the config and reconfigure against its version, so a node that joined since we
         // planned (possibly under the same id) makes this attempt fail with BadVersion rather than
         // have ours silently replace its entry.
-        final String current =
-            new String(admin.getConfig(false, new Stat()), StandardCharsets.UTF_8);
+        final String current;
+        try {
+          current = new String(admin.getConfig(false, new Stat()), StandardCharsets.UTF_8);
+        } catch (KeeperException.ConnectionLossException e) {
+          if (System.nanoTime() >= deadlineNanos) {
+            throw e;
+          }
+          Thread.sleep(250); // the client reconnects to a live member on its own
+          continue;
+        }
         final String holder = joinIdHolder(current, joiningServer);
         if (holder != null) {
           if (sameServer(holder, joiningServer)) {
@@ -980,16 +989,21 @@ public class ZkContainer {
           return;
         } catch (KeeperException.BadVersionException e) {
           // The config changed under us; check it again.
-        } catch (KeeperException.NewConfigNoQuorum | KeeperException.ReconfigInProgress e) {
+        } catch (KeeperException.NewConfigNoQuorum
+            | KeeperException.ReconfigInProgress
+            | KeeperException.ConnectionLossException e) {
           // ReconfigInProgress: another node is joining at the same moment; ours goes next.
+          // ConnectionLoss: the reconfig may have committed before the reply was lost, which
+          // the next config read shows; leaving now could strand the ensemble without quorum.
           if (System.nanoTime() >= deadlineNanos) {
             throw e;
           }
           if (log.isDebugEnabled()) {
             log.debug(
-                "Ensemble at {} not ready to add {} yet (still syncing?), retrying",
+                "Ensemble at {} not ready to add {} yet ({}), retrying",
                 connectString,
-                joiningServer);
+                joiningServer,
+                e.code());
           }
           Thread.sleep(250);
         }
@@ -1083,15 +1097,61 @@ public class ZkContainer {
 
   /**
    * The address this node's embedded ZK client port binds to: {@code solr.zookeeper.embedded.host}
-   * if set, else the host it is listed under in zkHost when that resolves to this machine, else
-   * null (all interfaces).
+   * if set; else its host in zkHost when that is a loopback name (such as {@code localhost}) or
+   * resolves only to this machine's non-loopback addresses; else null (all interfaces). A hostname
+   * that resolves to a loopback alias, as {@code /etc/hosts} maps it to 127.0.1.1 on Debian, binds
+   * to all interfaces so other machines can still reach it.
    */
   static String clientBindAddress(ZkQuorumPeer self) {
     final String configured = EnvUtils.getProperty("solr.zookeeper.embedded.host");
     if (StrUtils.isNotNullOrEmpty(configured)) {
       return configured;
     }
-    return isLocalHost(self.host()) ? self.host() : null;
+    final String host = self.host();
+    return isLoopbackName(host) || resolvesOnlyToNonLoopbackLocal(host) ? host : null;
+  }
+
+  /** The address to reach a client port bound to {@code bindAddress} (null: all interfaces). */
+  private static InetAddress probeAddress(String bindAddress) {
+    if (bindAddress == null) {
+      return InetAddress.getLoopbackAddress();
+    }
+    try {
+      final InetAddress address = InetAddress.getByName(bindAddress);
+      return address.isAnyLocalAddress() ? InetAddress.getLoopbackAddress() : address;
+    } catch (IOException | SecurityException e) {
+      return InetAddress.getLoopbackAddress();
+    }
+  }
+
+  /** Whether {@code host} is {@code localhost} or a loopback IP literal. */
+  static boolean isLoopbackName(String host) {
+    if ("localhost".equalsIgnoreCase(host)) {
+      return true;
+    }
+    if (!host.matches("[0-9.]+|[0-9a-fA-F:]*:[0-9a-fA-F:.]*")) {
+      return false; // a name, not an IP literal
+    }
+    try {
+      return InetAddress.getByName(host).isLoopbackAddress();
+    } catch (IOException | SecurityException e) {
+      return false;
+    }
+  }
+
+  /** Whether every address {@code host} resolves to is a non-loopback address of this machine. */
+  static boolean resolvesOnlyToNonLoopbackLocal(String host) {
+    try {
+      final InetAddress[] addresses = InetAddress.getAllByName(host);
+      for (InetAddress address : addresses) {
+        if (address.isLoopbackAddress() || NetworkInterface.getByInetAddress(address) == null) {
+          return false;
+        }
+      }
+      return addresses.length > 0;
+    } catch (IOException | SecurityException e) {
+      return false;
+    }
   }
 
   /** Whether {@code host} resolves to an address of this machine. */

@@ -1747,10 +1747,10 @@ public class RunExampleTool extends ToolBase {
     var startCmd = new org.apache.commons.exec.CommandLine(command.get(0));
     startCmd.addArguments(command.subList(1, command.size()).toArray(String[]::new), false);
 
-    // Cloud nodes share one machine; a shared SOLR_LOGS_DIR would interleave and rotate away each
-    // other's solr.log, so give every node <node>/logs, as bin/solr does under example/.
     String nodeLogsDir =
-        cloudMode ? solrHomeDir.toAbsolutePath().getParent().resolve("logs").toString() : null;
+        cloudMode
+            ? nodeLogsDir(solrHomeDir, EnvironmentUtils.getProcEnvironment().get("SOLR_LOGS_DIR"))
+            : null;
 
     if (isWindows) {
       // On Windows, the execution doesn't return, so we have to execute async
@@ -1803,6 +1803,20 @@ public class RunExampleTool extends ToolBase {
     }
 
     return getNodeStatus(solrUrl, params.credentials(), maxWaitSecs);
+  }
+
+  /**
+   * The log directory for the cloud node whose Solr home is {@code solrHomeDir}. Nodes share one
+   * machine, so one log directory would interleave and rotate away each other's solr.log: each node
+   * gets {@code <node>/logs}, as bin/solr does under example/, or a per-node subdirectory of the
+   * user's {@code SOLR_LOGS_DIR} when that is set.
+   */
+  static String nodeLogsDir(Path solrHomeDir, String userLogsDir) {
+    final Path nodeDir = solrHomeDir.toAbsolutePath().getParent();
+    if (userLogsDir != null && !userLogsDir.isBlank()) {
+      return Path.of(userLogsDir).resolve(nodeDir.getFileName().toString()).toString();
+    }
+    return nodeDir.resolve("logs").toString();
   }
 
   protected Map<String, Object> checkPortConflict(
@@ -1957,8 +1971,8 @@ public class RunExampleTool extends ToolBase {
         };
 
     // A freshly-formed cluster (especially one whose embedded ZooKeeper ensemble just grew, with
-    // Overseer election on top of that) can still be settling in by the time we get here despite
-    // waitToSeeLiveNodes, so retry a few times before giving up.
+    // Overseer election on top of that) can still be settling in by the time we get here, even
+    // with all its nodes live, so retry a few times before giving up.
     int attempts = 3;
     int createCode;
     do {

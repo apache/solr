@@ -305,6 +305,18 @@ public class TestSolrCLIRunExample extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void testCloudNodeLogsDir() {
+    Path home = Path.of("example", "cloud", "node2", "solr");
+    Path nodeDir = home.toAbsolutePath().getParent();
+    assertEquals(nodeDir.resolve("logs").toString(), RunExampleTool.nodeLogsDir(home, null));
+    assertEquals(nodeDir.resolve("logs").toString(), RunExampleTool.nodeLogsDir(home, " "));
+    Path userLogs = Path.of("var", "log", "solr");
+    assertEquals(
+        userLogs.resolve("node2").toString(),
+        RunExampleTool.nodeLogsDir(home, userLogs.toString()));
+  }
+
+  @Test
   public void testTechproductsExample() throws Exception {
     testExample("techproducts");
   }
