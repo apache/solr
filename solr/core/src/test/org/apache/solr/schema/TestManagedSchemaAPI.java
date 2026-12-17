@@ -357,11 +357,11 @@ public class TestManagedSchemaAPI extends SolrCloudTestCase {
             Map.of("operationType", "set-schema-meta"));
     for (Map<String, Object> command : bad) {
       Map<String, Object> withMeta = new HashMap<>(command);
-      withMeta.put("meta", Map.of("solr:x", "v"));
+      withMeta.put("meta", Map.of("solr:role", "v"));
       RemoteSolrException e =
           expectThrows(RemoteSolrException.class, () -> v2Bulk(collection, List.of(withMeta)));
       assertEquals(command.toString(), 400, e.code());
-      assertTrue(e.getMessage(), e.getMessage().contains("solr:x"));
+      assertTrue(e.getMessage(), e.getMessage().contains("solr:role"));
       Object name = command.get("name");
       assertTrue(
           e.getMessage(), e.getMessage().contains(name == null ? "schema" : name.toString()));
