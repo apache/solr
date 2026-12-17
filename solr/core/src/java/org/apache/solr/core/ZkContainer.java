@@ -406,18 +406,19 @@ public class ZkContainer {
         try (Reader reader = Files.newBufferedReader(zooCfgPath)) {
           zkProps.load(reader);
         }
-        // A multi-server ensemble from server.N lines or a multi-host zkHost was the earlier way
-        // to run embedded ZooKeeper as a quorum; it is replaced by the zookeeper_quorum role.
-        final boolean multiServer =
-            zkProps.stringPropertyNames().stream().anyMatch(key -> key.startsWith("server."))
-                || (zookeeperHost != null && stripChroot(zookeeperHost).contains(","));
-        if (multiServer) {
+        // This embedded ZooKeeper only ever runs as a single server: a multi-server ensemble
+        // built from server.N lines here never worked. Such lines can still turn up in a zoo.cfg
+        // carried over from an old install, so fail with a clear message asking to remove them
+        // rather than start a server that can never reach quorum. This check can probably be
+        // removed in a future version of Solr, once such old zoo.cfg files are gone.
+        if (zkProps.stringPropertyNames().stream().anyMatch(key -> key.startsWith("server."))) {
           throw new SolrException(
               SolrException.ErrorCode.SERVER_ERROR,
-              "solr.zookeeper.server.enabled runs a single embedded ZooKeeper; "
-                  + zooCfgPath
-                  + " lists server.N entries or zkHost names several hosts. For an embedded"
-                  + " ensemble, give the nodes the zookeeper_quorum node role instead.");
+              zooCfgPath
+                  + " has server.N entries, likely left over from an old zoo.cfg. The embedded"
+                  + " ZooKeeper started by solr.zookeeper.server.enabled runs as a single server"
+                  + " and never supported them; remove them. For an embedded ensemble, give the"
+                  + " nodes the zookeeper_quorum node role instead.");
         }
         if (zkProps.getProperty("dataDir") == null) {
           zkProps.setProperty("dataDir", zkDataHome.toString());
