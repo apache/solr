@@ -667,6 +667,10 @@ On restart the node rejoins the ensemble as it was when the node stopped, read f
 A restarted node waits for a majority of that ensemble to be up before it starts serving; it never forms a new ensemble on its own.
 To start a node over as a fresh ensemble, stop it and delete its ZooKeeper data directory and the `zookeeper.configuration*` files in its Solr home.
 
+A node that still holds membership in one ensemble refuses to join a different running ensemble as a new member, since joining would set aside its ZooKeeper data.
+This guards against losing the cluster's state when the first host in the connection string restarts without its data and starts a new, empty ensemble: start the original members first instead, and the node that lost its data rejoins them.
+If a node's data is from an earlier cluster you no longer need, set `solr.zookeeper.server.join.discard.data=true` to let it join; its data is moved aside rather than deleted.
+
 NOTE: A two-member ensemble has no fault tolerance -- both members are needed for a majority -- so treat it as a stepping stone to three (or another odd number) rather than a place to stop.
 
 [[embedded-zk-ports]]

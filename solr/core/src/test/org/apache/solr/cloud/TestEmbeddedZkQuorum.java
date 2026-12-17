@@ -91,6 +91,9 @@ public class TestEmbeddedZkQuorum extends SolrCloudTestCase {
   public static void setupCluster() throws Exception {
     // Disable ZooKeeper JMX to avoid MBean registration conflicts during beasting
     System.setProperty("zookeeper.jmx.log4j.disable", "true");
+    // Several tests restart a node and wait for its replicas to recover, which needs an update
+    // log; the test framework otherwise turns it off at random.
+    System.setProperty("solr.index.updatelog.enabled", "true");
 
     // Get path to a test config
     Path configPath = TEST_PATH().resolve("collection1").resolve("conf");

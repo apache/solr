@@ -113,6 +113,9 @@ public class ZkContainer {
   // for the seed, the first host in zkHost, to start up) before giving up.
   private static final long ZK_JOIN_WAIT_MS =
       EnvUtils.getPropertyAsLong("solr.zookeeper.server.join.wait.ms", 120000L);
+  // Whether a node that still holds another ensemble's membership may join a running ensemble
+  // as a new member anyway, moving its ZooKeeper data aside.
+  private static final String ZK_JOIN_DISCARD_DATA_PROP = "solr.zookeeper.server.join.discard.data";
 
   // How often to re-announce that this quorum node is still waiting for a majority of its
   // persisted ensemble to come back. That wait's ZK connect timeout is a full day (see
@@ -329,6 +332,31 @@ public class ZkContainer {
           }
         }
         awaitPersistedQuorum = joinPlan == null && persisted != null;
+
+        // Joining as a new member moves this node's ZooKeeper data aside. If it still belongs to
+        // another ensemble, that data may be the cluster's real state -- e.g. the first host in
+        // zkHost lost its own and seeded a new, empty ensemble -- so don't give it up silently.
+        if (joinPlan != null && joinPlan.joiningServer() != null) {
+          final PersistedMembership previous =
+              readPersistedMembership(zkConfDir, zkDataDir, zkPort);
+          if (previous != null && !EnvUtils.getPropertyAsBool(ZK_JOIN_DISCARD_DATA_PROP, false)) {
+            throw new SolrException(
+                SolrException.ErrorCode.SERVER_ERROR,
+                "This node last belonged to a ZooKeeper ensemble, as server."
+                    + previous.myId()
+                    + " (per "
+                    + previous.source()
+                    + "), that the running ensemble at "
+                    + connectString(otherPeers)
+                    + " does not include. Joining it would set aside this node's ZooKeeper data,"
+                    + " which may hold the cluster's state; that ensemble may have been started"
+                    + " by a node that lost its own. Start this node's original ensemble members"
+                    + " first instead (a member that lost its data then rejoins them). If this"
+                    + " node's data is from an earlier cluster you no longer need, set "
+                    + ZK_JOIN_DISCARD_DATA_PROP
+                    + "=true to join anyway; the data is moved aside, not deleted.");
+          }
+        }
 
         if (joinPlan != null) {
           zooCfgContents = zooCfgContents + joinPlan.serverLines();

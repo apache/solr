@@ -142,6 +142,8 @@ NOTE: Properties marked with "!" indicate inverted meaning between pre Solr 10 a
 
 |solr.zookeeper.server.enabled|zk.run|false|Controls whether embedded ZooKeeper is started. Set by the start script.
 
+|solr.zookeeper.server.join.discard.data||false|Whether a node with the `zookeeper_quorum` role that still holds membership in another embedded ZooKeeper ensemble may join a running ensemble as a new member, moving its ZooKeeper data aside. By default it refuses to start.
+
 |solr.zookeeper.server.join.probe.timeout.ms||1500|How long, in milliseconds, a node with the `zookeeper_quorum` role waits at startup to reach the other members in its connection string, to decide whether there is a running ensemble to join. Raise it on high-latency networks.
 
 |solr.zookeeper.server.join.timeout.ms||15000|How long, in milliseconds, a node with the `zookeeper_quorum` role keeps trying to join a running embedded ZooKeeper ensemble: to connect to it and to have the ensemble accept it as a member.
