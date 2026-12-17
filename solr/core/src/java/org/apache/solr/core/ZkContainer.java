@@ -895,11 +895,13 @@ public class ZkContainer {
   /**
    * Second half of a live join (see {@link #planJoinExistingEnsemble}): asks the ensemble, via
    * dynamic reconfiguration, to add {@code joiningServer} -- our own, already-started server -- as
-   * a voting member. Retries on {@code NewConfigNoQuorum} for up to {@link
-   * #ZK_JOIN_CONNECT_TIMEOUT_MS}: the leader only commits a reconfiguration once a quorum of the
-   * NEW config is synced with it, and right after starting we may still be mid-sync as a non-voting
-   * follower -- which is the whole reason the reconfiguration has to come after our server starts
-   * rather than before (growing 1-&gt;2 needs us synced to form a 2-of-2 quorum).
+   * a voting member. Each attempt is made against the config version just read, so a node that
+   * joined meanwhile under the same id is detected rather than overwritten. Retries on {@code
+   * NewConfigNoQuorum} for up to {@link #ZK_JOIN_CONNECT_TIMEOUT_MS}: the leader only commits a
+   * reconfiguration once a quorum of the NEW config is synced with it, and right after starting we
+   * may still be mid-sync as a non-voting follower -- which is the whole reason the reconfiguration
+   * has to come after our server starts rather than before (growing 1-&gt;2 needs us synced to form
+   * a 2-of-2 quorum).
    */
   private void completeJoinExistingEnsemble(List<ZkQuorumPeer> otherPeers, String joiningServer)
       throws Exception {
@@ -916,10 +918,33 @@ public class ZkContainer {
       final long deadlineNanos =
           System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ZK_JOIN_CONNECT_TIMEOUT_MS);
       while (true) {
+        // Re-read the config and reconfigure against its version, so a node that joined since we
+        // planned (possibly under the same id) makes this attempt fail with BadVersion rather than
+        // have ours silently replace its entry.
+        final String current =
+            new String(admin.getConfig(false, new Stat()), StandardCharsets.UTF_8);
+        final String holder = joinIdHolder(current, joiningServer);
+        if (holder != null) {
+          if (sameServer(holder, joiningServer)) {
+            log.info("Joined ZK ensemble at {} as {}", connectString, joiningServer);
+            return;
+          }
+          throw new IllegalStateException(
+              "Another node joined the ZooKeeper ensemble as "
+                  + holder
+                  + " while this node was joining under the same id. Restart this node to join"
+                  + " under a free id, and give every node the same zkHost list.");
+        }
+        if (System.nanoTime() >= deadlineNanos) {
+          throw new TimeoutException(
+              "Could not join the ZK ensemble at " + connectString + " as " + joiningServer);
+        }
         try {
-          admin.reconfigure(List.of(joiningServer), null, null, -1, new Stat());
+          admin.reconfigure(List.of(joiningServer), null, null, configVersion(current), new Stat());
           log.info("Joined ZK ensemble at {} as {}", connectString, joiningServer);
           return;
+        } catch (KeeperException.BadVersionException e) {
+          // The config changed under us; check it again.
         } catch (KeeperException.NewConfigNoQuorum | KeeperException.ReconfigInProgress e) {
           // ReconfigInProgress: another node is joining at the same moment; ours goes next.
           if (System.nanoTime() >= deadlineNanos) {
@@ -1014,6 +1039,38 @@ public class ZkContainer {
         + peer.leaderPort()
         + ":participant;"
         + peer.clientPort();
+  }
+
+  /**
+   * The {@code server.N=} line in {@code config} that already holds {@code joiningServer}'s id, or
+   * null if that id is free.
+   */
+  static String joinIdHolder(String config, String joiningServer) {
+    final String id = joiningServer.substring(0, joiningServer.indexOf('=') + 1);
+    return config.lines().filter(line -> line.startsWith(id)).findFirst().orElse(null);
+  }
+
+  /** Whether two {@code server.N=} lines name the same id, host and quorum/election ports. */
+  static boolean sameServer(String line, String other) {
+    final String prefix = line.split(";", 2)[0];
+    final String otherPrefix = other.split(";", 2)[0];
+    return stripRole(prefix).equals(stripRole(otherPrefix));
+  }
+
+  private static String stripRole(String serverPrefix) {
+    // "server.N=host:quorumPort:electionPort[:role]"
+    final String[] parts = serverPrefix.split(":");
+    return parts.length > 3 ? String.join(":", parts[0], parts[1], parts[2]) : serverPrefix;
+  }
+
+  /** The {@code version=} (hex) of a ZK dynamic-config string, or -1 if it has none. */
+  static long configVersion(String config) {
+    return config
+        .lines()
+        .filter(line -> line.startsWith("version="))
+        .mapToLong(line -> Long.parseLong(line.substring("version=".length()).trim(), 16))
+        .findFirst()
+        .orElse(-1L);
   }
 
   private static String connectString(List<ZkQuorumPeer> peers) {
