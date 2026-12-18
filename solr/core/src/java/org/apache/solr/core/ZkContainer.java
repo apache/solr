@@ -70,6 +70,7 @@ import org.apache.solr.util.AddressUtils;
 import org.apache.zookeeper.KeeperException;
 import org.apache.zookeeper.Watcher;
 import org.apache.zookeeper.admin.ZooKeeperAdmin;
+import org.apache.zookeeper.client.ZKClientConfig;
 import org.apache.zookeeper.data.Stat;
 import org.apache.zookeeper.server.embedded.ZooKeeperServerEmbedded;
 import org.slf4j.Logger;
@@ -898,6 +899,12 @@ public class ZkContainer {
     // genuinely live ensemble member will typically respond almost immediately.
     final ZooKeeperAdmin admin = connectAdmin(connectString, ZK_JOIN_PROBE_TIMEOUT_MS);
     if (admin == null) {
+      if (log.isInfoEnabled()) {
+        log.info(
+            "No ZooKeeper at {} accepted a connection within {}ms",
+            connectString,
+            ZK_JOIN_PROBE_TIMEOUT_MS);
+      }
       return null;
     }
     try {
@@ -907,8 +914,8 @@ public class ZkContainer {
       } catch (Exception e) {
         // Connected, but couldn't read the dynamic config -- most likely this peer is waiting
         // for a quorum and hasn't elected a leader yet, so it can't service requests.
-        if (log.isDebugEnabled()) {
-          log.debug(
+        if (log.isInfoEnabled()) {
+          log.info(
               "Peer {} is reachable but not serving yet, not joining it: {}",
               connectString,
               e.toString());
@@ -988,7 +995,8 @@ public class ZkContainer {
         final String current;
         try {
           current = new String(admin.getConfig(false, new Stat()), StandardCharsets.UTF_8);
-        } catch (KeeperException.ConnectionLossException e) {
+        } catch (KeeperException.ConnectionLossException
+            | KeeperException.RequestTimeoutException e) {
           if (System.nanoTime() >= deadlineNanos) {
             throw e;
           }
@@ -1019,7 +1027,8 @@ public class ZkContainer {
           // The config changed under us; check it again.
         } catch (KeeperException.NewConfigNoQuorum
             | KeeperException.ReconfigInProgress
-            | KeeperException.ConnectionLossException e) {
+            | KeeperException.ConnectionLossException
+            | KeeperException.RequestTimeoutException e) {
           // ReconfigInProgress: another node is joining at the same moment; ours goes next.
           // ConnectionLoss: the reconfig may have committed before the reply was lost, which
           // the next config read shows; leaving now could strand the ensemble without quorum.
@@ -1290,6 +1299,11 @@ public class ZkContainer {
   private static ZooKeeperAdmin connectAdmin(String connectString, long waitMs)
       throws IOException, InterruptedException {
     final CountDownLatch connected = new CountDownLatch(1);
+    // Bound every request to the same wait, including the close-session request close() sends:
+    // by default ZooKeeper waits for it forever, so closing a client that never connected (a
+    // probe that found no ensemble) could block startup indefinitely.
+    final ZKClientConfig clientConfig = new ZKClientConfig();
+    clientConfig.setProperty(ZKClientConfig.ZOOKEEPER_REQUEST_TIMEOUT, String.valueOf(waitMs));
     final ZooKeeperAdmin admin =
         new ZooKeeperAdmin(
             connectString,
@@ -1298,7 +1312,8 @@ public class ZkContainer {
               if (event.getState() == Watcher.Event.KeeperState.SyncConnected) {
                 connected.countDown();
               }
-            });
+            },
+            clientConfig);
     if (connected.await(waitMs, TimeUnit.MILLISECONDS)) {
       return admin;
     }

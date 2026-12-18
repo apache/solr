@@ -513,18 +513,56 @@ function run_tool() {
   return $?
 } # end run_tool function
 
+# Writes a thread dump of the Solr process on $SOLR_PORT_LISTEN to the logs directory, showing what
+# a node that never came up is stuck on.
+function dump_solr_threads() {
+  local stuck_pid dump_file
+  stuck_pid=$(solr_pid_by_ps "$SOLR_PORT_LISTEN" | head -1)
+  dump_file="$SOLR_LOGS_DIR/solr-$SOLR_PORT_LISTEN-threaddump.log"
+  [ -n "$stuck_pid" ] || return 1
+  if [ -n "${JSTACK:-}" ] && "$JSTACK" "$stuck_pid" > "$dump_file" 2>&1; then
+    return 0
+  elif [ -n "${JATTACH:-}" ] && "$JATTACH" "$stuck_pid" threaddump > "$dump_file" 2>&1; then
+    return 0
+  fi
+  return 1
+} # end dump_solr_threads function
+
 # Wait for the node on $SOLR_PORT_LISTEN to answer, as bin/solr.cmd does. Jetty binds its
 # connectors before the Solr webapp starts, so a listening port is no proof of readiness.
 function wait_for_solr_ready() {
-  local status_output
+  local status_output dump_timer
+  # The status check can itself block on a node that is still initializing, well past the wait,
+  # so dump the node's threads when the wait runs out rather than when the check returns. The
+  # timer holds no output stream open (a caller reading ours would wait for it) and takes its
+  # sleep down with it when cancelled.
+  (
+    trap 'kill "$timer_sleep" 2>/dev/null; exit 0' TERM
+    sleep "$SOLR_START_WAIT" &
+    timer_sleep=$!
+    wait "$timer_sleep" && dump_solr_threads
+  ) >/dev/null 2>&1 &
+  dump_timer=$!
   if status_output=$(run_tool status -p "$SOLR_PORT_LISTEN" --max-wait-secs "$SOLR_START_WAIT" 2>&1); then
+    kill "$dump_timer" 2>/dev/null
+    wait "$dump_timer" 2>/dev/null
     return 0
+  fi
+  if kill "$dump_timer" 2>/dev/null; then
+    # Gave up before the wait ran out; dump now.
+    wait "$dump_timer" 2>/dev/null
+    dump_solr_threads
+  else
+    wait "$dump_timer" 2>/dev/null
   fi
   echo -e "Still not seeing Solr running on port $SOLR_PORT_LISTEN after $SOLR_START_WAIT seconds!"
   if $verbose ; then
     echo "$status_output"
   fi
   tail -30 "$SOLR_LOGS_DIR/solr.log"
+  if [ -f "$SOLR_LOGS_DIR/solr-$SOLR_PORT_LISTEN-threaddump.log" ]; then
+    echo "Thread dump of the Solr process written to $SOLR_LOGS_DIR/solr-$SOLR_PORT_LISTEN-threaddump.log"
+  fi
   return 1
 } # end wait_for_solr_ready function
 

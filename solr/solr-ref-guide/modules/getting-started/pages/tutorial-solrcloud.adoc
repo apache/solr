@@ -85,7 +85,7 @@ The script starts the first node as a one-member ZooKeeper ensemble, then adds t
 
 [,bash]
 ----
-bin/solr start -p 9083 --solr-home example/cloud/node2/solr -z localhost:9983,localhost:10083 -Dsolr.node.roles=data:on,overseer:allowed,zookeeper_quorum:on
+bin/solr start -p 9083 --solr-home example/cloud/node2/solr -z 127.0.0.1:9983,127.0.0.1:10083 -Dsolr.node.roles=data:on,overseer:allowed,zookeeper_quorum:on
 ----
 
 The first node's embedded ZooKeeper listens on port 9983.
@@ -180,7 +180,7 @@ For instance, to restart node2 running on port 9083, you would do:
 
 [,bash]
 ----
-bin/solr restart -p 9083 --solr-home example/cloud/node2/solr -z localhost:9983,localhost:10083,localhost:10183 -Dsolr.node.roles=data:on,overseer:allowed,zookeeper_quorum:on
+bin/solr restart -p 9083 --solr-home example/cloud/node2/solr -z 127.0.0.1:9983,127.0.0.1:10083,127.0.0.1:10183 -Dsolr.node.roles=data:on,overseer:allowed,zookeeper_quorum:on
 ----
 
 The node rejoins the ensemble it belonged to when it stopped.
@@ -203,7 +203,7 @@ Example (with directory structure) that adds a node to an example started with "
 [,bash]
 ----
 mkdir -p example/cloud/node4/solr
-bin/solr start --solr-home example/cloud/node4/solr -p 9283 -z localhost:9983,localhost:10083,localhost:10183
+bin/solr start --solr-home example/cloud/node4/solr -p 9283 -z 127.0.0.1:9983,127.0.0.1:10083,127.0.0.1:10183
 ----
 
 The previous command will start another Solr node on port 9283 with Solr home set to `example/cloud/node4/solr`.

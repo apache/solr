@@ -1559,8 +1559,10 @@ public class RunExampleTool extends ToolBase {
               + quorumSize
               + " to it one at a time ...");
       StartSolrParams quorumStart = withExtraArg(params.start(), ZK_QUORUM_ROLE_ARG);
-      // The nodes find their own entry in zkHost by the host they advertise.
-      String zkHostName = params.start().host() != null ? params.start().host() : "localhost";
+      // The nodes find their own entry in zkHost by the host they advertise, or by a local
+      // address on their ZK port. 127.0.0.1 rather than localhost, which can also resolve to ::1,
+      // where the embedded ZooKeeper (bound to loopback IPv4) refuses connections.
+      String zkHostName = params.start().host() != null ? params.start().host() : "127.0.0.1";
       StringBuilder ensemble = new StringBuilder();
       for (int n = 0; n < quorumSize; n++) {
         if (n > 0) ensemble.append(",");
