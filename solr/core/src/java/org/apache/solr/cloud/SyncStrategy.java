@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import org.apache.solr.client.solrj.SolrClient;
@@ -261,10 +262,24 @@ public class SyncStrategy {
 
     ZkCoreNodeProps zkLeader = new ZkCoreNodeProps(leaderProps);
     ZkShardTerms shardTerms = zkController.getShardTerms(collection, shardId);
+    Set<String> liveNodes = zkController.getZkStateReader().getClusterState().getLiveNodes();
     for (Replica replica : replicas) {
       try {
-        if (shardTerms.registered(replica.getName())
-            && !shardTerms.canBecomeLeader(replica.getName())) {
+        // Use a single snapshot, so that every check below sees the same terms
+        ShardTerms terms = shardTerms.getShardTerms();
+        if (terms.getTerm(replica.getName()) != null && !terms.canBecomeLeader(replica.getName())) {
+          if (isRecoveringAtCurrentTerm(terms, replica, liveNodes)) {
+            // Restarting the recovery would throw away its progress. If the replica it is
+            // recovering from goes away, the recovery fails and retries against the current
+            // leader. If the shard terms change, the replica's term watcher restarts it.
+            if (log.isInfoEnabled()) {
+              log.info(
+                  "{}: do NOT ask {} to sync or recover, as it is already recovering at the current shardTerm.",
+                  ZkCoreNodeProps.getCoreUrl(leaderProps),
+                  replica.getCoreUrl());
+            }
+            continue;
+          }
           if (log.isInfoEnabled()) {
             log.info(
                 "{}: do NOT ask {} to sync, as it is not of the same shardTerm. Issue a recovery instead.",
@@ -367,6 +382,18 @@ public class SyncStrategy {
 
   public void close() {
     this.isClosed = true;
+  }
+
+  /**
+   * Whether the replica is in the middle of a recovery that brought it up to the current term. Such
+   * a replica has the highest term, but is not leader-eligible until its recovery finishes.
+   */
+  private static boolean isRecoveringAtCurrentTerm(
+      ShardTerms terms, Replica replica, Set<String> liveNodes) {
+    return terms.isRecovering(replica.getName())
+        && terms.haveHighestTermValue(replica.getName())
+        && replica.getState() == Replica.State.RECOVERING
+        && liveNodes.contains(replica.getNodeName());
   }
 
   public void requestRecoveries() {
