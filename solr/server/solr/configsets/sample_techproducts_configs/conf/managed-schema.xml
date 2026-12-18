@@ -122,14 +122,12 @@
    <field name="_version_" type="plong" indexed="false" stored="false">
      <meta>
        <str name="dc:description">Document version, used for optimistic concurrency and SolrCloud replication. Assigned by Solr; send it only in update requests that need a version check.</str>
-       <bool name="ext:system">true</bool>
      </meta>
    </field>
 
    <field name="_root_" type="string" indexed="true" stored="false">
      <meta>
        <str name="dc:description">Id of the root document of a nested (parent/child) block. Set by Solr when indexing; used by block-join queries and atomic updates of child documents. Can be removed if you don't index nested documents.</str>
-       <bool name="ext:system">true</bool>
      </meta>
    </field>
 

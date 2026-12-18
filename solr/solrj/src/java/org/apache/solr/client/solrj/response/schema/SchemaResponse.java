@@ -25,6 +25,7 @@ import org.apache.solr.client.solrj.request.schema.FieldTypeDefinition;
 import org.apache.solr.client.solrj.request.schema.SchemaRequest.Fields;
 import org.apache.solr.client.solrj.response.SolrResponseBase;
 import org.apache.solr.common.schema.SchemaMetadataValidator;
+import org.apache.solr.common.schema.SchemaMetadataVocabulary;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 
@@ -55,6 +56,11 @@ public class SchemaResponse extends SolrResponseBase {
    * <p>Solr drops an entry with a {@code null} value from metadata that is sent to it. To change
    * other attributes and keep such an entry, remove {@code meta} from the attributes before the
    * replace: a replace without {@code meta} keeps the metadata.
+   *
+   * <p>When the request had {@code showSolrMetadata=true}, a field that Solr uses itself also has
+   * the derived key {@link SchemaMetadataVocabulary#SOLR_ROLE} and, unless it is the {@code
+   * uniqueKey} field, {@link SchemaMetadataVocabulary#SOLR_INTERNAL}. Solr never stores them, and
+   * drops them when they are sent back unchanged.
    *
    * @param attributes the attributes of a field or dynamic field
    * @return the metadata, or null if the attributes have none

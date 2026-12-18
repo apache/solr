@@ -28,6 +28,7 @@ import org.apache.solr.client.solrj.response.schema.SchemaResponse;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.schema.SchemaMetadataValidator;
+import org.apache.solr.common.schema.SchemaMetadataVocabulary;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.Utils;
@@ -77,6 +78,17 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
    */
   public void setIncludeMetadata(boolean includeMetadata) {
     includeMetadata(includeMetadata);
+  }
+
+  /**
+   * Whether the metadata includes the {@code solr:} keys that Solr derives: {@link
+   * SchemaMetadataVocabulary#SOLR_PREFIXES} for the schema, and {@link
+   * SchemaMetadataVocabulary#SOLR_ROLE} and {@link SchemaMetadataVocabulary#SOLR_INTERNAL} for the
+   * fields that Solr uses itself. Takes effect only with {@code setIncludeMetadata(true)}. Solr
+   * leaves them out by default.
+   */
+  public void setShowSolrMetadata(boolean showSolrMetadata) {
+    showSolrMetadata(showSolrMetadata);
   }
 
   private static NamedList<Object> createAddFieldTypeNamedList(
@@ -203,6 +215,16 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
       includeMetadata(includeMetadata);
     }
 
+    /**
+     * Whether the metadata of the fields that Solr uses itself includes the {@code solr:} keys that
+     * Solr derives, {@link SchemaMetadataVocabulary#SOLR_ROLE} and {@link
+     * SchemaMetadataVocabulary#SOLR_INTERNAL}. Takes effect only with {@code
+     * setIncludeMetadata(true)}. Solr leaves them out by default.
+     */
+    public void setShowSolrMetadata(boolean showSolrMetadata) {
+      showSolrMetadata(showSolrMetadata);
+    }
+
     @Override
     protected SchemaResponse.FieldsResponse createResponse(NamedList<Object> namedList) {
       return new SchemaResponse.FieldsResponse();
@@ -234,6 +256,16 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
      */
     public void setIncludeMetadata(boolean includeMetadata) {
       includeMetadata(includeMetadata);
+    }
+
+    /**
+     * Whether the metadata of the fields that Solr uses itself includes the {@code solr:} keys that
+     * Solr derives, {@link SchemaMetadataVocabulary#SOLR_ROLE} and {@link
+     * SchemaMetadataVocabulary#SOLR_INTERNAL}. Takes effect only with {@code
+     * setIncludeMetadata(true)}. Solr leaves them out by default.
+     */
+    public void setShowSolrMetadata(boolean showSolrMetadata) {
+      showSolrMetadata(showSolrMetadata);
     }
 
     @Override
@@ -777,7 +809,8 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
    * <p>Solr validates the metadata and rejects the request if it breaks a rule. {@link
    * SchemaMetadataValidator#validate(Map, String)} runs the checks of single values before sending,
    * with the limits of this JVM. Solr can still reject what passes it: the limits of the server can
-   * be lower, and only the server checks the total size of the metadata in a schema.
+   * be lower, and only the server checks {@code solr:} keys and the total size of the metadata in a
+   * schema.
    *
    * @see SchemaRepresentation#getMetadata()
    */

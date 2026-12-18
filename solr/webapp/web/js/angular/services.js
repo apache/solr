@@ -291,12 +291,7 @@ solrAdminServices.factory('Metrics',
       "clusterState": {params: {detail: "true", path: "/clusterstate.json"}}
     });
   }])
-.factory('ZookeeperStatus',
-  ['$resource', function($resource) {
-    return $resource('admin/zookeeper/status', {wt:'json', _:Date.now()}, {
-      "monitor": {}
-    });
-  }])
+.factory('ZookeeperStatusV2', function() { return newV2Api('ZookeeperStatusApi'); })
 .factory('ZookeeperReadV2',
   ['$http', function($http) {
     // Hand-rolled rather than the generated solrApi.ZookeeperReadApi client: the generated

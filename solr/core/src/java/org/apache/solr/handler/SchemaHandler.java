@@ -157,15 +157,20 @@ public class SchemaHandler extends RequestHandlerBase
       switch (path) {
         case "/schema":
           {
-            // the schema.xml format is meant to reproduce the schema, so it includes metadata
+            // the schema.xml format is meant to reproduce the schema, so it includes the stored
+            // metadata and never the derived keys, which a schema file must not contain
             final var params = req.getParams();
+            final boolean schemaXml = "schema.xml".equals(params.get(CommonParams.WT));
             final boolean includeMetadata =
                 params.getBool(
                     SchemaMetadata.INCLUDE_METADATA,
-                    "schema.xml".equals(params.get(CommonParams.WT))
-                        || SchemaMetadata.INCLUDE_METADATA_DEFAULT);
+                    schemaXml || SchemaMetadata.INCLUDE_METADATA_DEFAULT);
+            final boolean showSolrMetadata =
+                !schemaXml && params.getBool(SchemaMetadata.SHOW_SOLR_METADATA, false);
             V2ApiUtils.squashIntoSolrResponseWithoutHeader(
-                rsp, new GetSchema(req.getCore(), req.getSchema()).getSchemaInfo(includeMetadata));
+                rsp,
+                new GetSchema(req.getCore(), req.getSchema())
+                    .getSchemaInfo(includeMetadata, showSolrMetadata));
             break;
           }
         case "/schema/version":
