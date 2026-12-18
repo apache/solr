@@ -22,8 +22,8 @@ import java.util.List;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.common.SolrInputDocument;
-import org.apache.solr.common.cloud.DocCollection;
 import org.apache.solr.common.cloud.Replica;
+import org.apache.solr.common.cloud.Slice;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.embedded.JettySolrRunner;
 import org.apache.solr.util.SolrMetricTestUtils;
@@ -95,19 +95,9 @@ public class PeerSyncSmallGapTest extends SolrCloudTestCase {
       cluster.getSolrClient().commit(collection);
     }
 
-    DocCollection docCollection = getCollectionState(collection);
-    Replica leader = docCollection.getSlice("shard1").getLeader();
-    Replica replica =
-        docCollection.getSlice("shard1").getReplicas().stream()
-            .filter(r -> !r.getName().equals(leader.getName()))
-            .findFirst()
-            .orElseThrow();
-    for (JettySolrRunner jetty : cluster.getJettySolrRunners()) {
-      if (jetty.getNodeName().equals(replica.getNodeName())) {
-        return jetty;
-      }
-    }
-    throw new IllegalStateException("No node for " + replica);
+    Slice slice = getCollectionState(collection).getSlice("shard1");
+    Replica replica = slice.getReplicas(r -> !r.isLeader()).getFirst();
+    return cluster.getReplicaJetty(replica);
   }
 
   private void addDocs(int firstId, int count) throws Exception {
@@ -121,7 +111,7 @@ public class PeerSyncSmallGapTest extends SolrCloudTestCase {
   private void recoverWithGap(JettySolrRunner replicaNode) throws Exception {
     replicaNode.stop();
     cluster.waitForJettyToStop(replicaNode);
-    addDocs(10_000, GAP);
+    addDocs(3 * NUM_RECORDS_TO_KEEP, GAP);
     replicaNode.start();
     cluster.waitForActiveCollection(collection, 1, 2);
   }
@@ -154,7 +144,7 @@ public class PeerSyncSmallGapTest extends SolrCloudTestCase {
       assertNull(
           "PeerSync with the leader failed, recovery fell back to a full index copy",
           SolrMetricTestUtils.getCounterDatapoint(
-              core, "solr_core_sync_with_leader_sync_errors", labels));
+              core, "solr_core_sync_with_leader_errors", labels));
     }
   }
 }

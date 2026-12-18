@@ -574,15 +574,9 @@ public class PeerSyncTest extends BaseDistributedSearchTestCase {
         MissedUpdatesRequest mur =
             PeerSync.MissedUpdatesFinderBase.handleVersionsWithRanges(
                 otherVersions, completeList, ourUpdates, ourLowThreshold);
-        if (completeList) {
-          // request all we are missing since we want a complete list
-          assertEquals(expectedTotalRequestedUpdates, mur.totalRequestedUpdates);
-          assertEquals("4...6", mur.versionsAndRanges);
-        } else {
-          // request all missing versions: 4...6 is at or above the threshold (3)
-          assertEquals(expectedTotalRequestedUpdates, mur.totalRequestedUpdates);
-          assertEquals("4...6", mur.versionsAndRanges);
-        }
+        // request all missing versions: 4...6 is at or above the threshold (3)
+        assertEquals(expectedTotalRequestedUpdates, mur.totalRequestedUpdates);
+        assertEquals("4...6", mur.versionsAndRanges);
       }
       {
         long ourLowThreshold = 7; // max of gap plus 1
