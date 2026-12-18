@@ -69,33 +69,6 @@ jobs:
     - name: Test the CATS harness
       run: ${{ matrix.gradlew }} -p solr/test-framework test --tests "org.apache.solr.cats.*"
 
-    # TEMPORARY (SOLR-18094): where a CLI call's 5-7s on the Windows runner goes. Remove after.
-    - name: Time CLI startup
-      continue-on-error: true
-      shell: pwsh
-      run: |
-        & ${{ matrix.gradlew }} -p solr/packaging dev -q
-        $tip = Resolve-Path solr/packaging/build/dev
-        $win = $IsWindows
-        $sep = if ($win) { ';' } else { ':' }
-        $solr = if ($win) { "$tip\bin\solr.cmd" } else { "$tip/bin/solr" }
-        $java = Join-Path $env:JAVA_HOME (Join-Path bin java)
-        $cp = @("$tip/lib/*", "$tip/server/solr-webapp/webapp/WEB-INF/lib/*", "$tip/server/lib/ext/*") -join $sep
-        function T($label, [scriptblock]$cmd) {
-          $s = 1..3 | ForEach-Object { (Measure-Command { & $cmd *> $null }).TotalSeconds }
-          "{0,-48} {1}" -f $label, (($s | ForEach-Object { $_.ToString('0.00') }) -join '  ')
-        }
-        "jars on classpath: " + (@(Get-ChildItem "$tip/lib", "$tip/server/solr-webapp/webapp/WEB-INF/lib", "$tip/server/lib/ext" -Filter *.jar).Count)
-        "classes loaded by SolrCLI version: " + (& $java -verbose:class -cp $cp org.apache.solr.cli.SolrCLI version | Select-String '\[class,load\]').Count
-        T 'java -version' { & $java -version }
-        T 'java -Xshare:off -version' { & $java -Xshare:off -version }
-        T 'java -cp <jars> SolrCLI version' { & $java -cp $cp org.apache.solr.cli.SolrCLI version }
-        T 'bin/solr version' { & $solr version }
-        & $solr start --user-managed -p 8999 *> $null
-        T 'bin/solr api (http, running node)' { & $solr api --solr-url http://localhost:8999/solr/admin/info/system }
-        T 'java -cp <jars> SolrCLI api (no script)' { & $java -cp $cp org.apache.solr.cli.SolrCLI api --solr-url http://localhost:8999/solr/admin/info/system }
-        & $solr stop -p 8999 *> $null
-
     - name: Test bin/solr with CATS
       run: ${{ matrix.gradlew }} -p solr/packaging catsTests
 
