@@ -17,6 +17,8 @@
 
 package org.apache.solr.handler.admin.api;
 
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -24,9 +26,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.schema.IndexSchema;
+import org.apache.solr.schema.SchemaMetadata;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -132,6 +136,36 @@ public class GetSchemaFieldsAPITest extends SolrTestCaseJ4 {
 
     assertNotNull(response);
     assertCorrectField((SimpleOrderedMap) response.fieldTypeInfo);
+  }
+
+  @Test
+  public void testMetadataArgumentsOverrideRequestParams() {
+    final var requestParams = new ModifiableSolrParams();
+    requestParams.set(SchemaMetadata.INCLUDE_METADATA, false);
+    final var apiWithRealParams = new GetSchemaField(mockSchema, requestParams);
+    when(mockSchema.getNamedPropertyValues(
+            eq("fields"),
+            argThat(
+                p ->
+                    p.getBool(SchemaMetadata.INCLUDE_METADATA, false)
+                        && p.getBool(SchemaMetadata.SHOW_SOLR_METADATA, false))))
+        .thenReturn(Map.of("fields", mockFieldList));
+
+    assertCorrectListFields(apiWithRealParams.listSchemaFields(true, true).fields);
+    assertCorrectField(
+        (SimpleOrderedMap<?>) apiWithRealParams.getFieldInfo("id", true, true).fieldInfo);
+  }
+
+  @Test
+  public void testMetadataArgumentsFallBackToRequestParams() {
+    final var requestParams = new ModifiableSolrParams();
+    requestParams.set(SchemaMetadata.INCLUDE_METADATA, true);
+    final var apiWithRealParams = new GetSchemaField(mockSchema, requestParams);
+    when(mockSchema.getNamedPropertyValues(
+            eq("fieldtypes"), argThat(p -> p.getBool(SchemaMetadata.INCLUDE_METADATA, false))))
+        .thenReturn(Map.of("fieldTypes", mockFieldList));
+
+    assertCorrectListFields(apiWithRealParams.listSchemaFieldTypes(null, null).fieldTypes);
   }
 
   private void assertCorrectListFields(List<Object> responseFields) {

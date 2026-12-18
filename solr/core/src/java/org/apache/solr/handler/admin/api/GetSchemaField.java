@@ -33,6 +33,7 @@ import org.apache.solr.client.api.model.SchemaListFieldsResponse;
 import org.apache.solr.common.MapWriter;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.SolrClassLoader;
+import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
@@ -63,8 +64,7 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
   private final SolrParams params;
 
   // TODO Stop using SolrParams here and instead give API methods parameters representing only those
-  // query-params that they support. Until then, the includeMetadata and showSolrMetadata method
-  // parameters only declare the API; IndexSchema reads their values from params.
+  // query-params that they support
   @Inject
   public GetSchemaField(IndexSchema indexSchema, SolrParams params) {
     this.indexSchema = indexSchema;
@@ -78,7 +78,8 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
     SchemaListFieldsResponse response = instantiateJerseyResponse(SchemaListFieldsResponse.class);
     final String realName = "fields";
 
-    response.fields = listAllFieldsOfType(realName, params);
+    response.fields =
+        listAllFieldsOfType(realName, withMetadataArgs(includeMetadata, showSolrMetadata));
 
     return response;
   }
@@ -94,7 +95,9 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
         instantiateJerseyResponse(SchemaGetFieldInfoResponse.class);
     final String realName = "fields";
 
-    SimpleOrderedMap<Object> fieldInfo = retrieveFieldInfoOfType(realName, fieldName, params);
+    SimpleOrderedMap<Object> fieldInfo =
+        retrieveFieldInfoOfType(
+            realName, fieldName, withMetadataArgs(includeMetadata, showSolrMetadata));
     if (fieldInfo != null) {
       response.fieldInfo = fieldInfo;
       return response;
@@ -134,7 +137,8 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
         instantiateJerseyResponse(SchemaListDynamicFieldsResponse.class);
     final String realName = "dynamicfields";
 
-    response.dynamicFields = listAllFieldsOfType(realName, params);
+    response.dynamicFields =
+        listAllFieldsOfType(realName, withMetadataArgs(includeMetadata, showSolrMetadata));
 
     return response;
   }
@@ -152,7 +156,8 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
     final String realName = "dynamicfields";
 
     SimpleOrderedMap<Object> dynamicFieldInfo =
-        retrieveFieldInfoOfType(realName, dynamicFieldName, params);
+        retrieveFieldInfoOfType(
+            realName, dynamicFieldName, withMetadataArgs(includeMetadata, showSolrMetadata));
     if (dynamicFieldInfo != null) {
       response.dynamicFieldInfo = dynamicFieldInfo;
       return response;
@@ -169,7 +174,8 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
         instantiateJerseyResponse(SchemaListFieldTypesResponse.class);
     final String realName = "fieldtypes";
 
-    response.fieldTypes = listAllFieldsOfType(realName, params);
+    response.fieldTypes =
+        listAllFieldsOfType(realName, withMetadataArgs(includeMetadata, showSolrMetadata));
 
     return response;
   }
@@ -188,13 +194,32 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
     final String realName = "fieldtypes";
 
     SimpleOrderedMap<Object> fieldTypeInfo =
-        retrieveFieldInfoOfType(realName, fieldTypeName, params);
+        retrieveFieldInfoOfType(
+            realName, fieldTypeName, withMetadataArgs(includeMetadata, showSolrMetadata));
     if (fieldTypeInfo != null) {
       response.fieldTypeInfo = fieldTypeInfo;
       return response;
     }
     throw new SolrException(
         SolrException.ErrorCode.NOT_FOUND, "No such field type [" + fieldTypeName + "]");
+  }
+
+  /**
+   * Returns {@link #params} with the given metadata arguments, when non-null, taking precedence
+   * over the same-named request parameters.
+   */
+  private SolrParams withMetadataArgs(Boolean includeMetadata, Boolean showSolrMetadata) {
+    if (includeMetadata == null && showSolrMetadata == null) {
+      return params;
+    }
+    final var overrides = new ModifiableSolrParams();
+    if (includeMetadata != null) {
+      overrides.set(SchemaMetadata.INCLUDE_METADATA, includeMetadata);
+    }
+    if (showSolrMetadata != null) {
+      overrides.set(SchemaMetadata.SHOW_SOLR_METADATA, showSolrMetadata);
+    }
+    return SolrParams.wrapDefaults(overrides, params);
   }
 
   private List<Object> listAllFieldsOfType(String realName, SolrParams params) {
