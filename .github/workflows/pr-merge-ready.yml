@@ -75,11 +75,15 @@ jobs:
             # The number comes from a workflow a fork's PR could have edited: check it ourselves.
             [ "$(gh api "repos/${REPO}/pulls/${n}" --jq .state)" = open ] || { echo "Not open"; exit 0; }
             # A committer is anyone with write access; author_association can't show it reliably
+            reviews=$(gh api --paginate --slurp "repos/${REPO}/pulls/${n}/reviews")
+            # Each reviewer's latest non-comment review decides; API errors fail the step
+            approvers=$(jq -r 'add | group_by(.user.login)
+              | map(map(select(.state != "COMMENTED" and .state != "PENDING")) | last)
+              | .[] | select(.state == "APPROVED") | .user.login' <<< "$reviews")
             approved=
-            for login in $(gh api --paginate "repos/${REPO}/pulls/${n}/reviews" \
-                --jq '.[] | select(.state == "APPROVED") | .user.login' | sort -u); do
-              perm=$(gh api "repos/${REPO}/collaborators/${login}/permission" --jq .permission || true)
-              case "$perm" in admin|maintain|write) approved=1; break ;; esac
+            for login in $approvers; do
+              perm=$(gh api "repos/${REPO}/collaborators/${login}/permission" --jq .permission)
+              case "$perm" in admin|maintain|write) approved=1; break ;; *) ;; esac
             done
             [ -n "$approved" ] || { echo "No committer approval"; exit 0; }
             existing=$(gh api --paginate "repos/${REPO}/issues/${n}/comments" \
