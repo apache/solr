@@ -63,7 +63,8 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
   private final SolrParams params;
 
   // TODO Stop using SolrParams here and instead give API methods parameters representing only those
-  // query-params that they support
+  // query-params that they support. Until then, the includeMetadata and showSolrMetadata method
+  // parameters only declare the API; IndexSchema reads their values from params.
   @Inject
   public GetSchemaField(IndexSchema indexSchema, SolrParams params) {
     this.indexSchema = indexSchema;
@@ -72,7 +73,8 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaListFieldsResponse listSchemaFields() {
+  public SchemaListFieldsResponse listSchemaFields(
+      Boolean includeMetadata, Boolean showSolrMetadata) {
     SchemaListFieldsResponse response = instantiateJerseyResponse(SchemaListFieldsResponse.class);
     final String realName = "fields";
 
@@ -83,7 +85,8 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaGetFieldInfoResponse getFieldInfo(String fieldName) {
+  public SchemaGetFieldInfoResponse getFieldInfo(
+      String fieldName, Boolean includeMetadata, Boolean showSolrMetadata) {
     if (fieldName == null) {
       throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "Field name must not be null");
     }
@@ -125,7 +128,8 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaListDynamicFieldsResponse listDynamicFields() {
+  public SchemaListDynamicFieldsResponse listDynamicFields(
+      Boolean includeMetadata, Boolean showSolrMetadata) {
     SchemaListDynamicFieldsResponse response =
         instantiateJerseyResponse(SchemaListDynamicFieldsResponse.class);
     final String realName = "dynamicfields";
@@ -137,7 +141,8 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaGetDynamicFieldInfoResponse getDynamicFieldInfo(String dynamicFieldName) {
+  public SchemaGetDynamicFieldInfoResponse getDynamicFieldInfo(
+      String dynamicFieldName, Boolean includeMetadata, Boolean showSolrMetadata) {
     if (dynamicFieldName == null) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST, "Dynamic field name must not be null");
@@ -158,7 +163,8 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaListFieldTypesResponse listSchemaFieldTypes() {
+  public SchemaListFieldTypesResponse listSchemaFieldTypes(
+      Boolean includeMetadata, Boolean showSolrMetadata) {
     SchemaListFieldTypesResponse response =
         instantiateJerseyResponse(SchemaListFieldTypesResponse.class);
     final String realName = "fieldtypes";
@@ -170,7 +176,8 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaGetFieldTypeInfoResponse getFieldTypeInfo(String fieldTypeName) {
+  public SchemaGetFieldTypeInfoResponse getFieldTypeInfo(
+      String fieldTypeName, Boolean includeMetadata, Boolean showSolrMetadata) {
     if (fieldTypeName == null) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST, "Field type name must not be null");

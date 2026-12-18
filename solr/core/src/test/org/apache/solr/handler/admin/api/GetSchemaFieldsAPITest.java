@@ -62,7 +62,7 @@ public class GetSchemaFieldsAPITest extends SolrTestCaseJ4 {
     when(mockSchema.getNamedPropertyValues("fields", mockParams))
         .thenReturn(Map.of("fields", mockFieldList));
 
-    final var response = api.listSchemaFields();
+    final var response = api.listSchemaFields(null, null);
 
     assertNotNull(response);
     assertCorrectListFields(response.fields);
@@ -73,7 +73,7 @@ public class GetSchemaFieldsAPITest extends SolrTestCaseJ4 {
     when(mockSchema.getNamedPropertyValues("fields", mockParams))
         .thenReturn(Map.of("fields", mockFieldList));
 
-    final var response = api.getFieldInfo("id");
+    final var response = api.getFieldInfo("id", null, null);
 
     assertNotNull(response);
     assertCorrectField((SimpleOrderedMap<?>) response.fieldInfo);
@@ -95,7 +95,7 @@ public class GetSchemaFieldsAPITest extends SolrTestCaseJ4 {
     when(mockSchema.getNamedPropertyValues("dynamicfields", mockParams))
         .thenReturn(Map.of("dynamicFields", mockFieldList));
 
-    final var response = api.listDynamicFields();
+    final var response = api.listDynamicFields(null, null);
 
     assertNotNull(response);
     assertCorrectListFields(response.dynamicFields);
@@ -106,7 +106,7 @@ public class GetSchemaFieldsAPITest extends SolrTestCaseJ4 {
     when(mockSchema.getNamedPropertyValues("dynamicfields", mockParams))
         .thenReturn(Map.of("dynamicFields", mockFieldList));
 
-    final var response = api.getDynamicFieldInfo("id");
+    final var response = api.getDynamicFieldInfo("id", null, null);
 
     assertNotNull(response);
     assertCorrectField((SimpleOrderedMap<?>) response.dynamicFieldInfo);
@@ -117,7 +117,7 @@ public class GetSchemaFieldsAPITest extends SolrTestCaseJ4 {
     when(mockSchema.getNamedPropertyValues("fieldtypes", mockParams))
         .thenReturn(Map.of("fieldTypes", mockFieldList));
 
-    final var response = api.listSchemaFieldTypes();
+    final var response = api.listSchemaFieldTypes(null, null);
 
     assertNotNull(response);
     assertCorrectListFields(response.fieldTypes);
@@ -128,7 +128,7 @@ public class GetSchemaFieldsAPITest extends SolrTestCaseJ4 {
     when(mockSchema.getNamedPropertyValues("fieldtypes", mockParams))
         .thenReturn(Map.of("fieldTypes", mockFieldList));
 
-    final var response = api.getFieldTypeInfo("id");
+    final var response = api.getFieldTypeInfo("id", null, null);
 
     assertNotNull(response);
     assertCorrectField((SimpleOrderedMap) response.fieldTypeInfo);
