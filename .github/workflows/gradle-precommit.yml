@@ -24,7 +24,7 @@ jobs:
 
     - name: Run gradle check (without tests)
       shell: bash
-      run: ./gradlew check -x test --continue 2>&1 | tee gradle-check.log
+      run: ./gradlew check -x test --continue 2>&1 | tee "$RUNNER_TEMP/gradle-check.log"
 
     - name: Summarize failures
       if: failure()
@@ -34,9 +34,9 @@ jobs:
           echo '## Gradle check failures'
           echo '```'
           # Output of each failed task, up to the next task header
-          awk '/^> Task .* FAILED/ {p=1; n=0} /^> Task / && !/FAILED/ {p=0} p && n++ < 50' gradle-check.log
+          awk '/^> Task .* FAILED/ {p=1; n=0} /^> Task / && !/FAILED/ {p=0} p && n++ < 50' "$RUNNER_TEMP/gradle-check.log"
           echo
           # Gradle's final failure report
-          sed -n '/^FAILURE: /,/^BUILD FAILED/p' gradle-check.log
+          sed -n '/^FAILURE: /,/^BUILD FAILED/p' "$RUNNER_TEMP/gradle-check.log"
           echo '```'
         } | head -c 500000 >> "$GITHUB_STEP_SUMMARY"
