@@ -366,6 +366,9 @@ If you're using a worker collection for the `/sql` handler, then you only need t
 Behind the scenes, the SQL handler also sends requests using the internal Solr server identity to the `/admin/luke` endpoint to get schema metadata for a collection.
 Consequently, you do not need to grant explicit permission to the `/admin/luke` endpoint for users to execute SQL queries.
 
+Rules for the `/sql` path don't cover the V2 API path, `/api/collections/<collection>/sql`.
+It requires the `read` permission.
+
 [IMPORTANT]
 ====
 As described below in the section <<Best Practices>>, you may want to set up a separate collection for parallelized SQL queries.
@@ -422,10 +425,29 @@ Solr accepts SQL queries through the `/sql` handler.
 
 Below is a sample curl command performing a SQL aggregate query in facet mode:
 
+[tabs#sql-http]
+======
+V1 API::
++
+====
 [source,bash]
 ----
 curl --data-urlencode 'stmt=SELECT to, count(*) FROM collection4 GROUP BY to ORDER BY count(*) desc LIMIT 10' 'http://localhost:8983/solr/collection4/sql?aggregationMode=facet'
 ----
+====
+
+V2 API::
++
+====
+[source,bash]
+----
+curl -H 'Content-Type: application/json' -d '{"stmt": "SELECT to, count(*) FROM collection4 GROUP BY to ORDER BY count(*) desc LIMIT 10", "aggregationMode": "facet"}' 'http://localhost:8983/api/collections/collection4/sql'
+----
+
+The V2 API takes a JSON body with `stmt`, `aggregationMode`, `numWorkers` and `includeMetadata`.
+It also accepts the statement alone as an `application/sql` or `text/plain` body, with the other parameters in the query string.
+====
+======
 
 Below is sample result set:
 

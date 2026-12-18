@@ -22,6 +22,7 @@ import static org.apache.solr.common.params.CollectionAdminParams.CALLING_LOCK_I
 import java.util.Map;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.core.SolrCore;
+import org.apache.solr.handler.admin.api.SqlAPI;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.schema.IndexSchema;
@@ -115,6 +116,9 @@ public class JerseyApplications {
 
     public SolrCoreApp() {
       super();
+
+      // The /sql handler is loaded lazily from a module, too late to register its own resources
+      register(SqlAPI.class);
 
       // Dependency Injection for Jersey resources
       register(

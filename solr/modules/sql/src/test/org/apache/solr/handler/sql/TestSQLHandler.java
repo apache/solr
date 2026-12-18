@@ -17,6 +17,12 @@
 package org.apache.solr.handler.sql;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.text.NumberFormat;
@@ -27,18 +33,22 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.stream.Collectors;
 import org.apache.lucene.tests.util.LuceneTestCase;
 import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.client.api.model.IndexType;
 import org.apache.solr.client.solrj.io.Tuple;
 import org.apache.solr.client.solrj.io.stream.ExceptionStream;
 import org.apache.solr.client.solrj.io.stream.SolrStream;
 import org.apache.solr.client.solrj.io.stream.TupleStream;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
+import org.apache.solr.client.solrj.request.SqlApi;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.params.SolrParams;
+import org.apache.solr.common.util.Utils;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -2280,6 +2290,63 @@ public class TestSQLHandler extends SolrCloudTestCase {
     String baseUrl = cluster.getJettySolrRunners().getFirst().getBaseUrl().toString();
     List<Tuple> tuples = getTuples(sParams, baseUrl);
     assertEquals(3, tuples.size());
+  }
+
+  @Test
+  public void testV2Api() throws Exception {
+    new UpdateRequest()
+        .add("id", "1", "str_s", "a", "field_i", "7")
+        .add("id", "2", "str_s", "b", "field_i", "8")
+        .commit(cluster.getSolrClient(), COLLECTIONORALIAS);
+
+    String sql = "select id, field_i from collection1 where str_s = 'a'";
+    String json = Utils.toJSONString(Map.of("stmt", sql, "includeMetadata", true));
+    assertV2Docs(postV2Sql(json, "application/json"), true);
+    assertV2Docs(postV2Sql(sql, "application/sql"), false);
+    assertV2Docs(postV2Sql(sql, "text/plain; charset=UTF-8"), false);
+
+    var request = new SqlApi.QuerySql(IndexType.COLLECTION, COLLECTIONORALIAS);
+    request.setStmt(sql);
+    var response = request.process(cluster.getSolrClient());
+    try (InputStream stream = response.getResponseStreamIfSuccessful()) {
+      String body = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+      assertV2Docs(body, 200, false);
+    }
+
+    assertEquals(400, postV2Sql("{}", "application/json").statusCode());
+    assertEquals(400, postV2Sql("", "application/sql").statusCode());
+  }
+
+  private static void assertV2Docs(HttpResponse<String> rsp, boolean withMetadata) {
+    assertV2Docs(rsp.body(), rsp.statusCode(), withMetadata);
+  }
+
+  @SuppressWarnings("unchecked")
+  private static void assertV2Docs(String body, int status, boolean withMetadata) {
+    assertEquals(body, 200, status);
+    List<Map<String, Object>> docs =
+        (List<Map<String, Object>>)
+            Utils.getObjectByPath(Utils.fromJSONString(body), false, "result-set/docs");
+    int first = withMetadata ? 1 : 0;
+    assertEquals(body, first + 2, docs.size());
+    if (withMetadata) {
+      assertEquals(Boolean.TRUE, docs.getFirst().get("isMetadata"));
+    }
+    assertEquals("1", docs.get(first).get("id"));
+    assertEquals(Boolean.TRUE, docs.getLast().get("EOF"));
+  }
+
+  private HttpResponse<String> postV2Sql(String body, String contentType) throws Exception {
+    String baseUrl = cluster.getJettySolrRunners().getFirst().getBaseURLV2().toString();
+    URI uri = URI.create(baseUrl + "/collections/" + COLLECTIONORALIAS + "/sql");
+    HttpRequest request =
+        HttpRequest.newBuilder(uri)
+            .header("Content-Type", contentType)
+            .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+            .build();
+    try (HttpClient client = HttpClient.newHttpClient()) {
+      return client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
   }
 
   private String sqlUrl() {
