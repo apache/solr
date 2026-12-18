@@ -17,6 +17,12 @@
 package org.apache.solr.handler.sql;
 
 import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.text.NumberFormat;
@@ -27,6 +33,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.stream.Collectors;
 import org.apache.lucene.tests.util.LuceneTestCase;
 import org.apache.solr.SolrTestCaseJ4;
@@ -39,6 +46,7 @@ import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.params.SolrParams;
+import org.apache.solr.common.util.Utils;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -2280,6 +2288,89 @@ public class TestSQLHandler extends SolrCloudTestCase {
     String baseUrl = cluster.getJettySolrRunners().getFirst().getBaseUrl().toString();
     List<Tuple> tuples = getTuples(sParams, baseUrl);
     assertEquals(3, tuples.size());
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  public void testStatementInRequestBody() throws Exception {
+    new UpdateRequest()
+        .add("id", "1", "str_s", "a", "field_i", "7")
+        .add("id", "2", "str_s", "b", "field_i", "8")
+        .commit(cluster.getSolrClient(), COLLECTIONORALIAS);
+
+    String sql = "select id, field_i\nfrom collection1\nwhere str_s = 'a'";
+    for (String contentType : List.of("application/sql", "text/plain; charset=UTF-8")) {
+      HttpResponse<String> rsp = postSql(sql, contentType, "");
+      assertEquals(rsp.body(), 200, rsp.statusCode());
+      List<Map<String, Object>> docs =
+          (List<Map<String, Object>>)
+              Utils.getObjectByPath(Utils.fromJSONString(rsp.body()), false, "result-set/docs");
+      assertEquals(rsp.body(), 2, docs.size());
+      assertEquals("1", docs.get(0).get("id"));
+      assertEquals(Boolean.TRUE, docs.get(1).get("EOF"));
+    }
+
+    String stmtParam = "&stmt=" + URLEncoder.encode(sql, StandardCharsets.UTF_8);
+    assertEquals(400, postSql(sql, "application/sql", stmtParam).statusCode());
+
+    // An empty body does not conflict with stmt
+    HttpResponse<String> rsp = postSql("", "application/sql", stmtParam);
+    assertEquals(rsp.body(), 200, rsp.statusCode());
+    assertTrue(rsp.body(), rsp.body().contains("\"id\":\"1\""));
+
+    // The body may use another charset, also quoted
+    new UpdateRequest()
+        .add("id", "3", "str_s", "blåbær", "field_i", "9")
+        .commit(cluster.getSolrClient(), COLLECTIONORALIAS);
+    String latin1Sql = "select id from collection1 where str_s = 'blåbær'";
+    rsp =
+        postSql(
+            latin1Sql.getBytes(StandardCharsets.ISO_8859_1),
+            "text/plain; charset=\"ISO-8859-1\"",
+            "");
+    assertEquals(rsp.body(), 200, rsp.statusCode());
+    assertTrue(rsp.body(), rsp.body().contains("\"id\":\"3\""));
+
+    // A text/plain part of a multipart request is not the statement
+    String boundary = "sqlboundary";
+    String multipart =
+        "--"
+            + boundary
+            + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\""
+            + "\r\nContent-Type: text/plain\r\n\r\nnot sql\r\n--"
+            + boundary
+            + "--\r\n";
+    rsp =
+        postSql(
+            multipart.getBytes(StandardCharsets.UTF_8),
+            "multipart/form-data; boundary=" + boundary,
+            stmtParam);
+    assertEquals(rsp.body(), 200, rsp.statusCode());
+    assertTrue(rsp.body(), rsp.body().contains("\"id\":\"1\""));
+
+    // The body is limited by formdataUploadLimitInKB
+    String largeSql = sql + " ".repeat(65 * 1024);
+    rsp = postSql(largeSql, "application/sql", "");
+    assertEquals(rsp.body(), 400, rsp.statusCode());
+    assertTrue(rsp.body(), rsp.body().contains("formdataUploadLimitInKB"));
+  }
+
+  private HttpResponse<String> postSql(String body, String contentType, String extraParams)
+      throws Exception {
+    return postSql(body.getBytes(StandardCharsets.UTF_8), contentType, extraParams);
+  }
+
+  private HttpResponse<String> postSql(byte[] body, String contentType, String extraParams)
+      throws Exception {
+    URI uri = URI.create(sqlUrl() + "/" + COLLECTIONORALIAS + "/sql?wt=json" + extraParams);
+    HttpRequest request =
+        HttpRequest.newBuilder(uri)
+            .header("Content-Type", contentType)
+            .POST(HttpRequest.BodyPublishers.ofByteArray(body))
+            .build();
+    try (HttpClient client = HttpClient.newHttpClient()) {
+      return client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
   }
 
   private String sqlUrl() {

@@ -449,6 +449,18 @@ Below is sample result set:
 Notice that the result set is an array of tuples with key/value pairs that match the SQL column list.
 The final tuple contains the EOF flag which signals the end of the stream.
 
+The statement can also be sent as the request body, with content type `application/sql` or `text/plain`.
+This avoids URL-encoding long statements.
+Other parameters such as `aggregationMode` stay in the query string.
+Sending both a `stmt` parameter and a statement body is an error.
+The body may not exceed `formdataUploadLimitInKB`, see xref:configuration-guide:requestdispatcher.adoc[].
+Unlike `stmt`, a statement body is not recorded in request logs or audit logs.
+
+[source,bash]
+----
+curl -H 'Content-Type: application/sql' --data-binary @query.sql 'http://localhost:8983/solr/collection4/sql?aggregationMode=facet'
+----
+
 == Best Practices
 
 === Separate Worker Collection
