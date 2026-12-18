@@ -49,6 +49,7 @@ import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.Utils;
+import org.apache.solr.embedded.JettySolrRunner;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -2304,6 +2305,10 @@ public class TestSQLHandler extends SolrCloudTestCase {
     assertV2Docs(postV2Sql(json, "application/json"), true);
     assertV2Docs(postV2Sql(sql, "application/sql"), false);
     assertV2Docs(postV2Sql(sql, "text/plain; charset=UTF-8"), false);
+    // Query params apply to a raw SQL body
+    var first = cluster.getJettySolrRunners().getFirst();
+    assertV2Docs(
+        postV2Sql(first, COLLECTIONORALIAS, "?includeMetadata=true", sql, "application/sql"), true);
 
     var request = new SqlApi.QuerySql(IndexType.COLLECTION, COLLECTIONORALIAS);
     request.setStmt(sql);
@@ -2315,6 +2320,13 @@ public class TestSQLHandler extends SolrCloudTestCase {
 
     assertEquals(400, postV2Sql("{}", "application/json").statusCode());
     assertEquals(400, postV2Sql("", "application/sql").statusCode());
+
+    // Via an alias, on every node: some have no local replica and proxy the request
+    String collection = useAlias ? COLLECTIONORALIAS + "_collection" : COLLECTIONORALIAS;
+    CollectionAdminRequest.createAlias("sqlV2Alias", collection).process(cluster.getSolrClient());
+    for (JettySolrRunner jetty : cluster.getJettySolrRunners()) {
+      assertV2Docs(postV2Sql(jetty, "sqlV2Alias", "", sql, "application/sql"), false);
+    }
   }
 
   private static void assertV2Docs(HttpResponse<String> rsp, boolean withMetadata) {
@@ -2337,8 +2349,14 @@ public class TestSQLHandler extends SolrCloudTestCase {
   }
 
   private HttpResponse<String> postV2Sql(String body, String contentType) throws Exception {
-    String baseUrl = cluster.getJettySolrRunners().getFirst().getBaseURLV2().toString();
-    URI uri = URI.create(baseUrl + "/collections/" + COLLECTIONORALIAS + "/sql");
+    return postV2Sql(
+        cluster.getJettySolrRunners().getFirst(), COLLECTIONORALIAS, "", body, contentType);
+  }
+
+  private HttpResponse<String> postV2Sql(
+      JettySolrRunner jetty, String collection, String query, String body, String contentType)
+      throws Exception {
+    URI uri = URI.create(jetty.getBaseURLV2() + "/collections/" + collection + "/sql" + query);
     HttpRequest request =
         HttpRequest.newBuilder(uri)
             .header("Content-Type", contentType)

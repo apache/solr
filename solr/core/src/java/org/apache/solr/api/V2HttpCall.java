@@ -165,7 +165,7 @@ public class V2HttpCall extends HttpSolrCall {
             if (action == REMOTEPROXY) {
               action = ADMIN_OR_REMOTEPROXY;
               coreUrl = coreUrl.replace("/solr/", "/solr/____v2/c/");
-              normalizeAndSetPath(path.substring(prefix.length() + collectionName.length() + 2));
+              normalizeAndSetPath(path.substring(prefix.length() + origCorename.length() + 2));
               path = this.path;
               return;
             }
