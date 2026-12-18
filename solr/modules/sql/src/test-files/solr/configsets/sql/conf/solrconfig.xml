@@ -36,6 +36,10 @@
     <updateLog></updateLog>
   </updateHandler>
 
+  <requestDispatcher>
+    <requestParsers formdataUploadLimitInKB="64"/>
+  </requestDispatcher>
+
   <requestHandler name="/select" class="solr.SearchHandler">
     <lst name="defaults">
       <str name="echoParams">explicit</str>

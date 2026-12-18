@@ -18,6 +18,9 @@ package org.apache.solr.handler.admin.api;
 
 import jakarta.inject.Inject;
 import jakarta.ws.rs.core.StreamingOutput;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.api.endpoint.SqlApi;
 import org.apache.solr.client.api.model.SqlQueryRequestBody;
@@ -25,6 +28,7 @@ import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrException.ErrorCode;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.util.IOUtils;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.handler.RequestHandlerBase;
 import org.apache.solr.jersey.PermissionName;
@@ -34,6 +38,7 @@ import org.apache.solr.request.SolrRequestHandler;
 import org.apache.solr.response.QueryResponseWriter;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.security.PermissionNameProvider;
+import org.apache.solr.util.ContentStreamBase;
 
 /**
  * V2 APIs for running SQL queries.
@@ -78,9 +83,28 @@ public class SqlAPI extends JerseyResource implements SqlApi {
   @Override
   @PermissionName(PermissionNameProvider.Name.READ_PERM)
   public StreamingOutput querySqlStatement(
-      String stmt, String aggregationMode, Integer numWorkers, Boolean includeMetadata)
+      InputStream body,
+      String contentType,
+      String aggregationMode,
+      Integer numWorkers,
+      Boolean includeMetadata)
       throws Exception {
-    return query(stmt, aggregationMode, numWorkers, includeMetadata);
+    return query(readStatement(body, contentType), aggregationMode, numWorkers, includeMetadata);
+  }
+
+  /** Reads the statement, up to {@code formdataUploadLimitInKB}. */
+  private String readStatement(InputStream body, String contentType) throws IOException {
+    int limitKB = solrCore.getSolrConfig().getFormUploadLimitKB();
+    int limit = (int) Math.min(limitKB * 1024L, Integer.MAX_VALUE - 8);
+    byte[] bytes = body.readNBytes(limit + 1);
+    if (bytes.length > limit) {
+      throw new SolrException(
+          ErrorCode.BAD_REQUEST,
+          "SQL statement body exceeds formdataUploadLimitInKB (" + limitKB + ")");
+    }
+    String charset = ContentStreamBase.getCharsetFromContentType(contentType);
+    return new String(
+        bytes, charset == null ? StandardCharsets.UTF_8 : IOUtils.charsetForName(charset));
   }
 
   private StreamingOutput query(

@@ -2305,6 +2305,7 @@ public class TestSQLHandler extends SolrCloudTestCase {
     assertV2Docs(postV2Sql(json, "application/json"), true);
     assertV2Docs(postV2Sql(sql, "application/sql"), false);
     assertV2Docs(postV2Sql(sql, "text/plain; charset=UTF-8"), false);
+    assertV2Docs(postV2Sql(sql, "text/plain; charset=\"UTF-8\""), false);
     // Query params apply to a raw SQL body
     var first = cluster.getJettySolrRunners().getFirst();
     assertV2Docs(
@@ -2320,6 +2321,9 @@ public class TestSQLHandler extends SolrCloudTestCase {
 
     assertEquals(400, postV2Sql("{}", "application/json").statusCode());
     assertEquals(400, postV2Sql("", "application/sql").statusCode());
+    HttpResponse<String> tooLarge = postV2Sql(sql + " ".repeat(65 * 1024), "application/sql");
+    assertEquals(tooLarge.body(), 400, tooLarge.statusCode());
+    assertTrue(tooLarge.body(), tooLarge.body().contains("formdataUploadLimitInKB"));
 
     // Via an alias, on every node: some have no local replica and proxy the request
     String collection = useAlias ? COLLECTIONORALIAS + "_collection" : COLLECTIONORALIAS;

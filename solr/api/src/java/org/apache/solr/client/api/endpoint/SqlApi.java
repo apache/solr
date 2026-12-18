@@ -24,12 +24,15 @@ import io.swagger.v3.oas.annotations.extensions.Extension;
 import io.swagger.v3.oas.annotations.extensions.ExtensionProperty;
 import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.StreamingOutput;
+import java.io.InputStream;
 import org.apache.solr.client.api.model.SqlQueryRequestBody;
 import org.apache.solr.client.api.util.StoreApiParameters;
 
@@ -63,7 +66,8 @@ public interface SqlApi {
   @Produces(MediaType.APPLICATION_JSON)
   @Operation(hidden = true)
   StreamingOutput querySqlStatement(
-      String stmt,
+      InputStream body,
+      @HeaderParam(HttpHeaders.CONTENT_TYPE) String contentType,
       @QueryParam("aggregationMode") String aggregationMode,
       @QueryParam("numWorkers") Integer numWorkers,
       @QueryParam("includeMetadata") Boolean includeMetadata)
