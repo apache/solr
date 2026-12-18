@@ -53,7 +53,7 @@ The screen also shows the xref:fields.adoc#field-metadata[metadata] of the schem
 * The metadata of the selected item is shown in a *Metadata* table, below the flags, with one row per key; the title and description come first.
 A value that is a map is shown as a nested table.
 * A field that matches a dynamic field rule, such as `price_d` for `*_d`, shows the metadata of that dynamic field, with a link to it.
-* The schema's metadata is shown in a *Schema Metadata* table in the right column, above the unique key field.
+* The schema's metadata is shown in a *Schema Metadata* table in the left column, above the unique key field.
 * Keys that Solr derives, such as `solr:role`, are shown in grey.
 They can't be edited; see xref:fields.adoc#keys-derived-by-solr[Keys Derived by Solr].
 * Hovering over a field, dynamic field or field type in the left column or in the pull-down menu shows its description.

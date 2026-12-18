@@ -205,21 +205,27 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
   }
 
   /**
-   * Returns the request params with the given metadata options applied; a {@code null} option keeps
-   * whatever the request params say.
+   * Returns the request params with the given metadata options added. A value already in the
+   * request params wins: on the v2 path it is the same query parameter, read leniently by {@link
+   * SolrParams#getBool} (e.g. {@code on}), where the bound {@code Boolean} is false for anything
+   * but {@code true}.
    */
   private SolrParams withMetadataParams(Boolean includeMetadata, Boolean showSolrMetadata) {
     if (includeMetadata == null && showSolrMetadata == null) {
       return params;
     }
     final var withMetadata = new ModifiableSolrParams(params);
-    if (includeMetadata != null) {
-      withMetadata.set(SchemaMetadata.INCLUDE_METADATA, includeMetadata);
+    boolean changed = setIfAbsent(withMetadata, SchemaMetadata.INCLUDE_METADATA, includeMetadata);
+    changed |= setIfAbsent(withMetadata, SchemaMetadata.SHOW_SOLR_METADATA, showSolrMetadata);
+    return changed ? withMetadata : params;
+  }
+
+  private static boolean setIfAbsent(ModifiableSolrParams params, String name, Boolean value) {
+    if (value == null || params.get(name) != null) {
+      return false;
     }
-    if (showSolrMetadata != null) {
-      withMetadata.set(SchemaMetadata.SHOW_SOLR_METADATA, showSolrMetadata);
-    }
-    return withMetadata;
+    params.set(name, value);
+    return true;
   }
 
   private List<Object> listAllFieldsOfType(String realName, SolrParams params) {

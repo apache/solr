@@ -335,6 +335,11 @@ public class AdminUiSchemaScreenTest extends AdminUiTestBase {
     assertTrue(json, json.contains("dc:description"));
     assertFalse(json, json.contains("solr:"));
     click(By.cssSelector(".meta-editor button.reset"));
+
+    // after Cancel, the editor opens again with the current metadata, not an empty box
+    click(By.cssSelector("#schema .meta button.meta-edit"));
+    assertEquals(json, waitFor(By.id("meta_editor_json")).getAttribute("value"));
+    click(By.cssSelector(".meta-editor button.reset"));
     assertNoSevereConsoleErrors();
   }
 
@@ -351,9 +356,13 @@ public class AdminUiSchemaScreenTest extends AdminUiTestBase {
                 Map.of("description", "described without a prefix")))
         .process(cluster.getSolrClient(), COLLECTION);
 
-    openPage(COLLECTION + "/schema?field=" + fieldName, By.id("schema"));
-    waitForTextContains(By.cssSelector(META_DESCRIPTION), "described without a prefix");
-    assertNoSevereConsoleErrors();
+    try {
+      openPage(COLLECTION + "/schema?field=" + fieldName, By.id("schema"));
+      waitForTextContains(By.cssSelector(META_DESCRIPTION), "described without a prefix");
+      assertNoSevereConsoleErrors();
+    } finally {
+      deleteFieldIfExists(fieldName);
+    }
   }
 
   @Test
@@ -396,20 +405,24 @@ public class AdminUiSchemaScreenTest extends AdminUiTestBase {
   @Test
   public void testAddFieldWithMetadata() throws Exception {
     String fieldName = "ui_meta_added";
-    openPage(COLLECTION + "/schema", By.id("schema"));
-    click(By.id("addField"));
-    setText(By.id("add_name"), fieldName);
-    chosenSelect("add_type", "string");
-    click(By.xpath("//a[@ng-click='showMeta=!showMeta']"));
-    setText(By.id("add_meta_description"), "added from the UI");
-    setText(By.id("add_meta_json"), "{\"dc:source\": \"ui test\"}");
-    click(By.xpath("//button[@ng-click='addField()']"));
+    try {
+      openPage(COLLECTION + "/schema", By.id("schema"));
+      click(By.id("addField"));
+      setText(By.id("add_name"), fieldName);
+      chosenSelect("add_type", "string");
+      click(By.xpath("//a[@ng-click='showMeta=!showMeta']"));
+      setText(By.id("add_meta_description"), "added from the UI");
+      setText(By.id("add_meta_json"), "{\"dc:source\": \"ui test\"}");
+      click(By.xpath("//button[@ng-click='addField()']"));
 
-    waitUntil("field " + fieldName + " should exist in schema", () -> fieldExists(fieldName));
-    Map<?, ?> meta = (Map<?, ?>) schemaItem("fields/" + fieldName, "field").get("meta");
-    assertEquals("added from the UI", meta.get("dc:description"));
-    assertEquals("ui test", meta.get("dc:source"));
-    assertNoSevereConsoleErrors();
+      waitUntil("field " + fieldName + " should exist in schema", () -> fieldExists(fieldName));
+      Map<?, ?> meta = (Map<?, ?>) schemaItem("fields/" + fieldName, "field").get("meta");
+      assertEquals("added from the UI", meta.get("dc:description"));
+      assertEquals("ui test", meta.get("dc:source"));
+      assertNoSevereConsoleErrors();
+    } finally {
+      deleteFieldIfExists(fieldName);
+    }
   }
 
   @Test
@@ -453,30 +466,34 @@ public class AdminUiSchemaScreenTest extends AdminUiTestBase {
                 "meta",
                 Map.of("dc:description", "before")))
         .process(cluster.getSolrClient(), COLLECTION);
-    Map<String, Object> before = withoutMeta(schemaItem("fields/" + fieldName, "field"));
+    try {
+      Map<String, Object> before = withoutMeta(schemaItem("fields/" + fieldName, "field"));
 
-    openPage(COLLECTION + "/schema?field=" + fieldName, By.id("schema"));
-    waitForTextContains(By.cssSelector(META_DESCRIPTION), "before");
-    saveMetaInEditor(
-        By.cssSelector("#schema .meta button.meta-edit"),
-        "{\"dc:description\": \"after\", \"ext:rank\": 1}");
-    waitForTextContains(By.cssSelector(".meta-editor .note.saved"), "No reindex needed");
+      openPage(COLLECTION + "/schema?field=" + fieldName, By.id("schema"));
+      waitForTextContains(By.cssSelector(META_DESCRIPTION), "before");
+      saveMetaInEditor(
+          By.cssSelector("#schema .meta button.meta-edit"),
+          "{\"dc:description\": \"after\", \"ext:rank\": 1}");
+      waitForTextContains(By.cssSelector(".meta-editor .note.saved"), "No reindex needed");
 
-    waitUntil(
-        "the metadata of " + fieldName + " should change",
-        () -> "after".equals(fieldMetaValue(fieldName, "dc:description")));
-    Map<?, ?> field = schemaItem("fields/" + fieldName, "field");
-    assertEquals(1L, ((Number) ((Map<?, ?>) field.get("meta")).get("ext:rank")).longValue());
-    assertEquals(before, withoutMeta(field));
+      waitUntil(
+          "the metadata of " + fieldName + " should change",
+          () -> "after".equals(fieldMetaValue(fieldName, "dc:description")));
+      Map<?, ?> field = schemaItem("fields/" + fieldName, "field");
+      assertEquals(1L, ((Number) ((Map<?, ?>) field.get("meta")).get("ext:rank")).longValue());
+      assertEquals(before, withoutMeta(field));
 
-    // an empty object removes the metadata
-    openPage(COLLECTION + "/schema?field=" + fieldName, By.id("schema"));
-    waitForTextContains(By.cssSelector(META_DESCRIPTION), "after");
-    saveMetaInEditor(By.cssSelector("#schema .meta button.meta-edit"), "{}");
-    waitUntil(
-        "the metadata of " + fieldName + " should be removed",
-        () -> schemaItemUnchecked("fields/" + fieldName, "field").get("meta") == null);
-    assertNoSevereConsoleErrors();
+      // an empty object removes the metadata
+      openPage(COLLECTION + "/schema?field=" + fieldName, By.id("schema"));
+      waitForTextContains(By.cssSelector(META_DESCRIPTION), "after");
+      saveMetaInEditor(By.cssSelector("#schema .meta button.meta-edit"), "{}");
+      waitUntil(
+          "the metadata of " + fieldName + " should be removed",
+          () -> schemaItemUnchecked("fields/" + fieldName, "field").get("meta") == null);
+      assertNoSevereConsoleErrors();
+    } finally {
+      deleteFieldIfExists(fieldName);
+    }
   }
 
   @Test
@@ -489,23 +506,27 @@ public class AdminUiSchemaScreenTest extends AdminUiTestBase {
     analyzer.setFilters(List.of(Map.of("class", "solr.LowerCaseFilterFactory")));
     definition.setAnalyzer(analyzer);
     new SchemaRequest.AddFieldType(definition).process(cluster.getSolrClient(), COLLECTION);
-    Map<String, Object> before = withoutMeta(schemaItem("fieldtypes/" + typeName, "fieldType"));
+    try {
+      Map<String, Object> before = withoutMeta(schemaItem("fieldtypes/" + typeName, "fieldType"));
 
-    openPage(COLLECTION + "/schema?type=" + typeName, By.id("schema"));
-    waitForTextContains(By.cssSelector("#schema .meta .meta-none"), "No metadata");
-    saveMetaInEditor(
-        By.cssSelector("#schema .meta button.meta-edit"),
-        "{\"dc:description\": \"lowercased words\"}");
+      openPage(COLLECTION + "/schema?type=" + typeName, By.id("schema"));
+      waitForTextContains(By.cssSelector("#schema .meta .meta-none"), "No metadata");
+      saveMetaInEditor(
+          By.cssSelector("#schema .meta button.meta-edit"),
+          "{\"dc:description\": \"lowercased words\"}");
 
-    waitUntil(
-        "the metadata of " + typeName + " should change",
-        () -> {
-          Object meta = schemaItemUnchecked("fieldtypes/" + typeName, "fieldType").get("meta");
-          return meta != null
-              && "lowercased words".equals(((Map<?, ?>) meta).get("dc:description"));
-        });
-    assertEquals(before, withoutMeta(schemaItem("fieldtypes/" + typeName, "fieldType")));
-    assertNoSevereConsoleErrors();
+      waitUntil(
+          "the metadata of " + typeName + " should change",
+          () -> {
+            Object meta = schemaItemUnchecked("fieldtypes/" + typeName, "fieldType").get("meta");
+            return meta != null
+                && "lowercased words".equals(((Map<?, ?>) meta).get("dc:description"));
+          });
+      assertEquals(before, withoutMeta(schemaItem("fieldtypes/" + typeName, "fieldType")));
+      assertNoSevereConsoleErrors();
+    } finally {
+      new SchemaRequest.DeleteFieldType(typeName).process(cluster.getSolrClient(), COLLECTION);
+    }
   }
 
   @Test
@@ -541,13 +562,18 @@ public class AdminUiSchemaScreenTest extends AdminUiTestBase {
     new SchemaRequest.AddField(Map.of("name", fieldName, "type", "string"))
         .process(cluster.getSolrClient(), COLLECTION);
 
-    openPage(COLLECTION + "/schema?field=" + fieldName, By.id("schema"));
-    waitForTextContains(By.cssSelector("#schema .meta .meta-none"), "No metadata");
-    saveMetaInEditor(By.cssSelector("#schema .meta button.meta-edit"), "{\"dc:notATerm\": \"x\"}");
-    waitForTextContains(
-        By.cssSelector("div[ng-repeat='error in metaEditor.errors']"), "dc:notATerm");
-    assertNull(schemaItem("fields/" + fieldName, "field").get("meta"));
-    assertNoSevereConsoleErrors("400");
+    try {
+      openPage(COLLECTION + "/schema?field=" + fieldName, By.id("schema"));
+      waitForTextContains(By.cssSelector("#schema .meta .meta-none"), "No metadata");
+      saveMetaInEditor(
+          By.cssSelector("#schema .meta button.meta-edit"), "{\"dc:notATerm\": \"x\"}");
+      waitForTextContains(
+          By.cssSelector("div[ng-repeat='error in metaEditor.errors']"), "dc:notATerm");
+      assertNull(schemaItem("fields/" + fieldName, "field").get("meta"));
+      assertNoSevereConsoleErrors("400");
+    } finally {
+      deleteFieldIfExists(fieldName);
+    }
   }
 
   private void saveMetaInEditor(By editButton, String json) {
@@ -609,6 +635,12 @@ public class AdminUiSchemaScreenTest extends AdminUiTestBase {
       return rules.stream().map(rule -> (String) rule.get("dest")).sorted().toList();
     } catch (Exception e) {
       throw new RuntimeException(e);
+    }
+  }
+
+  private void deleteFieldIfExists(String fieldName) throws Exception {
+    if (fieldExists(fieldName)) {
+      new SchemaRequest.DeleteField(fieldName).process(cluster.getSolrClient(), COLLECTION);
     }
   }
 

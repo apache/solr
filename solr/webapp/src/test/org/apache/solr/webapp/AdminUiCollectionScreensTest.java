@@ -123,7 +123,10 @@ public class AdminUiCollectionScreensTest extends AdminUiTestBase {
       assertTrue(schemaMeta(COLLECTION, params()).isEmpty());
 
       openPage(COLLECTION + "/collection-overview", By.id("dashboard"));
-      waitForPageContains("shard1");
+      // wait for the metadata response, which arrives separately from the collection details
+      waitUntil(
+          "the schema metadata should be loaded",
+          () -> !driver.findElements(By.cssSelector("#collection .schema-meta.loaded")).isEmpty());
       assertFalse(driver.findElement(By.cssSelector("#collection .schema-meta")).isDisplayed());
       assertNoSevereConsoleErrors();
     } finally {

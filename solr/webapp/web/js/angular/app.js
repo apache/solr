@@ -231,16 +231,16 @@ solrAdminApp.config([
         });
     };
 })
-// Sets the title of each <option> of an ng-options select from a map of option value to title.
-// Chosen copies an option's title to its list item, so the title shows as a tooltip there too.
+// A metadata view (SchemaMeta.view) as a key/value table.
 .directive('metaTable', function() {
-  // A metadata view (SchemaMeta.view) as a key/value table.
   return {
     restrict: 'E',
     scope: {view: '<'},
     templateUrl: 'partials/meta_table.html'
   };
 })
+// Sets the title of each <option> of an ng-options select from a map of option value to title.
+// Chosen copies an option's title to its list item, so the title shows as a tooltip there too.
 .directive('optionTitles', function($timeout) {
   return {
     link: function(scope, element, attrs) {

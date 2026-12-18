@@ -122,7 +122,7 @@ solrAdminApp.controller('SchemaController',
 
                     $scope.types = Object.keys(schema.schema.types);
 
-                    $scope.dynamicBases = {};
+                    $scope.dynamicBases = Object.create(null);
                     for (var fieldName in data.fields) {
                         if (data.fields[fieldName].dynamicBase) {
                             $scope.dynamicBases[fieldName] = data.fields[fieldName].dynamicBase;
@@ -276,7 +276,7 @@ solrAdminApp.controller('SchemaController',
                         editor.noReindex = !!header && header.reindexRequired === false;
                         editor.saved = true;
                         $timeout(function() {
-                            $scope.showMetaEditor = false;
+                            if ($scope.metaEditor === editor) $scope.hideAll();
                             loadMetadata();
                         }, 1500);
                     }));
@@ -383,6 +383,7 @@ solrAdminApp.controller('SchemaController',
             $scope.showAddCopyField = false;
             $scope.showManipulateFieldType = false;
             $scope.showMetaEditor = false;
+            $scope.metaEditor = null;
         }
 
         var resetNewMeta = function() {

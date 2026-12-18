@@ -39,9 +39,9 @@ limitations under the License.
 
       </div>
 
-      <div class="schema-meta" ng-show="schemaMetaView">
+      <div class="schema-meta" ng-show="schemaMetaView" ng-class="{loaded: schemaMetaLoaded}">
 
-        <h3><a href="#/{{selectedCollection.name}}/schema">Schema Metadata</a></h3>
+        <h3><a href="#/{{collectionName}}/schema">Schema Metadata</a></h3>
 
         <meta-table view="schemaMetaView"></meta-table>
 

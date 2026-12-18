@@ -635,6 +635,11 @@ solrAdminServices.factory('SchemaMeta', function() {
   var SOLR_PREFIX = "solr:";
   var DC_PREFIX = "dc:";
 
+  // Metadata keys and schema names come from users, so they may shadow Object.prototype members.
+  var hasOwn = function(object, key) {
+    return Object.prototype.hasOwnProperty.call(object, key);
+  };
+
   var schemaInfoOf = function(data, response) {
     return (data && data.schema) || (response && response.body && response.body.schema) || {};
   };
@@ -642,7 +647,7 @@ solrAdminServices.factory('SchemaMeta', function() {
   // Looks up metadata by name; a declared item without metadata maps to an empty object.
   var lookup = function(schema) {
     var byName = function(list) {
-      var map = {};
+      var map = Object.create(null);
       (list || []).forEach(function(item) {
         map[item.name] = item.meta || {};
       });
@@ -656,8 +661,9 @@ solrAdminServices.factory('SchemaMeta', function() {
     };
   };
 
-  // Mirrors SchemaMetadataVocabulary.qualifiedKey: prefixes are case-insensitive, and an
-  // unprefixed key is a DCMI term, the same key as "dc:" + key.
+  // Prefixes are case-insensitive, and an unprefixed key is taken as "dc:" + key. The server does
+  // the same for DCMI terms (SchemaMetadataVocabulary.qualifiedKey), the only unprefixed keys it
+  // accepts; it rejects other unprefixed keys itself.
   var qualifiedKey = function(key) {
     var colon = key.indexOf(":");
     if (colon < 0) return DC_PREFIX + key;
@@ -667,7 +673,7 @@ solrAdminServices.factory('SchemaMeta', function() {
   // The key under which meta holds a DCMI term: the unprefixed key, else the "dc:" one in any case.
   var termKey = function(meta, term) {
     if (!meta) return undefined;
-    if (meta.hasOwnProperty(term)) return term;
+    if (hasOwn(meta, term)) return term;
     var qualified = DC_PREFIX + term;
     return Object.keys(meta).filter(function(key) {
       return qualifiedKey(key) === qualified;
@@ -748,12 +754,12 @@ solrAdminServices.factory('SchemaMeta', function() {
       return {errors: ["Metadata must be a JSON object."]};
     }
     var errors = [];
-    var seen = {};
+    var seen = Object.create(null);
     Object.keys(meta).forEach(function(key) {
       var qualified = qualifiedKey(key);
       if (isSolrKey(key)) {
         errors.push("\"" + key + "\": solr: keys are set by Solr.");
-      } else if (seen.hasOwnProperty(qualified)) {
+      } else if (hasOwn(seen, qualified)) {
         errors.push("\"" + seen[qualified] + "\" and \"" + key + "\" are the same key.");
       } else {
         seen[qualified] = key;

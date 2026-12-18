@@ -142,7 +142,8 @@ public class GetSchemaFieldsAPITest extends SolrTestCaseJ4 {
   public void testPassesMetadataParametersToIndexSchema() {
     final var requestParams = new ModifiableSolrParams();
     requestParams.set("fl", "id");
-    requestParams.set(SchemaMetadata.SHOW_SOLR_METADATA, true);
+    // a lenient boolean the request already has, which Jersey would bind as false
+    requestParams.set(SchemaMetadata.SHOW_SOLR_METADATA, "on");
     api = new GetSchemaField(mockSchema, requestParams);
     final var passedParams = ArgumentCaptor.forClass(SolrParams.class);
     when(mockSchema.getNamedPropertyValues(eq("fields"), passedParams.capture()))
@@ -156,11 +157,12 @@ public class GetSchemaFieldsAPITest extends SolrTestCaseJ4 {
     assertEquals(3, all.size());
     // no explicit option: the request params are used as they are
     assertSame(requestParams, all.get(0));
+    // an option missing from the request params is added; one already there is kept
     assertEquals("true", all.get(1).get(SchemaMetadata.INCLUDE_METADATA));
-    assertEquals("true", all.get(1).get(SchemaMetadata.SHOW_SOLR_METADATA));
+    assertEquals("on", all.get(1).get(SchemaMetadata.SHOW_SOLR_METADATA));
     assertEquals("id", all.get(1).get("fl"));
     assertEquals("false", all.get(2).get(SchemaMetadata.INCLUDE_METADATA));
-    assertEquals("false", all.get(2).get(SchemaMetadata.SHOW_SOLR_METADATA));
+    assertEquals("on", all.get(2).get(SchemaMetadata.SHOW_SOLR_METADATA));
   }
 
   private void assertCorrectListFields(List<Object> responseFields) {

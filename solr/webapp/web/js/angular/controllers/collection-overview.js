@@ -18,12 +18,14 @@
 solrAdminApp.controller('CollectionOverviewController',
 function($scope, $routeParams, $timeout, CollectionsV2, SchemaV2, SchemaMeta, Constants, ApiErrorHandler) {
   $scope.resetMenu("collection-overview", Constants.IS_COLLECTION_PAGE);
+  $scope.collectionName = $routeParams.core;
 
   // The schema metadata, shown when it has keys other than those derived by Solr.
   var loadSchemaMeta = function() {
     SchemaV2.getSchemaInfo("collections", $routeParams.core,
         {includeMetadata: true, showSolrMetadata: true}, function(error, data, response) {
       $timeout(function() {
+        $scope.schemaMetaLoaded = true;
         if (error) {
           console.warn("Could not load schema metadata", error);
           $scope.schemaMetaView = null;
