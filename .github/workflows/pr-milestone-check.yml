@@ -37,10 +37,11 @@ jobs:
         run: |
           set -euo pipefail
           marker='<!-- pr-milestone-check -->'
-          # A squash merge is one commit; cap the rest (e.g. a pushed branch merge).
-          jq -r '.commits[].id' "$GITHUB_EVENT_PATH" | head -n 20 | while read -r sha; do
-            for n in $(gh api "repos/${REPO}/commits/${sha}/pulls" \
-                --jq '.[] | select(.merged_at != null and .base.ref == "main") | .number'); do
+          # A squash merge is one commit; GitHub caps the push payload at 20 commits (e.g. a pushed branch merge).
+          jq -r '.commits[].id' "$GITHUB_EVENT_PATH" | while read -r sha; do
+            prs=$(gh api "repos/${REPO}/commits/${sha}/pulls" \
+              --jq '.[] | select(.merged_at != null and .base.ref == "main") | .number')
+            for n in $prs; do
               gh api "repos/${REPO}/pulls/${n}" --jq '{milestone, merged_by: .merged_by.login}' > pr.json
               if jq -e '.milestone != null' pr.json > /dev/null; then
                 echo "PR $n has a milestone"; continue
