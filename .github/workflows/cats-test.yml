@@ -62,6 +62,15 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+    # A CLI call takes 5-7s on the Windows runner against under a second elsewhere, most of it before
+    # main(). Real-time scanning of the ~150 jars each bin\solr.cmd JVM opens is the likely cause.
+    - name: Exclude the build from Windows Defender scanning
+      if: ${{ matrix.os == 'windows-latest' }}
+      shell: pwsh
+      run: |
+        Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.gradle", $env:RUNNER_TOOL_CACHE
+        Add-MpPreference -ExclusionProcess java.exe
+
     - uses: ./.github/actions/prepare-for-build
 
     # The harness' own unit tests. No distribution needed, so this fails fast if the harness itself
