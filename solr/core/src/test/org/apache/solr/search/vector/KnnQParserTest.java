@@ -131,6 +131,17 @@ public class KnnQParserTest extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void retrievalOnlyField_shouldRejectKnnWithAndWithoutPreFilter() {
+    for (String filter : new String[] {"", " preFilter='id:1'"}) {
+      assertQEx(
+          "KNN should reject retrieval-only fields",
+          "Vector query parsers require indexed=true for field 'vector_raw_only'",
+          req(CommonParams.Q, "{!knn f=vector_raw_only topK=2" + filter + "}[1,2,3,4]"),
+          SolrException.ErrorCode.BAD_REQUEST);
+    }
+  }
+
+  @Test
   public void incorrectTopK_shouldThrowException() {
     String vectorToSearch = "[1.0, 2.0, 3.0, 4.0]";
 

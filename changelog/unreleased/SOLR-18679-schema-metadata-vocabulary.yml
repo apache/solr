@@ -1,6 +1,6 @@
 title: >
   Schema metadata keys vocabulary validation: DCMI Terms under the dc: prefix (or without a prefix),
-  solr: reserved and any other prefix for extensions. Metadata limits can be set with system
+  solr: for the keys Solr derives, and any other prefix for extensions. Metadata limits can be set with system
   properties, and the total metadata size per schema is limited.
 type: added
 authors:

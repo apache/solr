@@ -122,7 +122,14 @@ public interface GetSchemaApi {
   SchemaInfoResponse getSchemaInfo(
       @Parameter(description = "Whether to include metadata. Defaults to false.")
           @QueryParam("includeMetadata")
-          Boolean includeMetadata);
+          Boolean includeMetadata,
+      @Parameter(
+              description =
+                  "With includeMetadata, whether to include the solr: metadata keys that Solr"
+                      + " derives for the schema and for the fields it uses itself. Defaults to"
+                      + " false.")
+          @QueryParam("showSolrMetadata")
+          Boolean showSolrMetadata);
 
   @GET
   @Path("/name")
