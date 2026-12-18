@@ -84,26 +84,6 @@ public final class SolrProgram implements ProgramUnderTest {
   }
 
   /**
-   * Returns the text from {@code marker} to the end of the first command-line token of process
-   * {@code pid} that contains it. When {@code marker} is a prefix, this is the full marker. Returns
-   * null if the command line cannot be read (which can happen on Windows) or no token contains
-   * {@code marker}.
-   */
-  static String fullMarker(long pid, String marker) {
-    Optional<String> commandLine = ProcessHandle.of(pid).flatMap(h -> h.info().commandLine());
-    if (commandLine.isEmpty()) {
-      return null;
-    }
-    for (String token : commandLine.get().split("\\s+")) {
-      int at = token.indexOf(marker);
-      if (at >= 0) {
-        return token.substring(at);
-      }
-    }
-    return null;
-  }
-
-  /**
    * The running nodes whose command line contains {@code marker}.
    *
    * <p>Pass a full marker for one scope's nodes, or {@link #MARKER_PREFIX} for every harness node
@@ -118,10 +98,7 @@ public final class SolrProgram implements ProgramUnderTest {
     try {
       SolrProcessManager processes = new SolrProcessManager();
       return processes.getAllRunning().stream()
-          .map(
-              node ->
-                  new RunningProcess(
-                      node.pid(), List.of(node.port()), fullMarker(node.pid(), marker)))
+          .map(node -> new RunningProcess(node.pid(), List.of(node.port()), node.scanMarker()))
           .toList();
     } finally {
       if (previous == null) {

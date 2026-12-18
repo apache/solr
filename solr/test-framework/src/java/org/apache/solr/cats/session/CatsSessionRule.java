@@ -99,10 +99,11 @@ public final class CatsSessionRule<E extends CatsHarnessEnv> implements TestRule
   private CliSession classSession;
   private CliSession session;
 
-  // Environment and transcript of the most recently closed class scope. A class-failure snapshot
-  // reads them after teardown has stopped, and so flushed, every process the class started.
-  private E closedEnv;
-  private String closedClassTranscript;
+  // The most recently closed class scope. A class-failure snapshot reads it after teardown has
+  // stopped, and so flushed, every process the class started.
+  private ClosedScope<E> lastClosed;
+
+  private record ClosedScope<E>(E env, Transcript transcript) {}
 
   /**
    * @param envForClass resolves the environment for one test class
@@ -186,9 +187,11 @@ public final class CatsSessionRule<E extends CatsHarnessEnv> implements TestRule
     } finally {
       if (classSession != null) {
         classSession.recordOutcome(outcome);
-        closedClassTranscript = classSession.transcript().text();
       }
-      closedEnv = env;
+      lastClosed =
+          env == null
+              ? null
+              : new ClosedScope<>(env, classSession != null ? classSession.transcript() : null);
       classSession = null;
     }
     try {
@@ -454,13 +457,33 @@ public final class CatsSessionRule<E extends CatsHarnessEnv> implements TestRule
    * the rule only sees the failure after {@code @AfterClass} has run.
    */
   public void saveClassFailure(Class<?> testClass, Throwable failure) {
-    if (failure instanceof AssumptionViolatedException || closedEnv == null) {
+    if (failure instanceof AssumptionViolatedException || lastClosed == null) {
       return;
     }
     writeSnapshot(
-        closedEnv,
+        lastClosed.env(),
         testClass.getSimpleName() + "-classMethod",
-        closedClassTranscript != null ? closedClassTranscript : "");
+        lastClosed.transcript() != null ? lastClosed.transcript().text() : "");
+  }
+
+  /**
+   * A {@code @ClassRule} that calls {@link #saveClassFailure} when the class fails, for a base
+   * class that opens and closes the class scope in its own
+   * {@code @BeforeClass}/{@code @AfterClass}.
+   */
+  public TestRule classFailureSnapshot() {
+    return (base, description) ->
+        new Statement() {
+          @Override
+          public void evaluate() throws Throwable {
+            try {
+              base.evaluate();
+            } catch (Throwable failure) {
+              saveClassFailure(description.getTestClass(), failure);
+              throw failure;
+            }
+          }
+        };
   }
 
   private void writeSnapshot(E snapshotEnv, String name, String transcript) {

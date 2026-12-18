@@ -33,7 +33,6 @@ import org.junit.ClassRule;
 import org.junit.Rule;
 import org.junit.rules.RuleChain;
 import org.junit.rules.TestRule;
-import org.junit.runners.model.Statement;
 
 /**
  * Base class for tests that drive Solr's start scripts the way the BATS suites do, with {@code
@@ -94,20 +93,7 @@ public abstract class SolrCatsTestCase extends SolrTestCase implements CatsDsl {
   }
 
   /** Saves a snapshot when class setup fails, which per-test snapshots do not cover. */
-  @ClassRule
-  public static final TestRule classFailureSnapshot =
-      (base, description) ->
-          new Statement() {
-            @Override
-            public void evaluate() throws Throwable {
-              try {
-                base.evaluate();
-              } catch (Throwable failure) {
-                SESSION.saveClassFailure(description.getTestClass(), failure);
-                throw failure;
-              }
-            }
-          };
+  @ClassRule public static final TestRule classFailureSnapshot = SESSION.classFailureSnapshot();
 
   @AfterClass
   public static void tearDownShellHarness() {

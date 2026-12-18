@@ -38,14 +38,9 @@ public record RunningProcess(long pid, List<Integer> ports, String marker) {
     ports = List.copyOf(ports);
   }
 
-  /** A process whose marker is unknown. */
-  public RunningProcess(long pid, List<Integer> ports) {
-    this(pid, ports, null);
-  }
-
   /** A process on {@code ports}, or on none when none are given. */
   public static RunningProcess of(long pid, int... ports) {
-    return new RunningProcess(pid, Arrays.stream(ports).boxed().toList());
+    return new RunningProcess(pid, Arrays.stream(ports).boxed().toList(), null);
   }
 
   /** Whether any of this process' ports is {@code port}. */

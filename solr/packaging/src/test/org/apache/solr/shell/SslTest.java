@@ -64,7 +64,7 @@ public class SslTest extends SolrCatsTestCase {
 
   @Test
   public void startSolrWithSsl() {
-    Path keystore = createKeystore("solr-ssl", "solr-ssl", "localhost", "127.0.0.1");
+    Path keystore = createKeystore(this, "solr-ssl", "solr-ssl", "localhost", "127.0.0.1");
 
     // Set ENV_VARs so that Solr uses this keystore
     env("SOLR_SSL_ENABLED", "true");
@@ -97,7 +97,8 @@ public class SslTest extends SolrCatsTestCase {
   @AwaitsFix(bugUrl = "https://issues.apache.org/jira/browse/SOLR-18336")
   public void useDifferentHostnameWhenNotCheckingPeerName() {
     // Using a CN that is not localhost, as we will not be checking peer-name
-    Path keystore = createKeystore("solr-ssl", "solr-ssl", "test.solr.apache.org", "127.0.0.1");
+    Path keystore =
+        createKeystore(this, "solr-ssl", "solr-ssl", "test.solr.apache.org", "127.0.0.1");
 
     // Set ENV_VARs so that Solr uses this keystore
     env("SOLR_SSL_ENABLED", "true");
@@ -161,7 +162,8 @@ public class SslTest extends SolrCatsTestCase {
   @AwaitsFix(bugUrl = "https://issues.apache.org/jira/browse/SOLR-18665")
   @EnabledOnShell(BASH) // curl --resolve has no cross-shell equivalent; see the class javadoc.
   public void useDifferentHostnameWithCurlResolve() {
-    Path keystore = createKeystore("solr-ssl", "solr-ssl", "test.solr.apache.org", "127.0.0.1");
+    Path keystore =
+        createKeystore(this, "solr-ssl", "solr-ssl", "test.solr.apache.org", "127.0.0.1");
     Path pem = path("ssl/solr-ssl.pem");
     run(
         "openssl pkcs12 -in \""
@@ -207,7 +209,7 @@ public class SslTest extends SolrCatsTestCase {
 
   @Test
   public void startSolrWithSslAndAuth() {
-    Path keystore = createKeystore("solr-ssl", "solr-ssl", "localhost", "127.0.0.1");
+    Path keystore = createKeystore(this, "solr-ssl", "solr-ssl", "localhost", "127.0.0.1");
 
     // Set ENV_VARs so that Solr uses this keystore
     env("SOLR_SSL_ENABLED", "true");
@@ -271,7 +273,7 @@ public class SslTest extends SolrCatsTestCase {
     env("SOLR_TOOL_OPTS", "-Djava.io.tmpdir=" + testTmpDir);
 
     // Create a keystore
-    Path keystore = createKeystore("solr-ssl", "solr-ssl", "localhost", "127.0.0.1");
+    Path keystore = createKeystore(this, "solr-ssl", "solr-ssl", "localhost", "127.0.0.1");
 
     // Create a truststore holding just the exported certificate
     mkdirs("ssl-client");
@@ -534,15 +536,7 @@ public class SslTest extends SolrCatsTestCase {
 
   /**
    * The {@code keytool -genkeypair} block each test opens with, writing into an {@code ssl}
-   * directory of the session's own work directory.
-   */
-  private Path createKeystore(String name, String alias, String dnsName, String ip) {
-    return createKeystore(this, name, alias, dnsName, ip);
-  }
-
-  /**
-   * Same as {@link #createKeystore(String, String, String, String)}, but writes into the given
-   * session so other suites can use it.
+   * directory of {@code cats}'s work directory. Also used by {@link SslKeystoreReloadTest}.
    */
   static Path createKeystore(CatsDsl cats, String name, String alias, String dnsName, String ip) {
     cats.mkdirs("ssl");
