@@ -50,11 +50,11 @@ public class AdminUiSchemaScreenTest extends AdminUiTestBase {
 
   /** The value in the first row of the selected item's metadata table: its description. */
   private static final String META_DESCRIPTION =
-      "#schema .meta .meta-table tbody tr:first-child td";
+      "#schema .meta .meta-table > tbody > tr:first-child > td";
 
   /** The value in the given row of the schema's metadata table. */
   private static String schemaMetaRow(int row) {
-    return "#related .schema-meta .meta-table tbody tr:nth-child(" + row + ") td";
+    return "#related .schema-meta .meta-table > tbody > tr:nth-child(" + row + ") > td";
   }
 
   @BeforeClass
@@ -311,7 +311,8 @@ public class AdminUiSchemaScreenTest extends AdminUiTestBase {
 
     openPage(COLLECTION + "/schema?field=id", By.id("schema"));
     waitForTextContains(By.cssSelector(META_DESCRIPTION), description);
-    waitForTextContains(By.cssSelector("#schema .meta .meta-table tr.derived th"), "solr:role");
+    waitForTextContains(
+        By.cssSelector("#schema .meta .meta-table > tbody > tr.derived > th"), "solr:role");
 
     // the description is the tooltip of the left-bar link and of the picker option
     waitUntil(
@@ -365,6 +366,22 @@ public class AdminUiSchemaScreenTest extends AdminUiTestBase {
     openPage(COLLECTION + "/schema", By.id("schema"));
     waitForTextContains(By.cssSelector(schemaMetaRow(1)), title);
     waitForTextContains(By.cssSelector(schemaMetaRow(2)), description);
+
+    // a map value, such as the derived solr:prefix, is a nested table with a row per key
+    NamedList<Object> response =
+        adminApi(
+            "/" + COLLECTION + "/schema",
+            params("includeMetadata", "true", "showSolrMetadata", "true"));
+    Map<?, ?> prefixes =
+        (Map<?, ?>)
+            ((Map<?, ?>) ((Map<?, ?>) response.get("schema")).get("meta")).get("solr:prefix");
+    assertFalse("Solr derives solr:prefix for the schema", prefixes.isEmpty());
+    int row = 1;
+    for (Map.Entry<?, ?> prefix : prefixes.entrySet()) {
+      String cell = "#related .schema-meta .meta-subtable tr:nth-child(" + row++ + ") > ";
+      waitForTextContains(By.cssSelector(cell + "th"), (String) prefix.getKey());
+      waitForTextContains(By.cssSelector(cell + "td"), (String) prefix.getValue());
+    }
     assertNoSevereConsoleErrors();
   }
 

@@ -16,8 +16,13 @@
  */
 package org.apache.solr.webapp;
 
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
 import org.apache.solr.client.solrj.SolrClient;
+import org.apache.solr.client.solrj.request.schema.SchemaRequest;
 import org.apache.solr.common.SolrInputDocument;
+import org.apache.solr.common.util.NamedList;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.openqa.selenium.By;
@@ -96,11 +101,49 @@ public class AdminUiCollectionScreensTest extends AdminUiTestBase {
   }
 
   @Test
+  public void testCollectionOverviewShowsSchemaMetadata() throws Exception {
+    Map<?, ?> meta = schemaMeta();
+    String title = (String) meta.get("dc:title");
+    String description = (String) meta.get("dc:description");
+    assertNotNull("_default has a schema title", title);
+
+    openPage(COLLECTION + "/collection-overview", By.id("dashboard"));
+    String rows = "#collection .schema-meta .meta-table > tbody > tr:nth-child(%d) > td";
+    waitForTextContains(By.cssSelector(String.format(Locale.ROOT, rows, 1)), title);
+    waitForTextContains(By.cssSelector(String.format(Locale.ROOT, rows, 2)), description);
+    assertNoSevereConsoleErrors();
+  }
+
+  @Test
+  public void testCollectionOverviewHidesEmptySchemaMetadata() throws Exception {
+    @SuppressWarnings("unchecked")
+    Map<String, Object> original = new LinkedHashMap<>((Map<String, Object>) schemaMeta());
+    try {
+      new SchemaRequest.SetSchemaMeta(Map.of()).process(cluster.getSolrClient(), COLLECTION);
+      assertTrue(schemaMeta().isEmpty());
+
+      openPage(COLLECTION + "/collection-overview", By.id("dashboard"));
+      waitForPageContains("shard1");
+      assertFalse(driver.findElement(By.cssSelector("#collection .schema-meta")).isDisplayed());
+      assertNoSevereConsoleErrors();
+    } finally {
+      new SchemaRequest.SetSchemaMeta(original).process(cluster.getSolrClient(), COLLECTION);
+    }
+  }
+
+  @Test
   public void testCoreOverviewShowsStats() {
     String coreName = coreNameOnNode0(COLLECTION);
     openPage(coreName + "/core-overview", By.id("dashboard"));
     waitForPageContains("Num Docs");
     waitForPageContains(Integer.toString(NUM_DOCS));
     assertNoSevereConsoleErrors();
+  }
+
+  private static Map<?, ?> schemaMeta() throws Exception {
+    NamedList<Object> response =
+        adminApi("/" + COLLECTION + "/schema", params("includeMetadata", "true"));
+    Map<?, ?> schema = (Map<?, ?>) response.get("schema");
+    return schema.get("meta") == null ? Map.of() : (Map<?, ?>) schema.get("meta");
   }
 }

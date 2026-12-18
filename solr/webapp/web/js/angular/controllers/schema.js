@@ -734,7 +734,8 @@ var formatMetaValue = function(value) {
 };
 
 // The rows of a metadata table: the title and description first, then the other keys in their
-// order. "solr:" entries are marked as derived by Solr.
+// order. "solr:" entries are marked as derived by Solr. A map value also has its own rows, for a
+// nested table.
 var metaView = function(meta) {
     meta = meta || {};
     var leading = ["title", "description"].map(function(term) {
@@ -746,7 +747,14 @@ var metaView = function(meta) {
     return {
         isEmpty: keys.length === 0,
         entries: keys.map(function(key) {
-            return {key: key, value: formatMetaValue(meta[key]), derived: isSolrMetaKey(key)};
+            var value = meta[key];
+            var entry = {key: key, value: formatMetaValue(value), derived: isSolrMetaKey(key)};
+            if (!isScalar(value) && !Array.isArray(value) && Object.keys(value).length > 0) {
+                entry.rows = Object.keys(value).map(function(subKey) {
+                    return {key: subKey, value: formatMetaValue(value[subKey])};
+                });
+            }
+            return entry;
         })
     };
 };

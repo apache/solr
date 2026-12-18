@@ -51,6 +51,7 @@ Full xref:query-guide:faceting.adoc[Field Facet] query results are needed to see
 The screen also shows the xref:fields.adoc#field-metadata[metadata] of the schema and of the selected field, dynamic field or field type.
 
 * The metadata of the selected item is shown in a *Metadata* table, below the flags, with one row per key; the title and description come first.
+A value that is a map is shown as a nested table.
 * A field that matches a dynamic field rule, such as `price_d` for `*_d`, shows the metadata of that dynamic field, with a link to it.
 * The schema's metadata is shown in a *Schema Metadata* table in the right column, above the unique key field.
 * Keys that Solr derives, such as `solr:role`, are shown in grey.

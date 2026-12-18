@@ -773,46 +773,6 @@ limitations under the License.
   margin-bottom: 5px;
 }
 
-#content #schema .meta-table
-{
-  border-collapse: collapse;
-  margin-bottom: 5px;
-}
-
-#content #schema .meta-table th,
-#content #schema .meta-table td
-{
-  border: 1px solid #c0c0c0;
-  padding: 3px 6px;
-  text-align: left;
-  vertical-align: top;
-}
-
-#content #schema .meta-table thead th
-{
-  background-color: #f0f0f0;
-  color: #4D4D4D;
-  font-weight: bold;
-}
-
-#content #schema .meta-table tbody th
-{
-  font-weight: normal;
-  white-space: nowrap;
-}
-
-#content #schema .meta-table tbody td
-{
-  white-space: pre-line;
-  word-break: break-word;
-}
-
-#content #schema .meta-table tr.derived th,
-#content #schema .meta-table tr.derived td
-{
-  color: #999;
-}
-
 #content #schema .meta-entries dt,
 #content #schema .meta-entries dd
 {
