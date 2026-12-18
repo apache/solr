@@ -2312,15 +2312,61 @@ public class TestSQLHandler extends SolrCloudTestCase {
 
     String stmtParam = "&stmt=" + URLEncoder.encode(sql, StandardCharsets.UTF_8);
     assertEquals(400, postSql(sql, "application/sql", stmtParam).statusCode());
+
+    // An empty body does not conflict with stmt
+    HttpResponse<String> rsp = postSql("", "application/sql", stmtParam);
+    assertEquals(rsp.body(), 200, rsp.statusCode());
+    assertTrue(rsp.body(), rsp.body().contains("\"id\":\"1\""));
+
+    // The body may use another charset, also quoted
+    new UpdateRequest()
+        .add("id", "3", "str_s", "blåbær", "field_i", "9")
+        .commit(cluster.getSolrClient(), COLLECTIONORALIAS);
+    String latin1Sql = "select id from collection1 where str_s = 'blåbær'";
+    rsp =
+        postSql(
+            latin1Sql.getBytes(StandardCharsets.ISO_8859_1),
+            "text/plain; charset=\"ISO-8859-1\"",
+            "");
+    assertEquals(rsp.body(), 200, rsp.statusCode());
+    assertTrue(rsp.body(), rsp.body().contains("\"id\":\"3\""));
+
+    // A text/plain part of a multipart request is not the statement
+    String boundary = "sqlboundary";
+    String multipart =
+        "--"
+            + boundary
+            + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\""
+            + "\r\nContent-Type: text/plain\r\n\r\nnot sql\r\n--"
+            + boundary
+            + "--\r\n";
+    rsp =
+        postSql(
+            multipart.getBytes(StandardCharsets.UTF_8),
+            "multipart/form-data; boundary=" + boundary,
+            stmtParam);
+    assertEquals(rsp.body(), 200, rsp.statusCode());
+    assertTrue(rsp.body(), rsp.body().contains("\"id\":\"1\""));
+
+    // The body is limited by formdataUploadLimitInKB
+    String largeSql = sql + " ".repeat(65 * 1024);
+    rsp = postSql(largeSql, "application/sql", "");
+    assertEquals(rsp.body(), 400, rsp.statusCode());
+    assertTrue(rsp.body(), rsp.body().contains("formdataUploadLimitInKB"));
   }
 
   private HttpResponse<String> postSql(String body, String contentType, String extraParams)
+      throws Exception {
+    return postSql(body.getBytes(StandardCharsets.UTF_8), contentType, extraParams);
+  }
+
+  private HttpResponse<String> postSql(byte[] body, String contentType, String extraParams)
       throws Exception {
     URI uri = URI.create(sqlUrl() + "/" + COLLECTIONORALIAS + "/sql?wt=json" + extraParams);
     HttpRequest request =
         HttpRequest.newBuilder(uri)
             .header("Content-Type", contentType)
-            .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+            .POST(HttpRequest.BodyPublishers.ofByteArray(body))
             .build();
     try (HttpClient client = HttpClient.newHttpClient()) {
       return client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));

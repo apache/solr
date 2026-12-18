@@ -42,6 +42,17 @@ public class ContentStreamTest extends SolrTestCaseJ4 {
     assertEquals(input, StrUtils.stringFromReader(stream.getReader()));
   }
 
+  public void testCharsetFromContentType() {
+    assertNull(ContentStreamBase.getCharsetFromContentType(null));
+    assertNull(ContentStreamBase.getCharsetFromContentType("text/plain"));
+    assertEquals("UTF-8", ContentStreamBase.getCharsetFromContentType("text/plain; charset=UTF-8"));
+    assertEquals(
+        "ISO-8859-1",
+        ContentStreamBase.getCharsetFromContentType("text/plain;charset=\"ISO-8859-1\""));
+    assertEquals(
+        "utf-8", ContentStreamBase.getCharsetFromContentType("text/plain; charset=utf-8; foo=bar"));
+  }
+
   public void testFileStream() throws IOException {
     Path file = createTempDir().resolve("README");
     try (SolrResourceLoader srl = new SolrResourceLoader(Path.of("").toAbsolutePath());
