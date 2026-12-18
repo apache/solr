@@ -1,0 +1,10 @@
+title: >
+  Admin UI: the Schema Browser shows and supports editing the metadata of the schema, its fields, dynamic fields
+  and field types, and shows descriptions as tooltips. The v2 field, dynamic field and field type
+  reads now declare their includeMetadata and showSolrMetadata parameters in the OpenAPI spec.
+type: added
+authors:
+  - name: Andrzej Białecki
+links:
+  - name: SOLR-18699
+    url: https://issues.apache.org/jira/browse/SOLR-18699

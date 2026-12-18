@@ -228,7 +228,8 @@ public class SchemaHandler extends RequestHandlerBase
                     } else {
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
-                          new GetSchemaField(req.getSchema(), req.getParams()).listSchemaFields(null, null));
+                          new GetSchemaField(req.getSchema(), req.getParams())
+                              .listSchemaFields(null, null));
                     }
                     return;
                   }
@@ -248,7 +249,8 @@ public class SchemaHandler extends RequestHandlerBase
                     } else {
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
-                          new GetSchemaField(req.getSchema(), req.getParams()).listDynamicFields(null, null));
+                          new GetSchemaField(req.getSchema(), req.getParams())
+                              .listDynamicFields(null, null));
                     }
                     return;
                   }

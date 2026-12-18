@@ -16,11 +16,16 @@
  */
 package org.apache.solr.webapp;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.apache.solr.client.solrj.SolrClient;
+import org.apache.solr.client.solrj.request.schema.AnalyzerDefinition;
+import org.apache.solr.client.solrj.request.schema.FieldTypeDefinition;
 import org.apache.solr.client.solrj.request.schema.SchemaRequest;
 import org.apache.solr.common.SolrInputDocument;
+import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.NamedList;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -29,8 +34,9 @@ import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.WebElement;
 
 /**
- * Tests the Schema Browser screen: browsing fields and their flags, term info, and adding/deleting
- * fields and copy-field rules through the UI dialogs (the fixture uses a mutable managed schema).
+ * Tests the Schema Browser screen: browsing fields and their flags, term info, adding/deleting
+ * fields and copy-field rules through the UI dialogs, and showing and editing schema metadata (the
+ * fixture uses a mutable managed schema).
  */
 public class AdminUiSchemaScreenTest extends AdminUiTestBase {
 
@@ -39,6 +45,18 @@ public class AdminUiSchemaScreenTest extends AdminUiTestBase {
   private static final String COPY_DEST_ONE = "ui_copy_dest_one";
   private static final String COPY_DEST_TWO = "ui_copy_dest_two";
 
+  /** A field that exists only as an instance of the {@code *_s} dynamic field. */
+  private static final String DYNAMIC_INSTANCE = "ui_meta_s";
+
+  /** The value in the first row of the selected item's metadata table: its description. */
+  private static final String META_DESCRIPTION =
+      "#schema .meta .meta-table tbody tr:first-child td";
+
+  /** The value in the given row of the schema's metadata table. */
+  private static String schemaMetaRow(int row) {
+    return "#related .schema-meta .meta-table tbody tr:nth-child(" + row + ") td";
+  }
+
   @BeforeClass
   public static void setupCollection() throws Exception {
     createFixtureCollection(COLLECTION, 1, 1);
@@ -46,6 +64,7 @@ public class AdminUiSchemaScreenTest extends AdminUiTestBase {
     for (int i = 1; i <= 3; i++) {
       SolrInputDocument doc = new SolrInputDocument();
       doc.addField("id", "doc" + i);
+      doc.addField(DYNAMIC_INSTANCE, "value" + i);
       client.add(doc);
     }
     client.commit();
@@ -279,6 +298,291 @@ public class AdminUiSchemaScreenTest extends AdminUiTestBase {
     waitForTextContains(
         By.cssSelector("div[ng-repeat='error in addCopyFieldErrors']"), "destination");
     assertNoSevereConsoleErrors();
+  }
+
+  @Test
+  public void testFieldShowsDescriptionAndDerivedMetadata() throws Exception {
+    Map<?, ?> meta =
+        (Map<?, ?>)
+            schemaItem("fields/id", "field", params("showSolrMetadata", "true")).get("meta");
+    String description = (String) meta.get("dc:description");
+    assertNotNull("_default describes the id field", description);
+    assertNotNull("id is the uniqueKey, so Solr derives a role for it", meta.get("solr:role"));
+
+    openPage(COLLECTION + "/schema?field=id", By.id("schema"));
+    waitForTextContains(By.cssSelector(META_DESCRIPTION), description);
+    waitForTextContains(By.cssSelector("#schema .meta .meta-table tr.derived th"), "solr:role");
+
+    // the description is the tooltip of the left-bar link and of the picker option
+    waitUntil(
+        "the left-bar link of id has the description as its title",
+        () ->
+            description.equals(
+                driver.findElement(By.cssSelector("#f-df-t dd.field a")).getAttribute("title")));
+    waitUntil(
+        "the picker option of id has the description as its title",
+        () ->
+            description.equals(
+                driver
+                    .findElement(By.cssSelector("#type_or_name option[value='string:field=id']"))
+                    .getAttribute("title")));
+
+    // the derived keys are read-only rows in the editor, and not part of the JSON
+    click(By.cssSelector("#schema .meta button.meta-edit"));
+    waitForTextContains(By.cssSelector(".meta-editor dt.derived"), "solr:role");
+    String json = waitFor(By.id("meta_editor_json")).getAttribute("value");
+    assertTrue(json, json.contains("dc:description"));
+    assertFalse(json, json.contains("solr:"));
+    click(By.cssSelector(".meta-editor button.reset"));
+    assertNoSevereConsoleErrors();
+  }
+
+  @Test
+  public void testUnprefixedDescriptionIsShown() throws Exception {
+    String fieldName = "ui_meta_unprefixed";
+    new SchemaRequest.AddField(
+            Map.of(
+                "name",
+                fieldName,
+                "type",
+                "string",
+                "meta",
+                Map.of("description", "described without a prefix")))
+        .process(cluster.getSolrClient(), COLLECTION);
+
+    openPage(COLLECTION + "/schema?field=" + fieldName, By.id("schema"));
+    waitForTextContains(By.cssSelector(META_DESCRIPTION), "described without a prefix");
+    assertNoSevereConsoleErrors();
+  }
+
+  @Test
+  public void testSchemaBlockShowsSchemaMetadata() throws Exception {
+    Map<?, ?> meta = schemaMeta();
+    String title = (String) meta.get("dc:title");
+    String description = (String) meta.get("dc:description");
+    assertNotNull("_default has a schema title", title);
+
+    openPage(COLLECTION + "/schema", By.id("schema"));
+    waitForTextContains(By.cssSelector(schemaMetaRow(1)), title);
+    waitForTextContains(By.cssSelector(schemaMetaRow(2)), description);
+    assertNoSevereConsoleErrors();
+  }
+
+  @Test
+  public void testDynamicFieldInstanceShowsInheritedMetadata() throws Exception {
+    Map<?, ?> meta = (Map<?, ?>) schemaItem("dynamicfields/*_s", "dynamicField").get("meta");
+    String description = (String) meta.get("dc:description");
+
+    openPage(COLLECTION + "/schema?field=" + DYNAMIC_INSTANCE, By.id("schema"));
+    waitForTextContains(By.cssSelector("#schema .meta .meta-inherited"), "*_s");
+    waitForTextContains(By.cssSelector(META_DESCRIPTION), description);
+    assertEquals(
+        "From dynamic field *_s",
+        driver.findElement(By.cssSelector("#schema .meta")).getAttribute("title"));
+    waitForTextContains(By.cssSelector("#schema .meta .meta-edit-hint"), "*_s");
+    assertFalse(driver.findElement(By.cssSelector("#schema .meta button.meta-edit")).isDisplayed());
+    assertNoSevereConsoleErrors();
+  }
+
+  @Test
+  public void testAddFieldWithMetadata() throws Exception {
+    String fieldName = "ui_meta_added";
+    openPage(COLLECTION + "/schema", By.id("schema"));
+    click(By.id("addField"));
+    setText(By.id("add_name"), fieldName);
+    chosenSelect("add_type", "string");
+    click(By.xpath("//a[@ng-click='showMeta=!showMeta']"));
+    setText(By.id("add_meta_description"), "added from the UI");
+    setText(By.id("add_meta_json"), "{\"dc:source\": \"ui test\"}");
+    click(By.xpath("//button[@ng-click='addField()']"));
+
+    waitUntil("field " + fieldName + " should exist in schema", () -> fieldExists(fieldName));
+    Map<?, ?> meta = (Map<?, ?>) schemaItem("fields/" + fieldName, "field").get("meta");
+    assertEquals("added from the UI", meta.get("dc:description"));
+    assertEquals("ui test", meta.get("dc:source"));
+    assertNoSevereConsoleErrors();
+  }
+
+  @Test
+  public void testAddFieldRejectsBadMetadata() throws Exception {
+    String fieldName = "ui_meta_rejected";
+    Map<String, String> jsonToError =
+        Map.of(
+            "{not json", "not valid JSON",
+            "[1, 2]", "must be a JSON object",
+            "{\"solr:role\": \"x\"}", "set by Solr",
+            "{\"title\": \"a\", \"DC:title\": \"b\"}", "are the same key",
+            "{\"description\": \"in the JSON\"}", "Description set twice");
+    openPage(COLLECTION + "/schema", By.id("schema"));
+    click(By.id("addField"));
+    setText(By.id("add_name"), fieldName);
+    chosenSelect("add_type", "string");
+    click(By.xpath("//a[@ng-click='showMeta=!showMeta']"));
+    setText(By.id("add_meta_description"), "in the input");
+    for (Map.Entry<String, String> entry : jsonToError.entrySet()) {
+      setText(By.id("add_meta_json"), entry.getKey());
+      click(By.xpath("//button[@ng-click='addField()']"));
+      waitForTextContains(By.cssSelector("div[ng-repeat='error in addErrors']"), entry.getValue());
+    }
+    assertFalse("no request was sent", fieldExists(fieldName));
+    assertNoSevereConsoleErrors();
+  }
+
+  @Test
+  public void testEditFieldMetadataKeepsOtherProperties() throws Exception {
+    String fieldName = "ui_meta_edited";
+    new SchemaRequest.AddField(
+            Map.of(
+                "name",
+                fieldName,
+                "type",
+                "string",
+                "stored",
+                false,
+                "default",
+                "fallback",
+                "meta",
+                Map.of("dc:description", "before")))
+        .process(cluster.getSolrClient(), COLLECTION);
+    Map<String, Object> before = withoutMeta(schemaItem("fields/" + fieldName, "field"));
+
+    openPage(COLLECTION + "/schema?field=" + fieldName, By.id("schema"));
+    waitForTextContains(By.cssSelector(META_DESCRIPTION), "before");
+    saveMetaInEditor(
+        By.cssSelector("#schema .meta button.meta-edit"),
+        "{\"dc:description\": \"after\", \"ext:rank\": 1}");
+    waitForTextContains(By.cssSelector(".meta-editor .note.saved"), "No reindex needed");
+
+    waitUntil(
+        "the metadata of " + fieldName + " should change",
+        () -> "after".equals(fieldMetaValue(fieldName, "dc:description")));
+    Map<?, ?> field = schemaItem("fields/" + fieldName, "field");
+    assertEquals(1L, ((Number) ((Map<?, ?>) field.get("meta")).get("ext:rank")).longValue());
+    assertEquals(before, withoutMeta(field));
+
+    // an empty object removes the metadata
+    openPage(COLLECTION + "/schema?field=" + fieldName, By.id("schema"));
+    waitForTextContains(By.cssSelector(META_DESCRIPTION), "after");
+    saveMetaInEditor(By.cssSelector("#schema .meta button.meta-edit"), "{}");
+    waitUntil(
+        "the metadata of " + fieldName + " should be removed",
+        () -> schemaItemUnchecked("fields/" + fieldName, "field").get("meta") == null);
+    assertNoSevereConsoleErrors();
+  }
+
+  @Test
+  public void testEditFieldTypeMetadataKeepsAnalyzer() throws Exception {
+    String typeName = "ui_meta_text";
+    FieldTypeDefinition definition = new FieldTypeDefinition();
+    definition.setAttributes(Map.of("name", typeName, "class", "solr.TextField"));
+    AnalyzerDefinition analyzer = new AnalyzerDefinition();
+    analyzer.setTokenizer(Map.of("class", "solr.StandardTokenizerFactory"));
+    analyzer.setFilters(List.of(Map.of("class", "solr.LowerCaseFilterFactory")));
+    definition.setAnalyzer(analyzer);
+    new SchemaRequest.AddFieldType(definition).process(cluster.getSolrClient(), COLLECTION);
+    Map<String, Object> before = withoutMeta(schemaItem("fieldtypes/" + typeName, "fieldType"));
+
+    openPage(COLLECTION + "/schema?type=" + typeName, By.id("schema"));
+    waitForTextContains(By.cssSelector("#schema .meta .meta-none"), "No metadata");
+    saveMetaInEditor(
+        By.cssSelector("#schema .meta button.meta-edit"),
+        "{\"dc:description\": \"lowercased words\"}");
+
+    waitUntil(
+        "the metadata of " + typeName + " should change",
+        () -> {
+          Object meta = schemaItemUnchecked("fieldtypes/" + typeName, "fieldType").get("meta");
+          return meta != null
+              && "lowercased words".equals(((Map<?, ?>) meta).get("dc:description"));
+        });
+    assertEquals(before, withoutMeta(schemaItem("fieldtypes/" + typeName, "fieldType")));
+    assertNoSevereConsoleErrors();
+  }
+
+  @Test
+  public void testEditSchemaMetadata() throws Exception {
+    @SuppressWarnings("unchecked")
+    Map<String, Object> original = new LinkedHashMap<>((Map<String, Object>) schemaMeta());
+    try {
+      openPage(COLLECTION + "/schema", By.id("schema"));
+      waitFor(By.cssSelector("#related .schema-meta"));
+      saveMetaInEditor(
+          By.id("schema_meta_edit"), "{\"dc:title\": \"Edited title\", \"dc:creator\": \"ui\"}");
+      waitUntil(
+          "the schema metadata should change",
+          () -> {
+            try {
+              return "Edited title".equals(schemaMeta().get("dc:title"));
+            } catch (Exception e) {
+              throw new RuntimeException(e);
+            }
+          });
+      assertEquals("ui", schemaMeta().get("dc:creator"));
+      waitForTextContains(By.cssSelector(schemaMetaRow(1)), "Edited title");
+    } finally {
+      new SchemaRequest.SetSchemaMeta(original).process(cluster.getSolrClient(), COLLECTION);
+    }
+    assertNoSevereConsoleErrors();
+  }
+
+  @Test
+  public void testServerValidationErrorIsShownInEditor() throws Exception {
+    String fieldName = "ui_meta_invalid";
+    new SchemaRequest.AddField(Map.of("name", fieldName, "type", "string"))
+        .process(cluster.getSolrClient(), COLLECTION);
+
+    openPage(COLLECTION + "/schema?field=" + fieldName, By.id("schema"));
+    waitForTextContains(By.cssSelector("#schema .meta .meta-none"), "No metadata");
+    saveMetaInEditor(By.cssSelector("#schema .meta button.meta-edit"), "{\"dc:notATerm\": \"x\"}");
+    waitForTextContains(
+        By.cssSelector("div[ng-repeat='error in metaEditor.errors']"), "dc:notATerm");
+    assertNull(schemaItem("fields/" + fieldName, "field").get("meta"));
+    assertNoSevereConsoleErrors("400");
+  }
+
+  private void saveMetaInEditor(By editButton, String json) {
+    click(editButton);
+    setText(By.id("meta_editor_json"), json);
+    click(By.id("meta_editor_save"));
+  }
+
+  /** One schema item read through the v1 Schema API with metadata, e.g. {@code fields/id}. */
+  private static Map<?, ?> schemaItem(String path, String key, SolrParams extra) throws Exception {
+    ModifiableSolrParams params = new ModifiableSolrParams(extra);
+    params.set("includeMetadata", true);
+    NamedList<Object> response = adminApi("/" + COLLECTION + "/schema/" + path, params);
+    return (Map<?, ?>) response.get(key);
+  }
+
+  private static Map<?, ?> schemaItem(String path, String key) throws Exception {
+    return schemaItem(path, key, params());
+  }
+
+  private static Map<?, ?> schemaItemUnchecked(String path, String key) {
+    try {
+      return schemaItem(path, key);
+    } catch (Exception e) {
+      throw new RuntimeException(e);
+    }
+  }
+
+  private static Object fieldMetaValue(String fieldName, String key) {
+    Object meta = schemaItemUnchecked("fields/" + fieldName, "field").get("meta");
+    return meta == null ? null : ((Map<?, ?>) meta).get(key);
+  }
+
+  private static Map<?, ?> schemaMeta() throws Exception {
+    NamedList<Object> response =
+        adminApi("/" + COLLECTION + "/schema", params("includeMetadata", "true"));
+    Map<?, ?> schema = (Map<?, ?>) response.get("schema");
+    return schema.get("meta") == null ? Map.of() : (Map<?, ?>) schema.get("meta");
+  }
+
+  private static Map<String, Object> withoutMeta(Map<?, ?> item) {
+    Map<String, Object> copy = new LinkedHashMap<>();
+    item.forEach((k, v) -> copy.put((String) k, v));
+    copy.remove("meta");
+    return copy;
   }
 
   private void openAddCopyFieldDialog() throws InterruptedException {

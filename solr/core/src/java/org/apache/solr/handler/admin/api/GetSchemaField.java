@@ -73,7 +73,8 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaListFieldsResponse listSchemaFields(Boolean includeMetadata, Boolean showSolrMetadata) {
+  public SchemaListFieldsResponse listSchemaFields(
+      Boolean includeMetadata, Boolean showSolrMetadata) {
     SchemaListFieldsResponse response = instantiateJerseyResponse(SchemaListFieldsResponse.class);
     final String realName = "fields";
 
@@ -130,7 +131,8 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaListDynamicFieldsResponse listDynamicFields(Boolean includeMetadata, Boolean showSolrMetadata) {
+  public SchemaListDynamicFieldsResponse listDynamicFields(
+      Boolean includeMetadata, Boolean showSolrMetadata) {
     SchemaListDynamicFieldsResponse response =
         instantiateJerseyResponse(SchemaListDynamicFieldsResponse.class);
     final String realName = "dynamicfields";
@@ -166,7 +168,8 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaListFieldTypesResponse listSchemaFieldTypes(Boolean includeMetadata, Boolean showSolrMetadata) {
+  public SchemaListFieldTypesResponse listSchemaFieldTypes(
+      Boolean includeMetadata, Boolean showSolrMetadata) {
     SchemaListFieldTypesResponse response =
         instantiateJerseyResponse(SchemaListFieldTypesResponse.class);
     final String realName = "fieldtypes";
@@ -202,8 +205,8 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
   }
 
   /**
-   * Returns the request params with the given metadata options applied; a {@code null} option
-   * keeps whatever the request params say.
+   * Returns the request params with the given metadata options applied; a {@code null} option keeps
+   * whatever the request params say.
    */
   private SolrParams withMetadataParams(Boolean includeMetadata, Boolean showSolrMetadata) {
     if (includeMetadata == null && showSolrMetadata == null) {

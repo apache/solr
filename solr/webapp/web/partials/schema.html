@@ -171,6 +171,20 @@ limitations under the License.
 
           </div>
 
+          <p class="clearfix">
+            <a ng-click="showMeta=!showMeta">
+              <span class="add_showhide" ng-hide="showMeta">Show metadata</span>
+              <span class="add_showhide open" ng-show="showMeta">Hide metadata</span>
+            </a>
+          </p>
+          <div ng-show="showMeta">
+            <p class="clearfix"><label for="add_meta_description">description:</label>
+            <input type="text" id="add_meta_description" ng-model="newMeta.description" placeholder="what the field holds"></p>
+
+            <p class="clearfix"><label for="add_meta_json">more (JSON):</label>
+            <textarea id="add_meta_json" class="meta-json" rows="4" ng-model="newMeta.json" placeholder='{"dc:source": "catalog"}'></textarea></p>
+          </div>
+
           <div ng-repeat="error in addErrors" ng-show="addErrors" class="clearfix note error">
             <span>{{error}}</span></div>
 
@@ -241,6 +255,30 @@ limitations under the License.
 
             </form>
         </div>
+        <div class="action add meta-editor" ng-show="showMetaEditor" escape-pressed="hideAll()">
+            <form>
+                <p class="clearfix"><em>Metadata of {{metaEditor.label}}</em></p>
+
+                <dl class="meta-entries meta-derived clearfix" ng-show="metaEditor.derived.length" title="Derived by Solr, not editable">
+                    <dt ng-repeat-start="entry in metaEditor.derived" class="derived">{{entry.key}}:</dt>
+                    <dd ng-repeat-end class="derived">{{entry.value}}</dd>
+                </dl>
+
+                <p class="clearfix">
+                    <textarea id="meta_editor_json" class="meta-json" rows="12" ng-model="metaEditor.json" focus-when="showMetaEditor" placeholder="{}"></textarea>
+                </p>
+                <p class="clearfix hint">A JSON object. <code>{}</code> removes all metadata.</p>
+
+                <div ng-repeat="error in metaEditor.errors" ng-show="metaEditor.errors" class="clearfix note error">
+                    <span>{{error}}</span></div>
+                <p class="clearfix note saved" ng-show="metaEditor.saved">Saved.<span ng-show="metaEditor.noReindex"> No reindex needed.</span></p>
+
+                <p class="clearfix buttons">
+                    <button type="submit" id="meta_editor_save" class="submit" ng-class="{success: metaEditor.saved}" ng-click="saveMeta()"><span>Save</span></button>
+                    <button type="reset" class="reset" ng-click="hideAll()"><span>Cancel</span></button>
+                </p>
+            </form>
+        </div>
     </div>
 
     <div id="data">
@@ -306,6 +344,33 @@ limitations under the License.
               </tbody>
 
           </table>
+
+          <div class="meta" ng-show="selectedMeta" title="{{ selectedMeta.inheritedFrom ? 'From dynamic field ' + selectedMeta.inheritedFrom : '' }}">
+
+            <h3>Metadata</h3>
+
+            <p class="meta-inherited" ng-show="selectedMeta.inheritedFrom">From dynamic field <a href="#/{{core}}/schema?dynamic-field={{selectedMeta.inheritedFrom}}">{{selectedMeta.inheritedFrom}}</a></p>
+
+            <table class="meta-table" cellspacing="0" cellpadding="0" border="0" ng-show="selectedMeta.entries.length">
+              <thead>
+                <tr><th>Key</th><th>Value</th></tr>
+              </thead>
+              <tbody>
+                <tr ng-repeat="entry in selectedMeta.entries" ng-class="{derived: entry.derived}" title="{{ entry.derived ? 'Derived by Solr' : '' }}">
+                  <th>{{entry.key}}</th>
+                  <td>{{entry.value}}</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <p class="meta-none" ng-show="selectedMeta.isEmpty">No metadata.</p>
+
+            <p class="meta-actions" ng-show="isSchemaUpdatable">
+              <button class="meta-edit" ng-hide="selectedMeta.inheritedFrom" ng-click="editMeta()"><span>Edit metadata</span></button>
+              <span class="meta-edit-hint" ng-show="selectedMeta.inheritedFrom">Edit on dynamic field <a href="#/{{core}}/schema?dynamic-field={{selectedMeta.inheritedFrom}}">{{selectedMeta.inheritedFrom}}</a></span>
+            </p>
+
+          </div>
 
           <ul class="analyzer">
             <li class="clearfix {{analyzer.key}}" ng-class="{open: analyzer.show}" ng-repeat="analyzer in analysis.analyzers">
@@ -395,20 +460,21 @@ limitations under the License.
              data-placeholder="Please select ..."
              search-contains="true"
              ng-change="selectFieldOrType()"
+             option-titles="pickerTitles"
              ng-options="f.value as f.label group by f.group for f in fieldsAndTypes"></select>
 
       <dl id="f-df-t">
 
         <dt class="field" ng-class="{active: selectedType=='Field'}" ng-show="leftbar.fields">Field</dt>
-        <dd class="field" ng-class="{active: selectedType=='Field'}" ng-repeat="field in leftbar.fields"><a href="#/{{core}}/schema?field={{field}}">{{field}}</a></dd>
+        <dd class="field" ng-class="{active: selectedType=='Field'}" ng-repeat="field in leftbar.fields"><a href="#/{{core}}/schema?field={{field}}" title="{{fieldDescription(field)}}">{{field}}</a></dd>
 
         <dt class="copyfield" ng-show="leftbar.copyFieldSources">Copied from</dt>
         <dd class="copyfield" ng-repeat="field in leftbar.copyFieldSources">
             <div class="clearfix" ng-hide="isSchemaUpdatable">
-              <a href="#/{{core}}/schema?field={{field.name}}">{{field.name}}</a>
+              <a href="#/{{core}}/schema?field={{field.name}}" title="{{fieldDescription(field.name)}}">{{field.name}}</a>
             </div>
             <div class="clearfix updatable" ng-show="isSchemaUpdatable">
-              <a style="float:left;width:80%" href="#/{{core}}/schema?field={{field.name}}">{{field.name}}</a>
+              <a style="float:left;width:80%" href="#/{{core}}/schema?field={{field.name}}" title="{{fieldDescription(field.name)}}">{{field.name}}</a>
               <span ng-if="field.deletable" ng-click="toggleDeleteCopyField(field)" class="rem">&nbsp;</span>
             </div>
             <div ng-if="!field.deletable">Wildcard match</div>
@@ -430,10 +496,10 @@ limitations under the License.
         <dt class="copyfield" ng-show="leftbar.copyFieldDests">Copied to</dt>
         <dd class="copyfield" ng-repeat="field in leftbar.copyFieldDests">
             <div class="clearfix" ng-hide="isSchemaUpdatable">
-              <a href="#/{{core}}/schema?field={{field.name}}">{{field.name}}</a>
+              <a href="#/{{core}}/schema?field={{field.name}}" title="{{fieldDescription(field.name)}}">{{field.name}}</a>
             </div>
             <div class="clearfix updatable" ng-show="isSchemaUpdatable">
-              <a href="#/{{core}}/schema?field={{field.name}}">{{field.name}}</a>
+              <a href="#/{{core}}/schema?field={{field.name}}" title="{{fieldDescription(field.name)}}">{{field.name}}</a>
               <span ng-if="field.deletable" ng-click="toggleDeleteCopyField(field)" class="rem">&nbsp;</span>
             </div>
             <div ng-if="!field.deletable">Wildcard match</div>
@@ -453,10 +519,10 @@ limitations under the License.
         </dd>
 
         <dt class="dynamic-field" ng-class="{active: selectedType=='Dynamic Field'}" ng-show="leftbar.dynamicFields">Dynamic Field</dt>
-        <dd class="dynamic-field" ng-class="{active: selectedType=='Dynamic Field'}" ng-repeat="field in leftbar.dynamicFields"><a href="#/{{core}}/schema?dynamic-field={{field}}">{{field}}</a></dd>
+        <dd class="dynamic-field" ng-class="{active: selectedType=='Dynamic Field'}" ng-repeat="field in leftbar.dynamicFields"><a href="#/{{core}}/schema?dynamic-field={{field}}" title="{{dynamicFieldDescription(field)}}">{{field}}</a></dd>
 
         <dt class="type" ng-class="{active: selectedType=='Type'}" ng-show="leftbar.types">Type</dt>
-        <dd class="type" ng-class="{active: selectedType=='Type'}" ng-repeat="type in leftbar.types"><a href="#/{{core}}/schema?type={{type}}">{{type}}</a></dd>
+        <dd class="type" ng-class="{active: selectedType=='Type'}" ng-repeat="type in leftbar.types"><a href="#/{{core}}/schema?type={{type}}" title="{{typeDescription(type)}}">{{type}}</a></dd>
 
         <dt></dt>
         <dd class="active delete-field" ng-show="isSchemaUpdatable && is.field && !showDelete"><button ng-click="toggleDelete()"><span>delete field</span></button></dd>
@@ -477,6 +543,25 @@ limitations under the License.
             </form>
         </div>
       </dl>
+
+      <div class="schema-meta" ng-show="schemaMetaView">
+        <h3>Schema Metadata</h3>
+        <table class="meta-table" cellspacing="0" cellpadding="0" border="0" ng-show="schemaMetaView.entries.length">
+          <thead>
+            <tr><th>Key</th><th>Value</th></tr>
+          </thead>
+          <tbody>
+            <tr ng-repeat="entry in schemaMetaView.entries" ng-class="{derived: entry.derived}" title="{{ entry.derived ? 'Derived by Solr' : '' }}">
+              <th>{{entry.key}}</th>
+              <td>{{entry.value}}</td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="meta-none" ng-show="schemaMetaView.isEmpty">No metadata.</p>
+        <p class="meta-actions" ng-show="isSchemaUpdatable">
+          <button class="meta-edit" id="schema_meta_edit" ng-click="editMeta('schema')"><span>Edit metadata</span></button>
+        </p>
+      </div>
 
       <dl class="ukf-dsf">
 

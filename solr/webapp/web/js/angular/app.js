@@ -231,6 +231,30 @@ solrAdminApp.config([
         });
     };
 })
+// Sets the title of each <option> of an ng-options select from a map of option value to title.
+// Chosen copies an option's title to its list item, so the title shows as a tooltip there too.
+.directive('optionTitles', function($timeout) {
+  return {
+    link: function(scope, element, attrs) {
+      scope.$watch(attrs.optionTitles, function(titles) {
+        $timeout(function() {
+          var changed = false;
+          element.find('option').each(function() {
+            var value = (this.value || '').replace(/^string:/, '');
+            var title = (titles && titles[value]) || '';
+            if (this.title !== title) {
+              this.title = title;
+              changed = true;
+            }
+          });
+          if (changed) {
+            element.trigger('chosen:updated');
+          }
+        });
+      });
+    }
+  };
+})
 .directive('focusWhen', function($timeout) {
   return {
     link: function(scope, element, attrs) {
