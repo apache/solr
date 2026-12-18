@@ -45,8 +45,8 @@ import org.junit.Test;
  * {@code curl --resolve} peer-name case lives in a bash-only companion test, {@link
  * #useDifferentHostnameWithCurlResolve}.
  *
- * <p>The keystore-reload test is {@link SslKeystoreReloadTest}: on Windows it alone takes most of a
- * suite's time limit.
+ * <p>Keystore reloading is tested in {@link SslKeystoreReloadTest}, a separate suite because on
+ * Windows that test alone takes most of a suite's time limit.
  */
 public class SslTest extends SolrCatsTestCase {
 
@@ -540,7 +540,10 @@ public class SslTest extends SolrCatsTestCase {
     return createKeystore(this, name, alias, dnsName, ip);
   }
 
-  /** {@link #createKeystore(String, String, String, String)} for another suite's session. */
+  /**
+   * Same as {@link #createKeystore(String, String, String, String)}, but writes into the given
+   * session so other suites can use it.
+   */
   static Path createKeystore(CatsDsl cats, String name, String alias, String dnsName, String ip) {
     cats.mkdirs("ssl");
     Path keystore = cats.path("ssl/" + name + ".keystore.p12");

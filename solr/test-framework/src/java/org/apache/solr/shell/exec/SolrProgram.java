@@ -84,9 +84,10 @@ public final class SolrProgram implements ProgramUnderTest {
   }
 
   /**
-   * The command-line token of process {@code pid} that contains {@code marker}, from {@code marker}
-   * on: the whole marker when {@code marker} is only its prefix. Null if the command line cannot be
-   * read (as can happen on Windows) or has no such token.
+   * Returns the text from {@code marker} to the end of the first command-line token of process
+   * {@code pid} that contains it. When {@code marker} is a prefix, this is the full marker. Returns
+   * null if the command line cannot be read (which can happen on Windows) or no token contains
+   * {@code marker}.
    */
   static String fullMarker(long pid, String marker) {
     Optional<String> commandLine = ProcessHandle.of(pid).flatMap(h -> h.info().commandLine());

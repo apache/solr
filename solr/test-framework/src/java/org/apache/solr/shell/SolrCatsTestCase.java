@@ -93,7 +93,7 @@ public abstract class SolrCatsTestCase extends SolrTestCase implements CatsDsl {
     classCli = SESSION.classSession();
   }
 
-  /** Snapshots a failed class setup, which a per-test snapshot never sees. */
+  /** Saves a snapshot when class setup fails, which per-test snapshots do not cover. */
   @ClassRule
   public static final TestRule classFailureSnapshot =
       (base, description) ->

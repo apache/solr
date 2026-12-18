@@ -154,8 +154,8 @@ public class CliSession implements AutoCloseable {
    * Creates a child session for one test. It starts with a copy of this session's environment and
    * cwd, so nothing a test changes leaks into the next one.
    *
-   * <p>Its work directory starts empty: a retried or repeated test finds nothing an earlier run of
-   * it left behind.
+   * <p>The child's work directory is emptied first, so a retried or repeated test does not see
+   * files left by an earlier run.
    */
   public CliSession child(String childName) {
     Path childWorkDir = workDir.resolve(sanitize(childName));

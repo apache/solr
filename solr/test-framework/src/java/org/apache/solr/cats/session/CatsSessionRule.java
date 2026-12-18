@@ -99,8 +99,8 @@ public final class CatsSessionRule<E extends CatsHarnessEnv> implements TestRule
   private CliSession classSession;
   private CliSession session;
 
-  // The last closed class scope's environment and transcript, for a class-failure snapshot taken
-  // after its teardown has stopped (and so flushed) everything it started.
+  // Environment and transcript of the most recently closed class scope. A class-failure snapshot
+  // reads them after teardown has stopped, and so flushed, every process the class started.
   private E closedEnv;
   private String closedClassTranscript;
 
@@ -331,9 +331,9 @@ public final class CatsSessionRule<E extends CatsHarnessEnv> implements TestRule
     // A process with no ports is left alone: there is nothing to measure it against, so it cannot
     // be told from one a sibling class of this run started.
     //
-    // A process's marker names the port block of the class that started it, which tells it apart
-    // even when it listens outside that block (the cloud example's later nodes do), so prefer it;
-    // only when the marker cannot be read fall back to the ports it listens on.
+    // A process's marker names the port block of the class that started it. Use it when available,
+    // since it identifies the class even when the process listens outside that block (as the cloud
+    // example's additional nodes do). When the marker cannot be read, match on the process's ports.
     String prefix = env.taskMarkerPrefix();
     for (RunningProcess process : program.running(prefix)) {
       if (process.ports().isEmpty()) {
@@ -406,8 +406,10 @@ public final class CatsSessionRule<E extends CatsHarnessEnv> implements TestRule
     }
   }
 
-  /** Whether any of a process' ports is one this class claimed. */
-  /** The port-block base a marker names after {@code prefix}, or null if it names none. */
+  /**
+   * Returns the port-block base that follows {@code prefix} in {@code marker}, or null if the
+   * marker is missing, has a different prefix, or does not end in a number.
+   */
   static Integer markerBlockBase(String marker, String prefix) {
     if (marker == null || !marker.startsWith(prefix)) {
       return null;
@@ -419,6 +421,7 @@ public final class CatsSessionRule<E extends CatsHarnessEnv> implements TestRule
     }
   }
 
+  /** Whether any of a process's ports is one this class claimed. */
   private boolean ours(RunningProcess process) {
     return process.ports().stream().anyMatch(port -> env.ports().contains(port));
   }
@@ -444,10 +447,11 @@ public final class CatsSessionRule<E extends CatsHarnessEnv> implements TestRule
   }
 
   /**
-   * Snapshots a failed class scope -- its class setup, say -- as {@code <Class>-classMethod}, from
-   * the class scope {@link #closeClass} last closed. A base class that drives the class scope from
-   * its own {@code @BeforeClass}/{@code @AfterClass} calls this from a {@code @ClassRule}, which
-   * learns of the failure only once {@code @AfterClass} has run.
+   * Saves a snapshot of a failed class scope, such as a failed class setup, as {@code
+   * <Class>-classMethod}. The snapshot uses the class scope that {@link #closeClass} closed most
+   * recently. A base class that opens and closes the class scope in its own
+   * {@code @BeforeClass}/{@code @AfterClass} methods calls this from a {@code @ClassRule}, because
+   * the rule only sees the failure after {@code @AfterClass} has run.
    */
   public void saveClassFailure(Class<?> testClass, Throwable failure) {
     if (failure instanceof AssumptionViolatedException || closedEnv == null) {

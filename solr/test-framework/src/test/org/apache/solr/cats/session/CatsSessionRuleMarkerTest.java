@@ -22,8 +22,8 @@ import static org.junit.Assert.assertNull;
 import org.junit.Test;
 
 /**
- * Tests how the pre-flight leak check reads which port block a process's marker names, which is how
- * it recognizes a sibling class's process that listens outside that block.
+ * Tests how the pre-flight leak check reads the port block named in a process's marker. The leak
+ * check uses it to recognize a sibling class's process that listens outside that block.
  */
 public class CatsSessionRuleMarkerTest {
 
