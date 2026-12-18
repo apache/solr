@@ -453,6 +453,8 @@ The statement can also be sent as the request body, with content type `applicati
 This avoids URL-encoding long statements.
 Other parameters such as `aggregationMode` stay in the query string.
 Sending both a `stmt` parameter and a statement body is an error.
+The body may not exceed `formdataUploadLimitInKB`, see xref:configuration-guide:requestdispatcher.adoc[].
+Unlike `stmt`, a statement body is not recorded in request logs or audit logs.
 
 [source,bash]
 ----
