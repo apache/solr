@@ -60,6 +60,9 @@ import org.apache.solr.common.params.SolrParams;
 public sealed class NamedList<T>
     implements Cloneable, Serializable, Iterable<Map.Entry<String, T>>, MapWriter
     permits SimpleOrderedMap {
+  // TEMPORARY: intentional forbidden-API violation to exercise CI failure summary; revert
+  private static final Map<String, String> CI_TEST_DO_NOT_MERGE = new HashMap<>(4);
+
 
   private static final long serialVersionUID = 1957981902839867821L;
   protected final List<Object> nvPairs;
