@@ -372,6 +372,7 @@ public class StatusTool extends ToolBase {
   public Map<String, Object> waitToSeeSolrUp(
       String pidUrl, String credentials, long maxWait, TimeUnit unit) throws Exception {
     long timeout = System.nanoTime() + TimeUnit.NANOSECONDS.convert(maxWait, unit);
+    Exception lastFailure = null;
     while (System.nanoTime() < timeout) {
 
       try {
@@ -380,6 +381,7 @@ public class StatusTool extends ToolBase {
         if (CLIUtils.exceptionIsAuthRelated(exc)) {
           throw exc;
         }
+        lastFailure = exc;
         try {
           Thread.sleep(2000L);
         } catch (InterruptedException interrupted) {
@@ -387,12 +389,35 @@ public class StatusTool extends ToolBase {
         }
       }
     }
-    throw new TimeoutException(
-        "Did not see Solr at "
-            + solrUrl
-            + " come online within "
-            + TimeUnit.SECONDS.convert(maxWait, unit)
-            + " seconds!");
+    TimeoutException timedOut =
+        new TimeoutException(
+            "Did not see Solr at "
+                + pidUrl
+                + " come online within "
+                + TimeUnit.SECONDS.convert(maxWait, unit)
+                + " seconds!"
+                + (lastFailure != null ? " Last error: " + describe(lastFailure) : ""));
+    timedOut.initCause(lastFailure);
+    throw timedOut;
+  }
+
+  /**
+   * An exception and its causes on one line, e.g. "IOException: ... caused by ConnectException".
+   */
+  private static String describe(Throwable failure) {
+    StringBuilder text = new StringBuilder();
+    // Bounded, in case a cause chain loops back on itself.
+    int depth = 0;
+    for (Throwable t = failure; t != null && depth < 10; t = t.getCause(), depth++) {
+      if (text.length() > 0) {
+        text.append(" caused by ");
+      }
+      text.append(t.getClass().getSimpleName());
+      if (t.getMessage() != null) {
+        text.append(": ").append(t.getMessage());
+      }
+    }
+    return text.toString();
   }
 
   public Map<String, Object> getStatus(String pidUrl) throws Exception {

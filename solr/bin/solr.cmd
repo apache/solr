@@ -947,17 +947,7 @@ IF "%EMPTY_ADDL_JVM_ARGS%"=="true" (
   goto err
 )
 
-@REM determine if -server flag is supported by current JVM
-"%JAVA%" -server -version > nul 2>&1
-IF ERRORLEVEL 1 (
-  set IS_JDK=false
-  set "SERVEROPT="
-  @echo WARNING: You are using a JRE without support for -server option. Please upgrade to latest JDK for best performance
-  @echo.
-) ELSE (
-  set IS_JDK=true
-  set "SERVEROPT=-server"
-)
+set "SERVEROPT=-server"
 
 IF NOT "%ZK_HOST%"=="" set SOLR_MODE=solrcloud
 IF "%SOLR_MODE%"=="" set SOLR_MODE=solrcloud
@@ -1252,8 +1242,6 @@ exit /b 1
 REM Tests what Java we have and sets some global variables
 :resolve_java_info
 
-CALL :resolve_java_vendor
-
 set JAVA_MAJOR_VERSION=0
 set JAVA_VERSION_INFO=
 
@@ -1271,15 +1259,6 @@ FOR /f "usebackq tokens=3" %%a IN (`^""%JAVA%" -version 2^>^&1 ^| findstr "versi
     )
   )
 )
-GOTO :eof
-
-REM Set which JVM vendor we have
-:resolve_java_vendor
-REM OpenJ9 was previously known as IBM J9, this will match both
-"%JAVA%" -version 2>&1 | findstr /i /C:"IBM J9" /C:"OpenJ9" > nul
-if %ERRORLEVEL% == 1 ( set "JAVA_VENDOR=Oracle" ) else ( set "JAVA_VENDOR=OpenJ9" )
-
-set JAVA_VENDOR_OUT=
 GOTO :eof
 
 REM Safe echo which does not mess with () in strings
