@@ -18,6 +18,7 @@ package org.apache.solr.cloud;
 
 import static org.apache.solr.common.cloud.ZkStateReader.COLLECTION_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.LIVE_NODE_NODE_NAME;
+import static org.apache.solr.common.cloud.ZkStateReader.LIVE_NODE_PUBLIC_KEY;
 import static org.apache.solr.common.cloud.ZkStateReader.LIVE_NODE_SOLR_VERSION;
 import static org.apache.solr.common.cloud.ZkStateReader.SHARD_ID_PROP;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.ADDREPLICA;
@@ -215,6 +216,11 @@ public class ZkControllerTest extends SolrCloudTestCase {
           expectedSolrVersion,
           liveProps.get(LIVE_NODE_SOLR_VERSION));
       assertEquals("Live node nodeName incorrect", nodeName, liveProps.get(LIVE_NODE_NODE_NAME));
+      assertNotNull(cc.getNodePublicKeyStr());
+      assertEquals(
+          "Live node publicKey incorrect",
+          cc.getNodePublicKeyStr(),
+          liveProps.get(LIVE_NODE_PUBLIC_KEY));
 
       zkController.close();
       cc.shutdown();
