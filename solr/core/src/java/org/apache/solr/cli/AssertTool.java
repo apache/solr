@@ -33,8 +33,9 @@ import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.jetty.HttpJettySolrClient;
 import org.apache.solr.client.solrj.request.ClusterApi;
 import org.apache.solr.client.solrj.request.HealthCheckRequest;
-import org.apache.solr.common.util.EnvUtils;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.TimeSource;
+import org.apache.solr.util.TimeOut;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -220,19 +221,6 @@ public class AssertTool extends ToolBase {
           .hasArg()
           .type(Integer.class)
           .argName("N")
-          .get();
-
-  /**
-   * @deprecated Only used by the commons-cli parser; the picocli path declares this as an annotated
-   *     field.
-   */
-  @Deprecated
-  private static final Option SOLR_URL_OPTION =
-      Option.builder()
-          .longOpt("solr-url")
-          .hasArg()
-          .argName("url")
-          .desc("Solr URL to use for --cloud-nodes; defaults to the configured local Solr URL.")
           .get();
 
   /**
@@ -455,7 +443,7 @@ public class AssertTool extends ToolBase {
         .addOptionGroup(DIRECTORY_OPTION)
         .addOptionGroup(CLOUD_OPTION)
         .addOption(CLOUD_NODES_OPTION)
-        .addOption(SOLR_URL_OPTION)
+        .addOption(CommonCLIOptions.SOLR_URL_OPTION)
         .addOption(MESSAGE_OPTION)
         .addOption(TIMEOUT_OPTION)
         .addOption(EXIT_CODE_OPTION)
@@ -537,10 +525,9 @@ public class AssertTool extends ToolBase {
     if (cli.hasOption(CLOUD_NODES_OPTION)) {
       String solrUrl =
           CLIUtils.getCliOptionOrPropValue(
-              cli, SOLR_URL_OPTION, "solr.url", CLIUtils.getDefaultSolrUrl());
-      assertions.add(
-          new Assertion.CloudNodes(
-              solrUrl, parseCloudNodes(cli.getOptionValue(CLOUD_NODES_OPTION))));
+              cli, CommonCLIOptions.SOLR_URL_OPTION, "solr.url", CLIUtils.getDefaultSolrUrl());
+      int expectedNodes = cli.getParsedOptionValue(CLOUD_NODES_OPTION);
+      assertions.add(new Assertion.CloudNodes(solrUrl, expectedNodes));
     }
     return runAssert(
         new AssertParams(
@@ -681,44 +668,40 @@ public class AssertTool extends ToolBase {
     if (expectedNodes < 1) {
       return exitOrException("--cloud-nodes must be a positive integer");
     }
-    long timeoutNanos =
-        System.nanoTime() + TimeUnit.NANOSECONDS.convert(timeoutMs, TimeUnit.MILLISECONDS);
+    TimeOut timeout = new TimeOut(timeoutMs, TimeUnit.MILLISECONDS, TimeSource.NANO_TIME);
     int numLiveNodes = 0;
     Exception lastFailure = null;
-    do {
-      long requestTimeoutMs =
-          Math.max(1, TimeUnit.NANOSECONDS.toMillis(timeoutNanos - System.nanoTime()));
-      try (SolrClient solrClient =
-          new HttpJettySolrClient.Builder(url)
-              .withOptionalBasicAuthCredentials(credentials)
-              .withKeyStoreReloadInterval(-1, TimeUnit.SECONDS)
-              .withConnectionTimeout(requestTimeoutMs, TimeUnit.MILLISECONDS)
-              .withIdleTimeout(requestTimeoutMs, TimeUnit.MILLISECONDS)
-              .withRequestTimeout(requestTimeoutMs, TimeUnit.MILLISECONDS)
-              .build()) {
-        var response = new ClusterApi.ListClusterNodes().process(solrClient);
-        numLiveNodes = response.nodes != null ? response.nodes.size() : 0;
-        lastFailure = null;
-        if (numLiveNodes >= expectedNodes) {
-          return 0;
+    // One connection pool for every poll; each poll gets a lightweight client whose request
+    // timeout shrinks to what is left, so an unresponsive endpoint cannot outlast --timeout.
+    try (var baseClient = (HttpJettySolrClient) CLIUtils.getSolrClient(url, credentials)) {
+      do {
+        long requestTimeoutMs = Math.max(1, timeout.timeLeft(TimeUnit.MILLISECONDS));
+        try (SolrClient solrClient =
+            new HttpJettySolrClient.Builder(baseClient.getBaseURL())
+                .withHttpClient(baseClient)
+                .withIdleTimeout(requestTimeoutMs, TimeUnit.MILLISECONDS)
+                .withRequestTimeout(requestTimeoutMs, TimeUnit.MILLISECONDS)
+                .build()) {
+          var response = new ClusterApi.ListClusterNodes().process(solrClient);
+          numLiveNodes = response.nodes != null ? response.nodes.size() : 0;
+          lastFailure = null;
+          if (numLiveNodes >= expectedNodes) {
+            return 0;
+          }
+        } catch (Exception exc) {
+          if (CLIUtils.exceptionIsAuthRelated(exc)) {
+            throw exc;
+          }
+          lastFailure = exc;
         }
-      } catch (Exception exc) {
-        if (CLIUtils.exceptionIsAuthRelated(exc)) {
-          throw exc;
+        try {
+          timeout.sleep(Math.clamp(timeout.timeLeft(TimeUnit.MILLISECONDS), 0, 1000));
+        } catch (InterruptedException ie) {
+          Thread.currentThread().interrupt();
+          break;
         }
-        lastFailure = exc;
-      }
-      long remainingNanos = timeoutNanos - System.nanoTime();
-      if (remainingNanos <= 0) {
-        break;
-      }
-      try {
-        TimeUnit.NANOSECONDS.sleep(Math.min(remainingNanos, TimeUnit.SECONDS.toNanos(2)));
-      } catch (InterruptedException ie) {
-        Thread.currentThread().interrupt();
-        break;
-      }
-    } while (System.nanoTime() < timeoutNanos);
+      } while (!timeout.hasTimedOut());
+    }
     if (lastFailure != null) {
       return exitOrException(
           "Failed to check live nodes via Solr " + url + " due to: " + lastFailure);
@@ -790,15 +773,6 @@ public class AssertTool extends ToolBase {
     }
   }
 
-  /** Parses a --cloud-nodes value, mapping a non-number to 0 so it is reported as invalid. */
-  private static int parseCloudNodes(String value) {
-    try {
-      return Integer.parseInt(value.trim());
-    } catch (NumberFormatException e) {
-      return 0;
-    }
-  }
-
   private int exitOrException(String msg) throws AssertionFailureException {
     if (useExitCode) {
       return 1;
@@ -857,10 +831,8 @@ public class AssertTool extends ToolBase {
       assertions.add(new Assertion.NotCloudMode(cloudOptions.notCloudUrl));
     }
     if (cloudNodesOpt != null) {
-      String solrUrl =
-          solrUrlOpt != null
-              ? solrUrlOpt
-              : EnvUtils.getProperty("solr.url", CLIUtils.getDefaultSolrUrl());
+      // CliDefaultValueProvider already fills solrUrlOpt from solr.url.
+      String solrUrl = solrUrlOpt != null ? solrUrlOpt : CLIUtils.getDefaultSolrUrl();
       assertions.add(new Assertion.CloudNodes(solrUrl, cloudNodesOpt));
     }
 
