@@ -330,13 +330,21 @@ public final class CatsSessionRule<E extends CatsHarnessEnv> implements TestRule
     //
     // A process with no ports is left alone: there is nothing to measure it against, so it cannot
     // be told from one a sibling class of this run started.
-    for (RunningProcess process : program.running(env.taskMarkerPrefix())) {
+    //
+    // A process's marker names the port block of the class that started it, which tells it apart
+    // even when it listens outside that block (the cloud example's later nodes do), so prefer it;
+    // only when the marker cannot be read fall back to the ports it listens on.
+    String prefix = env.taskMarkerPrefix();
+    for (RunningProcess process : program.running(prefix)) {
       if (process.ports().isEmpty()) {
         continue;
       }
+      Integer markerBlock = markerBlockBase(process.marker(), prefix);
       boolean thisRun =
-          process.ports().stream()
-              .anyMatch(port -> PortBlocks.belongsToThisRun(env.outputDir(), port));
+          markerBlock != null
+              ? PortBlocks.belongsToThisRun(env.outputDir(), markerBlock)
+              : process.ports().stream()
+                  .anyMatch(port -> PortBlocks.belongsToThisRun(env.outputDir(), port));
       if (!thisRun || ours(process)) {
         log.warn("Killing a process left behind by an earlier run of this task: {}", process);
         ProcessKill.killTree(process.pid(), KILL_TIMEOUT);
@@ -399,6 +407,18 @@ public final class CatsSessionRule<E extends CatsHarnessEnv> implements TestRule
   }
 
   /** Whether any of a process' ports is one this class claimed. */
+  /** The port-block base a marker names after {@code prefix}, or null if it names none. */
+  static Integer markerBlockBase(String marker, String prefix) {
+    if (marker == null || !marker.startsWith(prefix)) {
+      return null;
+    }
+    try {
+      return Integer.valueOf(marker.substring(prefix.length()));
+    } catch (NumberFormatException e) {
+      return null;
+    }
+  }
+
   private boolean ours(RunningProcess process) {
     return process.ports().stream().anyMatch(port -> env.ports().contains(port));
   }
