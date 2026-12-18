@@ -989,7 +989,7 @@ fi
 if $verbose ; then
   echo "Using Solr root directory: $SOLR_TIP"
   echo "Using Java: $JAVA"
-  "$JAVA" -version
+  echo "$JAVA_VER"
 fi
 
 # Check for deprecated SOLR_JETTY_HOST and show warning
