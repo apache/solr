@@ -25,7 +25,6 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
@@ -43,6 +42,7 @@ import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.handler.RequestHandlerBase;
 import org.apache.solr.handler.StreamHandler;
+import org.apache.solr.handler.UpdateRequestHandler;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.security.AuthorizationContext;
@@ -241,7 +241,8 @@ public class SQLHandler extends RequestHandlerBase
     Iterable<ContentStream> streams = req.getContentStreams();
     if (streams != null) {
       for (ContentStream stream : streams) {
-        if (isStatementBody(stream.getContentType())) {
+        String contentType = UpdateRequestHandler.baseContentType(stream.getContentType());
+        if (contentType != null && STATEMENT_BODY_CONTENT_TYPES.contains(contentType)) {
           if (body != null) {
             throw new SolrException(
                 SolrException.ErrorCode.BAD_REQUEST, "Only one SQL statement body is allowed");
@@ -264,15 +265,6 @@ public class SQLHandler extends RequestHandlerBase
       String sql = writer.toString();
       return sql.isBlank() ? null : sql;
     }
-  }
-
-  private static boolean isStatementBody(String contentType) {
-    if (contentType == null) {
-      return false;
-    }
-    int idx = contentType.indexOf(';');
-    String mimeType = idx < 0 ? contentType : contentType.substring(0, idx);
-    return STATEMENT_BODY_CONTENT_TYPES.contains(mimeType.trim().toLowerCase(Locale.ROOT));
   }
 
   static Set<String> allowedConnectionParams() {
