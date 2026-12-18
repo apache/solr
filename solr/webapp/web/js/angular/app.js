@@ -233,6 +233,14 @@ solrAdminApp.config([
 })
 // Sets the title of each <option> of an ng-options select from a map of option value to title.
 // Chosen copies an option's title to its list item, so the title shows as a tooltip there too.
+.directive('metaTable', function() {
+  // A metadata view (SchemaMeta.view) as a key/value table.
+  return {
+    restrict: 'E',
+    scope: {view: '<'},
+    templateUrl: 'partials/meta_table.html'
+  };
+})
 .directive('optionTitles', function($timeout) {
   return {
     link: function(scope, element, attrs) {
@@ -250,7 +258,7 @@ solrAdminApp.config([
           if (changed) {
             element.trigger('chosen:updated');
           }
-        });
+        }, 0, false);
       });
     }
   };
@@ -593,6 +601,23 @@ solrAdminApp.controller('MainController', function($scope, $route, $rootScope, $
   };
 
   $scope.refresh();
+
+  // Runs callback once isCloudEnabled is known. v2 paths depend on it (/api/collections or
+  // /api/cores), and resetMenu sets it asynchronously, so a page opened directly may not know it
+  // yet. Call it on a page's scope, so the watch ends with that page.
+  $scope.whenModeKnown = function(callback) {
+    var scope = this;
+    if (scope.isCloudEnabled !== undefined) {
+      callback();
+      return;
+    }
+    var unwatch = scope.$watch('isCloudEnabled', function(value) {
+      if (value === undefined) return;
+      unwatch();
+      callback();
+    });
+  };
+
   $scope.resetMenu = function(page, pageType) {
     var generation = ++menuGeneration;
     var currentCoreName = $route.current.params.core;

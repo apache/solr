@@ -168,13 +168,6 @@ limitations under the License.
   padding-top: 10px;
 }
 
-#content #dashboard #collection .schema-meta h3,
-#content #dashboard #collection .schema-meta h3 a
-{
-  font-weight: bold;
-  margin-bottom: 5px;
-}
-
 #content #dashboard #collection .schema-meta .meta-table
 {
   width: 100%;

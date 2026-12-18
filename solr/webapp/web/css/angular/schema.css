@@ -621,7 +621,8 @@ limitations under the License.
 #content #schema .actions input,
 #content #schema .actions select,
 #content #schema .actions .buttons,
-#content #schema .actions .note span
+#content #schema .actions .note span,
+#content #schema .actions textarea#add_meta_json
 {
   float: right;
   width: 71%;
@@ -765,35 +766,6 @@ limitations under the License.
   margin-bottom: 20px;
 }
 
-#content #schema #data #field .field-options .meta h3,
-#content #schema #related .schema-meta h3
-{
-  color: #4D4D4D;
-  font-weight: bold;
-  margin-bottom: 5px;
-}
-
-#content #schema .meta-entries dt,
-#content #schema .meta-entries dd
-{
-  float: left;
-  margin-bottom: 3px;
-}
-
-#content #schema .meta-entries dt
-{
-  clear: left;
-  color: #4D4D4D;
-  margin-right: 5px;
-  min-width: 100px;
-}
-
-#content #schema .meta-entries dd
-{
-  word-break: break-word;
-}
-
-#content #schema .meta-entries .derived,
 #content #schema .meta-none,
 #content #schema .meta-inherited,
 #content #schema .meta-edit-hint,
@@ -830,7 +802,7 @@ limitations under the License.
   width: 450px;
 }
 
-#content #schema .actions .meta-editor .meta-entries
+#content #schema .actions .meta-editor .meta-table
 {
   margin-bottom: 8px;
 }
@@ -840,12 +812,6 @@ limitations under the License.
   font-family: monospace;
   width: 100%;
   box-sizing: border-box;
-}
-
-#content #schema .actions textarea#add_meta_json
-{
-  float: right;
-  width: 71%;
 }
 
 #content #schema .actions .note.saved

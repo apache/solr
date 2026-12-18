@@ -22,7 +22,6 @@ import java.util.Map;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.schema.SchemaRequest;
 import org.apache.solr.common.SolrInputDocument;
-import org.apache.solr.common.util.NamedList;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.openqa.selenium.By;
@@ -102,7 +101,7 @@ public class AdminUiCollectionScreensTest extends AdminUiTestBase {
 
   @Test
   public void testCollectionOverviewShowsSchemaMetadata() throws Exception {
-    Map<?, ?> meta = schemaMeta();
+    Map<?, ?> meta = schemaMeta(COLLECTION, params());
     String title = (String) meta.get("dc:title");
     String description = (String) meta.get("dc:description");
     assertNotNull("_default has a schema title", title);
@@ -117,10 +116,11 @@ public class AdminUiCollectionScreensTest extends AdminUiTestBase {
   @Test
   public void testCollectionOverviewHidesEmptySchemaMetadata() throws Exception {
     @SuppressWarnings("unchecked")
-    Map<String, Object> original = new LinkedHashMap<>((Map<String, Object>) schemaMeta());
+    Map<String, Object> original =
+        new LinkedHashMap<>((Map<String, Object>) schemaMeta(COLLECTION, params()));
     try {
       new SchemaRequest.SetSchemaMeta(Map.of()).process(cluster.getSolrClient(), COLLECTION);
-      assertTrue(schemaMeta().isEmpty());
+      assertTrue(schemaMeta(COLLECTION, params()).isEmpty());
 
       openPage(COLLECTION + "/collection-overview", By.id("dashboard"));
       waitForPageContains("shard1");
@@ -138,12 +138,5 @@ public class AdminUiCollectionScreensTest extends AdminUiTestBase {
     waitForPageContains("Num Docs");
     waitForPageContains(Integer.toString(NUM_DOCS));
     assertNoSevereConsoleErrors();
-  }
-
-  private static Map<?, ?> schemaMeta() throws Exception {
-    NamedList<Object> response =
-        adminApi("/" + COLLECTION + "/schema", params("includeMetadata", "true"));
-    Map<?, ?> schema = (Map<?, ?>) response.get("schema");
-    return schema.get("meta") == null ? Map.of() : (Map<?, ?>) schema.get("meta");
   }
 }

@@ -804,6 +804,15 @@ pre.syntax .tex .formula
   text-decoration: underline;
 }
 
+#content .meta > h3,
+#content .schema-meta > h3,
+#content .schema-meta > h3 a
+{
+  color: #4D4D4D;
+  font-weight: bold;
+  margin-bottom: 5px;
+}
+
 #content .meta-table
 {
   margin-bottom: 5px;
@@ -851,8 +860,12 @@ pre.syntax .tex .formula
   word-break: break-word;
 }
 
-#content .meta-table td > span,
-#content .meta-table .meta-subtable td
+#content .meta-table td.nested
+{
+  padding: 0;
+}
+
+#content .meta-table .meta-value
 {
   white-space: pre-line;
 }
@@ -860,7 +873,6 @@ pre.syntax .tex .formula
 #content .meta-table .meta-subtable
 {
   border-collapse: collapse;
-  margin: -2px -5px;
 }
 
 #content .meta-table .meta-subtable tr + tr > th,

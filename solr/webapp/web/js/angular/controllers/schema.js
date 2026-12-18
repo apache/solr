@@ -49,8 +49,12 @@ function schemaApiErrorMessage(data, response) {
 }
 
 solrAdminApp.controller('SchemaController',
-    function($scope, $routeParams, $location, $cookies, $timeout, Luke, Constants, SchemaV2, ConfigV2, ApiErrorHandler) {
+    function($scope, $routeParams, $location, $cookies, $timeout, Luke, Constants, SchemaV2, ConfigV2, ApiErrorHandler, SchemaMeta) {
         $scope.resetMenu("schema", Constants.IS_COLLECTION_PAGE);
+
+        var schemaIndexType = function() {
+            return $scope.isCloudEnabled ? "collections" : "cores";
+        };
 
         $scope.refresh = function () {
             Luke.schema({core: $routeParams.core}, function (schema) {
@@ -127,42 +131,37 @@ solrAdminApp.controller('SchemaController',
                     updateMetaView();
                 });
             });
-            whenModeKnown(loadConfigAndMetadata);
-        };
-
-        // The v2 paths depend on the mode (/api/collections or /api/cores), which the menu loads
-        // asynchronously, so a page opened directly may not know it yet.
-        var whenModeKnown = function(callback) {
-            if ($scope.isCloudEnabled !== undefined) {
-                callback();
-                return;
-            }
-            var unwatch = $scope.$watch('isCloudEnabled', function(value) {
-                if (value === undefined) return;
-                unwatch();
-                callback();
+            $scope.whenModeKnown(function() {
+                loadMetadata();
+                loadConfig();
             });
         };
 
-        var loadConfigAndMetadata = function() {
-            var configIndexType = $scope.isCloudEnabled ? "collections" : "cores";
-            SchemaV2.getSchemaInfo(configIndexType, $routeParams.core,
+        var isAuthError = function(response) {
+            return !!response && (response.status === 401 || response.status === 403);
+        };
+
+        var loadMetadata = function() {
+            SchemaV2.getSchemaInfo(schemaIndexType(), $routeParams.core,
                 {includeMetadata: true, showSolrMetadata: true}, function(error, data, response) {
                 $timeout(function() {
                     if (error) {
-                        if (response && (response.status === 401 || response.status === 403)) {
+                        if (isAuthError(response)) {
                             ApiErrorHandler.handle(response);
                         } else {
                             console.warn("Could not load schema metadata", error);
                         }
                         $scope.meta = null;
                     } else {
-                        $scope.meta = metaLookup(schemaInfoOf(data, response));
+                        $scope.meta = SchemaMeta.lookup(SchemaMeta.schemaInfoOf(data, response));
                     }
                     updateMetaView();
                 });
             });
-            ConfigV2.getConfig(configIndexType, $routeParams.core, {}, function(error, data, response) {
+        };
+
+        var loadConfig = function() {
+            ConfigV2.getConfig(schemaIndexType(), $routeParams.core, {}, function(error, data, response) {
                 $timeout(function() {
                     if (error || (data && data.error)) {
                         ApiErrorHandler.handle(response);
@@ -175,6 +174,23 @@ solrAdminApp.controller('SchemaController',
         };
         $scope.refresh();
 
+        // What each kind of schema item needs for showing and editing its metadata.
+        var META_KINDS = {
+            field: {map: "fields", label: "field", get: "getFieldInfo",
+                op: "replace-field", key: "field"},
+            dynamicField: {map: "dynamicFields", label: "dynamic field", get: "getDynamicFieldInfo",
+                op: "replace-dynamic-field", key: "dynamicField"},
+            type: {map: "types", label: "field type", get: "getFieldTypeInfo",
+                op: "replace-field-type", key: "fieldType"}
+        };
+
+        var selectedKind = function() {
+            var is = $scope.is || {};
+            return is.field ? META_KINDS.field
+                : is.dynamicField ? META_KINDS.dynamicField
+                : is.type ? META_KINDS.type : null;
+        };
+
         // Metadata of a declared field, or of the dynamic field that a field name matches.
         var fieldMeta = function(name) {
             if (!$scope.meta) return undefined;
@@ -185,156 +201,110 @@ solrAdminApp.controller('SchemaController',
 
         var updateMetaView = function() {
             var meta = $scope.meta;
-            $scope.schemaMetaView = meta ? metaView(meta.schema) : null;
+            $scope.schemaMetaView = meta ? SchemaMeta.view(meta.schema) : null;
             $scope.selectedMeta = null;
             $scope.pickerTitles = {};
             if (!meta) return;
 
-            if ($scope.showing && $scope.is) {
-                if ($scope.is.field) {
-                    var base = $scope.dynamicBases && $scope.dynamicBases[$scope.name];
-                    if (meta.fields[$scope.name] === undefined && base) {
-                        $scope.selectedMeta = metaView(meta.dynamicFields[base]);
-                        $scope.selectedMeta.inheritedFrom = base;
-                    } else if (meta.fields[$scope.name] !== undefined) {
-                        $scope.selectedMeta = metaView(meta.fields[$scope.name]);
-                    }
-                } else if ($scope.is.dynamicField && meta.dynamicFields[$scope.name] !== undefined) {
-                    $scope.selectedMeta = metaView(meta.dynamicFields[$scope.name]);
-                } else if ($scope.is.type && meta.types[$scope.name] !== undefined) {
-                    $scope.selectedMeta = metaView(meta.types[$scope.name]);
+            var kind = $scope.showing ? selectedKind() : null;
+            var selected = kind === META_KINDS.field ? fieldMeta($scope.name)
+                : kind ? meta[kind.map][$scope.name] : undefined;
+            if (selected !== undefined) {
+                $scope.selectedMeta = SchemaMeta.view(selected);
+                if (kind === META_KINDS.field && meta.fields[$scope.name] === undefined) {
+                    $scope.selectedMeta.inheritedFrom = $scope.dynamicBases[$scope.name];
                 }
             }
 
+            // Descriptions by picker value (field=, dynamic-field=, type=), also used as tooltips.
             var titles = {};
-            (($scope.fieldsAndTypes) || []).forEach(function(entry) {
+            ($scope.fieldsAndTypes || []).forEach(function(entry) {
                 var eq = entry.value.indexOf("=");
-                var kind = entry.value.substring(0, eq);
+                var prefix = entry.value.substring(0, eq);
                 var name = entry.value.substring(eq + 1);
-                var m = kind === "field" ? fieldMeta(name)
-                    : kind === "dynamic-field" ? meta.dynamicFields[name] : meta.types[name];
-                var description = metaDescription(m);
+                var description = SchemaMeta.description(prefix === "field" ? fieldMeta(name)
+                    : meta[prefix === "dynamic-field" ? "dynamicFields" : "types"][name]);
                 if (description) titles[entry.value] = description;
             });
             $scope.pickerTitles = titles;
         };
 
-        $scope.fieldDescription = function(name) {
-            return metaDescription(fieldMeta(name)) || "";
-        };
-        $scope.dynamicFieldDescription = function(name) {
-            return ($scope.meta && metaDescription($scope.meta.dynamicFields[name])) || "";
-        };
-        $scope.typeDescription = function(name) {
-            return ($scope.meta && metaDescription($scope.meta.types[name])) || "";
-        };
-
         $scope.editMeta = function(target) {
+            var kind = target === "schema" ? null : selectedKind();
+            if (target !== "schema" && !kind) return;
             $scope.hideAll();
-            var editor = {};
-            var current;
-            if (target === "schema") {
-                editor.kind = "schema";
-                editor.label = "the schema";
-                current = $scope.meta.schema;
-            } else if ($scope.is.field) {
-                editor.kind = "field";
-                editor.label = "field " + $scope.name;
-                current = $scope.meta.fields[$scope.name];
-            } else if ($scope.is.dynamicField) {
-                editor.kind = "dynamicField";
-                editor.label = "dynamic field " + $scope.name;
-                current = $scope.meta.dynamicFields[$scope.name];
-            } else if ($scope.is.type) {
-                editor.kind = "type";
-                editor.label = "field type " + $scope.name;
-                current = $scope.meta.types[$scope.name];
-            } else {
-                return;
-            }
-            editor.name = $scope.name;
-            editor.derived = metaView(current).entries.filter(function(e) { return e.derived; });
-            editor.json = JSON.stringify(withoutSolrKeys(current), null, 2);
-            $scope.metaEditor = editor;
+            var current = kind ? $scope.meta[kind.map][$scope.name] : $scope.meta.schema;
+            $scope.metaEditor = {
+                kind: kind,
+                name: $scope.name,
+                label: kind ? kind.label + " " + $scope.name : "the schema",
+                derived: {entries: SchemaMeta.view(current).entries.filter(function(e) { return e.derived; })},
+                json: JSON.stringify(SchemaMeta.withoutSolrKeys(current), null, 2)
+            };
             $scope.showMetaEditor = true;
         };
 
         $scope.saveMeta = function() {
             var editor = $scope.metaEditor;
             delete editor.errors;
-            var parsed = parseMetaJson(editor.json);
+            var parsed = SchemaMeta.parseJson(editor.json);
             if (parsed.errors) {
                 editor.errors = parsed.errors;
                 return;
             }
-            var indexType = $scope.isCloudEnabled ? "collections" : "cores";
+            var indexType = schemaIndexType();
             var core = $routeParams.core;
 
-            var failed = function(data, response) {
-                if (response && (response.status === 401 || response.status === 403)) {
-                    ApiErrorHandler.handle(response);
-                } else {
-                    editor.errors = [schemaApiErrorMessage(data, response)];
-                }
-            };
-            var saved = function(error, data, response) {
-                $timeout(function() {
-                    if (error || (data && data.error)) {
-                        failed(data, response);
-                        return;
-                    }
-                    var header = response && response.body && response.body.responseHeader;
-                    editor.noReindex = !!header && header.reindexRequired === false;
-                    editor.saved = true;
-                    $timeout(function() {
-                        $scope.showMetaEditor = false;
-                        $scope.refresh();
-                    }, 1500);
-                });
-            };
-            var replace = function(operationType, definitionKey) {
+            // A response callback that runs onSuccess(response), or shows the error in the editor.
+            var handled = function(onSuccess) {
                 return function(error, data, response) {
                     $timeout(function() {
-                        if (error || (data && data.error)) {
-                            failed(data, response);
-                            return;
+                        if (!error && !(data && data.error)) {
+                            onSuccess(response);
+                        } else if (isAuthError(response)) {
+                            ApiErrorHandler.handle(response);
+                        } else {
+                            editor.errors = [schemaApiErrorMessage(data, response)];
                         }
-                        var definition = response && response.body && response.body[definitionKey];
-                        if (!definition) {
-                            editor.errors = ["Could not read the current definition of " + editor.label + "."];
-                            return;
-                        }
-                        var operation = angular.extend({}, definition,
-                            {operationType: operationType, meta: parsed.meta});
-                        SchemaV2.bulkSchemaModification(indexType, core,
-                            {schemaChange: [operation]}, saved);
                     });
                 };
             };
+            var change = function(operation) {
+                SchemaV2.bulkSchemaModification(indexType, core, {schemaChange: [operation]},
+                    handled(function(response) {
+                        var header = response && response.body && response.body.responseHeader;
+                        editor.noReindex = !!header && header.reindexRequired === false;
+                        editor.saved = true;
+                        $timeout(function() {
+                            $scope.showMetaEditor = false;
+                            loadMetadata();
+                        }, 1500);
+                    }));
+            };
 
-            // Re-read the definition right before replacing it, so the properties sent are current.
-            if (editor.kind === "schema") {
-                SchemaV2.bulkSchemaModification(indexType, core,
-                    {schemaChange: [{operationType: "set-schema-meta", meta: parsed.meta}]}, saved);
-            } else if (editor.kind === "field") {
-                SchemaV2.getFieldInfo(indexType, core, editor.name, {},
-                    replace("replace-field", "field"));
-            } else if (editor.kind === "dynamicField") {
-                SchemaV2.getDynamicFieldInfo(indexType, core, editor.name, {},
-                    replace("replace-dynamic-field", "dynamicField"));
-            } else if (editor.kind === "type") {
-                SchemaV2.getFieldTypeInfo(indexType, core, editor.name, {},
-                    replace("replace-field-type", "fieldType"));
+            var kind = editor.kind;
+            if (!kind) {
+                change({operationType: "set-schema-meta", meta: parsed.meta});
+                return;
             }
+            // Re-read the definition right before replacing it, so the properties sent are current.
+            SchemaV2[kind.get](indexType, core, editor.name, {}, handled(function(response) {
+                var definition = response && response.body && response.body[kind.key];
+                if (!definition) {
+                    editor.errors = ["Could not read the current definition of " + editor.label + "."];
+                    return;
+                }
+                change(angular.extend({}, definition, {operationType: kind.op, meta: parsed.meta}));
+            }));
         };
 
         // Builds the meta of a new field from the Add form; returns {meta} or {errors}.
         var newFieldMeta = function() {
-            var parsed = parseMetaJson($scope.newMeta.json);
+            var parsed = SchemaMeta.parseJson($scope.newMeta.json);
             if (parsed.errors) return parsed;
             var description = ($scope.newMeta.description || "").trim();
             if (!description) return parsed;
-            if (metaTermKey(parsed.meta, "description") !== undefined) {
+            if (SchemaMeta.termKey(parsed.meta, "description") !== undefined) {
                 return {errors: ["Description set twice: in the description input and in the JSON."]};
             }
             return {meta: angular.extend({"dc:description": description}, parsed.meta)};
@@ -442,7 +412,7 @@ solrAdminApp.controller('SchemaController',
             delete $scope.addErrors;
             var operation = newFieldOperation();
             if (!operation) return;
-            var indexType = $scope.isCloudEnabled ? "collections" : "cores";
+            var indexType = schemaIndexType();
             SchemaV2.addField(indexType, $routeParams.core, $scope.newField.name,
                 {upsertFieldOperation: operation}, function(error, data, response) {
                 $timeout(function() {
@@ -485,7 +455,7 @@ solrAdminApp.controller('SchemaController',
             delete $scope.addErrors;
             var operation = newFieldOperation();
             if (!operation) return;
-            var indexType = $scope.isCloudEnabled ? "collections" : "cores";
+            var indexType = schemaIndexType();
             SchemaV2.addDynamicField(indexType, $routeParams.core, $scope.newField.name,
                 {upsertDynamicFieldOperation: operation}, function(error, data, response) {
                 $timeout(function() {
@@ -524,7 +494,7 @@ solrAdminApp.controller('SchemaController',
                 $scope.addCopyFieldErrors = ["Both source and destination fields are required."];
                 return;
             }
-            var indexType = $scope.isCloudEnabled ? "collections" : "cores";
+            var indexType = schemaIndexType();
             var rule = {dest: $scope.copyField.dest};
             if ($scope.copyField.maxChars != null) {
                 rule.maxChars = $scope.copyField.maxChars;
@@ -551,7 +521,7 @@ solrAdminApp.controller('SchemaController',
         }
 
         $scope.delete = function() {
-            var indexType = $scope.isCloudEnabled ? "collections" : "cores";
+            var indexType = schemaIndexType();
             function callback(error, data, response) {
                 $timeout(function() {
                     if (error || (data && data.error)) {
@@ -581,7 +551,7 @@ solrAdminApp.controller('SchemaController',
             delete field.errors;
         }
         $scope.deleteCopyField = function(field, source, dest) {
-            var indexType = $scope.isCloudEnabled ? "collections" : "cores";
+            var indexType = schemaIndexType();
             SchemaV2.deleteCopyFieldsByDestination(indexType, $routeParams.core, source, dest,
                 function(error, data, response) {
                 $timeout(function() {
@@ -617,7 +587,7 @@ solrAdminApp.controller('SchemaController',
 
         $scope.manipulateFieldType = function() {
             delete $scope.manipulateFieldTypeErrors;
-            var indexType = $scope.isCloudEnabled ? "collections" : "cores";
+            var indexType = schemaIndexType();
             var parsed = JSON.parse($scope.fieldTypeObj);
             function callback(error, data, response) {
                 $timeout(function() {
@@ -656,146 +626,6 @@ solrAdminApp.controller('SchemaController',
         }
     }
 );
-
-// Schema metadata (the "meta" maps of the schema, its fields, dynamic fields and field types).
-
-var SOLR_META_PREFIX = "solr:";
-var DC_META_PREFIX = "dc:";
-
-var schemaInfoOf = function(data, response) {
-    return (data && data.schema) || (response && response.body && response.body.schema) || {};
-};
-
-// Looks up metadata by name; a declared item without metadata maps to an empty object.
-var metaLookup = function(schema) {
-    var byName = function(list) {
-        var map = {};
-        (list || []).forEach(function(item) {
-            map[item.name] = item.meta || {};
-        });
-        return map;
-    };
-    return {
-        schema: schema.meta || {},
-        fields: byName(schema.fields),
-        dynamicFields: byName(schema.dynamicFields),
-        types: byName(schema.fieldTypes)
-    };
-};
-
-// Mirrors SchemaMetadataVocabulary.qualifiedKey: prefixes are case-insensitive, and an unprefixed
-// key is a DCMI term, the same key as "dc:" + key.
-var qualifiedMetaKey = function(key) {
-    var colon = key.indexOf(":");
-    if (colon < 0) return DC_META_PREFIX + key;
-    return key.substring(0, colon).toLowerCase() + key.substring(colon);
-};
-
-// The key under which meta holds a DCMI term: the unprefixed key, else the "dc:" one in any case.
-var metaTermKey = function(meta, term) {
-    if (!meta) return undefined;
-    if (meta.hasOwnProperty(term)) return term;
-    var qualified = DC_META_PREFIX + term;
-    return Object.keys(meta).filter(function(key) {
-        return qualifiedMetaKey(key) === qualified;
-    })[0];
-};
-
-var metaValue = function(meta, term) {
-    var key = metaTermKey(meta, term);
-    return key === undefined ? undefined : meta[key];
-};
-
-var metaDescription = function(meta) {
-    var description = metaValue(meta, "description");
-    return description === undefined || description === null ? undefined : formatMetaValue(description);
-};
-
-var isSolrMetaKey = function(key) {
-    return key.toLowerCase().indexOf(SOLR_META_PREFIX) === 0;
-};
-
-var isScalar = function(value) {
-    return value === null || typeof value !== "object";
-};
-
-var formatMetaValue = function(value) {
-    if (value === null) return "null";
-    if (isScalar(value)) return String(value);
-    var scalarText = function(v) { return v === null ? "null" : String(v); };
-    if (Array.isArray(value)) {
-        return value.every(isScalar) ? value.map(scalarText).join(", ") : JSON.stringify(value);
-    }
-    var keys = Object.keys(value);
-    if (keys.every(function(k) { return isScalar(value[k]); })) {
-        return keys.map(function(k) { return k + ": " + scalarText(value[k]); }).join(", ");
-    }
-    return JSON.stringify(value);
-};
-
-// The rows of a metadata table: the title and description first, then the other keys in their
-// order. "solr:" entries are marked as derived by Solr. A map value also has its own rows, for a
-// nested table.
-var metaView = function(meta) {
-    meta = meta || {};
-    var leading = ["title", "description"].map(function(term) {
-        return metaTermKey(meta, term);
-    }).filter(function(key) { return key !== undefined; });
-    var keys = leading.concat(Object.keys(meta).filter(function(key) {
-        return leading.indexOf(key) < 0;
-    }));
-    return {
-        isEmpty: keys.length === 0,
-        entries: keys.map(function(key) {
-            var value = meta[key];
-            var entry = {key: key, value: formatMetaValue(value), derived: isSolrMetaKey(key)};
-            if (!isScalar(value) && !Array.isArray(value) && Object.keys(value).length > 0) {
-                entry.rows = Object.keys(value).map(function(subKey) {
-                    return {key: subKey, value: formatMetaValue(value[subKey])};
-                });
-            }
-            return entry;
-        })
-    };
-};
-
-var withoutSolrKeys = function(meta) {
-    var result = {};
-    Object.keys(meta || {}).forEach(function(key) {
-        if (!isSolrMetaKey(key)) result[key] = meta[key];
-    });
-    return result;
-};
-
-// Parses metadata typed as JSON and checks its keys; returns {meta} or {errors}.
-var parseMetaJson = function(text) {
-    var meta;
-    if (!text || !text.trim()) {
-        meta = {};
-    } else {
-        try {
-            meta = JSON.parse(text);
-        } catch (e) {
-            return {errors: ["Metadata is not valid JSON: " + e.message]};
-        }
-    }
-    if (meta === null || typeof meta !== "object" || Array.isArray(meta)) {
-        return {errors: ["Metadata must be a JSON object."]};
-    }
-    var errors = [];
-    var seen = {};
-    Object.keys(meta).forEach(function(key) {
-        var qualified = qualifiedMetaKey(key);
-        if (isSolrMetaKey(key)) {
-            errors.push("\"" + key + "\": solr: keys are set by Solr.");
-        } else if (seen.hasOwnProperty(qualified)) {
-            errors.push("\"" + seen[qualified] + "\" and \"" + key + "\" are the same key.");
-        } else {
-            seen[qualified] = key;
-        }
-    });
-    return errors.length > 0 ? {errors: errors} : {meta: meta};
-};
 
 var getFieldsAndTypes = function(data) {
     var fieldsAndTypes = [];

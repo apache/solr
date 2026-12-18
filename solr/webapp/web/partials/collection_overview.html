@@ -43,24 +43,7 @@ limitations under the License.
 
         <h3><a href="#/{{selectedCollection.name}}/schema">Schema Metadata</a></h3>
 
-        <table class="meta-table" cellspacing="0" cellpadding="0" border="0">
-          <thead>
-            <tr><th>Key</th><th>Value</th></tr>
-          </thead>
-          <tbody>
-            <tr ng-repeat="entry in schemaMetaView.entries" ng-class="{derived: entry.derived}" title="{{ entry.derived ? 'Derived by Solr' : '' }}">
-              <th>{{entry.key}}</th>
-              <td>
-                <span ng-if="!entry.rows">{{entry.value}}</span>
-                <table class="meta-subtable" cellspacing="0" cellpadding="0" border="0" ng-if="entry.rows">
-                  <tbody>
-                    <tr ng-repeat="row in entry.rows"><th>{{row.key}}</th><td>{{row.value}}</td></tr>
-                  </tbody>
-                </table>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <meta-table view="schemaMetaView"></meta-table>
 
       </div>
     </div>

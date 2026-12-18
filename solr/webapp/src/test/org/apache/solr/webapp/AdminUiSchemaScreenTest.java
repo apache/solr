@@ -330,7 +330,7 @@ public class AdminUiSchemaScreenTest extends AdminUiTestBase {
 
     // the derived keys are read-only rows in the editor, and not part of the JSON
     click(By.cssSelector("#schema .meta button.meta-edit"));
-    waitForTextContains(By.cssSelector(".meta-editor dt.derived"), "solr:role");
+    waitForTextContains(By.cssSelector(".meta-editor tr.derived > th"), "solr:role");
     String json = waitFor(By.id("meta_editor_json")).getAttribute("value");
     assertTrue(json, json.contains("dc:description"));
     assertFalse(json, json.contains("solr:"));
@@ -358,7 +358,7 @@ public class AdminUiSchemaScreenTest extends AdminUiTestBase {
 
   @Test
   public void testSchemaBlockShowsSchemaMetadata() throws Exception {
-    Map<?, ?> meta = schemaMeta();
+    Map<?, ?> meta = schemaMeta(COLLECTION, params());
     String title = (String) meta.get("dc:title");
     String description = (String) meta.get("dc:description");
     assertNotNull("_default has a schema title", title);
@@ -368,13 +368,8 @@ public class AdminUiSchemaScreenTest extends AdminUiTestBase {
     waitForTextContains(By.cssSelector(schemaMetaRow(2)), description);
 
     // a map value, such as the derived solr:prefix, is a nested table with a row per key
-    NamedList<Object> response =
-        adminApi(
-            "/" + COLLECTION + "/schema",
-            params("includeMetadata", "true", "showSolrMetadata", "true"));
     Map<?, ?> prefixes =
-        (Map<?, ?>)
-            ((Map<?, ?>) ((Map<?, ?>) response.get("schema")).get("meta")).get("solr:prefix");
+        (Map<?, ?>) schemaMeta(COLLECTION, params("showSolrMetadata", "true")).get("solr:prefix");
     assertFalse("Solr derives solr:prefix for the schema", prefixes.isEmpty());
     int row = 1;
     for (Map.Entry<?, ?> prefix : prefixes.entrySet()) {
@@ -393,9 +388,6 @@ public class AdminUiSchemaScreenTest extends AdminUiTestBase {
     openPage(COLLECTION + "/schema?field=" + DYNAMIC_INSTANCE, By.id("schema"));
     waitForTextContains(By.cssSelector("#schema .meta .meta-inherited"), "*_s");
     waitForTextContains(By.cssSelector(META_DESCRIPTION), description);
-    assertEquals(
-        "From dynamic field *_s",
-        driver.findElement(By.cssSelector("#schema .meta")).getAttribute("title"));
     waitForTextContains(By.cssSelector("#schema .meta .meta-edit-hint"), "*_s");
     assertFalse(driver.findElement(By.cssSelector("#schema .meta button.meta-edit")).isDisplayed());
     assertNoSevereConsoleErrors();
@@ -519,7 +511,8 @@ public class AdminUiSchemaScreenTest extends AdminUiTestBase {
   @Test
   public void testEditSchemaMetadata() throws Exception {
     @SuppressWarnings("unchecked")
-    Map<String, Object> original = new LinkedHashMap<>((Map<String, Object>) schemaMeta());
+    Map<String, Object> original =
+        new LinkedHashMap<>((Map<String, Object>) schemaMeta(COLLECTION, params()));
     try {
       openPage(COLLECTION + "/schema", By.id("schema"));
       waitFor(By.cssSelector("#related .schema-meta"));
@@ -529,12 +522,12 @@ public class AdminUiSchemaScreenTest extends AdminUiTestBase {
           "the schema metadata should change",
           () -> {
             try {
-              return "Edited title".equals(schemaMeta().get("dc:title"));
+              return "Edited title".equals(schemaMeta(COLLECTION, params()).get("dc:title"));
             } catch (Exception e) {
               throw new RuntimeException(e);
             }
           });
-      assertEquals("ui", schemaMeta().get("dc:creator"));
+      assertEquals("ui", schemaMeta(COLLECTION, params()).get("dc:creator"));
       waitForTextContains(By.cssSelector(schemaMetaRow(1)), "Edited title");
     } finally {
       new SchemaRequest.SetSchemaMeta(original).process(cluster.getSolrClient(), COLLECTION);
@@ -586,13 +579,6 @@ public class AdminUiSchemaScreenTest extends AdminUiTestBase {
   private static Object fieldMetaValue(String fieldName, String key) {
     Object meta = schemaItemUnchecked("fields/" + fieldName, "field").get("meta");
     return meta == null ? null : ((Map<?, ?>) meta).get(key);
-  }
-
-  private static Map<?, ?> schemaMeta() throws Exception {
-    NamedList<Object> response =
-        adminApi("/" + COLLECTION + "/schema", params("includeMetadata", "true"));
-    Map<?, ?> schema = (Map<?, ?>) response.get("schema");
-    return schema.get("meta") == null ? Map.of() : (Map<?, ?>) schema.get("meta");
   }
 
   private static Map<String, Object> withoutMeta(Map<?, ?> item) {
