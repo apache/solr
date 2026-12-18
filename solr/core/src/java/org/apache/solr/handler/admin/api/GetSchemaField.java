@@ -33,6 +33,7 @@ import org.apache.solr.client.api.model.SchemaListFieldsResponse;
 import org.apache.solr.common.MapWriter;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.SolrClassLoader;
+import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
@@ -72,18 +73,20 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaListFieldsResponse listSchemaFields() {
+  public SchemaListFieldsResponse listSchemaFields(Boolean includeMetadata, Boolean showSolrMetadata) {
     SchemaListFieldsResponse response = instantiateJerseyResponse(SchemaListFieldsResponse.class);
     final String realName = "fields";
 
-    response.fields = listAllFieldsOfType(realName, params);
+    response.fields =
+        listAllFieldsOfType(realName, withMetadataParams(includeMetadata, showSolrMetadata));
 
     return response;
   }
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaGetFieldInfoResponse getFieldInfo(String fieldName) {
+  public SchemaGetFieldInfoResponse getFieldInfo(
+      String fieldName, Boolean includeMetadata, Boolean showSolrMetadata) {
     if (fieldName == null) {
       throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "Field name must not be null");
     }
@@ -91,7 +94,9 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
         instantiateJerseyResponse(SchemaGetFieldInfoResponse.class);
     final String realName = "fields";
 
-    SimpleOrderedMap<Object> fieldInfo = retrieveFieldInfoOfType(realName, fieldName, params);
+    SimpleOrderedMap<Object> fieldInfo =
+        retrieveFieldInfoOfType(
+            realName, fieldName, withMetadataParams(includeMetadata, showSolrMetadata));
     if (fieldInfo != null) {
       response.fieldInfo = fieldInfo;
       return response;
@@ -125,19 +130,21 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaListDynamicFieldsResponse listDynamicFields() {
+  public SchemaListDynamicFieldsResponse listDynamicFields(Boolean includeMetadata, Boolean showSolrMetadata) {
     SchemaListDynamicFieldsResponse response =
         instantiateJerseyResponse(SchemaListDynamicFieldsResponse.class);
     final String realName = "dynamicfields";
 
-    response.dynamicFields = listAllFieldsOfType(realName, params);
+    response.dynamicFields =
+        listAllFieldsOfType(realName, withMetadataParams(includeMetadata, showSolrMetadata));
 
     return response;
   }
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaGetDynamicFieldInfoResponse getDynamicFieldInfo(String dynamicFieldName) {
+  public SchemaGetDynamicFieldInfoResponse getDynamicFieldInfo(
+      String dynamicFieldName, Boolean includeMetadata, Boolean showSolrMetadata) {
     if (dynamicFieldName == null) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST, "Dynamic field name must not be null");
@@ -147,7 +154,8 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
     final String realName = "dynamicfields";
 
     SimpleOrderedMap<Object> dynamicFieldInfo =
-        retrieveFieldInfoOfType(realName, dynamicFieldName, params);
+        retrieveFieldInfoOfType(
+            realName, dynamicFieldName, withMetadataParams(includeMetadata, showSolrMetadata));
     if (dynamicFieldInfo != null) {
       response.dynamicFieldInfo = dynamicFieldInfo;
       return response;
@@ -158,19 +166,21 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaListFieldTypesResponse listSchemaFieldTypes() {
+  public SchemaListFieldTypesResponse listSchemaFieldTypes(Boolean includeMetadata, Boolean showSolrMetadata) {
     SchemaListFieldTypesResponse response =
         instantiateJerseyResponse(SchemaListFieldTypesResponse.class);
     final String realName = "fieldtypes";
 
-    response.fieldTypes = listAllFieldsOfType(realName, params);
+    response.fieldTypes =
+        listAllFieldsOfType(realName, withMetadataParams(includeMetadata, showSolrMetadata));
 
     return response;
   }
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaGetFieldTypeInfoResponse getFieldTypeInfo(String fieldTypeName) {
+  public SchemaGetFieldTypeInfoResponse getFieldTypeInfo(
+      String fieldTypeName, Boolean includeMetadata, Boolean showSolrMetadata) {
     if (fieldTypeName == null) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST, "Field type name must not be null");
@@ -181,13 +191,32 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
     final String realName = "fieldtypes";
 
     SimpleOrderedMap<Object> fieldTypeInfo =
-        retrieveFieldInfoOfType(realName, fieldTypeName, params);
+        retrieveFieldInfoOfType(
+            realName, fieldTypeName, withMetadataParams(includeMetadata, showSolrMetadata));
     if (fieldTypeInfo != null) {
       response.fieldTypeInfo = fieldTypeInfo;
       return response;
     }
     throw new SolrException(
         SolrException.ErrorCode.NOT_FOUND, "No such field type [" + fieldTypeName + "]");
+  }
+
+  /**
+   * Returns the request params with the given metadata options applied; a {@code null} option
+   * keeps whatever the request params say.
+   */
+  private SolrParams withMetadataParams(Boolean includeMetadata, Boolean showSolrMetadata) {
+    if (includeMetadata == null && showSolrMetadata == null) {
+      return params;
+    }
+    final var withMetadata = new ModifiableSolrParams(params);
+    if (includeMetadata != null) {
+      withMetadata.set(SchemaMetadata.INCLUDE_METADATA, includeMetadata);
+    }
+    if (showSolrMetadata != null) {
+      withMetadata.set(SchemaMetadata.SHOW_SOLR_METADATA, showSolrMetadata);
+    }
+    return withMetadata;
   }
 
   private List<Object> listAllFieldsOfType(String realName, SolrParams params) {

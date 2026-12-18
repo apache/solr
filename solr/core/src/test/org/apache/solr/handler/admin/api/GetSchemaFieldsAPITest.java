@@ -17,6 +17,7 @@
 
 package org.apache.solr.handler.admin.api;
 
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -24,11 +25,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.schema.IndexSchema;
+import org.apache.solr.schema.SchemaMetadata;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
 
 /** Unit tests for {@link GetSchemaField} */
 @SuppressWarnings("unchecked")
@@ -62,7 +66,7 @@ public class GetSchemaFieldsAPITest extends SolrTestCaseJ4 {
     when(mockSchema.getNamedPropertyValues("fields", mockParams))
         .thenReturn(Map.of("fields", mockFieldList));
 
-    final var response = api.listSchemaFields();
+    final var response = api.listSchemaFields(null, null);
 
     assertNotNull(response);
     assertCorrectListFields(response.fields);
@@ -73,7 +77,7 @@ public class GetSchemaFieldsAPITest extends SolrTestCaseJ4 {
     when(mockSchema.getNamedPropertyValues("fields", mockParams))
         .thenReturn(Map.of("fields", mockFieldList));
 
-    final var response = api.getFieldInfo("id");
+    final var response = api.getFieldInfo("id", null, null);
 
     assertNotNull(response);
     assertCorrectField((SimpleOrderedMap<?>) response.fieldInfo);
@@ -95,7 +99,7 @@ public class GetSchemaFieldsAPITest extends SolrTestCaseJ4 {
     when(mockSchema.getNamedPropertyValues("dynamicfields", mockParams))
         .thenReturn(Map.of("dynamicFields", mockFieldList));
 
-    final var response = api.listDynamicFields();
+    final var response = api.listDynamicFields(null, null);
 
     assertNotNull(response);
     assertCorrectListFields(response.dynamicFields);
@@ -106,7 +110,7 @@ public class GetSchemaFieldsAPITest extends SolrTestCaseJ4 {
     when(mockSchema.getNamedPropertyValues("dynamicfields", mockParams))
         .thenReturn(Map.of("dynamicFields", mockFieldList));
 
-    final var response = api.getDynamicFieldInfo("id");
+    final var response = api.getDynamicFieldInfo("id", null, null);
 
     assertNotNull(response);
     assertCorrectField((SimpleOrderedMap<?>) response.dynamicFieldInfo);
@@ -117,7 +121,7 @@ public class GetSchemaFieldsAPITest extends SolrTestCaseJ4 {
     when(mockSchema.getNamedPropertyValues("fieldtypes", mockParams))
         .thenReturn(Map.of("fieldTypes", mockFieldList));
 
-    final var response = api.listSchemaFieldTypes();
+    final var response = api.listSchemaFieldTypes(null, null);
 
     assertNotNull(response);
     assertCorrectListFields(response.fieldTypes);
@@ -128,10 +132,35 @@ public class GetSchemaFieldsAPITest extends SolrTestCaseJ4 {
     when(mockSchema.getNamedPropertyValues("fieldtypes", mockParams))
         .thenReturn(Map.of("fieldTypes", mockFieldList));
 
-    final var response = api.getFieldTypeInfo("id");
+    final var response = api.getFieldTypeInfo("id", null, null);
 
     assertNotNull(response);
     assertCorrectField((SimpleOrderedMap) response.fieldTypeInfo);
+  }
+
+  @Test
+  public void testPassesMetadataParametersToIndexSchema() {
+    final var requestParams = new ModifiableSolrParams();
+    requestParams.set("fl", "id");
+    requestParams.set(SchemaMetadata.SHOW_SOLR_METADATA, true);
+    api = new GetSchemaField(mockSchema, requestParams);
+    final var passedParams = ArgumentCaptor.forClass(SolrParams.class);
+    when(mockSchema.getNamedPropertyValues(eq("fields"), passedParams.capture()))
+        .thenReturn(Map.of("fields", mockFieldList));
+
+    api.getFieldInfo("id", null, null);
+    api.getFieldInfo("id", true, null);
+    api.getFieldInfo("id", false, false);
+
+    final var all = passedParams.getAllValues();
+    assertEquals(3, all.size());
+    // no explicit option: the request params are used as they are
+    assertSame(requestParams, all.get(0));
+    assertEquals("true", all.get(1).get(SchemaMetadata.INCLUDE_METADATA));
+    assertEquals("true", all.get(1).get(SchemaMetadata.SHOW_SOLR_METADATA));
+    assertEquals("id", all.get(1).get("fl"));
+    assertEquals("false", all.get(2).get(SchemaMetadata.INCLUDE_METADATA));
+    assertEquals("false", all.get(2).get(SchemaMetadata.SHOW_SOLR_METADATA));
   }
 
   private void assertCorrectListFields(List<Object> responseFields) {
