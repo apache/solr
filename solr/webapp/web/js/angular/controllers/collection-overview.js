@@ -16,14 +16,13 @@
 */
 
 solrAdminApp.controller('CollectionOverviewController',
-function($scope, $routeParams, $timeout, CollectionsV2, SchemaV2, SchemaMeta, Constants, ApiErrorHandler) {
+function($scope, $routeParams, $timeout, CollectionsV2, SchemaMeta, Constants, ApiErrorHandler) {
   $scope.resetMenu("collection-overview", Constants.IS_COLLECTION_PAGE);
   $scope.collectionName = $routeParams.core;
 
   // The schema metadata, shown when it has keys other than those derived by Solr.
   var loadSchemaMeta = function() {
-    SchemaV2.getSchemaInfo("collections", $routeParams.core,
-        {includeMetadata: true, showSolrMetadata: true}, function(error, data, response) {
+    SchemaMeta.load("collections", $routeParams.core, function(error, schema) {
       $timeout(function() {
         $scope.schemaMetaLoaded = true;
         if (error) {
@@ -31,7 +30,7 @@ function($scope, $routeParams, $timeout, CollectionsV2, SchemaV2, SchemaMeta, Co
           $scope.schemaMetaView = null;
           return;
         }
-        var view = SchemaMeta.view(SchemaMeta.schemaInfoOf(data, response).meta);
+        var view = SchemaMeta.view(schema.meta);
         var declared = view.entries.some(function(entry) { return !entry.derived; });
         $scope.schemaMetaView = declared ? view : null;
       });

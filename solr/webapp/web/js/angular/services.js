@@ -631,28 +631,24 @@ solrAdminServices.factory('Metrics',
       }]);
 
 // Schema metadata: the "meta" maps of the schema, its fields, dynamic fields and field types.
-solrAdminServices.factory('SchemaMeta', function() {
+(function() {
   var SOLR_PREFIX = "solr:";
   var DC_PREFIX = "dc:";
 
-  // Metadata keys and schema names come from users, so they may shadow Object.prototype members.
-  var hasOwn = function(object, key) {
-    return Object.prototype.hasOwnProperty.call(object, key);
+  var schemaInfoOf = function(data, response) {
+    return data?.schema || response?.body?.schema || {};
   };
 
-  var schemaInfoOf = function(data, response) {
-    return (data && data.schema) || (response && response.body && response.body.schema) || {};
+  var byName = function(list) {
+    var map = Object.create(null);
+    (list || []).forEach(function(item) {
+      map[item.name] = item.meta || {};
+    });
+    return map;
   };
 
   // Looks up metadata by name; a declared item without metadata maps to an empty object.
   var lookup = function(schema) {
-    var byName = function(list) {
-      var map = Object.create(null);
-      (list || []).forEach(function(item) {
-        map[item.name] = item.meta || {};
-      });
-      return map;
-    };
     return {
       schema: schema.meta || {},
       fields: byName(schema.fields),
@@ -673,11 +669,12 @@ solrAdminServices.factory('SchemaMeta', function() {
   // The key under which meta holds a DCMI term: the unprefixed key, else the "dc:" one in any case.
   var termKey = function(meta, term) {
     if (!meta) return undefined;
-    if (hasOwn(meta, term)) return term;
+    // Metadata keys come from users, so they may shadow Object.prototype members.
+    if (Object.hasOwn(meta, term)) return term;
     var qualified = DC_PREFIX + term;
-    return Object.keys(meta).filter(function(key) {
+    return Object.keys(meta).find(function(key) {
       return qualifiedKey(key) === qualified;
-    })[0];
+    });
   };
 
   var isSolrKey = function(key) {
@@ -714,7 +711,7 @@ solrAdminServices.factory('SchemaMeta', function() {
       return termKey(meta, term);
     }).filter(function(key) { return key !== undefined; });
     var keys = leading.concat(Object.keys(meta).filter(function(key) {
-      return leading.indexOf(key) < 0;
+      return !leading.includes(key);
     }));
     return {
       entries: keys.map(function(key) {
@@ -759,7 +756,7 @@ solrAdminServices.factory('SchemaMeta', function() {
       var qualified = qualifiedKey(key);
       if (isSolrKey(key)) {
         errors.push("\"" + key + "\": solr: keys are set by Solr.");
-      } else if (hasOwn(seen, qualified)) {
+      } else if (Object.hasOwn(seen, qualified)) {
         errors.push("\"" + seen[qualified] + "\" and \"" + key + "\" are the same key.");
       } else {
         seen[qualified] = key;
@@ -768,13 +765,22 @@ solrAdminServices.factory('SchemaMeta', function() {
     return errors.length > 0 ? {errors: errors} : {meta: meta};
   };
 
-  return {
-    schemaInfoOf: schemaInfoOf,
-    lookup: lookup,
-    termKey: termKey,
-    description: description,
-    view: view,
-    withoutSolrKeys: withoutSolrKeys,
-    parseJson: parseJson
-  };
-});
+  solrAdminServices.factory('SchemaMeta', ['SchemaV2', function(SchemaV2) {
+    return {
+      // Gets the schema with its metadata, including the keys derived by Solr, and calls
+      // callback(error, schema, response).
+      load: function(indexType, core, callback) {
+        SchemaV2.getSchemaInfo(indexType, core, {includeMetadata: true, showSolrMetadata: true},
+            function(error, data, response) {
+          callback(error, error ? null : schemaInfoOf(data, response), response);
+        });
+      },
+      lookup: lookup,
+      termKey: termKey,
+      description: description,
+      view: view,
+      withoutSolrKeys: withoutSolrKeys,
+      parseJson: parseJson
+    };
+  }]);
+})();

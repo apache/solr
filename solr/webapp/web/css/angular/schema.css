@@ -802,6 +802,16 @@ limitations under the License.
   width: 450px;
 }
 
+#content #schema .actions .meta-editor label.meta-editor-title
+{
+  cursor: default;
+  float: none;
+  margin-top: 0;
+  padding: 0;
+  text-align: left;
+  width: auto;
+}
+
 #content #schema .actions .meta-editor .meta-table
 {
   margin-bottom: 8px;

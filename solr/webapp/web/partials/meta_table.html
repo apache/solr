@@ -14,7 +14,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 -->
-<table class="meta-table" cellspacing="0" cellpadding="0" border="0" ng-show="view.entries.length">
+<table class="meta-table" border="0" ng-show="view.entries.length">
   <thead>
     <tr><th>Key</th><th>Value</th></tr>
   </thead>
@@ -23,7 +23,7 @@ limitations under the License.
       <th>{{entry.key}}</th>
       <td ng-class="{nested: entry.rows}">
         <span class="meta-value" ng-if="!entry.rows">{{entry.value}}</span>
-        <table class="meta-subtable" cellspacing="0" cellpadding="0" border="0" ng-if="entry.rows">
+        <table class="meta-subtable" border="0" ng-if="entry.rows">
           <tbody>
             <tr ng-repeat="row in entry.rows"><th>{{row.key}}</th><td class="meta-value">{{row.value}}</td></tr>
           </tbody>

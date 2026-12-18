@@ -815,6 +815,7 @@ pre.syntax .tex .formula
 
 #content .meta-table
 {
+  border-spacing: 0;
   margin-bottom: 5px;
 }
 
@@ -857,7 +858,7 @@ pre.syntax .tex .formula
 
 #content .meta-table td
 {
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 #content .meta-table td.nested

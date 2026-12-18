@@ -48,6 +48,10 @@ function schemaApiErrorMessage(data, response) {
     return (response && response.statusText) || "Unknown error";
 }
 
+function isAuthError(response) {
+    return response?.status === 401 || response?.status === 403;
+}
+
 solrAdminApp.controller('SchemaController',
     function($scope, $routeParams, $location, $cookies, $timeout, Luke, Constants, SchemaV2, ConfigV2, ApiErrorHandler, SchemaMeta) {
         $scope.resetMenu("schema", Constants.IS_COLLECTION_PAGE);
@@ -137,13 +141,8 @@ solrAdminApp.controller('SchemaController',
             });
         };
 
-        var isAuthError = function(response) {
-            return !!response && (response.status === 401 || response.status === 403);
-        };
-
         var loadMetadata = function() {
-            SchemaV2.getSchemaInfo(schemaIndexType(), $routeParams.core,
-                {includeMetadata: true, showSolrMetadata: true}, function(error, data, response) {
+            SchemaMeta.load(schemaIndexType(), $routeParams.core, function(error, schema, response) {
                 $timeout(function() {
                     if (error) {
                         if (isAuthError(response)) {
@@ -153,7 +152,7 @@ solrAdminApp.controller('SchemaController',
                         }
                         $scope.meta = null;
                     } else {
-                        $scope.meta = SchemaMeta.lookup(SchemaMeta.schemaInfoOf(data, response));
+                        $scope.meta = SchemaMeta.lookup(schema);
                     }
                     updateMetaView();
                 });
@@ -186,16 +185,17 @@ solrAdminApp.controller('SchemaController',
 
         var selectedKind = function() {
             var is = $scope.is || {};
-            return is.field ? META_KINDS.field
-                : is.dynamicField ? META_KINDS.dynamicField
-                : is.type ? META_KINDS.type : null;
+            if (is.field) return META_KINDS.field;
+            if (is.dynamicField) return META_KINDS.dynamicField;
+            if (is.type) return META_KINDS.type;
+            return null;
         };
 
         // Metadata of a declared field, or of the dynamic field that a field name matches.
         var fieldMeta = function(name) {
             if (!$scope.meta) return undefined;
             if ($scope.meta.fields[name] !== undefined) return $scope.meta.fields[name];
-            var base = $scope.dynamicBases && $scope.dynamicBases[name];
+            var base = $scope.dynamicBases?.[name];
             return base ? $scope.meta.dynamicFields[base] : undefined;
         };
 
@@ -207,8 +207,12 @@ solrAdminApp.controller('SchemaController',
             if (!meta) return;
 
             var kind = $scope.showing ? selectedKind() : null;
-            var selected = kind === META_KINDS.field ? fieldMeta($scope.name)
-                : kind ? meta[kind.map][$scope.name] : undefined;
+            var selected;
+            if (kind === META_KINDS.field) {
+                selected = fieldMeta($scope.name);
+            } else if (kind) {
+                selected = meta[kind.map][$scope.name];
+            }
             if (selected !== undefined) {
                 $scope.selectedMeta = SchemaMeta.view(selected);
                 if (kind === META_KINDS.field && meta.fields[$scope.name] === undefined) {
@@ -222,8 +226,13 @@ solrAdminApp.controller('SchemaController',
                 var eq = entry.value.indexOf("=");
                 var prefix = entry.value.substring(0, eq);
                 var name = entry.value.substring(eq + 1);
-                var description = SchemaMeta.description(prefix === "field" ? fieldMeta(name)
-                    : meta[prefix === "dynamic-field" ? "dynamicFields" : "types"][name]);
+                var itemMeta;
+                if (prefix === "field") {
+                    itemMeta = fieldMeta(name);
+                } else {
+                    itemMeta = meta[prefix === "dynamic-field" ? "dynamicFields" : "types"][name];
+                }
+                var description = SchemaMeta.description(itemMeta);
                 if (description) titles[entry.value] = description;
             });
             $scope.pickerTitles = titles;
@@ -259,7 +268,7 @@ solrAdminApp.controller('SchemaController',
             var handled = function(onSuccess) {
                 return function(error, data, response) {
                     $timeout(function() {
-                        if (!error && !(data && data.error)) {
+                        if (!error && !data?.error) {
                             onSuccess(response);
                         } else if (isAuthError(response)) {
                             ApiErrorHandler.handle(response);
@@ -272,7 +281,7 @@ solrAdminApp.controller('SchemaController',
             var change = function(operation) {
                 SchemaV2.bulkSchemaModification(indexType, core, {schemaChange: [operation]},
                     handled(function(response) {
-                        var header = response && response.body && response.body.responseHeader;
+                        var header = response?.body?.responseHeader;
                         editor.noReindex = !!header && header.reindexRequired === false;
                         editor.saved = true;
                         $timeout(function() {
@@ -289,7 +298,7 @@ solrAdminApp.controller('SchemaController',
             }
             // Re-read the definition right before replacing it, so the properties sent are current.
             SchemaV2[kind.get](indexType, core, editor.name, {}, handled(function(response) {
-                var definition = response && response.body && response.body[kind.key];
+                var definition = response?.body?.[kind.key];
                 if (!definition) {
                     editor.errors = ["Could not read the current definition of " + editor.label + "."];
                     return;

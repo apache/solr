@@ -249,7 +249,7 @@ solrAdminApp.config([
           var changed = false;
           element.find('option').each(function() {
             var value = (this.value || '').replace(/^string:/, '');
-            var title = (titles && titles[value]) || '';
+            var title = titles?.[value] || '';
             if (this.title !== title) {
               this.title = title;
               changed = true;
@@ -606,12 +606,11 @@ solrAdminApp.controller('MainController', function($scope, $route, $rootScope, $
   // /api/cores), and resetMenu sets it asynchronously, so a page opened directly may not know it
   // yet. Call it on a page's scope, so the watch ends with that page.
   $scope.whenModeKnown = function(callback) {
-    var scope = this;
-    if (scope.isCloudEnabled !== undefined) {
+    if (this.isCloudEnabled !== undefined) {
       callback();
       return;
     }
-    var unwatch = scope.$watch('isCloudEnabled', function(value) {
+    var unwatch = this.$watch('isCloudEnabled', function(value) {
       if (value === undefined) return;
       unwatch();
       callback();
