@@ -153,9 +153,17 @@ public class CliSession implements AutoCloseable {
   /**
    * Creates a child session for one test. It starts with a copy of this session's environment and
    * cwd, so nothing a test changes leaks into the next one.
+   *
+   * <p>Its work directory starts empty: a retried or repeated test finds nothing an earlier run of
+   * it left behind.
    */
   public CliSession child(String childName) {
     Path childWorkDir = workDir.resolve(sanitize(childName));
+    try {
+      CatsFiles.rm(childWorkDir);
+    } catch (IOException e) {
+      throw new UncheckedIOException("Could not clean " + childWorkDir, e);
+    }
     createDir(childWorkDir);
     Map<String, String> childVars = newEnvMap();
     childVars.putAll(vars);
