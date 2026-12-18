@@ -43,7 +43,7 @@ public class AssertTest extends SolrCatsTestCase {
     runFail("solr assert --cloud http://localhost:${SOLR_PORT} --exitcode");
 
     runFail(
-            "solr assert --cloud-nodes 1 --solr-url http://localhost:${SOLR_PORT} --timeout 0"
+            "solr assert --cloud http://localhost:${SOLR_PORT} --cloud-nodes 1 --timeout 0"
                 + " --exitcode")
         .assertExitCode(1);
   }
@@ -62,15 +62,15 @@ public class AssertTest extends SolrCatsTestCase {
 
     runFail("solr assert --not-cloud http://localhost:${SOLR_PORT} --exitcode");
 
-    run("solr assert --cloud-nodes 1 --solr-url http://localhost:${SOLR_PORT}")
+    run("solr assert --cloud http://localhost:${SOLR_PORT} --cloud-nodes 1")
         .assertNotContains("ERROR");
     runFail(
-            "solr assert --cloud-nodes 2 --solr-url http://localhost:${SOLR_PORT} --timeout 0"
+            "solr assert --cloud http://localhost:${SOLR_PORT} --cloud-nodes 2 --timeout 0"
                 + " --exitcode")
         .assertExitCode(1);
 
     run("solr start -z localhost:${ZK_PORT} -p ${SOLR2_PORT}");
-    run("solr assert --cloud-nodes 2 --solr-url http://localhost:${SOLR2_PORT} --timeout 5000")
+    run("solr assert --cloud http://localhost:${SOLR2_PORT} --cloud-nodes 2 --timeout 5000")
         .assertNotContains("ERROR");
   }
 }

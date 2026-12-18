@@ -1,5 +1,5 @@
 # See https://github.com/apache/solr/blob/main/dev-docs/changelog.adoc
-title: "bin/solr assert --cloud-nodes N waits until at least N nodes are live in the SolrCloud cluster at --solr-url."
+title: "bin/solr assert --cloud <url> --cloud-nodes N waits until at least N nodes are live in that SolrCloud cluster."
 type: added # added, changed, fixed, deprecated, removed, dependency_update, security, other
 authors:
   - name: Eric Pugh

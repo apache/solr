@@ -165,10 +165,10 @@ public class AssertToolTest extends SolrCloudTestCase {
   }
 
   @Test
-  public void checksForLiveCloudNodesUsingSolrUrl() throws Exception {
+  public void checksForLiveCloudNodes() throws Exception {
     final String[] args =
         new String[] {
-          "assert", "--exitcode", "--cloud-nodes", "1", "--solr-url", getRealSolrBaseUrl()
+          "assert", "--exitcode", "--cloud", getRealSolrBaseUrl(), "--cloud-nodes", "1"
         };
 
     assertEquals(0, runTool(args, AssertTool.class));
@@ -180,10 +180,10 @@ public class AssertToolTest extends SolrCloudTestCase {
         new String[] {
           "assert",
           "--exitcode",
+          "--cloud",
+          getRealSolrBaseUrl(),
           "--cloud-nodes",
           "2",
-          "--solr-url",
-          getRealSolrBaseUrl(),
           "--timeout",
           "0"
         };
@@ -192,23 +192,10 @@ public class AssertToolTest extends SolrCloudTestCase {
   }
 
   @Test
-  public void checksForLiveCloudNodesUsingTheDefaultSolrUrl() throws Exception {
-    System.setProperty("solr.host", cluster.getJettySolrRunner(0).getBaseUrl().getHost());
-    System.setProperty(
-        "solr.port.listen", Integer.toString(cluster.getJettySolrRunner(0).getLocalPort()));
-    System.setProperty("solr.url.scheme", cluster.getJettySolrRunner(0).getBaseUrl().getProtocol());
+  public void cloudNodesRequiresCloud() throws Exception {
     final String[] args = new String[] {"assert", "--exitcode", "--cloud-nodes", "1"};
 
-    assertEquals(0, runTool(args, AssertTool.class));
-  }
-
-  @Test
-  public void checksForLiveCloudNodesUsingSolrUrlProperty() throws Exception {
-    System.setProperty("solr.url", getRealSolrBaseUrl());
-    System.setProperty("solr.port.listen", "1");
-    final String[] args = new String[] {"assert", "--exitcode", "--cloud-nodes", "1"};
-
-    assertEquals(0, runTool(args, AssertTool.class));
+    assertEquals(1, runTool(args, AssertTool.class));
   }
 
   @Test
@@ -222,10 +209,10 @@ public class AssertToolTest extends SolrCloudTestCase {
           new String[] {
             "assert",
             "--exitcode",
+            "--cloud",
+            "http://localhost:" + server.getLocalPort(),
             "--cloud-nodes",
             "1",
-            "--solr-url",
-            "http://localhost:" + server.getLocalPort(),
             "--timeout",
             Long.toString(CLOUD_NODES_TIMEOUT_MS)
           };
@@ -242,7 +229,7 @@ public class AssertToolTest extends SolrCloudTestCase {
   public void rejectsNonPositiveCloudNodeCounts() throws Exception {
     final String[] args =
         new String[] {
-          "assert", "--exitcode", "--cloud-nodes", "0", "--solr-url", getRealSolrBaseUrl()
+          "assert", "--exitcode", "--cloud", getRealSolrBaseUrl(), "--cloud-nodes", "0"
         };
 
     // Reported as a failed assertion, like any other, rather than an unexpected error.

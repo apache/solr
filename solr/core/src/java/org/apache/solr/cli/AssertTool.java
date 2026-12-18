@@ -58,7 +58,7 @@ import org.slf4j.LoggerFactory;
       "  bin/solr assert --not-root",
       "",
       "  # Assert at least 3 SolrCloud nodes are live before continuing",
-      "  bin/solr assert --cloud-nodes 3 --solr-url http://localhost:8983 --timeout 60000"
+      "  bin/solr assert --cloud http://localhost:8983 --cloud-nodes 3 --timeout 60000"
     })
 public class AssertTool extends ToolBase {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
@@ -215,8 +215,8 @@ public class AssertTool extends ToolBase {
   private static final Option CLOUD_NODES_OPTION =
       Option.builder()
           .desc(
-              "Asserts that at least <N> Solr nodes are live in the SolrCloud cluster reachable via"
-                  + " --solr-url. Default timeout is 1000ms.")
+              "With --cloud, also asserts that at least <N> Solr nodes are live in that cluster."
+                  + " Default timeout is 1000ms.")
           .longOpt("cloud-nodes")
           .hasArg()
           .type(Integer.class)
@@ -290,7 +290,10 @@ public class AssertTool extends ToolBase {
     /** Asserts that Solr on the given URL is NOT running in cloud mode. */
     record NotCloudMode(String url) implements Assertion {}
 
-    /** Asserts that at least {@code expectedNodes} nodes are live in the SolrCloud cluster. */
+    /**
+     * {@code --cloud url --cloud-nodes N}: asserts that at least {@code expectedNodes} nodes are
+     * live in the SolrCloud cluster at {@code url}, which implies {@link CloudMode}.
+     */
     record CloudNodes(String url, int expectedNodes) implements Assertion {}
   }
 
@@ -391,15 +394,9 @@ public class AssertTool extends ToolBase {
       names = "--cloud-nodes",
       paramLabel = "N",
       description =
-          "Asserts that at least <N> Solr nodes are live in the SolrCloud cluster reachable via"
-              + " --solr-url. Default timeout is 1000ms.")
+          "With --cloud, also asserts that at least <N> Solr nodes are live in that cluster."
+              + " Default timeout is 1000ms.")
   private Integer cloudNodesOpt;
-
-  @picocli.CommandLine.Option(
-      names = "--solr-url",
-      paramLabel = "<solrUrl>",
-      description = "Solr URL to use for --cloud-nodes; defaults to the configured local Solr URL.")
-  private String solrUrlOpt;
 
   @picocli.CommandLine.Option(
       names = "--message",
@@ -443,7 +440,6 @@ public class AssertTool extends ToolBase {
         .addOptionGroup(DIRECTORY_OPTION)
         .addOptionGroup(CLOUD_OPTION)
         .addOption(CLOUD_NODES_OPTION)
-        .addOption(CommonCLIOptions.SOLR_URL_OPTION)
         .addOption(MESSAGE_OPTION)
         .addOption(TIMEOUT_OPTION)
         .addOption(EXIT_CODE_OPTION)
@@ -516,18 +512,14 @@ public class AssertTool extends ToolBase {
     if (cli.hasOption(IS_NOT_RUNNING_ON_OPTION)) {
       assertions.add(new Assertion.SolrNotRunning(cli.getOptionValue(IS_NOT_RUNNING_ON_OPTION)));
     }
-    if (cli.hasOption(IS_CLOUD_OPTION)) {
+    if (cli.hasOption(CLOUD_NODES_OPTION)) {
+      int expectedNodes = cli.getParsedOptionValue(CLOUD_NODES_OPTION);
+      assertions.add(new Assertion.CloudNodes(cli.getOptionValue(IS_CLOUD_OPTION), expectedNodes));
+    } else if (cli.hasOption(IS_CLOUD_OPTION)) {
       assertions.add(new Assertion.CloudMode(cli.getOptionValue(IS_CLOUD_OPTION)));
     }
     if (cli.hasOption(IS_NOT_CLOUD_OPTION)) {
       assertions.add(new Assertion.NotCloudMode(cli.getOptionValue(IS_NOT_CLOUD_OPTION)));
-    }
-    if (cli.hasOption(CLOUD_NODES_OPTION)) {
-      String solrUrl =
-          CLIUtils.getCliOptionOrPropValue(
-              cli, CommonCLIOptions.SOLR_URL_OPTION, "solr.url", CLIUtils.getDefaultSolrUrl());
-      int expectedNodes = cli.getParsedOptionValue(CLOUD_NODES_OPTION);
-      assertions.add(new Assertion.CloudNodes(solrUrl, expectedNodes));
     }
     return runAssert(
         new AssertParams(
@@ -567,7 +559,7 @@ public class AssertTool extends ToolBase {
             case Assertion.NotCloudMode(String url) ->
                 assertSolrNotRunningInCloudMode(CLIUtils.normalizeSolrUrl(url), credentials);
             case Assertion.CloudNodes(String url, int expectedNodes) ->
-                assertCloudNodes(CLIUtils.normalizeSolrUrl(url), expectedNodes, credentials);
+                assertCloudNodes(url, expectedNodes, credentials);
           };
     }
     return ret;
@@ -665,9 +657,13 @@ public class AssertTool extends ToolBase {
    * are live, or {@link #timeoutMs} elapses.
    */
   public int assertCloudNodes(String url, int expectedNodes, String credentials) throws Exception {
+    if (url == null) {
+      return exitOrException("--cloud-nodes requires --cloud <url>");
+    }
     if (expectedNodes < 1) {
       return exitOrException("--cloud-nodes must be a positive integer");
     }
+    url = CLIUtils.normalizeSolrUrl(url);
     TimeOut timeout = new TimeOut(timeoutMs, TimeUnit.MILLISECONDS, TimeSource.NANO_TIME);
     int numLiveNodes = 0;
     Exception lastFailure = null;
@@ -824,16 +820,14 @@ public class AssertTool extends ToolBase {
     if (runningOptions != null && runningOptions.notStartedUrl != null) {
       assertions.add(new Assertion.SolrNotRunning(runningOptions.notStartedUrl));
     }
-    if (cloudOptions != null && cloudOptions.cloudUrl != null) {
-      assertions.add(new Assertion.CloudMode(cloudOptions.cloudUrl));
+    String cloudUrl = cloudOptions != null ? cloudOptions.cloudUrl : null;
+    if (cloudNodesOpt != null) {
+      assertions.add(new Assertion.CloudNodes(cloudUrl, cloudNodesOpt));
+    } else if (cloudUrl != null) {
+      assertions.add(new Assertion.CloudMode(cloudUrl));
     }
     if (cloudOptions != null && cloudOptions.notCloudUrl != null) {
       assertions.add(new Assertion.NotCloudMode(cloudOptions.notCloudUrl));
-    }
-    if (cloudNodesOpt != null) {
-      // CliDefaultValueProvider already fills solrUrlOpt from solr.url.
-      String solrUrl = solrUrlOpt != null ? solrUrlOpt : CLIUtils.getDefaultSolrUrl();
-      assertions.add(new Assertion.CloudNodes(solrUrl, cloudNodesOpt));
     }
 
     try {
