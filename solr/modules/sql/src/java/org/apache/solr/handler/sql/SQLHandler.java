@@ -17,12 +17,15 @@
 package org.apache.solr.handler.sql;
 
 import java.io.IOException;
+import java.io.Reader;
+import java.io.StringWriter;
 import java.lang.invoke.MethodHandles;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
@@ -31,6 +34,7 @@ import org.apache.solr.client.solrj.io.Tuple;
 import org.apache.solr.client.solrj.io.comp.StreamComparator;
 import org.apache.solr.client.solrj.io.stream.ExceptionStream;
 import org.apache.solr.client.solrj.io.stream.TupleStream;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
@@ -43,6 +47,7 @@ import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.security.AuthorizationContext;
 import org.apache.solr.security.PermissionNameProvider;
+import org.apache.solr.util.ContentStream;
 import org.apache.solr.util.plugin.SolrCoreAware;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -74,6 +79,9 @@ public class SQLHandler extends RequestHandlerBase
           "timeZone",
           "locale");
 
+  /** Content types of a request body that holds the SQL statement. */
+  static final Set<String> STATEMENT_BODY_CONTENT_TYPES = Set.of("application/sql", "text/plain");
+
   private boolean isCloud = false;
 
   @Override
@@ -95,11 +103,11 @@ public class SQLHandler extends RequestHandlerBase
 
   @Override
   public void handleRequestBody(SolrQueryRequest req, SolrQueryResponse rsp) throws Exception {
+    String sql = getStatement(req);
     ModifiableSolrParams params = new ModifiableSolrParams(req.getParams());
     params = adjustParams(params);
     req.setParams(params);
 
-    String sql = params.get("stmt");
     // Set defaults for parameters
     params.set("numWorkers", params.getInt("numWorkers", 1));
     params.set("aggregationMode", params.get("aggregationMode", "facet"));
@@ -221,6 +229,50 @@ public class SQLHandler extends RequestHandlerBase
       }
       return tuple;
     }
+  }
+
+  /**
+   * Returns the statement from the {@code stmt} parameter, or from a request body with a content
+   * type in {@link #STATEMENT_BODY_CONTENT_TYPES}.
+   */
+  static String getStatement(SolrQueryRequest req) throws IOException {
+    String stmt = req.getParams().get("stmt");
+    ContentStream body = null;
+    Iterable<ContentStream> streams = req.getContentStreams();
+    if (streams != null) {
+      for (ContentStream stream : streams) {
+        if (isStatementBody(stream.getContentType())) {
+          if (body != null) {
+            throw new SolrException(
+                SolrException.ErrorCode.BAD_REQUEST, "Only one SQL statement body is allowed");
+          }
+          body = stream;
+        }
+      }
+    }
+    if (body == null) {
+      return stmt;
+    }
+    if (stmt != null) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST,
+          "Send the SQL statement either as the 'stmt' parameter or as the request body, not both");
+    }
+    try (Reader reader = body.getReader()) {
+      StringWriter writer = new StringWriter();
+      reader.transferTo(writer);
+      String sql = writer.toString();
+      return sql.isBlank() ? null : sql;
+    }
+  }
+
+  private static boolean isStatementBody(String contentType) {
+    if (contentType == null) {
+      return false;
+    }
+    int idx = contentType.indexOf(';');
+    String mimeType = idx < 0 ? contentType : contentType.substring(0, idx);
+    return STATEMENT_BODY_CONTENT_TYPES.contains(mimeType.trim().toLowerCase(Locale.ROOT));
   }
 
   static Set<String> allowedConnectionParams() {
