@@ -1,0 +1,9 @@
+title: >
+  A replica no longer skips peer sync when only a few updates are missing (fewer
+  than ~20% of numRecordsToKeep). Previously, this would trigger a full index copy.
+type: fixed
+authors:
+  - name: Marten Kenbeek
+links:
+  - name: SOLR-18756
+    url: https://issues.apache.org/jira/browse/SOLR-18756
