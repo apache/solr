@@ -168,7 +168,8 @@ The maximum number of child documents to be returned underneath the document bei
 |===
 +
 The order of the matched child documents, by fields or functions, as the `sort` request parameter takes it, for example `[child childFilter='/skus/*:*' sort='price_i asc' limit=3]`.
-Sorting by `score` is not supported: a `childFilter` does not score.
+Sorting by `score` orders the children by how well they match the `childFilter`, which it then requires: for example `[child childFilter='name_t:red' sort='score desc' limit=1]` returns the best matching child of each document.
+The children are scored only for a `sort` that reads the score.
 In a hierarchy, each list of children is in `sort` order; a parent returned only because a descendant matched takes the place of its best ranked descendant.
 
 `start`::

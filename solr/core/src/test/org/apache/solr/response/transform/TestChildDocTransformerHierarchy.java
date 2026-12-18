@@ -196,7 +196,8 @@ public class TestChildDocTransformerHierarchy extends SolrTestCaseJ4 {
       }
       for (Node result : results) {
         String color = COLORS[random().nextInt(COLORS.length)];
-        String filter = (random().nextBoolean() ? "{!cache=false}" : "") + "color_s:" + color;
+        boolean uncached = random().nextBoolean();
+        String filter = (uncached ? "{!cache=false}" : "") + "color_s:" + color;
         Comparator<Node> order = null;
         String params = "";
         int start = 0;
@@ -206,8 +207,16 @@ public class TestChildDocTransformerHierarchy extends SolrTestCaseJ4 {
           order = Comparator.comparingInt(node -> descending ? -node.id : node.id);
           start = random().nextInt(4);
           limit = 1 + random().nextInt(5);
+          String sortField = "id_i";
+          if (random().nextBoolean()) {
+            // the same matches, scored in proportion to their id: by score is by id
+            filter = "{!boost b=id_i" + (uncached ? " cache=false" : "") + "}color_s:" + color;
+            sortField = "score";
+          }
           params =
-              " sort='id_i "
+              " sort='"
+                  + sortField
+                  + " "
                   + (descending ? "desc" : "asc")
                   + "' start="
                   + start
@@ -407,7 +416,7 @@ public class TestChildDocTransformerHierarchy extends SolrTestCaseJ4 {
   @Test
   public void testSortAndStartRefusals() {
     assertQEx(
-        "a childFilter does not score",
+        "without a childFilter there is nothing to score by",
         sortRequest("sort='score desc'"),
         SolrException.ErrorCode.BAD_REQUEST);
     assertQEx(
