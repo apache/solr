@@ -41,6 +41,10 @@ import org.apache.solr.security.PermissionNameProvider;
  * <p>Delegates to the core's handler at {@code /sql}, which lives in the {@code sql} module and is
  * loaded lazily, so this resource is registered for every core rather than by the handler. The
  * response is written by the v1 {@code json} writer, so it matches v1 {@code /sql}.
+ *
+ * <p>Solr SQL is read-only, so this requires only {@code READ_PERM}: there is no DDL parser ({@code
+ * calcite-server} is not shipped), and Solr's tables are not modifiable, so INSERT, UPDATE, DELETE
+ * and MERGE fail to plan.
  */
 public class SqlAPI extends JerseyResource implements SqlApi {
 
