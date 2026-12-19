@@ -14,9 +14,22 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+package org.apache.solr.client.api.endpoint;
 
-package org.apache.solr.client.solrj.request.beans;
+import io.swagger.v3.oas.annotations.Operation;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.QueryParam;
+import org.apache.solr.client.api.model.CoreUpdateBufferResponse;
 
-import org.apache.solr.common.util.ReflectMapWriter;
-
-public class RequestBufferUpdatesPayload implements ReflectMapWriter {}
+@Path("/cores/{coreName}/request-buffer-updates")
+public interface RequestBufferUpdatesApi {
+  @POST
+  @Operation(
+      summary = "Request that a core buffer its updates.",
+      description = "Requires a SolrCloud core with an update log.",
+      tags = {"cores"})
+  CoreUpdateBufferResponse requestBufferUpdates(
+      @PathParam("coreName") String coreName, @QueryParam("async") String asyncId) throws Exception;
+}

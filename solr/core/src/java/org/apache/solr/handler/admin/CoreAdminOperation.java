@@ -62,10 +62,11 @@ import org.apache.solr.handler.admin.api.CreateCore;
 import org.apache.solr.handler.admin.api.GetNodeCommandStatus;
 import org.apache.solr.handler.admin.api.ReloadCore;
 import org.apache.solr.handler.admin.api.RenameCore;
+import org.apache.solr.handler.admin.api.RequestApplyCoreUpdates;
+import org.apache.solr.handler.admin.api.RequestBufferUpdates;
 import org.apache.solr.handler.admin.api.SwapCores;
 import org.apache.solr.handler.admin.api.UnloadCore;
 import org.apache.solr.handler.api.V2ApiUtils;
-import org.apache.solr.update.UpdateLog;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -171,30 +172,23 @@ public enum CoreAdminOperation implements CoreAdminOp {
   REQUESTBUFFERUPDATES_OP(
       REQUESTBUFFERUPDATES,
       it -> {
-        SolrParams params = it.req.getParams();
-        String cname = params.required().get(CoreAdminParams.NAME);
-        log().info("Starting to buffer updates on core:" + cname);
-
-        try (SolrCore core = it.handler.coreContainer.getCore(cname)) {
-          if (core == null)
-            throw new SolrException(ErrorCode.BAD_REQUEST, "Core [" + cname + "] does not exist");
-          UpdateLog updateLog = core.getUpdateHandler().getUpdateLog();
-          if (updateLog.getState() != UpdateLog.State.ACTIVE) {
-            throw new SolrException(
-                ErrorCode.SERVER_ERROR, "Core " + cname + " not in active state");
-          }
-          updateLog.bufferUpdates();
-          it.rsp.add("core", cname);
-          it.rsp.add("status", "BUFFERING");
-        } catch (Throwable e) {
-          if (e instanceof SolrException) throw (SolrException) e;
-          else
-            throw new SolrException(ErrorCode.SERVER_ERROR, "Could not start buffering updates", e);
+        try {
+          RequestBufferUpdates.invokeWithV1Params(
+              it.handler.coreContainer, it.handler.getCoreAdminAsyncTracker(), it.req, it.rsp);
         } finally {
-          if (it.req != null) it.req.close();
+          it.req.close();
         }
       }),
-  REQUESTAPPLYUPDATES_OP(REQUESTAPPLYUPDATES, new RequestApplyUpdatesOp()),
+  REQUESTAPPLYUPDATES_OP(
+      REQUESTAPPLYUPDATES,
+      it -> {
+        try {
+          RequestApplyCoreUpdates.invokeWithV1Params(
+              it.handler.coreContainer, it.handler.getCoreAdminAsyncTracker(), it.req, it.rsp);
+        } finally {
+          it.req.close();
+        }
+      }),
 
   REQUESTSTATUS_OP(
       REQUESTSTATUS,
