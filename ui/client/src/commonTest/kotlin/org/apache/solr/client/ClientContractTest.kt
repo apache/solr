@@ -89,13 +89,13 @@ class ClientContractTest {
             assertEquals(8984, request.url.port)
             respond(body, headers = headersOf(HttpHeaders.ContentType, "application/json"))
         }) {
-            defaultRequest { url("http://example.test:8984/") }
+            defaultRequest { url("http://example.test:8984/"); bearerAuth("token") }
             install(ContentNegotiation) { json(ApiClient.JSON_DEFAULT) }
         }
         try {
-            val properties = NodeApi("/api/", client).getNodeProperties { bearerAuth("token") }.body()
+            val properties = NodeApi("/api/", client).getNodeProperties().body()
             assertEquals("21", properties.systemProperties!!["java.version"])
-            val configsets = ConfigsetsApi("/api/", client).listConfigSet { bearerAuth("token") }.body()
+            val configsets = ConfigsetsApi("/api/", client).listConfigSet().body()
             assertEquals(listOf("a", "b"), configsets.configSets)
         } finally { client.close() }
     }

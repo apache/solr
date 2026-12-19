@@ -78,9 +78,7 @@ tasks.named('buildKotlinClient') {
   generateModelTests.set(false)
   globalProperties.set([apis: '', models: '',
       supportingFiles: ['ApiClient.kt', 'HttpResponse.kt', 'RequestConfig.kt', 'RequestMethod.kt',
-                       'ApiAbstractions.kt', 'PartConfig.kt', 'OctetByteArray.kt', 'Base64ByteArray.kt',
-                       'ApiKeyAuth.kt', 'Authentication.kt', 'HttpBasicAuth.kt', 'HttpBearerAuth.kt',
-                       'OAuth.kt'].join(','),
+                       'ApiAbstractions.kt', 'PartConfig.kt', 'OctetByteArray.kt', 'Base64ByteArray.kt'].join(','),
       apiDocs: 'false', modelDocs: 'false'])
   configOptions.set([dateLibrary: 'string',
                      omitGradleWrapper: 'true', hideGenerationTimestamp: 'true'])

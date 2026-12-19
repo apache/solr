@@ -37,8 +37,6 @@ kotlin {
             dependencies {
                 api(project.dependencies.platform(libs.ktor.bom))
                 api(libs.ktor.client.core)
-                implementation(libs.ktor.client.contentNegotiation)
-                implementation(libs.ktor.client.serialization.json)
                 api(libs.kotlinx.serialization.json)
             }
         }
@@ -46,6 +44,8 @@ kotlin {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
             implementation(libs.ktor.client.mock)
+            implementation(libs.ktor.client.contentNegotiation)
+            implementation(libs.ktor.client.serialization.json)
         }
     }
 }

@@ -21,9 +21,6 @@ import io.ktor.util.reflect.TypeInfo
 import io.ktor.util.reflect.typeInfo
 import io.ktor.client.plugins.expectSuccess
 import io.ktor.client.HttpClient
-import io.ktor.client.HttpClientConfig
-import io.ktor.client.engine.HttpClientEngine
-import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.*
 import io.ktor.client.request.forms.FormDataContent
 import io.ktor.client.request.forms.MultiPartFormDataContent
@@ -31,56 +28,17 @@ import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
-import io.ktor.serialization.kotlinx.json.json
 import io.ktor.http.*
 import io.ktor.http.content.PartData
 import io.ktor.http.contentType
 import kotlin.Unit
 import kotlinx.serialization.json.Json
 
-import {{packageName}}.auth.*
-
+/** Sends requests through the supplied client; the caller configures and closes it. */
 {{#nonPublicApi}}internal {{/nonPublicApi}}{{^nonPublicApi}}{{#explicitApi}}public {{/explicitApi}}{{/nonPublicApi}}open class ApiClient(
-        private val baseUrl: String
+        private val baseUrl: String,
+        private val httpClient: HttpClient,
 ) {
-
-    private lateinit var client: HttpClient
-
-    {{^nonPublicApi}}{{#explicitApi}}public {{/explicitApi}}{{/nonPublicApi}}constructor(
-        baseUrl: String,
-        httpClientEngine: HttpClientEngine?,
-        httpClientConfig: ((HttpClientConfig<*>) -> Unit)? = null,
-        jsonBlock: Json,
-    ) : this(baseUrl = baseUrl) {
-        val clientConfig: (HttpClientConfig<*>) -> Unit by lazy {
-            {
-                it.install(ContentNegotiation) { json(jsonBlock) }
-                httpClientConfig?.invoke(it)
-            }
-        }
-
-        client = httpClientEngine?.let { HttpClient(it, clientConfig) } ?: HttpClient(clientConfig)
-    }
-
-    {{^nonPublicApi}}{{#explicitApi}}public {{/explicitApi}}{{/nonPublicApi}}constructor(
-        baseUrl: String,
-        httpClient: HttpClient
-    ): this(baseUrl = baseUrl) {
-        this.client = httpClient
-    }
-
-    {{#hasAuthMethods}}
-    private val authentications: kotlin.collections.Map<String, Authentication> by lazy {
-        mapOf({{#authMethods}}{{#isBasic}}{{#isBasicBasic}}
-                "{{name}}" to HttpBasicAuth(){{/isBasicBasic}}{{#isBasicBearer}}
-                "{{name}}" to HttpBearerAuth("{{scheme}}"){{/isBasicBearer}}{{/isBasic}}{{#isApiKey}}
-                "{{name}}" to ApiKeyAuth({{#isKeyInHeader}}"header"{{/isKeyInHeader}}{{^isKeyInHeader}}"query"{{/isKeyInHeader}}, "{{keyParamName}}"){{/isApiKey}}{{#isOAuth}}
-                "{{name}}" to OAuth(){{/isOAuth}}{{^-last}}, {{/-last}}{{/authMethods}})
-    }
-    {{/hasAuthMethods}}
-    {{^hasAuthMethods}}
-    private val authentications: kotlin.collections.Map<String, Authentication>? = null
-    {{/hasAuthMethods}}
 
     {{#nonPublicApi}}internal {{/nonPublicApi}}{{^nonPublicApi}}{{#explicitApi}}public {{/explicitApi}}{{/nonPublicApi}}companion object {
         {{^nonPublicApi}}{{#explicitApi}}public {{/explicitApi}}{{/nonPublicApi}}const val BASE_URL: String = "{{{basePath}}}"
@@ -93,100 +51,29 @@ import {{packageName}}.auth.*
         protected val UNSAFE_HEADERS: List<String> = listOf(HttpHeaders.ContentType)
     }
 
-    /**
-     * Set the username for the first HTTP basic authentication.
-     *
-     * @param username Username
-     */
-    {{^nonPublicApi}}{{#explicitApi}}public {{/explicitApi}}{{/nonPublicApi}}fun setUsername(username: String) {
-        val auth = authentications?.values?.firstOrNull { it is HttpBasicAuth } as HttpBasicAuth?
-                ?: throw Exception("No HTTP basic authentication configured")
-        auth.username = username
+    protected suspend fun <T: Any?> multipartFormRequest(requestConfig: RequestConfig<T>, body: kotlin.collections.List<PartData>?, requestBuilder: HttpRequestBuilder.() -> Unit = {}): HttpResponse {
+        return request(requestConfig, MultiPartFormDataContent(body ?: listOf()), requestBuilder)
     }
 
-    /**
-     * Set the password for the first HTTP basic authentication.
-     *
-     * @param password Password
-     */
-    {{^nonPublicApi}}{{#explicitApi}}public {{/explicitApi}}{{/nonPublicApi}}fun setPassword(password: String) {
-        val auth = authentications?.values?.firstOrNull { it is HttpBasicAuth } as HttpBasicAuth?
-                ?: throw Exception("No HTTP basic authentication configured")
-        auth.password = password
-    }
-
-    /**
-     * Set the API key value for the first API key authentication.
-     *
-     * @param apiKey API key
-     * @param paramName The name of the API key parameter, or null or set the first key.
-     */
-    {{^nonPublicApi}}{{#explicitApi}}public {{/explicitApi}}{{/nonPublicApi}}fun setApiKey(apiKey: String, paramName: String? = null) {
-        val auth = authentications?.values?.firstOrNull { it is ApiKeyAuth && (paramName == null || paramName == it.paramName)} as ApiKeyAuth?
-                ?: throw Exception("No API key authentication configured")
-        auth.apiKey = apiKey
-    }
-
-    /**
-     * Set the API key prefix for the first API key authentication.
-     *
-     * @param apiKeyPrefix API key prefix
-     * @param paramName The name of the API key parameter, or null or set the first key.
-     */
-    {{^nonPublicApi}}{{#explicitApi}}public {{/explicitApi}}{{/nonPublicApi}}fun setApiKeyPrefix(apiKeyPrefix: String, paramName: String? = null) {
-        val auth = authentications?.values?.firstOrNull { it is ApiKeyAuth && (paramName == null || paramName == it.paramName) } as ApiKeyAuth?
-                ?: throw Exception("No API key authentication configured")
-        auth.apiKeyPrefix = apiKeyPrefix
-    }
-
-    /**
-     * Set the access token for the first OAuth2 authentication.
-     *
-     * @param accessToken Access token
-     */
-    {{^nonPublicApi}}{{#explicitApi}}public {{/explicitApi}}{{/nonPublicApi}}fun setAccessToken(accessToken: String) {
-        val auth = authentications?.values?.firstOrNull { it is OAuth } as OAuth?
-                ?: throw Exception("No OAuth2 authentication configured")
-        auth.accessToken = accessToken
-    }
-
-    /**
-     * Set the access token for the first Bearer authentication.
-     *
-     * @param bearerToken The bearer token.
-     */
-    {{^nonPublicApi}}{{#explicitApi}}public {{/explicitApi}}{{/nonPublicApi}}fun setBearerToken(bearerToken: String) {
-        val auth = authentications?.values?.firstOrNull { it is HttpBearerAuth } as HttpBearerAuth?
-                ?: throw Exception("No Bearer authentication configured")
-        auth.bearerToken = bearerToken
-    }
-
-    protected suspend fun <T: Any?> multipartFormRequest(requestConfig: RequestConfig<T>, body: kotlin.collections.List<PartData>?, authNames: kotlin.collections.List<String>, requestBuilder: HttpRequestBuilder.() -> Unit = {}): HttpResponse {
-        return request(requestConfig, MultiPartFormDataContent(body ?: listOf()), authNames, requestBuilder)
-    }
-
-    protected suspend fun <T: Any?> urlEncodedFormRequest(requestConfig: RequestConfig<T>, body: Parameters?, authNames: kotlin.collections.List<String>, requestBuilder: HttpRequestBuilder.() -> Unit = {}): HttpResponse {
-        return request(requestConfig, FormDataContent(body ?: Parameters.Empty), authNames, requestBuilder)
+    protected suspend fun <T: Any?> urlEncodedFormRequest(requestConfig: RequestConfig<T>, body: Parameters?, requestBuilder: HttpRequestBuilder.() -> Unit = {}): HttpResponse {
+        return request(requestConfig, FormDataContent(body ?: Parameters.Empty), requestBuilder)
     }
 
     protected suspend inline fun <reified T> jsonRequest(
         requestConfig: RequestConfig<*>,
         body: T,
-        authNames: kotlin.collections.List<String>,
         noinline requestBuilder: HttpRequestBuilder.() -> Unit = {},
-    ): HttpResponse = request(requestConfig, body, authNames, requestBuilder, typeInfo<T>())
+    ): HttpResponse = request(requestConfig, body, requestBuilder, typeInfo<T>())
 
     protected suspend fun request(
         requestConfig: RequestConfig<*>,
         body: Any? = null,
-        authNames: kotlin.collections.List<String>,
         requestBuilder: HttpRequestBuilder.() -> Unit = {},
         bodyType: TypeInfo? = null,
     ): HttpResponse {
-        requestConfig.updateForAuth(authNames)
         val headers = requestConfig.headers
 
-        return client.request {
+        return httpClient.request {
             this.url {
                 this.takeFrom(URLBuilder(baseUrl))
                 appendPath(requestConfig.path.trimStart('/').split('/'))
@@ -210,13 +97,6 @@ import {{packageName}}.auth.*
             }
             requestBuilder()
             expectSuccess = false
-        }
-    }
-
-    private fun RequestConfig<*>.updateForAuth(authNames: kotlin.collections.List<String>) {
-        for (authName in authNames) {
-            val auth = authentications?.get(authName) ?: throw Exception("Authentication undefined: $authName")
-            auth.apply(query, headers)
         }
     }
 
