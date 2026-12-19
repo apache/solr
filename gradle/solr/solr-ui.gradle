@@ -134,6 +134,12 @@ def uiWebResourcesDir = layout.buildDirectory.dir('generated/ui-resources')
 
 // UI module lives at solr/ui — a sibling of webapp under the same root build.
 tasks.register('buildUiFromSource') {
+  dependsOn ':solr:api:buildKotlinClient'
+  inputs.files(fileTree("$rootDir/ui/client") { exclude 'build/**' })
+  inputs.dir(file("$rootDir/solr/api/build/generated/kotlin/src/commonMain/kotlin"))
+  inputs.files(file("$rootDir/ui/settings.gradle.kts"), file("$rootDir/ui/build.gradle.kts"),
+      file("$rootDir/ui/shared/build.gradle.kts"), file("$rootDir/ui/webApp/build.gradle.kts"),
+      file("$rootDir/ui/gradle/libs.versions.toml"), file("$rootDir/gradle/libs.versions.toml"))
   inputs.dir(file("$rootDir/ui/shared/src"))
   inputs.dir(file("$rootDir/ui/webApp/src"))
   outputs.dir(uiFromSourceOutputDir)
