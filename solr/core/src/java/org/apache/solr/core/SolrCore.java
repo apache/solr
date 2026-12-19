@@ -3071,7 +3071,7 @@ public class SolrCore implements SolrInfoBean, Closeable {
    * parameter, attempts to find that one; otherwise return the default writer.
    */
   public final QueryResponseWriter getQueryResponseWriter(SolrQueryRequest request) {
-    return getQueryResponseWriter(request.getParams().get(CommonParams.WT));
+    return ResponseWritersRegistry.getWriter(request.getParams().get(CommonParams.WT), this);
   }
 
   private final PluginBag<QParserPlugin> qParserPlugins =

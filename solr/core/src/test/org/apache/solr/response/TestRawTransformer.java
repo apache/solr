@@ -300,8 +300,82 @@ public class TestRawTransformer extends SolrCloudTestCase {
         strResponse.contains("\"links\":[\""));
   }
 
+  @Test
+  public void testJsonTransformerWithoutWtParam() throws Exception {
+    QueryRequest selectReq =
+        new QueryRequest(
+            new ModifiableSolrParams(
+                Map.of(
+                    "q",
+                    new String[] {"*:*"},
+                    "fl",
+                    new String[] {"subject:[json],links:[json]"},
+                    "indent",
+                    new String[] {"false"})));
+    selectReq.setResponseParser(DEFAULT_WT_STREAM_RESPONSE_PARSER);
+    NamedList<Object> rsp = CLIENT.request(selectReq, "collection1");
+    String strResponse = InputStreamResponseParser.consumeResponseToString(rsp);
+
+    assertTrue(
+        "response does not contain right JSON encoding: " + strResponse,
+        strResponse.contains("\"subject\":{poffL:[{offL:[{oGUID:\"7"));
+    assertTrue(
+        "response (multiValued) does not contain right JSON encoding: " + strResponse,
+        Pattern.compile("\"links\":\\[\\{an_array:\\[1,2,3]},\\s*\\{an_array:\\[4,5,6]}]")
+            .matcher(strResponse)
+            .find());
+
+    QueryRequest rtgReq =
+        new QueryRequest(
+            new ModifiableSolrParams(
+                Map.of(
+                    "id",
+                    new String[] {"0"},
+                    "fl",
+                    new String[] {"subject:[json],links:[json]"},
+                    "indent",
+                    new String[] {"false"})));
+    rtgReq.setPath("/get");
+    rtgReq.setResponseParser(DEFAULT_WT_STREAM_RESPONSE_PARSER);
+    rsp = CLIENT.request(rtgReq, "collection1");
+    strResponse = InputStreamResponseParser.consumeResponseToString(rsp);
+
+    assertTrue(
+        "RTG response does not contain right JSON encoding: " + strResponse,
+        strResponse.contains("\"subject\":{poffL:[{offL:[{oGUID:\"7"));
+    assertTrue(
+        "RTG response (multiValued) does not contain right JSON encoding: " + strResponse,
+        Pattern.compile("\"links\":\\[\\{an_array:\\[1,2,3]},\\s*\\{an_array:\\[4,5,6]}]")
+            .matcher(strResponse)
+            .find());
+
+    QueryRequest emptyWtReq =
+        new QueryRequest(
+            new ModifiableSolrParams(
+                Map.of(
+                    "q",
+                    new String[] {"*:*"},
+                    "wt",
+                    new String[] {""},
+                    "fl",
+                    new String[] {"subject:[json],links:[json]"},
+                    "indent",
+                    new String[] {"false"})));
+    emptyWtReq.setResponseParser(EMPTY_WT_STREAM_RESPONSE_PARSER);
+    rsp = CLIENT.request(emptyWtReq, "collection1");
+    strResponse = InputStreamResponseParser.consumeResponseToString(rsp);
+
+    assertTrue(
+        "empty wt response does not contain right JSON encoding: " + strResponse,
+        strResponse.contains("\"subject\":{poffL:[{offL:[{oGUID:\"7"));
+  }
+
   private static final InputStreamResponseParser XML_STREAM_RESPONSE_PARSER =
       new InputStreamResponseParser("xml");
   private static final InputStreamResponseParser JSON_STREAM_RESPONSE_PARSER =
       new InputStreamResponseParser("json");
+  private static final InputStreamResponseParser DEFAULT_WT_STREAM_RESPONSE_PARSER =
+      new InputStreamResponseParser(null);
+  private static final InputStreamResponseParser EMPTY_WT_STREAM_RESPONSE_PARSER =
+      new InputStreamResponseParser("");
 }

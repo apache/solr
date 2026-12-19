@@ -1,0 +1,10 @@
+title: >
+  SolrCore.getQueryResponseWriter(SolrQueryRequest) now falls back to the default JSON response
+  writer when the wt parameter is omitted, fixing [geo] NPE and skipped [json] document
+  transformers.
+type: fixed
+authors:
+  - name: Pavan Solanki
+links:
+  - name: SOLR-18742
+    url: https://issues.apache.org/jira/browse/SOLR-18742

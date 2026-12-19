@@ -245,9 +245,13 @@ public class EmbeddedSolrServer extends SolrClient {
     if (responseParser == null) {
       responseParser = new JavaBinResponseParser();
     }
-    var addParams = SolrParams.of(CommonParams.WT, responseParser.getWriterType());
-    addParams = SolrParams.wrapDefaults(addParams, responseParser.getAdditionalRequestParams());
-    return SolrParams.wrapDefaults(addParams, params);
+    var addParams = responseParser.getAdditionalRequestParams();
+    var writerType = responseParser.getWriterType();
+    if (writerType != null) {
+      addParams = SolrParams.wrapDefaults(SolrParams.of(CommonParams.WT, writerType), addParams);
+    }
+    var merged = SolrParams.wrapDefaults(addParams, params);
+    return merged != null ? merged : SolrParams.of();
   }
 
   private NamedList<Object> writeResponse(
