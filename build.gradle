@@ -92,6 +92,8 @@ ext {
   }
   // snapshot build marker used in scripts.
   snapshotBuild = version.contains("SNAPSHOT")
+  // an explicitly given release version, as the release scripts do.
+  releaseBuild = propertyOrDefault('version.release', null) != null
 
   // Build timestamp.
   def tstamp = ZonedDateTime.now()
