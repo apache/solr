@@ -65,6 +65,51 @@ public class ParsingFieldUpdateProcessorsTest extends UpdateProcessorTestBase {
     assertQ(req("id:9"), "//date[@name='date_dt'][.='" + dateString + "']");
   }
 
+  public void testParseDateInAtomicUpdateOperations() throws Exception {
+    IndexSchema schema = h.getCore().getLatestSchema();
+    assertNotNull(schema.getFieldOrNull("date_dt")); // should match "*_dt" dynamic field
+    String dateString = "2010-11-12T13:14:15.168Z";
+    SolrInputDocument d =
+        processAdd(
+            "parse-date-no-run-processor",
+            doc(
+                f("id", "9100"),
+                f("date_dt", Map.of("set", dateString)),
+                f("dates_dt", Map.of("add", dateString)),
+                f("count_i", Map.of("inc", 1)),
+                f("name_s", Map.of("set", dateString))));
+    assertNotNull(d);
+
+    Date parsed = Date.from(Instant.parse(dateString));
+    assertEquals(Map.of("set", parsed), d.getFieldValue("date_dt"));
+    assertEquals(Map.of("add", parsed), d.getFieldValue("dates_dt"));
+
+    // other operations are untouched
+    assertEquals(Map.of("inc", 1), d.getFieldValue("count_i"));
+
+    // the processor only mutates fields it selects: a string field keeps the string
+    // (selected by the default selector only when it does not exist in the schema or is a date)
+    assertEquals(Map.of("set", dateString), d.getFieldValue("name_s"));
+  }
+
+  public void testParseDateAtomicOperationsAllOrNone() throws Exception {
+    String dateString = "2010-11-12T13:14:15.168Z";
+    Map<String, String> ops = new LinkedHashMap<>();
+    ops.put("set", dateString);
+    ops.put("add", "not-a-date");
+    SolrInputDocument d =
+        processAdd("parse-date-no-run-processor", doc(f("id", "9101"), f("dates_dt", ops)));
+    assertEquals(ops, d.getFieldValue("dates_dt"));
+  }
+
+  public void testParseDateInChildOfAtomicOperation() throws Exception {
+    String dateString = "2010-11-12T13:14:15.168Z";
+    SolrInputDocument child = doc(f("id", "9103"), f("date_dt", dateString));
+    processAdd(
+        "parse-date-no-run-processor", doc(f("id", "9102"), f("reviews", Map.of("add", child))));
+    assertEquals(Instant.parse(dateString), ((Date) child.getFieldValue("date_dt")).toInstant());
+  }
+
   public void testParseTrieDateRoundTrip() throws Exception {
     IndexSchema schema = h.getCore().getLatestSchema();
     assertNotNull(schema.getFieldOrNull("date_tdt")); // should match "*_tdt" dynamic field
