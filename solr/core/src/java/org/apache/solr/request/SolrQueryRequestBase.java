@@ -193,7 +193,9 @@ public class SolrQueryRequestBase implements SolrQueryRequest, Closeable {
     if (userPrincipalName == null) {
       return null;
     }
-    return new LocalPrincipal(userPrincipalName);
+    return PKIAuthenticationPlugin.NODE_IS_USER.equals(userPrincipalName)
+        ? PKIAuthenticationPlugin.CLUSTER_MEMBER_NODE
+        : new LocalPrincipal(userPrincipalName);
   }
 
   /**

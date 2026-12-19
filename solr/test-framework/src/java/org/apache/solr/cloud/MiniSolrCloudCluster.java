@@ -20,13 +20,15 @@ import jakarta.servlet.Filter;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.lang.invoke.MethodHandles;
-import java.net.URL;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -91,14 +93,29 @@ import org.slf4j.LoggerFactory;
 public class MiniSolrCloudCluster implements SolrBackend {
 
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
-  private static final URL PRE_GENERATED_PRIVATE_KEY_URL =
-      MiniSolrCloudCluster.class.getClassLoader().getResource("cryptokeys/priv_key512_pkcs8.pem");
-  private static final URL PRE_GENERATED_PUBLIC_KEY_URL =
-      MiniSolrCloudCluster.class.getClassLoader().getResource("cryptokeys/pub_key512.der");
+  private static final Path PRE_GENERATED_KEY_DIR = generateKeyPair();
 
   public static final String TEST_URL_ALLOW_LIST = SolrTestCaseJ4.TEST_URL_ALLOW_LIST;
 
   public static final int DEFAULT_TIMEOUT = 30;
+
+  /** One key pair per JVM, shared by all nodes, since generating one per node is slow. */
+  private static Path generateKeyPair() {
+    try {
+      KeyPairGenerator keyGen = KeyPairGenerator.getInstance("RSA");
+      keyGen.initialize(2048);
+      KeyPair keyPair = keyGen.genKeyPair();
+      Path dir = Files.createTempDirectory("solr-pki-test-keys");
+      Path privateKey = dir.resolve("priv_key.pem");
+      Path publicKey = dir.resolve("pub_key.der");
+      Files.writeString(
+          privateKey, Base64.getMimeEncoder().encodeToString(keyPair.getPrivate().getEncoded()));
+      Files.write(publicKey, keyPair.getPublic().getEncoded());
+      return dir;
+    } catch (Exception e) {
+      throw new IllegalStateException("Could not generate PKI test key pair", e);
+    }
+  }
 
   public static final String DEFAULT_CLOUD_SOLR_XML =
       "<solr>\n"
@@ -129,14 +146,10 @@ public class MiniSolrCloudCluster implements SolrBackend {
           + "    <str name=\"zkCredentialsProvider\">${zkCredentialsProvider:org.apache.solr.common.cloud.DefaultZkCredentialsProvider}</str> \n"
           + "    <str name=\"zkACLProvider\">${zkACLProvider:org.apache.solr.common.cloud.DefaultZkACLProvider}</str> \n"
           + "    <str name=\"pkiHandlerPrivateKeyPath\">${pkiHandlerPrivateKeyPath:"
-          + (PRE_GENERATED_PRIVATE_KEY_URL != null
-              ? PRE_GENERATED_PRIVATE_KEY_URL.toExternalForm()
-              : "")
+          + PRE_GENERATED_KEY_DIR.resolve("priv_key.pem").toUri()
           + "}</str> \n"
           + "    <str name=\"pkiHandlerPublicKeyPath\">${pkiHandlerPublicKeyPath:"
-          + (PRE_GENERATED_PUBLIC_KEY_URL != null
-              ? PRE_GENERATED_PUBLIC_KEY_URL.toExternalForm()
-              : "")
+          + PRE_GENERATED_KEY_DIR.resolve("pub_key.der").toUri()
           + "}</str> \n"
           + "  </solrcloud>\n"
           +
