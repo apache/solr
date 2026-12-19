@@ -17,6 +17,7 @@
 
 package org.apache.solr.handler.admin.api;
 
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -32,7 +33,6 @@ import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.schema.SchemaMetadata;
 import org.junit.Before;
 import org.junit.Test;
-import org.mockito.ArgumentCaptor;
 
 /** Unit tests for {@link GetSchemaField} */
 @SuppressWarnings("unchecked")
@@ -139,30 +139,33 @@ public class GetSchemaFieldsAPITest extends SolrTestCaseJ4 {
   }
 
   @Test
-  public void testPassesMetadataParametersToIndexSchema() {
+  public void testMetadataArgumentsOverrideRequestParams() {
     final var requestParams = new ModifiableSolrParams();
-    requestParams.set("fl", "id");
-    // a lenient boolean the request already has, which Jersey would bind as false
-    requestParams.set(SchemaMetadata.SHOW_SOLR_METADATA, "on");
-    api = new GetSchemaField(mockSchema, requestParams);
-    final var passedParams = ArgumentCaptor.forClass(SolrParams.class);
-    when(mockSchema.getNamedPropertyValues(eq("fields"), passedParams.capture()))
+    requestParams.set(SchemaMetadata.INCLUDE_METADATA, false);
+    final var apiWithRealParams = new GetSchemaField(mockSchema, requestParams);
+    when(mockSchema.getNamedPropertyValues(
+            eq("fields"),
+            argThat(
+                p ->
+                    p.getBool(SchemaMetadata.INCLUDE_METADATA, false)
+                        && p.getBool(SchemaMetadata.SHOW_SOLR_METADATA, false))))
         .thenReturn(Map.of("fields", mockFieldList));
 
-    api.getFieldInfo("id", null, null);
-    api.getFieldInfo("id", true, null);
-    api.getFieldInfo("id", false, false);
+    assertCorrectListFields(apiWithRealParams.listSchemaFields(true, true).fields);
+    assertCorrectField(
+        (SimpleOrderedMap<?>) apiWithRealParams.getFieldInfo("id", true, true).fieldInfo);
+  }
 
-    final var all = passedParams.getAllValues();
-    assertEquals(3, all.size());
-    // no explicit option: the request params are used as they are
-    assertSame(requestParams, all.get(0));
-    // an option missing from the request params is added; one already there is kept
-    assertEquals("true", all.get(1).get(SchemaMetadata.INCLUDE_METADATA));
-    assertEquals("on", all.get(1).get(SchemaMetadata.SHOW_SOLR_METADATA));
-    assertEquals("id", all.get(1).get("fl"));
-    assertEquals("false", all.get(2).get(SchemaMetadata.INCLUDE_METADATA));
-    assertEquals("on", all.get(2).get(SchemaMetadata.SHOW_SOLR_METADATA));
+  @Test
+  public void testMetadataArgumentsFallBackToRequestParams() {
+    final var requestParams = new ModifiableSolrParams();
+    requestParams.set(SchemaMetadata.INCLUDE_METADATA, true);
+    final var apiWithRealParams = new GetSchemaField(mockSchema, requestParams);
+    when(mockSchema.getNamedPropertyValues(
+            eq("fieldtypes"), argThat(p -> p.getBool(SchemaMetadata.INCLUDE_METADATA, false))))
+        .thenReturn(Map.of("fieldTypes", mockFieldList));
+
+    assertCorrectListFields(apiWithRealParams.listSchemaFieldTypes(null, null).fieldTypes);
   }
 
   private void assertCorrectListFields(List<Object> responseFields) {

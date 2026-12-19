@@ -79,7 +79,7 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
     final String realName = "fields";
 
     response.fields =
-        listAllFieldsOfType(realName, withMetadataParams(includeMetadata, showSolrMetadata));
+        listAllFieldsOfType(realName, withMetadataArgs(includeMetadata, showSolrMetadata));
 
     return response;
   }
@@ -97,7 +97,7 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
 
     SimpleOrderedMap<Object> fieldInfo =
         retrieveFieldInfoOfType(
-            realName, fieldName, withMetadataParams(includeMetadata, showSolrMetadata));
+            realName, fieldName, withMetadataArgs(includeMetadata, showSolrMetadata));
     if (fieldInfo != null) {
       response.fieldInfo = fieldInfo;
       return response;
@@ -138,7 +138,7 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
     final String realName = "dynamicfields";
 
     response.dynamicFields =
-        listAllFieldsOfType(realName, withMetadataParams(includeMetadata, showSolrMetadata));
+        listAllFieldsOfType(realName, withMetadataArgs(includeMetadata, showSolrMetadata));
 
     return response;
   }
@@ -157,7 +157,7 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
 
     SimpleOrderedMap<Object> dynamicFieldInfo =
         retrieveFieldInfoOfType(
-            realName, dynamicFieldName, withMetadataParams(includeMetadata, showSolrMetadata));
+            realName, dynamicFieldName, withMetadataArgs(includeMetadata, showSolrMetadata));
     if (dynamicFieldInfo != null) {
       response.dynamicFieldInfo = dynamicFieldInfo;
       return response;
@@ -175,7 +175,7 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
     final String realName = "fieldtypes";
 
     response.fieldTypes =
-        listAllFieldsOfType(realName, withMetadataParams(includeMetadata, showSolrMetadata));
+        listAllFieldsOfType(realName, withMetadataArgs(includeMetadata, showSolrMetadata));
 
     return response;
   }
@@ -195,7 +195,7 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
 
     SimpleOrderedMap<Object> fieldTypeInfo =
         retrieveFieldInfoOfType(
-            realName, fieldTypeName, withMetadataParams(includeMetadata, showSolrMetadata));
+            realName, fieldTypeName, withMetadataArgs(includeMetadata, showSolrMetadata));
     if (fieldTypeInfo != null) {
       response.fieldTypeInfo = fieldTypeInfo;
       return response;
@@ -205,27 +205,21 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
   }
 
   /**
-   * Returns the request params with the given metadata options added. A value already in the
-   * request params wins: on the v2 path it is the same query parameter, read leniently by {@link
-   * SolrParams#getBool} (e.g. {@code on}), where the bound {@code Boolean} is false for anything
-   * but {@code true}.
+   * Returns {@link #params} with the given metadata arguments, when non-null, taking precedence
+   * over the same-named request parameters.
    */
-  private SolrParams withMetadataParams(Boolean includeMetadata, Boolean showSolrMetadata) {
+  private SolrParams withMetadataArgs(Boolean includeMetadata, Boolean showSolrMetadata) {
     if (includeMetadata == null && showSolrMetadata == null) {
       return params;
     }
-    final var withMetadata = new ModifiableSolrParams(params);
-    boolean changed = setIfAbsent(withMetadata, SchemaMetadata.INCLUDE_METADATA, includeMetadata);
-    changed |= setIfAbsent(withMetadata, SchemaMetadata.SHOW_SOLR_METADATA, showSolrMetadata);
-    return changed ? withMetadata : params;
-  }
-
-  private static boolean setIfAbsent(ModifiableSolrParams params, String name, Boolean value) {
-    if (value == null || params.get(name) != null) {
-      return false;
+    final var overrides = new ModifiableSolrParams();
+    if (includeMetadata != null) {
+      overrides.set(SchemaMetadata.INCLUDE_METADATA, includeMetadata);
     }
-    params.set(name, value);
-    return true;
+    if (showSolrMetadata != null) {
+      overrides.set(SchemaMetadata.SHOW_SOLR_METADATA, showSolrMetadata);
+    }
+    return SolrParams.wrapDefaults(overrides, params);
   }
 
   private List<Object> listAllFieldsOfType(String realName, SolrParams params) {
