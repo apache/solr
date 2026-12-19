@@ -26,6 +26,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.apache.lucene.index.ExitableDirectoryReader;
 import org.apache.lucene.index.LeafReaderContext;
 import org.apache.lucene.search.FieldDoc;
 import org.apache.lucene.search.IndexSearcher;
@@ -220,6 +221,13 @@ public class ReRankCollector extends TopDocsCollector<ScoreDoc> {
         rescoredDocs.scoreDocs = scoreDocs;
       }
       return toRescoredDocs(rescoredDocs, docToOriginalScore);
+    } catch (QueryLimitsExceededException e) {
+      // partial results are not allowed (partialResults=false): an error, as before
+      throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, e);
+    } catch (ExitableDirectoryReader.ExitingReaderException e) {
+      // A query limit such as timeAllowed was reached while rescoring. Wrapping it would turn a
+      // limit that SearchHandler handles (a partial result) into a 400 error.
+      throw e;
     } catch (Exception e) {
       throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, e);
     }
