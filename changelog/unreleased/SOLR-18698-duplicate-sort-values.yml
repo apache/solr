@@ -1,0 +1,10 @@
+title: >
+  Combined queries no longer compute and add field sort values twice for each sub-query
+  when fsv=true.
+type: fixed
+authors:
+  - name: Anton Zvonovskii
+    nick: eggrevolver
+links:
+  - name: SOLR-18698
+    url: https://issues.apache.org/jira/browse/SOLR-18698

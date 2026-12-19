@@ -18,9 +18,11 @@ package org.apache.solr.handler.component;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.List;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.common.params.CombinerParams;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
@@ -71,6 +73,57 @@ public class CombinedQuerySearchHandlerTest extends SolrTestCaseJ4 {
               instanceof CombinedQueryResponseBuilder);
     } catch (IOException e) {
       fail("Exception when closing CombinedQuerySearchHandler");
+    }
+  }
+
+  /**
+   * Each sub-query response carries sort_values only once, and they reach the combined response as
+   * sort_values_N.
+   */
+  @Test
+  public void testSortValuesAddedOncePerSubQuery() throws Exception {
+    assertU(adoc("id", "1"));
+    assertU(adoc("id", "2"));
+    assertU(commit());
+    CombinedQueryComponent component =
+        (CombinedQueryComponent)
+            h.getCore().getSearchComponent(CombinedQueryComponent.COMPONENT_NAME);
+    try (SolrQueryRequest request =
+        req(
+            "q",
+            "*:*",
+            CombinerParams.COMBINER,
+            "true",
+            CombinerParams.COMBINER_QUERY,
+            "q1",
+            CombinerParams.COMBINER_QUERY,
+            "q2",
+            "q1",
+            "id:1",
+            "q2",
+            "id:2",
+            "sort",
+            "id asc",
+            ResponseBuilder.FIELD_SORT_VALUES,
+            "true")) {
+      SolrQueryResponse response = new SolrQueryResponse();
+      response.addResponseHeader(new SimpleOrderedMap<>());
+      CombinedQueryResponseBuilder crb =
+          new CombinedQueryResponseBuilder(request, response, List.of(component));
+      component.prepare(crb);
+      component.process(crb);
+      assertEquals(2, crb.responseBuilders.size());
+      for (ResponseBuilder subRb : crb.responseBuilders) {
+        assertEquals(1, subRb.rsp.getValues().getAll("sort_values").size());
+      }
+      String[] expectedIds = {"1", "2"};
+      for (int i = 0; i < expectedIds.length; i++) {
+        List<Object> perQuery = response.getValues().getAll("sort_values_" + i);
+        assertEquals(1, perQuery.size());
+        NamedList<?> sortValues = (NamedList<?>) perQuery.getFirst();
+        assertEquals(1, sortValues.size());
+        assertArrayEquals(new Object[] {expectedIds[i]}, (Object[]) sortValues.get("id"));
+      }
     }
   }
 }
