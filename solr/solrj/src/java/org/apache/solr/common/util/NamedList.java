@@ -325,7 +325,7 @@ public sealed class NamedList<T>
 
   @SuppressWarnings("rawtypes")
   public Map asMap(int maxDepth) {
-    LinkedHashMap result = CollectionUtil.newLinkedHashMap(maxDepth);
+    LinkedHashMap result = CollectionUtil.newLinkedHashMap(size());
     for (int i = 0; i < size(); i++) {
       Object val = getVal(i);
       if (val instanceof NamedList && maxDepth > 0) {
