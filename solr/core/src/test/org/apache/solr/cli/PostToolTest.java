@@ -116,6 +116,48 @@ public class PostToolTest extends SolrCloudTestCase {
   }
 
   @Test
+  public void testFailedPostDoesNotCountAsIndexed() throws Exception {
+    ToolRuntime runtime = new CLITestHelper.TestingRuntime(false);
+    PostTool postTool = new PostTool(runtime);
+    postTool.solrUpdateUrl =
+        URI.create(cluster.getJettySolrRunner(0).getBaseUrl() + "/solr/nosuchcollection/update");
+    postTool.credentials = SecurityJson.USER_PASS;
+    postTool.auto = false;
+    postTool.params = "";
+
+    Path xmlDoc = Files.createTempFile("temp", ".xml");
+    Files.writeString(
+        xmlDoc, "<add><doc><field name=\"id\">1</field></doc></add>", StandardCharsets.UTF_8);
+
+    int num = postTool.postFiles(new String[] {xmlDoc.toString()}, 0, null, "application/xml");
+    assertEquals(0, num);
+  }
+
+  @Test
+  public void testPostToMissingCollectionExitsNonZeroWithSkipCommit() throws Exception {
+    Path jsonDoc = Files.createTempFile("temp", ".json");
+    try (BufferedWriter fw = Files.newBufferedWriter(jsonDoc, StandardCharsets.UTF_8)) {
+      Utils.writeJson(Map.of("id", "1", "title_s", "mytitle"), fw, true);
+      fw.flush();
+    }
+
+    String[] args = {
+      "post",
+      "--solr-url",
+      cluster.getJettySolrRunner(0).getBaseUrl().toString(),
+      "--name",
+      "nosuchcollection",
+      "--credentials",
+      SecurityJson.USER_PASS,
+      "--skip-commit",
+      "--type",
+      "application/json",
+      jsonDoc.toString(),
+    };
+    assertNotEquals(0, runTool(args, PostTool.class));
+  }
+
+  @Test
   public void testRunWithCollectionParam() throws Exception {
     final String collection = "testRunWithCollectionParam";
 
