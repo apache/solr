@@ -124,7 +124,7 @@ task buildPythonClient(type: org.openapitools.generator.gradle.plugin.tasks.Gene
   removeOperationIdPrefix.set(true)
 }
 
-// The Kotlin client deliberately starts with the five operations used by the Admin UI.
+// Generate the Kotlin multiplatform client consumed by the Admin UI.
 tasks.register('buildKotlinClient', org.openapitools.generator.gradle.plugin.tasks.GenerateTask)
 apply from: 'kotlin-client.gradle'
 

@@ -23,11 +23,11 @@ Issue: https://issues.apache.org/jira/browse/SOLR-18773
 
 ## Goal and scope
 
-Generate a reusable Kotlin client from Solr's existing v2 OpenAPI specification
-and use it for the five operations currently called by the new Admin UI.
+Generate a reusable Kotlin client from Solr's complete existing v2 OpenAPI
+specification and use it for the five operations currently called by the new Admin UI.
 Support the UI's JVM and browser wasmJs targets. Kotlin/Native targets,
-publication to a package repository, and integration of other endpoints are
-follow-up work.
+publication to a package repository, and UI integration of other endpoints are
+follow-up work. Generation includes all described endpoints and models.
 
 | HTTP operation | OpenAPI operationId | Consumers |
 | --- | --- | --- |
@@ -44,12 +44,11 @@ templates, Ktor transport, and kotlinx.serialization models. Add a small set of
 template overrides or generator configuration only where Solr's wire contract
 requires them. Generated sources remain build outputs, never hand-edited files.
 
-Two alternatives were considered: a custom generator would give more control
-but create a larger maintenance burden; generating the entire API immediately
-would expand validation beyond the agreed five-operation scope. Start with a
-deterministic projection of those five operations and their transitive schema
-dependencies from the complete specification. This projection must not change
-the specification consumed by Java, JavaScript, or Python generation.
+Use the complete specification without an operation allowlist or schema pruning.
+Any Kotlin-specific media/schema normalization retains all paths and components
+and leaves the specification consumed by Java, JavaScript, and Python unchanged.
+Test the UI's five operations and representative additional JSON, binary, and
+dynamic-response operations. Compile every generated API and model for both targets.
 
 ## Build and module boundaries
 
@@ -137,3 +136,5 @@ existing developer/UI documentation and a SOLR-18773 changelog entry.
 - Preserve existing repository interfaces and UI flows so the change replaces
   API access without redesigning screens or authentication.
 - User: "looks great." Approved the written design before implementation.
+- User: "yeah, lets simplify by not filtering." Generate the complete specification
+  rather than maintaining an operation allowlist and referenced-schema projection.

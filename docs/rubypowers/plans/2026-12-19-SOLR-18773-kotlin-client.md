@@ -19,9 +19,9 @@ limitations under the License.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use rubypowers:subagent-driven-development or rubypowers:executing-plans to implement this plan task-by-task. Steps use checkbox syntax for tracking.
 
-**Goal:** Generate the UI's five Solr v2 operations and Kotlin models from OpenAPI and replace handwritten requests on JVM and wasmJs.
+**Goal:** Generate every Solr v2 operation and model described by OpenAPI and use the client for the UI's five existing operations on JVM and wasmJs.
 
-**Architecture:** A root API generation task projects five operations and referenced schemas from the complete specification. A Compose-independent UI client module compiles the generated common Kotlin code against the existing Ktor/serialization dependencies. UI repositories retain their interfaces and map generated models into their existing domain objects.
+**Architecture:** A root API generation task consumes the complete specification without filtering operations or models. A Compose-independent UI client module compiles the generated common Kotlin code against the existing Ktor/serialization dependencies. UI repositories retain their interfaces and map generated models into their existing domain objects.
 
 **Tech Stack:** Gradle, OpenAPI Generator 7.28.0, Kotlin Multiplatform, Ktor 3.6.0, kotlinx.serialization, Ktor MockEngine.
 
@@ -41,7 +41,7 @@ assertEquals(HttpStatusCode.Unauthorized, response.response.status)
 assertEquals("Basic realm=Solr", response.response.headers["WWW-Authenticate"])
 ```
 
-- [x] Add a deterministic Kotlin-only spec projection selecting exactly `getNodeSystemInfo`, `getNodeProperties`, `listConfigSet`, `cloneExistingConfigSet`, and `uploadConfigSet`; recursively retain referenced schemas. Fail on missing operation IDs. Describe JSON content and binary ZIP upload precisely in this projection, leaving the full spec unchanged.
+- [x] Remove the operation allowlist and referenced-schema pruning. Preserve every operation and model while adapting Kotlin-specific media metadata where necessary. Verify generated operation coverage against the complete specification and add representative contracts outside the UI's five operations.
 - [x] Register `:solr:api:buildKotlinClient`, depending on `resolve` and `validateOpenApiSpec`. Generate Kotlin multiplatform sources under `solr/api/build/generated/kotlin`; disable generated tests, docs, timestamps, and build scaffolding. Map free-form object values to kotlinx.serialization `JsonElement`, and binary bodies to ByteArray. Use minimal template overrides where stock templates fail the tested contract. Retain an inspectable response and caller-owned HttpClient.
 
 ```groovy
@@ -67,7 +67,7 @@ Files: existing `HttpEnvironmentRepository.kt`, `HttpConfigsetsRepository.kt`, `
 
 Files: `dev-docs/ui/testing-and-deployment.adoc`, `ui/README.md`, a SOLR-18773 entry under `changelog/unreleased/`, and generated dependency/license metadata as needed.
 
-- [x] Document root generation, standalone UI prerequisites, supported targets, generated output locations, and the initial five-operation scope. Scaffold the JIRA changelog entry with `./gradlew writeChangelog` and complete its fields.
+- [x] Document root generation, standalone UI prerequisites, supported targets, generated output locations, and complete OpenAPI generation coverage. Scaffold the JIRA changelog entry with `./gradlew writeChangelog` and complete its fields.
 - [x] Run `./gradlew updateLicenses resolveAndLockAll --write-locks` for changed dependencies, plus standalone UI dependency/JS-lock tasks where available. Inspect metadata changes for unrelated churn.
 - [x] Run `./gradlew tidy` if Java sources changed. Run `./gradlew check -x test`, the client/common UI unit tests, and JVM/Wasm compilation. Compare generated-source hashes across forced regeneration.
 - [x] Obtain separate spec-compliance and code-quality reviews; fix findings and re-run affected checks. Record exact remaining environmental blockers instead of claiming success for checks that did not run.
@@ -86,3 +86,22 @@ Files: `dev-docs/ui/testing-and-deployment.adoc`, `ui/README.md`, a SOLR-18773 e
 - Regeneration was byte-identical and the complete specification remained unchanged.
 - Independent specification and code-quality reviews approved both implementation tasks.
 - Root `:solr:webapp:buildUiFromSource -Psolr.ui.buildFromSource=true`: passed, including production Wasm packaging.
+
+## Full-specification refinement
+
+User requested: "yeah, lets simplify by not filtering."
+
+- [x] Generate every operation and model from the complete specification.
+- [x] Verify additional typed JSON, raw/binary, dynamic response, and inherited model behavior.
+- [x] Compile all generated sources for JVM and wasmJs and rerun the existing UI contracts.
+- [x] Update coverage documentation and the existing PR with the final scope and validation.
+
+Full-specification validation: all 134 paths, 174 operations, and 208 schema keys
+are retained. The client exposes 174 methods across 33 API classes; open-ended
+schema payloads use native JsonObject values. Eleven client contracts pass on
+both JVM and Chrome/Wasm, and the shared JVM suite has 54 passes and two existing
+ignored tests. Full client compilation, desktop/browser compilation, repository
+checks, and production UI source packaging pass. Fresh specification preparation
+reproduced 242 generated Kotlin files byte-for-byte without modifying the shared
+OpenAPI artifact. Separate specification and code-quality reviews approved the
+refinement, including the nested/empty ZooKeeper path regression.

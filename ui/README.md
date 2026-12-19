@@ -51,8 +51,7 @@ Before building this standalone project, generate its Solr API client from the r
 
 Repeat generation after changing API definitions or the Kotlin templates. The generated sources live in
 `solr/api/build/generated/kotlin` and are compiled by the Compose-independent `ui/client` module for JVM
-and browser Wasm. They currently cover node system information, Java properties, and configset
-listing, creation, and ZIP uploads. Do not edit generated files.
+and browser Wasm. Do not edit generated files.
 
 Root Solr builds with `solr.ui.buildFromSource=true` generate the client automatically before building the UI.
 

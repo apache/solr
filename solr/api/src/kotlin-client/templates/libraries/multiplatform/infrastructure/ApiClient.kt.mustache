@@ -17,6 +17,8 @@
 
 package {{packageName}}.infrastructure
 
+import io.ktor.util.reflect.TypeInfo
+import io.ktor.util.reflect.typeInfo
 import io.ktor.client.plugins.expectSuccess
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
@@ -160,17 +162,28 @@ import {{packageName}}.auth.*
     }
 
     protected suspend fun <T: Any?> multipartFormRequest(requestConfig: RequestConfig<T>, body: kotlin.collections.List<PartData>?, authNames: kotlin.collections.List<String>, requestBuilder: HttpRequestBuilder.() -> Unit = {}): HttpResponse {
-        return request(requestConfig, MultiPartFormDataContent(body ?: listOf()), authNames)
+        return request(requestConfig, MultiPartFormDataContent(body ?: listOf()), authNames, requestBuilder)
     }
 
     protected suspend fun <T: Any?> urlEncodedFormRequest(requestConfig: RequestConfig<T>, body: Parameters?, authNames: kotlin.collections.List<String>, requestBuilder: HttpRequestBuilder.() -> Unit = {}): HttpResponse {
-        return request(requestConfig, FormDataContent(body ?: Parameters.Empty), authNames)
+        return request(requestConfig, FormDataContent(body ?: Parameters.Empty), authNames, requestBuilder)
     }
 
-    protected suspend fun <T: Any?> jsonRequest(requestConfig: RequestConfig<T>, body: Any? = null, authNames: kotlin.collections.List<String>, requestBuilder: HttpRequestBuilder.() -> Unit = {}): HttpResponse = request(requestConfig, body, authNames, requestBuilder)
+    protected suspend inline fun <reified T> jsonRequest(
+        requestConfig: RequestConfig<*>,
+        body: T,
+        authNames: kotlin.collections.List<String>,
+        noinline requestBuilder: HttpRequestBuilder.() -> Unit = {},
+    ): HttpResponse = request(requestConfig, body, authNames, requestBuilder, typeInfo<T>())
 
-    protected suspend fun <T: Any?> request(requestConfig: RequestConfig<T>, body: Any? = null, authNames: kotlin.collections.List<String>, requestBuilder: HttpRequestBuilder.() -> Unit = {}): HttpResponse {
-        requestConfig.updateForAuth<T>(authNames)
+    protected suspend fun request(
+        requestConfig: RequestConfig<*>,
+        body: Any? = null,
+        authNames: kotlin.collections.List<String>,
+        requestBuilder: HttpRequestBuilder.() -> Unit = {},
+        bodyType: TypeInfo? = null,
+    ): HttpResponse {
+        requestConfig.updateForAuth(authNames)
         val headers = requestConfig.headers
 
         return client.request {
@@ -189,14 +202,18 @@ import {{packageName}}.auth.*
                 val contentType = (requestConfig.headers[HttpHeaders.ContentType]?.let { ContentType.parse(it) }
                     ?: ContentType.Application.Json)
                 this.contentType(contentType)
-                this.setBody(body)
+                if (bodyType == null) {
+                    setBody(body)
+                } else {
+                    setBody(body, bodyType)
+                }
             }
             requestBuilder()
             expectSuccess = false
         }
     }
 
-    private fun <T: Any?> RequestConfig<T>.updateForAuth(authNames: kotlin.collections.List<String>) {
+    private fun RequestConfig<*>.updateForAuth(authNames: kotlin.collections.List<String>) {
         for (authName in authNames) {
             val auth = authentications?.get(authName) ?: throw Exception("Authentication undefined: $authName")
             auth.apply(query, headers)
