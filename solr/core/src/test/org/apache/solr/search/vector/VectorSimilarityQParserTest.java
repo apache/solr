@@ -20,12 +20,16 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import org.apache.lucene.index.VectorSimilarityFunction;
+import org.apache.lucene.search.ByteVectorSimilarityQuery;
+import org.apache.lucene.search.FloatVectorSimilarityQuery;
+import org.apache.lucene.search.Query;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.request.SolrQueryRequest;
+import org.apache.solr.search.QParser;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -911,5 +915,113 @@ public class VectorSimilarityQParserTest extends SolrTestCaseJ4 {
         "//result/doc[2]/str[@name='id'][.='2']",
         "//result/doc[3]/str[@name='id'][.='3']",
         "//result/doc[4]/str[@name='id'][.='9']");
+  }
+
+  @Test
+  public void decay_shouldBuildAdaptiveQuery() throws Exception {
+    assertParsedQueryClass(
+        "{!vectorSimilarity f=vector minReturn=0.8}[1.0, 2.0, 3.0, 4.0]",
+        FloatVectorSimilarityQuery.Explicit.class);
+    assertParsedQueryClass(
+        "{!vectorSimilarity f=vector minReturn=0.8 decay=0.5}[1.0, 2.0, 3.0, 4.0]",
+        FloatVectorSimilarityQuery.Adaptive.class);
+    assertParsedQueryClass(
+        "{!vectorSimilarity f=vector_byte_encoding minReturn=0.8}[2, 2, 1, 3]",
+        ByteVectorSimilarityQuery.Explicit.class);
+    assertParsedQueryClass(
+        "{!vectorSimilarity f=vector_byte_encoding minReturn=0.8 decay=0.5}[2, 2, 1, 3]",
+        ByteVectorSimilarityQuery.Adaptive.class);
+  }
+
+  private void assertParsedQueryClass(String qstr, Class<? extends Query> expected)
+      throws Exception {
+    try (SolrQueryRequest req = req()) {
+      assertEquals(expected, QParser.getParser(qstr, req).getQuery().getClass());
+    }
+  }
+
+  @Test
+  public void decay_shouldRankBySimilarityFunction() {
+    String vectorToSearch = "[1.0, 2.0, 3.0, 4.0]";
+
+    for (String decay : new String[] {"0.5", "1.0"}) {
+      assertQ(
+          req(
+              CommonParams.Q,
+              "{!vectorSimilarity f=vector minReturn=0.8 decay=" + decay + "}" + vectorToSearch,
+              "fl",
+              "id"),
+          "//result[@numFound='8']",
+          "//result/doc[1]/str[@name='id'][.='1']",
+          "//result/doc[2]/str[@name='id'][.='4']",
+          "//result/doc[3]/str[@name='id'][.='2']",
+          "//result/doc[4]/str[@name='id'][.='10']",
+          "//result/doc[5]/str[@name='id'][.='3']",
+          "//result/doc[6]/str[@name='id'][.='7']",
+          "//result/doc[7]/str[@name='id'][.='5']",
+          "//result/doc[8]/str[@name='id'][.='6']");
+    }
+  }
+
+  @Test
+  public void decay_vectorByteEncodingField_shouldSearchOnThatField() {
+    String vectorToSearch = "[2, 2, 1, 3]";
+    float minR =
+        VectorSimilarityFunction.COSINE.compare(new byte[] {2, 2, 1, 3}, new byte[] {1, 2, 1, 2});
+
+    assertQ(
+        req(
+            CommonParams.Q,
+            "{!vectorSimilarity f=vector_byte_encoding decay=0.5 minReturn="
+                + minR
+                + "}"
+                + vectorToSearch,
+            "fl",
+            "id"),
+        "//result[@numFound='2']",
+        "//result/doc[1]/str[@name='id'][.='2']",
+        "//result/doc[2]/str[@name='id'][.='3']");
+  }
+
+  @Test
+  public void decay_withPreFilter_shouldFilterResultsBeforeTheQueryExecution() {
+    String vectorToSearch = "[1.0, 2.0, 3.0, 4.0]";
+
+    // minReturn=0.8 w/localparam preFilter -> 1,4,7
+    assertQ(
+        req(
+            CommonParams.Q,
+            "{!vectorSimilarity f=vector minReturn=0.8 decay=0.5 preFilter='id:(1 4 7 8 9)'}"
+                + vectorToSearch,
+            "fl",
+            "id"),
+        "//result[@numFound='3']",
+        "//result/doc[1]/str[@name='id'][.='1']",
+        "//result/doc[2]/str[@name='id'][.='4']",
+        "//result/doc[3]/str[@name='id'][.='7']");
+  }
+
+  @Test
+  public void decay_withMinTraverse_shouldThrowException() {
+    assertQEx(
+        "decay and minTraverse are mutually exclusive",
+        "decay and minTraverse cannot be used together",
+        req(
+            CommonParams.Q,
+            "{!vectorSimilarity f=vector minReturn=0.8 minTraverse=0.7 decay=0.5}[1,2,3,4]"),
+        SolrException.ErrorCode.BAD_REQUEST);
+  }
+
+  @Test
+  public void decayOutOfRange_shouldThrowException() {
+    for (String decay : new String[] {"-0.1", "1.5", "NaN"}) {
+      assertQEx(
+          "decay must be in [0, 1]",
+          "decay must be between 0 and 1",
+          req(
+              CommonParams.Q,
+              "{!vectorSimilarity f=vector minReturn=0.8 decay=" + decay + "}[1,2,3,4]"),
+          SolrException.ErrorCode.BAD_REQUEST);
+    }
   }
 }
