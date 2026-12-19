@@ -8,6 +8,8 @@ on:
       - '.github/workflows/new-ui-check.yml'
       # the new UI
       - 'ui/**'
+      # the license header check shared with the root build
+      - 'gradle/validation/rat-*'
       # the v2 API contract the UI is built against
       # - 'solr/api/**'
       # the v2 API implementations backing the UI screens
