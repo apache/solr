@@ -895,7 +895,10 @@ public class RealTimeGetComponent extends SearchComponent {
     for (String fname : doc.getFieldNames()) {
       boolean fieldArrayListCreated = false;
       SchemaField sf = schema.getFieldOrNull(fname);
-      if (sf != null) {
+      // a field of child documents is the label of a relationship, kept whatever field its name
+      // matches: a dynamic field that is not stored (such as "*" of an ignored type) would drop the
+      // children, and an atomic update of one would then not find it in its block
+      if (sf != null && !holdsChildDocuments(doc, fname)) {
         if (!shouldKeepFieldInInputDocument(sf, schema, requestedFields)) {
           continue;
         }
@@ -936,6 +939,11 @@ public class RealTimeGetComponent extends SearchComponent {
    * the index. In-place updates explicitly request DocValues even when excluded from {@code fl=*}.
    * Indexing regenerates copy-field targets from their sources.
    */
+  private static boolean holdsChildDocuments(SolrDocument doc, String fname) {
+    Object value = doc.getFirstValue(fname);
+    return value instanceof SolrDocument;
+  }
+
   private static boolean shouldKeepFieldInInputDocument(
       SchemaField field, IndexSchema schema, Set<String> requestedFields) {
     return (field.isRetrievable()
