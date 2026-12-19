@@ -54,6 +54,15 @@ public abstract class RuleBasedAuthorizationPluginBase
   private final Map<String, WildCardSupportMap> mapping = new HashMap<>();
   private final Map<String, Set<Permission>> roleToPermissionsMap = new HashMap<>();
 
+  /**
+   * Returns copies of the stored permissions with the {@code index} and {@code id} that edit
+   * commands address them by, including ids not yet stored because no edit has happened since.
+   */
+  public static List<Map<String, Object>> addressablePermissions(
+      List<Map<String, Object>> permissions) {
+    return AutorizationEditOperation.normalize(permissions);
+  }
+
   // Doesn't implement Map because we violate the contracts of put() and get()
   private static class WildCardSupportMap {
     final Set<String> wildcardPrefixes = new HashSet<>();
