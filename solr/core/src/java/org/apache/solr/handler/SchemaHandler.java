@@ -224,11 +224,12 @@ public class SchemaHandler extends RequestHandlerBase
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
                           new GetSchemaField(req.getSchema(), req.getParams())
-                              .getFieldInfo(parts.get(2)));
+                              .getFieldInfo(parts.get(2), null, null));
                     } else {
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
-                          new GetSchemaField(req.getSchema(), req.getParams()).listSchemaFields());
+                          new GetSchemaField(req.getSchema(), req.getParams())
+                              .listSchemaFields(null, null));
                     }
                     return;
                   }
@@ -244,11 +245,12 @@ public class SchemaHandler extends RequestHandlerBase
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
                           new GetSchemaField(req.getSchema(), req.getParams())
-                              .getDynamicFieldInfo(parts.get(2)));
+                              .getDynamicFieldInfo(parts.get(2), null, null));
                     } else {
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
-                          new GetSchemaField(req.getSchema(), req.getParams()).listDynamicFields());
+                          new GetSchemaField(req.getSchema(), req.getParams())
+                              .listDynamicFields(null, null));
                     }
                     return;
                   }
@@ -258,12 +260,12 @@ public class SchemaHandler extends RequestHandlerBase
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
                           new GetSchemaField(req.getSchema(), req.getParams())
-                              .getFieldTypeInfo(parts.get(2)));
+                              .getFieldTypeInfo(parts.get(2), null, null));
                     } else {
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
                           new GetSchemaField(req.getSchema(), req.getParams())
-                              .listSchemaFieldTypes());
+                              .listSchemaFieldTypes(null, null));
                     }
                     return;
                   }
