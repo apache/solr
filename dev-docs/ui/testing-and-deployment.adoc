@@ -28,6 +28,17 @@ For this reason, it is recommended to always use the JVM client for development 
 instance running in the background. This way, you can apply changes and restart the UI without
 restarting the Solr server.
 
+The standalone UI build uses a generated Kotlin API client. From the repository root, generate it
+before compiling or opening the UI project in an IDE:
+
+[source,bash]
+----
+./gradlew :solr:api:buildKotlinClient
+----
+
+Repeat this task after changing API definitions or templates. Root Solr builds with
+`solr.ui.buildFromSource=true` run generation before invoking the UI build.
+
 To launch the JVM client, you can use:
 
 [source,bash]
@@ -90,6 +101,30 @@ State holders that collect flows for as long as they exist (like the authenticat
 holder) should be created with `backgroundScope` instead, so that the test does not wait for them.
 Events are `SharedFlow`s without replay. To test them, collect them in the `backgroundScope`
 before triggering the action.
+
+=== Generated API Client
+
+The Compose-independent `ui/client` module compiles generated APIs and models for JVM and wasmJs.
+`solr/api/kotlin-client.gradle` selects the five operations used by the UI and their referenced
+schemas from the complete OpenAPI specification. Generation writes to
+`solr/api/build/generated/kotlin`; it leaves the specification used by the other clients unchanged.
+Template overrides are in `solr/api/src/kotlin-client/templates`. Change those inputs and regenerate
+instead of editing generated files.
+
+Generated API classes accept a caller-owned Ktor `HttpClient`. Use a base URL ending in `/api`,
+or `/api` with a client configured with the Solr origin. Responses expose the HTTP status and
+headers before their typed body is decoded, allowing authentication discovery on a 401 response.
+The initial APIs cover node system information, Java properties, and configset list/create/ZIP upload.
+
+Run the common wire-contract tests on JVM and in an installed Chrome browser with:
+
+[source,bash]
+----
+./gradlew -p ui :client:jvmTest :client:wasmJsBrowserTest
+----
+
+The tests use Ktor's MockEngine to check JSON models, dynamic values, authentication headers,
+encoded paths, and raw ZIP uploads. They do not require a running Solr instance.
 
 == Deployment
 

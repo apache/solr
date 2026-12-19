@@ -17,7 +17,7 @@ limitations under the License.
 
 # SOLR-18773: Generated Kotlin Multiplatform client
 
-🤖 Written with Codex. Design prepared for user review before implementation.
+🤖 Written with Codex. Approved by the user before implementation on 2026-12-19.
 
 Issue: https://issues.apache.org/jira/browse/SOLR-18773
 
@@ -136,3 +136,4 @@ existing developer/UI documentation and a SOLR-18773 changelog entry.
   current UI build. Native binaries and public package distribution are separate.
 - Preserve existing repository interfaces and UI flows so the change replaces
   API access without redesigning screens or authentication.
+- User: "looks great." Approved the written design before implementation.

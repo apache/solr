@@ -20,7 +20,6 @@ package org.apache.solr.ui.components.start.data
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.timeout
-import io.ktor.client.request.get
 import io.ktor.http.Headers
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLBuilder
@@ -28,6 +27,7 @@ import io.ktor.http.Url
 import io.ktor.http.path
 import kotlin.io.encoding.Base64
 import kotlinx.serialization.json.Json
+import org.apache.solr.client.apis.SystemApi
 import org.apache.solr.ui.components.start.repository.StartRepository
 import org.apache.solr.ui.data.SolrAuthData
 import org.apache.solr.ui.domain.AuthMethod
@@ -57,15 +57,18 @@ class HttpStartRepository(
             path("api/node/system")
         }.build()
 
-        val response = httpClient.get(url) {
+        val apiUrl = URLBuilder(url).apply { path("api") }.buildString()
+        val response = SystemApi(apiUrl, httpClient).getNodeSystemInfo {
             timeout { connectTimeoutMillis = 5000 }
         }
 
-        return when (response.status) {
+        val rawResponse = response.response
+
+        return when (rawResponse.status) {
             HttpStatusCode.OK -> Result.success(Unit)
 
             HttpStatusCode.Unauthorized -> {
-                val methods = getAuthMethodsFromHeader(response.headers)
+                val methods = getAuthMethodsFromHeader(rawResponse.headers)
                 Result.failure(
                     UnauthorizedException(
                         url = url,
@@ -80,7 +83,7 @@ class HttpStartRepository(
                 )
             }
 
-            else -> Result.failure(UnknownResponseException(response))
+            else -> Result.failure(UnknownResponseException(rawResponse))
         }
     }
 

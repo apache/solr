@@ -27,7 +27,7 @@ limitations under the License.
 
 ## Task 1: Generated client and build integration
 
-Files: `solr/api/build.gradle`, `solr/api/src/resources/kotlin-template/`, `ui/client/build.gradle.kts`, `ui/settings.gradle.kts`, `ui/shared/build.gradle.kts`, `gradle/solr/solr-ui.gradle`, and `ui/client/src/commonTest/kotlin/org/apache/solr/client/kotlin/GeneratedClientTest.kt`.
+Files: `solr/api/build.gradle`, `solr/api/kotlin-client.gradle`, `solr/api/src/kotlin-client/templates/`, `ui/client/build.gradle.kts`, `ui/settings.gradle.kts`, `ui/shared/build.gradle.kts`, `gradle/solr/solr-ui.gradle`, and `ui/client/src/commonTest/kotlin/org/apache/solr/client/ClientContractTest.kt`.
 
 - [x] Add wire-contract tests first for the generated APIs. The five methods are `SystemApi.getNodeSystemInfo`, `NodeApi.getNodeProperties`, and `ConfigsetsApi.listConfigSet/cloneExistingConfigSet/uploadConfigSet`. Inject `HttpClient(MockEngine)` and assert request paths/methods, response JSON, and response status/headers. Run the test task and record the missing-client failure before implementation.
 
@@ -48,7 +48,6 @@ assertEquals("Basic realm=Solr", response.response.headers["WWW-Authenticate"])
 generatorName.set('kotlin')
 library.set('multiplatform')
 packageName.set('org.apache.solr.client.kotlin')
-removeOperationIdPrefix.set(true)
 ```
 
 - [x] Add `ui/client`, JVM/wasmJs targets, common generated source directory, Ktor/serialization dependencies, MockEngine tests, and a clear missing-generation prerequisite. Declare all dependency versions in catalogs. Reuse BOM versions where available.
@@ -59,17 +58,31 @@ removeOperationIdPrefix.set(true)
 
 Files: existing `HttpEnvironmentRepository.kt`, `HttpConfigsetsRepository.kt`, `HttpStartRepository.kt`, `HttpBasicAuthRepository.kt`, both platform `PlatformOAuthRepository.kt` files, environment mapping/data files, and repository tests under `ui/shared/src/commonTest/`.
 
-- [ ] Extend existing repository/connection tests before changing behavior. Exercise a configured host, Basic and Bearer headers, 401 challenge discovery, environment/model conversion, list/create/import success, and failure Results. Observe intended failures where generated model conversion differs from handwritten models.
-- [ ] Replace every direct Solr HTTP invocation in these repositories with generated API calls. Preserve the five-second connection timeout and per-request authentication for probes using configured derived clients if needed. Keep identity-provider requests unchanged.
-- [ ] Decode generated responses and map them to current domain/UI types, using generated serializers for wire models. Preserve optional defaults, unknown-field tolerance, special floating-point values, and existing errors. Remove unused handwritten wire DTOs.
-- [ ] Run `./gradlew -p ui :shared:jvmTest :shared:compileKotlinWasmJs :desktopApp:compileKotlin :webApp:compileKotlinWasmJs`, adjusting platform task names from the actual task listing if necessary. Check that direct request searches show no remaining handwritten Solr calls.
+- [x] Extend existing repository/connection tests before changing behavior. Exercise a configured host, Basic and Bearer headers, 401 challenge discovery, environment/model conversion, list/create/import success, and failure Results. Observe intended failures where generated model conversion differs from handwritten models.
+- [x] Replace every direct Solr HTTP invocation in these repositories with generated API calls. Preserve the five-second connection timeout and per-request authentication for probes using configured derived clients if needed. Keep identity-provider requests unchanged.
+- [x] Decode generated responses and map them to current domain/UI types, using generated serializers for wire models. Preserve optional defaults, unknown-field tolerance, special floating-point values, and existing errors. Remove unused handwritten wire DTOs.
+- [x] Run `./gradlew -p ui :shared:jvmTest :shared:compileKotlinWasmJs :desktopApp:compileKotlin :webApp:compileKotlinWasmJs`, adjusting platform task names from the actual task listing if necessary. Check that direct request searches show no remaining handwritten Solr calls.
 
 ## Task 3: Documentation, dependency metadata, and verification
 
 Files: `dev-docs/ui/testing-and-deployment.adoc`, `ui/README.md`, a SOLR-18773 entry under `changelog/unreleased/`, and generated dependency/license metadata as needed.
 
-- [ ] Document root generation, standalone UI prerequisites, supported targets, generated output locations, and the initial five-operation scope. Scaffold the JIRA changelog entry with `./gradlew writeChangelog` and complete its fields.
-- [ ] Run `./gradlew updateLicenses resolveAndLockAll --write-locks` for changed dependencies, plus standalone UI dependency/JS-lock tasks where available. Inspect metadata changes for unrelated churn.
-- [ ] Run `./gradlew tidy` if Java sources changed. Run `./gradlew check -x test`, the client/common UI unit tests, and JVM/Wasm compilation. Compare generated-source hashes across forced regeneration.
-- [ ] Obtain separate spec-compliance and code-quality reviews; fix findings and re-run affected checks. Record exact remaining environmental blockers instead of claiming success for checks that did not run.
-- [ ] Commit coherent changes with `Generated-by: Codex` trailers, preserve unrelated files under `docs/handoffs/`, and leave the requested feature branch available for review.
+- [x] Document root generation, standalone UI prerequisites, supported targets, generated output locations, and the initial five-operation scope. Scaffold the JIRA changelog entry with `./gradlew writeChangelog` and complete its fields.
+- [x] Run `./gradlew updateLicenses resolveAndLockAll --write-locks` for changed dependencies, plus standalone UI dependency/JS-lock tasks where available. Inspect metadata changes for unrelated churn.
+- [x] Run `./gradlew tidy` if Java sources changed. Run `./gradlew check -x test`, the client/common UI unit tests, and JVM/Wasm compilation. Compare generated-source hashes across forced regeneration.
+- [x] Obtain separate spec-compliance and code-quality reviews; fix findings and re-run affected checks. Record exact remaining environmental blockers instead of claiming success for checks that did not run.
+- [x] Commit coherent changes with `Generated-by: Codex` trailers, preserve unrelated files under `docs/handoffs/`, and leave the requested feature branch available for review.
+
+## Verification record
+
+- Root `./gradlew check -x test`: passed, 550 tasks.
+- Root `./gradlew updateLicenses resolveAndLockAll --write-locks`: passed; no metadata changes.
+- UI `kotlinWasmUpgradeYarnLock`: passed; no lockfile changes.
+- Client tests: 5 JVM and 5 Chrome/Wasm passes.
+- Shared UI JVM tests: 54 passes, 2 pre-existing ignored UI tests.
+- Shared repository Chrome/Wasm tests: 9 passes.
+- Client common metadata, JVM/Wasm main and test compilation, desktop compilation,
+  and browser application compilation: passed.
+- Regeneration was byte-identical and the complete specification remained unchanged.
+- Independent specification and code-quality reviews approved both implementation tasks.
+- Root `:solr:webapp:buildUiFromSource -Psolr.ui.buildFromSource=true`: passed, including production Wasm packaging.
