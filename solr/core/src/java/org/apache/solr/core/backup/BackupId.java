@@ -17,6 +17,8 @@
 
 package org.apache.solr.core.backup;
 
+import java.io.Serializable;
+
 /**
  * Represents the ID of a particular backup.
  *
@@ -29,7 +31,9 @@ package org.apache.solr.core.backup;
  * <p>Traditional (now-deprecated) 'full-snapshot' backups only support a single backup point per
  * name per location. So these all have the same ID value of {@link #TRADITIONAL_BACKUP}
  */
-public class BackupId implements Comparable<BackupId> {
+public class BackupId implements Comparable<BackupId>, Serializable {
+  private static final long serialVersionUID = 1L;
+
   public static final int TRADITIONAL_BACKUP = -1;
 
   public final int id;

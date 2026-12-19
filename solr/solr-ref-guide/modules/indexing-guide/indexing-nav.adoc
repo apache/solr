@@ -57,6 +57,7 @@
 ** xref:documents-screen.adoc[]
 ** xref:partial-document-updates.adoc[]
 ** xref:reindexing.adoc[]
+** xref:offline-indexing.adoc[]
 ** xref:language-detection.adoc[]
 ** xref:document-enrichment-with-llms.adoc[]
 ** xref:de-duplication.adoc[]
