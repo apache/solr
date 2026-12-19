@@ -59,3 +59,5 @@ enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 include(":shared")
 include(":desktopApp")
 include(":webApp")
+
+include(":client")

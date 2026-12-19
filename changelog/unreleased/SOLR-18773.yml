@@ -1,0 +1,9 @@
+title: >
+  Generate a Kotlin Multiplatform v2 API client for the experimental Admin UI's
+  node information and configset operations on desktop and in browsers.
+type: other
+authors:
+  - name: Eric Pugh
+links:
+  - name: SOLR-18773
+    url: https://issues.apache.org/jira/browse/SOLR-18773

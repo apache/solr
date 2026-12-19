@@ -1,0 +1,110 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+def kotlinSpec = layout.buildDirectory.file('generated/openapi/solr-kotlin-openapi.json')
+def kotlinClient = layout.buildDirectory.dir('generated/kotlin')
+
+tasks.register('projectKotlinOpenApiSpec') {
+  dependsOn tasks.named('validateOpenApiSpec')
+  inputs.file(openApiSpecFile)
+  inputs.file('kotlin-client.gradle')
+  outputs.file(kotlinSpec)
+  doLast {
+    def spec = new groovy.json.JsonSlurper().parse(file(openApiSpecFile))
+    def operationIds = ['getNodeSystemInfo', 'getNodeProperties', 'listConfigSet',
+                        'cloneExistingConfigSet', 'uploadConfigSet'] as Set
+    def found = [] as Set
+    def paths = new TreeMap()
+    spec.paths.each { path, item ->
+      def selected = new TreeMap()
+      item.each { method, operation ->
+        if (operation instanceof Map && operationIds.contains(operation.operationId)) {
+          selected[method] = operation
+          found.add(operation.operationId)
+          if (operation.requestBody) {
+            def content = operation.requestBody.content
+            if (operation.operationId == 'uploadConfigSet') {
+              operation.requestBody.content = ['application/zip': [schema: [type: 'string', format: 'binary']]]
+            } else {
+              operation.requestBody.content = ['application/json': content.values().first()]
+            }
+          }
+          operation.responses.values().each { response ->
+            if (response.content) {
+              response.content = ['application/json': response.content.values().first()]
+            }
+          }
+        }
+      }
+      if (selected) paths[path] = selected
+    }
+    if (found != operationIds) throw new GradleException("Missing Kotlin operations: ${operationIds - found}")
+    def schemas = new TreeMap()
+    def visit
+    visit = { value ->
+      if (value instanceof Map) {
+        def ref = value['$ref']
+        if (ref?.startsWith('#/components/schemas/')) {
+          def name = ref.substring('#/components/schemas/'.length())
+          if (!schemas.containsKey(name)) {
+            def schema = spec.components.schemas[name]
+            if (!schema) throw new GradleException("Missing schema: ${name}")
+            schemas[name] = schema
+            visit(schema)
+          }
+        }
+        value.values().each { visit(it) }
+      } else if (value instanceof List) {
+        value.each { visit(it) }
+      }
+    }
+    visit(paths)
+    def projected = [openapi: spec.openapi, info: spec.info,
+                     servers: [[url: 'http://localhost:8983/api']], paths: paths,
+                     components: [schemas: schemas]]
+    def target = kotlinSpec.get().asFile
+    target.parentFile.mkdirs()
+    target.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(projected)) + '\n'
+  }
+}
+
+tasks.named('buildKotlinClient') {
+  dependsOn tasks.named('projectKotlinOpenApiSpec')
+  generatorName.set('kotlin')
+  library.set('multiplatform')
+  inputSpec.set(kotlinSpec.get().asFile.absolutePath)
+  outputDir.set(kotlinClient.get().asFile.absolutePath)
+  packageName.set('org.apache.solr.client')
+  apiPackage.set('org.apache.solr.client.apis')
+  modelPackage.set('org.apache.solr.client.models')
+  templateDir.set(file('src/kotlin-client/templates').absolutePath)
+  inputs.dir('src/kotlin-client/templates')
+  inputs.file('kotlin-client.gradle')
+  generateApiTests.set(false)
+  generateModelTests.set(false)
+  globalProperties.set([apis: '', models: '',
+      supportingFiles: ['ApiClient.kt', 'HttpResponse.kt', 'RequestConfig.kt', 'RequestMethod.kt',
+                       'ApiAbstractions.kt', 'PartConfig.kt', 'OctetByteArray.kt', 'Base64ByteArray.kt',
+                       'ApiKeyAuth.kt', 'Authentication.kt', 'HttpBasicAuth.kt', 'HttpBearerAuth.kt',
+                       'OAuth.kt'].join(','),
+      apiDocs: 'false', modelDocs: 'false'])
+  configOptions.set([dateLibrary: 'string',
+                     omitGradleWrapper: 'true', hideGenerationTimestamp: 'true'])
+  typeMappings.set([object: 'JsonElement'])
+  importMappings.set([JsonElement: 'kotlinx.serialization.json.JsonElement'])
+  doFirst { delete(kotlinClient) }
+}
