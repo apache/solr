@@ -16,24 +16,15 @@
  */
 
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.kotlin.serialization)
 }
 
-val generatedSources = rootProject.layout.projectDirectory.dir("../solr/api/build/generated/kotlin/src/commonMain/kotlin")
-val verifyGeneratedClient = tasks.register("verifyGeneratedClient") {
-    doLast {
-        check(generatedSources.asFile.resolve("org/apache/solr/client/apis/SystemApi.kt").isFile) {
-            "Generated Solr Kotlin client is missing. Run ./gradlew :solr:api:buildKotlinClient from the Solr root first."
-        }
-    }
-}
-
-tasks.withType<KotlinCompilationTask<*>>().configureEach {
-    dependsOn(verifyGeneratedClient)
+val generatedSources = files(rootProject.layout.projectDirectory.dir("../solr/api/build/generated/kotlin/src/commonMain/kotlin"))
+if (!providers.gradleProperty("solr.ui.apiClientGenerated").map(String::toBoolean).getOrElse(false)) {
+    generatedSources.builtBy(gradle.includedBuild("solr-root").task(":solr:api:buildKotlinClient"))
 }
 
 kotlin {

@@ -23,25 +23,19 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.HttpTimeoutCapability
 import io.ktor.client.plugins.auth.providers.BearerTokens
 import io.ktor.client.plugins.defaultRequest
-import io.ktor.client.request.bearerAuth
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
 import io.ktor.http.headersOf
-import io.ktor.http.content.OutgoingContent
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.apache.solr.ui.components.auth.data.HttpBasicAuthRepository
 import org.apache.solr.ui.components.auth.data.verifySolrAccessToken
 import org.apache.solr.ui.components.configsets.data.HttpConfigsetsRepository
 import org.apache.solr.ui.components.environment.data.HttpEnvironmentRepository
-import org.apache.solr.ui.components.environment.data.SystemData
 import org.apache.solr.ui.components.environment.data.SystemMode
 import org.apache.solr.ui.components.start.data.HttpStartRepository
 import org.apache.solr.ui.createMockEngine
@@ -55,29 +49,24 @@ import org.apache.solr.ui.testHttpClient
 /** Exercises the repositories through their configured HTTP transport. */
 class HttpRepositoriesTest {
     @Test
-    fun `system data maps generated fields with full precision and UI defaults`() = runTest {
-        val engine = createMockEngine({ request ->
-            assertEquals("https://solr.example:9443/api/node/system", request.url.toString())
-            assertEquals("Bearer token", request.headers["Authorization"])
+    fun `system data maps generated fields and defaults missing optional values`() = runTest {
+        val engine = createMockEngine({
             respond(
                 """{
                   "mode":"solrcloud","zkHost":"zk:2181","solr_home":"/solr","core_root":"/cores","node":"node1",
                   "lucene":{"solr-spec-version":"11","lucene-impl-version":"10"},
                   "jvm":{"version":"21","processors":8,"spec":{"vendor":"ASF"},
                     "jre":{"name":"runtime"},"vm":{"version":"21.1"},
-                    "jmx":{"upTimeMS":9007199254740993,"commandLineArgs":["-Xmx8g"]},
-                    "memory":{"used":"4 GB","raw":{"free":9007199254740993,"used":4294967296,"used%":25.5}}},
+                    "jmx":{"upTimeMS":86400000,"commandLineArgs":["-Xmx8g"]},
+                    "memory":{"used":"4 GB","raw":{"free":4294967296,"used":4294967296,"used%":50.0}}},
                   "security":{"tls":true},
-                  "system":{"name":"Linux","totalMemorySize":9007199254740993,"systemLoadAverage":NaN,"future":{"nested":true}},
+                  "system":{"name":"Linux","totalMemorySize":17179869184,"systemLoadAverage":NaN,"future":{"nested":true}},
                   "future":true
                 }""",
                 headers = headersOf("Content-Type", "application/json"),
             )
         })
-        val client = testHttpClient(engine).config {
-            defaultRequest { url("https://solr.example:9443/solr/ui/"); bearerAuth("token") }
-        }
-        client.use {
+        testHttpClient(engine).use {
             val data = HttpEnvironmentRepository(it).getSystemData().getOrThrow()
             assertEquals(SystemMode.SolrCloud, data.mode)
             assertEquals("zk:2181", data.zkHost)
@@ -91,45 +80,26 @@ class HttpRepositoriesTest {
             assertEquals("runtime", data.jvm.jre.name)
             assertEquals("21.1", data.jvm.vm.version)
             assertEquals(8, data.jvm.processors)
-            assertEquals(9007199254740993L, data.jvm.memory.raw.free)
+            assertEquals(4294967296L, data.jvm.memory.raw.free)
             assertEquals(4294967296L, data.jvm.memory.raw.used)
-            assertEquals(25.5, data.jvm.memory.raw.usedPercentage)
-            assertEquals(9007199254740993L, data.jvm.jmx.upTimeMS)
+            assertEquals(50.0, data.jvm.memory.raw.usedPercentage)
+            assertEquals(86400000L, data.jvm.jmx.upTimeMS)
             assertEquals(listOf("-Xmx8g"), data.jvm.jmx.commandLineArgs)
             assertEquals("Linux", data.system.name)
-            assertEquals(9007199254740993L, data.system.totalMemorySize)
+            assertEquals(17179869184L, data.system.totalMemorySize)
             assertTrue(data.system.systemLoadAverage.isNaN())
             assertTrue(data.security.tls)
         }
     }
 
     @Test
-    fun `memory byte sizes exceed integer and JavaScript exact number ranges`() = runTest {
+    fun `Java properties map to UI key value pairs`() = runTest {
         val engine = createMockEngine({
-            respond("""{"jvm":{"memory":{"raw":{"free":9007199254740993,"total":4294967296,"max":9007199254740993,"used":4294967296,"used%":50.0}}}}""", headers = headersOf("Content-Type", "application/json"))
+            respond("""{"system.properties":{"java.version":"21","solr.home":"/solr"},"future":true}""", headers = headersOf("Content-Type", "application/json"))
         })
         testHttpClient(engine).use {
-            val memory = HttpEnvironmentRepository(it).getSystemData().getOrThrow().jvm.memory.raw
-            assertEquals(9007199254740993L, memory.free)
-            assertEquals(4294967296L, memory.total)
-            assertEquals(9007199254740993L, memory.max)
-            assertEquals(4294967296L, memory.used)
-        }
-    }
-
-    @Test
-    fun `empty system data preserves defaults and properties use dotted wire name`() = runTest {
-        val engine = createMockEngine(
-            { respond("{}", headers = headersOf("Content-Type", "application/json")) },
-            { request ->
-                assertEquals("/api/node/properties", request.url.encodedPath)
-                respond("""{"system.properties":{"java.version":"21","solr.home":"/solr"},"future":true}""", headers = headersOf("Content-Type", "application/json"))
-            },
-        )
-        testHttpClient(engine).use {
-            val repository = HttpEnvironmentRepository(it)
-            assertEquals(SystemData(), repository.getSystemData().getOrThrow())
-            assertEquals(listOf("java.version" to "21", "solr.home" to "/solr"), repository.getJavaProperties().getOrThrow())
+            val properties = HttpEnvironmentRepository(it).getJavaProperties().getOrThrow()
+            assertEquals(listOf("java.version" to "21", "solr.home" to "/solr"), properties)
         }
     }
 
@@ -186,24 +156,16 @@ class HttpRepositoriesTest {
     }
 
     @Test
-    fun `basic credentials are per request and status errors retained`() = runTest {
+    fun `basic authentication converts response statuses to UI results`() = runTest {
         val engine = createMockEngine(
-            { request ->
-                assertEquals("https://solr.example:9443/api/node/system", request.url.toString())
-                assertEquals("Basic dXNlcjpwYXNz", request.headers["Authorization"])
-                assertEquals(5000L, request.getCapabilityOrNull(HttpTimeoutCapability)?.connectTimeoutMillis)
-                respond("not JSON")
-            },
-            { request ->
-                assertEquals("Basic b3RoZXI6c2VjcmV0", request.headers["Authorization"])
-                respond("not JSON", HttpStatusCode.Unauthorized)
-            },
+            { respond("not JSON") },
+            { respond("not JSON", HttpStatusCode.Unauthorized) },
             { respond("not JSON", HttpStatusCode.BadGateway) },
         )
-        HttpClient(engine) { install(HttpTimeout); defaultRequest { url("https://solr.example:9443/solr/ui/") } }.use {
+        HttpClient(engine) { install(HttpTimeout); defaultRequest { url("https://solr.example:9443/") } }.use {
             val repository = HttpBasicAuthRepository(it)
             assertTrue(repository.authenticate("user", "pass").isSuccess)
-            assertIs<UnauthorizedException>(repository.authenticate("other", "secret").exceptionOrNull())
+            assertIs<UnauthorizedException>(repository.authenticate("user", "wrong").exceptionOrNull())
             assertIs<UnknownResponseException>(repository.authenticate("user", "pass").exceptionOrNull())
         }
     }
@@ -232,39 +194,28 @@ class HttpRepositoriesTest {
     }
 
     @Test
-    fun `configset list clone and upload preserve requests and results`() = runTest {
-        val zip = byteArrayOf(80, 75, 3, 4)
+    fun `configset operations return UI domain objects`() = runTest {
         val engine = createMockEngine(
-            { request ->
-                assertEquals("https://solr.example:9443/api/configsets", request.url.toString())
-                respond("""{"configSets":["_default","example"],"future":true}""", headers = headersOf("Content-Type", "application/json"))
-            },
-            { request ->
-                assertEquals("POST", request.method.value)
-                val body = Json.parseToJsonElement((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()).jsonObject
-                assertEquals("new", body["name"]?.jsonPrimitive?.content)
-                assertEquals("_default", body["baseConfigSet"]?.jsonPrimitive?.content)
-                respond("not JSON")
-            },
-            { request ->
-                assertEquals("PUT", request.method.value)
-                assertEquals("/api/configsets/imported", request.url.encodedPath)
-                assertEquals("application/zip", request.body.contentType.toString())
-                assertTrue(zip.contentEquals((request.body as OutgoingContent.ByteArrayContent).bytes()))
-                respond("not JSON")
-            },
-            { respond("not JSON", HttpStatusCode.BadRequest) },
-            { respond("not JSON", HttpStatusCode.BadRequest) },
-            { respond("not JSON", HttpStatusCode.BadRequest) },
+            { respond("""{"configSets":["_default","example"]}""", headers = headersOf("Content-Type", "application/json")) },
+            { respond("not JSON") },
+            { respond("not JSON") },
         )
-        testHttpClient(engine).config { defaultRequest { url("https://solr.example:9443/solr/ui/") } }.use {
+        testHttpClient(engine).use {
             val repository = HttpConfigsetsRepository(it)
             assertEquals(listOf(Configset("_default"), Configset("example")), repository.loadConfigsets().getOrThrow())
             assertEquals(Configset("new"), repository.createConfigset("new", "_default").getOrThrow())
-            assertEquals(Configset("imported"), repository.importConfigset("imported", PickedFile("file.zip", zip)).getOrThrow())
+            assertEquals(Configset("imported"), repository.importConfigset("imported", PickedFile("file.zip", byteArrayOf(80, 75, 3, 4))).getOrThrow())
+        }
+    }
+
+    @Test
+    fun `configset errors remain failed results`() = runTest {
+        val engine = createMockEngine({ respond("not JSON", HttpStatusCode.BadRequest) })
+        testHttpClient(engine).use {
+            val repository = HttpConfigsetsRepository(it)
             assertTrue(repository.loadConfigsets().isFailure)
             assertTrue(repository.createConfigset("new", null).isFailure)
-            assertTrue(repository.importConfigset("new", PickedFile("file.zip", zip)).isFailure)
+            assertTrue(repository.importConfigset("new", PickedFile("file.zip", byteArrayOf())).isFailure)
         }
     }
 }

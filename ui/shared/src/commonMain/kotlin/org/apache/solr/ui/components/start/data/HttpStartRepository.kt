@@ -50,13 +50,6 @@ class HttpStartRepository(
 ) : StartRepository {
 
     override suspend fun connect(url: Url): Result<Unit> {
-        val url = URLBuilder(url).apply {
-            // Try getting system data for checking if Solr host exists,
-            // since there is no explicit endpoint for the connection establishment.
-            // TODO Consider /api/admin/authentication
-            path("api/node/system")
-        }.build()
-
         val apiUrl = URLBuilder(url).apply { path("api") }.buildString()
         val response = SystemApi(apiUrl, httpClient).getNodeSystemInfo {
             timeout { connectTimeoutMillis = 5000 }
@@ -71,7 +64,7 @@ class HttpStartRepository(
                 val methods = getAuthMethodsFromHeader(rawResponse.headers)
                 Result.failure(
                     UnauthorizedException(
-                        url = url,
+                        url = rawResponse.call.request.url,
                         methods = methods,
                         message =
                         if (methods.isEmpty()) {

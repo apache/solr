@@ -66,9 +66,10 @@ of dependency versions. `ui/shared` depends on this module.
 The root Solr build and standalone UI build are separate Gradle builds. The
 root `buildUiFromSource` task must generate the client before invoking the UI
 build, and include client sources and build configuration in its inputs.
-Standalone UI development first runs the documented root generation task;
-missing generated inputs must produce a clear prerequisite error. Avoid nested
-builds that invoke each other or depend on an existing developer build cache.
+Standalone UI builds include the Solr build and attach its generation task to
+the generated source directory. Gradle tracks specification and template changes.
+When the root build launches the UI, it sets `solr.ui.apiClientGenerated=true`
+to avoid including the already-running Solr build and waiting on its locks.
 
 ## Transport, models, and UI integration
 
@@ -121,7 +122,7 @@ that the existing generated clients still compile.
 Run `./gradlew tidy` after Java changes, and `./gradlew check -x test` before
 declaring the feature complete. Run `./gradlew updateLicenses
 resolveAndLockAll --write-locks` for dependency changes and the appropriate
-standalone UI dependency/JS-lock tasks. Add concise regeneration instructions to
+standalone UI dependency/JS-lock tasks. Document automatic generation in
 existing developer/UI documentation and a SOLR-18773 changelog entry.
 
 ## Decisions

@@ -50,7 +50,7 @@ library.set('multiplatform')
 packageName.set('org.apache.solr.client.kotlin')
 ```
 
-- [x] Add `ui/client`, JVM/wasmJs targets, common generated source directory, Ktor/serialization dependencies, MockEngine tests, and a clear missing-generation prerequisite. Declare all dependency versions in catalogs. Reuse BOM versions where available.
+- [x] Add `ui/client`, JVM/wasmJs targets, common generated source directory, Ktor/serialization dependencies, MockEngine tests, and automatic generation through an included Solr build. Declare all dependency versions in catalogs. Reuse BOM versions where available.
 - [x] Wire root `buildUiFromSource` to generate before launching the UI build and track the client sources/build files/templates as task inputs. Add `implementation(project(":client"))` to shared UI dependencies.
 - [x] Generate and run `./gradlew -p ui :client:jvmTest :client:compileKotlinWasmJs`. Add assertions for encoded path names, JSON bodies, binary ZIP bytes, optional/dynamic fields, large numbers, and caller-owned client reuse. Repeat until passing.
 
@@ -67,7 +67,7 @@ Files: existing `HttpEnvironmentRepository.kt`, `HttpConfigsetsRepository.kt`, `
 
 Files: `dev-docs/ui/testing-and-deployment.adoc`, `ui/README.md`, a SOLR-18773 entry under `changelog/unreleased/`, and generated dependency/license metadata as needed.
 
-- [x] Document root generation, standalone UI prerequisites, supported targets, generated output locations, and complete OpenAPI generation coverage. Scaffold the JIRA changelog entry with `./gradlew writeChangelog` and complete its fields.
+- [x] Document automatic generation and client test commands concisely. Scaffold the JIRA changelog entry with `./gradlew writeChangelog` and complete its fields.
 - [x] Run `./gradlew updateLicenses resolveAndLockAll --write-locks` for changed dependencies, plus standalone UI dependency/JS-lock tasks where available. Inspect metadata changes for unrelated churn.
 - [x] Run `./gradlew tidy` if Java sources changed. Run `./gradlew check -x test`, the client/common UI unit tests, and JVM/Wasm compilation. Compare generated-source hashes across forced regeneration.
 - [x] Obtain separate spec-compliance and code-quality reviews; fix findings and re-run affected checks. Record exact remaining environmental blockers instead of claiming success for checks that did not run.

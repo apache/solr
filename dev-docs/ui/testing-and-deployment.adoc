@@ -28,17 +28,6 @@ For this reason, it is recommended to always use the JVM client for development 
 instance running in the background. This way, you can apply changes and restart the UI without
 restarting the Solr server.
 
-The standalone UI build uses a generated Kotlin API client. From the repository root, generate it
-before compiling or opening the UI project in an IDE:
-
-[source,bash]
-----
-./gradlew :solr:api:buildKotlinClient
-----
-
-Repeat this task after changing API definitions or templates. Root Solr builds with
-`solr.ui.buildFromSource=true` run generation before invoking the UI build.
-
 To launch the JVM client, you can use:
 
 [source,bash]
@@ -104,32 +93,18 @@ before triggering the action.
 
 === Generated API Client
 
-The Compose-independent `ui/client` module compiles generated APIs and models for JVM and wasmJs.
-`solr/api/kotlin-client.gradle` generates every operation and model in the complete OpenAPI
-specification. Generation writes to
-`solr/api/build/generated/kotlin`; it leaves the specification used by the other clients unchanged.
-Template overrides are in `solr/api/src/kotlin-client/templates`. Change those inputs and regenerate
-instead of editing generated files.
+The `ui/client` module compiles Kotlin bindings for the complete Solr OpenAPI specification.
+UI builds generate these sources automatically. Change API definitions or
+`solr/api/src/kotlin-client/templates` rather than generated files.
 
-Kotlin-specific media and discriminator normalization retains every path and schema in a separate
-build-time copy. Open-ended query and schema-change payloads use `JsonObject` to preserve custom
-fields. `:solr:api:verifyKotlinClientCoverage` checks generated endpoint coverage against the complete
-specification and runs as part of `check`.
-
-Generated API classes accept a caller-owned Ktor `HttpClient`. Use a base URL ending in `/api`,
-or `/api` with a client configured with the Solr origin. Responses expose the HTTP status and
-headers before their typed body is decoded, allowing authentication discovery on a 401 response.
-The UI currently uses node system information, Java properties, and configset list/create/ZIP upload.
-
-Run the common wire-contract tests on JVM and in an installed Chrome browser with:
+Run the client tests on JVM and in an installed Chrome browser with:
 
 [source,bash]
 ----
 ./gradlew -p ui :client:jvmTest :client:wasmJsBrowserTest
 ----
 
-The tests use Ktor's MockEngine to check JSON models, dynamic values, authentication headers,
-encoded paths, and raw ZIP uploads. They do not require a running Solr instance.
+The tests do not require a running Solr instance.
 
 == Deployment
 

@@ -38,21 +38,19 @@ class HttpBasicAuthRepository(private val httpClient: HttpClient) : BasicAuthRep
         password: String,
     ): Result<Unit> {
         // Use the same path that was used for the connection establishment that returned 401.
-        val response = SystemApi("/api", httpClient).getNodeSystemInfo() {
+        val response = SystemApi("/api", httpClient).getNodeSystemInfo {
             timeout { connectTimeoutMillis = 5000 }
             basicAuth(username, password)
         }
 
-        val rawResponse = response.response
+        return when (response.status) {
+            HttpStatusCode.OK.value -> Result.success(Unit)
 
-        return when (rawResponse.status) {
-            HttpStatusCode.OK -> Result.success(Unit)
-
-            HttpStatusCode.Unauthorized -> {
+            HttpStatusCode.Unauthorized.value -> {
                 Result.failure(UnauthorizedException(message = "Invalid Credentials"))
             }
 
-            else -> Result.failure(UnknownResponseException(rawResponse))
+            else -> Result.failure(UnknownResponseException(response.response))
         }
     }
 }

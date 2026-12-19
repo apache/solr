@@ -43,17 +43,7 @@ If you load the module in your IDE, the IDE may create a new gradle wrapper unde
 gradlew/gradle.bat files under `ui/`. In this case make sure the wrapper is on the same version as the root project
 (see `gradle/wrapper/gradle-wrapper.properties`) to avoid any build issues later on CI.
 
-Before building this standalone project, generate its Solr API client from the repository root:
-
-```shell
-./gradlew :solr:api:buildKotlinClient
-```
-
-Repeat generation after changing API definitions or the Kotlin templates. The generated sources live in
-`solr/api/build/generated/kotlin` and are compiled by the Compose-independent `ui/client` module for JVM
-and browser Wasm. Do not edit generated files.
-
-Root Solr builds with `solr.ui.buildFromSource=true` generate the client automatically before building the UI.
+The Kotlin API client is generated automatically when building the UI.
 
 To build and run the desktop client simply run from the root directory `./gradlew -p ui :desktopApp:run`, or if you
 loaded the module separately from inside `ui/` (new root) `./gradlew :desktopApp:run`.
