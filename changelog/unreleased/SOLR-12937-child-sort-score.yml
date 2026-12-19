@@ -1,0 +1,10 @@
+title: >-
+  The [child] transformer sorts the matched child documents by score: each child is scored by the
+  childFilter, which a sort by score requires. Children are scored only when the sort reads the score.
+type: added
+authors:
+  - name: Dmitrii Tikhonov
+    nick: squallsama
+links:
+  - name: SOLR-12937
+    url: https://issues.apache.org/jira/browse/SOLR-12937
