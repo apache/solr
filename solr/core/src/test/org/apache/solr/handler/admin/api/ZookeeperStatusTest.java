@@ -63,6 +63,7 @@ public class ZookeeperStatusTest extends SolrTestCase {
     String expected =
         """
         {
+          "mode":"ensemble",
           "dynamicReconfig":true,
           "ensembleSize":3,
           "details":[
@@ -70,19 +71,32 @@ public class ZookeeperStatusTest extends SolrTestCase {
               "role":"participant",
               "zk_version":"3.5.5-390fe37ea45dee01bf87dc1c042b5e3dcce88653, built on 05/03/2019 12:07 GMT",
               "zk_avg_latency":"1",
+              "quorumPort":"2780",
               "host":"zoo1:2181",
               "clientPort":"2181",
               "secureClientPort":"-1",
-              "ok":true},
+              "ok":true,
+              "electionPort":"2783",
+              "serverId":"1"},
             {
+              "role":"participant",
+              "quorumPort":"2781",
               "host":"zoo2:2181",
-              "ok":false},
+              "clientPort":"2181",
+              "ok":false,
+              "electionPort":"2784",
+              "serverId":"2"},
             {
+              "role":"participant",
+              "quorumPort":"2782",
               "host":"zoo3:2181",
-              "ok":false}],
+              "clientPort":"2181",
+              "ok":false,
+              "electionPort":"2785",
+              "serverId":"3"}],
           "zkHost":"zoo4:2181,zoo5:2181,zoo6:2181",
           "errors":[
-            "Your ZK connection string (3 hosts) is different from the dynamic ensemble config (3 hosts). Solr does not currently support dynamic reconfiguration and will only be able to connect to the zk hosts in your connection string.",
+            "Your ZK connection string (3 hosts) is different from the dynamic ensemble config (3 hosts). Solr follows the ensemble while running, but only uses the hosts in its connection string to connect at startup; update zkHost so this node can still start if those hosts are down.",
             "Unexpected line in 'conf' response from Zookeeper zoo1:2181: thisIsUnexpected",
             "Empty response from Zookeeper zoo2:2181",
             "Could not execute mntr towards ZK host zoo3:2181. Add this line to the 'zoo.cfg' configuration file on each zookeeper node: '4lw.commands.whitelist=mntr,conf,ruok'. See also chapter 'Setting Up an External ZooKeeper Ensemble' in the Solr Reference Guide."],
@@ -98,6 +112,53 @@ public class ZookeeperStatusTest extends SolrTestCase {
     assertTrue(zoo1.ok);
     assertEquals("participant", zoo1.role);
     assertEquals("1", zoo1.unknownProperties().get("zk_avg_latency"));
+  }
+
+  @Test
+  public void testQuorumLostMock() {
+    String notServing = "This ZooKeeper instance is not currently serving requests";
+    // zoo1 and zoo3 run but cannot serve; zoo2 and zoo4 give no answer; zoo5 is an observer.
+    ZookeeperStatus zkStatusApi =
+        withRawResponses(
+            Map.of(
+                "zoo1:2181 ruok", List.of("imok"),
+                "zoo1:2181 mntr", List.of(notServing),
+                "zoo3:2181 ruok", List.of("imok"),
+                "zoo3:2181 mntr", List.of(notServing),
+                "zoo5:2181 ruok", List.of("imok"),
+                "zoo5:2181 mntr", List.of(notServing)));
+
+    ZkDynamicConfig zkDynamicConfig =
+        ZkDynamicConfig.parseLines(
+            """
+            server.1=zoo1:2780:2783:participant;0.0.0.0:2181
+            server.2=zoo2:2781:2784:participant;0.0.0.0:2181
+            server.3=zoo3:2782:2785:participant;0.0.0.0:2181
+            server.4=zoo4:2786:2787:participant;0.0.0.0:2181
+            server.5=zoo5:2788:2789:observer;0.0.0.0:2181
+            version=400000003""");
+    Map<String, Object> status =
+        zkStatusApi.getZkStatus(
+            "zoo1:2181,zoo2:2181,zoo3:2181,zoo4:2181,zoo5:2181", zkDynamicConfig);
+
+    assertEquals("red", status.get("status"));
+    assertEquals("ensemble", status.get("mode"));
+    @SuppressWarnings("unchecked")
+    List<String> errors = (List<String>) status.get("errors");
+    // The observer neither counts as running voter nor toward the quorum.
+    assertEquals(
+        "Quorum lost: no Zookeeper is serving requests. 2 of 4 voting members are running, a quorum needs 3.",
+        errors.get(0));
+    @SuppressWarnings("unchecked")
+    List<Map<String, Object>> details = (List<Map<String, Object>>) status.get("details");
+    Map<String, Object> alive = details.get(0);
+    assertEquals(true, alive.get("ok"));
+    assertEquals("not serving", alive.get("zk_server_state"));
+    assertEquals("1", alive.get("serverId"));
+    Map<String, Object> dead = details.get(1);
+    assertEquals(false, dead.get("ok"));
+    assertEquals("2", dead.get("serverId"));
+    assertEquals("2781", dead.get("quorumPort"));
   }
 
   @Test(expected = SolrException.class)

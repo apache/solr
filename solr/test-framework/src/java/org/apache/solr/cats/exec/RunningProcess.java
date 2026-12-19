@@ -30,11 +30,17 @@ import java.util.List;
  *
  * @param pid the operating system process id
  * @param ports the ports it serves on, empty when it serves none
+ * @param marker the full marker on its command line, or null when it could not be read
  */
-public record RunningProcess(long pid, List<Integer> ports) {
+public record RunningProcess(long pid, List<Integer> ports, String marker) {
 
   public RunningProcess {
     ports = List.copyOf(ports);
+  }
+
+  /** A process whose marker is unknown. */
+  public RunningProcess(long pid, List<Integer> ports) {
+    this(pid, ports, null);
   }
 
   /** A process on {@code ports}, or on none when none are given. */

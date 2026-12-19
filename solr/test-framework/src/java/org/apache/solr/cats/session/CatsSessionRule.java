@@ -99,6 +99,11 @@ public final class CatsSessionRule<E extends CatsHarnessEnv> implements TestRule
   private CliSession classSession;
   private CliSession session;
 
+  // The last closed class scope's environment and transcript, for a class-failure snapshot taken
+  // after its teardown has stopped (and so flushed) everything it started.
+  private E closedEnv;
+  private String closedClassTranscript;
+
   /**
    * @param envForClass resolves the environment for one test class
    * @param program what the sessions drive: how one of its processes is found, stopped and cleaned
@@ -181,7 +186,9 @@ public final class CatsSessionRule<E extends CatsHarnessEnv> implements TestRule
     } finally {
       if (classSession != null) {
         classSession.recordOutcome(outcome);
+        closedClassTranscript = classSession.transcript().text();
       }
+      closedEnv = env;
       classSession = null;
     }
     try {
@@ -244,6 +251,9 @@ public final class CatsSessionRule<E extends CatsHarnessEnv> implements TestRule
           throw failure;
         } finally {
           closeClass(outcome);
+          if (outcome != null) {
+            saveClassFailure(description.getTestClass(), outcome);
+          }
         }
       }
     };
@@ -320,13 +330,21 @@ public final class CatsSessionRule<E extends CatsHarnessEnv> implements TestRule
     //
     // A process with no ports is left alone: there is nothing to measure it against, so it cannot
     // be told from one a sibling class of this run started.
-    for (RunningProcess process : program.running(env.taskMarkerPrefix())) {
+    //
+    // A process's marker names the port block of the class that started it, which tells it apart
+    // even when it listens outside that block (the cloud example's later nodes do), so prefer it;
+    // only when the marker cannot be read fall back to the ports it listens on.
+    String prefix = env.taskMarkerPrefix();
+    for (RunningProcess process : program.running(prefix)) {
       if (process.ports().isEmpty()) {
         continue;
       }
+      Integer markerBlock = markerBlockBase(process.marker(), prefix);
       boolean thisRun =
-          process.ports().stream()
-              .anyMatch(port -> PortBlocks.belongsToThisRun(env.outputDir(), port));
+          markerBlock != null
+              ? PortBlocks.belongsToThisRun(env.outputDir(), markerBlock)
+              : process.ports().stream()
+                  .anyMatch(port -> PortBlocks.belongsToThisRun(env.outputDir(), port));
       if (!thisRun || ours(process)) {
         log.warn("Killing a process left behind by an earlier run of this task: {}", process);
         ProcessKill.killTree(process.pid(), KILL_TIMEOUT);
@@ -389,6 +407,18 @@ public final class CatsSessionRule<E extends CatsHarnessEnv> implements TestRule
   }
 
   /** Whether any of a process' ports is one this class claimed. */
+  /** The port-block base a marker names after {@code prefix}, or null if it names none. */
+  static Integer markerBlockBase(String marker, String prefix) {
+    if (marker == null || !marker.startsWith(prefix)) {
+      return null;
+    }
+    try {
+      return Integer.valueOf(marker.substring(prefix.length()));
+    } catch (NumberFormatException e) {
+      return null;
+    }
+  }
+
   private boolean ours(RunningProcess process) {
     return process.ports().stream().anyMatch(port -> env.ports().contains(port));
   }
@@ -407,21 +437,40 @@ public final class CatsSessionRule<E extends CatsHarnessEnv> implements TestRule
     if (failure instanceof AssumptionViolatedException) {
       return;
     }
-    Path target =
-        env.failureDir()
-            .resolve(
-                description.getTestClass().getSimpleName() + "-" + description.getMethodName());
+    writeSnapshot(
+        env,
+        description.getTestClass().getSimpleName() + "-" + description.getMethodName(),
+        session.transcript().text());
+  }
+
+  /**
+   * Snapshots a failed class scope -- its class setup, say -- as {@code <Class>-classMethod}, from
+   * the class scope {@link #closeClass} last closed. A base class that drives the class scope from
+   * its own {@code @BeforeClass}/{@code @AfterClass} calls this from a {@code @ClassRule}, which
+   * learns of the failure only once {@code @AfterClass} has run.
+   */
+  public void saveClassFailure(Class<?> testClass, Throwable failure) {
+    if (failure instanceof AssumptionViolatedException || closedEnv == null) {
+      return;
+    }
+    writeSnapshot(
+        closedEnv,
+        testClass.getSimpleName() + "-classMethod",
+        closedClassTranscript != null ? closedClassTranscript : "");
+  }
+
+  private void writeSnapshot(E snapshotEnv, String name, String transcript) {
+    Path target = snapshotEnv.failureDir().resolve(name);
     try {
       if (Files.exists(target)) {
         CatsFiles.rm(target);
       }
       Files.createDirectories(target);
       for (Function<E, Path> dir : snapshotDirs) {
-        Path source = dir.apply(env);
+        Path source = dir.apply(snapshotEnv);
         copyRecursively(source, target.resolve(source.getFileName().toString()));
       }
-      Files.writeString(
-          target.resolve("transcript.log"), session.transcript().text(), StandardCharsets.UTF_8);
+      Files.writeString(target.resolve("transcript.log"), transcript, StandardCharsets.UTF_8);
       System.err.println("Snapshot of the failed test is at: " + target);
     } catch (IOException e) {
       log.warn("Could not write failure snapshot to {}", target, e);

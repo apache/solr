@@ -373,6 +373,36 @@ If one happens to be down, Solr will automatically be able to send its request t
 ZooKeeper version 3.5 and later supports dynamic reconfiguration of server addresses and roles.
 But note that Solr will only be able to talk to the servers listed in the static ZooKeeper connect string.
 
+=== Retiring an Ensemble Member
+
+The v2 API exposes the current ZooKeeper membership through any SolrCloud node:
+
+[source,bash]
+----
+curl http://localhost:8983/api/cluster/zookeeper/members
+----
+
+The response includes `version` (a hexadecimal configuration version) and `members`, with each member's `id`, `host`, `clientPort`, `quorumPort`, `electionPort`, and `role`.
+`clientPort` can be absent for configurations that omit client addresses.
+Reading membership requires `zk-read` permission.
+
+To retire a member, remove its ID using the version returned by GET:
+
+[source,bash]
+----
+curl -X DELETE 'http://localhost:8983/api/cluster/zookeeper/members/5?version=100000000'
+----
+
+Removal requires `zk-edit` permission and ZooKeeper dynamic reconfiguration must be enabled.
+The response contains the updated membership and version.
+A stale version returns HTTP 409; fetch the current membership before deciding whether to retry.
+ZooKeeper requires a working quorum to commit the change.
+Crashing or stopping a process does not retire its member automatically.
+
+Removal changes ZooKeeper membership only: it does not stop Solr or remove its collection replicas.
+After a successful response, stop the retired process and update startup connection strings to use the surviving members.
+An embedded quorum node started again with the quorum role can rejoin the ensemble.
+
 === Using a chroot
 
 If your ensemble is or will be shared among other systems besides Solr, you should consider defining application-specific _znodes_, or a hierarchical namespace that will only include Solr's files.
@@ -545,6 +575,142 @@ set SOLR_OPTS=%SOLR_OPTS% -Djute.maxbuffer=0x200000
 ----
 ====
 ======
+
+[[embedded-zookeeper-ensemble]]
+== Embedded ZooKeeper Ensemble (Experimental)
+
+WARNING: This feature is *experimental / alpha* and is not suitable for production use.
+The configuration interface may change without notice in future Solr releases.
+
+Normally, Solr's embedded ZooKeeper runs in "standalone" mode and cannot tolerate node failures.
+Starting in Solr 10.1, it is possible to run Solr nodes where each node's embedded ZooKeeper participates in a multi-node quorum (ensemble).
+This allows a self-contained SolrCloud cluster without a separate ZooKeeper deployment — useful for development, testing, or small low-stakes clusters.
+
+=== How It Works
+
+Each Solr node that has the `zookeeper_quorum` xref:node-roles.adoc[node role] set to `on` will start an embedded `ZooKeeperServerEmbedded` instance on startup.
+Solr identifies which host in the ZK connection string it corresponds to (by matching host+port) and assigns it a ZooKeeper `myid`.
+
+Port scheme used by each node:
+
+|===
+|Port |Formula |Example (Solr on 8983)
+
+|Solr HTTP
+|`solr_port`
+|8983
+
+|ZK client
+|`solr_port + 1000`
+|9983
+
+|ZK quorum peer
+|`solr_port + 1010`
+|9993
+
+|ZK leader election
+|`solr_port + 1020`
+|10003
+|===
+
+All three port offsets can be overridden with system properties — see <<embedded-zk-ports,Configuring Embedded ZK Ports>> below.
+
+=== Starting a 3-Node Embedded ZK Ensemble
+
+The ZK connection string must list all nodes' ZK client ports (`solr_port + 1000`), in the same order on every node, and every node must use `zookeeper_quorum:on`.
+
+An ensemble always grows one member at a time.
+The first host in the connection string starts (seeds) a new one-member ensemble.
+Every other node waits for that ensemble to come up and then joins it, so the nodes can be started in any order, or all at once.
+A node that finds no ensemble to join within `solr.zookeeper.server.join.wait.ms` (default 2 minutes) fails to start, and its log names the host it was waiting for.
+
+NOTE: On a single machine, each node needs distinct ports. Because each node also binds `solr_port+1000` (ZK client), `solr_port+1010` (quorum peer) and `solr_port+1020` (leader election), space Solr ports *more than 1020 apart* to avoid collisions.
+When nodes share the same working directory, also set `solr.zookeeper.server.datadir` to a distinct path per node to avoid ZooKeeper data directory conflicts.
+
+[source,bash]
+----
+export LH="localhost"
+ZK_HOST="$LH:21000,$LH:31000,$LH:41000"
+ROLES="data:on,overseer:allowed,zookeeper_quorum:on"
+
+bin/solr start -p 20000 -z "$ZK_HOST" -Dsolr.node.roles="$ROLES" -Dsolr.zookeeper.server.datadir=zoo_home_1
+bin/solr start -p 30000 -z "$ZK_HOST" -Dsolr.node.roles="$ROLES" -Dsolr.zookeeper.server.datadir=zoo_home_2
+bin/solr start -p 40000 -z "$ZK_HOST" -Dsolr.node.roles="$ROLES" -Dsolr.zookeeper.server.datadir=zoo_home_3
+----
+
+=== Starting with a Single Node and Growing the Ensemble
+
+The ensemble does not need to be listed in full up front.
+A `zookeeper_quorum` node can be started entirely on its own, with a connection string that names only itself.
+It comes up as a complete, working single-member ensemble (not ZooKeeper's "standalone" mode: Solr configures the embedded server with `standaloneEnabled=false`, so even a lone member runs ZooKeeper's distributed stack and can be reconfigured later).
+Further nodes can then join whenever they are started: each new node lists the existing members plus itself in its connection string, starts its own embedded server, syncs with the leader, and is added to the ensemble via ZooKeeper's dynamic reconfiguration -- no restart of the existing nodes is needed.
+
+[source,bash]
+----
+export LH="localhost"
+ROLES="data:on,overseer:allowed,zookeeper_quorum:on"
+
+# A fully usable one-node SolrCloud, right away:
+bin/solr start -p 20000 -z "$LH:21000" -Dsolr.node.roles="$ROLES" -Dsolr.zookeeper.server.datadir=zoo_home_1
+
+# ...later, grow it to two members:
+bin/solr start -p 30000 -z "$LH:21000,$LH:31000" -Dsolr.node.roles="$ROLES" -Dsolr.zookeeper.server.datadir=zoo_home_2
+
+# ...and later still, to three:
+bin/solr start -p 40000 -z "$LH:21000,$LH:31000,$LH:41000" -Dsolr.node.roles="$ROLES" -Dsolr.zookeeper.server.datadir=zoo_home_3
+----
+
+A joining node's connection string must include its own address (that is how Solr determines the node's ZooKeeper `myid`) as well as at least one current member.
+
+Once a node has been a member, its connection string only matters for that first join.
+On restart the node rejoins the ensemble as it was when the node stopped, read from the files its embedded ZooKeeper keeps in the node's Solr home, so there is no need to update `-z` as the ensemble grows.
+A restarted node waits for a majority of that ensemble to be up before it starts serving; it never forms a new ensemble on its own.
+To start a node over as a fresh ensemble, stop it and delete its ZooKeeper data directory and the `zookeeper.configuration*` files in its Solr home.
+
+A node that still holds membership in one ensemble refuses to join a different running ensemble as a new member, since joining would set aside its ZooKeeper data.
+This guards against losing the cluster's state when the first host in the connection string restarts without its data and starts a new, empty ensemble: start the original members first instead, and the node that lost its data rejoins them.
+If a node's data is from an earlier cluster you no longer need, set `solr.zookeeper.server.join.discard.data=true` to let it join; its data is moved aside rather than deleted.
+
+NOTE: A two-member ensemble has no fault tolerance -- both members are needed for a majority -- so treat it as a stepping stone to three (or another odd number) rather than a place to stop.
+
+[[embedded-zk-ports]]
+=== Configuring Embedded ZK Ports
+
+By default the three ZooKeeper ports are derived from the Solr port.
+Each can be overridden with a system property:
+
+[cols="2,1,2"]
+|===
+|System property |Default |Description
+
+|`solr.zookeeper.server.client.port.offset`
+|`1000`
+|Offset from Solr port to ZK client port
+
+|`solr.zookeeper.server.quorum.port.offset`
+|`1010`
+|Offset from Solr port to ZK quorum peer port
+
+|`solr.zookeeper.server.election.port.offset`
+|`1020`
+|Offset from Solr port to ZK leader election port
+|===
+
+The client port offset also applies to the standalone embedded ZooKeeper (`solr.zookeeper.server.enabled`) when its `zoo.cfg` does not set `clientPort`.
+
+=== Known Limitations
+
+* A node's `-z` connection string is not updated when the ensemble grows. The running node follows the new members anyway, but on restart it can only connect through the hosts it lists, so keep `-z` current on every node (the ZK Status page warns when it is out of date).
+* Quorum loss and recovery (majority of nodes down simultaneously) is not yet fully reliable.
+* Only the first host in a node's connection string ever starts a new ensemble. Nodes given connection strings with different first hosts can each start their own ensemble, so list the hosts in the same order everywhere.
+* Each node finds its own entry in the ZK connection string by its configured host (`solr.host` / `-Dhost`) and its ZK client port, or failing that by its ZK client port on a host name that resolves to the node's own machine.
+* Runs best with the Java security manager disabled (`solr.security.manager.enabled=false`).
+* The JVM's default locale must format numbers with ASCII digits. ZooKeeper writes the ports in its ensemble configuration using the default locale, so under a locale with native digits (for example `as-IN` or `bn-BD`) that configuration cannot be read back, and joining or restarting nodes fails. Set `-Duser.language=en` (or another locale with ASCII digits) if your system default is affected.
+* Ensemble membership changes are not authenticated. To let nodes join a running ensemble, Solr enables ZooKeeper's dynamic reconfiguration and sets `zookeeper.skipACL=yes` for the whole JVM, so anyone who can reach a node's ZK client port (`solr_port + 1000`) can add or remove voting members -- and a member they control can win leadership and then read or rewrite all cluster state, including `security.json`. Any node started with the `zookeeper_quorum` role that can reach an existing member will also add itself automatically. Keep the ZK client, quorum and election ports reachable only from the Solr nodes themselves, on a trusted network.
+* ZooKeeper ACLs cannot be used: a node refuses to start with the `zookeeper_quorum` role when a `zkACLProvider` other than the default is configured, since `zookeeper.skipACL` would silently disable those ACLs. Use an external ZooKeeper ensemble if znodes must be protected.
+* Each node's ZK client port listens only on the address of its host in the ZK connection string (for example only on loopback for `localhost`), when that host resolves to the node's own machine. Set `solr.zookeeper.embedded.host` to choose the address explicitly, for example `0.0.0.0` for all interfaces.
+* Every join changes the size of the majority the ensemble needs. Growing from one member to two leaves *less* fault tolerance than one (both are then needed), and a node that joins by mistake becomes a voter that can stall writes until it is removed. Plan joins deliberately and aim for an odd number of members.
+* With dynamic reconfiguration on, ZooKeeper keeps the authoritative member list in its own data and conf directories (`zoo.cfg.dynamic.*`), not in `-z`. Those directories must persist across restarts: a node whose ZK data is wiped comes back as a stranger rather than reclaiming its seat.
 
 == Securing the ZooKeeper Connection
 

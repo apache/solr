@@ -29,9 +29,11 @@ import org.apache.solr.shell.exec.SolrProgram;
 import org.apache.solr.shell.session.SolrCliHelpers;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
+import org.junit.ClassRule;
 import org.junit.Rule;
 import org.junit.rules.RuleChain;
 import org.junit.rules.TestRule;
+import org.junit.runners.model.Statement;
 
 /**
  * Base class for tests that drive Solr's start scripts the way the BATS suites do, with {@code
@@ -90,6 +92,22 @@ public abstract class SolrCatsTestCase extends SolrTestCase implements CatsDsl {
     harnessEnv = SESSION.env();
     classCli = SESSION.classSession();
   }
+
+  /** Snapshots a failed class setup, which a per-test snapshot never sees. */
+  @ClassRule
+  public static final TestRule classFailureSnapshot =
+      (base, description) ->
+          new Statement() {
+            @Override
+            public void evaluate() throws Throwable {
+              try {
+                base.evaluate();
+              } catch (Throwable failure) {
+                SESSION.saveClassFailure(description.getTestClass(), failure);
+                throw failure;
+              }
+            }
+          };
 
   @AfterClass
   public static void tearDownShellHarness() {
