@@ -325,7 +325,7 @@ public sealed class NamedList<T>
 
   @SuppressWarnings("rawtypes")
   public Map asMap(int maxDepth) {
-    LinkedHashMap result = LinkedHashMap.newLinkedHashMap(maxDepth);
+    LinkedHashMap result = CollectionUtil.newLinkedHashMap(maxDepth);
     for (int i = 0; i < size(); i++) {
       Object val = getVal(i);
       if (val instanceof NamedList && maxDepth > 0) {
@@ -355,7 +355,7 @@ public sealed class NamedList<T>
    * retained as such in arrays/lists but otherwise will NPE.
    */
   public SolrParams toSolrParams() {
-    HashMap<String, String[]> map = LinkedHashMap.newLinkedHashMap(size());
+    HashMap<String, String[]> map = CollectionUtil.newHashMap(size());
     for (int i = 0; i < this.size(); i++) {
       String name = this.getName(i);
       Object val = this.getVal(i);
