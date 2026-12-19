@@ -67,6 +67,7 @@ Fortunately, Solr makes it easy to choose an output format that will be easy to 
 
 Specify a response format using the `wt` parameter in a query.
 The available response formats are documented in xref:query-guide:response-writers.adoc[Response Writers].
+V2 APIs ignore `wt` and use the HTTP `Accept` header instead, except for V2 paths that pass through to request handlers, such as `select` and `update`.
 
 Most client APIs hide this detail for you, so for many types of client applications, you won't ever have to specify a `wt` parameter.
 In JavaScript, however, the interface to Solr is a little closer to the metal, so you will need to add this parameter yourself.
