@@ -21,6 +21,7 @@ import static org.apache.solr.common.cloud.ZkStateReader.CORE_NAME_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.CORE_NODE_NAME_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.LIVE_NODE_NODE_NAME;
 import static org.apache.solr.common.cloud.ZkStateReader.LIVE_NODE_ROLES;
+import static org.apache.solr.common.cloud.ZkStateReader.LIVE_NODE_SECURITY_CONFIG_VERSIONS;
 import static org.apache.solr.common.cloud.ZkStateReader.LIVE_NODE_SOLR_VERSION;
 import static org.apache.solr.common.cloud.ZkStateReader.REJOIN_AT_HEAD_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.UNSUPPORTED_SOLR_XML;
@@ -128,6 +129,7 @@ import org.apache.solr.logging.MDCLoggingContext;
 import org.apache.solr.search.SolrIndexSearcher;
 import org.apache.solr.security.AllowListUrlChecker;
 import org.apache.solr.security.AllowListZkHostChecker;
+import org.apache.solr.security.MultiAuthPlugin;
 import org.apache.solr.update.UpdateLog;
 import org.apache.solr.util.AddressUtils;
 import org.apache.solr.util.RTimer;
@@ -1362,6 +1364,9 @@ public class ZkController implements Closeable {
   private byte[] buildLiveNodeData() {
     Map<String, Object> props = new LinkedHashMap<>();
     props.put(LIVE_NODE_SOLR_VERSION, SolrVersion.LATEST.toString());
+    props.put(
+        LIVE_NODE_SECURITY_CONFIG_VERSIONS,
+        List.of(MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION));
     props.put(LIVE_NODE_NODE_NAME, getNodeName());
 
     Map<NodeRoles.Role, String> roles = cc.nodeRoles.getRoles();

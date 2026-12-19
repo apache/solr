@@ -54,6 +54,8 @@ import org.apache.solr.security.AuthenticationPlugin;
 import org.apache.solr.security.AuthorizationContext;
 import org.apache.solr.security.AuthorizationPlugin;
 import org.apache.solr.security.ConfigEditablePlugin;
+import org.apache.solr.security.MultiAuthPlugin;
+import org.apache.solr.security.MultiAuthRuleBasedAuthorizationPlugin;
 import org.apache.solr.security.PermissionNameProvider;
 import org.apache.solr.util.tracing.TraceUtils;
 import org.slf4j.Logger;
@@ -127,6 +129,17 @@ public abstract class SecurityConfHandler extends RequestHandlerBase
       Map<String, Object> latestConf = (Map<String, Object>) data.get(key);
       if (latestConf == null) {
         throw new SolrException(SERVER_ERROR, "No configuration present for " + key);
+      }
+      // A migration can replace the stored plugin before the ZooKeeper watch reloads it here.
+      if ((data.containsKey("formatVersion")
+              || plugin instanceof MultiAuthPlugin
+              || plugin instanceof MultiAuthRuleBasedAuthorizationPlugin)
+          && latestConf.get("class") instanceof String className
+          && !plugin
+              .getClass()
+              .equals(cores.getResourceLoader().findClass(className, Object.class))) {
+        throw new SolrException(
+            SolrException.ErrorCode.CONFLICT, "Security plugin changed. Retry the request.");
       }
       List<CommandOperation> commandsCopy = CommandOperation.clone(ops);
       @SuppressWarnings("unchecked")

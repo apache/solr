@@ -29,6 +29,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -38,6 +39,7 @@ import org.apache.lucene.tests.util.QuickPatchThreadsFilter;
 import org.apache.solr.SolrIgnoredThreadsFilter;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.common.util.TimeSource;
+import org.apache.solr.common.util.Utils;
 import org.apache.solr.util.TimeOut;
 import org.junit.Test;
 import org.slf4j.Logger;
@@ -111,6 +113,11 @@ public class RollingUpgradeTest extends SolrTestCase {
   private static final long MEMORY_LIMIT_BYTES = 400L * 1024 * 1024;
 
   private static final String HEAP = "200m";
+  // Fixture credentials used only inside the private Docker network.
+  private static final String ADMIN = "rolling-admin:rolling-admin-password";
+  private static final String READER = "rolling-reader:rolling-reader-password";
+  private static final String ROTATED_READER = "rolling-reader:rotated-reader-password";
+  private static final String PERMISSION_READER = "permission-reader:permission-reader-password";
 
   /** How long Testcontainers waits for a node's port to listen before giving up. */
   private static final Duration STARTUP_TIMEOUT = Duration.ofMinutes(2);
@@ -120,7 +127,19 @@ public class RollingUpgradeTest extends SolrTestCase {
   private Path artifactDir;
 
   @Test
-  public void dockerSolrCloudRollingUpgrade() throws IOException {
+  public void dockerSolrCloudRollingUpgrade()
+      throws IOException, InterruptedException, TimeoutException {
+    rollingUpgrade(false);
+  }
+
+  @Test
+  public void dockerSecuredSolrCloudRollingUpgrade()
+      throws IOException, InterruptedException, TimeoutException {
+    rollingUpgrade(true);
+  }
+
+  private void rollingUpgrade(boolean secured)
+      throws IOException, InterruptedException, TimeoutException {
     // The other container suites get this from their @ClassRule; this one has no rule to put it in,
     // because swapping a running node for one on the new image is the thing under test. It is the
     // only skip left in the suite: a begin image that cannot be pulled is a failure, not a skip.
@@ -135,7 +154,7 @@ public class RollingUpgradeTest extends SolrTestCase {
       Node node1 = new Node(1, network, runId);
       Node node2 = new Node(2, network, runId);
       Node node3 = new Node(3, network, runId);
-      List<Node> nodes = List.of(node1, node2, node3);
+      List<Node> nodes = new ArrayList<>(List.of(node1, node2, node3));
       try {
         // A volume is global to the Docker daemon, so data a killed run left behind would make the
         // upgrade start from the wrong index.
@@ -156,56 +175,208 @@ public class RollingUpgradeTest extends SolrTestCase {
         node2.assertStarted(30_000);
         node3.assertStarted(30_000);
 
+        if (secured) {
+          assertExec(
+              node1.execAsSolr(
+                  "solr",
+                  "auth",
+                  "enable",
+                  "--credentials",
+                  ADMIN,
+                  "--block-unknown",
+                  "true",
+                  "--zk-host",
+                  node1.zkAddress()));
+          awaitActiveSecurityPlugins(node1, false);
+          assertExec(
+              securityEdit(
+                  node1,
+                  "authentication",
+                  ADMIN,
+                  """
+                    {"set-user":{"rolling-reader":"rolling-reader-password",
+                                 "permission-reader":"permission-reader-password"}}
+                    """));
+          assertExec(
+              securityEdit(
+                  node1,
+                  "authorization",
+                  ADMIN,
+                  """
+                    {"set-user-role":{"rolling-reader":"search","permission-reader":"search"}}
+                    """));
+          assertSecurity(nodes, false, READER);
+        }
+
         // Creating a Collection
         assertExec(
             node1.execAsSolr(
-                "solr", "create", "-c", "test-collection", "-n", "techproducts", "--shards", "3"));
+                withCredentials(
+                    secured,
+                    "solr",
+                    "create",
+                    "-c",
+                    "test-collection",
+                    "-n",
+                    "techproducts",
+                    "--shards",
+                    "3")));
 
         // Checking collection health
-        awaitHealthy(node1);
+        awaitHealthy(node1, secured);
 
         // Add some sample data
         assertExec(
-            node1.exec(
-                "curl",
+            curl(
+                node1,
+                "/solr/test-collection/update?commit=true",
+                secured ? ADMIN : null,
                 "-fsS",
                 "-H",
                 "Content-Type: application/json",
                 "--data-binary",
-                "[{\"id\":\"rolling-upgrade-smoke\"}]",
-                node1.httpAddress() + "/solr/test-collection/update?commit=true"));
+                "[{\"id\":\"rolling-upgrade-smoke\"}]"));
 
-        // Begin rolling upgrade - upgrade node 3 first (reverse order: 3, 2, 1)
-        node3.upgradeTo(endImage, node1.zkAddress(), pullPolicyFor(endImage));
-        node3.assertStarted(30_000);
+        // Keep the original shared configuration readable until the last old node is gone.
+        for (Node node : List.of(node3, node2, node1)) {
+          node.upgradeTo(
+              endImage, node == node1 ? null : node1.zkAddress(), pullPolicyFor(endImage));
+          node.assertStarted(30_000, secured);
+          if (secured) {
+            assertSecurity(nodes, false, READER);
+            awaitHealthy(node1, true);
+            if (node == node3) {
+              assertMixedVersionShards(node3, List.of(node1, node2));
+              assertCutoverRefused(
+                  node3, node1, "does not advertise support", "--confirm-upgraded");
+              assertSecurity(nodes, false, READER);
+              assertExec(
+                  securityEdit(
+                      node3,
+                      "authorization",
+                      ADMIN,
+                      "{\"set-user-role\":{\"rolling-reader\":[\"search\",\"mixed-version\"]}}"));
+              awaitReaderRole(node1, "mixed-version");
+              assertIndexedDocument(node1, READER);
+            } else {
+              assertIndexedDocument(node, READER);
+            }
+          }
+        }
 
-        // Upgrade node 2 second
-        node2.upgradeTo(endImage, node1.zkAddress(), pullPolicyFor(endImage));
-        node2.assertStarted(30_000);
+        if (secured) {
+          var placements =
+              curl(node1, "/solr/admin/collections?action=CLUSTERSTATUS", ADMIN, "-fsS");
+          assertExec(placements);
+          Node offline = replicaHostFrom(placements.getStdout(), List.of(node3, node2));
+          offline.stop();
+          awaitLiveNodes(node1, 2);
+          assertCutoverRefused(node1, node1, "Bring replica hosts online", "--confirm-upgraded");
+          offline.create(endImage, node1.zkAddress(), pullPolicyFor(endImage));
+          offline.start();
+          offline.assertStarted(30_000, true);
+          awaitLiveNodes(node1, 3);
+          assertSecurity(nodes, false, READER);
 
-        // Upgrading node 1 (ZK node)
-        node1.upgradeTo(endImage, null, pullPolicyFor(endImage));
-        node1.assertStarted(30_000);
+          assertCutoverRefused(node1, node1, "Migration requires --confirm-upgraded");
+          assertExec(
+              node1.execAsSolr(
+                  "solr", "auth", "migrate", "--confirm-upgraded", "--zk-host", node1.zkAddress()));
+          assertSecurity(nodes, true, READER);
+          awaitReaderRole(node2, "mixed-version");
+          new TimeOut(30, TimeUnit.SECONDS, TimeSource.NANO_TIME)
+              .waitFor(
+                  "the migrated authorization plugin to accept edits",
+                  () ->
+                      securityEdit(
+                                  node1,
+                                  "authorization",
+                                  ADMIN,
+                                  "{\"set-user-role\":{\"rolling-reader\":[\"search\",\"after-migration\"]}}")
+                              .getExitCode()
+                          == 0);
+          var repeated =
+              node1.execAsSolr(
+                  "solr", "auth", "migrate", "--confirm-upgraded", "--zk-host", node1.zkAddress());
+          assertExec(repeated);
+          assertTrue(repeated.getStdout().contains("already uses MultiAuth"));
+          awaitReaderRole(node2, "after-migration");
+          assertExec(
+              securityEdit(
+                  node1,
+                  "authentication",
+                  ADMIN,
+                  "{\"set-user\":{\"rolling-reader\":\"rotated-reader-password\"}}"));
+          awaitReadResponse(node2, ROTATED_READER, "200");
+          awaitReadResponse(node2, READER, "401");
+        }
 
         // Final collection health check
-        awaitHealthy(node1);
+        awaitHealthy(node1, secured);
 
-        // Checking the indexed document survived the upgrade
-        ExecResult select =
-            node1.exec(
-                "curl",
-                "-fsS",
-                node1.httpAddress()
-                    + "/solr/test-collection/select?q=id%3Arolling-upgrade-smoke&wt=json");
-        assertExec(select);
-        assertEquals("1", firstGroup(select.getStdout(), "\"numFound\"\\s*:\\s*(\\d+)"));
+        assertIndexedDocument(node1, secured ? ROTATED_READER : null);
 
         // checking cluster has exactly 3 live nodes
         ExecResult clusterStatus =
-            node1.exec(
-                "curl", "-s", node1.httpAddress() + "/solr/admin/collections?action=CLUSTERSTATUS");
+            curl(
+                node1,
+                "/solr/admin/collections?action=CLUSTERSTATUS",
+                secured ? ADMIN : null,
+                "-fsS");
         assertExec(clusterStatus);
         assertEquals(3, liveNodeCount(clusterStatus.getStdout()));
+
+        if (secured) {
+          assertIndexedDocument(node1, PERMISSION_READER);
+          assertExec(
+              securityEdit(
+                  node1,
+                  "authorization",
+                  ADMIN,
+                  """
+                  {"set-permission":{"name":"rolling-restrict-select","collection":"test-collection",
+                    "path":"/select","role":["superadmin","after-migration"],"before":1}}
+                  """));
+          awaitReadResponse(node1, PERMISSION_READER, "403");
+          assertIndexedDocument(node1, ROTATED_READER);
+          assertIndexedDocument(node1, ADMIN);
+          var currentPermissions = getPermissions(node1);
+          assertEquals("rolling-restrict-select", currentPermissions.getFirst().get("name"));
+          assertTrue(
+              "The permission edit must assign a stable ID",
+              currentPermissions.getFirst().get("id") instanceof String id && !id.isBlank());
+
+          assertExec(
+              securityEdit(
+                  node1, "authorization", ADMIN, "{\"set-user-role\":{\"rolling-reader\":null}}"));
+          for (Node node : nodes) {
+            awaitReadResponse(node, READER, "401");
+            awaitReadResponse(node, ROTATED_READER, "403");
+          }
+
+          assertExec(node1.execAsSolr("solr", "auth", "rollback", "--zk-host", node1.zkAddress()));
+          assertSecurity(nodes, false, ROTATED_READER);
+          for (Node node : nodes) {
+            awaitReadResponse(node, READER, "401");
+            awaitReadResponse(node, ROTATED_READER, "403");
+            awaitReadResponse(node, PERMISSION_READER, "403");
+          }
+
+          // Start an old binary with a clean data volume to isolate security configuration
+          // rollback.
+          Node old = new Node(4, network, runId);
+          nodes.add(old);
+          old.removeVolume();
+          old.create(beginImage, node1.zkAddress(), pullPolicyFor(beginImage));
+          old.start();
+          old.assertStarted(30_000, true);
+          assertSecurity(List.of(old), false, ROTATED_READER);
+          assertIndexedDocument(old, ADMIN);
+          awaitReadResponse(old, READER, "401");
+          awaitReadResponse(old, ROTATED_READER, "403");
+          awaitReadResponse(old, PERMISSION_READER, "403");
+          assertEquals(currentPermissions, getPermissions(old));
+        }
 
         failed = false;
       } finally {
@@ -263,17 +434,238 @@ public class RollingUpgradeTest extends SolrTestCase {
   }
 
   /** Waits for {@code solr healthcheck} inside the container to report the collection healthy. */
-  private void awaitHealthy(Node node) {
+  private void awaitHealthy(Node node, boolean secured) {
     TimeOut timeout = new TimeOut(30, TimeUnit.SECONDS, TimeSource.NANO_TIME);
     try {
       timeout.waitFor(
           "test-collection to report healthy on " + node.name,
-          () -> node.exec("solr", "healthcheck", "-c", "test-collection").getExitCode() == 0);
+          () ->
+              node.exec(withCredentials(secured, "solr", "healthcheck", "-c", "test-collection"))
+                      .getExitCode()
+                  == 0);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new IllegalStateException("Interrupted waiting for " + node.name, e);
     } catch (TimeoutException e) {
       throw new AssertionError(e.getMessage(), e);
+    }
+  }
+
+  private static void assertCutoverRefused(
+      Node cliNode, Node zkNode, String reason, String... migrationOptions) {
+    String before = "/tmp/security-before-refusal.json";
+    String after = "/tmp/security-after-refusal.json";
+    assertExec(
+        cliNode.execAsSolr(
+            "solr", "zk", "cp", "zk:/security.json", before, "--zk-host", zkNode.zkAddress()));
+    var migration =
+        new ArrayList<>(List.of("solr", "auth", "migrate", "--zk-host", zkNode.zkAddress()));
+    migration.addAll(List.of(migrationOptions));
+    var attempt = cliNode.execAsSolr(migration.toArray(String[]::new));
+    assertNotEquals(0, attempt.getExitCode());
+    assertTrue(
+        "Expected cutover refusal: " + attempt.getStdout() + attempt.getStderr(),
+        (attempt.getStdout() + attempt.getStderr()).contains(reason));
+    assertExec(
+        cliNode.execAsSolr(
+            "solr", "zk", "cp", "zk:/security.json", after, "--zk-host", zkNode.zkAddress()));
+    var original = cliNode.exec("cat", before);
+    var observed = cliNode.exec("cat", after);
+    assertExec(original);
+    assertExec(observed);
+    assertTrue(
+        "Rejected cutover must leave security.json intact",
+        original.getStdout().equals(observed.getStdout()));
+  }
+
+  private static Node replicaHostFrom(String clusterStatus, List<Node> candidates) {
+    for (Node node : candidates) {
+      if (Pattern.compile("\"node_name\"\\s*:\\s*\"" + Pattern.quote(node.name + ":"))
+          .matcher(clusterStatus)
+          .find()) {
+        return node;
+      }
+    }
+    throw new AssertionError("Expected a replica on a node other than the ZooKeeper host");
+  }
+
+  private static void assertIndexedDocument(Node node, String credential) {
+    var result =
+        curl(
+            node,
+            "/solr/test-collection/select?q=id%3Arolling-upgrade-smoke&wt=json",
+            credential,
+            "-fsS");
+    assertExec(result);
+    assertEquals("1", firstGroup(result.getStdout(), "\"numFound\"\\s*:\\s*(\\d+)"));
+  }
+
+  private static void assertMixedVersionShards(Node coordinator, List<Node> olderNodes) {
+    var result =
+        curl(
+            coordinator,
+            "/solr/test-collection/select?q=id%3Arolling-upgrade-smoke&wt=json&shards.info=true",
+            READER,
+            "-fsS");
+    assertExec(result);
+    assertEquals("1", firstGroup(result.getStdout(), "\"numFound\"\\s*:\\s*(\\d+)"));
+    var response = (Map<?, ?>) Utils.fromJSONString(result.getStdout());
+    var shards = (Map<?, ?>) response.get("shards.info");
+    assertNotNull("Expected shard diagnostics on the mixed-version query", shards);
+    assertTrue(
+        "No shard on an older node answered: " + shards,
+        shards.values().stream()
+            .map(shard -> (Map<?, ?>) shard)
+            .filter(shard -> !shard.containsKey("error"))
+            .map(shard -> String.valueOf(shard.get("shardAddress")))
+            .anyMatch(
+                address ->
+                    olderNodes.stream()
+                        .anyMatch(
+                            node ->
+                                address.startsWith(node.name + ":")
+                                    || address.contains("://" + node.name + ":"))));
+  }
+
+  @SuppressWarnings("unchecked")
+  private static List<Map<String, Object>> getPermissions(Node node) {
+    var result = curl(node, "/solr/admin/authorization?wt=json", ADMIN, "-fsS");
+    assertExec(result);
+    var response = (Map<?, ?>) Utils.fromJSONString(result.getStdout());
+    return (List<Map<String, Object>>)
+        ((Map<?, ?>) response.get("authorization")).get("permissions");
+  }
+
+  private static void awaitReadResponse(Node node, String credential, String expectedStatus)
+      throws InterruptedException, TimeoutException {
+    new TimeOut(30, TimeUnit.SECONDS, TimeSource.NANO_TIME)
+        .waitFor(
+            "credential to receive HTTP " + expectedStatus + " on " + node.name,
+            () -> {
+              var result =
+                  curl(
+                      node,
+                      "/solr/test-collection/select?q=*:*",
+                      credential,
+                      "-sS",
+                      "-o",
+                      "/dev/null",
+                      "-w",
+                      "%{http_code}");
+              return result.getExitCode() == 0 && result.getStdout().equals(expectedStatus);
+            });
+  }
+
+  private static void awaitLiveNodes(Node node, int expected)
+      throws InterruptedException, TimeoutException {
+    new TimeOut(45, TimeUnit.SECONDS, TimeSource.NANO_TIME)
+        .waitFor(
+            expected + " live nodes",
+            () -> {
+              var result =
+                  curl(node, "/solr/admin/collections?action=CLUSTERSTATUS", ADMIN, "-fsS");
+              return result.getExitCode() == 0 && liveNodeCount(result.getStdout()) == expected;
+            });
+  }
+
+  private static void awaitReaderRole(Node node, String role)
+      throws InterruptedException, TimeoutException {
+    var readerRoles = Pattern.compile("\"rolling-reader\"\\s*:\\s*\\[([^]]*)]");
+    new TimeOut(30, TimeUnit.SECONDS, TimeSource.NANO_TIME)
+        .waitFor(
+            "reader role " + role + " on " + node.name,
+            () -> {
+              var result = curl(node, "/solr/admin/authorization", ADMIN, "-fsS");
+              var roles = readerRoles.matcher(result.getStdout());
+              return result.getExitCode() == 0
+                  && roles.find()
+                  && roles.group(1).contains("\"" + role + "\"");
+            });
+  }
+
+  private static String[] withCredentials(boolean secured, String... args) {
+    if (!secured) {
+      return args;
+    }
+    ArrayList<String> command = new ArrayList<>(List.of(args));
+    command.addAll(List.of("--credentials", ADMIN));
+    return command.toArray(String[]::new);
+  }
+
+  private static ExecResult curl(Node node, String endpoint, String credential, String... options) {
+    var command = new ArrayList<String>();
+    command.add("curl");
+    if (credential != null) {
+      command.addAll(List.of("--user", credential));
+    }
+    command.addAll(List.of(options));
+    command.add(node.httpAddress() + endpoint);
+    return node.exec(command.toArray(String[]::new));
+  }
+
+  private static ExecResult securityEdit(
+      Node node, String section, String credential, String json) {
+    return curl(
+        node,
+        "/solr/admin/" + section,
+        credential,
+        "-fsS",
+        "-H",
+        "Content-Type: application/json",
+        "--data-binary",
+        json);
+  }
+
+  private static void awaitActiveSecurityPlugins(Node node, boolean migrated)
+      throws InterruptedException, TimeoutException {
+    String prefix = "org.apache.solr.security.";
+    String authenticationClass = prefix + (migrated ? "MultiAuthPlugin" : "BasicAuthPlugin");
+    String authorizationClass =
+        prefix
+            + (migrated ? "MultiAuthRuleBasedAuthorizationPlugin" : "RuleBasedAuthorizationPlugin");
+    var authentication =
+        Pattern.compile(
+            "\"authenticationPlugin\"\\s*:\\s*\"" + Pattern.quote(authenticationClass) + "\"");
+    var authorization =
+        Pattern.compile(
+            "\"authorizationPlugin\"\\s*:\\s*\"" + Pattern.quote(authorizationClass) + "\"");
+    new TimeOut(30, TimeUnit.SECONDS, TimeSource.NANO_TIME)
+        .waitFor(
+            "active authentication and authorization plugins on " + node.name,
+            () -> {
+              var info = curl(node, "/solr/admin/info/system?wt=json", ADMIN, "-fsS");
+              return info.getExitCode() == 0
+                  && authentication.matcher(info.getStdout()).find()
+                  && authorization.matcher(info.getStdout()).find();
+            });
+  }
+
+  private static void assertSecurity(List<Node> nodes, boolean migrated, String readerCredential)
+      throws InterruptedException, TimeoutException {
+    String endpoint = "/solr/admin/authorization";
+    String role = "{\"rolling-reader\":\"search\"}";
+    String payload = "{\"set-user-role\":" + (migrated ? "{\"basic\":" + role + "}" : role) + "}";
+    for (Node node : nodes) {
+      awaitActiveSecurityPlugins(node, migrated);
+      var anonymous = curl(node, endpoint, null, "-sS", "-o", "/dev/null", "-w", "%{http_code}");
+      assertExec(anonymous);
+      assertEquals(node.name, "401", anonymous.getStdout());
+      var denied =
+          curl(
+              node,
+              endpoint,
+              readerCredential,
+              "-sS",
+              "-o",
+              "/dev/null",
+              "-w",
+              "%{http_code}",
+              "-H",
+              "Content-Type: application/json",
+              "--data-binary",
+              payload);
+      assertExec(denied);
+      assertEquals(node.name, "403", denied.getStdout());
     }
   }
 
@@ -417,14 +809,20 @@ public class RollingUpgradeTest extends SolrTestCase {
 
     /** Port of {@code docker exec <node> solr assert --started http://<node>:<port>}. */
     void assertStarted(int timeoutMillis) {
+      assertStarted(timeoutMillis, false);
+    }
+
+    void assertStarted(int timeoutMillis, boolean secured) {
       assertExec(
           exec(
-              "solr",
-              "assert",
-              "--started",
-              "http://" + name + ":" + port,
-              "--timeout",
-              String.valueOf(timeoutMillis)));
+              withCredentials(
+                  secured,
+                  "solr",
+                  "assert",
+                  "--started",
+                  httpAddress(),
+                  "--timeout",
+                  String.valueOf(timeoutMillis))));
     }
 
     ExecResult exec(String... command) {

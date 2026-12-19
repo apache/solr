@@ -17,6 +17,8 @@
 package org.apache.solr.handler.admin;
 
 import static org.apache.solr.handler.admin.SecurityConfHandler.SecurityConfig;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
@@ -29,9 +31,12 @@ import org.apache.solr.common.SolrException;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.CommandOperation;
 import org.apache.solr.common.util.Utils;
+import org.apache.solr.core.CoreContainer;
+import org.apache.solr.core.SolrResourceLoader;
 import org.apache.solr.request.SolrQueryRequestBase;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.security.BasicAuthPlugin;
+import org.apache.solr.security.MultiAuthPlugin;
 import org.apache.solr.security.RuleBasedAuthorizationPlugin;
 import org.apache.solr.util.ContentStreamBase;
 
@@ -176,6 +181,96 @@ public class SecurityConfHandlerTest extends SolrTestCaseJ4 {
     assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, ex.code());
     assertTrue(ex.getMessage().contains("method is not a valid key for the permission"));
     handler.close();
+  }
+
+  public void testStaleAuthenticationEditConflictsDuringMigration() throws Exception {
+    assertStaleAuthenticationEditConflicts(false);
+  }
+
+  public void testStaleAuthenticationEditConflictsDuringRollback() throws Exception {
+    assertStaleAuthenticationEditConflicts(true);
+  }
+
+  private void assertStaleAuthenticationEditConflicts(boolean rollback) throws Exception {
+    assumeWorkingMockito();
+    try (var loader = new SolrResourceLoader(createTempDir())) {
+      var cores = mock(CoreContainer.class);
+      when(cores.getResourceLoader()).thenReturn(loader);
+      try (var basic = new BasicAuthPlugin();
+          var multiAuth = new MultiAuthPlugin(cores)) {
+        var credentials =
+            Map.of(
+                "admin",
+                "orwp2Ghgj39lmnrZOTm7Qtre1VqHFDfwAEzr0ApbN3Y= Ju5osoAqOX8iafhWpPP01E5P+sg8tK8tHON7rCYZRRw=");
+        var basicConf =
+            Map.<String, Object>of("class", "solr.BasicAuthPlugin", "credentials", credentials);
+        var multiAuthConf =
+            Map.<String, Object>of(
+                "class",
+                "solr.MultiAuthPlugin",
+                "schemes",
+                List.of(
+                    Map.of(
+                        "scheme",
+                        "basic",
+                        "class",
+                        "solr.BasicAuthPlugin",
+                        "credentials",
+                        credentials)));
+        basic.init(basicConf);
+        multiAuth.init(multiAuthConf);
+        var legacy = Map.<String, Object>of("authentication", basicConf);
+        var migrated = Map.<String, Object>of("formatVersion", 2, "authentication", multiAuthConf);
+        var before =
+            new SecurityConfig().setData(new HashMap<>(rollback ? migrated : legacy)).setVersion(1);
+        var converted =
+            new SecurityConfig().setData(new HashMap<>(rollback ? legacy : migrated)).setVersion(2);
+        var expected = Utils.toJSON(converted.getData());
+
+        try (var handler =
+                new SecurityConfHandler(cores) {
+                  private SecurityConfig stored = before;
+
+                  @Override
+                  Object getPlugin(String key) {
+                    return rollback ? multiAuth : basic;
+                  }
+
+                  @Override
+                  protected void getConf(SolrQueryResponse rsp, String key) {}
+
+                  @Override
+                  public SecurityConfig getSecurityConfig(boolean getFresh) {
+                    return stored;
+                  }
+
+                  @Override
+                  protected boolean persistConf(SecurityConfig candidate) {
+                    assertSame(before, candidate);
+                    // The conversion won the version-checked write before this edit.
+                    stored = converted;
+                    return false;
+                  }
+                };
+            var req = new SolrQueryRequestBase(null, new ModifiableSolrParams())) {
+          req.getContext().put("httpMethod", SolrRequest.METHOD.POST);
+          req.getContext().put("path", "/admin/authentication");
+          var payload = "{\"set-user\":{\"tom\":\"TomIsCool\"}}".getBytes(StandardCharsets.UTF_8);
+          req.setContentStreams(List.of(new ContentStreamBase.ByteArrayStream(payload, "")));
+
+          var failure =
+              expectThrows(
+                  SolrException.class,
+                  () -> handler.handleRequestBody(req, new SolrQueryResponse()));
+          assertEquals(SolrException.ErrorCode.CONFLICT.code, failure.code());
+          assertTrue(
+              failure.getMessage(), failure.getMessage().contains("Security plugin changed"));
+          assertSame(converted, handler.getSecurityConfig(true));
+          assertArrayEquals(expected, Utils.toJSON(converted.getData()));
+          assertEquals(2, converted.getVersion());
+        }
+      }
+    }
   }
 
   public static class MockSecurityHandler extends SecurityConfHandler {

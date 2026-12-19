@@ -1,0 +1,11 @@
+title: >
+  MultiAuth now supports a single Basic scheme for authentication and authorization.
+  In SolrCloud, the auth CLI can migrate a legacy Basic configuration after a rolling upgrade
+  and convert the current policy back before a downgrade. A single Basic scheme accepts legacy
+  edit payloads.
+type: added
+authors:
+  - name: Nick Shanin
+links:
+  - name: SOLR-18745
+    url: https://issues.apache.org/jira/browse/SOLR-18745

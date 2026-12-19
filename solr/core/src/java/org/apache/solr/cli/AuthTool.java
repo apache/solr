@@ -17,6 +17,11 @@
 
 package org.apache.solr.cli;
 
+import static org.apache.solr.common.cloud.ZkStateReader.COLLECTIONS_ZKNODE;
+import static org.apache.solr.common.cloud.ZkStateReader.LIVE_NODES_ZKNODE;
+import static org.apache.solr.common.cloud.ZkStateReader.LIVE_NODE_SECURITY_CONFIG_VERSIONS;
+import static org.apache.solr.common.cloud.ZkStateReader.SOLR_SECURITY_CONF_PATH;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -27,11 +32,14 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.apache.commons.cli.CommandLine;
@@ -39,22 +47,33 @@ import org.apache.commons.cli.Option;
 import org.apache.commons.cli.Options;
 import org.apache.lucene.util.Constants;
 import org.apache.solr.client.solrj.impl.SolrZkClientTimeout;
+import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.cloud.SolrZkClient;
+import org.apache.solr.common.cloud.SolrZkClient.CuratorOpBuilder;
+import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.util.EnvUtils;
+import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.SolrCore;
+import org.apache.solr.security.BasicAuthPlugin;
+import org.apache.solr.security.MultiAuthPlugin;
+import org.apache.solr.security.MultiAuthRuleBasedAuthorizationPlugin;
+import org.apache.solr.security.RuleBasedAuthorizationPlugin;
 import org.apache.solr.security.Sha256AuthenticationProvider;
+import org.apache.zookeeper.CreateMode;
 import org.apache.zookeeper.KeeperException;
+import org.apache.zookeeper.data.Stat;
 
 /** Supports auth command in the bin/solr script. */
 @SuppressWarnings("UnnecessarilyFullyQualified")
 @picocli.CommandLine.Command(
     name = "auth",
     description =
-        "Updates or enables/disables authentication. Must be run on the Solr server itself.",
+        "Enables or disables authentication, or converts a SolrCloud Basic configuration between"
+            + " legacy Basic and MultiAuth.",
     exitCodeListHeading = "%nExit Codes:%n",
     exitCodeList = {
-      "0:Authentication was enabled or disabled successfully.",
-      "1:Failed to enable or disable authentication; check output for details."
+      "0:The requested authentication operation completed successfully.",
+      "1:The authentication operation failed. Check the output for details."
     },
     footerHeading = "%nExamples:%n",
     footer = {
@@ -65,9 +84,21 @@ import org.apache.zookeeper.KeeperException;
       "  bin/solr auth enable --type basicAuth --prompt true",
       "",
       "  # Disable authentication",
-      "  bin/solr auth disable"
+      "  bin/solr auth disable",
+      "",
+      "  # Migrate after upgrading all SolrCloud nodes and blocking older nodes from joining",
+      "  bin/solr auth migrate --confirm-upgraded --zk-host localhost:2181",
+      "",
+      "  # Convert the current security configuration before downgrading",
+      "  bin/solr auth rollback --zk-host localhost:2181"
     })
 public class AuthTool extends ToolBase {
+
+  private static final String CONFIRM_UPGRADED_DESCRIPTION =
+      "Confirm all SolrCloud nodes are upgraded and older nodes are prevented from joining during migration.";
+
+  private static final Option CONFIRM_UPGRADED_OPTION =
+      Option.builder().longOpt("confirm-upgraded").desc(CONFIRM_UPGRADED_DESCRIPTION).get();
 
   private static final Option TYPE_OPTION =
       Option.builder()
@@ -140,16 +171,22 @@ public class AuthTool extends ToolBase {
       String solrIncludeFile,
       String authConfDir,
       boolean zkHostSpecified,
-      String zkHost) {}
+      String zkHost,
+      boolean confirmUpgraded) {}
 
   // --- picocli fields ---
 
   @picocli.CommandLine.Parameters(
       index = "0",
       arity = "1",
-      paramLabel = "enable|disable",
-      description = "Whether to enable or disable authentication.")
+      paramLabel = "enable|disable|migrate|rollback",
+      description = "Whether to enable, disable, migrate, or roll back authentication.")
   private String authCommand;
+
+  @picocli.CommandLine.Option(
+      names = {"--confirm-upgraded"},
+      description = CONFIRM_UPGRADED_DESCRIPTION)
+  private boolean confirmUpgraded;
 
   @picocli.CommandLine.Option(
       names = {"--type"},
@@ -218,18 +255,21 @@ public class AuthTool extends ToolBase {
   public String getUsage() {
     return """
 
-          bin/solr auth enable [--type basicAuth] --credentials user:pass [--block-unknown <true|false>] [--update-include-file-only <true|false>] [-v]
-          bin/solr auth enable [--type basicAuth] --prompt <true|false> [--block-unknown <true|false>] [--update-include-file-only <true|false>] [-v]
-          bin/solr auth disable [--update-include-file-only <true|false>] [-v]
-        """;
+      bin/solr auth enable [--type basicAuth] --credentials user:pass [--block-unknown <true|false>] [--update-include-file-only <true|false>] [-v]
+      bin/solr auth enable [--type basicAuth] --prompt <true|false> [--block-unknown <true|false>] [--update-include-file-only <true|false>] [-v]
+      bin/solr auth disable [--update-include-file-only <true|false>] [-v]
+      bin/solr auth migrate --confirm-upgraded --zk-host <HOST> [-v]
+      bin/solr auth rollback --zk-host <HOST> [-v]
+    """;
   }
 
   @Override
   public String getHeader() {
     return """
-        Updates or enables/disables authentication.  Must be run on the Solr server itself.
+    Enables or disables authentication, or converts a SolrCloud Basic configuration between legacy Basic and MultiAuth.
 
-        List of options:""";
+    List of options:\
+    """;
   }
 
   List<String> authenticationVariables =
@@ -240,6 +280,7 @@ public class AuthTool extends ToolBase {
   public Options getOptions() {
     return super.getOptions()
         .addOption(TYPE_OPTION)
+        .addOption(CONFIRM_UPGRADED_OPTION)
         .addOption(PROMPT_OPTION)
         .addOption(BLOCK_UNKNOWN_OPTION)
         .addOption(SOLR_INCLUDE_FILE_OPTION)
@@ -260,8 +301,10 @@ public class AuthTool extends ToolBase {
     switch (cmd) {
       case "enable" -> enableBasicAuth(params);
       case "disable" -> disableBasicAuth(params);
+      case "migrate" -> convertBasicAuth(params, false);
+      case "rollback" -> convertBasicAuth(params, true);
       default -> {
-        CLIO.out("Valid auth commands are: enable, disable.");
+        CLIO.out("Valid auth commands are: enable, disable, migrate, rollback.");
         runtime.exit(1);
       }
     }
@@ -284,9 +327,8 @@ public class AuthTool extends ToolBase {
         runtime.exit(1);
       }
 
-      // check if security is already enabled or not
       try (SolrZkClient zkClient = zkClient(zkHost)) {
-        checkSecurityJsonExists(zkClient);
+        requireEmptySecurityConfig(zkClient);
       }
     }
 
@@ -323,28 +365,30 @@ public class AuthTool extends ToolBase {
     }
 
     ObjectMapper mapper = new ObjectMapper();
-    JsonNode securityJson1 = mapper.readTree(resource.openStream());
+    JsonNode securityJson1;
+    try (var stream = resource.openStream()) {
+      securityJson1 = mapper.readTree(stream);
+    }
+    ObjectNode basicAuthentication = (ObjectNode) securityJson1.get("authentication");
+    ObjectNode basicAuthorization = (ObjectNode) securityJson1.get("authorization");
     // Only override blockUnknown if explicitly passed; otherwise let the template decide
     if (params.blockUnknown() != null) {
       boolean blockUnknown = Boolean.parseBoolean(params.blockUnknown());
-      ((ObjectNode) securityJson1.get("authentication")).put("blockUnknown", blockUnknown);
+      basicAuthentication.put("blockUnknown", blockUnknown);
     }
-    JsonNode credentialsNode = securityJson1.get("authentication").get("credentials");
+    JsonNode credentialsNode = basicAuthentication.get("credentials");
     ((ObjectNode) credentialsNode)
         .put(username, Sha256AuthenticationProvider.getSaltedHashedValue(password));
-    JsonNode userRoleNode = securityJson1.get("authorization").get("user-role");
+    JsonNode userRoleNode = basicAuthorization.get("user-role");
     String[] predefinedRoles = {"superadmin", "admin", "search", "index"};
     ArrayNode rolesNode = mapper.createArrayNode();
     for (String role : predefinedRoles) {
       rolesNode.add(role);
     }
     ((ObjectNode) userRoleNode).set(username, rolesNode);
-    String securityJson = securityJson1.toPrettyString();
-
     if (!params.updateIncludeFileOnly()) {
-      echoIfVerbose("Uploading following security.json: " + securityJson);
       try (SolrZkClient zkClient = zkClient(zkHost)) {
-        zkClient.makePath("/security.json", securityJson.getBytes(StandardCharsets.UTF_8), false);
+        installBasicSecurityConfig(zkClient, mapper.writeValueAsBytes(securityJson1));
       }
     }
 
@@ -390,6 +434,204 @@ public class AuthTool extends ToolBase {
     }
   }
 
+  private void convertBasicAuth(AuthParams params, boolean rollback) throws Exception {
+    if (!rollback && !params.confirmUpgraded()) {
+      throw new IllegalArgumentException(
+          "Migration requires --confirm-upgraded after all SolrCloud nodes are upgraded"
+              + " and older nodes are prevented from joining.");
+    }
+    if (params.zkHost() == null) {
+      throw new IllegalArgumentException(
+          "A ZooKeeper connection is required to convert security.json.");
+    }
+    try (SolrZkClient zkClient = zkClient(params.zkHost())) {
+      echo(convertBasicAuth(zkClient, rollback));
+    }
+  }
+
+  static String convertBasicAuth(SolrZkClient zkClient, boolean rollback)
+      throws KeeperException, InterruptedException {
+    var stat = new Stat();
+    byte[] existing = zkClient.getData(SOLR_SECURITY_CONF_PATH, null, stat);
+    int nextVersion = stat.getVersion() + 1;
+    Map<String, Object> converted =
+        rollback
+            ? rollbackBasicSecurityConfig(existing, nextVersion)
+            : migrateBasicSecurityConfig(existing, nextVersion);
+    if (converted == null) {
+      if (rollback) {
+        return "The security configuration already uses legacy Basic.";
+      }
+      String status = "The security configuration already uses MultiAuth.";
+      try {
+        rollbackBasicSecurityConfig(existing, nextVersion);
+        return status + " It is eligible for auth rollback.";
+      } catch (IllegalArgumentException e) {
+        return status + " auth rollback is unavailable. " + e.getMessage();
+      }
+    }
+
+    var operations = new ArrayList<CuratorOpBuilder>();
+    if (!rollback) {
+      addMultiAuthReadinessChecks(zkClient, operations);
+    }
+    byte[] bytes = Utils.toJSON(converted);
+    operations.add(
+        op -> op.setData().withVersion(stat.getVersion()).forPath(SOLR_SECURITY_CONF_PATH, bytes));
+    try {
+      zkClient.multi(operations);
+    } catch (KeeperException.BadVersionException | KeeperException.NoNodeException e) {
+      throw new IllegalStateException(
+          "The security configuration or checked node registrations changed. Retry the conversion.",
+          e);
+    }
+    return rollback
+        ? "Converted the current security configuration to legacy Basic."
+        : "Migrated security.json to MultiAuth format version 2.";
+  }
+
+  /**
+   * Converts the supported legacy plugin pair and preserves other root properties. Returns {@code
+   * null} for a configuration that already uses MultiAuth.
+   */
+  @SuppressWarnings("unchecked")
+  static Map<String, Object> migrateBasicSecurityConfig(byte[] existing, int nextVersion) {
+    Object parsed = Utils.fromJSON(existing);
+    if (!(parsed instanceof Map<?, ?> config)
+        || !(config.get("authentication") instanceof Map<?, ?> authentication)
+        || !(config.get("authorization") instanceof Map<?, ?> authorization)) {
+      throw new IllegalArgumentException(
+          "Migration requires both authentication and authorization.");
+    }
+    Object version = config.get("formatVersion");
+    boolean legacy = version == null || isConfigFormat(version, 1);
+    boolean current = isConfigFormat(version, MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION);
+    if ((legacy || current)
+        && hasPlugin(authentication, MultiAuthPlugin.class)
+        && hasPlugin(authorization, MultiAuthRuleBasedAuthorizationPlugin.class)) {
+      return null;
+    }
+    if (!legacy
+        || !hasPlugin(authentication, BasicAuthPlugin.class)
+        || !hasPlugin(authorization, RuleBasedAuthorizationPlugin.class)
+        || authentication.containsKey(MultiAuthPlugin.PROPERTY_SCHEME)
+        || authorization.containsKey(MultiAuthPlugin.PROPERTY_SCHEME)) {
+      throw new IllegalArgumentException(
+          "Migration supports legacy BasicAuthPlugin and RuleBasedAuthorizationPlugin"
+              + " configurations.");
+    }
+
+    LinkedHashMap<String, Object> authnScheme =
+        new LinkedHashMap<>((Map<String, Object>) authentication);
+    LinkedHashMap<String, Object> authzScheme =
+        new LinkedHashMap<>((Map<String, Object>) authorization);
+    authnScheme.putIfAbsent(BasicAuthPlugin.PROPERTY_REALM, "solr");
+    LinkedHashMap<String, Object> migrated = new LinkedHashMap<>((Map<String, Object>) config);
+    migrated.put("formatVersion", MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION);
+    migrated.put(
+        "authentication", wrapBasicScheme(authnScheme, MultiAuthPlugin.class, nextVersion));
+    var authz =
+        wrapBasicScheme(authzScheme, MultiAuthRuleBasedAuthorizationPlugin.class, nextVersion);
+    if (authzScheme.containsKey("permissions")) {
+      authz.put("permissions", authzScheme.remove("permissions"));
+    }
+    migrated.put("authorization", authz);
+    return migrated;
+  }
+
+  /** Converts the current policy to legacy Basic before older nodes are restarted. */
+  @SuppressWarnings("unchecked")
+  static Map<String, Object> rollbackBasicSecurityConfig(byte[] existing, int nextVersion) {
+    Object parsed = Utils.fromJSON(existing);
+    if (!(parsed instanceof Map<?, ?> config)
+        || !(config.get("authentication") instanceof Map<?, ?> authentication)
+        || !(config.get("authorization") instanceof Map<?, ?> authorization)) {
+      throw new IllegalArgumentException(
+          "Rollback requires both authentication and authorization.");
+    }
+    Object version = config.get("formatVersion");
+    boolean legacy = version == null || isConfigFormat(version, 1);
+    if (legacy
+        && hasPlugin(authentication, BasicAuthPlugin.class)
+        && hasPlugin(authorization, RuleBasedAuthorizationPlugin.class)) {
+      return null;
+    }
+    if (!isConfigFormat(version, MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION)
+        || !hasPlugin(authentication, MultiAuthPlugin.class)
+        || !hasPlugin(authorization, MultiAuthRuleBasedAuthorizationPlugin.class)) {
+      throw new IllegalArgumentException(
+          "Rollback requires a version 2 single-Basic MultiAuth configuration.");
+    }
+
+    var authn = unwrapBasicScheme(authentication, BasicAuthPlugin.class, nextVersion);
+    var authz = unwrapBasicScheme(authorization, RuleBasedAuthorizationPlugin.class, nextVersion);
+    if (authorization.containsKey("permissions")) {
+      authz.put("permissions", authorization.get("permissions"));
+    }
+    LinkedHashMap<String, Object> rolledBack = new LinkedHashMap<>((Map<String, Object>) config);
+    rolledBack.remove("formatVersion");
+    rolledBack.put("authentication", authn);
+    rolledBack.put("authorization", authz);
+    return rolledBack;
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> unwrapBasicScheme(
+      Map<?, ?> wrapper, Class<?> type, int nextVersion) {
+    boolean authz = type == RuleBasedAuthorizationPlugin.class;
+    var supportedKeys =
+        authz
+            ? Set.of("class", MultiAuthPlugin.PROPERTY_SCHEMES, "", "permissions")
+            : Set.of("class", MultiAuthPlugin.PROPERTY_SCHEMES, "");
+    if (!supportedKeys.containsAll(wrapper.keySet())
+        || !(wrapper.get(MultiAuthPlugin.PROPERTY_SCHEMES) instanceof List<?> schemes)
+        || schemes.size() != 1
+        || !(schemes.getFirst() instanceof Map<?, ?> scheme)
+        || !"basic".equals(scheme.get(MultiAuthPlugin.PROPERTY_SCHEME))
+        || !hasPlugin(scheme, type)
+        || scheme.containsKey("")
+        || (authz && scheme.containsKey("permissions"))) {
+      throw new IllegalArgumentException(
+          "Rollback requires a single Basic scheme without additional wrapper settings.");
+    }
+    LinkedHashMap<String, Object> result = new LinkedHashMap<>((Map<String, Object>) scheme);
+    result.remove(MultiAuthPlugin.PROPERTY_SCHEME);
+    result.put("", securitySectionRevision(wrapper.get(""), nextVersion));
+    return result;
+  }
+
+  private static boolean isConfigFormat(Object version, int expected) {
+    return Integer.valueOf(expected).equals(version) || Long.valueOf(expected).equals(version);
+  }
+
+  private static boolean hasPlugin(Map<?, ?> section, Class<?> type) {
+    Object name = section.get("class");
+    return type.getName().equals(name)
+        || type.getSimpleName().equals(name)
+        || ("solr." + type.getSimpleName()).equals(name);
+  }
+
+  private static Map<String, Object> wrapBasicScheme(
+      Map<String, Object> scheme, Class<?> wrapperType, int nextVersion) {
+    var revision = securitySectionRevision(scheme.remove(""), nextVersion);
+    scheme.put(MultiAuthPlugin.PROPERTY_SCHEME, "basic");
+    var wrapper = new LinkedHashMap<String, Object>();
+    wrapper.put("class", "solr." + wrapperType.getSimpleName());
+    wrapper.put(MultiAuthPlugin.PROPERTY_SCHEMES, List.of(scheme));
+    wrapper.put("", revision);
+    return wrapper;
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> securitySectionRevision(Object metadata, int nextVersion) {
+    var revision = new LinkedHashMap<String, Object>();
+    if (metadata instanceof Map<?, ?> map) {
+      revision.putAll((Map<String, Object>) map);
+    }
+    revision.put("v", nextVersion);
+    return revision;
+  }
+
   private void disableBasicAuth(AuthParams params) throws Exception {
     clearSecurityJson(params);
 
@@ -423,16 +665,92 @@ public class AuthTool extends ToolBase {
         .build();
   }
 
-  private void checkSecurityJsonExists(SolrZkClient zkClient)
+  private void installBasicSecurityConfig(SolrZkClient zkClient, byte[] legacy)
       throws KeeperException, InterruptedException {
-    if (zkClient.exists("/security.json")) {
-      byte[] oldSecurityBytes = zkClient.getData("/security.json", null, null);
-      if (!"{}".equals(new String(oldSecurityBytes, StandardCharsets.UTF_8).trim())) {
-        CLIO.out(
-            "Security is already enabled. You can disable it with 'bin/solr auth disable'. Existing security.json: \n"
-                + new String(oldSecurityBytes, StandardCharsets.UTF_8));
-        runtime.exit(1);
+    Stat original = requireEmptySecurityConfig(zkClient);
+    if (original == null) {
+      zkClient.create(SOLR_SECURITY_CONF_PATH, legacy, CreateMode.PERSISTENT);
+    } else {
+      zkClient.setData(SOLR_SECURITY_CONF_PATH, legacy, original.getVersion());
+    }
+  }
+
+  private static Stat requireEmptySecurityConfig(SolrZkClient zkClient)
+      throws KeeperException, InterruptedException {
+    var stat = new Stat();
+    try {
+      byte[] existing = zkClient.getData(SOLR_SECURITY_CONF_PATH, null, stat);
+      if (!"{}".equals(new String(existing, StandardCharsets.UTF_8).trim())) {
+        throw new IllegalStateException("Security is already configured in ZooKeeper.");
       }
+      return stat;
+    } catch (KeeperException.NoNodeException e) {
+      return null;
+    }
+  }
+
+  // ZooKeeper check operations validate the sampled registrations. They cannot fence new nodes.
+  // The operator must prevent older binaries from registering throughout the cutover.
+  static void addMultiAuthReadinessChecks(SolrZkClient zkClient, List<CuratorOpBuilder> operations)
+      throws KeeperException, InterruptedException {
+    var membership = new Stat();
+    try {
+      var liveNodes = Set.copyOf(zkClient.getChildren(LIVE_NODES_ZKNODE, null, membership));
+      if (liveNodes.isEmpty()) {
+        throw new IllegalStateException(
+            "No live Solr nodes can confirm support for single-scheme MultiAuth.");
+      }
+
+      try (var reader = new ZkStateReader(zkClient)) {
+        var offline = new TreeSet<String>();
+        for (String collection : zkClient.getChildren(COLLECTIONS_ZKNODE, null)) {
+          var state = reader.getCollectionLive(collection);
+          if (state == null) {
+            throw new IllegalStateException(
+                "Collection state is unavailable for "
+                    + collection
+                    + ". Wait for any collection create or delete to finish and retry."
+                    + " If this persists, check the named collection in ZooKeeper"
+                    + " and reconcile any abandoned entry before retrying.");
+          }
+          state
+              .replicaStream()
+              .map(Replica::getNodeName)
+              .filter(node -> !liveNodes.contains(node))
+              .forEach(offline::add);
+        }
+        if (!offline.isEmpty()) {
+          throw new IllegalStateException("Bring replica hosts online before cutover: " + offline);
+        }
+      }
+
+      for (String node : liveNodes.stream().sorted().toList()) {
+        String path = LIVE_NODES_ZKNODE + "/" + node;
+        var registrationStat = new Stat();
+        byte[] data = zkClient.getData(path, null, registrationStat);
+        if (data == null
+            || data.length == 0
+            || !(Utils.fromJSON(data) instanceof Map<?, ?> registration)
+            || !(registration.get(LIVE_NODE_SECURITY_CONFIG_VERSIONS) instanceof List<?> versions)
+            || !(versions.contains(MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION)
+                || versions.contains((long) MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION))) {
+          throw new IllegalStateException(
+              "Solr node " + node + " does not advertise support for single-scheme MultiAuth.");
+        }
+        operations.add(op -> op.check().withVersion(registrationStat.getVersion()).forPath(path));
+      }
+
+      var checked = new Stat();
+      var currentNodes = zkClient.getChildren(LIVE_NODES_ZKNODE, null, checked);
+      if (membership.getCzxid() != checked.getCzxid()
+          || membership.getCversion() != checked.getCversion()
+          || !liveNodes.equals(Set.copyOf(currentNodes))) {
+        throw new IllegalStateException(
+            "SolrCloud membership changed while checking cutover readiness. Retry.");
+      }
+    } catch (KeeperException.NoNodeException e) {
+      throw new IllegalStateException(
+          "SolrCloud membership is unavailable or changed during the readiness check.", e);
     }
   }
 
@@ -465,7 +783,8 @@ public class AuthTool extends ToolBase {
               + "\"\n");
     } else {
       CLIO.out(
-          "\nAdd the following lines to the solr.in.sh file so that the ./solr script can use subsequently.\n");
+          "\nAdd the following lines to the solr.in.sh file so that the ./solr script can use"
+              + " subsequently.\n");
       CLIO.out(
           "SOLR_AUTH_TYPE=\"basic\"\n"
               + "SOLR_AUTHENTICATION_OPTS=\"-Dsolr.security.auth.basicauth.credentials="
@@ -575,7 +894,8 @@ public class AuthTool extends ToolBase {
               cli.getOptionValue(SOLR_INCLUDE_FILE_OPTION),
               cli.getOptionValue(AUTH_CONF_DIR_OPTION),
               cli.hasOption(CommonCLIOptions.ZK_HOST_OPTION),
-              zkHost);
+              zkHost,
+              cli.hasOption(CONFIRM_UPGRADED_OPTION));
       handleCommand(cli.getArgs()[0], params);
     } else {
       throw new IllegalStateException("Only type=basicAuth supported at the moment.");
@@ -611,7 +931,8 @@ public class AuthTool extends ToolBase {
             solrIncludeFile,
             authConfDir,
             zkOpts.zkHost != null || zkOpts.solrConnection != null,
-            zkHost);
+            zkHost,
+            confirmUpgraded);
     handleCommand(authCommand, params);
     return 0;
   }
