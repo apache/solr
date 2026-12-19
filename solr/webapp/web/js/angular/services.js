@@ -629,3 +629,158 @@ solrAdminServices.factory('Metrics',
 
         return service;
       }]);
+
+// Schema metadata: the "meta" maps of the schema, its fields, dynamic fields and field types.
+(function() {
+  var SOLR_PREFIX = "solr:";
+  var DC_PREFIX = "dc:";
+
+  var schemaInfoOf = function(data, response) {
+    return data?.schema || response?.body?.schema || {};
+  };
+
+  var byName = function(list) {
+    var map = Object.create(null);
+    (list || []).forEach(function(item) {
+      map[item.name] = item.meta || {};
+    });
+    return map;
+  };
+
+  // Looks up metadata by name; a declared item without metadata maps to an empty object.
+  var lookup = function(schema) {
+    return {
+      schema: schema.meta || {},
+      fields: byName(schema.fields),
+      dynamicFields: byName(schema.dynamicFields),
+      types: byName(schema.fieldTypes)
+    };
+  };
+
+  // Prefixes are case-insensitive, and an unprefixed key is taken as "dc:" + key. The server does
+  // the same for DCMI terms (SchemaMetadataVocabulary.qualifiedKey), the only unprefixed keys it
+  // accepts; it rejects other unprefixed keys itself.
+  var qualifiedKey = function(key) {
+    var colon = key.indexOf(":");
+    if (colon < 0) return DC_PREFIX + key;
+    return key.substring(0, colon).toLowerCase() + key.substring(colon);
+  };
+
+  // The key under which meta holds a DCMI term: the unprefixed key, else the "dc:" one in any case.
+  var termKey = function(meta, term) {
+    if (!meta) return undefined;
+    // Metadata keys come from users, so they may shadow Object.prototype members.
+    if (Object.hasOwn(meta, term)) return term;
+    var qualified = DC_PREFIX + term;
+    return Object.keys(meta).find(function(key) {
+      return qualifiedKey(key) === qualified;
+    });
+  };
+
+  var isSolrKey = function(key) {
+    return key.toLowerCase().indexOf(SOLR_PREFIX) === 0;
+  };
+
+  var isScalar = function(value) {
+    return value === null || typeof value !== "object";
+  };
+
+  var formatValue = function(value) {
+    if (isScalar(value)) return String(value);
+    if (Array.isArray(value)) {
+      return value.every(isScalar) ? value.map(String).join(", ") : JSON.stringify(value);
+    }
+    var keys = Object.keys(value);
+    if (keys.every(function(k) { return isScalar(value[k]); })) {
+      return keys.map(function(k) { return k + ": " + value[k]; }).join(", ");
+    }
+    return JSON.stringify(value);
+  };
+
+  var description = function(meta) {
+    var key = termKey(meta, "description");
+    return key === undefined || meta[key] == null ? undefined : formatValue(meta[key]);
+  };
+
+  // The rows of a metadata table: the title and description first, then the other keys in their
+  // order. "solr:" entries are marked as derived by Solr. A map value also has its own rows, for
+  // a nested table.
+  var view = function(meta) {
+    meta = meta || {};
+    var leading = ["title", "description"].map(function(term) {
+      return termKey(meta, term);
+    }).filter(function(key) { return key !== undefined; });
+    var keys = leading.concat(Object.keys(meta).filter(function(key) {
+      return !leading.includes(key);
+    }));
+    return {
+      entries: keys.map(function(key) {
+        var value = meta[key];
+        var entry = {key: key, value: formatValue(value), derived: isSolrKey(key)};
+        if (!isScalar(value) && !Array.isArray(value) && Object.keys(value).length > 0) {
+          entry.rows = Object.keys(value).map(function(subKey) {
+            return {key: subKey, value: formatValue(value[subKey])};
+          });
+        }
+        return entry;
+      })
+    };
+  };
+
+  var withoutSolrKeys = function(meta) {
+    var result = {};
+    Object.keys(meta || {}).forEach(function(key) {
+      if (!isSolrKey(key)) result[key] = meta[key];
+    });
+    return result;
+  };
+
+  // Parses metadata typed as JSON and checks its keys; returns {meta} or {errors}.
+  var parseJson = function(text) {
+    var meta;
+    if (!text || !text.trim()) {
+      meta = {};
+    } else {
+      try {
+        meta = JSON.parse(text);
+      } catch (e) {
+        return {errors: ["Metadata is not valid JSON: " + e.message]};
+      }
+    }
+    if (meta === null || typeof meta !== "object" || Array.isArray(meta)) {
+      return {errors: ["Metadata must be a JSON object."]};
+    }
+    var errors = [];
+    var seen = Object.create(null);
+    Object.keys(meta).forEach(function(key) {
+      var qualified = qualifiedKey(key);
+      if (isSolrKey(key)) {
+        errors.push("\"" + key + "\": solr: keys are set by Solr.");
+      } else if (Object.hasOwn(seen, qualified)) {
+        errors.push("\"" + seen[qualified] + "\" and \"" + key + "\" are the same key.");
+      } else {
+        seen[qualified] = key;
+      }
+    });
+    return errors.length > 0 ? {errors: errors} : {meta: meta};
+  };
+
+  solrAdminServices.factory('SchemaMeta', ['SchemaV2', function(SchemaV2) {
+    return {
+      // Gets the schema with its metadata, including the keys derived by Solr, and calls
+      // callback(error, schema, response).
+      load: function(indexType, core, callback) {
+        SchemaV2.getSchemaInfo(indexType, core, {includeMetadata: true, showSolrMetadata: true},
+            function(error, data, response) {
+          callback(error, error ? null : schemaInfoOf(data, response), response);
+        });
+      },
+      lookup: lookup,
+      termKey: termKey,
+      description: description,
+      view: view,
+      withoutSolrKeys: withoutSolrKeys,
+      parseJson: parseJson
+    };
+  }]);
+})();
