@@ -1,7 +1,6 @@
 title: >
-  Generate a Kotlin Multiplatform v2 API client for the experimental Admin UI's
-  node information and configset operations on desktop and in browsers.
-type: other
+  Generate a Kotlin Multiplatform v2 API client for the Solr UI.
+type: added
 authors:
   - name: Eric Pugh
 links:
