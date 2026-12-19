@@ -268,6 +268,14 @@ limitations under the License.
 
                 <div ng-repeat="error in metaEditor.errors" ng-show="metaEditor.errors" class="clearfix note error">
                     <span>{{error}}</span></div>
+                <div class="clearfix meta-changed" ng-show="metaEditor.changed">
+                    <p class="meta-changed-text">The metadata of {{metaEditor.label}} was changed since you opened this editor. Saving would replace it with yours. It is now:</p>
+                    <meta-table view="metaEditor.changed.view"></meta-table>
+                    <p class="clearfix buttons">
+                        <button type="button" id="meta_editor_reload" class="reload" ng-click="reloadMeta()"><span>Load current metadata</span></button>
+                        <button type="button" id="meta_editor_overwrite" class="submit" ng-click="overwriteMeta()"><span>Save mine anyway</span></button>
+                    </p>
+                </div>
                 <p class="clearfix note saved" ng-show="metaEditor.saved">Saved.<span ng-show="metaEditor.noReindex"> No reindex needed.</span></p>
 
                 <p class="clearfix buttons">

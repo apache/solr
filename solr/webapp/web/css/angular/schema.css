@@ -824,6 +824,27 @@ limitations under the License.
   box-sizing: border-box;
 }
 
+#content #schema .actions .meta-changed
+{
+  margin-bottom: 10px;
+}
+
+#content #schema .actions .meta-changed-text
+{
+  background-image: url( ../../img/ico/exclamation-button.png );
+  background-position: 0 1px;
+  background-repeat: no-repeat;
+  color: #c00;
+  font-weight: bold;
+  margin-bottom: 5px;
+  padding-left: 21px;
+}
+
+#content #schema .actions .meta-changed button.reload span
+{
+  background-image: url( ../../img/ico/arrow-circle.png );
+}
+
 #content #schema .actions .note.saved
 {
   color: #080;

@@ -248,6 +248,8 @@ solrAdminApp.controller('SchemaController',
                 name: $scope.name,
                 label: kind ? kind.label + " " + $scope.name : "the schema",
                 derived: {entries: SchemaMeta.view(current).entries.filter(function(e) { return e.derived; })},
+                // The metadata as loaded, to tell on save whether it was changed since.
+                loaded: SchemaMeta.withoutSolrKeys(current),
                 json: JSON.stringify(SchemaMeta.withoutSolrKeys(current), null, 2)
             };
             $scope.showMetaEditor = true;
@@ -256,6 +258,7 @@ solrAdminApp.controller('SchemaController',
         $scope.saveMeta = function() {
             var editor = $scope.metaEditor;
             delete editor.errors;
+            delete editor.changed;
             var parsed = SchemaMeta.parseJson(editor.json);
             if (parsed.errors) {
                 editor.errors = parsed.errors;
@@ -291,20 +294,54 @@ solrAdminApp.controller('SchemaController',
                     }));
             };
 
+            // Saving replaces the whole metadata map, so a change made since the editor was opened,
+            // such as a key added from another tab, would be lost. Stops and shows the current
+            // metadata instead, and returns false, if the metadata is no longer what was loaded.
+            var unchangedSinceLoaded = function(currentMeta) {
+                var current = SchemaMeta.withoutSolrKeys(currentMeta);
+                if (angular.equals(current, editor.loaded)) return true;
+                editor.changed = {meta: current, view: SchemaMeta.view(current)};
+                return false;
+            };
+
             var kind = editor.kind;
             if (!kind) {
-                change({operationType: "set-schema-meta", meta: parsed.meta});
+                SchemaMeta.load(indexType, core, function(error, schema, response) {
+                    handled(function() {
+                        if (unchangedSinceLoaded(schema.meta)) {
+                            change({operationType: "set-schema-meta", meta: parsed.meta});
+                        }
+                    })(error, null, response);
+                });
                 return;
             }
             // Re-read the definition right before replacing it, so the properties sent are current.
-            SchemaV2[kind.get](indexType, core, editor.name, {}, handled(function(response) {
+            SchemaV2[kind.get](indexType, core, editor.name, {includeMetadata: true}, handled(function(response) {
                 var definition = response?.body?.[kind.key];
                 if (!definition) {
                     editor.errors = ["Could not read the current definition of " + editor.label + "."];
                     return;
                 }
+                if (!unchangedSinceLoaded(definition.meta)) return;
                 change(angular.extend({}, definition, {operationType: kind.op, meta: parsed.meta}));
             }));
+        };
+
+        // After a warning that the metadata was changed since the editor was opened: puts the
+        // current metadata in the editor, dropping the edits made there.
+        $scope.reloadMeta = function() {
+            var editor = $scope.metaEditor;
+            editor.loaded = editor.changed.meta;
+            editor.json = JSON.stringify(editor.changed.meta, null, 2);
+            delete editor.changed;
+        };
+
+        // After that warning: saves the edits anyway, replacing the current metadata. Warns again
+        // if the metadata changes once more before the save.
+        $scope.overwriteMeta = function() {
+            var editor = $scope.metaEditor;
+            editor.loaded = editor.changed.meta;
+            $scope.saveMeta();
         };
 
         // Builds the meta of a new field from the Add form; returns {meta} or {errors}.
