@@ -172,6 +172,7 @@ public class SolrProcessManagerTest extends SolrTestCase {
     assertEquals(processHttp.getKey().intValue(), http.port());
     assertFalse(http.isHttps());
     assertEquals("http://localhost:" + processHttp.getKey() + "/solr", http.getLocalUrl());
+    assertEquals(SCAN_MARKER, http.scanMarker());
 
     SolrProcess https = solrProcessManager.processForPort(processHttps.getKey()).orElseThrow();
     assertEquals(processHttps.getValue().pid(), https.pid());
