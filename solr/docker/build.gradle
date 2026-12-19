@@ -343,6 +343,7 @@ task dockerRollingUpgradeTest(type: Test) {
 task dockerExternalZkEnsembleTest(type: Test) {
   description = 'Runs SolrCloud on the image built from this working tree against an external three-server ZooKeeper ensemble.'
   configureDockerTest(it, 'org.apache.solr.docker.ExternalZkEnsembleTest')
+  inputs.property('SOLR_ZK_IMAGE', providers.environmentVariable('SOLR_ZK_IMAGE').orElse(''))
 }
 
 task dockerPush(dependsOn: tasks.dockerTag) {
