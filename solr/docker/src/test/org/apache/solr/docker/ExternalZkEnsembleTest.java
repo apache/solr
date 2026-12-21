@@ -22,24 +22,24 @@ import static org.apache.solr.docker.DockerHelpers.MEMORY_LIMIT_BYTES;
 import static org.apache.solr.docker.DockerHelpers.STARTUP_TIMEOUT;
 import static org.apache.solr.docker.DockerHelpers.assertExec;
 import static org.apache.solr.docker.DockerHelpers.exec;
-import static org.apache.solr.docker.DockerHelpers.firstGroup;
 import static org.apache.solr.docker.DockerHelpers.imageOverride;
+import static org.apache.solr.docker.DockerHelpers.jsonInt;
+import static org.apache.solr.docker.DockerHelpers.jsonPath;
+import static org.apache.solr.docker.DockerHelpers.liveNodeCount;
 import static org.apache.solr.docker.DockerHelpers.requireProperty;
 
 import com.carrotsearch.randomizedtesting.annotations.ThreadLeakFilters;
 import java.lang.invoke.MethodHandles;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
+import java.util.Optional;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.apache.lucene.tests.util.QuickPatchThreadsFilter;
 import org.apache.solr.SolrIgnoredThreadsFilter;
 import org.apache.solr.SolrTestCase;
-import org.apache.solr.common.util.TimeSource;
-import org.apache.solr.util.TimeOut;
 import org.junit.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -86,7 +86,7 @@ public class ExternalZkEnsembleTest extends SolrTestCase {
   private static final String LOCAL_SOLR = "http://localhost:" + SOLR_PORT;
 
   /** How long to wait for ZooKeeper to elect a leader, or for Solr to reconnect after one dies. */
-  private static final long CONVERGE_TIMEOUT_SECONDS = 60;
+  private static final Duration CONVERGE_TIMEOUT = Duration.ofSeconds(60);
 
   @Test
   public void solrCloudOnExternalZkEnsemble() {
@@ -97,21 +97,23 @@ public class ExternalZkEnsembleTest extends SolrTestCase {
     List<GenericContainer<?>> zks = new ArrayList<>();
     List<GenericContainer<?>> solrs = new ArrayList<>();
     boolean failed = true;
+    // The inner finally stops the containers before try-with-resources removes the network, which
+    // Docker refuses while containers are still attached to it.
     try (Network network = Network.newNetwork()) {
       try {
         for (int id = 1; id <= ZK_SERVERS; id++) {
           zks.add(zkContainer(zkImage, network, id));
         }
         Startables.deepStart(zks).join();
-        awaitZkLeader(zks);
+        waitFor(
+            "a ZooKeeper leader among " + ZK_SERVERS + " servers", () -> zkLeader(zks).isPresent());
 
         String zkHost = zkHost();
-        solrs.add(solrContainer(solrImage, network, "solr1", zkHost));
-        solrs.add(solrContainer(solrImage, network, "solr2", zkHost));
+        GenericContainer<?> solr1 = solrContainer(solrImage, network, "solr1", zkHost);
+        GenericContainer<?> solr2 = solrContainer(solrImage, network, "solr2", zkHost);
+        solrs.addAll(List.of(solr1, solr2));
         Startables.deepStart(solrs).join();
-        GenericContainer<?> solr1 = solrs.get(0);
-        GenericContainer<?> solr2 = solrs.get(1);
-        waitFor("2 live Solr nodes", () -> liveNodeCount(solr1) == 2);
+        waitFor("2 live Solr nodes", () -> liveNodes(solr1) == 2);
 
         assertExec(
             exec(
@@ -124,30 +126,34 @@ public class ExternalZkEnsembleTest extends SolrTestCase {
                 "2",
                 "--solr-url",
                 LOCAL_SOLR));
-        awaitHealthy(solr1);
+        waitFor(
+            COLLECTION + " to report healthy",
+            () ->
+                exec(solr1, "solr", "healthcheck", "-c", COLLECTION, "--solr-url", LOCAL_SOLR)
+                        .getExitCode()
+                    == 0);
 
-        String status = zkStatus(solr1);
-        assertEquals(status, "ensemble", jsonString(status, "mode"));
-        assertEquals(status, ZK_SERVERS, jsonInt(status, "ensembleSize"));
-        assertEquals(status, "green", jsonString(status, "status"));
+        String status = get(solr1, "/solr/admin/zookeeper/status");
+        assertEquals(status, "ensemble", jsonPath(status, "zkStatus/mode"));
+        assertEquals(status, ZK_SERVERS, jsonInt(status, "zkStatus/ensembleSize"));
+        assertEquals(status, "green", jsonPath(status, "zkStatus/status"));
 
         assertTrue("Could not index before-failover", tryIndex(solr1, "before-failover"));
         assertEquals(1, numFound(solr2));
 
         // Losing the leader leaves 2 of 3 servers, still a quorum, so Solr must carry on.
-        GenericContainer<?> leader = zkLeader(zks);
-        leader.stop();
+        zkLeader(zks).orElseThrow().stop();
 
         // Succeeds once the two survivors have elected a new leader and Solr has reconnected.
         waitFor(
             "indexing through solr2 after the ZooKeeper leader stopped",
             () -> tryIndex(solr2, "after-failover"));
         waitFor("both documents visible from solr1", () -> numFound(solr1) == 2);
-        assertEquals(2, liveNodeCount(solr1));
+        assertEquals(2, liveNodes(solr1));
 
-        String degraded = zkStatus(solr1);
-        assertEquals(degraded, ZK_SERVERS, jsonInt(degraded, "ensembleSize"));
-        assertEquals(degraded, "yellow", jsonString(degraded, "status"));
+        String degraded = get(solr1, "/solr/admin/zookeeper/status");
+        assertEquals(degraded, ZK_SERVERS, jsonInt(degraded, "zkStatus/ensembleSize"));
+        assertEquals(degraded, "yellow", jsonPath(degraded, "zkStatus/status"));
 
         failed = false;
       } finally {
@@ -210,101 +216,67 @@ public class ExternalZkEnsembleTest extends SolrTestCase {
   }
 
   /** The ZooKeeper container currently leading, according to {@code zkServer.sh status}. */
-  private static GenericContainer<?> zkLeader(List<GenericContainer<?>> zks) {
-    for (GenericContainer<?> zk : zks) {
-      if (exec(zk, "zkServer.sh", "status").getStdout().contains("Mode: leader")) {
-        return zk;
-      }
-    }
-    return null;
+  private static Optional<GenericContainer<?>> zkLeader(List<GenericContainer<?>> zks) {
+    return zks.stream()
+        .filter(zk -> exec(zk, "zkServer.sh", "status").getStdout().contains("Mode: leader"))
+        .findFirst();
   }
 
-  private static void awaitZkLeader(List<GenericContainer<?>> zks) {
-    waitFor("a ZooKeeper leader among " + zks.size() + " servers", () -> zkLeader(zks) != null);
+  /** {@code curl} against this node's own Solr; the result is the caller's to check. */
+  private static ExecResult curl(GenericContainer<?> solr, String path, String... options) {
+    List<String> command = new ArrayList<>(List.of("curl", "-fsS"));
+    command.addAll(List.of(options));
+    command.add(LOCAL_SOLR + path);
+    return exec(solr, command.toArray(new String[0]));
   }
 
-  private static void awaitHealthy(GenericContainer<?> solr) {
-    waitFor(
-        COLLECTION + " to report healthy",
-        () ->
-            exec(solr, "solr", "healthcheck", "-c", COLLECTION, "--solr-url", LOCAL_SOLR)
-                    .getExitCode()
-                == 0);
+  /** The body of a GET that must succeed. */
+  private static String get(GenericContainer<?> solr, String path) {
+    ExecResult result = curl(solr, path);
+    assertExec(result);
+    return result.getStdout();
   }
 
   private static boolean tryIndex(GenericContainer<?> solr, String id) {
-    return exec(
+    return curl(
                 solr,
-                "curl",
-                "-fsS",
+                "/solr/" + COLLECTION + "/update?commit=true",
                 "-H",
                 "Content-Type: application/json",
                 "--data-binary",
-                "[{\"id\":\"" + id + "\"}]",
-                LOCAL_SOLR + "/solr/" + COLLECTION + "/update?commit=true")
+                "[{\"id\":\"" + id + "\"}]")
             .getExitCode()
         == 0;
   }
 
   private static int numFound(GenericContainer<?> solr) {
-    ExecResult select =
-        exec(
-            solr,
-            "curl",
-            "-fsS",
-            LOCAL_SOLR + "/solr/" + COLLECTION + "/select?q=*:*&rows=0&wt=json");
-    assertExec(select);
-    return jsonInt(select.getStdout(), "numFound");
-  }
-
-  private static String zkStatus(GenericContainer<?> solr) {
-    ExecResult status =
-        exec(solr, "curl", "-fsS", LOCAL_SOLR + "/solr/admin/zookeeper/status?wt=json");
-    assertExec(status);
-    return status.getStdout();
+    return jsonInt(get(solr, "/solr/" + COLLECTION + "/select?q=*:*&rows=0"), "response/numFound");
   }
 
   /** Live node count, or -1 while the node can't answer. */
-  private static int liveNodeCount(GenericContainer<?> solr) {
-    ExecResult clusterStatus =
-        exec(
-            solr,
-            "curl",
-            "-fsS",
-            LOCAL_SOLR + "/solr/admin/collections?action=CLUSTERSTATUS&wt=json");
-    return clusterStatus.getExitCode() == 0
-        ? DockerHelpers.liveNodeCount(clusterStatus.getStdout())
-        : -1;
-  }
-
-  private static String jsonString(String json, String key) {
-    return firstGroup(json, "\"" + key + "\"\\s*:\\s*\"([^\"]*)\"");
-  }
-
-  private static int jsonInt(String json, String key) {
-    return Integer.parseInt(firstGroup(json, "\"" + key + "\"\\s*:\\s*(\\d+)"));
+  private static int liveNodes(GenericContainer<?> solr) {
+    ExecResult clusterStatus = curl(solr, "/solr/admin/collections?action=CLUSTERSTATUS");
+    return clusterStatus.getExitCode() == 0 ? liveNodeCount(clusterStatus.getStdout()) : -1;
   }
 
   private static void waitFor(String what, BooleanSupplier condition) {
-    TimeOut timeout = new TimeOut(CONVERGE_TIMEOUT_SECONDS, TimeUnit.SECONDS, TimeSource.NANO_TIME);
-    try {
-      timeout.waitFor(what, condition::getAsBoolean);
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      throw new IllegalStateException("Interrupted waiting for " + what, e);
-    } catch (TimeoutException e) {
-      throw new AssertionError(e.getMessage(), e);
-    }
+    DockerHelpers.waitFor(what, CONVERGE_TIMEOUT, condition);
   }
 
   private static void logContainers(List<GenericContainer<?>> containers) {
     for (GenericContainer<?> container : containers) {
-      if (container.isRunning()) {
+      if (!container.isRunning()) {
+        continue;
+      }
+      try {
         log.error(
             "Container {} ({}) logs:\n{}",
             container.getNetworkAliases(),
             container.getDockerImageName(),
             container.getLogs());
+      } catch (RuntimeException e) {
+        // A container that died under us must not mask the failure being reported.
+        log.warn("Could not collect logs for {}", container.getNetworkAliases(), e);
       }
     }
   }

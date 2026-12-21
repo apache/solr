@@ -18,15 +18,20 @@
 package org.apache.solr.docker;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertNotNull;
 
 import com.carrotsearch.randomizedtesting.ThreadFilter;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.List;
+import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
+import org.apache.solr.common.util.TimeSource;
+import org.apache.solr.common.util.Utils;
+import org.apache.solr.util.TimeOut;
 import org.testcontainers.containers.Container.ExecResult;
+import org.testcontainers.containers.ExecConfig;
 import org.testcontainers.containers.GenericContainer;
 
 /** Constants and helpers shared by the Testcontainers-based Solr Docker tests. */
@@ -43,7 +48,10 @@ public final class DockerHelpers {
 
   private DockerHelpers() {}
 
-  /** Non-daemon threads Testcontainers and its Docker client leave behind. */
+  /**
+   * Non-daemon threads Testcontainers and its Docker client leave behind, beyond those {@link
+   * org.apache.solr.SolrIgnoredThreadsFilter} already ignores.
+   */
   @SuppressWarnings("NewClassNamingConvention")
   public static class TestcontainersThreadsFilter implements ThreadFilter {
     @Override
@@ -55,7 +63,6 @@ public final class DockerHelpers {
       return name.startsWith("testcontainers-")
           || name.startsWith("ducttape-")
           || name.startsWith("docker-java-")
-          || name.startsWith("HttpClient-")
           || name.startsWith("OkHttp")
           || name.startsWith("Okio");
     }
@@ -79,8 +86,12 @@ public final class DockerHelpers {
   }
 
   static ExecResult exec(GenericContainer<?> container, String... command) {
+    return exec(container, ExecConfig.builder().command(command).build());
+  }
+
+  static ExecResult exec(GenericContainer<?> container, ExecConfig config) {
     try {
-      return container.execInContainer(command);
+      return container.execInContainer(config);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     } catch (InterruptedException e) {
@@ -96,15 +107,32 @@ public final class DockerHelpers {
         result.getExitCode());
   }
 
-  static String firstGroup(String text, String regex) {
-    Matcher matcher = Pattern.compile(regex).matcher(text);
-    assertTrue("Output did not match " + regex + ": " + text, matcher.find());
-    return matcher.group(1);
+  /** The value at a {@code /}-separated path in a JSON response, failing if it is absent. */
+  static Object jsonPath(String json, String path) {
+    Object value = Utils.getObjectByPath(Utils.fromJSONString(json), false, path);
+    assertNotNull("No " + path + " in: " + json, value);
+    return value;
   }
 
-  /** Port of {@code jq -r '.cluster.live_nodes | length'}; the array holds no nested brackets. */
+  static int jsonInt(String json, String path) {
+    return ((Number) jsonPath(json, path)).intValue();
+  }
+
+  /** Port of {@code jq -r '.cluster.live_nodes | length'}. */
   static int liveNodeCount(String clusterStatusJson) {
-    String entries = firstGroup(clusterStatusJson, "\"live_nodes\"\\s*:\\s*\\[([^]]*)]").strip();
-    return entries.isEmpty() ? 0 : entries.split(",").length;
+    return ((List<?>) jsonPath(clusterStatusJson, "cluster/live_nodes")).size();
+  }
+
+  /** Polls {@code condition} until it holds, failing the test after {@code timeout}. */
+  static void waitFor(String what, Duration timeout, BooleanSupplier condition) {
+    TimeOut timeOut = new TimeOut(timeout, TimeSource.NANO_TIME);
+    try {
+      timeOut.waitFor(what, condition::getAsBoolean);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Interrupted waiting for " + what, e);
+    } catch (TimeoutException e) {
+      throw new AssertionError(e.getMessage(), e);
+    }
   }
 }

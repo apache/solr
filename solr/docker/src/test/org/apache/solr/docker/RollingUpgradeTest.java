@@ -21,29 +21,26 @@ import static org.apache.solr.docker.DockerHelpers.HEAP;
 import static org.apache.solr.docker.DockerHelpers.MEMORY_LIMIT_BYTES;
 import static org.apache.solr.docker.DockerHelpers.STARTUP_TIMEOUT;
 import static org.apache.solr.docker.DockerHelpers.assertExec;
-import static org.apache.solr.docker.DockerHelpers.firstGroup;
 import static org.apache.solr.docker.DockerHelpers.imageOverride;
+import static org.apache.solr.docker.DockerHelpers.jsonInt;
 import static org.apache.solr.docker.DockerHelpers.liveNodeCount;
 import static org.apache.solr.docker.DockerHelpers.requireProperty;
+import static org.apache.solr.docker.DockerHelpers.waitFor;
 
 import com.carrotsearch.randomizedtesting.annotations.ThreadLeakFilters;
 import com.github.dockerjava.api.model.Bind;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.lang.invoke.MethodHandles;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import org.apache.lucene.tests.util.QuickPatchThreadsFilter;
 import org.apache.solr.SolrIgnoredThreadsFilter;
 import org.apache.solr.SolrTestCase;
-import org.apache.solr.common.util.TimeSource;
-import org.apache.solr.util.TimeOut;
 import org.junit.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -179,7 +176,7 @@ public class RollingUpgradeTest extends SolrTestCase {
                 node1.httpAddress()
                     + "/solr/test-collection/select?q=id%3Arolling-upgrade-smoke&wt=json");
         assertExec(select);
-        assertEquals("1", firstGroup(select.getStdout(), "\"numFound\"\\s*:\\s*(\\d+)"));
+        assertEquals(1, jsonInt(select.getStdout(), "response/numFound"));
 
         // checking cluster has exactly 3 live nodes
         ExecResult clusterStatus =
@@ -229,17 +226,10 @@ public class RollingUpgradeTest extends SolrTestCase {
 
   /** Waits for {@code solr healthcheck} inside the container to report the collection healthy. */
   private void awaitHealthy(Node node) {
-    TimeOut timeout = new TimeOut(30, TimeUnit.SECONDS, TimeSource.NANO_TIME);
-    try {
-      timeout.waitFor(
-          "test-collection to report healthy on " + node.name,
-          () -> node.exec("solr", "healthcheck", "-c", "test-collection").getExitCode() == 0);
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      throw new IllegalStateException("Interrupted waiting for " + node.name, e);
-    } catch (TimeoutException e) {
-      throw new AssertionError(e.getMessage(), e);
-    }
+    waitFor(
+        "test-collection to report healthy on " + node.name,
+        Duration.ofSeconds(30),
+        () -> node.exec("solr", "healthcheck", "-c", "test-collection").getExitCode() == 0);
   }
 
   /** Diagnostics, then artifacts, then removal. */
@@ -379,15 +369,8 @@ public class RollingUpgradeTest extends SolrTestCase {
 
     /** Port of {@code docker exec --user=solr}. */
     ExecResult execAsSolr(String... command) {
-      try {
-        return container.execInContainer(
-            ExecConfig.builder().user("solr").command(command).build());
-      } catch (IOException e) {
-        throw new UncheckedIOException(e);
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-        throw new AssertionError(e);
-      }
+      return DockerHelpers.exec(
+          container, ExecConfig.builder().user("solr").command(command).build());
     }
 
     /** Testcontainers' stop() also removes the container. */
