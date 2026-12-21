@@ -1299,7 +1299,7 @@ cat > cuvs_configset/conf/solrconfig.xml << 'EOF'
 <config>
     <luceneMatchVersion>10.0.0</luceneMatchVersion>
     <dataDir>${solr.data.dir:}</dataDir>
-    <directoryFactory name="DirectoryFactory" class="${solr.directoryFactory:solr.NRTCachingDirectoryFactory}"/>
+    <directoryFactory class="${solr.directoryFactory:solr.NRTCachingDirectoryFactory}"/>
 
     <updateHandler class="solr.DirectUpdateHandler2">
         <updateLog>
