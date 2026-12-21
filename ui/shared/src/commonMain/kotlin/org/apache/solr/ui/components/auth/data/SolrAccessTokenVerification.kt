@@ -1,0 +1,51 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.apache.solr.ui.components.auth.data
+
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.auth.providers.BearerTokens
+import io.ktor.client.plugins.timeout
+import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.bearerAuth
+import io.ktor.http.HttpStatusCode
+import org.apache.solr.client.apis.SystemApi
+import org.apache.solr.ui.errors.UnauthorizedException
+import org.apache.solr.ui.errors.UnknownResponseException
+
+/** Verifies tokens issued by an identity provider against the Solr node. */
+internal suspend fun verifySolrAccessToken(
+    httpClient: HttpClient,
+    tokens: BearerTokens,
+): Result<BearerTokens> = verifySolrCredentials(httpClient) { bearerAuth(tokens.accessToken) }.map { tokens }
+
+/** Verifies the credentials applied by [authenticate] against the Solr node. */
+internal suspend fun verifySolrCredentials(
+    httpClient: HttpClient,
+    authenticate: HttpRequestBuilder.() -> Unit,
+): Result<Unit> {
+    val response = SystemApi("api", httpClient).getNodeSystemInfo {
+        timeout { connectTimeoutMillis = 5000 }
+        authenticate()
+    }.response
+
+    return when (response.status) {
+        HttpStatusCode.OK -> Result.success(Unit)
+        HttpStatusCode.Unauthorized -> Result.failure(UnauthorizedException(message = "Invalid Credentials"))
+        else -> Result.failure(UnknownResponseException(response))
+    }
+}

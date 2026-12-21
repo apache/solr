@@ -19,6 +19,7 @@ package org.apache.solr.ui.utils
 
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.auth.Auth
 import io.ktor.client.plugins.auth.providers.BasicAuthCredentials
 import io.ktor.client.plugins.auth.providers.BearerTokens
@@ -45,6 +46,8 @@ fun getDefaultClient(
         url(url.toString())
         contentType(ContentType.Application.Json)
     }
+
+    install(HttpTimeout)
 
     install(ContentNegotiation) {
         json(

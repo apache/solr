@@ -39,6 +39,7 @@ kotlin {
     sourceSets {
         // Shared multiplatform dependencies
         commonMain.dependencies {
+            implementation(projects.client)
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)

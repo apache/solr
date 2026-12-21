@@ -1,0 +1,131 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+def kotlinSpec = layout.buildDirectory.file('generated/openapi/solr-kotlin-openapi.json')
+def kotlinClient = layout.buildDirectory.dir('generated/kotlin')
+
+tasks.register('prepareKotlinOpenApiSpec') {
+  dependsOn tasks.named('validateOpenApiSpec')
+  inputs.file(openApiSpecFile)
+  inputs.file('kotlin-client.gradle')
+  outputs.file(kotlinSpec)
+  doLast {
+    def spec = new groovy.json.JsonSlurper().parse(file(openApiSpecFile))
+    // Jersey's wildcard media types describe JSON except for these byte-oriented uploads.
+    def binaryUploads = [uploadConfigSet: 'application/zip', uploadConfigSetFile: 'application/octet-stream',
+                         uploadFile: 'application/octet-stream', updateFileContents: 'application/octet-stream']
+    spec.paths.values().each { item ->
+      item.values().findAll { it instanceof Map && it.operationId }.each { operation ->
+        operation.parameters?.each { parameter ->
+          if (parameter.in == 'path' && parameter.schema?.pattern in ['.+', '.*']) {
+            parameter['x-solr-path'] = true
+          }
+        }
+        if (operation.requestBody?.content) {
+          if (binaryUploads.containsKey(operation.operationId)) {
+            operation.requestBody.content = [(binaryUploads[operation.operationId]):
+                [schema: [type: 'string', format: 'binary']]]
+          } else if (operation.requestBody.content.containsKey('*/*')) {
+            operation.requestBody.content['application/json'] = operation.requestBody.content.remove('*/*')
+          }
+        }
+        operation.responses.values().each { response ->
+          if (operation['x-rawOutput'] == 'true') {
+            response.content?.values()?.each { it.schema = [type: 'string', format: 'binary'] }
+          } else if (response.content?.containsKey('*/*')) {
+            response.content['application/json'] = response.content.remove('*/*')
+          }
+        }
+      }
+    }
+    spec.components.schemas.RoutedAliasProperties.discriminator.mapping = [
+        time: '#/components/schemas/TimeRoutedAliasProperties',
+        category: '#/components/schemas/CategoryRoutedAliasProperties']
+    spec.servers = [[url: 'http://localhost:8983/api']]
+    def target = kotlinSpec.get().asFile
+    target.parentFile.mkdirs()
+    target.text = groovy.json.JsonOutput.toJson(spec)
+  }
+}
+
+tasks.named('buildKotlinClient') {
+  dependsOn tasks.named('prepareKotlinOpenApiSpec')
+  generatorName.set('kotlin')
+  library.set('multiplatform')
+  inputSpec.set(kotlinSpec.get().asFile.absolutePath)
+  outputDir.set(kotlinClient.get().asFile.absolutePath)
+  packageName.set('org.apache.solr.client')
+  apiPackage.set('org.apache.solr.client.apis')
+  modelPackage.set('org.apache.solr.client.models')
+  templateDir.set(file('src/kotlin-client/templates').absolutePath)
+  inputs.dir('src/kotlin-client/templates')
+  inputs.file('kotlin-client.gradle')
+  generateApiTests.set(false)
+  generateModelTests.set(false)
+  globalProperties.set([apis: '', models: '',
+      supportingFiles: ['ApiClient.kt', 'HttpResponse.kt', 'RequestConfig.kt', 'RequestMethod.kt',
+                       'ApiAbstractions.kt'].join(','),
+      apiDocs: 'false', modelDocs: 'false'])
+  configOptions.set([dateLibrary: 'string',
+                     omitGradleWrapper: 'true', hideGenerationTimestamp: 'true'])
+  typeMappings.set([object: 'JsonElement', binary: 'kotlin.ByteArray'])
+  importMappings.set([JsonElement: 'kotlinx.serialization.json.JsonElement', JsonObject: 'kotlinx.serialization.json.JsonObject'])
+  schemaMappings.set(provider {
+    def schemas = new groovy.json.JsonSlurper().parse(kotlinSpec.get().asFile).components.schemas
+    def mappings = [FlexibleSolrJerseyResponse: 'JsonObject', SchemaChange: 'JsonObject']
+    schemas.each { name, schema ->
+      if (schema.additionalProperties == true ||
+          schema.allOf?.any { it['$ref'] == '#/components/schemas/SchemaChange' }) {
+        mappings[name] = 'JsonObject'
+      }
+    }
+    mappings
+  })
+  cleanupOutput.set(true)
+}
+
+// Verify coverage against the source specification so newly added APIs cannot be silently omitted.
+tasks.register('verifyKotlinClientCoverage') {
+  dependsOn tasks.named('buildKotlinClient')
+  def marker = layout.buildDirectory.file('kotlin-client-coverage-verified.txt')
+  inputs.file(openApiSpecFile)
+  inputs.file(kotlinSpec)
+  inputs.dir(kotlinClient)
+  outputs.file(marker)
+  doLast {
+    def spec = new groovy.json.JsonSlurper().parse(file(openApiSpecFile))
+    def expected = []
+    spec.paths.each { path, item ->
+      item.each { method, operation ->
+        if (operation instanceof Map && operation.operationId) {
+          expected.add("* ${method.toUpperCase(Locale.ROOT)} ${path}".toString())
+        }
+      }
+    }
+    def generated = fileTree(kotlinClient).matching { include '**/apis/*.kt' }.files
+        .collectMany { it.readLines().collect { line -> line.trim() } } as Set
+    def missing = expected.findAll { !generated.contains(it) }
+    if (missing) throw new GradleException("Missing Kotlin operations: ${missing.sort()}")
+    def prepared = new groovy.json.JsonSlurper().parse(kotlinSpec.get().asFile)
+    if (prepared.paths.keySet() != spec.paths.keySet() ||
+        prepared.components.schemas.keySet() != spec.components.schemas.keySet()) {
+      throw new GradleException('Kotlin generation must retain every OpenAPI path and schema')
+    }
+    marker.get().asFile.text = 'verified'
+  }
+}
+tasks.named('check') { dependsOn tasks.named('verifyKotlinClientCoverage') }
