@@ -20,9 +20,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import org.apache.solr.client.api.model.ListCollectionsResponse;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrRequest.METHOD;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
+import org.apache.solr.client.solrj.request.CollectionsApi;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.SolrQuery;
 import org.apache.solr.cloud.SolrCloudTestCase;
@@ -76,6 +78,9 @@ public class ClusterStatusZkOutageTest extends SolrCloudTestCase {
     NamedList<Object> connected = clusterStatus(otherNode.getSolrClient(), COLLECTION);
     assertEquals(Boolean.TRUE, zkConnected(connected));
     assertNotNull(collectionStatus(connected));
+    ListCollectionsResponse connectedV2 = listCollectionsDetailed(otherNode.getSolrClient());
+    assertEquals(Boolean.TRUE, connectedV2.responseHeader.zkConnected);
+    assertNotNull(connectedV2.collectionsDetail.get(COLLECTION));
 
     // ZooKeeper stays down for the rest of the suite, as there is only this one test.
     cluster.getZkServer().shutdown();
@@ -92,6 +97,11 @@ public class ClusterStatusZkOutageTest extends SolrCloudTestCase {
     assertEquals(
         Set.of(hostingNode.getNodeName(), otherNode.getNodeName()),
         Set.copyOf((List<?>) cached._get(List.of("cluster", "live_nodes"), null)));
+
+    ListCollectionsResponse cachedV2 = listCollectionsDetailed(otherNode.getSolrClient());
+    assertEquals(Boolean.FALSE, cachedV2.responseHeader.zkConnected);
+    assertNotNull(
+        "Expected the last known collection state", cachedV2.collectionsDetail.get(COLLECTION));
 
     // A client created now has no state of its own, so it relies on the node's cached state
     try (CloudSolrClient client =
@@ -111,6 +121,15 @@ public class ClusterStatusZkOutageTest extends SolrCloudTestCase {
 
   private static Object zkConnected(NamedList<Object> response) {
     return response._get(List.of("responseHeader", "zkConnected"), null);
+  }
+
+  /** The v2 equivalent of the collection part of CLUSTERSTATUS. */
+  private static ListCollectionsResponse listCollectionsDetailed(SolrClient client)
+      throws Exception {
+    var request = new CollectionsApi.ListCollections();
+    request.setDetailed(true);
+    request.setCollection(COLLECTION);
+    return request.process(client);
   }
 
   private static Object collectionStatus(NamedList<Object> response) {

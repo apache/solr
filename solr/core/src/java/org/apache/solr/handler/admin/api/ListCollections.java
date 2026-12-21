@@ -78,6 +78,7 @@ public class ListCollections extends AdminAPIBase implements ListCollectionsApi 
       final ClusterStatus clusterStatus =
           new ClusterStatus(coreContainer.getZkController().getZkStateReader(), params);
       response.collectionsDetail = typedCollections(clusterStatus.getCollectionStatuses());
+      response.responseHeader.zkConnected = clusterStatus.isZkConnected();
       return response;
     }
 

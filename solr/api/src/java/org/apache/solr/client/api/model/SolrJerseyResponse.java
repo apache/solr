@@ -48,6 +48,13 @@ public class SolrJerseyResponse implements ReflectWritable {
     @JsonProperty("partialResults")
     public Boolean partialResults;
 
+    /**
+     * Whether the node could read ZooKeeper while answering, set by APIs that return cluster state.
+     * When {@code false}, the cluster state returned is the node's last known state.
+     */
+    @JsonProperty("zkConnected")
+    public Boolean zkConnected;
+
     private Map<String, Object> unknownFields = new HashMap<>();
 
     @JsonAnyGetter
