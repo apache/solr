@@ -163,10 +163,6 @@ public class SetReplicationPollingAPITest extends SolrTestCase {
   }
 
   private static Boolean fetchPollingDisabled() throws Exception {
-    var request = new ReplicationApi.FetchReplicationDetails(FOLLOWER_CORE_NAME);
-    return request.process(solrTestRule.getSolrClient(FOLLOWER_CORE_NAME))
-        .details
-        .follower
-        .isPollingDisabled;
+    return fetchFollowerDetails().isPollingDisabled;
   }
 }

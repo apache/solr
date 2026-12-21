@@ -58,7 +58,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Random;
-import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -346,23 +345,28 @@ public class ReplicationHandler extends RequestHandlerBase
       rsp.add(STATUS, OK_STATUS);
     } else if (command.equals(CMD_DETAILS)) {
       final CoreReplication coreReplicationAPI = new CoreReplication(core, req, rsp);
+      final ReplicationDetailsResponse replicationDetails =
+          coreReplicationAPI.fetchReplicationDetails(solrParams.getBool("follower", true));
+      // V2 omits nextExecutionAt when polling is disabled, but V1 reports "Polling disabled" in
+      // its place; fill the slot so squashing keeps the field's position, then replace it below.
+      final FollowerDetails followerDetails = replicationDetails.details.follower;
+      final boolean pollingDisabled =
+          followerDetails != null && Boolean.TRUE.equals(followerDetails.isPollingDisabled);
+      if (pollingDisabled) {
+        followerDetails.nextExecutionAt = new Date(0);
+      }
       rsp.add(STATUS, OK_STATUS);
-      // stringifyBooleans=true: V1's command=details has always rendered isLeader/isFollower/etc.
-      // as Strings, while the v2 API exposes them as proper JSON booleans.
-      V2ApiUtils.squashObjectIntoNamedList(
-          rsp.getValues(),
-          coreReplicationAPI.fetchReplicationDetails(solrParams.getBool("follower", true)),
-          true,
-          true);
+      // legacyV1Strings=true: V1's command=details has always rendered isLeader/isFollower/etc.
+      // and follower dates as Strings, while the v2 API exposes booleans and ISO-8601 dates.
+      V2ApiUtils.squashObjectIntoNamedList(rsp.getValues(), replicationDetails, true, true);
       // V1 has rendered commits as NamedList (flatmap), not a map
       @SuppressWarnings("unchecked")
       final var details = (NamedList<Object>) rsp.getValues().get(CMD_DETAILS);
       details.setVal(details.indexOf(CMD_SHOW_COMMITS, 0), getCommits());
-      final int followerIdx = details.indexOf("follower", 0);
-      if (followerIdx >= 0) {
+      if (pollingDisabled) {
         @SuppressWarnings("unchecked")
-        final var follower = (NamedList<Object>) details.getVal(followerIdx);
-        details.setVal(followerIdx, toV1FollowerDetails(follower));
+        final var follower = (NamedList<Object>) details.get("follower");
+        follower.setVal(follower.indexOf(NEXT_EXECUTION_AT, 0), "Polling disabled");
       }
     } else if (CMD_ENABLE_REPL.equalsIgnoreCase(command)) {
       setReplicationEnabled(true);
@@ -1103,42 +1107,6 @@ public class ReplicationHandler extends RequestHandlerBase
     if (snapshotStats != null) details.backup = snapshotStats;
 
     return new ReplicationDetailsResponse(details);
-  }
-
-  /** Fields that precede {@code nextExecutionAt} in {@link FollowerDetails}. */
-  private static final Set<String> FIELDS_BEFORE_NEXT_EXECUTION =
-      Set.of("leaderDetails", "ERROR", "leaderUrl", "pollInterval");
-
-  /**
-   * V1's command=details renders follower dates as {@link Date#toString()} and reports disabled
-   * polling as a {@code nextExecutionAt} of "Polling disabled", while the v2 API returns ISO-8601
-   * dates and omits {@code nextExecutionAt}.
-   */
-  private static NamedList<Object> toV1FollowerDetails(NamedList<Object> follower) {
-    final boolean pollingDisabled = "true".equals(follower.get("isPollingDisabled"));
-    final NamedList<Object> v1 = new SimpleOrderedMap<>();
-    boolean nextExecutionAdded = !pollingDisabled;
-    for (Map.Entry<String, Object> entry : follower) {
-      if (!nextExecutionAdded && !FIELDS_BEFORE_NEXT_EXECUTION.contains(entry.getKey())) {
-        v1.add(NEXT_EXECUTION_AT, "Polling disabled");
-        nextExecutionAdded = true;
-      }
-      v1.add(entry.getKey(), toV1DateString(entry.getValue()));
-    }
-    if (!nextExecutionAdded) {
-      v1.add(NEXT_EXECUTION_AT, "Polling disabled");
-    }
-    return v1;
-  }
-
-  private static Object toV1DateString(Object value) {
-    if (value instanceof Date date) {
-      return date.toString();
-    }
-    if (value instanceof List<?> list && !list.isEmpty() && list.get(0) instanceof Date) {
-      return list.stream().map(Object::toString).toList();
-    }
-    return value;
   }
 
   @SuppressWarnings("unchecked")

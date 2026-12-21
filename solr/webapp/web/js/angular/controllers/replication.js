@@ -118,34 +118,26 @@ var getIterations = function(follower) {
 
     var iterations = [];
 
+    // Dates arrive as Date objects or ISO-8601 strings; compare and sort them as epoch millis.
     var time = function(date) { return date ? new Date(date).getTime() : undefined; };
     var latestReplicated = time(follower.indexReplicatedAt);
     var latestFailed = time(follower.replicationFailedAt);
 
-    var find = function(list, date) {
-        return list.filter(function(e) {return e.date.getTime() === date});
-    };
-
     for (var i in follower.indexReplicatedAtList) {
-        var date = new Date(follower.indexReplicatedAtList[i]);
-        var iteration = {date:date, status:"replicated", latest: false};
-        if (date.getTime() === latestReplicated) {
-            iteration.latest = true;
-        }
-        iterations.push(iteration);
+        var date = time(follower.indexReplicatedAtList[i]);
+        iterations.push({date: date, status: "replicated", latest: date === latestReplicated});
     }
 
     for (var i in follower.replicationFailedAtList) {
-        var failedDate = new Date(follower.replicationFailedAtList[i]);
-        var matchingIterations = find(iterations, failedDate.getTime());
-        if (matchingIterations[0]) {
-            iteration = matchingIterations[0];
+        var failedDate = time(follower.replicationFailedAtList[i]);
+        var iteration = iterations.filter(function(e) { return e.date === failedDate; })[0];
+        if (iteration) {
             iteration.status = "failed";
         } else {
-            iteration = {date: failedDate, status:"failed", latest:false};
+            iteration = {date: failedDate, status: "failed", latest: false};
             iterations.push(iteration);
         }
-        if (failedDate.getTime() === latestFailed) {
+        if (failedDate === latestFailed) {
             iteration.latest = true;
         }
     }
