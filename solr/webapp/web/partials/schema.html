@@ -273,13 +273,13 @@ limitations under the License.
                     <meta-table view="metaEditor.changed.view"></meta-table>
                     <p class="clearfix buttons">
                         <button type="button" id="meta_editor_reload" class="reload" ng-click="reloadMeta()"><span>Load current metadata</span></button>
-                        <button type="button" id="meta_editor_overwrite" class="submit" ng-click="overwriteMeta()"><span>Save mine anyway</span></button>
+                        <button type="button" id="meta_editor_overwrite" class="submit" ng-disabled="metaEditor.saving" ng-click="overwriteMeta()"><span>Save mine anyway</span></button>
                     </p>
                 </div>
                 <p class="clearfix note saved" ng-show="metaEditor.saved">Saved.<span ng-show="metaEditor.noReindex"> No reindex needed.</span></p>
 
                 <p class="clearfix buttons">
-                    <button type="submit" id="meta_editor_save" class="submit" ng-class="{success: metaEditor.saved}" ng-click="saveMeta()"><span>Save</span></button>
+                    <button type="submit" id="meta_editor_save" class="submit" ng-class="{success: metaEditor.saved}" ng-disabled="metaEditor.saving || metaEditor.saved" ng-click="saveMeta()"><span>Save</span></button>
                     <button type="button" class="reset" ng-click="hideAll()"><span>Cancel</span></button>
                 </p>
             </form>

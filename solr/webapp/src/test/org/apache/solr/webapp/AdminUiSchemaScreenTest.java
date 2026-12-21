@@ -497,6 +497,63 @@ public class AdminUiSchemaScreenTest extends AdminUiTestBase {
   }
 
   @Test
+  public void testEditorWarnsWhenMetadataChangedSinceOpened() throws Exception {
+    String fieldName = "ui_meta_concurrent";
+    setFieldDescription(fieldName, "loaded", true);
+    try {
+      openPage(COLLECTION + "/schema?field=" + fieldName, By.id("schema"));
+      waitForTextContains(By.cssSelector(META_DESCRIPTION), "loaded");
+      click(By.cssSelector("#schema .meta button.meta-edit"));
+      setText(By.id("meta_editor_json"), "{\"dc:description\": \"mine\"}");
+
+      // another client changes the metadata while the editor is open
+      setFieldDescription(fieldName, "theirs", false);
+      click(By.id("meta_editor_save"));
+      waitForTextContains(By.cssSelector(".meta-editor .meta-changed"), "theirs");
+      assertEquals("theirs", fieldMetaValue(fieldName, "dc:description"));
+      assertFalse(driver.findElement(By.cssSelector(".meta-editor .note.saved")).isDisplayed());
+
+      // "Load current metadata" replaces the edits with the current metadata
+      click(By.id("meta_editor_reload"));
+      waitUntil(
+          "the editor should hold the current metadata",
+          () -> {
+            String json = driver.findElement(By.id("meta_editor_json")).getAttribute("value");
+            return json.contains("theirs") && !json.contains("mine");
+          });
+      assertFalse(driver.findElement(By.cssSelector(".meta-editor .meta-changed")).isDisplayed());
+
+      // after another change, "Save mine anyway" saves the edits over it
+      setText(By.id("meta_editor_json"), "{\"dc:description\": \"mine\"}");
+      setFieldDescription(fieldName, "theirs again", false);
+      click(By.id("meta_editor_save"));
+      waitForTextContains(By.cssSelector(".meta-editor .meta-changed"), "theirs again");
+      click(By.id("meta_editor_overwrite"));
+      waitForTextContains(By.cssSelector(".meta-editor .note.saved"), "Saved");
+      // Save is ignored until the editor closes, so a second click can't warn about this save
+      assertFalse(driver.findElement(By.id("meta_editor_save")).isEnabled());
+      waitUntil(
+          "the metadata of " + fieldName + " should be saved",
+          () -> "mine".equals(fieldMetaValue(fieldName, "dc:description")));
+      assertNoSevereConsoleErrors();
+    } finally {
+      deleteFieldIfExists(fieldName);
+    }
+  }
+
+  /** Adds the field, or replaces it, with the given description as its only metadata. */
+  private static void setFieldDescription(String fieldName, String description, boolean add)
+      throws Exception {
+    Map<String, Object> field =
+        Map.of("name", fieldName, "type", "string", "meta", Map.of("dc:description", description));
+    if (add) {
+      new SchemaRequest.AddField(field).process(cluster.getSolrClient(), COLLECTION);
+    } else {
+      new SchemaRequest.ReplaceField(field).process(cluster.getSolrClient(), COLLECTION);
+    }
+  }
+
+  @Test
   public void testEditFieldTypeMetadataKeepsAnalyzer() throws Exception {
     String typeName = "ui_meta_text";
     FieldTypeDefinition definition = new FieldTypeDefinition();

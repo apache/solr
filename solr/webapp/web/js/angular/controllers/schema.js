@@ -257,6 +257,10 @@ solrAdminApp.controller('SchemaController',
 
         $scope.saveMeta = function() {
             var editor = $scope.metaEditor;
+            // Ignores Save while a save is running, and after one succeeded: the editor closes
+            // shortly, and editor.loaded is still the metadata from before that save, so another
+            // save would warn about the user's own change.
+            if (editor.saving || editor.saved) return;
             delete editor.errors;
             delete editor.changed;
             var parsed = SchemaMeta.parseJson(editor.json);
@@ -266,11 +270,14 @@ solrAdminApp.controller('SchemaController',
             }
             var indexType = schemaIndexType();
             var core = $routeParams.core;
+            editor.saving = true;
 
             // A response callback that runs onSuccess(response), or shows the error in the editor.
+            // A step that sends another request sets editor.saving again.
             var handled = function(onSuccess) {
                 return function(error, data, response) {
                     $timeout(function() {
+                        delete editor.saving;
                         if (!error && !data?.error) {
                             onSuccess(response);
                         } else if (isAuthError(response)) {
@@ -282,6 +289,7 @@ solrAdminApp.controller('SchemaController',
                 };
             };
             var change = function(operation) {
+                editor.saving = true;
                 SchemaV2.bulkSchemaModification(indexType, core, {schemaChange: [operation]},
                     handled(function(response) {
                         var header = response?.body?.responseHeader;
