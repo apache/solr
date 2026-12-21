@@ -29,6 +29,7 @@ import org.apache.solr.shell.exec.SolrProgram;
 import org.apache.solr.shell.session.SolrCliHelpers;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
+import org.junit.ClassRule;
 import org.junit.Rule;
 import org.junit.rules.RuleChain;
 import org.junit.rules.TestRule;
@@ -90,6 +91,9 @@ public abstract class SolrCatsTestCase extends SolrTestCase implements CatsDsl {
     harnessEnv = SESSION.env();
     classCli = SESSION.classSession();
   }
+
+  /** Saves a snapshot when class setup fails, which per-test snapshots do not cover. */
+  @ClassRule public static final TestRule classFailureSnapshot = SESSION.classFailureSnapshot();
 
   @AfterClass
   public static void tearDownShellHarness() {
