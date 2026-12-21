@@ -97,7 +97,17 @@ public class SimpleOrderedMap<T> extends NamedList<T> implements Map<String, T> 
   @SuppressWarnings("EqualsDoesntCheckParameterClass")
   @Override
   public boolean equals(Object obj) {
-    return obj == this || new InnerMap().equals(obj); // Use AbstractMap's code
+
+    if (obj == this) {
+      return true;
+    }
+    // comparing the nvPairs is more efficient compared to Map.equals
+    if (obj instanceof SimpleOrderedMap<?>) {
+      if (((SimpleOrderedMap<?>) obj).nvPairs.equals(this.nvPairs)) {
+        return true;
+      }
+    }
+    return new InnerMap().equals(obj); // Use AbstractMap's code
   }
 
   @Override
@@ -141,9 +151,7 @@ public class SimpleOrderedMap<T> extends NamedList<T> implements Map<String, T> 
       add(key, value);
       return null;
     } else {
-      T t = get(key);
-      setVal(idx, value);
-      return t;
+      return setVal(idx, value);
     }
   }
 
