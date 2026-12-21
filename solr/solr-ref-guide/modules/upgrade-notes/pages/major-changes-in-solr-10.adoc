@@ -186,6 +186,17 @@ In SolrJ, the `status` field is removed from `FileListResponse`, `ReplicationBac
 
 The v1 replication and health check responses are unchanged.
 
+V2 API JSON responses now return dates as ISO-8601 UTC strings, such as `2026-01-02T03:04:05.678Z`, matching the v1 API and the OpenAPI specification.
+Previously they were epoch milliseconds, such as `1767323045678`.
+This affects fields such as `jvm.jmx.startTime` in `GET /api/node/system`, core `startTime` and `index.lastModified`, and collection `creationTimeMillis`.
+Clients that read these fields as numbers need to parse them as dates instead.
+SolrJ's v2 response classes already handle both formats.
+
+`GET /api/cores/{coreName}/replication` likewise returns the follower's `nextExecutionAt`, `currentDate`, `indexReplicatedAt`, `indexReplicatedAtList`, `replicationFailedAt`, `replicationFailedAtList`, `confFilesReplicatedAt` and `replicationStartTime` as ISO-8601 strings instead of text such as `Sat Mar 03 11:00:00 CET 2012`.
+When polling is disabled, `nextExecutionAt` is omitted rather than set to `Polling disabled`; check `isPollingDisabled` instead.
+In SolrJ, these `ReplicationDetailsResponse.FollowerDetails` fields change from `String` to `Date`.
+The v1 `command=details` response is unchanged.
+
 === Delete-by-Query Deletes Nested Descendants
 
 When the schema has the `\_nest_path_` field, a delete-by-query now also deletes all nested descendants of the documents it matches, at any depth.

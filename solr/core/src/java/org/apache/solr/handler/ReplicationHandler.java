@@ -345,18 +345,29 @@ public class ReplicationHandler extends RequestHandlerBase
       rsp.add(STATUS, OK_STATUS);
     } else if (command.equals(CMD_DETAILS)) {
       final CoreReplication coreReplicationAPI = new CoreReplication(core, req, rsp);
+      final ReplicationDetailsResponse replicationDetails =
+          coreReplicationAPI.fetchReplicationDetails(solrParams.getBool("follower", true));
+      // V2 omits nextExecutionAt when polling is disabled, but V1 reports "Polling disabled" in
+      // its place; fill the slot so squashing keeps the field's position, then replace it below.
+      final FollowerDetails followerDetails = replicationDetails.details.follower;
+      final boolean pollingDisabled =
+          followerDetails != null && Boolean.TRUE.equals(followerDetails.isPollingDisabled);
+      if (pollingDisabled) {
+        followerDetails.nextExecutionAt = new Date(0);
+      }
       rsp.add(STATUS, OK_STATUS);
-      // stringifyBooleans=true: V1's command=details has always rendered isLeader/isFollower/etc.
-      // as Strings, while the v2 API exposes them as proper JSON booleans.
-      V2ApiUtils.squashObjectIntoNamedList(
-          rsp.getValues(),
-          coreReplicationAPI.fetchReplicationDetails(solrParams.getBool("follower", true)),
-          true,
-          true);
+      // legacyV1Strings=true: V1's command=details has always rendered isLeader/isFollower/etc.
+      // and follower dates as Strings, while the v2 API exposes booleans and ISO-8601 dates.
+      V2ApiUtils.squashObjectIntoNamedList(rsp.getValues(), replicationDetails, true, true);
       // V1 has rendered commits as NamedList (flatmap), not a map
       @SuppressWarnings("unchecked")
       final var details = (NamedList<Object>) rsp.getValues().get(CMD_DETAILS);
       details.setVal(details.indexOf(CMD_SHOW_COMMITS, 0), getCommits());
+      if (pollingDisabled) {
+        @SuppressWarnings("unchecked")
+        final var follower = (NamedList<Object>) details.get("follower");
+        follower.setVal(follower.indexOf(NEXT_EXECUTION_AT, 0), "Polling disabled");
+      }
     } else if (CMD_ENABLE_REPL.equalsIgnoreCase(command)) {
       setReplicationEnabled(true);
       rsp.add(STATUS, OK_STATUS);
@@ -1004,16 +1015,14 @@ public class ReplicationHandler extends RequestHandlerBase
       if (getPollInterval() != null) {
         follower.pollInterval = getPollInterval();
       }
-      Date nextScheduled = getNextScheduledExecTime();
-      if (nextScheduled != null && !isPollingDisabled()) {
-        follower.nextExecutionAt = nextScheduled.toString();
-      } else if (isPollingDisabled()) {
-        follower.nextExecutionAt = "Polling disabled";
+      final boolean pollingDisabled = isPollingDisabled();
+      if (!pollingDisabled) {
+        follower.nextExecutionAt = getNextScheduledExecTime();
       }
       addReplicationProperties(follower, props);
 
-      follower.currentDate = new Date().toString();
-      follower.isPollingDisabled = isPollingDisabled();
+      follower.currentDate = new Date();
+      follower.isPollingDisabled = pollingDisabled;
       boolean isReplicating = isReplicating();
       follower.isReplicating = isReplicating;
       if (isReplicating) {
@@ -1067,10 +1076,7 @@ public class ReplicationHandler extends RequestHandlerBase
 
           long estimatedTimeRemaining = 0;
 
-          Date replicationStartTimeStamp = fetcher.getReplicationStartTimeStamp();
-          if (replicationStartTimeStamp != null) {
-            follower.replicationStartTime = replicationStartTimeStamp.toString();
-          }
+          follower.replicationStartTime = fetcher.getReplicationStartTimeStamp();
           long elapsed = fetcher.getReplicationTimeElapsed();
           follower.timeElapsed = elapsed + "s";
 
@@ -1107,17 +1113,17 @@ public class ReplicationHandler extends RequestHandlerBase
   @SuppressWarnings("unchecked")
   private void addReplicationProperties(FollowerDetails followerDetails, Properties props) {
     addVal(
-        v -> followerDetails.indexReplicatedAt = (String) v,
+        v -> followerDetails.indexReplicatedAt = (Date) v,
         IndexFetcher.INDEX_REPLICATED_AT,
         props,
         Date.class);
     addVal(
-        v -> followerDetails.indexReplicatedAtList = (List<String>) v,
+        v -> followerDetails.indexReplicatedAtList = (List<Date>) v,
         IndexFetcher.INDEX_REPLICATED_AT_LIST,
         props,
         List.class);
     addVal(
-        v -> followerDetails.replicationFailedAtList = (List<String>) v,
+        v -> followerDetails.replicationFailedAtList = (List<Date>) v,
         IndexFetcher.REPLICATION_FAILED_AT_LIST,
         props,
         List.class);
@@ -1137,7 +1143,7 @@ public class ReplicationHandler extends RequestHandlerBase
         props,
         Integer.class);
     addVal(
-        v -> followerDetails.confFilesReplicatedAt = (String) v,
+        v -> followerDetails.confFilesReplicatedAt = (Date) v,
         IndexFetcher.CONF_FILES_REPLICATED_AT,
         props,
         Date.class);
@@ -1152,7 +1158,7 @@ public class ReplicationHandler extends RequestHandlerBase
         props,
         Integer.class);
     addVal(
-        v -> followerDetails.replicationFailedAt = (String) v,
+        v -> followerDetails.replicationFailedAt = (Date) v,
         IndexFetcher.REPLICATION_FAILED_AT,
         props,
         Date.class);
@@ -1188,16 +1194,15 @@ public class ReplicationHandler extends RequestHandlerBase
     if (s == null || s.trim().length() == 0) return null;
     if (clzz == Date.class) {
       try {
-        long l = Long.parseLong(s);
-        return new Date(l).toString();
+        return new Date(Long.parseLong(s));
       } catch (NumberFormatException e) {
         return null;
       }
     } else if (clzz == List.class) {
       String[] ss = s.split(",");
-      List<String> l = new ArrayList<>();
+      List<Date> l = new ArrayList<>();
       for (String s1 : ss) {
-        l.add(new Date(Long.parseLong(s1)).toString());
+        l.add(new Date(Long.parseLong(s1)));
       }
       return l;
     } else if (clzz == Long.class) {
