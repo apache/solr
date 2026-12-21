@@ -574,15 +574,9 @@ public class PeerSyncTest extends BaseDistributedSearchTestCase {
         MissedUpdatesRequest mur =
             PeerSync.MissedUpdatesFinderBase.handleVersionsWithRanges(
                 otherVersions, completeList, ourUpdates, ourLowThreshold);
-        if (completeList) {
-          // request all we are missing since we want a complete list
-          assertEquals(expectedTotalRequestedUpdates, mur.totalRequestedUpdates);
-          assertEquals("4...6", mur.versionsAndRanges);
-        } else {
-          // request no updates because ???
-          assertEquals(0L, mur.totalRequestedUpdates);
-          assertNull(mur.versionsAndRanges);
-        }
+        // request all missing versions: 4...6 is at or above the threshold (3)
+        assertEquals(expectedTotalRequestedUpdates, mur.totalRequestedUpdates);
+        assertEquals("4...6", mur.versionsAndRanges);
       }
       {
         long ourLowThreshold = 7; // max of gap plus 1
@@ -594,7 +588,7 @@ public class PeerSyncTest extends BaseDistributedSearchTestCase {
           assertEquals(expectedTotalRequestedUpdates, mur.totalRequestedUpdates);
           assertEquals("4...6", mur.versionsAndRanges);
         } else {
-          // request no updates because ???
+          // request no updates because every missing version (4, 5, 6) is below the threshold
           assertEquals(0L, mur.totalRequestedUpdates);
           assertNull(mur.versionsAndRanges);
         }
@@ -652,9 +646,9 @@ public class PeerSyncTest extends BaseDistributedSearchTestCase {
           assertEquals(6L, mur.totalRequestedUpdates);
           assertEquals("2...4,6...8", mur.versionsAndRanges);
         } else {
-          // request no updates because ???
-          assertEquals(0L, mur.totalRequestedUpdates);
-          assertNull(mur.versionsAndRanges);
+          // request only the missing versions at or above the threshold (5); 2...4 is older
+          assertEquals(3L, mur.totalRequestedUpdates);
+          assertEquals("6...8", mur.versionsAndRanges);
         }
       }
       {

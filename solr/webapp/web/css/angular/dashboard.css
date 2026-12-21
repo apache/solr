@@ -159,3 +159,16 @@ limitations under the License.
 #dashboard #shards .shard .replica.odd {
     background-color: #fff;
 }
+
+#content #dashboard #collection .schema-meta
+{
+  border-top: 1px solid #f0f0f0;
+  clear: both;
+  margin-top: 10px;
+  padding-top: 10px;
+}
+
+#content #dashboard #collection .schema-meta .meta-table
+{
+  width: 100%;
+}

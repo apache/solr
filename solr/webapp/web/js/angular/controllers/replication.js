@@ -118,34 +118,30 @@ var getIterations = function(follower) {
 
     var iterations = [];
 
-    var find = function(list, date) {
-        return list.filter(function(e) {return e.date == date});
-    };
+    // Dates arrive as Date objects or ISO-8601 strings; compare and sort them as epoch millis.
+    var time = function(date) { return date ? new Date(date).getTime() : undefined; };
+    var latestReplicated = time(follower.indexReplicatedAt);
+    var latestFailed = time(follower.replicationFailedAt);
 
     for (var i in follower.indexReplicatedAtList) {
-        var date = follower.indexReplicatedAtList[i];
-        var iteration = {date:date, status:"replicated", latest: false};
-        if (date == follower.indexReplicatedAt) {
-            iteration.latest = true;
-        }
-        iterations.push(iteration);
+        var date = time(follower.indexReplicatedAtList[i]);
+        iterations.push({date: date, status: "replicated", latest: date === latestReplicated});
     }
 
     for (var i in follower.replicationFailedAtList) {
-        var failedDate = follower.replicationFailedAtList[i];
-        var matchingIterations = find(iterations, failedDate);
-        if (matchingIterations[0]) {
-            iteration = matchingIterations[0];
+        var failedDate = time(follower.replicationFailedAtList[i]);
+        var iteration = iterations.filter(function(e) { return e.date === failedDate; })[0];
+        if (iteration) {
             iteration.status = "failed";
         } else {
-            iteration = {date: failedDate, status:"failed", latest:false};
+            iteration = {date: failedDate, status: "failed", latest: false};
             iterations.push(iteration);
         }
-        if (failedDate == follower.replicationFailedAt) {
+        if (failedDate === latestFailed) {
             iteration.latest = true;
         }
     }
-    iterations.sort(function(a,b){ return a.date> b.date;}).reverse();
+    iterations.sort(function(a, b) { return b.date - a.date; });
     return iterations;
 };
 
@@ -184,16 +180,6 @@ var getFollowerVersions = function(data) {
     return versions;
 };
 
-var parseDateToEpoch = function(date) {
-    // ["Sat Mar 03 11:00:00 CET 2012", "Sat", "Mar", "03", "11:00:00", "CET", "2012"]
-    // The zone may also be an offset such as "GMT+05:00", so it must not be restricted to \w+
-    var parts = date.match( /^(\w+)\s+(\w+)\s+(\d+)\s+(\d+\:\d+\:\d+)\s+(\S+)\s+(\d+)$/ );
-
-    // "Sat Mar 03 2012 10:37:33"
-    var d = new Date( parts[1] + ' ' + parts[2] + ' ' + parts[3] + ' ' + parts[6] + ' ' + parts[4] );
-    return d.getTime();
-}
-
 var parseSeconds = function(time) {
     var seconds = 0;
     var arr = new String(time || '').split('.');
@@ -224,12 +210,10 @@ var getFollowerSettings = function(data) {
         settings.tick = parseSeconds(settings.pollInterval);
     } else if (!settings.isPollingDisabled && settings.pollInterval) {
         if( settings.nextExecutionAt ) {
-            settings.nextExecutionAtEpoch = parseDateToEpoch(settings.nextExecutionAt);
-            settings.currentTime = parseDateToEpoch(data.follower.currentDate);
-
-            if( settings.nextExecutionAtEpoch > settings.currentTime) {
+            var millisToNextRun = new Date(settings.nextExecutionAt) - new Date(data.follower.currentDate);
+            if( millisToNextRun > 0 ) {
                 settings.isApprox = false;
-                settings.tick = ( settings.nextExecutionAtEpoch - settings.currentTime) / 1000;
+                settings.tick = millisToNextRun / 1000;
             }
         }
     }

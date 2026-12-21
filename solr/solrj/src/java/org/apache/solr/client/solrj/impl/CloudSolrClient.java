@@ -1130,23 +1130,36 @@ public abstract class CloudSolrClient extends SolrClient {
     }
 
     ExpiringCachedDocCollection cacheEntry = collectionStateCache.peek(collection);
-    if (cacheEntry != null && cacheEntry.isExpired(collectionStateCache.timeToLiveMs)) {
-      collectionStateCache.remove(collection, cacheEntry);
-      cacheEntry = null;
-    }
+    boolean expired = cacheEntry != null && cacheEntry.isExpired(collectionStateCache.timeToLiveMs);
 
     DocCollection cached = cacheEntry == null ? null : cacheEntry.cached;
 
-    if (cacheEntry != null && cacheEntry.shouldRetry()) {
+    if (cacheEntry != null && !expired && cacheEntry.shouldRetry()) {
       triggerCollectionRefresh(collection);
     }
 
-    if (cached != null && expectedVersion <= cached.getZNodeVersion()) {
+    if (cached != null && !expired && expectedVersion <= cached.getZNodeVersion()) {
       return cached;
     }
 
     CompletableFuture<DocCollection> refreshFuture = triggerCollectionRefresh(collection);
-    return waitForCollectionRefresh(collection, refreshFuture);
+    try {
+      return waitForCollectionRefresh(collection, refreshFuture);
+    } catch (SolrException e) {
+      if (cached == null || Thread.currentThread().isInterrupted()) {
+        throw e;
+      }
+      // Keep routing on the last known state; retry after another TTL.
+      if (collectionStateCache.replace(
+          collection, cacheEntry, new ExpiringCachedDocCollection(cached))) {
+        log.warn(
+            "Failed to refresh state for collection {}. Using the last known state (znode version {})",
+            collection,
+            cached.getZNodeVersion(),
+            e);
+      }
+      return cached;
+    }
   }
 
   private CompletableFuture<DocCollection> triggerCollectionRefresh(String collection) {
@@ -1217,7 +1230,9 @@ public abstract class CloudSolrClient extends SolrClient {
     }
 
     ExpiringCachedDocCollection existing = collectionStateCache.peek(collection);
-    if (existing != null && existing.cached.getZNodeVersion() == fetchedCol.getZNodeVersion()) {
+    if (existing != null
+        && existing.cached.getZNodeVersion() == fetchedCol.getZNodeVersion()
+        && !existing.isExpired(collectionStateCache.timeToLiveMs)) {
       existing.setRetriedAt();
       existing.maybeStale = false;
       return existing.cached;
@@ -1521,7 +1536,8 @@ public abstract class CloudSolrClient extends SolrClient {
     }
 
     /**
-     * Sets the cache ttl for DocCollection Objects cached.
+     * Sets the cache ttl for DocCollection Objects cached. If the state can't be refreshed once it
+     * expires, e.g. while ZooKeeper is down, the last known state is used for another ttl.
      *
      * @param timeToLive ttl value
      */

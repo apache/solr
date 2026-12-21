@@ -803,3 +803,92 @@ pre.syntax .tex .formula
 .other-ui-link a.ul {
   text-decoration: underline;
 }
+
+#content .meta > h3,
+#content .schema-meta > h3,
+#content .schema-meta > h3 a
+{
+  color: #4D4D4D;
+  font-weight: bold;
+  margin-bottom: 5px;
+}
+
+#content .meta-table
+{
+  border-spacing: 0;
+  margin-bottom: 5px;
+}
+
+#content .meta-table th,
+#content .meta-table td
+{
+  font-weight: normal;
+  padding: 2px 5px;
+  text-align: left;
+  vertical-align: top;
+}
+
+#content .meta-table > thead > tr > th
+{
+  color: #4D4D4D;
+}
+
+#content .meta-table > thead > tr > th + th,
+#content .meta-table > tbody > tr > td
+{
+  border-left: 1px solid #f0f0f0;
+}
+
+#content .meta-table > tbody > tr > th,
+#content .meta-table > tbody > tr > td
+{
+  border-top: 1px solid #f0f0f0;
+}
+
+#content .meta-table > thead > tr > th:first-child,
+#content .meta-table > tbody > tr > th
+{
+  padding-left: 0;
+}
+
+#content .meta-table th
+{
+  white-space: nowrap;
+}
+
+#content .meta-table td
+{
+  overflow-wrap: anywhere;
+}
+
+#content .meta-table td.nested
+{
+  padding: 0;
+}
+
+#content .meta-table .meta-value
+{
+  white-space: pre-line;
+}
+
+#content .meta-table .meta-subtable
+{
+  border-collapse: collapse;
+}
+
+#content .meta-table .meta-subtable tr + tr > th,
+#content .meta-table .meta-subtable tr + tr > td
+{
+  border-top: 1px dotted #e0e0e0;
+}
+
+#content .meta-table .meta-subtable td
+{
+  border-left: 1px dotted #e0e0e0;
+}
+
+#content .meta-table tr.derived th,
+#content .meta-table tr.derived td
+{
+  color: #999;
+}
