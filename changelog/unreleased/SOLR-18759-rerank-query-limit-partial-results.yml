@@ -1,7 +1,8 @@
 # See https://github.com/apache/solr/blob/main/dev-docs/changelog.adoc
 title: >
-  Re-ranked queries ({!rerank}) that reach a query limit such as timeAllowed while rescoring now
-  return partial results instead of failing with a 400 error
+  Re-ranked queries that reach a query limit such as timeAllowed while rescoring no longer fail with
+  a 400 error: {!rerank} returns partial results, and with partialResults=false both {!rerank} and
+  {!ltr} return a 200 response with partialResults=omitted and no documents
 type: fixed
 authors:
   - name: Siju Varghese
