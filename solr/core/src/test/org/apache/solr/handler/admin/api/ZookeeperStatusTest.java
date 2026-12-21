@@ -30,8 +30,6 @@ public class ZookeeperStatusTest extends SolrTestCase {
 
   @Test
   public void testEnsembleStatusMock() {
-    // Tests the plaintext status check; testSecureEnsembleProbesConnectionStringPorts covers TLS.
-    System.setProperty("zookeeper.client.secure", "false");
     ZookeeperStatus zkStatusApi =
         withRawResponses(
             Map.of(
@@ -140,8 +138,6 @@ public class ZookeeperStatusTest extends SolrTestCase {
 
   @Test
   public void testMntrBugZk36Solr14463() {
-    // Tests the plaintext status check; testSecureEnsembleProbesConnectionStringPorts covers TLS.
-    System.setProperty("zookeeper.client.secure", "false");
     ZookeeperStatus zkStatusApi =
         withRawResponses(
             Map.of(
@@ -178,8 +174,6 @@ public class ZookeeperStatusTest extends SolrTestCase {
 
   @Test
   public void testZkWithPrometheusSolr14752() {
-    // Tests the plaintext status check; testSecureEnsembleProbesConnectionStringPorts covers TLS.
-    System.setProperty("zookeeper.client.secure", "false");
     ZookeeperStatus zkStatusApi =
         withRawResponses(
             Map.of(

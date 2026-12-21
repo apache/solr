@@ -54,8 +54,8 @@ public class ZookeeperStatus extends AdminAPIBase implements ZooKeeperStatusApi 
   private static final String STATUS_YELLOW = "yellow";
   private static final String STATUS_NA = "N/A";
 
-  /** Open only while {@link #fetchZkStatus()} runs; it caches the TLS context for that request. */
-  private ZkFourLetterWordClient fourLetterWordClient;
+  /** Caches the TLS context across this request's commands; closed once the status is fetched. */
+  private final ZkFourLetterWordClient fourLetterWordClient = new ZkFourLetterWordClient();
 
   @Inject
   public ZookeeperStatus(
@@ -101,11 +101,8 @@ public class ZookeeperStatus extends AdminAPIBase implements ZooKeeperStatusApi 
         log.warn("{} - Continuing with static connection string", e.toString());
       }
     }
-    try (ZkFourLetterWordClient client = new ZkFourLetterWordClient()) {
-      fourLetterWordClient = client;
+    try (fourLetterWordClient) {
       return getZkStatus(zkHost, dynConfig);
-    } finally {
-      fourLetterWordClient = null;
     }
   }
 

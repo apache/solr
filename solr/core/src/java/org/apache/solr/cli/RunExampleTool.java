@@ -1029,9 +1029,7 @@ public class RunExampleTool extends ToolBase {
   }
 
   private static String includeAppendToSolrOpts(String name) {
-    return CLIUtils.isWindows()
-        ? "set SOLR_OPTS=%SOLR_OPTS% %" + name + "%\n"
-        : "SOLR_OPTS=\"$SOLR_OPTS $" + name + "\"\n";
+    return includeAppend("SOLR_OPTS", CLIUtils.isWindows() ? "%" + name + "%" : "$" + name);
   }
 
   /**

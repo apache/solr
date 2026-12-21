@@ -22,7 +22,6 @@ import static org.apache.solr.cats.EnabledOnShell.BASH;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
 import org.apache.lucene.tests.util.LuceneTestCase.Nightly;
@@ -182,7 +181,8 @@ public class SecureExampleTest extends SolrCatsTestCase {
     // even reach the ACL check, so it times out instead of getting a clean rejection.
     env("SOLR_INCLUDE", "/dev/null");
     env("SOLR_ZK_CREDS_AND_ACLS", "");
-    env("SOLR_TOOL_OPTS", "");
+    // A short connect timeout: this attempt can only time out.
+    env("SOLR_TOOL_OPTS", "-Dsolr.zookeeper.client.connect.timeout=3000");
     runFail("solr zk ls / --zk-host \"localhost:${ZK_PORT}\"")
         .assertContains("Timeout while waiting for Zookeeper Client to connect");
 
@@ -216,24 +216,28 @@ public class SecureExampleTest extends SolrCatsTestCase {
    * A normal HTTPS start, outside the example, also secures its embedded ZooKeeper without an
    * explicit client switch, and writes neither its include file nor a zoo.cfg.
    */
-  private void startsHttpsNodeWithTlsEmbeddedZooKeeper(Path home, Path trustStore, String password)
-      throws IOException {
-    Path automaticHome = Files.createDirectories(home.resolve("automatic-tls"));
-    Files.copy(
-        harnessEnv.solrTip().resolve("server").resolve("solr").resolve("solr.xml"),
-        automaticHome.resolve("solr.xml"));
-    Path keyStore = home.resolve("tls").resolve("solr-ssl.keystore.p12");
-    StringBuilder include = new StringBuilder();
-    for (String line : Files.readAllLines(home.resolve("tls").resolve("solr.in.sh"))) {
-      if (line.startsWith("SOLR_SSL_")) {
-        include.append(line).append('\n');
-      }
-    }
-    include.append("SOLR_SSL_TRUST_STORE=\"").append(keyStore).append("\"\n");
-    include.append("SOLR_SSL_CLIENT_TRUST_STORE=\"").append(keyStore).append("\"\n");
-    Path automaticInclude = write("automatic-tls.in.sh", include.toString());
-    Files.setPosixFilePermissions(automaticInclude, PosixFilePermissions.fromString("rw-------"));
-
+  private void startsHttpsNodeWithTlsEmbeddedZooKeeper(
+      Path home, Path trustStore, String password) {
+    Path automaticHome = home.resolve("automatic-tls");
+    copy(
+        harnessEnv.solrTip().resolve("server").resolve("solr").resolve("solr.xml").toString(),
+        automaticHome.resolve("solr.xml").toString());
+    // The key store doubles as the trust store: it holds the example's self-signed certificate.
+    String keyStore = home.resolve("tls").resolve("solr-ssl.keystore.p12").toString();
+    env("SOLR_SSL_ENABLED", "true");
+    env("SOLR_SSL_KEY_STORE", keyStore);
+    env("SOLR_SSL_KEY_STORE_TYPE", "PKCS12");
+    env("SOLR_SSL_KEY_STORE_PASSWORD", password);
+    env("SOLR_SSL_TRUST_STORE", keyStore);
+    env("SOLR_SSL_TRUST_STORE_TYPE", "PKCS12");
+    env("SOLR_SSL_TRUST_STORE_PASSWORD", password);
+    env("SOLR_SSL_CLIENT_TRUST_STORE", keyStore);
+    env("SOLR_SSL_CLIENT_TRUST_STORE_TYPE", "PKCS12");
+    env("SOLR_SSL_CLIENT_TRUST_STORE_PASSWORD", password);
+    env("SOLR_SSL_NEED_CLIENT_AUTH", "false");
+    env("SOLR_SSL_WANT_CLIENT_AUTH", "false");
+    env("SOLR_SSL_CHECK_PEER_NAME", "true");
+    Path automaticInclude = touch("automatic-tls.in.sh");
     env("SOLR_INCLUDE", automaticInclude.toString());
     env("SOLR_OPTS", "");
     env("SOLR_TOOL_OPTS", "");
@@ -246,7 +250,7 @@ public class SecureExampleTest extends SolrCatsTestCase {
         .assertContains("\"ok\":true")
         .assertContains("\"status\":\"green\"");
 
-    assertEquals(include.toString(), Files.readString(automaticInclude));
+    assertEquals("", read(automaticInclude.toString()));
     assertFalse(names(automaticHome).contains("zoo.cfg"));
   }
 
