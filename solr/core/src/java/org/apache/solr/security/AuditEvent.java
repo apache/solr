@@ -71,6 +71,7 @@ public class AuditEvent {
   private double qTime = -1;
   private int status = -1;
   private Throwable exception;
+  private String requestBody;
 
   /* Predefined event types. Custom types can be made through constructor */
   public enum EventType {
@@ -514,6 +515,16 @@ public class AuditEvent {
 
   public AuditEvent setStatus(int status) {
     this.status = status;
+    return this;
+  }
+
+  /** Body of an ADMIN request, possibly truncated. Null if not captured. */
+  public String getRequestBody() {
+    return requestBody;
+  }
+
+  public AuditEvent setRequestBody(String requestBody) {
+    this.requestBody = requestBody;
     return this;
   }
 
