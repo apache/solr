@@ -57,7 +57,7 @@ class HttpRepositoriesTest {
                   "lucene":{"solr-spec-version":"11","lucene-impl-version":"10"},
                   "jvm":{"version":"21","processors":8,"spec":{"vendor":"ASF"},
                     "jre":{"name":"runtime"},"vm":{"version":"21.1"},
-                    "jmx":{"upTimeMS":86400000,"commandLineArgs":["-Xmx8g"]},
+                    "jmx":{"startTime":"2026-12-21T02:26:33.110Z","upTimeMS":86400000,"commandLineArgs":["-Xmx8g"]},
                     "memory":{"used":"4 GB","raw":{"free":4294967296,"used":4294967296,"used%":50.0}}},
                   "security":{"tls":true},
                   "system":{"name":"Linux","totalMemorySize":17179869184,"systemLoadAverage":NaN,"future":{"nested":true}},
@@ -83,6 +83,7 @@ class HttpRepositoriesTest {
             assertEquals(4294967296L, data.jvm.memory.raw.free)
             assertEquals(4294967296L, data.jvm.memory.raw.used)
             assertEquals(50.0, data.jvm.memory.raw.usedPercentage)
+            assertEquals("2026-12-21T02:26:33.110Z", data.jvm.jmx.startTime)
             assertEquals(86400000L, data.jvm.jmx.upTimeMS)
             assertEquals(listOf("-Xmx8g"), data.jvm.jmx.commandLineArgs)
             assertEquals("Linux", data.system.name)
