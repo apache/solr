@@ -738,7 +738,7 @@ solrAdminServices.factory('Metrics',
   // Parses metadata typed as JSON and checks its keys; returns {meta} or {errors}.
   var parseJson = function(text) {
     var meta;
-    if (!text || !text.trim()) {
+    if (!text?.trim()) {
       meta = {};
     } else {
       try {
