@@ -23,9 +23,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.apache.commons.cli.CommandLine;
 import org.apache.commons.cli.Option;
 import org.apache.commons.cli.OptionGroup;
@@ -375,8 +378,11 @@ public class StatusTool extends ToolBase {
     Exception lastFailure = null;
     while (System.nanoTime() < timeout) {
 
-      try {
-        return getStatus(pidUrl, credentials);
+      // Bound each attempt by the time left, as a node that is still initializing can accept a
+      // connection and then not answer for minutes.
+      long remainingMs = Math.max(1, TimeUnit.NANOSECONDS.toMillis(timeout - System.nanoTime()));
+      try (var solrClient = CLIUtils.getSolrClient(pidUrl, credentials, false, remainingMs)) {
+        return reportStatus(solrClient);
       } catch (Exception exc) {
         if (CLIUtils.exceptionIsAuthRelated(exc)) {
           throw exc;
@@ -405,19 +411,14 @@ public class StatusTool extends ToolBase {
    * An exception and its causes on one line, e.g. "IOException: ... caused by ConnectException".
    */
   private static String describe(Throwable failure) {
-    StringBuilder text = new StringBuilder();
     // Bounded, in case a cause chain loops back on itself.
-    int depth = 0;
-    for (Throwable t = failure; t != null && depth < 10; t = t.getCause(), depth++) {
-      if (text.length() > 0) {
-        text.append(" caused by ");
-      }
-      text.append(t.getClass().getSimpleName());
-      if (t.getMessage() != null) {
-        text.append(": ").append(t.getMessage());
-      }
-    }
-    return text.toString();
+    return Stream.iterate(failure, Objects::nonNull, Throwable::getCause)
+        .limit(10)
+        .map(
+            t ->
+                t.getClass().getSimpleName()
+                    + (t.getMessage() != null ? ": " + t.getMessage() : ""))
+        .collect(Collectors.joining(" caused by "));
   }
 
   public Map<String, Object> getStatus(String pidUrl) throws Exception {

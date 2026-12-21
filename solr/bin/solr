@@ -513,55 +513,34 @@ function run_tool() {
   return $?
 } # end run_tool function
 
-# Writes a thread dump of the Solr process on $SOLR_PORT_LISTEN to the logs directory, showing what
-# a node that never came up is stuck on.
-function dump_solr_threads() {
-  local stuck_pid dump_file
-  stuck_pid=$(solr_pid_by_ps "$SOLR_PORT_LISTEN" | head -1)
-  dump_file="$SOLR_LOGS_DIR/solr-$SOLR_PORT_LISTEN-threaddump.log"
-  [ -n "$stuck_pid" ] || return 1
-  if [ -n "${JSTACK:-}" ] && "$JSTACK" "$stuck_pid" > "$dump_file" 2>&1; then
-    return 0
-  elif [ -n "${JATTACH:-}" ] && "$JATTACH" "$stuck_pid" threaddump > "$dump_file" 2>&1; then
-    return 0
+# Prints a thread dump of the Java process with the given pid, using jstack or jattach.
+function thread_dump() {
+  if [ -n "${JSTACK:-}" ]; then
+    "$JSTACK" "$1"
+  elif [ -n "${JATTACH:-}" ]; then
+    "$JATTACH" "$1" threaddump
+  else
+    return 1
   fi
-  return 1
-} # end dump_solr_threads function
+} # end thread_dump function
 
 # Wait for the node on $SOLR_PORT_LISTEN to answer, as bin/solr.cmd does. Jetty binds its
 # connectors before the Solr webapp starts, so a listening port is no proof of readiness.
 function wait_for_solr_ready() {
-  local status_output dump_timer
-  # The status check can itself block on a node that is still initializing, well past the wait,
-  # so dump the node's threads when the wait runs out rather than when the check returns. The
-  # timer holds no output stream open (a caller reading ours would wait for it) and takes its
-  # sleep down with it when cancelled.
-  (
-    trap 'kill "$timer_sleep" 2>/dev/null; exit 0' TERM
-    sleep "$SOLR_START_WAIT" &
-    timer_sleep=$!
-    wait "$timer_sleep" && dump_solr_threads
-  ) >/dev/null 2>&1 &
-  dump_timer=$!
+  local status_output stuck_pid dump_file
   if status_output=$(run_tool status -p "$SOLR_PORT_LISTEN" --max-wait-secs "$SOLR_START_WAIT" 2>&1); then
-    kill "$dump_timer" 2>/dev/null
-    wait "$dump_timer" 2>/dev/null
     return 0
-  fi
-  if kill "$dump_timer" 2>/dev/null; then
-    # Gave up before the wait ran out; dump now.
-    wait "$dump_timer" 2>/dev/null
-    dump_solr_threads
-  else
-    wait "$dump_timer" 2>/dev/null
   fi
   echo -e "Still not seeing Solr running on port $SOLR_PORT_LISTEN after $SOLR_START_WAIT seconds!"
   if $verbose ; then
     echo "$status_output"
   fi
   tail -30 "$SOLR_LOGS_DIR/solr.log"
-  if [ -f "$SOLR_LOGS_DIR/solr-$SOLR_PORT_LISTEN-threaddump.log" ]; then
-    echo "Thread dump of the Solr process written to $SOLR_LOGS_DIR/solr-$SOLR_PORT_LISTEN-threaddump.log"
+  # Show what a node that never came up is stuck on.
+  stuck_pid=$(solr_pid_by_ps "$SOLR_PORT_LISTEN" | head -1)
+  dump_file="$SOLR_LOGS_DIR/solr-$SOLR_PORT_LISTEN-threaddump.log"
+  if [ -n "$stuck_pid" ] && thread_dump "$stuck_pid" > "$dump_file" 2>&1; then
+    echo "Thread dump of the Solr process written to $dump_file"
   fi
   return 1
 } # end wait_for_solr_ready function
@@ -612,12 +591,9 @@ function stop_solr() {
   # Note the space after '$('. It is needed to avoid confusion with special bash eval syntax
   STAT=$( (ps -o stat='' -p "$SOLR_PID" || :) | tr -d ' ')
   if [[ "${STAT:-Z}" != "Z" ]]; then
-    if [ -n "${JSTACK:-}" ]; then
-      echo -e "Solr process $SOLR_PID is still running; jstacking it now."
-      $JSTACK "$SOLR_PID"
-    elif [ "$JATTACH" != "" ]; then
-      echo -e "Solr process $SOLR_PID is still running; jattach threaddumping it now."
-      $JATTACH "$SOLR_PID" threaddump
+    if [ -n "${JSTACK:-}${JATTACH:-}" ]; then
+      echo -e "Solr process $SOLR_PID is still running; dumping its threads now."
+      thread_dump "$SOLR_PID"
     fi
     echo -e "Solr process $SOLR_PID is still running; forcefully killing it now."
     kill -9 "$SOLR_PID"
