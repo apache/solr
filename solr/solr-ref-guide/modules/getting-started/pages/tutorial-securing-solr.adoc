@@ -518,7 +518,7 @@ Its include file is `example/secure/tls/solr.in.sh`.
 Unlike the manual steps above, the shortcut generates a fresh password each run instead of reusing a fixed one; it prints that password, and the demonstration accounts `admin`, `index`, `search`, `zk-admin`, and `zk-readonly` all use it.
 The example performs the setup from this tutorial and prints its configuration path and commands for checking status and stopping the nodes.
 Inspect its generated files to connect the automated setup to the manual steps above.
-The shortcut generates the certificate and makes its HTTP requests in Java, so it does not need `keytool`, OpenSSL, or `curl`.
+The shortcut generates the certificate and makes its HTTP requests in Java, so it does not need `keytool`, OpenSSL, or `curl`, and it also runs on Windows with `bin\solr.cmd start -e secure`.
 
 For unattended startup, a different first port, or a separate cluster directory, use the existing start options:
 
