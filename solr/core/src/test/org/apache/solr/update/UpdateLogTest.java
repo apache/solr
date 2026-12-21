@@ -248,7 +248,7 @@ public class UpdateLogTest extends SolrTestCaseJ4 {
 
     ulogAdd(ulog, null, sdoc("id", "1", "val1_i_dvo", "1", "_version_", "100"));
     assertTrue(getCurrentLogSizeMetric() > 0);
-    assertEquals(ulog.getCurrentLogSizeFromStream(), getCurrentLogSizeMetric(), 0.0);
+    assertEquals((double) ulog.getCurrentLogSizeFromStream(), getCurrentLogSizeMetric(), 0.0);
 
     ulogCommit(ulog);
     assertEquals(0.0, getCurrentLogSizeMetric(), 0.0);
