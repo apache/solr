@@ -108,6 +108,14 @@ The unused `ContentStreamBase.create(RequestWriter, SolrRequest)` and `ContentSt
 
 == Update Request Processors
 
+=== Field mutating processors modify atomic update values
+
+Field mutating update processors that modify one value at a time, such as `ParseDateFieldUpdateProcessorFactory`, `TrimFieldUpdateProcessorFactory` and `RemoveBlankFieldUpdateProcessorFactory`, now also modify the values of the `set`, `add`, `add-distinct` and `remove` operations of an atomic update (SOLR-12705).
+Previously these values were passed through unchanged.
+For example, `RemoveBlankFieldUpdateProcessorFactory` now turns `{"set": ""}` into `{"set": null}`, which clears the field.
+Custom subclasses of `FieldValueMutatingUpdateProcessor` or `AllValuesOrNoneFieldMutatingUpdateProcessor` are affected the same way.
+See xref:configuration-guide:update-request-processors.adoc#fieldmutatingupdateprocessorfactory-derived-factories[Field Mutating Update Processor Factories] for details.
+
 === TextProfileSignature tie-breaking
 
 `TextProfileSignature` now breaks ties between tokens that share the same quantized frequency by comparing the token strings.
