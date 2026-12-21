@@ -33,6 +33,7 @@ import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.handler.component.RealTimeGetComponent;
 import org.apache.solr.request.SolrQueryRequest;
+import org.apache.solr.util.SolrMetricTestUtils;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -238,6 +239,28 @@ public class UpdateLogTest extends SolrTestCaseJ4 {
     // transaction log.
     ulogAdd(
         ulog, null, sdoc("id", "1", "title_s", "title1", "val1_i_dvo", "1", "_version_", "100"));
+  }
+
+  @Test
+  public void testCurrentLogSizeMetric() {
+    ulogCommit(ulog);
+    assertEquals(0.0, getCurrentLogSizeMetric(), 0.0);
+
+    ulogAdd(ulog, null, sdoc("id", "1", "val1_i_dvo", "1", "_version_", "100"));
+    assertTrue(getCurrentLogSizeMetric() > 0);
+
+    ulogCommit(ulog);
+    assertEquals(0.0, getCurrentLogSizeMetric(), 0.0);
+  }
+
+  private static double getCurrentLogSizeMetric() {
+    var labels =
+        SolrMetricTestUtils.newStandaloneLabelsBuilder(h.getCore())
+            .label("category", "TLOG")
+            .build();
+    return SolrMetricTestUtils.getGaugeDatapoint(
+            h.getCore(), "solr_core_update_log_current_log_size_bytes", labels)
+        .getValue();
   }
 
   /** Simulate a commit on a given updateLog */
