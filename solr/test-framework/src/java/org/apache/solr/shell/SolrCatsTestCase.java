@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.cats.CatsDsl;
+import org.apache.solr.cats.EnabledOnShell;
 import org.apache.solr.cats.session.CatsSessionRule;
 import org.apache.solr.cats.session.CliSession;
 import org.apache.solr.shell.env.SolrCatsHarnessEnv;
@@ -111,6 +112,13 @@ public abstract class SolrCatsTestCase extends SolrTestCase implements CatsDsl {
   @Override
   public CliSession cli() {
     return cli;
+  }
+
+  /**
+   * The include file name the shell under test reads: {@code solr.in.sh} or {@code solr.in.cmd}.
+   */
+  protected String includeFileName() {
+    return EnabledOnShell.BASH.equals(cli.shell().id()) ? "solr.in.sh" : "solr.in.cmd";
   }
 
   /** The ports this run owns, under the names the BATS suites used. */
