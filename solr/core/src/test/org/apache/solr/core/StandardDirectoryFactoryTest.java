@@ -35,10 +35,25 @@ public class StandardDirectoryFactoryTest extends SolrTestCase {
     assertSame(MMapDirectory.NO_FILES, preloadPredicate(new NamedList<>()));
   }
 
-  public void testPreloadTrueSelectsAllFiles() {
-    NamedList<Object> args = new NamedList<>();
-    args.add("preload", true);
-    assertSame(MMapDirectory.ALL_FILES, preloadPredicate(args));
+  public void testLegacyBooleanPreloadValues() {
+    for (Object value : new Object[] {true, "true", "on", "yes"}) {
+      NamedList<Object> args = new NamedList<>();
+      args.add("preload", value);
+      assertSame("preload=" + value, MMapDirectory.ALL_FILES, preloadPredicate(args));
+    }
+    for (Object value : new Object[] {false, "false", "off", "no"}) {
+      NamedList<Object> args = new NamedList<>();
+      args.add("preload", value);
+      assertSame("preload=" + value, MMapDirectory.NO_FILES, preloadPredicate(args));
+    }
+  }
+
+  public void testPreloadAllFilesSelectsAllFiles() {
+    for (String value : new String[] {"ALL_FILES", "all_files", " All_Files "}) {
+      NamedList<Object> args = new NamedList<>();
+      args.add("preload", value);
+      assertSame("preload=" + value, MMapDirectory.ALL_FILES, preloadPredicate(args));
+    }
   }
 
   public void testEmptyPreloadExtensionsIsRejected() {
