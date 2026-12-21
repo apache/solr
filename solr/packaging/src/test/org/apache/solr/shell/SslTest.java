@@ -52,7 +52,7 @@ public class SslTest extends SolrCatsTestCase {
 
   private static final String SECRET = "secret";
 
-  private static final String ZK_CLIENT_TLS = "-Dzookeeper.client.secure=true";
+  static final String ZK_CLIENT_TLS = "-Dzookeeper.client.secure=true";
 
   /** The JDK's keytool, which both platforms have, by absolute path rather than via PATH. */
   private static final String KEYTOOL =
