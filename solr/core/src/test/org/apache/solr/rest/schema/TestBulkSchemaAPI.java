@@ -397,6 +397,75 @@ public class TestBulkSchemaAPI extends RestTestBase {
     assertTrue(hasMeta(reread, "field"));
   }
 
+  @SuppressWarnings({"rawtypes", "unchecked"})
+  public void testDerivedRoleOnReads() throws Exception {
+    String both = "?includeMetadata=true&showSolrMetadata=true";
+    Map version = (Map) getAsMap("/schema/fields/_version_" + both, restTestHarness).get("field");
+    assertEquals(Map.of("solr:role", "version", "solr:internal", true), version.get("meta"));
+    Map id = (Map) getAsMap("/schema/fields/id" + both, restTestHarness).get("field");
+    assertEquals(Map.of("solr:role", "uniqueKey"), id.get("meta"));
+    assertTrue(
+        hasMetaIn(getAsMap("/schema/fields" + both, restTestHarness), "fields", "_version_"));
+    Map schema = (Map) getAsMap("/schema" + both, restTestHarness).get("schema");
+    assertTrue(hasMetaIn(schema, "fields", "_version_"));
+    assertFalse(
+        hasMetaIn(
+            (Map) getAsMap("/schema?includeMetadata=true", restTestHarness).get("schema"),
+            "fields",
+            "_version_"));
+
+    for (String q :
+        List.of(
+            "",
+            "?includeMetadata=true",
+            "?showSolrMetadata=true",
+            "?includeMetadata=true&showDefaults=true")) {
+      assertFalse(q, hasMeta(getAsMap("/schema/fields/_version_" + q, restTestHarness), "field"));
+    }
+
+    // what the read returned can be sent back, and nothing is stored
+    String payload =
+        "{'replace-field': {'name': '_version_', 'type': 'long', 'indexed': true, 'stored': true,"
+            + " 'meta': {'solr:role': 'version', 'solr:internal': true}}}";
+    Map map = (Map) fromJSONString(restTestHarness.post("/schema", json(payload)));
+    assertNull(map.toString(), map.get("error"));
+    assertFalse(
+        hasMeta(
+            getAsMap("/schema/fields/_version_?includeMetadata=true", restTestHarness), "field"));
+    assertFalse(restTestHarness.query("/schema?wt=schema.xml").contains("solr:role"));
+
+    // the schema's metadata gets solr:prefix, which can be sent back with set-schema-meta
+    Map prefixes = Map.of("dc", "http://purl.org/dc/terms/", "solr", "http://solr.apache.org/");
+    assertEquals(Map.of("solr:prefix", prefixes), schema.get("meta"));
+    assertNull(
+        ((Map) getAsMap("/schema?includeMetadata=true", restTestHarness).get("schema"))
+            .get("meta"));
+    payload =
+        "{'set-schema-meta': {'meta': {'dc:title': 'Bulk',"
+            + " 'solr:prefix': {'dc': 'http://purl.org/dc/terms/', 'solr': 'http://solr.apache.org/'}}}}";
+    map = (Map) fromJSONString(restTestHarness.post("/schema", json(payload)));
+    assertNull(map.toString(), map.get("error"));
+    assertEquals(
+        Map.of("dc:title", "Bulk"),
+        ((Map) getAsMap("/schema?includeMetadata=true", restTestHarness).get("schema"))
+            .get("meta"));
+    assertEquals(
+        Map.of("dc:title", "Bulk", "solr:prefix", prefixes),
+        ((Map) getAsMap("/schema" + both, restTestHarness).get("schema")).get("meta"));
+    assertFalse(restTestHarness.query("/schema?wt=schema.xml").contains("solr:prefix"));
+    // a schema file never gets the derived keys
+    for (String q :
+        List.of("&showSolrMetadata=true", "&showSolrMetadata=true&includeMetadata=true")) {
+      String xml = restTestHarness.query("/schema?wt=schema.xml" + q);
+      assertTrue(xml, xml.contains("Bulk"));
+      assertFalse(xml, xml.contains("solr:"));
+    }
+    payload = "{'set-schema-meta': {'meta': {'solr:prefix': {'dc': 'urn:other'}}}}";
+    map = (Map) fromJSONString(restTestHarness.post("/schema", json(payload)));
+    assertNotNull(map.get("error"));
+    assertTrue(map.toString(), map.toString().contains("'meta/solr:prefix' is derived by Solr"));
+  }
+
   @SuppressWarnings({"rawtypes"})
   public void testReindexRequiredIsReportedForMetadataOnlyChanges() throws Exception {
     String add =
@@ -503,7 +572,7 @@ public class TestBulkSchemaAPI extends RestTestBase {
       {"set-schema-meta", "{", "schema"},
     };
     for (String[] c : commands) {
-      for (String bad : List.of("solr:x", "bogus")) {
+      for (String bad : List.of("solr:role", "bogus")) {
         String meta = (c[1].endsWith("{") ? "" : ", ") + "'meta': {'" + bad + "': 'v'}}";
         String payload = "{'" + c[0] + "': " + c[1] + meta + "}";
         map = (Map) fromJSONString(restTestHarness.post("/schema", json(payload)));

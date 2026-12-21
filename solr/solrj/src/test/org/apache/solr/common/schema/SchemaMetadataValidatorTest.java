@@ -16,6 +16,7 @@
  */
 package org.apache.solr.common.schema;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.apache.solr.SolrTestCase;
@@ -48,6 +49,35 @@ public class SchemaMetadataValidatorTest extends SolrTestCase {
     assertRejected(Map.of("ext:a", "abcd"), limits, "longer than 3 characters");
     assertRejected(Map.of("ext:a", 1, "ext:b", 2, "ext:c", 3), limits, "more than 2 entries");
     assertRejected(Map.of("ext:a", List.of(List.of(1))), limits, "nested deeper than 1 levels");
+  }
+
+  @Test
+  public void testSolrKeysIgnored() {
+    Limits limits = new Limits(16, 3, 1, 1, 100);
+    Map<String, Object> meta = new LinkedHashMap<>();
+    meta.put("ext:a", "abc");
+    meta.put("solr:role", "a value longer than the limits allow");
+    meta.put("SOLR:future", List.of(List.of(1, 2, 3)));
+    meta.put("solr:1x", "invalid name");
+    SchemaMetadataValidator.validate(meta, "test", limits);
+    assertRejected(Map.of("ext:a", "abcd", "solr:role", "x"), limits, "longer than 3 characters");
+  }
+
+  @Test
+  public void testSolrKeys() {
+    assertTrue(SchemaMetadataVocabulary.isSolrKey("solr:role"));
+    assertTrue(SchemaMetadataVocabulary.isSolrKey("Solr:role"));
+    assertFalse(SchemaMetadataVocabulary.isSolrKey("ext:solr"));
+    assertFalse(SchemaMetadataVocabulary.isSolrKey("solr"));
+    assertFalse(SchemaMetadataVocabulary.isSolrKey("solrx:role"));
+
+    Map<String, Object> noSolrKeys = Map.of("ext:a", 1);
+    assertSame(noSolrKeys, SchemaMetadataVocabulary.withoutSolrKeys(noSolrKeys));
+    Map<String, Object> mixed = new LinkedHashMap<>();
+    mixed.put("SOLR:role", "x");
+    mixed.put("ext:a", 1);
+    mixed.put("solr:future", true);
+    assertEquals(Map.of("ext:a", 1), SchemaMetadataVocabulary.withoutSolrKeys(mixed));
   }
 
   @Test

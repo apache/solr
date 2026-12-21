@@ -1,0 +1,8 @@
+# See https://github.com/apache/solr/blob/main/dev-docs/changelog.adoc
+title: TLOG replicas keep doing hard commits for commitWithin after a core reload (including the reloads done by RESTORE into an existing collection), so TLOG and PULL followers no longer wait for the next autoCommit to see new documents
+type: fixed
+authors:
+  - name: Kevin Liang
+links:
+  - name: SOLR-18727
+    url: https://issues.apache.org/jira/browse/SOLR-18727

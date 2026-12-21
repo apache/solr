@@ -766,7 +766,8 @@ public final class ManagedIndexSchema extends IndexSchema {
       log.error(msg);
       throw new SolrException(ErrorCode.SERVER_ERROR, msg);
     }
-    SchemaMetadata replacement = SchemaMetadata.fromObject(meta, "schema");
+    SchemaMetadata replacement =
+        SchemaMetadata.fromObject(meta, "schema", DerivedMetadata.forSchema());
     ManagedIndexSchema newSchema = shallowCopy(true);
     newSchema.metadata = replacement;
     newSchema.postReadInform();
@@ -1342,7 +1343,7 @@ public final class ManagedIndexSchema extends IndexSchema {
           log.error(msg);
           throw new SolrException(ErrorCode.BAD_REQUEST, msg);
         }
-        sf = SchemaField.create(fieldName, type, options);
+        sf = SchemaField.create(fieldName, type, options, getDerivedMetadata(fieldName));
       } catch (SolrException e) {
         throw e;
       } catch (Exception e) {
@@ -1425,10 +1426,10 @@ public final class ManagedIndexSchema extends IndexSchema {
    * SchemaMetadata#META} property, or a null one, keeps the metadata of the element it replaces; an
    * empty map clears it.
    */
-  private static SchemaField createReplacement(
+  private SchemaField createReplacement(
       String name, FieldType type, Map<String, ?> args, SchemaMetadata existingMetadata) {
     if (args.get(SchemaMetadata.META) != null) {
-      return SchemaField.create(name, type, args);
+      return SchemaField.create(name, type, args, getDerivedMetadata(name));
     }
     Map<String, Object> declared = new HashMap<>(args);
     declared.remove(SchemaMetadata.META);

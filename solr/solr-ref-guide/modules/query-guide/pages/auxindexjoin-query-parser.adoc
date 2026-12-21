@@ -135,7 +135,7 @@ Pass a non-positive value to sample on every call.
 [[segment-level-parallelism]]
 == Segment-level Parallelism
 
-The algorithm utilizes multiple threads on _both_ sides if multiple threads are available. So, set xref:configuration-guide:configuring-solr-xml.adoc#indexSearcherExecutorThreads[indexSearcherExecutorThreads] to `-1` or `>0` in the `solr.xml` file. Note the emphasis on _both_ above: using the xref:common-query-parameters.adoc#multithreaded-parameter[`multiThreaded`] request parameter confines the inner (`from`-side) query to a single thread, limiting performance.
+To enable segment-level parallelism on the `to` side, set xref:configuration-guide:configuring-solr-xml.adoc#indexSearcherExecutorThreads[indexSearcherExecutorThreads] to `-1` or a positive value in `solr.xml`, and set the request parameters xref:common-query-parameters.adoc#multithreaded-parameter[`multiThreaded=true`] and xref:common-query-parameters.adoc#rows-parameter[`rows` greater than 0].
 
 [[sizing-the-from-side]]
 == Sizing the From Side and the JVM
