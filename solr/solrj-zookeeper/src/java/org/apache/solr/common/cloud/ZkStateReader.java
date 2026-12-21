@@ -764,6 +764,11 @@ public class ZkStateReader implements SolrCloseable {
           || System.nanoTime() - lastUpdateTime > LAZY_CACHE_TIME) {
         boolean shouldFetch = true;
         if (cachedDocCollection != null) {
+          if (!zkClient.isConnected()) {
+            // Keep the last known state while ZooKeeper is unreachable; lastUpdateTime is left as
+            // is, so the next call checks ZooKeeper again.
+            return cachedDocCollection;
+          }
           Stat freshStats = null;
           try {
             freshStats = zkClient.exists(DocCollection.getCollectionPath(collName), null);
@@ -777,7 +782,18 @@ public class ZkStateReader implements SolrCloseable {
           }
         }
         if (shouldFetch) {
-          cachedDocCollection = getCollectionLive(collName);
+          try {
+            cachedDocCollection = getCollectionLive(collName);
+          } catch (SolrException e) {
+            if (cachedDocCollection == null || !isConnectionProblem(e)) {
+              throw e;
+            }
+            log.warn(
+                "Failed loading the state of collection {} from ZooKeeper. Using the last known state",
+                collName,
+                e);
+            return cachedDocCollection;
+          }
           lastUpdateTime = System.nanoTime();
         }
       }
@@ -1451,6 +1467,14 @@ public class ZkStateReader implements SolrCloseable {
       throw new SolrException(
           ErrorCode.BAD_REQUEST, "Could not load collection from ZK: " + coll, e);
     }
+  }
+
+  /** Whether reading ZooKeeper failed because it is unreachable, not because of the data read. */
+  private boolean isConnectionProblem(SolrException e) {
+    Throwable cause = e.getCause();
+    return cause instanceof KeeperException.ConnectionLossException
+        || cause instanceof KeeperException.SessionExpiredException
+        || (cause instanceof KeeperException && !zkClient.isConnected());
   }
 
   @SuppressWarnings("unchecked")

@@ -1,0 +1,11 @@
+title: >
+  CLUSTERSTATUS now answers from the node's last known cluster state when ZooKeeper is unreachable,
+  instead of failing, and reports zkConnected=false in the response header. A CloudSolrClient
+  configured with Solr URLs can now start up and route requests while ZooKeeper is down, e.g. in a
+  newly started pod.
+type: fixed
+authors:
+  - name: Houston Putman
+links:
+  - name: SOLR-18776
+    url: https://issues.apache.org/jira/browse/SOLR-18776
