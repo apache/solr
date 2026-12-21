@@ -142,6 +142,7 @@ grant {
   permission java.security.SecurityPermission "getProperty.org.bouncycastle.pkcs12.default";
   permission java.security.SecurityPermission "getProperty.org.bouncycastle.ec.max_f2m_field_size";
   permission java.security.SecurityPermission "getProperty.org.bouncycastle.asn1.max_cons_depth";
+  permission java.security.SecurityPermission "getProperty.org.bouncycastle.constraints.quantum_vulnerable";
 
   permission javax.xml.bind.JAXBPermission "setDatatypeConverter";
 

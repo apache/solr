@@ -1,0 +1,9 @@
+title: >
+  CrossDC Producer: a Delete-By-Query is now expanded and mirrored by each shard leader, so it can no longer reach
+  the topic out of order with the adds and deletes around it.
+type: fixed
+authors:
+  - name: Andrzej Białecki
+links:
+  - name: SOLR-18721
+    url: https://issues.apache.org/jira/browse/SOLR-18721

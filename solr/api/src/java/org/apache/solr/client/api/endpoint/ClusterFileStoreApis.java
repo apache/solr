@@ -30,6 +30,7 @@ import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import java.io.InputStream;
 import java.util.List;
@@ -78,6 +79,7 @@ public interface ClusterFileStoreApis {
         @Extension(properties = {@ExtensionProperty(name = RAW_OUTPUT_PROPERTY, value = "true")})
       })
   @Path("/files{filePath:.+}")
+  @Produces("application/vnd.apache.solr.raw")
   SolrJerseyResponse getFile(
       @Parameter(description = "Path to a file or directory within the filestore")
           @PathParam("filePath")

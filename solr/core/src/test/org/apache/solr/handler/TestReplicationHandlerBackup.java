@@ -27,6 +27,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import org.apache.lucene.index.DirectoryReader;
 import org.apache.lucene.index.IndexReader;
@@ -39,6 +40,8 @@ import org.apache.lucene.tests.util.LuceneTestCase;
 import org.apache.lucene.tests.util.TestUtil;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.client.solrj.SolrClient;
+import org.apache.solr.client.solrj.request.ReplicationBackupsApi;
+import org.apache.solr.common.util.Utils;
 import org.apache.solr.embedded.JettyConfig;
 import org.apache.solr.embedded.JettySolrRunner;
 import org.junit.After;
@@ -108,6 +111,36 @@ public class TestReplicationHandlerBackup extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void testDeleteBackupJsonFormat() throws Exception {
+    String name = "jsonformat";
+    Path backup = Path.of(leader.getDataDir(), "snapshot." + name);
+    Files.createDirectory(backup);
+    runBackupCommand(leaderJetty, ReplicationHandler.CMD_DELETE_BACKUP, "&name=" + name);
+    new BackupStatusChecker(leaderClient, "/" + DEFAULT_TEST_CORENAME + "/replication")
+        .waitForBackupDeletionSuccess(name, 30);
+    assertFalse(Files.exists(backup));
+
+    for (String jsonNl : new String[] {"", "&json.nl=arrarr"}) {
+      String url =
+          leaderJetty.getBaseUrl()
+              + "/"
+              + DEFAULT_TEST_CORENAME
+              + "/replication?command=details&wt=json"
+              + jsonNl;
+      var response = leaderJetty.getSolrClient().getHttpClient().GET(url);
+      assertEquals(200, response.getStatus());
+      Map<?, ?> json = (Map<?, ?>) Utils.fromJSONString(response.getContentAsString());
+      Map<?, ?> details = (Map<?, ?>) json.get("details");
+      assertTrue(details.get("backup") instanceof Map);
+      Map<?, ?> backupDetails = (Map<?, ?>) details.get("backup");
+      assertEquals(name, backupDetails.get("snapshotName"));
+      assertEquals("success", backupDetails.get("status"));
+      assertNotNull(backupDetails.get("startTime"));
+      assertNotNull(backupDetails.get("endTime"));
+    }
+  }
+
+  @Test
   public void testBackupOnCommit() throws Exception {
     final BackupStatusChecker backupStatus =
         new BackupStatusChecker(leaderClient, "/" + DEFAULT_TEST_CORENAME + "/replication");
@@ -129,7 +162,7 @@ public class TestReplicationHandlerBackup extends SolrTestCaseJ4 {
     try (Directory dir = new NIOFSDirectory(backup);
         IndexReader reader = DirectoryReader.open(dir)) {
       IndexSearcher searcher = new IndexSearcher(reader);
-      TopDocs hits = searcher.search(new MatchAllDocsQuery(), 1);
+      TopDocs hits = searcher.search(MatchAllDocsQuery.INSTANCE, 1);
       assertEquals(nDocs, hits.totalHits.value());
     }
   }
@@ -223,8 +256,15 @@ public class TestReplicationHandlerBackup extends SolrTestCaseJ4 {
     for (int i = 0; i < 2; i++) {
       final Path p = Path.of(leader.getDataDir(), "snapshot." + backupNames[i]);
       assertTrue("WTF: Backup doesn't exist: " + p, Files.exists(p));
-      runBackupCommand(
-          leaderJetty, ReplicationHandler.CMD_DELETE_BACKUP, "&name=" + backupNames[i]);
+      // Delete one backup via the v1 API and the other via the v2 API
+      if (i == 0) {
+        runBackupCommand(
+            leaderJetty, ReplicationHandler.CMD_DELETE_BACKUP, "&name=" + backupNames[i]);
+      } else {
+        new ReplicationBackupsApi.DeleteBackup(DEFAULT_TEST_CORENAME, backupNames[i])
+            .process(leaderClient);
+      }
+
       backupStatus.waitForBackupDeletionSuccess(backupNames[i], 30);
       assertFalse("backup still exists after deletion: " + p, Files.exists(p));
     }

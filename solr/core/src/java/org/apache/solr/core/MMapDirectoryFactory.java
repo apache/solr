@@ -17,15 +17,12 @@
 package org.apache.solr.core;
 
 import java.io.IOException;
-import java.lang.invoke.MethodHandles;
 import java.nio.file.Path;
 import org.apache.lucene.store.Directory;
 import org.apache.lucene.store.LockFactory;
 import org.apache.lucene.store.MMapDirectory;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.NamedList;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * Directly provide MMapDirectory instead of relying on {@link
@@ -36,12 +33,14 @@ import org.slf4j.LoggerFactory;
  * <ul>
  *   <li>maxChunkSize -- The Max chunk size. See {@link MMapDirectory#MMapDirectory(Path,
  *       LockFactory, long)}
+ *   <li>adviseByContext -- When true, use {@link MMapDirectory#ADVISE_BY_CONTEXT} (default false)
  * </ul>
  *
  * <p>The {@code preload} parameter of {@link StandardDirectoryFactory} is also honored.
  */
 public class MMapDirectoryFactory extends StandardDirectoryFactory {
-  private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
+
+  boolean adviseByContext;
   private long maxChunk;
 
   @Override
@@ -52,18 +51,21 @@ public class MMapDirectoryFactory extends StandardDirectoryFactory {
     if (maxChunk <= 0) {
       throw new IllegalArgumentException("maxChunk must be greater than 0");
     }
-    if (params.get("unmap") != null) {
-      log.warn(
-          "It is no longer possible to configure unmapping of index files on DirectoryFactory level in solrconfig.xml.");
-      log.warn(
-          "To disable unmapping, pass -Dorg.apache.lucene.store.MMapDirectory.enableUnmapHack=false on Solr's command line.");
-    }
+
+    adviseByContext = params.getBool("adviseByContext", false);
   }
 
   @Override
   protected Directory create(String path, LockFactory lockFactory) throws IOException {
     MMapDirectory mapDirectory = new MMapDirectory(Path.of(path), lockFactory, maxChunk);
-    applyPreload(mapDirectory);
+    configure(mapDirectory);
     return mapDirectory;
+  }
+
+  void configure(MMapDirectory mapDirectory) {
+    applyPreload(mapDirectory);
+    if (adviseByContext) {
+      mapDirectory.setReadAdvice(MMapDirectory.ADVISE_BY_CONTEXT);
+    }
   }
 }

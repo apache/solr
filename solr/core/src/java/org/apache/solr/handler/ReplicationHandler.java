@@ -17,6 +17,9 @@
 package org.apache.solr.handler;
 
 import static org.apache.solr.common.params.CommonParams.NAME;
+import static org.apache.solr.common.params.CoreAdminParams.BACKUP_LOCATION;
+import static org.apache.solr.common.params.CoreAdminParams.BACKUP_REPOSITORY;
+import static org.apache.solr.common.params.CoreAdminParams.COMMIT_NAME;
 import static org.apache.solr.handler.admin.api.ReplicationAPIBase.CHECKSUM;
 import static org.apache.solr.handler.admin.api.ReplicationAPIBase.COMPRESSION;
 import static org.apache.solr.handler.admin.api.ReplicationAPIBase.CONF_FILE_SHORT;
@@ -77,6 +80,7 @@ import org.apache.solr.api.Api;
 import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.api.model.CommitsResponse;
 import org.apache.solr.client.api.model.CommitsResponse.CommitDetails;
+import org.apache.solr.client.api.model.FileListResponse;
 import org.apache.solr.client.api.model.FileMetaData;
 import org.apache.solr.client.api.model.IndexVersionResponse;
 import org.apache.solr.client.api.model.ReplicationDetailsResponse;
@@ -84,13 +88,8 @@ import org.apache.solr.client.api.model.ReplicationDetailsResponse.FollowerDetai
 import org.apache.solr.client.api.model.ReplicationDetailsResponse.LeaderDetails;
 import org.apache.solr.client.api.model.ReplicationDetailsResponse.ReplicationDetails;
 import org.apache.solr.client.api.model.ReplicationPollingRequestBody;
-import org.apache.solr.client.api.model.RestoreStatusResponse;
-import org.apache.solr.client.api.model.RestoreStatusResponse.RestoreState;
-import org.apache.solr.client.api.model.RestoreStatusResponse.RestoreStatus;
-import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrException.ErrorCode;
-import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.ExecutorUtil;
@@ -112,6 +111,7 @@ import org.apache.solr.handler.IndexFetcher.IndexFetchResult;
 import org.apache.solr.handler.ReplicationHandler.ReplicationHandlerConfig;
 import org.apache.solr.handler.admin.api.CoreReplication;
 import org.apache.solr.handler.admin.api.ReplicationAPIBase;
+import org.apache.solr.handler.admin.api.ReplicationAPIBase.FileListException;
 import org.apache.solr.handler.admin.api.SnapshotBackupAPI;
 import org.apache.solr.handler.api.V2ApiUtils;
 import org.apache.solr.jersey.APIConfigProvider;
@@ -302,33 +302,32 @@ public class ReplicationHandler extends RequestHandlerBase
     // This command does not give the current index version of the leader
     // It gives the current 'replicateable' index version
     if (command.equals(CMD_INDEX_VERSION)) {
-      final SolrJerseyResponse indexVersionResponse = getIndexVersionResponse();
-      V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, indexVersionResponse);
+      V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, getIndexVersionResponse());
+      rsp.add(STATUS, OK_STATUS);
     } else if (command.equals(CMD_GET_FILE)) {
       getFileStream(solrParams, rsp, req);
     } else if (command.equals(CMD_GET_FILE_LIST)) {
       final CoreReplication coreReplicationAPI = new CoreReplication(core, req, rsp);
-      V2ApiUtils.squashIntoSolrResponseWithoutHeader(
-          rsp,
-          coreReplicationAPI.fetchFileList(Long.parseLong(solrParams.required().get(GENERATION))));
+      try {
+        final FileListResponse fileList =
+            coreReplicationAPI.fetchFileList(Long.parseLong(solrParams.required().get(GENERATION)));
+        V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, fileList);
+        // v1 has historically reported status=OK only when conf files are included
+        if (fileList.confFiles != null) {
+          rsp.add(STATUS, OK_STATUS);
+        }
+      } catch (FileListException e) {
+        reportErrorOnResponse(rsp, e.v1Message(), (Exception) e.getCause());
+      }
     } else if (command.equalsIgnoreCase(CMD_BACKUP)) {
       doSnapShoot(new ModifiableSolrParams(solrParams), rsp, req);
     } else if (command.equalsIgnoreCase(CMD_RESTORE)) {
-      restore(new ModifiableSolrParams(solrParams), rsp, req);
+      SnapshotBackupAPI.invokeRestoreWithV1Params(core, replicationHandlerConfig, solrParams, rsp);
     } else if (command.equalsIgnoreCase(CMD_RESTORE_STATUS)) {
-      final CoreReplication coreReplicationAPI = new CoreReplication(core, req, rsp);
-      final RestoreStatusResponse restoreStatus = coreReplicationAPI.fetchRestoreStatus();
-      V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, restoreStatus);
-      if (restoreStatus.restoreStatus.exception != null) {
-        // V1 reports a failed restore as an error response
-        rsp.getValues().remove(STATUS);
-        reportErrorOnResponse(
-            rsp,
-            "Unable to read restorestatus",
-            new Exception(restoreStatus.restoreStatus.exception));
-      }
+      SnapshotBackupAPI.invokeFetchRestoreStatusWithV1Params(core, replicationHandlerConfig, rsp);
     } else if (command.equalsIgnoreCase(CMD_DELETE_BACKUP)) {
-      deleteSnapshot(new ModifiableSolrParams(solrParams), rsp);
+      SnapshotBackupAPI.invokeDeleteBackupWithV1Params(
+          core, replicationHandlerConfig, solrParams, rsp);
     } else if (command.equalsIgnoreCase(CMD_FETCH_INDEX)) {
       fetchIndex(solrParams, rsp);
     } else if (command.equalsIgnoreCase(CMD_DISABLE_POLL)) {
@@ -346,17 +345,29 @@ public class ReplicationHandler extends RequestHandlerBase
       rsp.add(STATUS, OK_STATUS);
     } else if (command.equals(CMD_DETAILS)) {
       final CoreReplication coreReplicationAPI = new CoreReplication(core, req, rsp);
-      // stringifyBooleans=true: V1's command=details has always rendered isLeader/isFollower/etc.
-      // as Strings, while the v2 API exposes them as proper JSON booleans.
-      V2ApiUtils.squashObjectIntoNamedList(
-          rsp.getValues(),
-          coreReplicationAPI.fetchReplicationDetails(solrParams.getBool("follower", true)),
-          true,
-          true);
+      final ReplicationDetailsResponse replicationDetails =
+          coreReplicationAPI.fetchReplicationDetails(solrParams.getBool("follower", true));
+      // V2 omits nextExecutionAt when polling is disabled, but V1 reports "Polling disabled" in
+      // its place; fill the slot so squashing keeps the field's position, then replace it below.
+      final FollowerDetails followerDetails = replicationDetails.details.follower;
+      final boolean pollingDisabled =
+          followerDetails != null && Boolean.TRUE.equals(followerDetails.isPollingDisabled);
+      if (pollingDisabled) {
+        followerDetails.nextExecutionAt = new Date(0);
+      }
+      rsp.add(STATUS, OK_STATUS);
+      // legacyV1Strings=true: V1's command=details has always rendered isLeader/isFollower/etc.
+      // and follower dates as Strings, while the v2 API exposes booleans and ISO-8601 dates.
+      V2ApiUtils.squashObjectIntoNamedList(rsp.getValues(), replicationDetails, true, true);
       // V1 has rendered commits as NamedList (flatmap), not a map
       @SuppressWarnings("unchecked")
       final var details = (NamedList<Object>) rsp.getValues().get(CMD_DETAILS);
       details.setVal(details.indexOf(CMD_SHOW_COMMITS, 0), getCommits());
+      if (pollingDisabled) {
+        @SuppressWarnings("unchecked")
+        final var follower = (NamedList<Object>) details.get("follower");
+        follower.setVal(follower.indexOf(NEXT_EXECUTION_AT, 0), "Polling disabled");
+      }
     } else if (CMD_ENABLE_REPL.equalsIgnoreCase(command)) {
       setReplicationEnabled(true);
       rsp.add(STATUS, OK_STATUS);
@@ -422,46 +433,6 @@ public class ReplicationHandler extends RequestHandlerBase
     } else {
       return false;
     }
-  }
-
-  @SuppressWarnings("deprecation")
-  private void deleteSnapshot(ModifiableSolrParams params, SolrQueryResponse rsp) {
-    params.required().get(NAME);
-
-    String repoName = params.get(CoreAdminParams.BACKUP_REPOSITORY);
-    String location = params.get(CoreAdminParams.BACKUP_LOCATION);
-
-    // commitName is not documented in ref guide for the backup option.
-    // copying to here, an dit may be that both are just null?
-    String commitName = params.get(CoreAdminParams.COMMIT_NAME);
-
-    CoreContainer cc = core.getCoreContainer();
-    BackupRepository repo = null;
-    if (repoName != null) {
-      repo = cc.newBackupRepository(repoName);
-      location = repo.getBackupLocation(location);
-      if (location == null) {
-        throw new IllegalArgumentException("location is required");
-      }
-    } else {
-      repo = new LocalFileSystemRepository();
-      if (location == null) {
-        location = core.getDataDir();
-      } else {
-        location =
-            core.getCoreDescriptor().getInstanceDir().resolve(location).normalize().toString();
-      }
-    }
-    if ("file".equals(repo.createURI("x").getScheme())) {
-      core.getCoreContainer().assertPathAllowed(Path.of(location));
-    }
-
-    URI locationUri = repo.createDirectoryURI(location);
-    SnapShooter snapShooter =
-        new SnapShooter(repo, core, locationUri, params.get(NAME), commitName);
-    snapShooter.validateDeleteSnapshot();
-    snapShooter.deleteSnapAsync(this);
-    rsp.add(STATUS, OK_STATUS);
   }
 
   private void fetchIndex(SolrParams solrParams, SolrQueryResponse rsp)
@@ -591,70 +562,23 @@ public class ReplicationHandler extends RequestHandlerBase
     return indexFetchLock.isLocked();
   }
 
-  private void restore(SolrParams params, SolrQueryResponse rsp, SolrQueryRequest req)
-      throws IOException {
-    if (restoreFuture != null && !restoreFuture.isDone()) {
-      throw new SolrException(
-          ErrorCode.BAD_REQUEST,
-          "Restore in progress. Cannot run multiple restore operations" + "for the same core");
-    }
-    String name = params.get(NAME);
-    String location = params.get(CoreAdminParams.BACKUP_LOCATION);
-    String repoName = params.get(CoreAdminParams.BACKUP_REPOSITORY);
-    CoreContainer cc = core.getCoreContainer();
-    BackupRepository repo = null;
-    if (repoName != null) {
-      repo = cc.newBackupRepository(repoName);
-      location = repo.getBackupLocation(location);
-      if (location == null) {
-        throw new IllegalArgumentException("location is required");
-      }
-    } else {
-      repo = new LocalFileSystemRepository();
-      // If location is not provided then assume that the restore index is present inside the data
-      // directory.
-      if (location == null) {
-        location = core.getDataDir();
-      }
-    }
-    if ("file".equals(repo.createURI("x").getScheme())) {
-      core.getCoreContainer().assertPathAllowed(Path.of(location));
-    }
+  /** Whether the most recently started restore is still running. */
+  public boolean isRestoreInProgress() {
+    final Future<Boolean> future = restoreFuture;
+    return future != null && !future.isDone();
+  }
 
-    URI locationUri = repo.createDirectoryURI(location);
-
-    // If name is not provided then look for the last unnamed( the ones with the snapshot.timestamp
-    // format) snapshot folder since we allow snapshots to be taken without providing a name. Pick
-    // the latest timestamp.
-    if (name == null) {
-      String[] filePaths = repo.listAll(locationUri);
-      List<OldBackupDirectory> dirs = new ArrayList<>();
-      for (String f : filePaths) {
-        OldBackupDirectory obd = new OldBackupDirectory(locationUri, f);
-        if (obd.getTimestamp().isPresent()) {
-          dirs.add(obd);
-        }
-      }
-      Collections.sort(dirs);
-      if (dirs.size() == 0) {
-        throw new SolrException(
-            ErrorCode.BAD_REQUEST,
-            "No backup name specified and none found in " + core.getDataDir());
-      }
-      name = dirs.get(0).getDirName();
-    } else {
-      // "snapshot." is prefixed by snapshooter
-      name = "snapshot." + name;
-    }
-
-    RestoreCore restoreCore = RestoreCore.create(repo, core, locationUri, name);
+  /**
+   * Runs {@code restoreCore} in the background as this core's current restore, whose progress is
+   * reported by {@link #getRestoreFuture()} and {@link #getCurrentRestoreName()}.
+   */
+  public void submitRestore(RestoreCore restoreCore, String backupName, String location) {
     try {
       MDC.put("RestoreCore.core", core.getName());
       MDC.put("RestoreCore.backupLocation", location);
-      MDC.put("RestoreCore.backupName", name);
+      MDC.put("RestoreCore.backupName", backupName);
       restoreFuture = restoreExecutor.submit(restoreCore);
-      currentRestoreName = name;
-      rsp.add(STATUS, OK_STATUS);
+      currentRestoreName = backupName;
     } finally {
       MDC.remove("RestoreCore.core");
       MDC.remove("RestoreCore.backupLocation");
@@ -662,43 +586,28 @@ public class ReplicationHandler extends RequestHandlerBase
     }
   }
 
-  public RestoreStatusResponse getRestoreStatusResponse() {
-    RestoreStatusResponse response = new RestoreStatusResponse();
-    response.restoreStatus = new RestoreStatus();
-    response.status = OK_STATUS;
-    Future<Boolean> future = restoreFuture;
-    if (future == null) {
-      response.restoreStatus.status = RestoreState.NOT_STARTED;
-      return response;
-    }
+  /** The most recently started restore, or null if none has been started. */
+  public Future<Boolean> getRestoreFuture() {
+    return restoreFuture;
+  }
 
-    response.restoreStatus.snapshotName = currentRestoreName;
-    if (future.isDone()) {
-      try {
-        response.restoreStatus.status = future.get() ? RestoreState.SUCCESS : RestoreState.FAILED;
-      } catch (Exception e) {
-        response.restoreStatus.status = RestoreState.FAILED;
-        response.restoreStatus.exception = e.getMessage() != null ? e.getMessage() : e.toString();
-      }
-    } else {
-      response.restoreStatus.status = RestoreState.IN_PROGRESS;
-    }
-    return response;
+  /** The directory name of the backup the most recently started restore reads from. */
+  public String getCurrentRestoreName() {
+    return currentRestoreName;
   }
 
   public CommitsResponse getCommitsResponse() {
     CommitsResponse response = new CommitsResponse();
     response.commits = getCommitDetails();
-    response.status = OK_STATUS;
     return response;
   }
 
   private void doSnapShoot(SolrParams params, SolrQueryResponse rsp, SolrQueryRequest req) {
     try {
       int numberToKeep = params.getInt(NUMBER_BACKUPS_TO_KEEP_REQUEST_PARAM, 0);
-      String location = params.get(CoreAdminParams.BACKUP_LOCATION);
-      String repoName = params.get(CoreAdminParams.BACKUP_REPOSITORY);
-      String commitName = params.get(CoreAdminParams.COMMIT_NAME);
+      String location = params.get(BACKUP_LOCATION);
+      String repoName = params.get(BACKUP_REPOSITORY);
+      String commitName = params.get(COMMIT_NAME);
       String name = params.get(NAME);
       doSnapShoot(
           numberToKeep,
@@ -717,6 +626,14 @@ public class ReplicationHandler extends RequestHandlerBase
       reportErrorOnResponse(
           rsp, "Error encountered while creating a snapshot: " + e.getMessage(), e);
     }
+  }
+
+  /**
+   * Records the status of the most recent backup, which the replication details API reports under
+   * "backup".
+   */
+  public void setSnapShootDetails(NamedList<?> details) {
+    snapShootDetails = details;
   }
 
   public static void doSnapShoot(
@@ -798,7 +715,6 @@ public class ReplicationHandler extends RequestHandlerBase
       rsp.indexVersion = 0L;
       rsp.generation = 0L;
     }
-    rsp.status = OK_STATUS;
 
     return rsp;
   }
@@ -1099,16 +1015,14 @@ public class ReplicationHandler extends RequestHandlerBase
       if (getPollInterval() != null) {
         follower.pollInterval = getPollInterval();
       }
-      Date nextScheduled = getNextScheduledExecTime();
-      if (nextScheduled != null && !isPollingDisabled()) {
-        follower.nextExecutionAt = nextScheduled.toString();
-      } else if (isPollingDisabled()) {
-        follower.nextExecutionAt = "Polling disabled";
+      final boolean pollingDisabled = isPollingDisabled();
+      if (!pollingDisabled) {
+        follower.nextExecutionAt = getNextScheduledExecTime();
       }
       addReplicationProperties(follower, props);
 
-      follower.currentDate = new Date().toString();
-      follower.isPollingDisabled = isPollingDisabled();
+      follower.currentDate = new Date();
+      follower.isPollingDisabled = pollingDisabled;
       boolean isReplicating = isReplicating();
       follower.isReplicating = isReplicating;
       if (isReplicating) {
@@ -1162,10 +1076,7 @@ public class ReplicationHandler extends RequestHandlerBase
 
           long estimatedTimeRemaining = 0;
 
-          Date replicationStartTimeStamp = fetcher.getReplicationStartTimeStamp();
-          if (replicationStartTimeStamp != null) {
-            follower.replicationStartTime = replicationStartTimeStamp.toString();
-          }
+          follower.replicationStartTime = fetcher.getReplicationStartTimeStamp();
           long elapsed = fetcher.getReplicationTimeElapsed();
           follower.timeElapsed = elapsed + "s";
 
@@ -1196,23 +1107,23 @@ public class ReplicationHandler extends RequestHandlerBase
     NamedList<?> snapshotStats = snapShootDetails;
     if (snapshotStats != null) details.backup = snapshotStats;
 
-    return new ReplicationDetailsResponse(details, OK_STATUS);
+    return new ReplicationDetailsResponse(details);
   }
 
   @SuppressWarnings("unchecked")
   private void addReplicationProperties(FollowerDetails followerDetails, Properties props) {
     addVal(
-        v -> followerDetails.indexReplicatedAt = (String) v,
+        v -> followerDetails.indexReplicatedAt = (Date) v,
         IndexFetcher.INDEX_REPLICATED_AT,
         props,
         Date.class);
     addVal(
-        v -> followerDetails.indexReplicatedAtList = (List<String>) v,
+        v -> followerDetails.indexReplicatedAtList = (List<Date>) v,
         IndexFetcher.INDEX_REPLICATED_AT_LIST,
         props,
         List.class);
     addVal(
-        v -> followerDetails.replicationFailedAtList = (List<String>) v,
+        v -> followerDetails.replicationFailedAtList = (List<Date>) v,
         IndexFetcher.REPLICATION_FAILED_AT_LIST,
         props,
         List.class);
@@ -1232,7 +1143,7 @@ public class ReplicationHandler extends RequestHandlerBase
         props,
         Integer.class);
     addVal(
-        v -> followerDetails.confFilesReplicatedAt = (String) v,
+        v -> followerDetails.confFilesReplicatedAt = (Date) v,
         IndexFetcher.CONF_FILES_REPLICATED_AT,
         props,
         Date.class);
@@ -1247,7 +1158,7 @@ public class ReplicationHandler extends RequestHandlerBase
         props,
         Integer.class);
     addVal(
-        v -> followerDetails.replicationFailedAt = (String) v,
+        v -> followerDetails.replicationFailedAt = (Date) v,
         IndexFetcher.REPLICATION_FAILED_AT,
         props,
         Date.class);
@@ -1283,16 +1194,15 @@ public class ReplicationHandler extends RequestHandlerBase
     if (s == null || s.trim().length() == 0) return null;
     if (clzz == Date.class) {
       try {
-        long l = Long.parseLong(s);
-        return new Date(l).toString();
+        return new Date(Long.parseLong(s));
       } catch (NumberFormatException e) {
         return null;
       }
     } else if (clzz == List.class) {
       String[] ss = s.split(",");
-      List<String> l = new ArrayList<>();
+      List<Date> l = new ArrayList<>();
       for (String s1 : ss) {
-        l.add(new Date(Long.parseLong(s1)).toString());
+        l.add(new Date(Long.parseLong(s1)));
       }
       return l;
     } else if (clzz == Long.class) {
@@ -1441,7 +1351,7 @@ public class ReplicationHandler extends RequestHandlerBase
 
     if (!enableFollower && !enableLeader) {
       enableLeader = true;
-      leader = new NamedList<>();
+      leader = new SimpleOrderedMap<>();
     }
 
     if (enableLeader) {

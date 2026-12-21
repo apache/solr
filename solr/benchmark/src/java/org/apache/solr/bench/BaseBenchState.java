@@ -114,7 +114,7 @@ public class BaseBenchState {
    * @throws Exception the exception
    */
   @TearDown(Level.Trial)
-  public static void doTearDown(BenchmarkParams benchmarkParams) throws Exception {
+  public void doTearDown(BenchmarkParams benchmarkParams) throws Exception {
 
     dumpHeap(benchmarkParams);
 

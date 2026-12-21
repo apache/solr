@@ -1,0 +1,11 @@
+# See https://github.com/apache/solr/blob/main/dev-docs/changelog.adoc
+
+title: >
+  JSON Facets: a query facet with debug enabled could fail the request in SolrCloud (javabin),
+  such as a range query on a docValues-only numeric field.
+type: fixed
+authors:
+  - name: David Smiley
+links:
+  - name: PR#5464
+    url: https://github.com/apache/solr/pull/5464

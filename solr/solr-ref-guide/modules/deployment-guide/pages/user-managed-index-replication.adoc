@@ -577,6 +577,8 @@ http://{host}:{port}/api/cores/{coreName}/replication/files?generation={generati
 ======
 +
 You can discover the generation number of the index by running the `indexversion` command.
+If the requested generation is no longer available, the v2 API returns HTTP 409 (Conflict).
+The v1 command returns HTTP 200 with `status: ERROR` and a `message` field.
 
 `filecontent`::
 Retrieve a stream of a specific file path of a core.
@@ -627,10 +629,30 @@ There are several optional parameters:
 `backup`::
 Create a backup on leader if there are committed index data in the server; otherwise, does nothing.
 +
+[tabs#backup-request]
+======
+V1 API::
++
+====
 [source,bash]
+----
 http://{leaderHost}:{port}/solr/{coreName}/replication?command=backup
+----
+====
+
+V2 API::
++
+====
+[source,bash]
+----
+curl -X POST -H 'Content-Type: application/json' -d '{"name": "backup_name"}' \
+http://{leaderHost}:{port}/api/cores/{coreName}/replication/backups
+----
+====
+======
 +
 This command is useful for making periodic backups.
+If the backup fails, the v2 API returns HTTP 500 with the message in `error.msg`; the v1 command returns HTTP 200 with `status: ERROR` and a `message` field.
 There are several supported request parameters:
 
 `numberToKeep:`::: This can be used with the backup command unless the `maxNumberOfBackups` initialization parameter has been specified on the handler – in which case `maxNumberOfBackups` is always used and attempts to use the `numberToKeep` request parameter will cause an error.
@@ -650,10 +672,32 @@ For file system repository, location defaults to the core's dataDir (data direct
 `restore`::
 Restore a backup from a backup repository.
 +
+[tabs#restore-request]
+======
+V1 API::
++
+====
 [source,bash]
+----
 http://{leaderHost}:{port}/solr/{coreName}/replication?command=restore
+----
+====
+
+V2 API::
++
+====
+[source,bash]
+----
+curl -X POST -H 'Content-Type: application/json' -d '{"name": "backup_name"}' \
+http://{leaderHost}:{port}/api/cores/{coreName}/replication/restore
+----
+====
+======
 +
 This command is used to restore a backup.
+The restore runs in the background and does not take an `async` request ID.
+Use `restorestatus` to track the status of the most recent restore.
+The V2 API's response also includes a `snapshotName` identifying the backup being restored, and returns a 404 error if a `name` is given and no such backup exists.
 There are several supported request parameters:
 
 `name`::: (optional) Backup name.
@@ -695,19 +739,38 @@ http://{leaderHost}:{port}/api/cores/{coreName}/replication/restore/status
 This command is used to check the status of a restore operation.
 This command takes no parameters.
 +
-The status value can be "In Progress", "success", or "failed".
+The status value can be "In Progress", "success", or "failed", or "No restore actions in progress" if no restore has been run.
 If it failed then an "exception" will also be sent in the response.
 
 `deletebackup`::
 Delete any backup created using the `backup` command.
 +
-[source,bash]
-http://{leaderHost}:{port} /solr/{coreName}/replication?command=deletebackup
+[tabs#deletebackup-request]
+======
+V1 API::
 +
-There are two supported parameters:
+====
+[source,bash]
+----
+http://{leaderHost}:{port}/solr/{coreName}/replication?command=deletebackup&name={backupName}
+----
+====
+
+V2 API::
++
+====
+[source,bash]
+----
+curl -X DELETE http://{leaderHost}:{port}/api/cores/{coreName}/replication/backups/{backupName}
+----
+====
+======
++
+The deletion happens asynchronously.
+There are three supported parameters:
 
 `name`::: The name of the snapshot.
-A snapshot with the name `snapshot._name_` must exist or an error will be returned.
+A snapshot with the name `snapshot._name_` must exist or an error will be returned (400 from the V1 API, 404 from the V2 API).
 
 `repository`::: The name of the backup repository to use.
  When not specified, it defaults to local file system.
@@ -720,7 +783,9 @@ A snapshot with the name `snapshot._name_` must exist or an error will be return
 
 In a leader-follower deployment it is important to know whether followers are keeping pace with the leader.
 Solr's health-check endpoint supports a `maxGenerationLag` request parameter that lets you assert that each follower core is within a specified number of Lucene commit generations of its leader.
-When the follower is lagging more than the allowed number of generations the endpoint returns HTTP 503 (Service Unavailable), making it straightforward to integrate into load-balancer health probes or monitoring systems.
+When a follower exceeds the allowed lag, the v2 endpoint returns HTTP 503 (Service Unavailable) with the message in `error.msg`.
+A negative `maxGenerationLag` returns HTTP 400 (Bad Request) from the v2 endpoint.
+The v1 endpoint retains HTTP 200 with `status: FAILURE` and a `message` field for these conditions.
 
 The `maxGenerationLag` parameter is an integer representing the maximum acceptable number of commit generations by which a follower is allowed to trail its leader.
 A value of `0` requires the follower to be fully up to date.
@@ -728,7 +793,7 @@ If the parameter is omitted, the health check returns `OK` regardless of replica
 
 [WARNING]
 ====
-Because a follower's generation can only increase when a replication from the leader actually completes, `maxGenerationLag=0` may return `FAILURE` immediately after a follower starts or after a period of network instability even though the follower will catch up on the next poll cycle.
+Because a follower's generation can only increase when a replication from the leader actually completes, `maxGenerationLag=0` may report an unhealthy follower immediately after a follower starts or after a period of network instability even though the follower will catch up on the next poll cycle.
 Use a small positive value (for example `2`) for production monitoring unless you require strict freshness guarantees.
 ====
 
@@ -755,7 +820,7 @@ http://{followerHost}:{port}/api/node/health?maxGenerationLag={maxLag}
 ====
 ======
 
-A healthy response looks like:
+Both API versions return HTTP 200 with a healthy response like:
 
 [source,json]
 ----
@@ -765,7 +830,14 @@ A healthy response looks like:
 }
 ----
 
-When a follower is lagging too far behind, the response is HTTP 503 and the body identifies the lagging cores:
+When a follower is lagging too far behind, both APIs identify the lagging cores, but use different HTTP statuses and response fields:
+
+[tabs#health-response]
+======
+V1 API::
++
+====
+HTTP 200:
 
 [source,json]
 ----
@@ -774,6 +846,24 @@ When a follower is lagging too far behind, the response is HTTP 503 and the body
   "message": "Cores violating maxGenerationLag:2.\nCore collection1 is lagging by 5 generations"
 }
 ----
+====
+
+V2 API::
++
+====
+HTTP 503:
+
+[source,json]
+----
+{
+  "error": {
+    "code": 503,
+    "msg": "Cores violating maxGenerationLag:2.\nCore collection1 is lagging by 5 generations"
+  }
+}
+----
+====
+======
 
 == Optimizing Distributed Indexes
 

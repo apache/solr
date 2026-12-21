@@ -44,8 +44,7 @@ You can force a particular implementation and/or configuration options by specif
 
 [source,xml]
 ----
-<directoryFactory name="DirectoryFactory"
-                  class="solr.MMapDirectoryFactory">
+<directoryFactory class="solr.MMapDirectoryFactory">
   <str name="preload">ALL_FILES</str>
 </directoryFactory>
 ----
@@ -60,8 +59,7 @@ Instead of `ALL_FILES`, `preload` accepts a comma separated list of file extensi
 
 [source,xml]
 ----
-<directoryFactory name="DirectoryFactory"
-                  class="solr.MMapDirectoryFactory">
+<directoryFactory class="solr.MMapDirectoryFactory">
   <str name="preload">vex,vec</str>
 </directoryFactory>
 ----
@@ -80,6 +78,19 @@ Unrecognized values, including an empty list, are rejected and the core fails to
 
 `preload` is honored by `solr.MMapDirectoryFactory`, `solr.StandardDirectoryFactory`, and the default `solr.NRTCachingDirectoryFactory`.
 It has no effect when the underlying directory is not memory mapped, as with `solr.NIOFSDirectoryFactory`.
+
+`adviseByContext` can be set alongside `preload`:
+
+[source,xml]
+----
+<directoryFactory class="solr.MMapDirectoryFactory">
+  <str name="preload">vex,vec</str>
+  <bool name="adviseByContext">true</bool>
+</directoryFactory>
+----
+
+`adviseByContext` (default `false`) is an {solr-core-javadocs}/org/apache/solr/core/MMapDirectoryFactory.html[`solr.MMapDirectoryFactory`] option.
+When enabled, Solr calls Lucene's {lucene-javadocs}/core/org/apache/lucene/store/MMapDirectory.html#setReadAdvice(java.util.function.BiFunction)[`MMapDirectory.setReadAdvice`] with {lucene-javadocs}/core/org/apache/lucene/store/MMapDirectory.html#ADVISE_BY_CONTEXT[`ADVISE_BY_CONTEXT`] so merge/flush and {lucene-javadocs}/core/org/apache/lucene/store/DataAccessHint.html[`DataAccessHint`] values drive OS `madvise`.
 
 The {solr-core-javadocs}/org/apache/solr/core/RAMDirectoryFactory.html[`solr.RAMDirectoryFactory`] is memory based, not persistent, and does not work with replication.
 Use this DirectoryFactory to store your index in RAM.

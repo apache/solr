@@ -1,0 +1,8 @@
+title: >
+  Schema API rejects a value with a character that XML cannot store, instead of saving a managed schema that changes the value or fails to load.
+type: fixed
+authors:
+  - name: Andrzej Białecki
+links:
+  - name: SOLR-18696
+    url: https://issues.apache.org/jira/browse/SOLR-18696

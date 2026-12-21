@@ -2592,7 +2592,7 @@ public class ZkController implements Closeable {
               context.leaderSeqPath);
           // however, delete it. This is possible when the last attempt at deleting the election
           // node failed.
-          if (electionNode.startsWith(getNodeName())) {
+          if (LeaderElector.getNodeName(electionNode).equals(getNodeName())) {
             try {
               zkClient.delete(
                   Overseer.OVERSEER_ELECT + LeaderElector.ELECTION_NODE + "/" + electionNode, -1);
