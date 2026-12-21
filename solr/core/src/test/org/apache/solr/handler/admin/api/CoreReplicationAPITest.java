@@ -56,6 +56,7 @@ import org.junit.Test;
 public class CoreReplicationAPITest extends SolrTestCaseJ4 {
 
   private CoreReplication coreReplicationAPI;
+  private SolrQueryRequest mockQueryRequest;
   private SolrCore mockCore;
   private ReplicationHandler mockReplicationHandler;
   private Path configPath;
@@ -71,10 +72,18 @@ public class CoreReplicationAPITest extends SolrTestCaseJ4 {
   public void setUp() throws Exception {
     super.setUp();
     setUpMocks();
-    final var mockQueryRequest = mock(SolrQueryRequest.class);
+    mockQueryRequest = mock(SolrQueryRequest.class);
     when(mockQueryRequest.getSpan()).thenReturn(Span.getInvalid());
-    final var queryResponse = new SolrQueryResponse();
-    coreReplicationAPI = new CoreReplicationAPIMock(mockCore, mockQueryRequest, queryResponse);
+    coreReplicationAPI = newCoreReplicationAPI();
+  }
+
+  private CoreReplication newCoreReplicationAPI() {
+    return new CoreReplicationAPIMock(mockCore, mockQueryRequest, new SolrQueryResponse());
+  }
+
+  /** Each fetch adds the stream to its response, so use a fresh API (and response) per fetch. */
+  private ReplicationAPIBase.DirectoryFileStream fetchFile(String file, String dirType) {
+    return newCoreReplicationAPI().doFetchFile(file, dirType, null, null, false, false, 0, null);
   }
 
   @Test
@@ -199,16 +208,9 @@ public class CoreReplicationAPITest extends SolrTestCaseJ4 {
 
   @Test
   public void testFetchFile() throws Exception {
-    ReplicationAPIBase.DirectoryFileStream actual =
-        coreReplicationAPI.doFetchFile("./test", "file", null, null, false, false, 0, null);
-    assertNotNull(actual);
-
-    actual =
-        coreReplicationAPI.doFetchFile("./test", "tlogFile", null, null, false, false, 0, null);
-    assertTrue(actual instanceof ReplicationAPIBase.LocalFsTlogFileStream);
-
-    actual = coreReplicationAPI.doFetchFile("./test", "cf", null, null, false, false, 0, null);
-    assertTrue(actual instanceof ReplicationAPIBase.LocalFsConfFileStream);
+    assertNotNull(fetchFile("./test", "file"));
+    assertTrue(fetchFile("./test", "tlogFile") instanceof ReplicationAPIBase.LocalFsTlogFileStream);
+    assertTrue(fetchFile("./test", "cf") instanceof ReplicationAPIBase.LocalFsConfFileStream);
   }
 
   @Test
@@ -326,15 +328,12 @@ public class CoreReplicationAPITest extends SolrTestCaseJ4 {
     Path tlogFile = tlogDir.resolve("nested").resolve("tlog.0");
     Files.writeString(tlogFile, "hello");
 
-    ReplicationAPIBase.DirectoryFileStream cfStream =
-        coreReplicationAPI.doFetchFile("lang/en.txt", "cf", null, null, false, false, 0, null);
+    ReplicationAPIBase.DirectoryFileStream cfStream = fetchFile("lang/en.txt", "cf");
     assertTrue(cfStream instanceof ReplicationAPIBase.LocalFsConfFileStream);
     assertTrue("Expected readable config file at " + cfFile, Files.isReadable(cfFile));
     assertEquals(cfFile.normalize(), configPath.resolve("lang/en.txt").normalize());
 
-    ReplicationAPIBase.DirectoryFileStream tlogStream =
-        coreReplicationAPI.doFetchFile(
-            "nested/tlog.0", "tlogFile", null, null, false, false, 0, null);
+    ReplicationAPIBase.DirectoryFileStream tlogStream = fetchFile("nested/tlog.0", "tlogFile");
     assertTrue(tlogStream instanceof ReplicationAPIBase.LocalFsTlogFileStream);
     assertTrue("Expected readable tlog file at " + tlogFile, Files.isReadable(tlogFile));
     assertEquals(tlogFile.normalize(), tlogDir.resolve("nested/tlog.0").normalize());

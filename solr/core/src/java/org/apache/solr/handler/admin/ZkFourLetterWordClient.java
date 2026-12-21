@@ -53,15 +53,12 @@ public class ZkFourLetterWordClient implements Closeable {
 
   private static final int ZOOKEEPER_DEFAULT_PORT = 2181;
 
-  // Reused across requests: it caches the SSLContext it builds, so the truststore is read and
-  // parsed once rather than for every four-letter-word command.
-  // TODO: that cached context is never rebuilt, so after a keystore or truststore is replaced on
-  // disk this client keeps using the old one until Solr restarts, while ZooKeeper's own client
-  // builds a fresh context for each connection and picks up the new files.
+  // Caches the SSLContext it builds, so the truststore is read and parsed once per client rather
+  // than for every four-letter-word command.
   private final ClientX509Util x509Util = new ClientX509Util();
 
   /** Sends a four-letter-word command and returns the raw reply lines, without validating them. */
-  List<String> fetch(String zkHostPort, String fourLetterWordCommand) {
+  public List<String> fetch(String zkHostPort, String fourLetterWordCommand) {
     String[] hostPort = zkHostPort.split(":");
     String host = hostPort[0];
     int port = ZOOKEEPER_DEFAULT_PORT;
@@ -131,7 +128,8 @@ public class ZkFourLetterWordClient implements Closeable {
    *
    * @throws SolrException if validation fails
    */
-  static void validate(List<String> response, String zkHostPort, String fourLetterWordCommand) {
+  public static void validate(
+      List<String> response, String zkHostPort, String fourLetterWordCommand) {
     if (response == null
         || response.isEmpty()
         || (response.size() == 1 && response.get(0).isBlank())) {

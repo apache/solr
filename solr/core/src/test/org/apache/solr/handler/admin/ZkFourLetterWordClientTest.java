@@ -244,4 +244,29 @@ public class ZkFourLetterWordClientTest extends SolrTestCase {
       assertTrue(executor.awaitTermination(REQUEST_DEADLINE_MS, TimeUnit.MILLISECONDS));
     }
   }
+
+  public void testValidateRejectsNotWhitelisted() {
+    expectThrows(
+        SolrException.class,
+        () ->
+            ZkFourLetterWordClient.validate(
+                List.of("mntr is not executed because it is not in the whitelist."),
+                "zoo1:2181",
+                "mntr"));
+  }
+
+  public void testValidateRejectsEmptyResponse() {
+    expectThrows(
+        SolrException.class, () -> ZkFourLetterWordClient.validate(List.of(), "zoo1:2181", "mntr"));
+  }
+
+  public void testValidateRejectsNotServingRequests() {
+    expectThrows(
+        SolrException.class,
+        () ->
+            ZkFourLetterWordClient.validate(
+                List.of("This ZooKeeper instance is not currently serving requests"),
+                "zoo1:2181",
+                "mntr"));
+  }
 }

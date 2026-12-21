@@ -129,6 +129,7 @@ import org.apache.solr.cloud.OverseerTaskQueue.QueueEvent;
 import org.apache.solr.cloud.ZkController;
 import org.apache.solr.cloud.ZkController.NotInClusterStateException;
 import org.apache.solr.cloud.api.collections.AdminCmdContext;
+import org.apache.solr.cloud.api.collections.CollApiCmds;
 import org.apache.solr.cloud.api.collections.CollectionHandlingUtils;
 import org.apache.solr.cloud.api.collections.DistributedCollectionConfigSetCommandRunner;
 import org.apache.solr.cloud.api.collections.ReindexCollectionCmd;
@@ -362,6 +363,12 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
       }
       if (StrUtils.isNotBlank(adminCmdContext.getCallingLockId())) {
         additionalProps.put(CALLING_LOCK_ID_HEADER, adminCmdContext.getCallingLockId());
+      }
+      // MODIFYCOLLECTION waits for message keys to appear in the collection state, and a routed
+      // CREATEALIAS stores them as alias properties
+      if (adminCmdContext.getAction() != MODIFYCOLLECTION
+          && adminCmdContext.getAction() != CREATEALIAS) {
+        CollApiCmds.TraceAwareCommand.injectTraceContext(additionalProps);
       }
       m = m.plus(additionalProps);
       if (adminCmdContext.getAsyncId() != null) {
@@ -753,7 +760,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
     DISTRIBUTEDAPIPROCESSING_OP(
         DISTRIBUTEDAPIPROCESSING,
         (req, rsp, h) -> {
-          NamedList<Object> results = new NamedList<>();
+          NamedList<Object> results = new SimpleOrderedMap<>();
           boolean isDistributedApi =
               h.coreContainer.getZkController().getDistributedCommandRunner().isPresent();
           results.add("isDistributedApi", isDistributedApi);
@@ -982,7 +989,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
                       listCollectionSnapshotsAPI.listSnapshots(
                           req.getParams().get(COLLECTION_PROP)));
 
-          NamedList<Object> snapshots = new NamedList<>();
+          NamedList<Object> snapshots = new SimpleOrderedMap<>();
           for (var meta : response.snapshots.values()) {
             final var metaTyped = new CollectionSnapshotMetaData(meta);
             snapshots.add(metaTyped.getName(), metaTyped.toNamedList());
