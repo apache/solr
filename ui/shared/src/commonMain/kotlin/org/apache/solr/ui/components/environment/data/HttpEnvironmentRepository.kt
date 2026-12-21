@@ -35,8 +35,8 @@ class HttpEnvironmentRepository(
     private val httpClient: HttpClient,
 ) : EnvironmentRepository {
 
-    private val systemApi = SystemApi("/api", httpClient)
-    private val nodeApi = NodeApi("/api", httpClient)
+    private val systemApi = SystemApi("api", httpClient)
+    private val nodeApi = NodeApi("api", httpClient)
 
     override suspend fun getSystemData(): Result<SystemData> {
         val response = systemApi.getNodeSystemInfo()

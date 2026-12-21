@@ -18,13 +18,8 @@
 package org.apache.solr.ui.components.auth.data
 
 import io.ktor.client.HttpClient
-import io.ktor.client.plugins.timeout
 import io.ktor.client.request.basicAuth
-import io.ktor.http.HttpStatusCode
-import org.apache.solr.client.apis.SystemApi
 import org.apache.solr.ui.components.auth.repository.BasicAuthRepository
-import org.apache.solr.ui.errors.UnauthorizedException
-import org.apache.solr.ui.errors.UnknownResponseException
 
 /**
  * HTTP repository implementation for basic authentication.
@@ -36,21 +31,5 @@ class HttpBasicAuthRepository(private val httpClient: HttpClient) : BasicAuthRep
     override suspend fun authenticate(
         username: String,
         password: String,
-    ): Result<Unit> {
-        // Use the same path that was used for the connection establishment that returned 401.
-        val response = SystemApi("/api", httpClient).getNodeSystemInfo {
-            timeout { connectTimeoutMillis = 5000 }
-            basicAuth(username, password)
-        }
-
-        return when (response.status) {
-            HttpStatusCode.OK.value -> Result.success(Unit)
-
-            HttpStatusCode.Unauthorized.value -> {
-                Result.failure(UnauthorizedException(message = "Invalid Credentials"))
-            }
-
-            else -> Result.failure(UnknownResponseException(response.response))
-        }
-    }
+    ): Result<Unit> = verifySolrCredentials(httpClient) { basicAuth(username, password) }
 }

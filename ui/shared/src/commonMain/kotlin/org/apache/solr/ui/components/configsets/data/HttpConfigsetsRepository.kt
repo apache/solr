@@ -25,7 +25,7 @@ import org.apache.solr.ui.domain.Configset
 import org.apache.solr.ui.domain.PickedFile
 
 class HttpConfigsetsRepository(private val httpClient: HttpClient) : ConfigsetsRepository {
-    private val configsetsApi = ConfigsetsApi("/api", httpClient)
+    private val configsetsApi = ConfigsetsApi("api", httpClient)
 
     override suspend fun createConfigset(name: String, baseConfigset: String?): Result<Configset> {
         val response = configsetsApi.cloneExistingConfigSet(

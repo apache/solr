@@ -17,16 +17,11 @@
 
 package org.apache.solr.ui.components.environment.data
 
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
+import org.apache.solr.client.infrastructure.ApiClient
 import org.apache.solr.client.models.NodeSystemResponse
 import org.apache.solr.client.models.Vendor
-
-private val systemInformationJson = Json {
-    ignoreUnknownKeys = true
-    allowSpecialFloatingPointValues = true
-}
 
 /** Converts the API response to the environment values displayed by the UI. */
 internal fun NodeSystemResponse.toSystemData() = SystemData(
@@ -84,7 +79,7 @@ internal fun NodeSystemResponse.toSystemData() = SystemData(
     } ?: JvmData(),
     security = SecurityConfig(tls = security?.tls ?: false),
     system = system?.let {
-        systemInformationJson.decodeFromJsonElement<SystemInformation>(JsonObject(it))
+        ApiClient.JSON_DEFAULT.decodeFromJsonElement<SystemInformation>(JsonObject(it))
     } ?: SystemInformation(),
 )
 

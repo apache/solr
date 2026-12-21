@@ -20,6 +20,7 @@ package org.apache.solr.ui.components.auth.data
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.auth.providers.BearerTokens
 import io.ktor.client.plugins.timeout
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.bearerAuth
 import io.ktor.http.HttpStatusCode
 import org.apache.solr.client.apis.SystemApi
@@ -30,14 +31,20 @@ import org.apache.solr.ui.errors.UnknownResponseException
 internal suspend fun verifySolrAccessToken(
     httpClient: HttpClient,
     tokens: BearerTokens,
-): Result<BearerTokens> {
-    val response = SystemApi("/api", httpClient).getNodeSystemInfo {
+): Result<BearerTokens> = verifySolrCredentials(httpClient) { bearerAuth(tokens.accessToken) }.map { tokens }
+
+/** Verifies the credentials applied by [authenticate] against the Solr node. */
+internal suspend fun verifySolrCredentials(
+    httpClient: HttpClient,
+    authenticate: HttpRequestBuilder.() -> Unit,
+): Result<Unit> {
+    val response = SystemApi("api", httpClient).getNodeSystemInfo {
         timeout { connectTimeoutMillis = 5000 }
-        bearerAuth(tokens.accessToken)
+        authenticate()
     }.response
 
     return when (response.status) {
-        HttpStatusCode.OK -> Result.success(tokens)
+        HttpStatusCode.OK -> Result.success(Unit)
         HttpStatusCode.Unauthorized -> Result.failure(UnauthorizedException(message = "Invalid Credentials"))
         else -> Result.failure(UnknownResponseException(response))
     }

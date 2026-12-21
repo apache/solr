@@ -174,7 +174,7 @@ class HttpRepositoriesTest {
     fun `Solr bearer verification sends token per request and retains status errors`() = runTest {
         val engine = createMockEngine(
             { request ->
-                assertEquals("https://solr.example:9443/api/node/system", request.url.toString())
+                assertEquals("https://solr.example:9443/solr-proxy/api/node/system", request.url.toString())
                 assertEquals("Bearer first", request.headers["Authorization"])
                 assertEquals(5000L, request.getCapabilityOrNull(HttpTimeoutCapability)?.connectTimeoutMillis)
                 respond("not JSON")
@@ -185,7 +185,7 @@ class HttpRepositoriesTest {
             },
             { respond("not JSON", HttpStatusCode.BadGateway) },
         )
-        HttpClient(engine) { install(HttpTimeout); defaultRequest { url("https://solr.example:9443/solr/ui/") } }.use {
+        HttpClient(engine) { install(HttpTimeout); defaultRequest { url("https://solr.example:9443/solr-proxy/") } }.use {
             val tokens = BearerTokens("first", "refresh")
             assertEquals(tokens, verifySolrAccessToken(it, tokens).getOrThrow())
             assertIs<UnauthorizedException>(verifySolrAccessToken(it, BearerTokens("second", null)).exceptionOrNull())

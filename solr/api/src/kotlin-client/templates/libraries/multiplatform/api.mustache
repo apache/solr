@@ -25,15 +25,9 @@ import {{packageName}}.infrastructure.*
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.http.encodeURLPathPart
 import io.ktor.client.HttpClient
-import io.ktor.client.request.forms.formData
-import io.ktor.http.ParametersBuilder
-import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.ContentType
-import io.ktor.http.content.PartData
 import kotlinx.serialization.*
-import kotlinx.serialization.descriptors.*
-import kotlinx.serialization.encoding.*
 
 {{#operations}}
 {{#nonPublicApi}}internal {{/nonPublicApi}}{{^nonPublicApi}}{{#explicitApi}}public {{/explicitApi}}{{/nonPublicApi}}open class {{classname}}(
@@ -71,55 +65,7 @@ import kotlinx.serialization.encoding.*
     {{/returnType}}
     {{^nonPublicApi}}{{#explicitApi}}public {{/explicitApi}}{{/nonPublicApi}}open suspend fun {{operationId}}({{#allParams}}{{{paramName}}}: {{#isEnum}}{{#isContainer}}kotlin.collections.List<{{enumName}}{{operationIdCamelCase}}>{{/isContainer}}{{^isContainer}}{{enumName}}{{operationIdCamelCase}}{{/isContainer}}{{/isEnum}}{{^isEnum}}{{#isBinary}}kotlin.ByteArray{{/isBinary}}{{^isBinary}}{{{dataType}}}{{/isBinary}}{{/isEnum}}{{#required}}{{#defaultValue}} = {{^isNumber}}{{#isEnum}}{{enumName}}{{operationIdCamelCase}}.{{&enumDefaultValue}}{{/isEnum}}{{^isEnum}}{{{defaultValue}}}{{/isEnum}}{{/isNumber}}{{#isNumber}}{{{defaultValue}}}.toDouble(){{/isNumber}}{{/defaultValue}}{{/required}}{{^required}}?{{#defaultValue}} = {{^isNumber}}{{#isEnum}}{{enumName}}{{operationIdCamelCase}}.{{&enumDefaultValue}}{{/isEnum}}{{^isEnum}}{{{defaultValue}}}{{/isEnum}}{{/isNumber}}{{#isNumber}}{{{defaultValue}}}.toDouble(){{/isNumber}}{{/defaultValue}}{{^defaultValue}} = null{{/defaultValue}}{{/required}}{{^-last}}, {{/-last}}{{/allParams}}{{#hasParams}}, {{/hasParams}}requestBuilder: HttpRequestBuilder.() -> Unit = {}): HttpResponse<{{#returnProperty.isBinary}}kotlin.ByteArray{{/returnProperty.isBinary}}{{^returnProperty.isBinary}}{{{returnType}}}{{^returnType}}Unit{{/returnType}}{{/returnProperty.isBinary}}> {
 
-        val localVariableBody = {{#hasBodyParam}}{{#bodyParam}}{{{paramName}}}{{/bodyParam}}{{/hasBodyParam}}
-            {{^hasBodyParam}}
-            {{#hasFormParams}}
-            {{#isMultipart}}
-            formData {
-                {{#formParams}}
-                {{#isArray}}
-                {{{paramName}}}?.onEach {
-                    {{#isFile}}append(it){{/isFile}}{{^isFile}}append("{{{baseName}}}", it.toString()){{/isFile}}
-                }
-                {{/isArray}}
-                {{^isArray}}
-                {{#isFile}}
-                {{{paramName}}}?.apply { append({{{baseName}}}) }
-                {{/isFile}}
-                {{^isFile}}
-                {{#isPrimitiveType}}
-                {{#isString}}
-                {{{paramName}}}?.apply { append("{{{baseName}}}", {{{paramName}}}) }
-                {{/isString}}
-                {{^isString}}
-                {{{paramName}}}?.apply { append("{{{baseName}}}", {{{paramName}}}.toString()) }
-                {{/isString}}
-                {{/isPrimitiveType}}
-                {{^isPrimitiveType}}
-                {{#isEnumOrRef}}
-                {{{paramName}}}?.apply { append("{{{baseName}}}", {{{paramName}}}.value.toString()) }
-                {{/isEnumOrRef}}
-                {{^isEnumOrRef}}
-                {{{paramName}}}?.apply { append("{{{baseName}}}", ApiClient.JSON_DEFAULT.encodeToString({{{dataType}}}.serializer(), {{{paramName}}})) }
-                {{/isEnumOrRef}}
-                {{/isPrimitiveType}}
-                {{/isFile}}
-                {{/isArray}}
-                {{/formParams}}
-            }
-            {{/isMultipart}}
-            {{^isMultipart}}
-            ParametersBuilder().also {
-                {{#formParams}}
-                {{{paramName}}}?.apply { it.append("{{{baseName}}}", {{{paramName}}}.toString()) }
-                {{/formParams}}
-            }.build()
-            {{/isMultipart}}
-            {{/hasFormParams}}
-            {{^hasFormParams}}
-            io.ktor.client.utils.EmptyContent
-            {{/hasFormParams}}
-            {{/hasBodyParam}}
+        val localVariableBody = {{#bodyParam}}{{{paramName}}}{{/bodyParam}}{{^hasBodyParam}}io.ktor.client.utils.EmptyContent{{/hasBodyParam}}
 
         val localVariableQuery = mutableMapOf<String, List<String>>(){{#queryParams}}
         {{{paramName}}}?.apply { localVariableQuery["{{baseName}}"] = {{#isContainer}}toMultiValue(this, "{{collectionFormat}}"){{/isContainer}}{{^isContainer}}listOf({{^isEnumOrRef}}"${{{paramName}}}"{{/isEnumOrRef}}{{#isEnumOrRef}}"${ {{paramName}}.value }"{{/isEnumOrRef}}){{/isContainer}} }{{/queryParams}}
@@ -134,7 +80,7 @@ import kotlinx.serialization.encoding.*
             requiresAuthentication = {{#hasAuthMethods}}true{{/hasAuthMethods}}{{^hasAuthMethods}}false{{/hasAuthMethods}},
         )
 
-        return {{#hasBodyParam}}jsonRequest{{/hasBodyParam}}{{^hasBodyParam}}{{#hasFormParams}}{{#isMultipart}}multipartFormRequest{{/isMultipart}}{{^isMultipart}}urlEncodedFormRequest{{/isMultipart}}{{/hasFormParams}}{{^hasFormParams}}request{{/hasFormParams}}{{/hasBodyParam}}(
+        return {{#hasBodyParam}}jsonRequest{{/hasBodyParam}}{{^hasBodyParam}}request{{/hasBodyParam}}(
             localVariableConfig,
             localVariableBody,
             requestBuilder

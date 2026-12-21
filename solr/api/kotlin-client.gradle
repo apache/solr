@@ -58,7 +58,7 @@ tasks.register('prepareKotlinOpenApiSpec') {
     spec.servers = [[url: 'http://localhost:8983/api']]
     def target = kotlinSpec.get().asFile
     target.parentFile.mkdirs()
-    target.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(spec)) + '\n'
+    target.text = groovy.json.JsonOutput.toJson(spec)
   }
 }
 
@@ -78,7 +78,7 @@ tasks.named('buildKotlinClient') {
   generateModelTests.set(false)
   globalProperties.set([apis: '', models: '',
       supportingFiles: ['ApiClient.kt', 'HttpResponse.kt', 'RequestConfig.kt', 'RequestMethod.kt',
-                       'ApiAbstractions.kt', 'PartConfig.kt', 'OctetByteArray.kt', 'Base64ByteArray.kt'].join(','),
+                       'ApiAbstractions.kt'].join(','),
       apiDocs: 'false', modelDocs: 'false'])
   configOptions.set([dateLibrary: 'string',
                      omitGradleWrapper: 'true', hideGenerationTimestamp: 'true'])
@@ -95,15 +95,17 @@ tasks.named('buildKotlinClient') {
     }
     mappings
   })
-  doFirst { delete(kotlinClient) }
+  cleanupOutput.set(true)
 }
 
 // Verify coverage against the source specification so newly added APIs cannot be silently omitted.
 tasks.register('verifyKotlinClientCoverage') {
   dependsOn tasks.named('buildKotlinClient')
+  def marker = layout.buildDirectory.file('kotlin-client-coverage-verified.txt')
   inputs.file(openApiSpecFile)
   inputs.file(kotlinSpec)
   inputs.dir(kotlinClient)
+  outputs.file(marker)
   doLast {
     def spec = new groovy.json.JsonSlurper().parse(file(openApiSpecFile))
     def expected = []
@@ -123,6 +125,7 @@ tasks.register('verifyKotlinClientCoverage') {
         prepared.components.schemas.keySet() != spec.components.schemas.keySet()) {
       throw new GradleException('Kotlin generation must retain every OpenAPI path and schema')
     }
+    marker.get().asFile.text = 'verified'
   }
 }
 tasks.named('check') { dependsOn tasks.named('verifyKotlinClientCoverage') }
