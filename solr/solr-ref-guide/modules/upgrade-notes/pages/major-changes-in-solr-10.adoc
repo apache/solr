@@ -192,6 +192,11 @@ This affects fields such as `jvm.jmx.startTime` in `GET /api/node/system`, core 
 Clients that read these fields as numbers need to parse them as dates instead.
 SolrJ's v2 response classes already handle both formats.
 
+`GET /api/cores/{coreName}/replication` likewise returns the follower's `nextExecutionAt`, `currentDate`, `indexReplicatedAt`, `indexReplicatedAtList`, `replicationFailedAt`, `replicationFailedAtList`, `confFilesReplicatedAt` and `replicationStartTime` as ISO-8601 strings instead of text such as `Sat Mar 03 11:00:00 CET 2012`.
+When polling is disabled, `nextExecutionAt` is omitted rather than set to `Polling disabled`; check `isPollingDisabled` instead.
+In SolrJ, these `ReplicationDetailsResponse.FollowerDetails` fields change from `String` to `Date`.
+The v1 `command=details` response is unchanged.
+
 === Delete-by-Query Deletes Nested Descendants
 
 When the schema has the `\_nest_path_` field, a delete-by-query now also deletes all nested descendants of the documents it matches, at any depth.

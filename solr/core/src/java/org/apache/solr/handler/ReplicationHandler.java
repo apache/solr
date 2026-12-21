@@ -58,6 +58,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -357,6 +358,12 @@ public class ReplicationHandler extends RequestHandlerBase
       @SuppressWarnings("unchecked")
       final var details = (NamedList<Object>) rsp.getValues().get(CMD_DETAILS);
       details.setVal(details.indexOf(CMD_SHOW_COMMITS, 0), getCommits());
+      final int followerIdx = details.indexOf("follower", 0);
+      if (followerIdx >= 0) {
+        @SuppressWarnings("unchecked")
+        final var follower = (NamedList<Object>) details.getVal(followerIdx);
+        details.setVal(followerIdx, toV1FollowerDetails(follower));
+      }
     } else if (CMD_ENABLE_REPL.equalsIgnoreCase(command)) {
       setReplicationEnabled(true);
       rsp.add(STATUS, OK_STATUS);
@@ -1004,15 +1011,12 @@ public class ReplicationHandler extends RequestHandlerBase
       if (getPollInterval() != null) {
         follower.pollInterval = getPollInterval();
       }
-      Date nextScheduled = getNextScheduledExecTime();
-      if (nextScheduled != null && !isPollingDisabled()) {
-        follower.nextExecutionAt = nextScheduled.toString();
-      } else if (isPollingDisabled()) {
-        follower.nextExecutionAt = "Polling disabled";
+      if (!isPollingDisabled()) {
+        follower.nextExecutionAt = getNextScheduledExecTime();
       }
       addReplicationProperties(follower, props);
 
-      follower.currentDate = new Date().toString();
+      follower.currentDate = new Date();
       follower.isPollingDisabled = isPollingDisabled();
       boolean isReplicating = isReplicating();
       follower.isReplicating = isReplicating;
@@ -1067,10 +1071,7 @@ public class ReplicationHandler extends RequestHandlerBase
 
           long estimatedTimeRemaining = 0;
 
-          Date replicationStartTimeStamp = fetcher.getReplicationStartTimeStamp();
-          if (replicationStartTimeStamp != null) {
-            follower.replicationStartTime = replicationStartTimeStamp.toString();
-          }
+          follower.replicationStartTime = fetcher.getReplicationStartTimeStamp();
           long elapsed = fetcher.getReplicationTimeElapsed();
           follower.timeElapsed = elapsed + "s";
 
@@ -1104,20 +1105,56 @@ public class ReplicationHandler extends RequestHandlerBase
     return new ReplicationDetailsResponse(details);
   }
 
+  /** Fields that precede {@code nextExecutionAt} in {@link FollowerDetails}. */
+  private static final Set<String> FIELDS_BEFORE_NEXT_EXECUTION =
+      Set.of("leaderDetails", "ERROR", "leaderUrl", "pollInterval");
+
+  /**
+   * V1's command=details renders follower dates as {@link Date#toString()} and reports disabled
+   * polling as a {@code nextExecutionAt} of "Polling disabled", while the v2 API returns ISO-8601
+   * dates and omits {@code nextExecutionAt}.
+   */
+  private static NamedList<Object> toV1FollowerDetails(NamedList<Object> follower) {
+    final boolean pollingDisabled = "true".equals(follower.get("isPollingDisabled"));
+    final NamedList<Object> v1 = new SimpleOrderedMap<>();
+    boolean nextExecutionAdded = !pollingDisabled;
+    for (Map.Entry<String, Object> entry : follower) {
+      if (!nextExecutionAdded && !FIELDS_BEFORE_NEXT_EXECUTION.contains(entry.getKey())) {
+        v1.add(NEXT_EXECUTION_AT, "Polling disabled");
+        nextExecutionAdded = true;
+      }
+      v1.add(entry.getKey(), toV1DateString(entry.getValue()));
+    }
+    if (!nextExecutionAdded) {
+      v1.add(NEXT_EXECUTION_AT, "Polling disabled");
+    }
+    return v1;
+  }
+
+  private static Object toV1DateString(Object value) {
+    if (value instanceof Date date) {
+      return date.toString();
+    }
+    if (value instanceof List<?> list && !list.isEmpty() && list.get(0) instanceof Date) {
+      return list.stream().map(Object::toString).toList();
+    }
+    return value;
+  }
+
   @SuppressWarnings("unchecked")
   private void addReplicationProperties(FollowerDetails followerDetails, Properties props) {
     addVal(
-        v -> followerDetails.indexReplicatedAt = (String) v,
+        v -> followerDetails.indexReplicatedAt = (Date) v,
         IndexFetcher.INDEX_REPLICATED_AT,
         props,
         Date.class);
     addVal(
-        v -> followerDetails.indexReplicatedAtList = (List<String>) v,
+        v -> followerDetails.indexReplicatedAtList = (List<Date>) v,
         IndexFetcher.INDEX_REPLICATED_AT_LIST,
         props,
         List.class);
     addVal(
-        v -> followerDetails.replicationFailedAtList = (List<String>) v,
+        v -> followerDetails.replicationFailedAtList = (List<Date>) v,
         IndexFetcher.REPLICATION_FAILED_AT_LIST,
         props,
         List.class);
@@ -1137,7 +1174,7 @@ public class ReplicationHandler extends RequestHandlerBase
         props,
         Integer.class);
     addVal(
-        v -> followerDetails.confFilesReplicatedAt = (String) v,
+        v -> followerDetails.confFilesReplicatedAt = (Date) v,
         IndexFetcher.CONF_FILES_REPLICATED_AT,
         props,
         Date.class);
@@ -1152,7 +1189,7 @@ public class ReplicationHandler extends RequestHandlerBase
         props,
         Integer.class);
     addVal(
-        v -> followerDetails.replicationFailedAt = (String) v,
+        v -> followerDetails.replicationFailedAt = (Date) v,
         IndexFetcher.REPLICATION_FAILED_AT,
         props,
         Date.class);
@@ -1188,16 +1225,15 @@ public class ReplicationHandler extends RequestHandlerBase
     if (s == null || s.trim().length() == 0) return null;
     if (clzz == Date.class) {
       try {
-        long l = Long.parseLong(s);
-        return new Date(l).toString();
+        return new Date(Long.parseLong(s));
       } catch (NumberFormatException e) {
         return null;
       }
     } else if (clzz == List.class) {
       String[] ss = s.split(",");
-      List<String> l = new ArrayList<>();
+      List<Date> l = new ArrayList<>();
       for (String s1 : ss) {
-        l.add(new Date(Long.parseLong(s1)).toString());
+        l.add(new Date(Long.parseLong(s1)));
       }
       return l;
     } else if (clzz == Long.class) {
