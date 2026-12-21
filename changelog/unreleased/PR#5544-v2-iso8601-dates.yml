@@ -1,0 +1,10 @@
+# See https://github.com/apache/solr/blob/main/dev-docs/changelog.adoc
+title: >
+  V2 API JSON responses now return dates as ISO-8601 UTC strings, matching the v1 API and the OpenAPI specification, instead of epoch milliseconds.
+  Clients that read v2 date fields such as `jvm.jmx.startTime` as numbers need to parse them as dates.
+type: changed
+authors:
+  - name: Eric Pugh
+links:
+  - name: PR#5544
+    url: https://github.com/apache/solr/pull/5544
