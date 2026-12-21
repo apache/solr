@@ -1015,13 +1015,14 @@ public class ReplicationHandler extends RequestHandlerBase
       if (getPollInterval() != null) {
         follower.pollInterval = getPollInterval();
       }
-      if (!isPollingDisabled()) {
+      final boolean pollingDisabled = isPollingDisabled();
+      if (!pollingDisabled) {
         follower.nextExecutionAt = getNextScheduledExecTime();
       }
       addReplicationProperties(follower, props);
 
       follower.currentDate = new Date();
-      follower.isPollingDisabled = isPollingDisabled();
+      follower.isPollingDisabled = pollingDisabled;
       boolean isReplicating = isReplicating();
       follower.isReplicating = isReplicating;
       if (isReplicating) {
