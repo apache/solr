@@ -92,6 +92,73 @@ public class ExitableDirectoryReaderTest extends SolrTestCaseJ4 {
         callCounts.get(callerExpr) >= maxCount);
   }
 
+  /** Indexes docs with num_i equal to the id, in two segments: ids 0-49, then ids 50-99. */
+  private static void createTwoSegmentIndex() {
+    for (int i = 0; i < NUM_DOCS; i++) {
+      assertU(adoc("id", Integer.toString(i), "num_i", Integer.toString(i)));
+      if (i == NUM_DOCS / 2 - 1) {
+        assertU(commit());
+      }
+    }
+    assertU(commit());
+  }
+
+  /**
+   * Without a reranker, a limit reached while the main query reads doc values returns partial
+   * results with no documents: QueryComponent drops the documents collected before the limit.
+   */
+  @Test
+  public void testDocValuesLimitWhileCollecting() throws Exception {
+    initCore("solrconfig-delaying-component.xml", "schema_latest.xml");
+    createTwoSegmentIndex();
+    String[] params = {"q", "{!cache=false}*:*", "sort", "num_i desc", "fl", "id", "rows", "5"};
+    assertJQ(req(params), assertionString, "/response/docs/[0]/id=='99'");
+
+    // the doc values check in the first segment passes; the one in the second segment trips
+    CallerSpecificQueryLimit queryLimit =
+        new CallerSpecificQueryLimit(Set.of("ExitableFilterAtomicReader:1"));
+    TestInjection.queryTimeout = queryLimit;
+    assertJQ(req(params), "/responseHeader/partialResults==true", "/response/numFound==0");
+    assertFalse(
+        "the limit should have tripped in ExitableDirectoryReader",
+        queryLimit.getCallerMatcher().getTrippedBy().isEmpty());
+
+    assertJQ(
+        req(params, "partialResults", "false"),
+        "/responseHeader/partialResults=='omitted'",
+        "/response/numFound==0");
+  }
+
+  /**
+   * A limit reached while the rerank query reads doc values returns partial results with no
+   * documents, as without a reranker, instead of an error.
+   */
+  @Test
+  public void testDocValuesLimitWhileReRanking() throws Exception {
+    initCore("solrconfig-delaying-component.xml", "schema_latest.xml");
+    createTwoSegmentIndex();
+    // the main query reads no doc values, so only the rerank query reaches the limit
+    CallerSpecificQueryLimit queryLimit =
+        new CallerSpecificQueryLimit(Set.of("ExitableFilterAtomicReader"));
+    TestInjection.queryTimeout = queryLimit;
+    String[] params = {
+      "q", "*:*",
+      "rq", "{!rerank reRankQuery=$rqq reRankDocs=10}",
+      "rqq", "{!func}field(num_i)",
+      "fl", "id",
+      "rows", "5"
+    };
+    assertJQ(req(params), "/responseHeader/partialResults==true", "/response/numFound==0");
+    assertFalse(
+        "the limit should have tripped in ExitableDirectoryReader",
+        queryLimit.getCallerMatcher().getTrippedBy().isEmpty());
+
+    assertJQ(
+        req(params, "partialResults", "false"),
+        "/responseHeader/partialResults=='omitted'",
+        "/response/numFound==0");
+  }
+
   /**
    * Checks that a custom {@link Similarity} configured on the core is honored when scoring with
    * query limits enabled (Regression test for SOLR-18305).
