@@ -568,6 +568,140 @@ public class BaseTestRuleBasedAuthorizationPlugin extends SolrTestCaseJ4 {
         customRules);
   }
 
+  @Test
+  public void testWildcardPathAppliesWhenExactPathPermissionDoesNotMatch() {
+    setUserRole("lister", "lister");
+    setUserRole("boss", "admin");
+    setPermissions(
+        "{name:list-collections, collection:null, path:'/admin/collections', params:{action:LIST}, role:lister}",
+        "{name:admin-all, collection:null, path:'/admin/*', role:admin}");
+
+    checkCollectionsAdminRequest("lister", "LIST", STATUS_OK);
+    checkCollectionsAdminRequest("lister", "DELETE", FORBIDDEN);
+    checkCollectionsAdminRequest("lister", "CREATE", FORBIDDEN);
+    checkCollectionsAdminRequest("boss", "DELETE", STATUS_OK);
+    checkCollectionsAdminRequest(null, "DELETE", PROMPT_FOR_CREDENTIALS);
+  }
+
+  @Test
+  public void testExactPathPermissionDeclaredAfterWildcardIsKept() {
+    setUserRole("lister", "lister");
+    setPermissions(
+        "{name:admin-all, collection:null, path:'/admin/*', role:admin}",
+        "{name:list-collections, collection:null, path:'/admin/collections', params:{action:LIST}, role:lister}");
+
+    checkCollectionsAdminRequest("lister", "LIST", STATUS_OK);
+    checkCollectionsAdminRequest("lister", "DELETE", FORBIDDEN);
+  }
+
+  @Test
+  public void testLongestWildcardPrefixIsCheckedFirst() {
+    setUserRole("lister", "lister");
+    setUserRole("boss", "admin");
+    setPermissions(
+        "{name:admin-all, collection:null, path:'/admin/*', role:admin}",
+        "{name:collections-all, collection:null, path:'/admin/collections/*', role:lister}");
+
+    checkAdminRequest("lister", "/admin/collections/foo", new CollectionsHandler(), STATUS_OK);
+    checkAdminRequest("lister", "/admin/cores", new CoreAdminHandler(), FORBIDDEN);
+    checkAdminRequest("boss", "/admin/cores", new CoreAdminHandler(), STATUS_OK);
+  }
+
+  @Test
+  public void testBareStarPathAppliesToAllPaths() {
+    setUserRole("lister", "lister");
+    setUserRole("boss", "admin");
+    setPermissions(
+        "{name:list-collections, collection:null, path:'/admin/collections', params:{action:LIST}, role:lister}",
+        "{name:lockdown, collection:null, path:'*', role:admin}");
+
+    checkCollectionsAdminRequest("lister", "LIST", STATUS_OK);
+    checkCollectionsAdminRequest("lister", "DELETE", FORBIDDEN);
+    checkAdminRequest("lister", "/admin/cores", new CoreAdminHandler(), FORBIDDEN);
+    checkAdminRequest("boss", "/admin/cores", new CoreAdminHandler(), STATUS_OK);
+  }
+
+  @Test
+  public void testWildcardMatchesOnPathSegmentBoundary() {
+    setUserRole("lister", "lister");
+    setPermissions(
+        "{name:open, collection:null, path:'/admin/c/*', role:null}",
+        "{name:admin-all, collection:null, path:'/admin/*', role:admin}");
+
+    checkAdminRequest("lister", "/admin/c", new CollectionsHandler(), STATUS_OK);
+    checkAdminRequest("lister", "/admin/c/x", new CollectionsHandler(), STATUS_OK);
+    checkAdminRequest("lister", "/admin/cores", new CoreAdminHandler(), FORBIDDEN);
+    checkAdminRequest("lister", "/admin", new CollectionsHandler(), FORBIDDEN);
+  }
+
+  @Test
+  public void testExactPathAlongsideWildcardWithSamePrefix() {
+    setUserRole("lister", "lister");
+    setPermissions(
+        "{name:admin-all, collection:null, path:'/admin/*', role:admin}",
+        "{name:admin-list, collection:null, path:'/admin', params:{action:LIST}, role:lister}");
+
+    checkAdminRequest("lister", "/admin", new CollectionsHandler(), "LIST", STATUS_OK);
+    checkAdminRequest("lister", "/admin", new CollectionsHandler(), "DELETE", FORBIDDEN);
+  }
+
+  @Test
+  public void testCollectionScopedWildcard() {
+    setUserRole("lister", "lister");
+    setPermissions(
+        "{name:mycoll-schema-read, collection:mycoll, path:'/schema', method:GET, role:lister}",
+        "{name:mycoll-all, collection:mycoll, path:'/*', role:admin}");
+
+    checkSchemaRequest("mycoll", "GET", STATUS_OK);
+    checkSchemaRequest("mycoll", "POST", FORBIDDEN);
+    checkSchemaRequest("othercoll", "POST", STATUS_OK);
+  }
+
+  private void checkSchemaRequest(String collection, String method, int expected) {
+    checkRules(
+        Map.of(
+            "resource",
+            "/schema",
+            "httpMethod",
+            method,
+            "userPrincipal",
+            "lister",
+            "requestType",
+            RequestType.UNKNOWN,
+            "collectionRequests",
+            collection,
+            "handler",
+            new SchemaHandler()),
+        expected);
+  }
+
+  private void setPermissions(String... permissions) {
+    List<Object> list = new ArrayList<>();
+    for (String p : permissions) list.add(Utils.fromJSONString(p));
+    rules.put("permissions", list);
+  }
+
+  private void checkCollectionsAdminRequest(String user, String action, int expected) {
+    checkAdminRequest(user, "/admin/collections", new CollectionsHandler(), action, expected);
+  }
+
+  private void checkAdminRequest(
+      String user, String resource, SolrRequestHandler handler, int expected) {
+    checkAdminRequest(user, resource, handler, "LIST", expected);
+  }
+
+  private void checkAdminRequest(
+      String user, String resource, SolrRequestHandler handler, String action, int expected) {
+    Map<String, Object> values = new HashMap<>();
+    values.put("resource", resource);
+    values.put("httpMethod", "GET");
+    values.put("requestType", RequestType.ADMIN);
+    values.put("handler", handler);
+    values.put("params", new MapSolrParams(Map.of("action", action)));
+    if (user != null) values.put("userPrincipal", user);
+    checkRules(values, expected);
+  }
+
   /*
    * RuleBasedAuthorizationPlugin handles requests differently based on whether the underlying handler implements
    * PermissionNameProvider or not.  If this test fails because UpdateRequestHandler stops implementing
