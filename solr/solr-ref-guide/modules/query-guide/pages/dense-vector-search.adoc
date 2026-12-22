@@ -1190,7 +1190,7 @@ The default is `1`.
 The degrees of the graph are derived from `cuvsHnswM`.
 
 The `cagra_hnsw` algorithm needs `vectorEncoding="FLOAT32"`, which is the default.
-Indexing `BYTE` vectors with it on a GPU fails.
+A core whose schema combines it with `BYTE` does not load, even without a GPU.
 
 If Solr can't use a GPU, for example because the native libraries are missing, it logs a warning and builds the graphs on the CPU.
 

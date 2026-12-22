@@ -24,6 +24,7 @@ import org.apache.lucene.codecs.FilterCodec;
 import org.apache.lucene.codecs.KnnVectorsFormat;
 import org.apache.lucene.codecs.lucene104.Lucene104Codec;
 import org.apache.lucene.codecs.perfield.PerFieldKnnVectorsFormat;
+import org.apache.lucene.index.VectorEncoding;
 import org.apache.lucene.index.VectorSimilarityFunction;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.util.NamedList;
@@ -71,6 +72,17 @@ public class CuVSCodec extends FilterCodec {
    * neighbors per node than the M recorded in its segment allows, which merges on the CPU rely on.
    */
   static AcceleratedHNSWParams buildParams(DenseVectorField vectorType) {
+    // The GPU writer fails on other encodings, in a flush or merge, which closes the IndexWriter
+    if (vectorType.getVectorEncoding() != VectorEncoding.FLOAT32) {
+      throw new SolrException(
+          SolrException.ErrorCode.SERVER_ERROR,
+          "fieldType '"
+              + vectorType.getTypeName()
+              + "': knnAlgorithm '"
+              + DenseVectorField.CAGRA_HNSW_ALGORITHM
+              + "' supports only vectorEncoding FLOAT32, not "
+              + vectorType.getVectorEncoding());
+    }
     try {
       return new AcceleratedHNSWParams.Builder()
           .withStrategy(AcceleratedHNSWParams.Strategy.HEURISTIC)

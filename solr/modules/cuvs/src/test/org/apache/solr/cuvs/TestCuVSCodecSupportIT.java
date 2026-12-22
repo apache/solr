@@ -178,6 +178,18 @@ public class TestCuVSCodecSupportIT extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void testByteVectorsAreRejected() {
+    DenseVectorField type = new DenseVectorField();
+    type.init(
+        h.getCore().getLatestSchema(),
+        new HashMap<>(
+            Map.of(
+                "vectorDimension", "8", "knnAlgorithm", "cagra_hnsw", "vectorEncoding", "BYTE")));
+    SolrException e = expectThrows(SolrException.class, () -> CuVSCodec.buildParams(type));
+    assertTrue(e.getMessage(), e.getMessage().contains("supports only vectorEncoding FLOAT32"));
+  }
+
+  @Test
   public void testIndexAndSearch() throws IOException {
     SolrCore solrCore = h.getCore();
     assertTrue(solrCore.getCodec() instanceof CuVSCodec);
