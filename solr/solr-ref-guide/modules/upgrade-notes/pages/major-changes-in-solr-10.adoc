@@ -152,7 +152,7 @@ Otherwise, pass `-z` with a host name the certificate covers that resolves to th
 
 For joining Solr nodes, add `-Dzookeeper.client.secure=true` to `SOLR_OPTS`; for command-line clients, add it to `SOLR_TOOL_OPTS`.
 With this explicit switch, ZooKeeper client TLS settings come from the existing client SSL settings (`javax.net.ssl.*` / `SOLR_SSL_CLIENT_*`, falling back to `SOLR_SSL_*`).
-See xref:getting-started:tutorial-securing-solr.adoc[] for a complete example.
+See xref:deployment-guide:enabling-ssl.adoc#zookeeper-connections-over-tls[ZooKeeper Connections over TLS] for details and xref:getting-started:tutorial-securing-solr.adoc[] for a complete example.
 
 HTTPS does not automatically enable TLS for clients connecting to an external ZooKeeper ensemble; that ensemble's configuration remains unchanged and must be managed independently.
 This change encrypts ZooKeeper client connections, not quorum or election traffic.

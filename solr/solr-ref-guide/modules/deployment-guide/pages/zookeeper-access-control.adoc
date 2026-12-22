@@ -49,7 +49,7 @@ Protecting ZooKeeper itself could mean many different things.
 ZooKeeper content basically lives persisted on disk and (partly) in memory of the ZooKeeper processes.
 *This section is not about protecting ZooKeeper data at storage or ZooKeeper process levels* - that's for ZooKeeper to deal with.
 *This section is also not about encrypting the ZooKeeper connection itself* - ACLs control who can read or write content once connected, they do not encrypt the connection.
-For TLS on ZooKeeper connections, see the note in the Examples section below, and xref:getting-started:tutorial-securing-solr.adoc[] for a walkthrough combining TLS and ACLs.
+For TLS on ZooKeeper connections, see xref:enabling-ssl.adoc#zookeeper-connections-over-tls[ZooKeeper Connections over TLS], and xref:getting-started:tutorial-securing-solr.adoc[] for a walkthrough combining TLS and ACLs.
 
 But this content is also available to "the outside" via the ZooKeeper API.
 Outside processes can connect to ZooKeeper and create/update/delete/read content.
@@ -240,16 +240,8 @@ authenticate with ZooKeeper via Kerberos.
 
 Below examples are for `digest` scheme.
 
-NOTE: These examples build `SOLR_ZK_CREDS_AND_ACLS` to control credentials and ACLs.
-Configure transport encryption separately: set `-Dzookeeper.client.secure=true` in `SOLR_OPTS` for joining Solr nodes and `SOLR_TOOL_OPTS` for CLI commands.
-With that explicit switch, Solr derives the ZooKeeper client TLS settings from the existing `javax.net.ssl.*` settings, populated by `SOLR_SSL_CLIENT_*` settings (falling back to `SOLR_SSL_*`).
-Hostname verification follows `SOLR_SSL_CHECK_PEER_NAME`.
-When embedded ZooKeeper starts with Solr HTTPS enabled, Solr secures its client listener with the HTTPS SSL settings and credential providers, in memory at startup, without rewriting `zoo.cfg`, creating password files, or editing the include file.
-Without `-z`, a node connects to its embedded ZooKeeper by IP address (`127.0.0.1` unless `SOLR_ZOOKEEPER_EMBEDDED_HOST` is set), so with peer name checking on (`SOLR_SSL_CHECK_PEER_NAME`, the default) the certificate must list that address as an IP subject alternative name.
-Otherwise, pass `-z` with a host name the certificate covers that resolves to that address.
-HTTPS alone does not enable TLS for an external ensemble or its clients; configure TLS on the ensemble independently.
-This covers ZooKeeper client connections, not quorum or election traffic.
-The server defaults to `ssl.clientAuth=none`; digest credentials and ACLs remain separate from TLS.
+NOTE: These examples build `SOLR_ZK_CREDS_AND_ACLS`, which controls credentials and ACLs only; do not add ZooKeeper TLS settings to it.
+To connect to a ZooKeeper that requires TLS, see xref:enabling-ssl.adoc#zookeeper-connections-over-tls[ZooKeeper Connections over TLS].
 
 * xref:#through-system-properties[System Properties]
 * xref:#through-a-file[Through a File]
