@@ -23,8 +23,7 @@
 
   <dataDir>${solr.data.dir:}</dataDir>
 
-  <directoryFactory name="DirectoryFactory"
-                    class="${directoryFactory:solr.NRTCachingDirectoryFactory}"/>
+  <directoryFactory class="${directoryFactory:solr.NRTCachingDirectoryFactory}"/>
   <schemaFactory class="ClassicIndexSchemaFactory"/>
 
   <luceneMatchVersion>${tests.luceneMatchVersion:LATEST}</luceneMatchVersion>
@@ -109,7 +108,7 @@
   </query>
 
   <updateRequestProcessorChain  name="mirrorUpdateChain" default="true">
-    <processor class="solr.MirroringUpdateRequestProcessorFactory">
+    <processor class="${solr.crossdc.processorFactory:solr.MirroringUpdateRequestProcessorFactory}">
       <bool name="enabled">${solr.crossdc.enabled:true}</bool>
       <bool name="indexUnmirrorableDocs">${solr.crossdc.indexUnmirrorableDocs:false}</bool>
       <str name="bootstrapServers">${solr.crossdc.bootstrapServers:}</str>

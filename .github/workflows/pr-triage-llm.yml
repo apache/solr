@@ -1,0 +1,159 @@
+name: PR Triage (LLM)
+
+# Once per PR, asks an LLM (via the ASF gateway, llm.apache.org) the yes/no
+# questions in .github/pr-triage/judgements.json (does this change warrant a
+# changelog entry, docs, ...?) and posts one comment comparing each verdict with
+# what the PR actually includes, highlighting mismatches. Advisory only: it never
+# fails the PR (no comment is posted if the model gives no usable answer), and once
+# it has commented it does not run again on later pushes.
+#
+# Runs from the default branch on completion of pr-signal.yml, so it has the secret even for
+# PRs from forks. The PR is only ever read through the API and handed to the model as text; no
+# PR code is checked out or executed. It skips PRs that already have its comment.
+# See https://infra.apache.org/github-actions-workflow-run.html
+#
+# Three jobs, so the one holding the LLM key has a read-only token, and the one
+# that can comment never sees the key or talks to the model.
+#
+# Setup: repository secret ASF_LLM_API_KEY (an automation key from
+# llm.apache.org), and optionally repository variable LLM_MODEL.
+on:
+  workflow_run:
+    workflows:
+      - PR Signal
+    types:
+      - completed
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+
+permissions: {}
+
+jobs:
+  resolve:
+    name: Find the PR
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+
+    permissions:
+      actions: read  # the signal run's artifact
+      pull-requests: read
+
+    outputs:
+      pr_number: ${{ steps.pr.outputs.pr_number }}
+
+    steps:
+      - name: Find the PR, if it needs triage
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          gh run download "$RUN_ID" --repo "$REPO" --name pr-number --dir "$RUNNER_TEMP/pr"
+          n=$(head -c 20 "$RUNNER_TEMP/pr/pr_number")
+          [[ "$n" =~ ^[0-9]+$ ]] || { echo "::error::Not a PR number: $n"; exit 1; }
+          # The number comes from a workflow a fork's PR could have edited: check it ourselves.
+          gh api "repos/${REPO}/pulls/${n}" --jq '{state, sha: .head.sha, draft, login: .user.login}' > "$RUNNER_TEMP/pr.json"
+          jq -e --arg sha "$HEAD_SHA" '.state == "open" and .sha == $sha' "$RUNNER_TEMP/pr.json" > /dev/null \
+            || { echo "PR $n is not open at $HEAD_SHA"; exit 0; }
+          jq -e '.draft == false and .login != "solrbot"' "$RUNNER_TEMP/pr.json" > /dev/null \
+            || { echo "Skipping a draft or solrbot PR"; exit 0; }
+          existing=$(gh api --paginate "repos/${REPO}/issues/${n}/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("**Automated PR readiness judgements**"))) | .id' | sed -n 1p)
+          [ -z "$existing" ] || { echo "Already triaged"; exit 0; }
+          echo "pr_number=$n" >> "$GITHUB_OUTPUT"
+
+  judge:
+    name: Ask the model
+    needs: resolve
+    if: needs.resolve.outputs.pr_number != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true  # advisory: never put a red X on a PR
+
+    permissions:
+      contents: read
+      pull-requests: read  # the PR and its changed files
+
+    outputs:
+      result: ${{ steps.judge.outputs.result }}
+
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ needs.resolve.outputs.pr_number }}
+
+    steps:
+      - name: Checkout the triage script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            dev-tools/scripts
+            .github/pr-triage
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Fetch the PR from the API
+        run: |
+          set -euo pipefail
+          gh api "repos/${REPO}/pulls/${PR_NUMBER}" \
+            --jq '{title, body, head, base, maintainer_can_modify, changed_files}' > "$RUNNER_TEMP/pr.json"
+          gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/files" \
+            --jq '.[] | {filename, status, additions, deletions, patch}' \
+            | jq -s . > "$RUNNER_TEMP/files.json"
+          echo "Files changed: $(jq length "$RUNNER_TEMP/files.json")"
+          # The paginated file list must describe the same revision as the metadata.
+          gh api "repos/${REPO}/pulls/${PR_NUMBER}" > "$RUNNER_TEMP/pr-after.json"
+          jq -e --slurpfile after "$RUNNER_TEMP/pr-after.json" \
+            '.head.sha == $after[0].head.sha and .base.sha == $after[0].base.sha' \
+            "$RUNNER_TEMP/pr.json" > /dev/null
+
+      - name: Judge
+        id: judge
+        env:
+          LLM_BASE_URL: https://llm.apache.org/v1
+          LLM_API_KEY: ${{ secrets.ASF_LLM_API_KEY }}
+          LLM_MODEL: ${{ vars.LLM_MODEL || 'qwen3.8-27b' }}
+        run: |
+          set -euo pipefail
+          python3 dev-tools/scripts/pr-triage-llm.py \
+            --config .github/pr-triage/judgements.json \
+            --pr "$RUNNER_TEMP/pr.json" \
+            --files "$RUNNER_TEMP/files.json" \
+            --out "$RUNNER_TEMP/result.json"
+          # No result file when the model gave no usable answer or nothing was judgeable.
+          [ -f "$RUNNER_TEMP/result.json" ] || exit 0
+          echo "result=$(base64 -w0 < "$RUNNER_TEMP/result.json")" >> "$GITHUB_OUTPUT"
+          {
+            echo "### LLM triage (${LLM_MODEL})"
+            echo '```json'
+            jq '.results' "$RUNNER_TEMP/result.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  comment:
+    name: Post the triage comment
+    needs: [resolve, judge]
+    if: needs.judge.outputs.result != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    permissions:
+      pull-requests: write
+
+    steps:
+      - name: Post comment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.resolve.outputs.pr_number }}
+          RESULT: ${{ needs.judge.outputs.result }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$RESULT" | base64 -d | jq -r '.comment' > comment.md
+          gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file comment.md

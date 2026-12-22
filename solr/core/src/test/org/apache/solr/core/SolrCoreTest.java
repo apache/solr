@@ -16,7 +16,6 @@
  */
 package org.apache.solr.core;
 
-import io.opentelemetry.exporter.prometheus.PrometheusMetricReader;
 import io.prometheus.metrics.model.snapshots.GaugeSnapshot;
 import io.prometheus.metrics.model.snapshots.MetricSnapshots;
 import java.util.ArrayList;
@@ -36,6 +35,7 @@ import org.apache.solr.handler.ReplicationHandler;
 import org.apache.solr.handler.RequestHandlerBase;
 import org.apache.solr.handler.component.QueryComponent;
 import org.apache.solr.handler.component.SpellCheckComponent;
+import org.apache.solr.metrics.otel.FilterablePrometheusMetricReader;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.request.SolrRequestHandler;
 import org.apache.solr.response.SolrQueryResponse;
@@ -97,8 +97,6 @@ public class SolrCoreTest extends SolrTestCaseJ4 {
       ++ihCount;
       assertEquals(pathToClassMap.get("/admin/luke"), "solr.LukeRequestHandler");
       ++ihCount;
-      assertEquals(pathToClassMap.get("/admin/ping"), "solr.PingRequestHandler");
-      ++ihCount;
       assertEquals(pathToClassMap.get("/admin/segments"), "solr.SegmentsInfoRequestHandler");
       ++ihCount;
       assertEquals(pathToClassMap.get("/admin/info"), "solr.CoreInfoHandler");
@@ -131,6 +129,8 @@ public class SolrCoreTest extends SolrTestCaseJ4 {
       ++ihCount;
       assertEquals(pathToClassMap.get("/update/cbor"), "solr.UpdateRequestHandler");
       ++ihCount;
+      assertEquals(pathToClassMap.get("/update/ndjson"), "solr.UpdateRequestHandler");
+      ++ihCount;
       assertEquals(pathToClassMap.get("/analysis/document"), "solr.DocumentAnalysisRequestHandler");
       ++ihCount;
       assertEquals(pathToClassMap.get("/analysis/field"), "solr.FieldAnalysisRequestHandler");
@@ -139,7 +139,7 @@ public class SolrCoreTest extends SolrTestCaseJ4 {
       ++ihCount;
       assertEquals(pathToClassMap.get("update"), "solr.V2UpdateRequestHandler");
       ++ihCount;
-      assertEquals(pathToClassMap.get("/tasks/cancel"), "solr.QueryCancellationHandler");
+      assertEquals(pathToClassMap.get("/tasks/cancel"), "solr.TaskCancellationHandler");
       ++ihCount;
       assertEquals(pathToClassMap.get("/tasks/list"), "solr.ActiveTasksListHandler");
     }
@@ -350,7 +350,7 @@ public class SolrCoreTest extends SolrTestCaseJ4 {
         () -> {
           while (!created.get()) {
             try {
-              PrometheusMetricReader reader =
+              FilterablePrometheusMetricReader reader =
                   coreContainer
                       .getMetricManager()
                       .getPrometheusMetricReader("solr.core." + coreName);

@@ -17,52 +17,56 @@
 
 package org.apache.solr.opentelemetry;
 
+import com.carrotsearch.randomizedtesting.annotations.Seed;
 import io.opentelemetry.api.GlobalOpenTelemetry;
+import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.TracerProvider;
-import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter;
+import io.opentelemetry.sdk.testing.junit4.OpenTelemetryRule;
 import io.opentelemetry.sdk.trace.data.SpanData;
-import java.io.IOException;
 import java.io.InputStream;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 import org.apache.solr.client.solrj.SolrRequest;
-import org.apache.solr.client.solrj.SolrServerException;
-import org.apache.solr.client.solrj.impl.CloudSolrClient;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.MetricsRequest;
+import org.apache.solr.client.solrj.request.QueryRequest;
 import org.apache.solr.client.solrj.request.SolrQuery;
+import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.client.solrj.response.CollectionAdminResponse;
 import org.apache.solr.client.solrj.response.InputStreamResponseParser;
+import org.apache.solr.client.solrj.response.QueryResponse;
 import org.apache.solr.client.solrj.response.V2Response;
 import org.apache.solr.cloud.SolrCloudTestCase;
+import org.apache.solr.cloud.api.collections.CollApiCmds;
 import org.apache.solr.common.SolrDocumentList;
+import org.apache.solr.common.cloud.Replica;
+import org.apache.solr.common.cloud.ZkNodeProps;
 import org.apache.solr.common.util.NamedList;
-import org.apache.solr.common.util.RetryUtil;
 import org.apache.solr.util.stats.MetricUtils;
 import org.apache.solr.util.tracing.TraceUtils;
-import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
+import org.junit.ClassRule;
 import org.junit.Test;
 
+@Seed("0") // don't want randomization when testing observability
 public class TestDistributedTracing extends SolrCloudTestCase {
 
   private static final String COLLECTION = "collection1";
+  private static final String TLOG_COLLECTION = "tlogCollection";
+
+  @ClassRule public static OpenTelemetryRule otelRule = OpenTelemetryRule.create();
 
   @BeforeClass
   public static void setupCluster() throws Exception {
-    // force early init
-    CustomTestOtelTracerConfigurator.prepareForTest();
+    // HTTP 2 clients can do things more asynchronously, leading to less determinism in what we test
+    System.setProperty("solr.http1", "true");
 
     configureCluster(4)
         .addConfig("config", TEST_PATH().resolve("collection1").resolve("conf"))
         .withSolrXml(TEST_PATH().resolve("solr.xml"))
-        .withTraceIdGenerationDisabled()
         .withOverseer(true) // some assertions assume overseer
         .configure();
 
@@ -71,14 +75,42 @@ public class TestDistributedTracing extends SolrCloudTestCase {
         TracerProvider.noop(),
         GlobalOpenTelemetry.get().getTracerProvider());
 
-    CollectionAdminRequest.createCollection(COLLECTION, "config", 2, 2)
+    // Create collection with explicit replica placement for deterministic leader assignment.
+    // First replica on each shard becomes the leader.
+    String node0 = cluster.getJettySolrRunner(0).getNodeName();
+    String node1 = cluster.getJettySolrRunner(1).getNodeName();
+    String node2 = cluster.getJettySolrRunner(2).getNodeName();
+    String node3 = cluster.getJettySolrRunner(3).getNodeName();
+    CollectionAdminRequest.createCollection(COLLECTION, "config", 2, 1)
+        .setCreateNodeSet("EMPTY")
+        .process(cluster.getSolrClient());
+    // shard1: node0 = leader, node1 = follower
+    CollectionAdminRequest.addReplicaToShard(COLLECTION, "shard1")
+        .setNode(node0)
+        .process(cluster.getSolrClient());
+    CollectionAdminRequest.addReplicaToShard(COLLECTION, "shard1")
+        .setNode(node1)
+        .process(cluster.getSolrClient());
+    // shard2: node2 = leader, node3 = follower
+    CollectionAdminRequest.addReplicaToShard(COLLECTION, "shard2")
+        .setNode(node2)
+        .process(cluster.getSolrClient());
+    CollectionAdminRequest.addReplicaToShard(COLLECTION, "shard2")
+        .setNode(node3)
         .process(cluster.getSolrClient());
     cluster.waitForActiveCollection(COLLECTION, 2, 4);
-  }
 
-  @AfterClass
-  public static void afterClass() {
-    CustomTestOtelTracerConfigurator.resetForTest();
+    // A single-shard, single-TLOG-replica collection for testing real-time GET routing. A lone
+    // replica is the leader, so there's no follower replication polling to add nondeterministic
+    // spans. Its leader lives on node0.
+    CollectionAdminRequest.createCollection(TLOG_COLLECTION, "config", 1, 0, 1, 0)
+        .setCreateNodeSet("EMPTY")
+        .process(cluster.getSolrClient());
+    CollectionAdminRequest.addReplicaToShard(TLOG_COLLECTION, "shard1")
+        .setType(Replica.Type.TLOG)
+        .setNode(node0)
+        .process(cluster.getSolrClient());
+    cluster.waitForActiveCollection(TLOG_COLLECTION, 1, 1);
   }
 
   @Before
@@ -87,128 +119,140 @@ public class TestDistributedTracing extends SolrCloudTestCase {
   }
 
   @Test
-  public void test() throws IOException, SolrServerException {
-    // TODO it would be clearer if we could compare the complete Span tree between reality
-    // and what we assert it looks like in a structured visual way.
-    CloudSolrClient cloudClient = cluster.getSolrClient();
+  public void test() throws Exception {
+    var verifier = new GoldFileTraceVerifier(otelRule, getClass(), "test");
+    // TODO use a CloudSolrClient.  However it's not yet deterministic due to use of random not
+    //   aligned to the test seed.
+    var client = cluster.getJettySolrRunner(0).getSolrClient();
 
     // Indexing
-    cloudClient.add(COLLECTION, sdoc("id", "1"));
-    var finishedSpans = getAndClearSpans(1);
-    finishedSpans.removeIf(
-        span ->
-            span.getAttributes().get(TraceUtils.TAG_HTTP_URL) == null
-                || !span.getAttributes().get(TraceUtils.TAG_HTTP_URL).endsWith("/update"));
-    assertEquals(2, finishedSpans.size());
-    assertOneSpanIsChildOfAnother(finishedSpans);
-    // core because cloudClient routes to core
-    assertEquals("post:/{core}/update", finishedSpans.get(0).getName());
-    assertCoreName(finishedSpans.get(0), COLLECTION);
-
-    cloudClient.add(COLLECTION, sdoc("id", "2"));
-    cloudClient.add(COLLECTION, sdoc("id", "3"));
-    cloudClient.add(COLLECTION, sdoc("id", "4"));
-    cloudClient.commit(COLLECTION);
-    getAndClearSpans();
+    new UpdateRequest()
+        .add(List.of(sdoc("id", "1"), sdoc("id", "2"), sdoc("id", "3"), sdoc("id", "4")))
+        .commit(client, COLLECTION);
+    verifier.verifyPhase();
 
     // Searching
-    cloudClient.query(COLLECTION, new SolrQuery("*:*"));
-    finishedSpans = getAndClearSpans(1);
-    finishedSpans.removeIf(
-        span ->
-            span.getAttributes().get(TraceUtils.TAG_HTTP_URL) == null
-                || !span.getAttributes().get(TraceUtils.TAG_HTTP_URL).endsWith("/select"));
-    // one from client to server, 2 for execute query, 2 for fetching documents
-    assertEquals(5, finishedSpans.size());
-    var parentTraceId = getRootTraceId(finishedSpans);
-    for (var span : finishedSpans) {
-      if (isRootSpan(span)) {
-        continue;
-      }
-      assertEquals(span.getParentSpanContext().getTraceId(), parentTraceId);
-      assertEquals(span.getTraceId(), parentTraceId);
-    }
-    assertEquals("get:/{core}/select", finishedSpans.get(0).getName());
-    assertCoreName(finishedSpans.get(0), COLLECTION);
+    client.query(COLLECTION, new SolrQuery("*:*"));
+    verifier.verifyPhase();
+
+    verifier.done();
+  }
+
+  /**
+   * A realtime-get against a TLOG collection must be served by the shard leader. When the request
+   * lands on the leader (as here), it is served locally with no self-hop to itself; the gold file
+   * therefore has a single span. Were the leader not short-circuited, a child {@code /{core}/get}
+   * span would appear.
+   */
+  @Test
+  public void testRealTimeGetTlogLeaderShortCircuit() throws Exception {
+    var verifier =
+        new GoldFileTraceVerifier(otelRule, getClass(), "testRealTimeGetTlogLeaderShortCircuit");
+    var leaderClient = cluster.getJettySolrRunner(0).getSolrClient();
+
+    new UpdateRequest().add(sdoc("id", "1")).commit(leaderClient, TLOG_COLLECTION);
+    getAndClearSpans(); // ignore indexing spans
+
+    var req = new QueryRequest(params("ids", "1"));
+    req.setPath("/get");
+    QueryResponse rsp = req.process(leaderClient, TLOG_COLLECTION);
+    assertEquals(1, rsp.getResults().size());
+    assertEquals("1", rsp.getResults().get(0).getFieldValue("id"));
+
+    verifier.verifyPhase();
+    verifier.done();
   }
 
   @Test
   public void testAdminApi() throws Exception {
-    CloudSolrClient cloudClient = cluster.getSolrClient();
+    var verifier = new GoldFileTraceVerifier(otelRule, getClass(), "testAdminApi");
+    // TODO use a CloudSolrClient.  However it's not yet deterministic due to use of random not
+    //   aligned to the test seed.
+    var client = cluster.getJettySolrRunner(0).getSolrClient();
 
     MetricsRequest request = new MetricsRequest();
     request.setResponseParser(new InputStreamResponseParser(MetricUtils.PROMETHEUS_METRICS_WT));
-    NamedList<Object> rsp = cloudClient.request(request);
+    NamedList<Object> rsp = client.request(request);
     ((InputStream) rsp.get("stream")).close();
-    var finishedSpans = getAndClearSpans(1);
-    assertEquals("get:/admin/metrics", finishedSpans.get(0).getName());
+    verifier.verifyPhase();
 
-    CollectionAdminRequest.listCollections(cloudClient);
-    finishedSpans = getAndClearSpans(1);
-    assertEquals("list:/admin/collections", finishedSpans.get(0).getName());
+    CollectionAdminRequest.listCollections(client);
+    verifier.verifyPhase();
+
+    verifier.done();
   }
 
   @Test
   public void testV2Api() throws Exception {
-    CloudSolrClient cloudClient = cluster.getSolrClient();
+    var verifier = new GoldFileTraceVerifier(otelRule, getClass(), "testV2Api");
+    // TODO use a CloudSolrClient.  However it's not yet deterministic due to use of random not
+    //   aligned to the test seed.
+    var client = cluster.getJettySolrRunner(0).getSolrClient();
 
     new V2Request.Builder("/collections/" + COLLECTION + "/reload")
         .withMethod(SolrRequest.METHOD.POST)
         .withPayload("{}")
         .build()
-        .process(cloudClient);
-    var finishedSpans = getAndClearSpans(1);
-    assertEquals("post:/collections/{collection}/reload", finishedSpans.get(0).getName());
-    assertCollectionName(finishedSpans.get(0), COLLECTION);
+        .process(client);
+    verifier.verifyPhase();
 
     new V2Request.Builder("/c/" + COLLECTION + "/update/json")
         .withMethod(SolrRequest.METHOD.POST)
-        .withPayload("{\n" + " \"id\" : \"9\"\n" + "}")
+        .withPayload("{\"id\":\"9\"}")
         .withParams(params("commit", "true"))
         .build()
-        .process(cloudClient);
-    finishedSpans = getAndClearSpans(1);
-    assertEquals("post:/c/{collection}/update/json", finishedSpans.get(0).getName());
-    assertCollectionName(finishedSpans.get(0), COLLECTION);
+        .process(client);
+    verifier.verifyPhase();
 
     final V2Response v2Response =
         new V2Request.Builder("/c/" + COLLECTION + "/select")
             .withMethod(SolrRequest.METHOD.GET)
             .withParams(params("q", "id:9"))
             .build()
-            .process(cloudClient);
-    finishedSpans = getAndClearSpans(1);
-    assertEquals("get:/c/{collection}/select", finishedSpans.get(0).getName());
-    assertCollectionName(finishedSpans.get(0), COLLECTION);
+            .process(client);
+    verifier.verifyPhase();
     assertEquals(1, ((SolrDocumentList) v2Response.getResponse().get("response")).getNumFound());
-  }
 
-  /**
-   * Best effort test of the apache http client tracing. the test assumes the request uses the http
-   * client but there is no way to enforce it, so when the api will be rewritten this test will
-   * become obsolete
-   */
-  @Test
-  public void testApacheClient() throws Exception {
-    CollectionAdminRequest.ColStatus a1 = CollectionAdminRequest.collectionStatus(COLLECTION);
-    CollectionAdminResponse r1 = a1.process(cluster.getSolrClient());
-    assertEquals(0, r1.getStatus());
-    var finishedSpans = getAndClearSpans(1);
-    var parentTraceId = getRootTraceId(finishedSpans);
-    for (var span : finishedSpans) {
-      if (isRootSpan(span)) {
-        continue;
-      }
-      assertEquals(span.getParentSpanContext().getTraceId(), parentTraceId);
-      assertEquals(span.getTraceId(), parentTraceId);
-    }
+    verifier.done();
   }
 
   @Test
   public void testInternalCollectionApiCommands() throws Exception {
     String collecton = "testInternalCollectionApiCommands";
     verifyCollectionCreation(collecton);
+    verifyCollectionModification(collecton);
     verifyCollectionDeletion(collecton);
+  }
+
+  @Test
+  public void testUnsampledCallerSkipsOverseerCommand() throws Exception {
+    var reload = CollectionAdminRequest.reloadCollection(COLLECTION);
+    reload.addHeader("traceparent", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-00");
+    assertEquals(0, reload.process(cluster.getSolrClient()).getStatus());
+    assertEquals(List.of(), getAndClearSpans());
+  }
+
+  @Test
+  public void testMessageWithoutTraceContext() {
+    var message = new ZkNodeProps(Map.of("operation", "reload", "name", "collection1"));
+    var context = CollApiCmds.TraceAwareCommand.extractTraceContext(message);
+    assertFalse(Span.fromContext(context).getSpanContext().isValid());
+  }
+
+  @Test
+  public void testRoutedAliasDoesNotStoreTraceContext() throws Exception {
+    String traceId = "0af7651916cd43dd8448eb211c80319c";
+    String alias = "testRoutedAliasDoesNotStoreTraceContext";
+    var create =
+        CollectionAdminRequest.createCategoryRoutedAlias(
+            alias, "cat", 20, CollectionAdminRequest.createCollection("_unused_", "config", 1, 1));
+    create.addHeader("traceparent", "00-" + traceId + "-b7ad6b7169203331-01");
+    assertEquals(0, create.process(cluster.getSolrClient()).getStatus());
+
+    var aliasesManager = cluster.getZkStateReader().getAliasesManager();
+    aliasesManager.update();
+    var props = aliasesManager.getAliases().getCollectionAliasProperties(alias);
+    assertFalse(props.toString(), props.values().stream().anyMatch(v -> v.contains(traceId)));
   }
 
   private void verifyCollectionCreation(String collection) throws Exception {
@@ -217,13 +261,13 @@ public class TestDistributedTracing extends SolrCloudTestCase {
     assertEquals(0, r1.getStatus());
 
     // Expecting 8 spans:
-    // 1. api call "name=create:/admin/collections". db.instance=testInternalCollectionApiCommands
-    // - unique traceId unrelated to the internal trace id generated for the operation
+    // 1. api call "name=post:/admin/collections". db.instance=testInternalCollectionApiCommands
+    // - root span, all following spans will have the same traceId
     // 2. internal CollectionApiCommand "name=CreateCollectionCmd"
     // db.instance=testInternalCollectionApiCommands
-    // - this will be the parent span, all following spans will have the same traceId
+    // - child of the api call span, parent of the core admin spans
     //
-    // 3..6 (4 times) name=post:/admin/cores
+    // 3..6 (4 times) name=create:/admin/cores
     // db.instance=testInternalCollectionApiCommands_shard1_replica_n2
     // db.instance=testInternalCollectionApiCommands_shard2_replica_n4
     // db.instance=testInternalCollectionApiCommands_shard2_replica_n1
@@ -248,20 +292,26 @@ public class TestDistributedTracing extends SolrCloudTestCase {
 
     Map<String, Integer> ops = new HashMap<>();
     assertEquals(11, finishedSpans.size());
-    var parentTraceId = getRootTraceId(finishedSpans);
     for (var span : finishedSpans) {
-      if (isRootSpan(span)) {
+      if (span.getName().equals("CreateCollectionCmd")) {
+        assertEquals(s0.getSpanId(), span.getParentSpanId());
         assertCollectionName(span, collection);
       } else {
-        assertEquals(span.getParentSpanContext().getTraceId(), parentTraceId);
         assertCoreName(span, collection);
       }
-      assertEquals(span.getTraceId(), parentTraceId);
+      assertEquals(s0.getTraceId(), span.getTraceId());
       ops.put(span.getName(), ops.getOrDefault(span.getName(), 0) + 1);
     }
     var expectedOps =
-        Map.of("CreateCollectionCmd", 1, "post:/admin/cores", 4, "post:/{core}/get", 6);
+        Map.of("CreateCollectionCmd", 1, "create:/admin/cores", 4, "post:/{core}/get", 6);
     assertEquals(expectedOps, ops);
+  }
+
+  private void verifyCollectionModification(String collection) throws Exception {
+    var request =
+        CollectionAdminRequest.modifyCollection(collection, Map.of("replicationFactor", 3));
+    assertEquals(0, request.process(cluster.getSolrClient()).getStatus());
+    getAndClearSpans(1);
   }
 
   private void verifyCollectionDeletion(String collection) throws Exception {
@@ -271,12 +321,12 @@ public class TestDistributedTracing extends SolrCloudTestCase {
 
     // Expecting 6 spans:
     // 1. api call "name=delete:/admin/collections". db.instance=testInternalCollectionApiCommands
-    // - unique traceId unrelated to the internal trace id generated for the operation
+    // - root span, all following spans will have the same traceId
     // 2. internal CollectionApiCommand "name=DeleteCollectionCmd"
     // db.instance=testInternalCollectionApiCommands
-    // - this will be the parent span, all following spans will have the same traceId
+    // - child of the api call span, parent of the core admin spans
     //
-    // 3..6 (4 times) name=post:/admin/cores
+    // 3..6 (4 times) name=unload:/admin/cores
     // db.instance=testInternalCollectionApiCommands_shard2_replica_n1
     // db.instance=testInternalCollectionApiCommands_shard1_replica_n2
     // db.instance=testInternalCollectionApiCommands_shard2_replica_n4
@@ -289,23 +339,18 @@ public class TestDistributedTracing extends SolrCloudTestCase {
 
     Map<String, Integer> ops = new HashMap<>();
     assertEquals(5, finishedSpans.size());
-    var parentTraceId = getRootTraceId(finishedSpans);
     for (var span : finishedSpans) {
-      if (isRootSpan(span)) {
+      if (span.getName().equals("DeleteCollectionCmd")) {
+        assertEquals(s0.getSpanId(), span.getParentSpanId());
         assertCollectionName(span, collection);
       } else {
-        assertEquals(span.getParentSpanContext().getTraceId(), parentTraceId);
         assertCoreName(span, collection);
       }
-      assertEquals(span.getTraceId(), parentTraceId);
+      assertEquals(s0.getTraceId(), span.getTraceId());
       ops.put(span.getName(), ops.getOrDefault(span.getName(), 0) + 1);
     }
-    var expectedOps = Map.of("DeleteCollectionCmd", 1, "post:/admin/cores", 4);
+    var expectedOps = Map.of("DeleteCollectionCmd", 1, "unload:/admin/cores", 4);
     assertEquals(expectedOps, ops);
-  }
-
-  private static boolean isRootSpan(SpanData span) {
-    return !span.getParentSpanContext().isValid();
   }
 
   private static void assertCollectionName(SpanData span, String collection) {
@@ -316,47 +361,11 @@ public class TestDistributedTracing extends SolrCloudTestCase {
     assertTrue(span.getAttributes().get(TraceUtils.TAG_DB).startsWith(collection + "_"));
   }
 
-  private void assertOneSpanIsChildOfAnother(List<SpanData> finishedSpans) {
-    SpanData child = finishedSpans.get(0);
-    SpanData parent = finishedSpans.get(1);
-    if (isRootSpan(child)) {
-      var temp = parent;
-      parent = child;
-      child = temp;
-    }
-    assertEquals(child.getParentSpanContext().getTraceId(), parent.getTraceId());
-    assertEquals(child.getTraceId(), parent.getTraceId());
+  private static List<SpanData> getAndClearSpans() {
+    return TracingTestUtil.getAndClearSpans(otelRule);
   }
 
-  static List<SpanData> getAndClearSpans() {
-    return getAndClearSpans(0);
-  }
-
-  static List<SpanData> getAndClearSpans(int minExpected) {
-    InMemorySpanExporter exporter = CustomTestOtelTracerConfigurator.getInMemorySpanExporter();
-    try {
-      RetryUtil.retryUntil(
-          "Timed out waiting for " + minExpected + " span(s)",
-          250,
-          20,
-          TimeUnit.MILLISECONDS,
-          () -> exporter.getFinishedSpanItems().size() >= minExpected);
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-    }
-    List<SpanData> result = new ArrayList<>(exporter.getFinishedSpanItems());
-    Collections.reverse(result); // nicer to see spans chronologically
-    exporter.reset();
-    return result;
-  }
-
-  static String getRootTraceId(List<SpanData> finishedSpans) {
-    assertEquals(1, finishedSpans.stream().filter(TestDistributedTracing::isRootSpan).count());
-    return finishedSpans.stream()
-        .filter(TestDistributedTracing::isRootSpan)
-        .findFirst()
-        .get()
-        .getSpanContext()
-        .getTraceId();
+  private static List<SpanData> getAndClearSpans(int minExpected) {
+    return TracingTestUtil.getAndClearSpans(otelRule, minExpected);
   }
 }

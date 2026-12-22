@@ -24,8 +24,10 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.apache.solr.client.solrj.RemoteSolrException;
+import org.apache.solr.client.solrj.SolrRequest.METHOD;
+import org.apache.solr.client.solrj.SolrRequest.SolrRequestType;
 import org.apache.solr.client.solrj.SolrServerException;
-import org.apache.solr.client.solrj.request.QueryRequest;
+import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.response.RequestStatusState;
 import org.apache.solr.cloud.BasicDistributedZkTest;
 import org.apache.solr.common.params.CollectionParams;
@@ -183,9 +185,12 @@ public class TestRequestStatusCollectionAPI extends BasicDistributedZkTest {
   private int numResponsesCompleted(NamedList<Object> response) {
     int sum = 0;
     for (String key : Arrays.asList("success", "failure")) {
-      NamedList<Object> allStatuses = (NamedList<Object>) response.get(key);
+      Map<String, Object> allStatuses = (Map<String, Object>) response.get(key);
       if (allStatuses != null) {
-        for (Map.Entry<String, Object> tuple : allStatuses) {
+        for (Map.Entry<String, Object> tuple : allStatuses.entrySet()) {
+          assertTrue(
+              "sub-request key should be node/core/action: " + tuple.getKey(),
+              tuple.getKey().matches("[^/]+/[^/]+/[^/]+"));
           NamedList<Object> statusResponse = (NamedList<Object>) tuple.getValue();
           if (statusResponse.indexOf("STATUS", 0) >= 0) {
             sum += 1;
@@ -225,8 +230,8 @@ public class TestRequestStatusCollectionAPI extends BasicDistributedZkTest {
 
   protected NamedList<Object> sendRequest(ModifiableSolrParams params)
       throws SolrServerException, IOException {
-    QueryRequest request = new QueryRequest(params);
-    request.setPath("/admin/collections");
+    var request =
+        new GenericSolrRequest(METHOD.GET, "/admin/collections", SolrRequestType.ADMIN, params);
 
     return shardToJetty.get(SHARD1).getFirst().jetty.getSolrClient().request(request);
   }

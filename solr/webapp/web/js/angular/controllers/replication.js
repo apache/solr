@@ -16,39 +16,43 @@
 */
 
 solrAdminApp.controller('ReplicationController',
-    function($scope, $rootScope, $routeParams, $interval, $timeout, Replication, Constants) {
+    function($scope, $rootScope, $routeParams, $interval, $timeout, Replication, ReplicationV2, Constants, ApiErrorHandler) {
         $scope.resetMenu("replication", Constants.IS_CORE_PAGE);
 
         $scope.iterationCount = 1;
 
         $scope.refresh = function() {
-            Replication.details({core:$routeParams.core}, function(response) {
-                var timeout;
-                var interval;
-                if ($scope.interval) $interval.cancel($scope.interval);
-                $scope.isFollower = (response.details.isFollower === 'true');
-                if ($scope.isFollower) {
-                    $scope.progress = getProgressDetails(response.details.follower);
-                    $scope.iterations = getIterations(response.details.follower);
-                    $scope.versions = getFollowerVersions(response.details);
-                    $scope.settings = getFollowerSettings(response.details);
-                    if ($scope.settings.isReplicating) {
-                        timeout = $timeout($scope.refresh, 1000);
-                    } else if(!$scope.settings.isPollingDisabled && $scope.settings.pollInterval) {
-                        interval = $scope.interval = $interval(function() {
-                            $scope.settings.tick--;
-                        }, 1000, $scope.settings.tick);
-                        timeout = $timeout($scope.refresh, 1000*(1+$scope.settings.tick));
-                    }
-                } else {
-                    $scope.versions = getLeaderVersions(response.details);
-                }
-                $scope.leader = getLeaderSettings(response.details, $scope.isFollower);
+            ReplicationV2.fetchReplicationDetails($routeParams.core, {}, function(error, data, response) {
+                $timeout(function() {
+                    if (error) { ApiErrorHandler.handle(response); return; }
 
-                var onRouteChangeOff = $scope.$on('$routeChangeStart', function() {
-                    if (interval) $interval.cancel(interval);
-                    if (timeout) $timeout.cancel(timeout);
-                    onRouteChangeOff();
+                    var timeout;
+                    var interval;
+                    if ($scope.interval) $interval.cancel($scope.interval);
+                    $scope.isFollower = isTruthy(data.details.isFollower);
+                    if ($scope.isFollower) {
+                        $scope.progress = getProgressDetails(data.details.follower);
+                        $scope.iterations = getIterations(data.details.follower);
+                        $scope.versions = getFollowerVersions(data.details);
+                        $scope.settings = getFollowerSettings(data.details);
+                        if ($scope.settings.isReplicating) {
+                            timeout = $timeout($scope.refresh, 1000);
+                        } else if(!$scope.settings.isPollingDisabled && $scope.settings.pollInterval) {
+                            interval = $scope.interval = $interval(function() {
+                                $scope.settings.tick--;
+                            }, 1000, $scope.settings.tick);
+                            timeout = $timeout($scope.refresh, 1000*(1+$scope.settings.tick));
+                        }
+                    } else {
+                        $scope.versions = getLeaderVersions(data.details);
+                    }
+                    $scope.leader = getLeaderSettings(data.details, $scope.isFollower);
+
+                    var onRouteChangeOff = $scope.$on('$routeChangeStart', function() {
+                        if (interval) $interval.cancel(interval);
+                        if (timeout) $timeout.cancel(timeout);
+                        onRouteChangeOff();
+                    });
                 });
             });
 
@@ -58,11 +62,36 @@ solrAdminApp.controller('ReplicationController',
             Replication.command({core:$routeParams.core, command:command}, function(data){$scope.refresh()});
         }
 
+        $scope.setReplicationEnabled = function(enabled) {
+            ReplicationV2.setReplicationEnabled($routeParams.core, {enabled: enabled}, function(error, data, response) {
+                $timeout(function() {
+                    if (error) { ApiErrorHandler.handle(response); return; }
+                    $scope.refresh();
+                });
+            });
+        }
+
+        $scope.setReplicationPolling = function(enabled) {
+            ReplicationV2.setReplicationPolling($routeParams.core, {enabled: enabled}, function(error, data, response) {
+                $timeout(function() {
+                    if (error) { ApiErrorHandler.handle(response); return; }
+                    $scope.refresh();
+                });
+            });
+        }
+
         $scope.showIterations = function() { $scope.iterationCount = 100000}; // limitTo should accept undefined, but doesn't work.
         $scope.hideIterations = function() { $scope.iterationCount = 1};
 
         $scope.refresh();
     });
+
+// follower.leaderDetails comes from an internal v1 call to the leader, so its booleans are
+// always the stringified "true"/"false" form, even though the rest of this response is v2.
+// TODO: drop this once that internal leader fetch is v2-native too.
+var isTruthy = function(value) {
+    return value === true || value === 'true';
+};
 
 var getProgressDetails = function(progress) {
 
@@ -89,34 +118,30 @@ var getIterations = function(follower) {
 
     var iterations = [];
 
-    var find = function(list, date) {
-        return list.filter(function(e) {return e.date == date});
-    };
+    // Dates arrive as Date objects or ISO-8601 strings; compare and sort them as epoch millis.
+    var time = function(date) { return date ? new Date(date).getTime() : undefined; };
+    var latestReplicated = time(follower.indexReplicatedAt);
+    var latestFailed = time(follower.replicationFailedAt);
 
     for (var i in follower.indexReplicatedAtList) {
-        var date = follower.indexReplicatedAtList[i];
-        var iteration = {date:date, status:"replicated", latest: false};
-        if (date == follower.indexReplicatedAt) {
-            iteration.latest = true;
-        }
-        iterations.push(iteration);
+        var date = time(follower.indexReplicatedAtList[i]);
+        iterations.push({date: date, status: "replicated", latest: date === latestReplicated});
     }
 
     for (var i in follower.replicationFailedAtList) {
-        var failedDate = follower.replicationFailedAtList[i];
-        var matchingIterations = find(iterations, failedDate);
-        if (matchingIterations[0]) {
-            iteration = matchingIterations[0];
+        var failedDate = time(follower.replicationFailedAtList[i]);
+        var iteration = iterations.filter(function(e) { return e.date === failedDate; })[0];
+        if (iteration) {
             iteration.status = "failed";
         } else {
-            iteration = {date: failedDate, status:"failed", latest:false};
+            iteration = {date: failedDate, status: "failed", latest: false};
             iterations.push(iteration);
         }
-        if (failedDate == follower.replicationFailedAt) {
+        if (failedDate === latestFailed) {
             iteration.latest = true;
         }
     }
-    iterations.sort(function(a,b){ return a.date> b.date;}).reverse();
+    iterations.sort(function(a, b) { return b.date - a.date; });
     return iterations;
 };
 
@@ -155,15 +180,6 @@ var getFollowerVersions = function(data) {
     return versions;
 };
 
-var parseDateToEpoch = function(date) {
-    // ["Sat Mar 03 11:00:00 CET 2012", "Sat", "Mar", "03", "11:00:00", "CET", "2012"]
-    var parts = date.match( /^(\w+)\s+(\w+)\s+(\d+)\s+(\d+\:\d+\:\d+)\s+(\w+)\s+(\d+)$/ );
-
-    // "Sat Mar 03 2012 10:37:33"
-    var d = new Date( parts[1] + ' ' + parts[2] + ' ' + parts[3] + ' ' + parts[6] + ' ' + parts[4] );
-    return d.getTime();
-}
-
 var parseSeconds = function(time) {
     var seconds = 0;
     var arr = new String(time || '').split('.');
@@ -184,9 +200,9 @@ var parseSeconds = function(time) {
 var getFollowerSettings = function(data) {
     var settings = {};
     settings.leaderUrl = data.follower.leaderUrl;
-    settings.isPollingDisabled = data.follower.isPollingDisabled == 'true';
+    settings.isPollingDisabled = isTruthy(data.follower.isPollingDisabled);
     settings.pollInterval = data.follower.pollInterval;
-    settings.isReplicating = data.follower.isReplicating == 'true';
+    settings.isReplicating = isTruthy(data.follower.isReplicating);
     settings.nextExecutionAt = data.follower.nextExecutionAt;
 
     if(settings.isReplicating) {
@@ -194,12 +210,10 @@ var getFollowerSettings = function(data) {
         settings.tick = parseSeconds(settings.pollInterval);
     } else if (!settings.isPollingDisabled && settings.pollInterval) {
         if( settings.nextExecutionAt ) {
-            settings.nextExecutionAtEpoch = parseDateToEpoch(settings.nextExecutionAt);
-            settings.currentTime = parseDateToEpoch(data.follower.currentDate);
-
-            if( settings.nextExecutionAtEpoch > settings.currentTime) {
+            var millisToNextRun = new Date(settings.nextExecutionAt) - new Date(data.follower.currentDate);
+            if( millisToNextRun > 0 ) {
                 settings.isApprox = false;
-                settings.tick = ( settings.nextExecutionAtEpoch - settings.currentTime) / 1000;
+                settings.tick = millisToNextRun / 1000;
             }
         }
     }
@@ -209,7 +223,7 @@ var getFollowerSettings = function(data) {
 var getLeaderSettings = function(details, isFollower) {
     var leader = {};
     var leaderData = isFollower ? details.follower.leaderDetails.leader : details.leader;
-    leader.replicationEnabled = leaderData.replicationEnabled == "true";
+    leader.replicationEnabled = isTruthy(leaderData.replicationEnabled);
     leader.replicateAfter = leaderData.replicateAfter.join(", ");
 
     if (leaderData.confFiles) {

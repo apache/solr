@@ -37,6 +37,7 @@ import org.apache.commons.cli.CommandLine;
 import org.apache.commons.cli.Option;
 import org.apache.commons.cli.Options;
 import org.apache.solr.client.solrj.SolrClient;
+import org.apache.solr.client.solrj.impl.CloudSolrClient;
 import org.apache.solr.client.solrj.jetty.HttpJettySolrClient;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.common.SolrInputDocument;
@@ -45,8 +46,23 @@ import org.apache.solr.common.util.URLUtil;
 import org.apache.solr.handler.component.ShardRequest;
 
 /** A command line tool for indexing Solr logs in the out-of-the-box log format. */
+@SuppressWarnings("UnnecessarilyFullyQualified")
+@picocli.CommandLine.Command(
+    name = "postlogs",
+    description = "Indexes Solr logs in the out-of-the-box log format.",
+    footerHeading = "%nExamples:%n",
+    footer = {
+      "  # Index all logs found under a directory",
+      "  bin/solr postlogs -c gettingstarted --rootdir /var/solr/logs --solr-url"
+          + " http://localhost:8983"
+    })
 public class PostLogsTool extends ToolBase {
 
+  /**
+   * @deprecated Only used by the commons-cli parser; the picocli path declares this as an annotated
+   *     field.
+   */
+  @Deprecated
   private static final Option COLLECTION_NAME_OPTION =
       Option.builder("c")
           .longOpt("name")
@@ -56,6 +72,11 @@ public class PostLogsTool extends ToolBase {
           .desc("Name of the collection.")
           .get();
 
+  /**
+   * @deprecated Only used by the commons-cli parser; the picocli path declares this as an annotated
+   *     field.
+   */
+  @Deprecated
   private static final Option ROOT_DIR_OPTION =
       Option.builder()
           .longOpt("rootdir")
@@ -64,6 +85,36 @@ public class PostLogsTool extends ToolBase {
           .required()
           .desc("All files found at or below the root directory will be indexed.")
           .get();
+
+  /** Parameters for the postlogs command, independent of the command line parser. */
+  record PostLogsParams(String url, String rootDir, String credentials) {}
+
+  // --- picocli fields ---
+  // The connection group is mandatory (multiplicity "1"), mirroring the commons-cli path's
+  // manual IllegalArgumentException when no connection target is given.
+
+  @picocli.CommandLine.ArgGroup(exclusive = true, multiplicity = "1")
+  private ConnectionOptions connectionOptions;
+
+  @picocli.CommandLine.Mixin private CredentialsOptions credentialsOptions;
+
+  @picocli.CommandLine.Option(
+      names = {"-c", "--name"},
+      required = true,
+      paramLabel = "NAME",
+      description = "Name of the collection.")
+  private String nameOpt;
+
+  @picocli.CommandLine.Option(
+      names = "--rootdir",
+      required = true,
+      paramLabel = "DIRECTORY",
+      description = "All files found at or below the root directory will be indexed.")
+  private String rootDirOpt;
+
+  public PostLogsTool() {
+    this(new DefaultToolRuntime());
+  }
 
   public PostLogsTool(ToolRuntime runtime) {
     super(runtime);
@@ -93,12 +144,19 @@ public class PostLogsTool extends ToolBase {
       throw new IllegalArgumentException(
           "Must specify a connection target via -s/--solr-connection, --solr-url, or --zk-host.");
     }
-    String rootDir = cli.getOptionValue(ROOT_DIR_OPTION);
-    String credentials = cli.getOptionValue(CommonCLIOptions.CREDENTIALS_OPTION);
-    runCommand(url, rootDir, credentials);
+    PostLogsParams params =
+        new PostLogsParams(
+            url,
+            cli.getOptionValue(ROOT_DIR_OPTION),
+            cli.getOptionValue(CommonCLIOptions.CREDENTIALS_OPTION));
+    runCommand(params);
   }
 
-  public void runCommand(String baseUrl, String root, String credentials) throws IOException {
+  void runCommand(PostLogsParams params) throws Exception {
+    runCommand(params.url(), params.rootDir(), params.credentials());
+  }
+
+  public void runCommand(String baseUrl, String root, String credentials) throws Exception {
     if (URLUtil.isBaseUrl(baseUrl)) {
       throw new IllegalArgumentException(
           "'url' parameter ["
@@ -113,6 +171,7 @@ public class PostLogsTool extends ToolBase {
             .withOptionalBasicAuthCredentials(credentials);
     try (SolrClient client = builder.build()) {
       int rec = 0;
+      int parseErrors = 0;
       UpdateRequest request = new UpdateRequest();
 
       List<Path> files;
@@ -130,6 +189,7 @@ public class PostLogsTool extends ToolBase {
             try {
               doc = recordReader.readRecord();
             } catch (Throwable t) {
+              parseErrors++;
               CLIO.err(
                   "Error reading log record:" + reader.getLineNumber() + " from file:" + fileName);
               CLIO.err(t.getMessage());
@@ -156,6 +216,11 @@ public class PostLogsTool extends ToolBase {
 
       if (rec > 0) {
         sendBatch(client, request, true /* last batch */);
+      }
+
+      if (parseErrors > 0) {
+        throw new Exception(
+            "Failed to parse " + parseErrors + " log record(s); index may be incomplete");
       }
     }
   }
@@ -351,7 +416,7 @@ public class PostLogsTool extends ToolBase {
 
       if (path != null && path.contains("/admin")) {
         lineRecord.setField("type_s", "admin");
-      } else if (path != null && params.contains("/replication")) {
+      } else if (path != null && path.contains("/replication")) {
         lineRecord.setField("type_s", "replication");
       } else if (path != null && path.contains("/get")) {
         lineRecord.setField("type_s", "get");
@@ -502,6 +567,13 @@ public class PostLogsTool extends ToolBase {
     }
 
     private void addParams(SolrInputDocument doc, String params) {
+      if (params == null) {
+        setFieldIfUnset(doc, "distrib_s", "true");
+        setFieldIfUnset(doc, "shards_s", "false");
+        setFieldIfUnset(doc, "ids_s", "false");
+        return;
+      }
+
       String[] pairs = params.split("&");
       for (String pair : pairs) {
         String[] parts = pair.split("=");
@@ -625,5 +697,23 @@ public class PostLogsTool extends ToolBase {
     map.put(ShardRequest.PURPOSE_SET_TERM_STATS, "SET_TERM_STATS");
     map.put(ShardRequest.PURPOSE_GET_TERM_STATS, "GET_TERM_STATS");
     purposes = Collections.unmodifiableMap(map);
+  }
+
+  @Override
+  public int callTool() throws Exception {
+    String url = resolveSolrUrl(credentialsOptions.credentials) + "/solr/" + nameOpt;
+    PostLogsParams params = new PostLogsParams(url, rootDirOpt, credentialsOptions.credentials);
+    runCommand(params);
+    return 0;
+  }
+
+  private String resolveSolrUrl(String credentials) throws Exception {
+    String solrUrlArg = connectionOptions.effectiveSolrUrl();
+    if (solrUrlArg != null) {
+      return CLIUtils.normalizeSolrUrl(solrUrlArg);
+    }
+    return CLIUtils.solrUrlFromConnection(
+        CloudSolrClient.CloudSolrClientConnection.parse(connectionOptions.effectiveZkHost()),
+        credentials);
   }
 }

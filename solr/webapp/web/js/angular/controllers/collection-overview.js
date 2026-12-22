@@ -16,14 +16,40 @@
 */
 
 solrAdminApp.controller('CollectionOverviewController',
-function($scope, $routeParams, Collections, Constants) {
+function($scope, $routeParams, $timeout, CollectionsV2, SchemaMeta, Constants, ApiErrorHandler) {
   $scope.resetMenu("collection-overview", Constants.IS_COLLECTION_PAGE);
+  $scope.collectionName = $routeParams.core;
+
+  // The schema metadata, shown when it has keys other than those derived by Solr.
+  var loadSchemaMeta = function() {
+    SchemaMeta.load("collections", $routeParams.core, function(error, schema) {
+      $timeout(function() {
+        $scope.schemaMetaLoaded = true;
+        if (error) {
+          console.warn("Could not load schema metadata", error);
+          $scope.schemaMetaView = null;
+          return;
+        }
+        var view = SchemaMeta.view(schema.meta);
+        var declared = view.entries.some(function(entry) { return !entry.derived; });
+        $scope.schemaMetaView = declared ? view : null;
+      });
+    });
+  };
 
   $scope.refresh = function() {
-    Collections.status({}, function(data) {
-      $scope.selectedCollection = data.cluster.collections[$routeParams.core];
-      $scope.selectedCollection.name = $routeParams.core;
-      $scope.rootUrl = Constants.ROOT_URL;
+    loadSchemaMeta();
+    CollectionsV2.listCollections({detailed: true, collection: $routeParams.core}, function(error, data, response) {
+      $timeout(function() {
+        if (error) { ApiErrorHandler.handle(response); return; }
+        var collection = data.collectionsDetail && data.collectionsDetail[$routeParams.core];
+        if (!collection) {
+          return;
+        }
+        $scope.selectedCollection = collection;
+        $scope.selectedCollection.name = $routeParams.core;
+        $scope.rootUrl = Constants.ROOT_URL;
+      });
     });
   };
 

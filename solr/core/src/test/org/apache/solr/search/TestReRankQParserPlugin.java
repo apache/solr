@@ -21,6 +21,7 @@ import static org.hamcrest.CoreMatchers.instanceOf;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -34,7 +35,9 @@ import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.request.SolrRequestInfo;
 import org.apache.solr.response.SolrQueryResponse;
+import org.apache.solr.util.ErrorLogMuter;
 import org.apache.solr.util.SolrMetricTestUtils;
+import org.apache.solr.util.TestInjection;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -128,6 +131,46 @@ public class TestReRankQParserPlugin extends SolrTestCaseJ4 {
 
     } finally {
       SolrRequestInfo.clearRequestInfo();
+    }
+  }
+
+  @Test
+  public void testQueryLimitReachedWhileReRanking() throws Exception {
+    assertU(delQ("*:*"));
+    assertU(commit());
+    for (int i = 0; i < 20; i++) {
+      assertU(adoc("id", Integer.toString(i), "term_s", "YYYY", "test_ti", Integer.toString(i)));
+    }
+    assertU(commit());
+
+    // The limit trips only while ReRankCollector rescores, as timeAllowed does when it runs out
+    // during the rerank: the rerank query reads doc values through ExitableDirectoryReader, which
+    // throws ExitingReaderException.
+    CallerSpecificQueryLimit limit =
+        new CallerSpecificQueryLimit(Set.of("ReRankCollector.topDocs"));
+    QueryLimit previous = TestInjection.queryTimeout;
+    TestInjection.queryTimeout = limit;
+    try {
+      ModifiableSolrParams params = new ModifiableSolrParams();
+      params.add(
+          "rq",
+          "{!"
+              + ReRankQParserPlugin.NAME
+              + " "
+              + ReRankQParserPlugin.RERANK_QUERY
+              + "=$rqq "
+              + ReRankQParserPlugin.RERANK_DOCS
+              + "=10}");
+      params.add("rqq", "{!func}field(test_ti)");
+      params.add("q", "term_s:YYYY");
+      params.add("fl", "id");
+      params.add("rows", "5");
+      assertJQ(req(params), "/responseHeader/partialResults==true");
+      assertFalse(
+          "the limit should have tripped while re-ranking",
+          limit.getCallerMatcher().getTrippedBy().isEmpty());
+    } finally {
+      TestInjection.queryTimeout = previous;
     }
   }
 
@@ -491,10 +534,9 @@ public class TestReRankQParserPlugin extends SolrTestCaseJ4 {
     params.add("fl", "id,score");
     params.add("start", "0");
     params.add("rows", "10");
-    params.add("qt", "/elevate");
     params.add("elevateIds", "1");
     assertQ(
-        req(params),
+        reqWithPath("/elevate", params),
         "*[count(//doc)=6]",
         "//result/doc[1]/str[@name='id'][.='1']",
         "//result/doc[2]/str[@name='id'][.='2']",
@@ -553,11 +595,10 @@ public class TestReRankQParserPlugin extends SolrTestCaseJ4 {
     params.add("fl", "id,score");
     params.add("start", "0");
     params.add("rows", "10");
-    params.add("qt", "/elevate");
     params.add("elevateIds", "1,4");
 
     assertQ(
-        req(params),
+        reqWithPath("/elevate", params),
         "*[count(//doc)=6]",
         "//result/doc[1]/str[@name='id'][.='1']", // Elevated
         "//result/doc[2]/str[@name='id'][.='4']", // Elevated
@@ -585,11 +626,10 @@ public class TestReRankQParserPlugin extends SolrTestCaseJ4 {
     params.add("fl", "id,score");
     params.add("start", "0");
     params.add("rows", "10");
-    params.add("qt", "/elevate");
     params.add("elevateIds", "4,1");
 
     assertQ(
-        req(params),
+        reqWithPath("/elevate", params),
         "*[count(//doc)=6]",
         "//result/doc[1]/str[@name='id'][.='4']", // Elevated
         "//result/doc[2]/str[@name='id'][.='1']", // Elevated
@@ -616,11 +656,10 @@ public class TestReRankQParserPlugin extends SolrTestCaseJ4 {
     params.add("fl", "id,score");
     params.add("start", "0");
     params.add("rows", "10");
-    params.add("qt", "/elevate");
     params.add("elevateIds", "4,1");
 
     assertQ(
-        req(params),
+        reqWithPath("/elevate", params),
         "*[count(//doc)=6]",
         "//result/doc[1]/str[@name='id'][.='4']", // Elevated
         "//result/doc[2]/str[@name='id'][.='1']", // Elevated
@@ -649,11 +688,10 @@ public class TestReRankQParserPlugin extends SolrTestCaseJ4 {
     params.add("fl", "id,score");
     params.add("start", "4");
     params.add("rows", "10");
-    params.add("qt", "/elevate");
     params.add("elevateIds", "4,1");
 
     assertQ(
-        req(params),
+        reqWithPath("/elevate", params),
         "*[count(//doc)=2]",
         "//result/doc[1]/str[@name='id'][.='3']",
         "//result/doc[2]/str[@name='id'][.='2']" // Was not in reRankDocs
@@ -678,10 +716,9 @@ public class TestReRankQParserPlugin extends SolrTestCaseJ4 {
     params.add("fl", "id,score");
     params.add("start", "4");
     params.add("rows", "10");
-    params.add("qt", "/elevate");
     params.add("elevateIds", "4,1");
 
-    assertQ(req(params), "*[count(//doc)=0]");
+    assertQ(reqWithPath("/elevate", params), "*[count(//doc)=0]");
 
     // Pass in reRankDocs lower than the length being collected.
     params = new ModifiableSolrParams();
@@ -1095,11 +1132,10 @@ public class TestReRankQParserPlugin extends SolrTestCaseJ4 {
     params.add("fl", "id,score");
     params.add("start", "0");
     params.add("rows", "3");
-    params.add("qt", "/elevate");
     params.add("elevateIds", "1,4");
 
     assertQ(
-        req(params),
+        reqWithPath("/elevate", params),
         "*[count(//doc)=3]",
         "//result/doc[1]/str[@name='id'][.='1']", // Elevated
         "//result/doc[2]/str[@name='id'][.='4']", // Elevated
@@ -1107,6 +1143,7 @@ public class TestReRankQParserPlugin extends SolrTestCaseJ4 {
   }
 
   @Test
+  @SuppressWarnings("try")
   public void testRerankQueryParsingShouldFailWithoutMandatoryReRankQueryParameter() {
     assertU(delQ("*:*"));
     assertU(commit());
@@ -1139,16 +1176,16 @@ public class TestReRankQParserPlugin extends SolrTestCaseJ4 {
     params.add("start", "0");
     params.add("rows", "2");
 
-    ignoreException("reRankQuery parameter is mandatory");
-    SolrException se =
-        expectThrows(
-            SolrException.class,
-            "A syntax error should be thrown when "
-                + ReRankQParserPlugin.RERANK_QUERY
-                + " parameter is not specified",
-            () -> h.query(req(params)));
-    assertEquals(se.code(), SolrException.ErrorCode.BAD_REQUEST.code);
-    unIgnoreException("reRankQuery parameter is mandatory");
+    try (ErrorLogMuter ignored = ErrorLogMuter.regex("reRankQuery parameter is mandatory")) {
+      SolrException se =
+          expectThrows(
+              SolrException.class,
+              "A syntax error should be thrown when "
+                  + ReRankQParserPlugin.RERANK_QUERY
+                  + " parameter is not specified",
+              () -> h.query(req(params)));
+      assertEquals(se.code(), SolrException.ErrorCode.BAD_REQUEST.code);
+    }
   }
 
   @Test

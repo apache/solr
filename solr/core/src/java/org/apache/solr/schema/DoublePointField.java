@@ -69,7 +69,7 @@ public class DoublePointField extends PointField implements DoubleValueFieldType
     } else {
       actualMin = parseDoubleFromUser(field.getName(), min);
       if (!minInclusive) {
-        if (actualMin == Double.POSITIVE_INFINITY) return new MatchNoDocsQuery();
+        if (actualMin == Double.POSITIVE_INFINITY) return MatchNoDocsQuery.INSTANCE;
         actualMin = DoublePoint.nextUp(actualMin);
       }
     }
@@ -78,7 +78,7 @@ public class DoublePointField extends PointField implements DoubleValueFieldType
     } else {
       actualMax = parseDoubleFromUser(field.getName(), max);
       if (!maxInclusive) {
-        if (actualMax == Double.NEGATIVE_INFINITY) return new MatchNoDocsQuery();
+        if (actualMax == Double.NEGATIVE_INFINITY) return MatchNoDocsQuery.INSTANCE;
         actualMax = DoublePoint.nextDown(actualMax);
       }
     }

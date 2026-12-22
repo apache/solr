@@ -20,22 +20,30 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrResponse;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.ConfigSetAdminRequest;
+import org.apache.solr.client.solrj.request.RequestWriter;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.client.solrj.response.CollectionAdminResponse;
 import org.apache.solr.client.solrj.response.ConfigSetAdminResponse;
+import org.apache.solr.common.params.CollectionAdminParams;
 import org.apache.solr.common.params.CollectionParams;
+import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
-import org.apache.solr.common.util.ContentStream;
-import org.apache.solr.common.util.ContentStreamBase;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.TimeSource;
+import org.apache.solr.util.ContentStream;
+import org.apache.solr.util.ContentStreamBase;
 
 /**
  * Class to encapsulate a mirrored Solr request. This adds a timestamp and #attempts to the request
@@ -49,7 +57,7 @@ public class MirroredSolrRequest<T extends SolrResponse> {
     CONFIGSET,
     UNKNOWN;
 
-    public static final Type get(String s) {
+    public static Type get(String s) {
       if (s == null) {
         return UNKNOWN;
       } else {
@@ -59,11 +67,39 @@ public class MirroredSolrRequest<T extends SolrResponse> {
   }
 
   public static class MirroredAdminRequest extends CollectionAdminRequest<CollectionAdminResponse> {
+    /** Actions that name their collection with {@code name} rather than {@code collection}. */
+    private static final Set<CollectionParams.CollectionAction> NAME_PARAM_ACTIONS =
+        EnumSet.of(
+            CollectionParams.CollectionAction.CREATE,
+            CollectionParams.CollectionAction.DELETE,
+            CollectionParams.CollectionAction.RELOAD,
+            CollectionParams.CollectionAction.RENAME,
+            CollectionParams.CollectionAction.COLLECTIONPROP);
+
     private SolrParams params;
 
     public MirroredAdminRequest(CollectionParams.CollectionAction action, SolrParams params) {
       super(action);
       this.params = params;
+    }
+
+    /**
+     * Returns the collection a Collections API request acts on, or null if it names none.
+     *
+     * @param action the request action
+     * @param params the request parameters
+     */
+    public static String targetCollection(
+        CollectionParams.CollectionAction action, SolrParams params) {
+      return params.get(
+          NAME_PARAM_ACTIONS.contains(action)
+              ? CommonParams.NAME
+              : CollectionAdminParams.COLLECTION);
+    }
+
+    /** Returns the collection this request acts on, or null if it names none. */
+    public String getTargetCollection() {
+      return targetCollection(action, getParams());
     }
 
     @Override
@@ -110,9 +146,41 @@ public class MirroredSolrRequest<T extends SolrResponse> {
       this.params = params;
     }
 
-    @Override
-    public Collection<ContentStream> getContentStreams() {
+    /** The raw streams, for serializers that need the individual name/type/bytes directly. */
+    public Collection<ContentStream> getRawContentStreams() {
       return contentStreams;
+    }
+
+    @Override
+    public RequestWriter.ContentWriter getContentWriter(String expectedType) {
+      if (contentStreams == null || contentStreams.isEmpty()) return null;
+      if (contentStreams.size() == 1) {
+        return streamWriter(contentStreams.iterator().next());
+      }
+      return new RequestWriter.MultipartContentWriter() {
+        @Override
+        public java.util.List<RequestWriter.NamedPart> getParts() {
+          return contentStreams.stream()
+              .map(cs -> new RequestWriter.NamedPart(cs.getName(), streamWriter(cs)))
+              .collect(Collectors.toList());
+        }
+      };
+    }
+
+    private static RequestWriter.ContentWriter streamWriter(ContentStream stream) {
+      return new RequestWriter.ContentWriter() {
+        @Override
+        public void write(OutputStream os) throws IOException {
+          try (var inStream = stream.getStream()) {
+            inStream.transferTo(os);
+          }
+        }
+
+        @Override
+        public String getContentType() {
+          return stream.getContentType();
+        }
+      };
     }
 
     @Override
@@ -179,7 +247,7 @@ public class MirroredSolrRequest<T extends SolrResponse> {
   private long submitTimeNanos = 0;
 
   public MirroredSolrRequest(final SolrRequest<T> solrRequest) {
-    this(Type.UPDATE, 1, solrRequest, System.nanoTime());
+    this(Type.UPDATE, 1, solrRequest, TimeSource.CURRENT_TIME.getTimeNs());
   }
 
   public MirroredSolrRequest(final Type type, final SolrRequest<T> solrRequest) {
@@ -187,7 +255,7 @@ public class MirroredSolrRequest<T extends SolrResponse> {
   }
 
   public MirroredSolrRequest(final Type type, final int attempt, final SolrRequest<T> solrRequest) {
-    this(type, attempt, solrRequest, System.nanoTime());
+    this(type, attempt, solrRequest, TimeSource.CURRENT_TIME.getTimeNs());
   }
 
   public MirroredSolrRequest(
@@ -227,10 +295,6 @@ public class MirroredSolrRequest<T extends SolrResponse> {
     return submitTimeNanos;
   }
 
-  public void setSubmitTimeNanos(final long submitTimeNanos) {
-    this.submitTimeNanos = submitTimeNanos;
-  }
-
   public Type getType() {
     return type;
   }
@@ -264,15 +328,16 @@ public class MirroredSolrRequest<T extends SolrResponse> {
   public String toString() {
     final StringBuilder sb = new StringBuilder(getClass().getSimpleName() + "{type=");
     sb.append(type.toString());
-    sb.append(", method=" + solrRequest.getMethod());
-    sb.append(", params=" + solrRequest.getParams());
+    sb.append(", method=").append(solrRequest.getMethod());
+    sb.append(", params=").append(solrRequest.getParams());
     if (solrRequest instanceof UpdateRequest req) {
-      sb.append(", add=" + (req.getDocuments() != null ? req.getDocuments().size() : "0"));
-      sb.append(", del=" + (req.getDeleteByIdMap() != null ? req.getDeleteByIdMap().size() : "0"));
-      sb.append(", dbq=" + (req.getDeleteQuery() != null ? req.getDeleteQuery().size() : "0"));
+      sb.append(", add=").append(req.getDocuments() != null ? req.getDocuments().size() : "0");
+      sb.append(", del=")
+          .append(req.getDeleteByIdMap() != null ? req.getDeleteByIdMap().size() : "0");
+      sb.append(", dbq=").append(req.getDeleteQuery() != null ? req.getDeleteQuery().size() : "0");
     }
-    sb.append(", attempt=" + attempt);
-    sb.append(", submitTimeNanos=" + submitTimeNanos);
+    sb.append(", attempt=").append(attempt);
+    sb.append(", submitTimeNanos=").append(submitTimeNanos);
     sb.append('}');
     return sb.toString();
   }

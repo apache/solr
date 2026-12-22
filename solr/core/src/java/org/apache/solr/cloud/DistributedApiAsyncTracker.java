@@ -261,7 +261,7 @@ public class DistributedApiAsyncTracker {
       // Node crash has removed the ephemeral node, but the command did not complete execution (or
       // didn't even start it, who knows). We have a failure to report though so let's create a
       // reasonable return response.
-      NamedList<Object> results = new NamedList<>();
+      NamedList<Object> results = new SimpleOrderedMap<>();
       SimpleOrderedMap<Object> nl = new SimpleOrderedMap<>();
       nl.add(
           "msg",
@@ -284,6 +284,11 @@ public class DistributedApiAsyncTracker {
   public boolean deleteSingleAsyncId(String asyncId) throws Exception {
     return inFlightAsyncTasks.getInFlightState(asyncId) == InFlightJobs.State.NOT_FOUND
         && trackedAsyncTasks.remove(asyncId);
+  }
+
+  @VisibleForTesting
+  public Collection<String> getTrackedAsyncIds() throws Exception {
+    return trackedAsyncTasks.keys();
   }
 
   /**
@@ -364,9 +369,7 @@ public class DistributedApiAsyncTracker {
         // Unlikely race, but not impossible...
         if (log.isInfoEnabled()) {
           log.info(
-              "AsyncId ephemeral node "
-                  + getPath(asyncId)
-                  + " vanished from underneath us. Funny."); // nowarn
+              "AsyncId ephemeral node {} vanished from underneath us. Funny.", getPath(asyncId));
         }
         return State.NOT_FOUND;
       }
@@ -374,9 +377,8 @@ public class DistributedApiAsyncTracker {
       if (bytes == null) {
         // This is not expected. The ephemeral nodes are always created with content.
         log.error(
-            "AsyncId ephemeral node "
-                + getPath(asyncId)
-                + " has null content. This is unexpected (bug)."); // nowarn
+            "AsyncId ephemeral node {} has null content. This is unexpected (bug).",
+            getPath(asyncId));
         return State.NOT_FOUND;
       }
 
@@ -387,11 +389,9 @@ public class DistributedApiAsyncTracker {
         return State.SUBMITTED;
       } else {
         log.error(
-            "AsyncId ephemeral node "
-                + getPath(asyncId)
-                + " has unexpected content \""
-                + content
-                + "\". This is unexpected (bug)."); // nowarn
+            "AsyncId ephemeral node {} has unexpected content \"{}\". This is unexpected (bug).",
+            getPath(asyncId),
+            content);
         return State.NOT_FOUND;
       }
     }

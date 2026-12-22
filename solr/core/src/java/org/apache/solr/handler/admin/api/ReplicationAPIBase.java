@@ -16,9 +16,6 @@
  */
 package org.apache.solr.handler.admin.api;
 
-import static org.apache.solr.handler.ReplicationHandler.ERR_STATUS;
-import static org.apache.solr.handler.ReplicationHandler.OK_STATUS;
-
 import jakarta.ws.rs.core.StreamingOutput;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -26,6 +23,7 @@ import java.lang.invoke.MethodHandles;
 import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,9 +42,14 @@ import org.apache.lucene.store.IOContext;
 import org.apache.lucene.store.IndexInput;
 import org.apache.lucene.store.RateLimiter;
 import org.apache.solr.api.JerseyResource;
+import org.apache.solr.client.api.model.CommitsResponse;
 import org.apache.solr.client.api.model.FileListResponse;
 import org.apache.solr.client.api.model.FileMetaData;
 import org.apache.solr.client.api.model.IndexVersionResponse;
+import org.apache.solr.client.api.model.ReplicationDetailsResponse;
+import org.apache.solr.client.api.model.ReplicationEnabledRequestBody;
+import org.apache.solr.client.api.model.ReplicationPollingRequestBody;
+import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.util.FastOutputStream;
 import org.apache.solr.common.util.IOUtils;
@@ -56,6 +59,7 @@ import org.apache.solr.core.SolrCore;
 import org.apache.solr.handler.ReplicationHandler;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
+import org.apache.solr.util.FileUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -89,6 +93,38 @@ public abstract class ReplicationAPIBase extends JerseyResource {
     this.solrCore = solrCore;
     this.solrQueryRequest = solrQueryRequest;
     this.solrQueryResponse = solrQueryResponse;
+  }
+
+  protected ReplicationDetailsResponse doFetchReplicationDetails(boolean showFollowerDetails) {
+    ReplicationHandler replicationHandler =
+        (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
+    return replicationHandler.getReplicationDetails(showFollowerDetails);
+  }
+
+  protected SolrJerseyResponse doSetReplicationEnabled(ReplicationEnabledRequestBody requestBody) {
+    ensureRequiredRequestBodyProvided(requestBody);
+    ensureRequiredParameterProvided("enabled", requestBody.enabled);
+    ReplicationHandler replicationHandler =
+        (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
+    replicationHandler.setReplicationEnabled(requestBody.enabled);
+    return instantiateJerseyResponse(SolrJerseyResponse.class);
+  }
+
+  protected SolrJerseyResponse doSetReplicationPolling(ReplicationPollingRequestBody requestBody) {
+    ensureRequiredRequestBodyProvided(requestBody);
+    ensureRequiredParameterProvided("enabled", requestBody.enabled);
+    ReplicationHandler replicationHandler =
+        (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
+    if (!replicationHandler.setPollingEnabled(requestBody.enabled)) {
+      throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "No follower configured");
+    }
+    return instantiateJerseyResponse(SolrJerseyResponse.class);
+  }
+
+  protected CommitsResponse doFetchCommits() {
+    ReplicationHandler replicationHandler =
+        (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
+    return replicationHandler.getCommitsResponse();
   }
 
   protected IndexVersionResponse doFetchIndexVersion() throws IOException {
@@ -130,6 +166,21 @@ public abstract class ReplicationAPIBase extends JerseyResource {
     return dfs;
   }
 
+  /** A file-list failure that the v1 handler reports as {@code status=ERROR} with HTTP 200. */
+  public static class FileListException extends SolrException {
+    private final String v1Message;
+
+    private FileListException(ErrorCode code, String message, String v1Message, Exception cause) {
+      super(code, message, cause);
+      this.v1Message = v1Message;
+    }
+
+    /** The message v1 has always reported for this failure. */
+    public String v1Message() {
+      return v1Message;
+    }
+  }
+
   protected FileListResponse getFileList(long generation, ReplicationHandler replicationHandler) {
     final IndexDeletionPolicyWrapper delPol = solrCore.getDeletionPolicy();
     final FileListResponse filesResponse = new FileListResponse();
@@ -150,8 +201,11 @@ public abstract class ReplicationAPIBase extends JerseyResource {
         }
         if (null == commit) {
           // The gen they asked for either doesn't exist or has already been deleted
-          reportErrorOnResponse(filesResponse, "invalid index generation", null);
-          return filesResponse;
+          throw new FileListException(
+              SolrException.ErrorCode.CONFLICT,
+              "invalid index generation: " + generation,
+              "invalid index generation",
+              null);
         }
       }
       assert null != commit;
@@ -200,9 +254,8 @@ public abstract class ReplicationAPIBase extends JerseyResource {
       } catch (IOException e) {
         log.error(
             "Unable to get file names for indexCommit generation: {}", commit.getGeneration(), e);
-        reportErrorOnResponse(
-            filesResponse, "unable to get file names for given index generation", e);
-        return filesResponse;
+        final String message = "unable to get file names for given index generation";
+        throw new FileListException(SolrException.ErrorCode.SERVER_ERROR, message, message, e);
       } finally {
         if (dir != null) {
           try {
@@ -224,8 +277,6 @@ public abstract class ReplicationAPIBase extends JerseyResource {
               replicationHandler.getConfFileInfoFromCache(
                   replicationHandler.getConfFileNameAlias(),
                   replicationHandler.getConfFileInfoCache()));
-      filesResponse.status = OK_STATUS;
-
     } finally {
       if (null != commit) {
         // before releasing the save on our commit point, set a short reserve duration since
@@ -254,6 +305,7 @@ public abstract class ReplicationAPIBase extends JerseyResource {
 
     protected Long indexGen;
     protected IndexDeletionPolicyWrapper delPolicy;
+    private boolean commitPointSaved;
 
     protected String fileName;
     protected String cfileName;
@@ -287,13 +339,10 @@ public abstract class ReplicationAPIBase extends JerseyResource {
 
       switch (dirType) {
         case CONF_FILE_SHORT:
-          cfileName = file;
+          cfileName = fileName;
           break;
         case TLOG_FILE:
-          tlogFileName = file;
-          break;
-        default:
-          fileName = file;
+          tlogFileName = fileName;
           break;
       }
 
@@ -316,7 +365,15 @@ public abstract class ReplicationAPIBase extends JerseyResource {
     // Throw exception on directory traversal attempts
     protected String validateFilenameOrError(String fileName) {
       if (fileName != null) {
-        Path filePath = Path.of(fileName);
+        // Treat both '/' and '\' as separators so that ".." components are detected on
+        // every platform. The original fileName is returned; initFile() enforces that it
+        // resolves within the intended directory.
+        Path filePath;
+        try {
+          filePath = Path.of(FileUtils.normalizeToOsPathSeparator(fileName));
+        } catch (InvalidPathException e) {
+          throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "Invalid file name");
+        }
         filePath.forEach(
             subpath -> {
               if ("..".equals(subpath.toString())) {
@@ -342,7 +399,13 @@ public abstract class ReplicationAPIBase extends JerseyResource {
 
       // reserve commit point till write is complete
       if (indexGen != null) {
-        delPolicy.saveCommitPoint(indexGen);
+        try {
+          delPolicy.saveCommitPoint(indexGen);
+          commitPointSaved = true;
+        } catch (IllegalStateException e) {
+          throw new SolrException(
+              SolrException.ErrorCode.CONFLICT, "invalid index generation: " + indexGen, e);
+        }
       }
     }
 
@@ -360,7 +423,7 @@ public abstract class ReplicationAPIBase extends JerseyResource {
       ReplicationHandler replicationHandler =
           (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
 
-      if (indexGen != null) {
+      if (commitPointSaved) {
         // Reserve the commit point for another 10s for the next file to be to fetched.
         // We need to keep extending the commit reservation between requests so that the replica can
         // fetch all the files correctly.
@@ -547,8 +610,10 @@ public abstract class ReplicationAPIBase extends JerseyResource {
 
     @Override
     protected Path initFile() {
-      // if it is a tlog file read from tlog directory
-      return Path.of(solrCore.getUpdateHandler().getUpdateLog().getTlogDir(), tlogFileName);
+      return resolveWithinOrForbidden(
+          Path.of(solrCore.getUpdateHandler().getUpdateLog().getTlogDir()),
+          tlogFileName,
+          "tlog directory");
     }
   }
 
@@ -568,17 +633,25 @@ public abstract class ReplicationAPIBase extends JerseyResource {
 
     @Override
     protected Path initFile() {
-      // if it is a conf file read from config directory
-      return solrCore.getResourceLoader().getConfigPath().resolve(cfileName);
+      return resolveWithinOrForbidden(
+          solrCore.getResourceLoader().getConfigPath(), cfileName, "core config directory");
     }
   }
 
-  private void reportErrorOnResponse(
-      FileListResponse fileListResponse, String message, Exception e) {
-    fileListResponse.status = ERR_STATUS;
-    fileListResponse.message = message;
-    if (e != null) {
-      fileListResponse.exception = e;
+  /**
+   * Resolves {@code child} against {@code parent}, throwing a FORBIDDEN {@link SolrException} if
+   * the result lies outside {@code parent}.
+   */
+  private static Path resolveWithinOrForbidden(
+      Path parent, String child, String parentDescription) {
+    if (child == null) {
+      throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "File name required");
     }
+    Path resolved = parent.resolve(child);
+    if (!FileUtils.isPathAChildOfParent(parent, resolved)) {
+      throw new SolrException(
+          SolrException.ErrorCode.FORBIDDEN, "File path must be within the " + parentDescription);
+    }
+    return resolved.normalize();
   }
 }

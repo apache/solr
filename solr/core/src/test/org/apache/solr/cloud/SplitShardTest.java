@@ -19,6 +19,7 @@ package org.apache.solr.cloud;
 
 import static org.hamcrest.core.StringContains.containsString;
 
+import com.carrotsearch.randomizedtesting.annotations.TimeoutSuite;
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
@@ -33,6 +34,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.apache.lucene.tests.util.TimeUnits;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrServerException;
@@ -59,6 +61,8 @@ import org.junit.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+// Slow in nightly runs. See SOLR-9850.
+@TimeoutSuite(millis = 15 * TimeUnits.MINUTE)
 public class SplitShardTest extends SolrCloudTestCase {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
@@ -229,18 +233,10 @@ public class SplitShardTest extends SolrCloudTestCase {
       if (!slice.getState().equals(Slice.State.ACTIVE)) continue;
       long lastReplicaCount = -1;
       for (Replica replica : slice.getReplicas()) {
-        SolrClient replicaClient = getHttpSolrClient(replica);
-        long numFound;
-        try {
-          numFound =
-              replicaClient
-                  .query(params("q", "*:*", "distrib", "false"))
-                  .getResults()
-                  .getNumFound();
-          log.info("Replica count={} for {}", numFound, replica);
-        } finally {
-          replicaClient.close();
-        }
+        SolrClient replicaClient = cluster.getSolrClient(replica);
+        long numFound =
+            replicaClient.query(params("q", "*:*", "distrib", "false")).getResults().getNumFound();
+        log.info("Replica count={} for {}", numFound, replica);
         if (lastReplicaCount >= 0) {
           assertEquals("Replica doc count for " + replica, lastReplicaCount, numFound);
         }

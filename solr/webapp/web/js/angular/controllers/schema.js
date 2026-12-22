@@ -17,9 +17,48 @@
 
 var cookie_schema_browser_autoload = 'schema-browser_autoload';
 
+// SchemaV2 (the generated OpenAPI client) uses superagent directly, so genuine transport/auth
+// failures (401/403, network errors) surface as the callback's `error` argument. A schema
+// validation failure (e.g. "field type already exists") is now a proper non-200 status too
+// (server-side fix), so `error` alone would suffice going forward -- but this also checks
+// `data && data.error` defensively, in case some other schema response ever reports a failure
+// with a 200 status the way this one used to.
+//
+// The ErrorInfo body carries two messages: a generic top-level `msg` (e.g. "error processing
+// commands", the same for every failure) and, for schema-bulk/field-type operations, a `details`
+// array of per-operation failures each with their own specific `errorMessages`. Prefer the
+// specific per-operation message when present -- it's what's actually actionable -- and only
+// fall back to the generic `msg` when there's no per-operation detail to show instead.
+function schemaApiErrorMessage(data, response) {
+    var err = (data && data.error) || (response && response.body && response.body.error) || {};
+    if (Array.isArray(err.details)) {
+        var messages = [];
+        err.details.forEach(function(detail) {
+            if (Array.isArray(detail.errorMessages)) {
+                messages = messages.concat(detail.errorMessages);
+            }
+        });
+        if (messages.length > 0) {
+            return messages.join(" ");
+        }
+    }
+    if (err.msg) {
+        return err.msg;
+    }
+    return (response && response.statusText) || "Unknown error";
+}
+
+function isAuthError(response) {
+    return response?.status === 401 || response?.status === 403;
+}
+
 solrAdminApp.controller('SchemaController',
-    function($scope, $routeParams, $location, $cookies, $timeout, Luke, Constants, Schema, Config) {
+    function($scope, $routeParams, $location, $cookies, $timeout, Luke, Constants, SchemaV2, ConfigV2, ApiErrorHandler, SchemaMeta) {
         $scope.resetMenu("schema", Constants.IS_COLLECTION_PAGE);
+
+        var schemaIndexType = function() {
+            return $scope.isCloudEnabled ? "collections" : "cores";
+        };
 
         $scope.refresh = function () {
             Luke.schema({core: $routeParams.core}, function (schema) {
@@ -42,10 +81,12 @@ solrAdminApp.controller('SchemaController',
                         leftbar.types = [field.type];
                         if (field.dynamicBase) leftbar.dynamicFields = [field.dynamicBase];
                         if (field.copySources && field.copySources.length>0) {
-                            leftbar.copyFieldSources = sortedObjectArray(field.copySources.sort());
+                            leftbar.copyFieldSources = copyFieldReferences(
+                                field.copySources, schema.schema.fields, $scope.name, true);
                         }
                         if (field.copyDests && field.copyDests.length>0) {
-                            leftbar.copyFieldDests = sortedObjectArray(field.copyDests.sort());
+                            leftbar.copyFieldDests = copyFieldReferences(
+                                field.copyDests, schema.schema.fields, $scope.name, false);
                         }
                         $scope.fieldOrType = "field=" + $scope.name;
                     } else if (search["dynamic-field"]) {
@@ -84,13 +125,257 @@ solrAdminApp.controller('SchemaController',
                     }
 
                     $scope.types = Object.keys(schema.schema.types);
+
+                    $scope.dynamicBases = Object.create(null);
+                    for (var fieldName in data.fields) {
+                        if (data.fields[fieldName].dynamicBase) {
+                            $scope.dynamicBases[fieldName] = data.fields[fieldName].dynamicBase;
+                        }
+                    }
+                    updateMetaView();
                 });
             });
-            Config.get({core: $routeParams.core}, function(data) {
-                $scope.isSchemaUpdatable = (data.config.hasOwnProperty('schemaFactory') == false || data.config.schemaFactory.class == "ManagedIndexSchemaFactory");
+            $scope.whenModeKnown(function() {
+                loadMetadata();
+                loadConfig();
+            });
+        };
+
+        var loadMetadata = function() {
+            SchemaMeta.load(schemaIndexType(), $routeParams.core, function(error, schema, response) {
+                $timeout(function() {
+                    if (error) {
+                        if (isAuthError(response)) {
+                            ApiErrorHandler.handle(response);
+                        } else {
+                            console.warn("Could not load schema metadata", error);
+                        }
+                        $scope.meta = null;
+                    } else {
+                        $scope.meta = SchemaMeta.lookup(schema);
+                    }
+                    updateMetaView();
+                });
+            });
+        };
+
+        var loadConfig = function() {
+            ConfigV2.getConfig(schemaIndexType(), $routeParams.core, {}, function(error, data, response) {
+                $timeout(function() {
+                    if (error || (data && data.error)) {
+                        ApiErrorHandler.handle(response);
+                        return;
+                    }
+                    var schemaFactory = data.config && data.config.schemaFactory;
+                    $scope.isSchemaUpdatable = !schemaFactory || schemaFactory.class == "ManagedIndexSchemaFactory";
+                });
             });
         };
         $scope.refresh();
+
+        // What each kind of schema item needs for showing and editing its metadata.
+        var META_KINDS = {
+            field: {map: "fields", label: "field", get: "getFieldInfo",
+                op: "replace-field", key: "field"},
+            dynamicField: {map: "dynamicFields", label: "dynamic field", get: "getDynamicFieldInfo",
+                op: "replace-dynamic-field", key: "dynamicField"},
+            type: {map: "types", label: "field type", get: "getFieldTypeInfo",
+                op: "replace-field-type", key: "fieldType"}
+        };
+
+        var selectedKind = function() {
+            var is = $scope.is || {};
+            if (is.field) return META_KINDS.field;
+            if (is.dynamicField) return META_KINDS.dynamicField;
+            if (is.type) return META_KINDS.type;
+            return null;
+        };
+
+        // Metadata of a declared field, or of the dynamic field that a field name matches.
+        var fieldMeta = function(name) {
+            if (!$scope.meta) return undefined;
+            if ($scope.meta.fields[name] !== undefined) return $scope.meta.fields[name];
+            var base = $scope.dynamicBases?.[name];
+            return base ? $scope.meta.dynamicFields[base] : undefined;
+        };
+
+        var updateMetaView = function() {
+            var meta = $scope.meta;
+            $scope.schemaMetaView = meta ? SchemaMeta.view(meta.schema) : null;
+            $scope.selectedMeta = null;
+            $scope.pickerTitles = {};
+            if (!meta) return;
+
+            var kind = $scope.showing ? selectedKind() : null;
+            var selected;
+            if (kind === META_KINDS.field) {
+                selected = fieldMeta($scope.name);
+            } else if (kind) {
+                selected = meta[kind.map][$scope.name];
+            }
+            if (selected !== undefined) {
+                $scope.selectedMeta = SchemaMeta.view(selected);
+                if (kind === META_KINDS.field && meta.fields[$scope.name] === undefined) {
+                    $scope.selectedMeta.inheritedFrom = $scope.dynamicBases[$scope.name];
+                }
+            }
+
+            // Descriptions by picker value (field=, dynamic-field=, type=), also used as tooltips.
+            var titles = {};
+            ($scope.fieldsAndTypes || []).forEach(function(entry) {
+                var eq = entry.value.indexOf("=");
+                var prefix = entry.value.substring(0, eq);
+                var name = entry.value.substring(eq + 1);
+                var itemMeta;
+                if (prefix === "field") {
+                    itemMeta = fieldMeta(name);
+                } else {
+                    itemMeta = meta[prefix === "dynamic-field" ? "dynamicFields" : "types"][name];
+                }
+                var description = SchemaMeta.description(itemMeta);
+                if (description) titles[entry.value] = description;
+            });
+            $scope.pickerTitles = titles;
+        };
+
+        $scope.editMeta = function(target) {
+            var kind = target === "schema" ? null : selectedKind();
+            if (target !== "schema" && !kind) return;
+            $scope.hideAll();
+            var current = kind ? $scope.meta[kind.map][$scope.name] : $scope.meta.schema;
+            $scope.metaEditor = {
+                kind: kind,
+                name: $scope.name,
+                label: kind ? kind.label + " " + $scope.name : "the schema",
+                derived: {entries: SchemaMeta.view(current).entries.filter(function(e) { return e.derived; })},
+                // The metadata as loaded, to tell on save whether it was changed since.
+                loaded: SchemaMeta.withoutSolrKeys(current),
+                json: JSON.stringify(SchemaMeta.withoutSolrKeys(current), null, 2)
+            };
+            $scope.showMetaEditor = true;
+        };
+
+        $scope.saveMeta = function() {
+            var editor = $scope.metaEditor;
+            // Ignores Save while a save is running, and after one succeeded: the editor closes
+            // shortly, and editor.loaded is still the metadata from before that save, so another
+            // save would warn about the user's own change.
+            if (editor.saving || editor.saved) return;
+            delete editor.errors;
+            delete editor.changed;
+            var parsed = SchemaMeta.parseJson(editor.json);
+            if (parsed.errors) {
+                editor.errors = parsed.errors;
+                return;
+            }
+            var indexType = schemaIndexType();
+            var core = $routeParams.core;
+            editor.saving = true;
+
+            // A response callback that runs onSuccess(response), or shows the error in the editor.
+            // A step that sends another request sets editor.saving again.
+            var handled = function(onSuccess) {
+                return function(error, data, response) {
+                    $timeout(function() {
+                        delete editor.saving;
+                        if (!error && !data?.error) {
+                            onSuccess(response);
+                        } else if (isAuthError(response)) {
+                            ApiErrorHandler.handle(response);
+                        } else {
+                            editor.errors = [schemaApiErrorMessage(data, response)];
+                        }
+                    });
+                };
+            };
+            var change = function(operation) {
+                editor.saving = true;
+                SchemaV2.bulkSchemaModification(indexType, core, {schemaChange: [operation]},
+                    handled(function(response) {
+                        var header = response?.body?.responseHeader;
+                        editor.noReindex = !!header && header.reindexRequired === false;
+                        editor.saved = true;
+                        $timeout(function() {
+                            if ($scope.metaEditor === editor) $scope.hideAll();
+                            loadMetadata();
+                        }, 1500);
+                    }));
+            };
+
+            // Saving replaces the whole metadata map, so a change made since the editor was opened,
+            // such as a key added from another tab, would be lost. Stops and shows the current
+            // metadata instead, and returns false, if the metadata is no longer what was loaded.
+            var unchangedSinceLoaded = function(currentMeta) {
+                var current = SchemaMeta.withoutSolrKeys(currentMeta);
+                if (angular.equals(current, editor.loaded)) return true;
+                editor.changed = {meta: current, view: SchemaMeta.view(current)};
+                return false;
+            };
+
+            var kind = editor.kind;
+            if (!kind) {
+                SchemaMeta.load(indexType, core, function(error, schema, response) {
+                    handled(function() {
+                        if (unchangedSinceLoaded(schema.meta)) {
+                            change({operationType: "set-schema-meta", meta: parsed.meta});
+                        }
+                    })(error, null, response);
+                });
+                return;
+            }
+            // Re-read the definition right before replacing it, so the properties sent are current.
+            SchemaV2[kind.get](indexType, core, editor.name, {includeMetadata: true}, handled(function(response) {
+                var definition = response?.body?.[kind.key];
+                if (!definition) {
+                    editor.errors = ["Could not read the current definition of " + editor.label + "."];
+                    return;
+                }
+                if (!unchangedSinceLoaded(definition.meta)) return;
+                change(angular.extend({}, definition, {operationType: kind.op, meta: parsed.meta}));
+            }));
+        };
+
+        // After a warning that the metadata was changed since the editor was opened: puts the
+        // current metadata in the editor, dropping the edits made there.
+        $scope.reloadMeta = function() {
+            var editor = $scope.metaEditor;
+            editor.loaded = editor.changed.meta;
+            editor.json = JSON.stringify(editor.changed.meta, null, 2);
+            delete editor.changed;
+        };
+
+        // After that warning: saves the edits anyway, replacing the current metadata. Warns again
+        // if the metadata changes once more before the save.
+        $scope.overwriteMeta = function() {
+            var editor = $scope.metaEditor;
+            editor.loaded = editor.changed.meta;
+            $scope.saveMeta();
+        };
+
+        // Builds the meta of a new field from the Add form; returns {meta} or {errors}.
+        var newFieldMeta = function() {
+            var parsed = SchemaMeta.parseJson($scope.newMeta.json);
+            if (parsed.errors) return parsed;
+            var description = ($scope.newMeta.description || "").trim();
+            if (!description) return parsed;
+            if (SchemaMeta.termKey(parsed.meta, "description") !== undefined) {
+                return {errors: ["Description set twice: in the description input and in the JSON."]};
+            }
+            return {meta: angular.extend({"dc:description": description}, parsed.meta)};
+        };
+
+        var newFieldOperation = function() {
+            var built = newFieldMeta();
+            if (built.errors) {
+                $scope.addErrors = built.errors;
+                return null;
+            }
+            var operation = angular.extend({}, $scope.newField);
+            if (Object.keys(built.meta).length > 0) {
+                operation.meta = built.meta;
+            }
+            return operation;
+        };
 
         $scope.selectFieldTypeManipulationOption = function() {
             $scope.fieldTypeObj = $scope.fieldTypeManipulationOption.template;
@@ -151,7 +436,14 @@ solrAdminApp.controller('SchemaController',
             $scope.showAddDynamicField = false;
             $scope.showAddCopyField = false;
             $scope.showManipulateFieldType = false;
+            $scope.showMetaEditor = false;
+            $scope.metaEditor = null;
         }
+
+        var resetNewMeta = function() {
+            $scope.newMeta = {description: "", json: ""};
+            $scope.showMeta = false;
+        };
 
         $scope.toggleAddField = function() {
             if ($scope.showAddField && $scope.adding == "field") {
@@ -166,27 +458,34 @@ solrAdminApp.controller('SchemaController',
                     indexed: "true",
                     uninvertible: "true"
                 }
+                resetNewMeta();
                 delete $scope.addErrors;
             }
         }
 
         $scope.addField = function() {
             delete $scope.addErrors;
-            var data = {"add-field": $scope.newField};
-            Schema.post({core: $routeParams.core}, data, function(data) {
-                if (data.errors) {
-                    $scope.addErrors = data.errors[0].errorMessages;
-                    if (typeof $scope.addErrors === "string") {
-                        $scope.addErrors = [$scope.addErrors];
+            var operation = newFieldOperation();
+            if (!operation) return;
+            var indexType = schemaIndexType();
+            SchemaV2.addField(indexType, $routeParams.core, $scope.newField.name,
+                {upsertFieldOperation: operation}, function(error, data, response) {
+                $timeout(function() {
+                    if (error || (data && data.error)) {
+                        if (response && (response.status === 401 || response.status === 403)) {
+                            ApiErrorHandler.handle(response);
+                        } else {
+                            $scope.addErrors = [schemaApiErrorMessage(data, response)];
+                        }
+                        return;
                     }
-                } else {
                     $scope.added = true;
                     $timeout(function() {
                         $scope.showAddField = false;
                         $scope.added = false;
                         $scope.refresh();
                     }, 1500);
-                }
+                });
             });
         }
 
@@ -202,27 +501,34 @@ solrAdminApp.controller('SchemaController',
                     stored: "true",
                     indexed: "true"
                 }
+                resetNewMeta();
                 delete $scope.addErrors;
             }
         }
 
         $scope.addDynamicField = function() {
             delete $scope.addErrors;
-            var data = {"add-dynamic-field": $scope.newField};
-            Schema.post({core: $routeParams.core}, data, function(data) {
-                if (data.errors) {
-                    $scope.addErrors = data.errors[0].errorMessages;
-                    if (typeof $scope.addErrors === "string") {
-                        $scope.addErrors = [$scope.addErrors];
+            var operation = newFieldOperation();
+            if (!operation) return;
+            var indexType = schemaIndexType();
+            SchemaV2.addDynamicField(indexType, $routeParams.core, $scope.newField.name,
+                {upsertDynamicFieldOperation: operation}, function(error, data, response) {
+                $timeout(function() {
+                    if (error || (data && data.error)) {
+                        if (response && (response.status === 401 || response.status === 403)) {
+                            ApiErrorHandler.handle(response);
+                        } else {
+                            $scope.addErrors = [schemaApiErrorMessage(data, response)];
+                        }
+                        return;
                     }
-                } else {
                     $scope.added = true;
                     $timeout(function() {
                         $scope.showAddField = false;
                         $scope.added = false;
                         $scope.refresh();
                     }, 1500);
-                }
+                });
             });
         }
 
@@ -239,67 +545,82 @@ solrAdminApp.controller('SchemaController',
         }
         $scope.addCopyField = function() {
             delete $scope.addCopyFieldErrors;
-            var data = {"add-copy-field": $scope.copyField};
-            Schema.post({core: $routeParams.core}, data, function(data) {
-                if (data.errors) {
-                    $scope.addCopyFieldErrors = data.errors[0].errorMessages;
-                    if (typeof $scope.addCopyFieldErrors === "string") {
-                        $scope.addCopyFieldErrors = [$scope.addCopyFieldErrors];
+            if (!$scope.copyField.source || !$scope.copyField.dest) {
+                $scope.addCopyFieldErrors = ["Both source and destination fields are required."];
+                return;
+            }
+            var indexType = schemaIndexType();
+            var rule = {dest: $scope.copyField.dest};
+            if ($scope.copyField.maxChars != null) {
+                rule.maxChars = $scope.copyField.maxChars;
+            }
+            SchemaV2.appendCopyFields(indexType, $routeParams.core, $scope.copyField.source,
+                [rule], function(error, data, response) {
+                $timeout(function() {
+                    if (error || (data && data.error)) {
+                        if (response && (response.status === 401 || response.status === 403)) {
+                            ApiErrorHandler.handle(response);
+                        } else {
+                            $scope.addCopyFieldErrors = [schemaApiErrorMessage(data, response)];
+                        }
+                        return;
                     }
-                } else {
                     $scope.showAddCopyField = false;
                     $timeout($scope.refresh, 1500);
-                }
+                });
             });
         }
 
         $scope.toggleDelete = function() {
-            if ($scope.showDelete) {
-                $scope.showDelete = false;
-            } else {
-                if ($scope.is.field) {
-                    $scope.deleteData = {'delete-field': {name: $scope.name}};
-                } else if ($scope.is.dynamicField) {
-                    $scope.deleteData = {'delete-dynamic-field': {name: $scope.name}};
-                } else {
-                    alert("TYPE NOT KNOWN");
-                }
-                $scope.showDelete = true;
-            }
+            $scope.showDelete = !$scope.showDelete;
         }
 
         $scope.delete = function() {
-            Schema.post({core: $routeParams.core}, $scope.deleteData, function(data) {
-               if (data.errors) {
-                   $scope.deleteErrors = data.errors[0].errorMessages;
-                   if (typeof $scope.deleteErrors === "string") {
-                       $scope.deleteErrors = [$scope.deleteErrors];
-                   }
-               } else {
-                   $scope.deleted = true;
-                   $timeout(function() {
-                       $location.search("");
-                     }, 1500
-                   );
-               }
-            });
+            var indexType = schemaIndexType();
+            function callback(error, data, response) {
+                $timeout(function() {
+                    if (error || (data && data.error)) {
+                        if (response && (response.status === 401 || response.status === 403)) {
+                            ApiErrorHandler.handle(response);
+                        } else {
+                            $scope.deleteErrors = [schemaApiErrorMessage(data, response)];
+                        }
+                        return;
+                    }
+                    $scope.deleted = true;
+                    $timeout(function() {
+                        $location.search("");
+                    }, 1500);
+                });
+            }
+            if ($scope.is.field) {
+                SchemaV2.deleteField(indexType, $routeParams.core, $scope.name, callback);
+            } else if ($scope.is.dynamicField) {
+                SchemaV2.deleteDynamicField(indexType, $routeParams.core, $scope.name, callback);
+            } else {
+                alert("TYPE NOT KNOWN");
+            }
         }
         $scope.toggleDeleteCopyField = function(field) {
             field.show = !field.show;
             delete field.errors;
         }
         $scope.deleteCopyField = function(field, source, dest) {
-            data = {'delete-copy-field': {source: source, dest: dest}};
-            Schema.post({core: $routeParams.core}, data, function(data) {
-               if (data.errors) {
-                   field.errors = data.errors[0].errorMessages;
-                   if (typeof $scope.deleteErrors === "string") {
-                       field.errors = [field.errors];
-                   }
-               } else {
-                   field.deleted = true;
-                   $timeout($scope.refresh, 1500);
-               }
+            var indexType = schemaIndexType();
+            SchemaV2.deleteCopyFieldsByDestination(indexType, $routeParams.core, source, dest,
+                function(error, data, response) {
+                $timeout(function() {
+                    if (error || (data && data.error)) {
+                        if (response && (response.status === 401 || response.status === 403)) {
+                            ApiErrorHandler.handle(response);
+                        } else {
+                            field.errors = [schemaApiErrorMessage(data, response)];
+                        }
+                        return;
+                    }
+                    field.deleted = true;
+                    $timeout($scope.refresh, 1500);
+                });
             });
         }
         $scope.toggleManipulateFieldType = function() {
@@ -321,22 +642,42 @@ solrAdminApp.controller('SchemaController',
 
         $scope.manipulateFieldType = function() {
             delete $scope.manipulateFieldTypeErrors;
-            var data = JSON.parse($scope.fieldTypeObj);
-            Schema.post({core: $routeParams.core}, data, function(data) {
-                if (data.errors) {
-                    $scope.manipulateFieldTypeErrors = data.errors[0].errorMessages;
-                    if (typeof $scope.manipulateFieldTypeErrors === "string") {
-                        $scope.manipulateFieldTypeErrors = [$scope.manipulateFieldTypeErrors];
+            var indexType = schemaIndexType();
+            var parsed = JSON.parse($scope.fieldTypeObj);
+            function callback(error, data, response) {
+                $timeout(function() {
+                    if (error || (data && data.error)) {
+                        if (response && (response.status === 401 || response.status === 403)) {
+                            ApiErrorHandler.handle(response);
+                        } else {
+                            $scope.manipulateFieldTypeErrors = [schemaApiErrorMessage(data, response)];
+                        }
+                        return;
                     }
-                } else {
                     $scope.added = true;
                     $timeout(function() {
                         $scope.showManipulateFieldType = false;
                         $scope.added = false;
                         $scope.refresh();
                     }, 1500);
-                }
-            });
+                });
+            }
+            var fieldType = parsed["add-field-type"] || parsed["replace-field-type"];
+            if (parsed["replace-field-type"]) {
+                var schemaChange = [angular.extend({}, fieldType, {
+                    operationType: "replace-field-type"
+                })];
+                SchemaV2.bulkSchemaModification(indexType, $routeParams.core, {schemaChange: schemaChange}, callback);
+            } else if (fieldType) {
+                SchemaV2.addFieldType(indexType, $routeParams.core, fieldType.name,
+                    {upsertFieldTypeOperation: fieldType}, callback);
+            } else if (parsed["delete-field-type"]) {
+                SchemaV2.deleteFieldType(indexType, $routeParams.core, parsed["delete-field-type"].name, callback);
+            } else {
+                $scope.manipulateFieldTypeErrors = [
+                    "Unrecognized operation - expected add-field-type, delete-field-type, or replace-field-type"
+                ];
+            }
         }
     }
 );
@@ -657,6 +998,9 @@ var getFieldTypeManipulationOptions = function() {
                 "    \"name\": \"myNewTxtField\",\n" +
                 "    \"class\": \"solr.TextField\",\n" +
                 "    \"positionIncrementGap\": \"100\",\n" +
+                "    \"meta\": {\n" +
+                "      \"dc:description\": \"Text split on whitespace\"\n" +
+                "    },\n" +
                 "    \"analyzer\": {\n" +
                 "      \"charFilters\": [\n" +
                 "        {\n" +
@@ -689,6 +1033,9 @@ var getFieldTypeManipulationOptions = function() {
                 "    \"name\": \"myNewTxtField\",\n" +
                 "    \"class\": \"solr.TextField\",\n" +
                 "    \"positionIncrementGap\": \"100\",\n" +
+                "    \"meta\": {\n" +
+                "      \"dc:description\": \"Text split with the standard tokenizer\"\n" +
+                "    },\n" +
                 "    \"analyzer\": {\n" +
                 "      \"tokenizer\": {\n" +
                 "        \"class\": \"solr.StandardTokenizerFactory\"\n" +
@@ -700,12 +1047,18 @@ var getFieldTypeManipulationOptions = function() {
     ];
 };
 
-var sortedObjectArray = function(list) {
-    var objarr = [];
-    for (var i in list) {
-      objarr.push({"name": list[i]});
-    }
-    return objarr;
+var copyFieldReferences = function(list, schemaFields, selectedField, incoming) {
+    return list.filter(function(name, index) {
+        return list.indexOf(name) === index;
+    }).sort().map(function(name) {
+        var source = incoming ? name : selectedField;
+        var destination = incoming ? selectedField : name;
+        var field = schemaFields[destination];
+        return {
+            name: name,
+            deletable: !field || (field.copySources || []).indexOf(source) !== -1
+        };
+    });
 };
 
 var shortenPackages = function(className) {

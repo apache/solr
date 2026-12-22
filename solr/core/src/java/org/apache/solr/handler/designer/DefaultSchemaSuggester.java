@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -43,6 +44,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrInputDocument;
+import org.apache.solr.common.SolrInputField;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.schema.FieldType;
@@ -60,7 +62,7 @@ import org.apache.solr.util.LocaleUtils;
 // Just a quick hack to flush out the design, more intelligence is needed
 public class DefaultSchemaSuggester implements SchemaSuggester {
 
-  private static final List<String> DEFAULT_DATE_TIME_PATTERNS =
+  static final List<String> DEFAULT_DATE_TIME_PATTERNS =
       Arrays.asList(
           "yyyy-MM-dd['T'[HH:mm[:ss[.SSS]][z",
           "yyyy-MM-dd['T'[HH:mm[:ss[,SSS]][z",
@@ -153,12 +155,6 @@ public class DefaultSchemaSuggester implements SchemaSuggester {
   public Optional<SchemaField> suggestField(
       String fieldName, List<Object> sampleValues, IndexSchema schema, List<String> langs) {
 
-    // start by looking at the fieldName and seeing if there is a dynamic field in the schema that
-    // already applies
-    if (schema.isDynamicField(fieldName)) {
-      return Optional.of(schema.getFieldOrNull(fieldName));
-    }
-
     // TODO: use passed in langs
     Locale locale = Locale.ROOT;
 
@@ -170,8 +166,7 @@ public class DefaultSchemaSuggester implements SchemaSuggester {
       throw new IllegalStateException("FieldType '" + fieldTypeName + "' not found in the schema!");
     }
 
-    Map<String, String> fieldProps =
-        guessFieldProps(fieldName, fieldType, sampleValues, isMV, schema);
+    Map<String, String> fieldProps = guessFieldProps(fieldName, fieldType, isMV, schema);
     SchemaField schemaField = schema.newField(fieldName, fieldTypeName, fieldProps);
     return Optional.of(schemaField);
   }
@@ -179,16 +174,14 @@ public class DefaultSchemaSuggester implements SchemaSuggester {
   @Override
   public ManagedIndexSchema adaptExistingFieldToData(
       SchemaField schemaField, List<Object> sampleValues, ManagedIndexSchema schema) {
-    // Promote a single-valued to multi-valued if needed
+    // Promote a single-valued to multivalued if needed
     if (!schemaField.multiValued() && isMultiValued(sampleValues)) {
-      // this existing field needs to be promoted to multi-valued
+      // this existing field needs to be promoted to multivalued
       SimpleOrderedMap<Object> fieldProps = schemaField.getNamedPropertyValues(false);
       fieldProps.add("multiValued", true);
       fieldProps.remove("name");
       fieldProps.remove("type");
-      schema =
-          schema.replaceField(
-              schemaField.getName(), schemaField.getType(), fieldProps.asShallowMap());
+      schema = schema.replaceField(schemaField.getName(), schemaField.getType(), fieldProps);
     }
     // TODO: other "healing" type operations here ... but we have to be careful about overriding
     // explicit user changes such as a user making a text field a string field, we wouldn't want to
@@ -199,27 +192,44 @@ public class DefaultSchemaSuggester implements SchemaSuggester {
   @Override
   public Map<String, List<Object>> transposeDocs(List<SolrInputDocument> docs) {
     Map<String, List<Object>> mapByField = new HashMap<>();
-    docs.forEach(
-        doc ->
-            doc.getFieldNames()
-                .forEach(
-                    f -> {
-                      // skip the version field on incoming docs
-                      if (!VERSION_FIELD.equals(f)) {
-                        List<Object> values = mapByField.computeIfAbsent(f, k -> new ArrayList<>());
-                        Collection<Object> fieldValues = doc.getFieldValues(f);
-                        if (fieldValues != null && !fieldValues.isEmpty()) {
-                          if (fieldValues.size() == 1) {
-                            // flatten so every field doesn't end up multi-valued
-                            values.add(fieldValues.iterator().next());
-                          } else {
-                            // truly multi-valued
-                            values.add(fieldValues);
-                          }
-                        }
-                      }
-                    }));
+    Set<String> childLabels = new HashSet<>();
+    docs.forEach(doc -> transposeDoc(doc, mapByField, childLabels));
+    // a child label can be null or empty in some samples, so it may still have been collected
+    mapByField.keySet().removeAll(childLabels);
     return mapByField;
+  }
+
+  private void transposeDoc(
+      SolrInputDocument doc, Map<String, List<Object>> mapByField, Set<String> childLabels) {
+    for (SolrInputField field : doc) {
+      // skip the version field on incoming docs
+      if (VERSION_FIELD.equals(field.getName())) {
+        continue;
+      }
+      if (field.getFirstValue() instanceof SolrInputDocument) {
+        // labeled child documents: their fields belong in the schema, not the label
+        childLabels.add(field.getName());
+        for (Object child : field.getValues()) {
+          if (child instanceof SolrInputDocument childDoc) {
+            transposeDoc(childDoc, mapByField, childLabels);
+          }
+        }
+        continue;
+      }
+      List<Object> nonNull =
+          field.getValues() == null
+              ? List.of()
+              : field.getValues().stream().filter(Objects::nonNull).toList();
+      if (!nonNull.isEmpty()) {
+        // flatten single values so every field doesn't end up multivalued
+        mapByField
+            .computeIfAbsent(field.getName(), k -> new ArrayList<>())
+            .add(nonNull.size() == 1 ? nonNull.getFirst() : nonNull);
+      }
+    }
+    if (doc.hasChildDocuments()) {
+      doc.getChildDocuments().forEach(child -> transposeDoc(child, mapByField, childLabels));
+    }
   }
 
   protected String guessFieldType(final List<Object> sampleValues, boolean isMV, Locale locale) {
@@ -300,6 +310,10 @@ public class DefaultSchemaSuggester implements SchemaSuggester {
     format.setRoundingMode(RoundingMode.CEILING);
     // boolean isFloat = true;
     for (Object next : values) {
+      if (next instanceof Number) {
+        // whole numbers mixed in with decimals, e.g. [4.5, 3]
+        continue;
+      }
       Object parsed = ParseDoubleFieldUpdateProcessorFactory.parsePossibleDouble(next, format);
       if (parsed == null) {
         // not a double ...
@@ -395,11 +409,7 @@ public class DefaultSchemaSuggester implements SchemaSuggester {
   }
 
   protected Map<String, String> guessFieldProps(
-      String fieldName,
-      FieldType fieldType,
-      List<Object> sampleValues,
-      boolean isMV,
-      IndexSchema schema) {
+      String fieldName, FieldType fieldType, boolean isMV, IndexSchema schema) {
     Map<String, String> props = new HashMap<>();
     props.put("indexed", "true");
 

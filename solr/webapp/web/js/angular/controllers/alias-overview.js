@@ -16,12 +16,15 @@
 */
 
 solrAdminApp.controller('AliasOverviewController',
-function($scope, $routeParams, Collections, Constants) {
+function($scope, $routeParams, Constants) {
   $scope.resetMenu("collection-overview", Constants.IS_COLLECTION_PAGE);
 
   $scope.refresh = function() {
-    $scope.selectedCollection = $scope.currentCollection;
+    const collection = $scope.currentCollection;
+    $scope.selectedCollection = collection?.type === 'alias' && collection.name === $routeParams.core
+      ? collection : undefined;
   };
 
+  $scope.$watch('currentCollection', $scope.refresh);
   $scope.refresh();
 });

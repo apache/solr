@@ -1,0 +1,8 @@
+title: SolrJ schema requests and responses read and write schema metadata (`meta`)
+type: added
+authors:
+  - name: Ivan Šarić
+    nick: isaric
+links:
+  - name: SOLR-18681
+    url: https://issues.apache.org/jira/browse/SOLR-18681

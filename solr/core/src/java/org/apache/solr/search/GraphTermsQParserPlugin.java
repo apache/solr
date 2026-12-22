@@ -89,7 +89,7 @@ public class GraphTermsQParserPlugin extends QParserPlugin {
         String qstr = localParams.get(QueryParsing.V); // never null
 
         if (qstr.length() == 0) {
-          return new MatchNoDocsQuery();
+          return MatchNoDocsQuery.INSTANCE;
         }
 
         final String[] splitVals = qstr.split(",");
@@ -211,6 +211,9 @@ public class GraphTermsQParserPlugin extends QParserPlugin {
     }
 
     @Override
+    @SuppressWarnings(
+        "ReferenceEquality") // id is a unique marker Object created per non-clone construction, so
+    // identity is the intended equality check (clones share it, independent instances don't)
     public boolean equals(Object other) {
       return sameClassAs(other) && id == ((GraphTermsQuery) other).id;
     }
@@ -290,6 +293,8 @@ public class GraphTermsQParserPlugin extends QParserPlugin {
       };
     }
 
+    @SuppressWarnings(
+        "ReferenceEquality") // TermsEnum.EMPTY is a Lucene sentinel; identity check is intentional
     private void collectTermStates(
         IndexReader reader,
         List<LeafReaderContext> leaves,
@@ -540,7 +545,7 @@ abstract class PointSetQuery extends Query implements DocSetProducer, Accountabl
     } else { // could happen in Delete-by-query situation
       // smallSetSize==0 thus will always produce a BitDocSet (FixedBitSet)
       DocSetCollector docSetCollector = new DocSetCollector(0, searcher.getIndexReader().maxDoc());
-      searcher.search(new MatchAllDocsQuery(), docSetCollector);
+      searcher.search(MatchAllDocsQuery.INSTANCE, docSetCollector);
       return ((BitDocSet) docSetCollector.getDocSet()).getBits();
     }
   }

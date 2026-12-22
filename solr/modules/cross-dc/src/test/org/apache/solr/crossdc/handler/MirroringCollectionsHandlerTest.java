@@ -46,7 +46,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 @ThreadLeakFilters(
-    defaultFilters = true,
     filters = {
       SolrIgnoredThreadsFilter.class,
       QuickPatchThreadsFilter.class,
@@ -121,6 +120,25 @@ public class MirroringCollectionsHandlerTest extends SolrTestCaseJ4 {
     runCommand(req.getParams(), true);
   }
 
+  /** The collection filter applies to actions that name the collection with {@code name}. */
+  @Test
+  public void testSomeCollectionsNamedByNameParam() throws Exception {
+    System.setProperty(KafkaCrossDcConf.MIRROR_COLLECTIONS, "test1");
+    try {
+      runCommand(CollectionAdminRequest.reloadCollection("test1").getParams(), true);
+      runCommand(CollectionAdminRequest.deleteCollection("test1").getParams(), true);
+      runCommand(CollectionAdminRequest.deleteCollection("test3").getParams(), false);
+      runCommand(
+          CollectionAdminRequest.addReplicaToShard("test1", "shard1", Replica.Type.NRT).getParams(),
+          true);
+      runCommand(
+          CollectionAdminRequest.addReplicaToShard("test3", "shard1", Replica.Type.NRT).getParams(),
+          false);
+    } finally {
+      System.clearProperty(KafkaCrossDcConf.MIRROR_COLLECTIONS);
+    }
+  }
+
   private void runCommand(SolrParams params, boolean expectResult) throws Exception {
     int initialMirroredCount = captor.getAllValues().size();
     MirroringCollectionsHandler handler =
@@ -141,7 +159,7 @@ public class MirroringCollectionsHandlerTest extends SolrTestCaseJ4 {
       SolrParams mirroredParams = solrRequest.getParams();
       params.forEach(
           entry -> {
-            assertEquals(entry.getValue(), mirroredParams.getParams(entry.getKey()));
+            assertArrayEquals(entry.getValue(), mirroredParams.getParams(entry.getKey()));
           });
     } else {
       assertEquals(initialMirroredCount, captor.getAllValues().size());

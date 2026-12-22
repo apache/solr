@@ -243,10 +243,7 @@ public abstract class RequestHandlerBase
     AttributedLongTimer.MetricTimer timer = metrics.requestTimes.start();
     try {
       TestInjection.injectLeaderTragedy(req.getCore());
-      if (pluginInfo != null && pluginInfo.attributes.containsKey(USEPARAM))
-        req.getContext().put(USEPARAM, pluginInfo.attributes.get(USEPARAM));
-      SolrPluginUtils.setDefaults(this, req, defaults, appends, invariants);
-      req.getContext().remove(USEPARAM);
+      applyConfiguredParams(req);
       rsp.setHttpCaching(httpCaching);
       handleRequestBody(req, rsp);
       // count timeouts
@@ -295,6 +292,17 @@ public abstract class RequestHandlerBase
     }
   }
 
+  /**
+   * Applies this handler's configured {@code defaults}, {@code appends} and {@code invariants}, and
+   * any {@code useParams} paramsets, to the request's params.
+   */
+  public void applyConfiguredParams(SolrQueryRequest req) {
+    if (pluginInfo != null && pluginInfo.attributes.containsKey(USEPARAM))
+      req.getContext().put(USEPARAM, pluginInfo.attributes.get(USEPARAM));
+    SolrPluginUtils.setDefaults(this, req, defaults, appends, invariants);
+    req.getContext().remove(USEPARAM);
+  }
+
   public static void processErrorMetricsOnException(Exception e, HandlerMetrics metrics) {
     boolean isClientError = false;
     if (e instanceof SolrException se) {
@@ -321,9 +329,12 @@ public abstract class RequestHandlerBase
    * <p>If a tragic exception occurred in the index writer, this method also gives up leadership of
    * the shard, and replaces the index writer with a new one to attempt to get out of a transient
    * failure (e.g. disk failure).
+   *
+   * <p>{@code req} may be null, e.g. when called from Jersey's {@code CatchAllExceptionMapper} for
+   * a request that failed before a {@link SolrQueryRequest} was attached to the request context.
    */
   public static Exception processReceivedException(SolrQueryRequest req, Exception e) {
-    SolrCore core = req.getCore();
+    SolrCore core = req == null ? null : req.getCore();
     if (core != null) {
       CoreContainer coreContainer = req.getCoreContainer();
       assert coreContainer != null;

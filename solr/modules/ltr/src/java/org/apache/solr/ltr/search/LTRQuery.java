@@ -26,11 +26,10 @@ import org.apache.solr.search.AbstractReRankQuery;
 import org.apache.solr.search.RankQuery;
 
 /**
- * A learning to rank Query, will incapsulate a learning to rank model, and delegate to it the
+ * A learning to rank Query, will encapsulate a learning to rank model, and delegate to it the
  * rescoring of the documents.
  */
 public class LTRQuery extends AbstractReRankQuery {
-  private static final Query defaultQuery = new MatchAllDocsQuery();
   private final LTRScoringQuery scoringQuery;
 
   public LTRQuery(LTRScoringQuery scoringQuery, int reRankDocs) {
@@ -38,7 +37,7 @@ public class LTRQuery extends AbstractReRankQuery {
   }
 
   protected LTRQuery(LTRScoringQuery scoringQuery, int reRankDocs, LTRRescorer rescorer) {
-    super(defaultQuery, reRankDocs, rescorer);
+    super(MatchAllDocsQuery.INSTANCE, reRankDocs, rescorer);
     this.scoringQuery = scoringQuery;
   }
 

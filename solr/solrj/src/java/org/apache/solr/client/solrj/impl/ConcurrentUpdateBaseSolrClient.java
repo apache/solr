@@ -22,7 +22,9 @@ import java.io.InputStream;
 import java.lang.invoke.MethodHandles;
 import java.net.HttpURLConnection;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
@@ -37,11 +39,13 @@ import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.client.solrj.util.ClientUtils;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.params.UpdateParams;
 import org.apache.solr.common.util.ExecutorUtil;
 import org.apache.solr.common.util.IOUtils;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.SolrNamedThreadFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -70,6 +74,40 @@ public abstract class ConcurrentUpdateBaseSolrClient extends SolrClient {
   private volatile CountDownLatch lock = null; // used to block everything
 
   protected StallDetection stallDetection;
+
+  private final UpdateErrorHandler errorHandler;
+
+  /**
+   * Callback invoked when a batch fails to reach the server. Register one via {@link
+   * Builder#withErrorHandler} to handle update errors comprehensively -- e.g. route the failed
+   * document ids to a retry queue or dead-letter topic. Implementations must be thread-safe; see
+   * {@link Builder#withErrorHandler} for the full threading contract.
+   */
+  @FunctionalInterface
+  public interface UpdateErrorHandler {
+    /**
+     * Invoked when specific documents failed to reach the server.
+     *
+     * @param ex the error that occurred
+     * @param failedIds the ids of the documents that did not reach the server
+     * @param collection the collection the batch targeted, or null
+     */
+    void onError(Throwable ex, List<String> failedIds, String collection);
+
+    /**
+     * Invoked for an error not tied to specific documents (e.g. a failure before any document was
+     * sent). Defaults to logging.
+     */
+    default void onError(Throwable ex) {
+      LoggerFactory.getLogger(UpdateErrorHandler.class).error("update error", ex);
+    }
+
+    /** The id used to report a failed document; defaults to its {@code id} field. */
+    default String idOf(SolrInputDocument doc) {
+      Object id = doc.getFieldValue("id");
+      return id == null ? null : id.toString();
+    }
+  }
 
   protected static class CustomBlockingQueue<E> implements Iterable<E> {
     private final BlockingQueue<E> queue;
@@ -104,6 +142,8 @@ public abstract class ConcurrentUpdateBaseSolrClient extends SolrClient {
       return size() == 0;
     }
 
+    @SuppressWarnings(
+        "ReferenceEquality") // backdoorE is a unique sentinel; identity check is intentional
     public E poll(long timeout, TimeUnit unit) throws InterruptedException {
       E e = queue.poll(timeout, unit);
       if (e == null) {
@@ -158,6 +198,7 @@ public abstract class ConcurrentUpdateBaseSolrClient extends SolrClient {
     this.basePath = builder.baseSolrUrl;
     this.defaultCollection = builder.defaultCollection;
     this.pollQueueTimeMillis = builder.pollQueueTimeMillis;
+    this.errorHandler = builder.errorHandler;
 
     // Initialize stall detection
     long stallTimeMillis = Integer.getInteger("solr.cloud.client.stallTime", 15000);
@@ -186,6 +227,64 @@ public abstract class ConcurrentUpdateBaseSolrClient extends SolrClient {
 
   /** Class representing an UpdateRequest and an optional collection. */
   protected record Update(UpdateRequest request, String collection) {}
+
+  /**
+   * The result of sending updates as a single stream: the response to await, plus the ids of the
+   * documents sent (for error reporting) and their collection.
+   */
+  public record SentStream(StreamingResponse response, List<String> docIds, String collection) {}
+
+  /**
+   * The ids of a request's documents for error reporting, via {@link UpdateErrorHandler#idOf}.
+   * Empty when no error handler is registered, so the documents are not read and no ids are
+   * retained.
+   */
+  protected List<String> idsForErrorReporting(UpdateRequest request) {
+    if (errorHandler == null || request.getDocuments() == null) {
+      return List.of();
+    }
+    List<String> ids = new ArrayList<>(request.getDocuments().size());
+    for (SolrInputDocument doc : request.getDocuments()) {
+      String id = errorHandler.idOf(doc);
+      if (id != null) {
+        ids.add(id);
+      }
+    }
+    return ids;
+  }
+
+  /**
+   * The updates written into the stream the calling runner thread is currently sending. Stream
+   * implementations report them via {@link #recordStreamedUpdate(Update)} so that a failure of the
+   * stream can be attributed to the requests it contained.
+   */
+  private final ThreadLocal<List<Update>> updatesInCurrentStream = new ThreadLocal<>();
+
+  /**
+   * Records that {@code update} was written into the stream currently being sent on this thread.
+   * Implementations of {@link #doSendUpdateStream(Update)} that merge several queued updates into
+   * one stream must call this for every update they write; updates that are polled but returned to
+   * the queue unsent must not be recorded.
+   */
+  protected final void recordStreamedUpdate(Update update) {
+    List<Update> updates = updatesInCurrentStream.get();
+    if (updates != null) {
+      updates.add(update);
+    }
+  }
+
+  /** The requests written into the stream that {@code firstUpdate} started, in write order. */
+  private List<UpdateRequest> requestsInStream(Update firstUpdate) {
+    List<Update> updates = updatesInCurrentStream.get();
+    if (updates == null || updates.isEmpty()) {
+      return firstUpdate == null ? List.of() : List.of(firstUpdate.request());
+    }
+    List<UpdateRequest> requests = new ArrayList<>(updates.size());
+    for (Update update : updates) {
+      requests.add(update.request());
+    }
+    return requests;
+  }
 
   /** Opens a connection and sends everything... */
   class Runner implements Runnable {
@@ -235,17 +334,22 @@ public abstract class ConcurrentUpdateBaseSolrClient extends SolrClient {
       try {
         while (!queue.isEmpty()) {
           InputStream rspBody = null;
+          List<String> docIds = List.of();
+          String collection = null;
+          Update update = null;
           try {
-            Update update;
             notifyQueueAndRunnersIfEmptyQueue();
             update = queue.poll(pollQueueTimeMillis, TimeUnit.MILLISECONDS);
 
             if (update == null) {
               break;
             }
+            updatesInCurrentStream.set(new ArrayList<>());
 
-            StreamingResponse responseListener = null;
-            responseListener = doSendUpdateStream(update);
+            SentStream sent = doSendUpdateStream(update);
+            StreamingResponse responseListener = sent.response();
+            docIds = sent.docIds();
+            collection = sent.collection();
 
             // just wait for the headers, so the idle timeout is sensible
             int statusCode = responseListener.awaitResponse(idleTimeoutMillis);
@@ -266,13 +370,26 @@ public abstract class ConcurrentUpdateBaseSolrClient extends SolrClient {
                 solrExc = new RemoteSolrException(basePath, statusCode, remoteError);
               }
 
-              handleError(solrExc);
+              handleError(solrExc, requestsInStream(update), docIds, collection);
             } else {
-              onSuccess(responseListener.getUnderlyingResponse(), rspBody);
+              onSuccess(
+                  responseListener.getUnderlyingResponse(), rspBody, requestsInStream(update));
             }
             stallDetection.incrementProcessedCount();
 
+          } catch (OutOfMemoryError | InterruptedException e) {
+            throw e;
+          } catch (RemoteSolrException e) {
+            handleError(e, requestsInStream(update), docIds, collection);
+          } catch (Throwable e) {
+            handleError(
+                new SolrServerException(
+                    "Error from server at " + basePath + ": " + e.getMessage(), e),
+                requestsInStream(update),
+                docIds,
+                collection);
           } finally {
+            updatesInCurrentStream.remove();
             try {
               consumeFully(rspBody);
             } catch (Exception e) {
@@ -287,7 +404,7 @@ public abstract class ConcurrentUpdateBaseSolrClient extends SolrClient {
     }
   }
 
-  protected abstract StreamingResponse doSendUpdateStream(Update update)
+  protected abstract SentStream doSendUpdateStream(Update update)
       throws IOException, InterruptedException;
 
   private void consumeFully(InputStream is) {
@@ -429,7 +546,7 @@ public abstract class ConcurrentUpdateBaseSolrClient extends SolrClient {
     }
 
     // RETURN A DUMMY result
-    NamedList<Object> dummy = new NamedList<>();
+    NamedList<Object> dummy = new SimpleOrderedMap<>();
     dummy.add("NOTE", "the request is processed in a background stream");
     return dummy;
   }
@@ -540,8 +657,46 @@ public abstract class ConcurrentUpdateBaseSolrClient extends SolrClient {
     }
   }
 
+  /**
+   * Called when sending a stream of updates fails. {@code requests} holds the update requests that
+   * were written into the failed stream, in the order they were written, so a subclass can
+   * attribute the failure to the requests it actually involved. Stream implementations report the
+   * merged requests via {@link #recordStreamedUpdate(Update)}; when none were reported, {@code
+   * requests} holds only the request the stream was started with.
+   *
+   * <p>The default implementation reports the failure to the registered {@link UpdateErrorHandler},
+   * or calls {@link #handleError(Throwable)} if none is registered. Override it to react per
+   * request instead.
+   *
+   * @param ex the failure
+   * @param requests the update requests written into the failed stream
+   * @param failedIds ids of the documents in the stream, as computed for an {@link
+   *     UpdateErrorHandler}; empty when no error handler is registered
+   * @param collection the collection the stream was sent to, or null
+   */
+  protected void handleError(
+      Throwable ex, List<UpdateRequest> requests, List<String> failedIds, String collection) {
+    handleError(ex, failedIds, collection);
+  }
+
   public void handleError(Throwable ex) {
     log.error("error", ex);
+  }
+
+  private void handleError(Throwable ex, List<String> failedIds, String collection) {
+    if (errorHandler == null) {
+      handleError(ex);
+      return;
+    }
+    try {
+      if (failedIds.isEmpty()) {
+        errorHandler.onError(ex);
+      } else {
+        errorHandler.onError(ex, failedIds, collection);
+      }
+    } catch (Exception handlerEx) {
+      log.error("errorHandler threw while handling a failed update", handlerEx);
+    }
   }
 
   /**
@@ -553,6 +708,24 @@ public abstract class ConcurrentUpdateBaseSolrClient extends SolrClient {
    */
   public void onSuccess(Object responseMetadata, InputStream respBody) {
     // no-op by design, override to add functionality
+  }
+
+  /**
+   * Called when a stream of updates completes successfully. {@code requests} holds the update
+   * requests that were written into the stream, in the order they were written, mirroring {@link
+   * #handleError(Throwable, List, List, String)}; when none were reported, {@code requests} holds
+   * only the request the stream was started with.
+   *
+   * <p>The default implementation delegates to {@link #onSuccess(Object, InputStream)}.
+   *
+   * @param responseMetadata implementation-specific response object (e.g., Jetty Response), may be
+   *     null
+   * @param respBody the body of the response, subclasses must not close this stream
+   * @param requests the update requests written into the successful stream
+   */
+  public void onSuccess(
+      Object responseMetadata, InputStream respBody, List<UpdateRequest> requests) {
+    onSuccess(responseMetadata, respBody);
   }
 
   @Override
@@ -627,6 +800,7 @@ public abstract class ConcurrentUpdateBaseSolrClient extends SolrClient {
     protected boolean streamDeletes;
     protected boolean closeHttpClient;
     protected long pollQueueTimeMillis;
+    protected UpdateErrorHandler errorHandler;
 
     /**
      * Initialize a Builder object, based on the provided URL and client.
@@ -760,6 +934,26 @@ public abstract class ConcurrentUpdateBaseSolrClient extends SolrClient {
      */
     public Builder setPollQueueTime(long pollQueueTime, TimeUnit unit) {
       this.pollQueueTimeMillis = TimeUnit.MILLISECONDS.convert(pollQueueTime, unit);
+      return this;
+    }
+
+    /**
+     * Registers a handler invoked when a batch fails to reach the server. It receives the ids of
+     * the failed documents (via {@link UpdateErrorHandler#idOf}, default the {@code id} field) and
+     * the target collection, so callers can recover them -- for example by routing the ids to a
+     * retry queue or dead-letter topic.
+     *
+     * <p>The handler is invoked on the client's internal runner threads and may be called
+     * concurrently when several batches fail at once, so implementations must be thread-safe. The
+     * call happens inline on a runner thread, so implementations should return quickly and not
+     * block, or they will slow update throughput. An exception thrown by the handler is logged and
+     * does not stop the client.
+     *
+     * <p>If no handler is registered the client falls back to its default behavior of logging the
+     * error, and document ids are not extracted.
+     */
+    public Builder withErrorHandler(UpdateErrorHandler errorHandler) {
+      this.errorHandler = errorHandler;
       return this;
     }
 

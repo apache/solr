@@ -18,6 +18,7 @@ package org.apache.solr.update;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.ServerSocket;
 import java.net.SocketException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -54,6 +55,7 @@ import org.apache.solr.update.SolrCmdDistributor.StdNode;
 import org.apache.solr.update.processor.DistributedUpdateProcessor;
 import org.apache.solr.update.processor.DistributedUpdateProcessor.LeaderRequestReplicationTracker;
 import org.apache.solr.update.processor.DistributedUpdateProcessor.RollupRequestReplicationTracker;
+import org.apache.solr.util.ErrorLogMuter;
 import org.apache.solr.util.TestInjection;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -614,6 +616,58 @@ public class SolrCmdDistributorTest extends BaseDistributedSearchTestCase {
     return err;
   }
 
+  @Test
+  @ShardsFixed(num = 1)
+  public void testStallKeepsErrorsFromOtherNodes() throws Exception {
+    System.setProperty("solr.cloud.client.pollQueueTime", "100");
+    System.setProperty("solr.cloud.client.stallTime", "1000");
+    final var solrclient = clients.getFirst();
+
+    try (ServerSocket silent = new ServerSocket(0)) {
+      Node stalledNode =
+          new StdNode(
+              coreNodeProps("http://127.0.0.1:" + silent.getLocalPort() + "/solr", solrclient),
+              "collection1",
+              "shard1",
+              0);
+      Node failingNode =
+          new StdNode(
+              coreNodeProps("http://" + DEAD_HOST_1 + "/solr", solrclient),
+              "collection1",
+              "shard1",
+              1);
+
+      try (SolrCmdDistributor cmdDistrib = new SolrCmdDistributor(updateShardHandler)) {
+        AddUpdateCommand failing = new AddUpdateCommand(null);
+        failing.solrDoc = sdoc("id", uniqueId.incrementAndGet());
+        cmdDistrib.distribAdd(failing, List.of(failingNode), new ModifiableSolrParams());
+        for (int i = 0; i < 3; i++) {
+          AddUpdateCommand cmd = new AddUpdateCommand(null);
+          cmd.solrDoc = sdoc("id", uniqueId.incrementAndGet());
+          ModifiableSolrParams params = new ModifiableSolrParams();
+          // distinct params keep each doc out of the in-flight stream, so the queue stays non-empty
+          params.set("stream", i);
+          cmdDistrib.distribAdd(cmd, List.of(stalledNode), params);
+        }
+        cmdDistrib.finish();
+        List<SolrError> errors = cmdDistrib.getErrors();
+        assertTrue(
+            errors.toString(), errors.stream().anyMatch(e -> failingNode.equals(e.req.node)));
+        assertTrue(
+            errors.toString(), errors.stream().anyMatch(e -> stalledNode.equals(e.req.node)));
+      }
+    }
+  }
+
+  private static ZkCoreNodeProps coreNodeProps(String baseUrl, HttpSolrClient client) {
+    return new ZkCoreNodeProps(
+        new ZkNodeProps(
+            ZkStateReader.BASE_URL_PROP,
+            baseUrl,
+            ZkStateReader.CORE_NAME_PROP,
+            client.getDefaultCollection()));
+  }
+
   private void testOneRetry(NodeType nodeType) throws Exception {
     final var solrclient = clients.getFirst();
     long numFoundBefore = solrclient.query(new SolrQuery("*:*")).getResults().getNumFound();
@@ -674,13 +728,14 @@ public class SolrCmdDistributorTest extends BaseDistributedSearchTestCase {
     }
   }
 
+  @SuppressWarnings("try")
   private void testNodeWontRetryBadRequest(NodeType nodeType) throws Exception {
-    ignoreException("Bad Request");
     final var solrclient = clients.getFirst();
     long numFoundBefore = solrclient.query(new SolrQuery("*:*")).getResults().getNumFound();
     final MockStreamingSolrClients streamingClients =
         new MockStreamingSolrClients(updateShardHandler);
-    try (SolrCmdDistributor cmdDistrib = new SolrCmdDistributor(streamingClients, 0)) {
+    try (SolrCmdDistributor cmdDistrib = new SolrCmdDistributor(streamingClients, 0);
+        ErrorLogMuter ignored = ErrorLogMuter.regex("Bad Request")) {
       streamingClients.setExp(Exp.BAD_REQUEST);
       ArrayList<Node> nodes = new ArrayList<>();
       ZkNodeProps nodeProps =
@@ -732,7 +787,6 @@ public class SolrCmdDistributorTest extends BaseDistributedSearchTestCase {
       // we will get java.net.SocketException: Network is unreachable, which we don't retry on
       assertEquals(numFoundBefore, numFoundAfter);
       assertEquals(1, cmdDistrib.getErrors().size());
-      unIgnoreException("Bad Request");
     }
   }
 

@@ -148,6 +148,8 @@ If the documents involved include a `\_nest_path_` field, then it is used to re-
 +
 A query to filter which child documents should be included.
 This can be particularly useful when you have multiple levels of hierarchical documents.
+The filter is matched over the whole index and kept in the filter cache.
+With `cache=false`, as in `childFilter='{!cache=false}color_s:RED'`, it is matched only within the returned documents' children instead, which is cheaper for a filter that seldom repeats.
 
 `limit`::
 +
@@ -157,6 +159,27 @@ This can be particularly useful when you have multiple levels of hierarchical do
 |===
 +
 The maximum number of child documents to be returned underneath the document being augmented. The default is `-1` which means unlimited.
+
+`sort`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: index order
+|===
++
+The order of the matched child documents, by fields or functions, as the `sort` request parameter takes it, for example `[child childFilter='/skus/*:*' sort='price_i asc' limit=3]`.
+Sorting by `score` is not supported: a `childFilter` does not score.
+In a hierarchy, each list of children is in `sort` order; a parent returned only because a descendant matched takes the place of its best ranked descendant.
+
+`start`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `0`
+|===
++
+The number of matched child documents to skip, in `sort` order, before `limit` takes those returned.
+With `sort` or `start`, `limit` counts the matched child documents only, not the ancestors returned to keep the hierarchy.
 
 `fl`::
 +
@@ -409,6 +432,41 @@ In addition, this feature is very useful with the `RptWithGeometrySpatialField` 
 This transformer will detect that field type and fetch the geometry from an internal compact binary representation on disk (in docValues), and then format it as desired.
 As such, you needn't mark the field as stored, which would be redundant.
 In a sense this double-storage between docValues and stored-value storage isn't unique to spatial but with polygonal geometry it can be a lot of data, and furthermore you'd like to avoid storing it in a verbose format (like GeoJSON or WKT).
+
+
+=== [hl] - HighlightAugmenterFactory
+
+Highlights one field of each document using the xref:highlighting.adoc#unified-highlighter[Unified Highlighter], and adds the snippets to the document as a list.
+If the field is single-valued and one snippet is requested (the default), the snippet is added as a single value instead of a list.
+Unlike the highlight component, the snippets are inline in each document instead of in a separate `highlighting` section of the response.
+
+The field to highlight is given by the `f` parameter; if omitted, it's the transformer's name (its alias).
+For example, `fl=id,body_hl:[hl f=body]` adds `body_hl` with snippets of `body`, without returning the full `body`.
+And `fl=id,body:[hl]` returns snippets of `body` as `body`.
+List multiple instances to highlight multiple fields: `fl=id,body:[hl],title:[hl snippets=3]`.
+
+[source,plain]
+----
+q=body:fox&fl=id,body:[hl]
+----
+
+[source,json]
+----
+{ "response":{"numFound":1,"start":0,"docs":[
+      {
+        "id":"1",
+        "body":"The quick brown <em>fox</em> jumps over the lazy dog."}]
+}}
+----
+
+If nothing in the field is highlighted, the result depends on the name:
+
+* If the name is the field (e.g., `body:[hl]`), the field's original value is returned, so the field is returned either highlighted or as-is.
+* Otherwise (e.g., `body_hl:[hl f=body]`), the result is an empty list, or absent when a single value would have been returned.
+* With `defaultSummary=true`, the leading text of the field is returned as a snippet instead.
+
+The highlighting is configured by the request's xref:highlighting.adoc[highlighting parameters], such as `hl.tag.pre`; `hl=true` is not needed.
+They can be overridden for one transformer, including any per-field form like `f.body.hl.snippets`, by giving them without the `hl.` prefix, e.g. `[hl f=body snippets=3 tag.pre='<b>' tag.post='</b>']`, or `q` to highlight a query other than the main one.
 
 
 === [features] - LTRFeatureLoggerTransformerFactory

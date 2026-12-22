@@ -28,11 +28,13 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.apache.lucene.util.Constants;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrResponse;
@@ -53,6 +55,11 @@ import org.junit.Test;
  */
 @SolrTestCaseJ4.SuppressSSL
 public class PostToolTest extends SolrCloudTestCase {
+
+  /** Runs the tool. Overridden by the picocli variant of this test. */
+  protected int runTool(String[] args, Class<? extends ToolBase> clazz) throws Exception {
+    return CLITestHelper.runTool(args, clazz);
+  }
 
   @BeforeClass
   public static void setupClusterWithSecurityEnabled() throws Exception {
@@ -91,7 +98,7 @@ public class PostToolTest extends SolrCloudTestCase {
       SecurityJson.USER_PASS,
       jsonDoc.toString(),
     };
-    assertEquals(0, CLITestHelper.runTool(args, PostTool.class));
+    assertEquals(0, runTool(args, PostTool.class));
 
     int numFound = 0;
     int expectedDocCount = 1;
@@ -107,6 +114,88 @@ public class PostToolTest extends SolrCloudTestCase {
       Thread.sleep(100);
     }
     assertEquals("*:* found unexpected number of documents", expectedDocCount, numFound);
+  }
+
+  @Test
+  public void testFailedPostDoesNotCountAsIndexed() throws Exception {
+    PostTool postTool = toolPointingAtMissingCollection(new CLITestHelper.TestingRuntime(false));
+    postTool.auto = false;
+
+    Path xmlDoc = Files.createTempFile(createTempDir(), "temp", ".xml");
+    Files.writeString(
+        xmlDoc, "<add><doc><field name=\"id\">1</field></doc></add>", StandardCharsets.UTF_8);
+
+    int num = postTool.postFiles(new String[] {xmlDoc.toString()}, 0, null, "application/xml");
+    assertEquals(0, num);
+    assertEquals(1, postTool.failureCount);
+  }
+
+  @Test
+  public void testPostToMissingCollectionExitsNonZeroWithSkipCommit() throws Exception {
+    Path jsonDoc = Files.createTempFile(createTempDir(), "temp", ".json");
+    Files.writeString(jsonDoc, "{\"id\":\"1\",\"title_s\":\"mytitle\"}", StandardCharsets.UTF_8);
+
+    assertNotEquals(0, postToMissingCollection("--type", "application/json", jsonDoc.toString()));
+  }
+
+  @Test
+  public void testArgsModePostToMissingCollectionExitsNonZero() throws Exception {
+    assertNotEquals(
+        0,
+        postToMissingCollection(
+            "--mode", "args", "--type", "application/xml", "<delete><query>*:*</query></delete>"));
+  }
+
+  @Test
+  public void testStdinModePostToMissingCollectionExitsNonZero() throws Exception {
+    InputStream originalIn = System.in;
+    try {
+      System.setIn(
+          new ByteArrayInputStream(
+              "<delete><query>*:*</query></delete>".getBytes(StandardCharsets.UTF_8)));
+      assertNotEquals(0, postToMissingCollection("--mode", "stdin", "--type", "application/xml"));
+    } finally {
+      System.setIn(originalIn);
+    }
+  }
+
+  @Test
+  public void testWebModeFailedPostCountsAsFailure() throws Exception {
+    ToolRuntime runtime = new CLITestHelper.TestingRuntime(false);
+    PostTool postTool = toolPointingAtMissingCollection(runtime);
+    postTool.pageFetcher = new MockPageFetcher(runtime);
+    postTool.delay = 0;
+    postTool.recursive = 0;
+
+    int num = postTool.postWebPages(new String[] {"http://[ff01::114]/"}, 0, null);
+    assertEquals(0, num);
+    assertEquals(1, postTool.failureCount);
+  }
+
+  /** Runs {@code solr post --skip-commit} against a collection that does not exist. */
+  private int postToMissingCollection(String... extraArgs) throws Exception {
+    List<String> args =
+        new ArrayList<>(
+            List.of(
+                "post",
+                "--solr-url",
+                cluster.getJettySolrRunner(0).getBaseUrl().toString(),
+                "--name",
+                "nosuchcollection",
+                "--credentials",
+                SecurityJson.USER_PASS,
+                "--skip-commit"));
+    args.addAll(List.of(extraArgs));
+    return runTool(args.toArray(new String[0]), PostTool.class);
+  }
+
+  private PostTool toolPointingAtMissingCollection(ToolRuntime runtime) {
+    PostTool postTool = new PostTool(runtime);
+    postTool.solrUpdateUrl =
+        URI.create(cluster.getJettySolrRunner(0).getBaseUrl() + "/solr/nosuchcollection/update");
+    postTool.credentials = SecurityJson.USER_PASS;
+    postTool.params = "";
+    return postTool;
   }
 
   @Test
@@ -129,7 +218,7 @@ public class PostToolTest extends SolrCloudTestCase {
     String[] args = {
       "post", "-c", collection, "--credentials", SecurityJson.USER_PASS, jsonDoc.toString(),
     };
-    assertEquals(0, CLITestHelper.runTool(args, PostTool.class));
+    assertEquals(0, runTool(args, PostTool.class));
 
     int numFound = 0;
     int expectedDocCount = 1;
@@ -170,12 +259,12 @@ public class PostToolTest extends SolrCloudTestCase {
       "--credentials",
       SecurityJson.USER_PASS,
       "--params",
-      "\"separator=%09&header=false&fieldnames=id,title_s\"",
+      "separator=%09&header=false&fieldnames=id,title_s",
       "--type",
       "text/csv",
       tsvDoc.toString(),
     };
-    assertEquals(0, CLITestHelper.runTool(args, PostTool.class));
+    assertEquals(0, runTool(args, PostTool.class));
 
     int numFound = 0;
     int expectedDocCount = 1;
@@ -291,6 +380,45 @@ public class PostToolTest extends SolrCloudTestCase {
     Path dir = getFile("exampledocs");
     int num = postTool.postFiles(new String[] {dir.toString()}, 0, null, null);
     assertEquals(2, num);
+  }
+
+  @Test
+  public void testFileTypesAppliedToFileArgs() throws IOException {
+    Path dir = createTempDir();
+    Path a = Files.writeString(dir.resolve("a.xml"), "<add/>");
+    Path b = Files.writeString(dir.resolve("B.XML"), "<add/>");
+    Path c = Files.writeString(dir.resolve("c.csv"), "id\n1\n");
+    Path d = Files.writeString(dir.resolve("noext"), "text");
+
+    PostTool postTool = dryRunPostTool("xml");
+    String[] files = {a.toString(), b.toString(), c.toString(), d.toString()};
+    assertEquals(2, postTool.postFiles(files, 0, null, null));
+
+    postTool.auto = false;
+    assertEquals(4, postTool.postFiles(files, 0, null, null));
+  }
+
+  @Test
+  public void testFileTypesAppliedToGlobs() throws IOException {
+    assumeFalse("'*' is not a valid path character on Windows", Constants.WINDOWS);
+    Path dir = createTempDir();
+    Files.writeString(dir.resolve("a.xml"), "<add/>");
+    Files.writeString(dir.resolve("B.XML"), "<add/>");
+    Files.writeString(dir.resolve("c.csv"), "id\n1\n");
+
+    PostTool postTool = dryRunPostTool("xml");
+    assertEquals(2, postTool.postFiles(new String[] {dir + "/*"}, 0, null, null));
+    assertEquals(0, postTool.postFiles(new String[] {dir + "/*.csv"}, 0, null, null));
+  }
+
+  private PostTool dryRunPostTool(String fileTypes) {
+    PostTool postTool = new PostTool(new CLITestHelper.TestingRuntime(false));
+    postTool.recursive = 0;
+    postTool.dryRun = true;
+    postTool.solrUpdateUrl = URI.create("http://localhost:8983/solr/fake/update");
+    postTool.fileTypes = fileTypes;
+    postTool.fileFilter = postTool.getFileFilterFromFileTypes(fileTypes);
+    return postTool;
   }
 
   @Test

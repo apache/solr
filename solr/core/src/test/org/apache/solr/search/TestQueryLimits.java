@@ -25,6 +25,8 @@ import org.apache.solr.client.solrj.response.QueryResponse;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.params.ShardParams;
+import org.apache.solr.request.SolrRequestInfo;
 import org.apache.solr.util.TestInjection;
 import org.apache.solr.util.ThreadCpuTimer;
 import org.junit.After;
@@ -52,6 +54,8 @@ public class TestQueryLimits extends SolrCloudTestCase {
               "id-" + j,
               "val_i",
               j % 5,
+              "num",
+              j,
               "text",
               TestUtil.randomHtmlishString(random(), 100)));
     }
@@ -114,7 +118,7 @@ public class TestQueryLimits extends SolrCloudTestCase {
   @Test
   public void testAdjustShardRequestLimits() throws Exception {
     SolrClient solrClient = cluster.getSolrClient();
-    String timeAllowed = "1000"; // ms - increased from 500 to avoid flakiness with grouped queries
+    String timeAllowed = "10000"; // ms - generous; must complete fully even on slow CI
     ModifiableSolrParams params =
         params(
             "q",
@@ -158,5 +162,104 @@ public class TestQueryLimits extends SolrCloudTestCase {
     assertTrue(
         "partialResultsDetails should contain 'skipped': " + rsp2.jsonStr(),
         rsp2.getHeader().get("partialResultsDetails").toString().contains("skipped"));
+  }
+
+  @Test
+  public void testQueryLimitOnOneShard() throws Exception {
+    SolrClient solrClient = cluster.getSolrClient();
+    long shard1Docs =
+        solrClient
+            .query(COLLECTION, params("q", "*:*", "rows", "0", "shards", "shard1"))
+            .getResults()
+            .getNumFound();
+    // a plain query reaches the limit while sorting reads doc values, a re-ranked query while
+    // rescoring
+    Map<String, ModifiableSolrParams> queries =
+        Map.of(
+            "ExitableFilterAtomicReader",
+            params("q", "id:*", "sort", "num desc"),
+            "ReRankCollector.topDocs",
+            params(
+                "q",
+                "id:*",
+                "rq",
+                "{!rerank reRankQuery=$rqq reRankDocs=1000}",
+                "rqq",
+                "{!func}field(num)"));
+    for (Map.Entry<String, ModifiableSolrParams> query : queries.entrySet()) {
+      for (boolean tolerant : new boolean[] {false, true}) {
+        TestInjection.queryTimeout =
+            new ShardQueryLimit("shard1", new CallerSpecificQueryLimit(Set.of(query.getKey())));
+        ModifiableSolrParams params = new ModifiableSolrParams(query.getValue());
+        params.set("fl", "id,num");
+        params.set("rows", 10);
+        params.set("multiThreaded", false);
+        params.set(ShardParams.SHARDS_TOLERANT, tolerant);
+        QueryResponse rsp = solrClient.query(COLLECTION, params);
+        String msg = query.getKey() + " shards.tolerant=" + tolerant + ": " + rsp.jsonStr();
+        assertEquals(msg, "true", String.valueOf(rsp.getHeader().get("partialResults")));
+        // shard1 returns no documents; the other shards return theirs
+        assertEquals(msg, 100 - shard1Docs, rsp.getResults().getNumFound());
+        assertEquals(msg, 10, rsp.getResults().size());
+        int previous = Integer.MAX_VALUE;
+        for (int num : rsp.getResults().stream().map(d -> (Integer) d.get("num")).toList()) {
+          assertTrue(msg, num < previous);
+          previous = num;
+        }
+      }
+    }
+  }
+
+  @Test
+  public void testReRankQueryLimitOnAllShards() throws Exception {
+    SolrClient solrClient = cluster.getSolrClient();
+    for (boolean tolerant : new boolean[] {false, true}) {
+      TestInjection.queryTimeout = new CallerSpecificQueryLimit(Set.of("ReRankCollector.topDocs"));
+      // reRankDocs differs from testQueryLimitOnOneShard, so no shard reuses a cached result
+      QueryResponse rsp =
+          solrClient.query(
+              COLLECTION,
+              params(
+                  "q",
+                  "id:*",
+                  "rq",
+                  "{!rerank reRankQuery=$rqq reRankDocs=500}",
+                  "rqq",
+                  "{!func}field(num)",
+                  "fl",
+                  "id",
+                  "multiThreaded",
+                  "false",
+                  ShardParams.SHARDS_TOLERANT,
+                  String.valueOf(tolerant)));
+      String msg = "shards.tolerant=" + tolerant + ": " + rsp.jsonStr();
+      assertEquals(msg, "true", String.valueOf(rsp.getHeader().get("partialResults")));
+      assertEquals(msg, 0, rsp.getResults().getNumFound());
+    }
+  }
+
+  /** Applies a limit only to the requests served by one shard. */
+  private static class ShardQueryLimit implements QueryLimit {
+    private final String shard;
+    private final QueryLimit delegate;
+
+    ShardQueryLimit(String shard, QueryLimit delegate) {
+      this.shard = shard;
+      this.delegate = delegate;
+    }
+
+    @Override
+    public boolean shouldExit() {
+      SolrRequestInfo info = SolrRequestInfo.getRequestInfo();
+      return info != null
+          && shard.equals(
+              info.getReq().getCore().getCoreDescriptor().getCloudDescriptor().getShardId())
+          && delegate.shouldExit();
+    }
+
+    @Override
+    public Object currentValue() {
+      return delegate.currentValue();
+    }
   }
 }

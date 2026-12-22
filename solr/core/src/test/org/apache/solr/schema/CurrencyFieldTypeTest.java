@@ -28,6 +28,7 @@ import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.core.SolrCore;
+import org.apache.solr.util.ErrorLogMuter;
 import org.apache.solr.util.RTimer;
 import org.junit.Assume;
 import org.junit.BeforeClass;
@@ -123,18 +124,28 @@ public class CurrencyFieldTypeTest extends SolrTestCaseJ4 {
         fieldName + " is not an instance of CurrencyFieldType", tmp instanceof CurrencyFieldType);
     String currencyValue = "1.50,EUR";
     List<IndexableField> fields = amount.createFields(currencyValue);
-    assertEquals(fields.size(), 3);
+    CurrencyFieldType currencyType = (CurrencyFieldType) tmp;
+    int docValuesFields = 0;
+    for (String suffix :
+        List.of(currencyType.fieldSuffixAmountRaw, currencyType.fieldSuffixCurrency)) {
+      if (schema.getField(fieldName + FieldType.POLY_FIELD_SEPARATOR + suffix).hasDocValues()) {
+        docValuesFields++;
+      }
+    }
+    assertEquals(3 + docValuesFields, fields.size());
 
-    // First field is currency code, second is value, third is stored.
-    for (int i = 0; i < 3; i++) {
+    // Amount, then currency code (each with its docValues field if enabled), last the stored value.
+    for (IndexableField field : fields) {
       boolean hasValue =
-          fields.get(i).readerValue() != null
-              || fields.get(i).numericValue() != null
-              || fields.get(i).stringValue() != null;
-      assertTrue("Doesn't have a value: " + fields.get(i), hasValue);
+          field.readerValue() != null
+              || field.numericValue() != null
+              || field.stringValue() != null
+              || field.binaryValue() != null;
+      assertTrue("Doesn't have a value: " + field, hasValue);
     }
 
-    assertEquals(schema.getFieldTypeByName("string").toExternal(fields.get(2)), "1.50,EUR");
+    assertEquals(
+        schema.getFieldTypeByName("string").toExternal(fields.get(fields.size() - 1)), "1.50,EUR");
 
     // A few tests on the provider directly
     ExchangeRateProvider p = ((CurrencyFieldType) tmp).getProvider();
@@ -240,14 +251,15 @@ public class CurrencyFieldTypeTest extends SolrTestCaseJ4 {
   }
 
   @Test
+  @SuppressWarnings("try")
   public void testBogusCurrency() {
-    ignoreException("HOSS");
-
-    // bogus currency
-    assertQEx(
-        "Expected exception for invalid currency",
-        req("fl", "*,score", "q", fieldName + ":[3,HOSS TO *]"),
-        400);
+    try (ErrorLogMuter ignored = ErrorLogMuter.regex("HOSS")) {
+      // bogus currency
+      assertQEx(
+          "Expected exception for invalid currency",
+          req("fl", "*,score", "q", fieldName + ":[3,HOSS TO *]"),
+          400);
+    }
   }
 
   @Test

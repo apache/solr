@@ -179,7 +179,7 @@ public class TestLTRQParserPlugin extends TestRerankBase {
   }
 
   @Test
-  public void ltr_expensiveFeatureRescoringAndPartialResultsNotTolerated_shouldRaiseException()
+  public void ltr_expensiveFeatureRescoringAndPartialResultsNotTolerated_shouldOmitResults()
       throws Exception {
     /* One SolrFeature is defined: {!func}sleep(1000,999)
      * It simulates a slow feature extraction, sleeping for 1000ms and returning 999 as a score when finished
@@ -194,12 +194,13 @@ public class TestLTRQParserPlugin extends TestRerankBase {
     query.add("fv", "true");
     query.add("rq", "{!ltr model=slowModel reRankDocs=3}");
 
+    // partialResults=false: a 200 with no documents, not an error
     assertJQ(
         "/query" + query.toQueryString(),
-        "/error/msg=='org.apache.solr.search.QueryLimitsExceededException: Limits exceeded! (Learning To Rank rescoring - "
-            + "The full reranking didn\\'t complete. "
-            + "If partial results are tolerated the reranking got reverted and all documents preserved their original score and ranking.)"
-            + ": Query limits: [TimeAllowedLimit:LIMIT EXCEEDED]'");
+        "/responseHeader/status==0",
+        "/responseHeader/partialResults=='omitted'",
+        "/responseHeader/partialResultsDetails=='///regex:.*Limits exceeded\\!.*Learning To Rank rescoring.*///'",
+        "/response/numFound==0");
   }
 
   @Test
@@ -230,5 +231,85 @@ public class TestLTRQParserPlugin extends TestRerankBase {
         "/response/docs/[3]/id=='6'",
         // original score for the 4th document due to reRankDocs=3 limit
         "/response/docs/[3]/score==1.0");
+  }
+
+  @Test
+  public void ltrEchoReRankCutoff_shouldAddHeaderField() throws Exception {
+    final String solrQuery = "_query_:{!edismax qf='id' v='8^=10 9^=5 7^=3 6^=1'}";
+    final SolrQuery query = new SolrQuery();
+    query.setQuery(solrQuery);
+    query.setFields("id", "score");
+    query.setRows(2);
+    query.add("rq", "{!ltr model=6029760550880411648 reRankDocs=3 echoReRankCutoff=true}");
+
+    assertJQ("/query" + query.toQueryString(), "/responseHeader/reRankCutoff==3.0");
+  }
+
+  @Test
+  public void ltrEchoReRankCutoff_defaultShouldNotAddHeaderField() throws Exception {
+    final String solrQuery = "_query_:{!edismax qf='id' v='8^=10 9^=5 7^=3 6^=1'}";
+    final SolrQuery query = new SolrQuery();
+    query.setQuery(solrQuery);
+    query.setFields("id", "score");
+    query.setRows(2);
+    query.add("rq", "{!ltr model=6029760550880411648 reRankDocs=3}");
+
+    assertJQ("/query" + query.toQueryString(), "!/responseHeader/reRankCutoff==");
+  }
+
+  @Test
+  public void ltrEchoReRankCutoff_falseShouldNotAddHeaderField() throws Exception {
+    final String solrQuery = "_query_:{!edismax qf='id' v='8^=10 9^=5 7^=3 6^=1'}";
+    final SolrQuery query = new SolrQuery();
+    query.setQuery(solrQuery);
+    query.setFields("id", "score");
+    query.setRows(2);
+    query.add("rq", "{!ltr model=6029760550880411648 reRankDocs=3 echoReRankCutoff=false}");
+
+    assertJQ("/query" + query.toQueryString(), "!/responseHeader/reRankCutoff==");
+  }
+
+  @Test
+  public void ltrEchoReRankCutoff_withNoResults_shouldNotAddHeaderField() throws Exception {
+    final SolrQuery query = new SolrQuery();
+    query.setQuery("title:title_that_does_not_exist");
+    query.add("fl", "*,[fv]");
+    query.add("rows", "3");
+    query.add("rq", "{!ltr model=6029760550880411648 reRankDocs=3 echoReRankCutoff=true}");
+
+    assertJQ(
+        "/query" + query.toQueryString(),
+        "/response/numFound/==0",
+        "!/responseHeader/reRankCutoff==");
+  }
+
+  @Test
+  public void ltrEchoReRankCutoff_withFieldSortShouldAddSortCutoffValue() throws Exception {
+    final String solrQuery = "_query_:{!edismax qf='id' v='8^=10 9^=5 7^=3 6^=1'}";
+    final SolrQuery query = new SolrQuery();
+    query.setQuery(solrQuery);
+    query.setFields("id", "score");
+    query.setRows(2);
+    query.setSort("id", SolrQuery.ORDER.asc);
+    query.add("rq", "{!ltr model=6029760550880411648 reRankDocs=3 echoReRankCutoff=true}");
+
+    assertJQ("/query" + query.toQueryString(), "/responseHeader/reRankCutoff=='8'");
+  }
+
+  @Test
+  public void ltrEchoReRankCutoff_withMixedScoreAndFieldSort_shouldAddBothValuesInOrder()
+      throws Exception {
+    final String solrQuery = "_query_:{!edismax qf='id' v='8^=10 9^=5 7^=3 6^=1'}";
+    final SolrQuery query = new SolrQuery();
+    query.setQuery(solrQuery);
+    query.setFields("id", "score");
+    query.setRows(2);
+    query.add("sort", "score desc,id asc");
+    query.add("rq", "{!ltr model=6029760550880411648 reRankDocs=3 echoReRankCutoff=true}");
+
+    assertJQ(
+        "/query" + query.toQueryString(),
+        "/responseHeader/reRankCutoff/[0]==3.0",
+        "/responseHeader/reRankCutoff/[1]=='7'");
   }
 }

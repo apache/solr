@@ -30,7 +30,6 @@ import static org.apache.solr.common.cloud.ZkStateReader.SHARD_ID_PROP;
 import static org.apache.solr.common.params.CollectionAdminParams.COLL_CONF;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.ADDREPLICA;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.ADDREPLICAPROP;
-import static org.apache.solr.common.params.CollectionParams.CollectionAction.ADDROLE;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.ALIASPROP;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.BACKUP;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.BALANCESHARDUNIQUE;
@@ -60,15 +59,17 @@ import static org.apache.solr.common.params.CollectionParams.CollectionAction.OV
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.REBALANCELEADERS;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.REINDEXCOLLECTION;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.RELOAD;
-import static org.apache.solr.common.params.CollectionParams.CollectionAction.REMOVEROLE;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.RENAME;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.REPLACENODE;
+import static org.apache.solr.common.params.CollectionParams.CollectionAction.REPRIORITIZE_OVERSEER;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.RESTORE;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.SPLITSHARD;
 import static org.apache.solr.common.params.CommonParams.NAME;
 
 import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanKind;
 import io.opentelemetry.context.Context;
+import io.opentelemetry.context.propagation.TextMapGetter;
 import java.lang.invoke.MethodHandles;
 import java.util.HashMap;
 import java.util.Map;
@@ -164,8 +165,8 @@ public class CollApiCmds {
               Map.entry(CREATESNAPSHOT, new CreateSnapshotCmd(ccc)),
               Map.entry(DELETESNAPSHOT, new DeleteSnapshotCmd(ccc)),
               Map.entry(SPLITSHARD, new SplitShardCmd(ccc)),
-              Map.entry(ADDROLE, new OverseerRoleCmd(ccc, ADDROLE, overseerPrioritizer)),
-              Map.entry(REMOVEROLE, new OverseerRoleCmd(ccc, REMOVEROLE, overseerPrioritizer)),
+              Map.entry(
+                  REPRIORITIZE_OVERSEER, new OverseerPrioritizationCmd(ccc, overseerPrioritizer)),
               Map.entry(MOCK_COLL_TASK, new CollApiCmds.MockOperationCmd()),
               Map.entry(MOCK_SHARD_TASK, new CollApiCmds.MockOperationCmd()),
               Map.entry(MOCK_REPLICA_TASK, new CollApiCmds.MockOperationCmd()),
@@ -204,9 +205,38 @@ public class CollApiCmds {
 
   public static class TraceAwareCommand implements CollectionApiCommand {
 
+    private static final String MESSAGE_TRACE_PREFIX = "_trace.";
+
+    private static final TextMapGetter<ZkNodeProps> MESSAGE_GETTER =
+        new TextMapGetter<>() {
+          @Override
+          public Iterable<String> keys(ZkNodeProps message) {
+            return message.keySet().stream()
+                .filter(k -> k.startsWith(MESSAGE_TRACE_PREFIX))
+                .map(k -> k.substring(MESSAGE_TRACE_PREFIX.length()))
+                .toList();
+          }
+
+          @Override
+          public String get(ZkNodeProps message, String key) {
+            return message.getStr(MESSAGE_TRACE_PREFIX + key);
+          }
+        };
+
     private final CollectionApiCommand command;
-    private final Context ctx =
-        TraceUtils.extractContext(null); // allows trace id to be generated if missing
+
+    /** Adds the current trace context to a message bound for the Overseer. */
+    public static void injectTraceContext(Map<String, Object> message) {
+      if (Span.current().getSpanContext().isValid()) {
+        TraceUtils.getTextMapPropagator()
+            .inject(Context.current(), message, (m, k, v) -> m.put(MESSAGE_TRACE_PREFIX + k, v));
+      }
+    }
+
+    /** Reads the trace context added by {@link #injectTraceContext(Map)}, if any. */
+    public static Context extractTraceContext(ZkNodeProps message) {
+      return TraceUtils.getTextMapPropagator().extract(Context.current(), message, MESSAGE_GETTER);
+    }
 
     public TraceAwareCommand(CollectionApiCommand command) {
       this.command = command;
@@ -220,16 +250,21 @@ public class CollApiCmds {
       final Context localContext;
       if (Span.current().isRecording()) {
         localSpan = null;
-        localContext = ctx;
+        localContext = Context.current();
       } else {
         String collection =
             Optional.ofNullable(message.getStr(COLLECTION_PROP, message.getStr(NAME)))
                 .orElse("unknown");
         boolean isAsync = adminCmdContext.getAsyncId() != null;
+        Context parent = extractTraceContext(message);
         localSpan =
-            TraceUtils.startCollectionApiCommandSpan(
-                command.getClass().getSimpleName(), collection, isAsync);
-        localContext = ctx.with(localSpan);
+            TraceUtils.getGlobalTracer()
+                .spanBuilder(command.getClass().getSimpleName())
+                .setParent(parent)
+                .setSpanKind(isAsync ? SpanKind.PRODUCER : SpanKind.CLIENT)
+                .setAttribute(TraceUtils.TAG_DB, collection)
+                .startSpan();
+        localContext = parent.with(localSpan);
       }
 
       try (var scope = localContext.makeCurrent()) {
@@ -430,16 +465,6 @@ public class CollApiCmds {
       if (configName != null) {
         CollectionHandlingUtils.validateConfigOrThrowSolrException(
             ccc.getCoreContainer().getConfigSetService(), configName);
-
-        // Back-compatibility reason: update configName in old location
-        // TODO in Solr 10 this code should go away
-        String collPath = ZkStateReader.COLLECTIONS_ZKNODE + "/" + collectionName;
-        if (ccc.getSolrCloudManager().getDistribStateManager().hasData(collPath)) {
-          ccc.getSolrCloudManager()
-              .getDistribStateManager()
-              .setData(
-                  collPath, Utils.toJSON(Map.of(ZkStateReader.CONFIGNAME_PROP, configName)), -1);
-        }
       }
       ZkNodeProps m = cloneZkPropsWithOperation(message, MODIFYCOLLECTION);
 

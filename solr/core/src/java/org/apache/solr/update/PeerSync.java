@@ -455,6 +455,9 @@ public class PeerSync implements SolrMetricProducer {
     }
   }
 
+  @SuppressWarnings(
+      "ReferenceEquality") // MissedUpdatesRequest constants are singletons; identity check is
+  // intentional
   private boolean handleVersions(ShardResponse srsp) {
     // we retrieved the last N updates from the replica
     @SuppressWarnings({"unchecked"})
@@ -752,6 +755,7 @@ public class PeerSync implements SolrMetricProducer {
           throw e;
         } finally {
           IOUtils.closeQuietly(proc);
+          req.close();
         }
       }
     }
@@ -807,10 +811,12 @@ public class PeerSync implements SolrMetricProducer {
           break;
         }
 
-        // stop when the entries get old enough that reorders may lead us to see updates we don't
+        // skip the entries that are old enough that reorders may lead us to see updates we don't
         // need
-        if (!completeList && Math.abs(otherVersions.get(otherUpdatesIndex)) < ourLowThreshold)
-          break;
+        if (!completeList && Math.abs(otherVersions.get(otherUpdatesIndex)) < ourLowThreshold) {
+          otherUpdatesIndex--;
+          continue;
+        }
 
         if (ourUpdates.get(ourUpdatesIndex).longValue()
             == otherVersions.get(otherUpdatesIndex).longValue()) {
@@ -861,6 +867,9 @@ public class PeerSync implements SolrMetricProducer {
       this.nUpdates = nUpdates;
     }
 
+    @SuppressWarnings(
+        "ReferenceEquality") // MissedUpdatesRequest constants are singletons; identity check is
+    // intentional
     public MissedUpdatesRequest find(List<Long> otherVersions, Object updateFrom) {
       otherVersions.sort(absComparator);
       if (debug) {
