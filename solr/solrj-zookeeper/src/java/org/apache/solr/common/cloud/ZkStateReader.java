@@ -350,22 +350,6 @@ public class ZkStateReader implements SolrCloseable {
 
   private static class StatefulCollectionWatch extends CollectionWatch<DocCollectionWatcher> {
     private DocCollection currentState;
-
-    /**
-     * The {@link StateWatcher} that is associated with this {@link StatefulCollectionWatch}. It is
-     * necessary to track this because of the way {@link StateWatcher} instances expire
-     * asynchronously: once registered with ZooKeeper, a {@link StateWatcher} cannot be removed, and
-     * its {@link StateWatcher#process(WatchedEvent)} method will be invoked upon node update.
-     * Because it is not possible to synchronously remove the {@link StateWatcher} as part of a
-     * transaction with {@link ZkStateReader#collectionWatches}, we keep track of a unique {@link
-     * StateWatcher} here, so that all other {@link StateWatcher}s may properly expire in a deferred
-     * way.
-     */
-    private volatile StateWatcher associatedWatcher;
-
-    private StatefulCollectionWatch(StateWatcher associatedWatcher) {
-      this.associatedWatcher = associatedWatcher;
-    }
   }
 
   public static final Set<String> KNOWN_CLUSTER_PROPS =
@@ -657,10 +641,8 @@ public class ZkStateReader implements SolrCloseable {
 
   /** Refresh collections. */
   private void refreshCollections() {
-    for (Entry<String, StatefulCollectionWatch> e : collectionWatches.watchedCollectionEntries()) {
-      StateWatcher newStateWatcher = new StateWatcher(e.getKey());
-      e.getValue().associatedWatcher = newStateWatcher;
-      newStateWatcher.refreshAndWatch();
+    for (String coll : collectionWatches.watchedCollections()) {
+      new StateWatcher(coll).refreshAndWatch();
     }
   }
 
@@ -1280,8 +1262,8 @@ public class ZkStateReader implements SolrCloseable {
       }
 
       StatefulCollectionWatch scw = collectionWatches.statefulWatchesByCollectionName.get(coll);
-      if (scw == null || scw.associatedWatcher != this) {
-        // Collection no longer interesting, or we have been replaced by a different watcher.
+      if (!collectionWatches.watchedCollections().contains(coll)) {
+        // This collection is no longer interesting, stop watching.
         log.debug("Uninteresting collection {}", coll);
         return;
       }
@@ -1362,6 +1344,29 @@ public class ZkStateReader implements SolrCloseable {
       } catch (NoNodeException e) {
         log.info("{} is deleted, stop watching children", collectionPath);
       }
+    }
+
+    private ZkStateReader reader() {
+      return ZkStateReader.this;
+    }
+
+    /**
+     * All instances watching the same collection for the same reader behave the same, so they are
+     * equal. The ZK client keeps a set of watchers per path, so this ensures a single watch is
+     * registered per collection, regardless of how many instances were created.
+     */
+    @Override
+    public boolean equals(Object o) {
+      if (this == o) return true;
+      if (!(o instanceof StateWatcher other)) {
+        return false;
+      }
+      return Objects.equals(reader(), other.reader()) && coll.equals(other.coll);
+    }
+
+    @Override
+    public int hashCode() {
+      return coll.hashCode();
     }
   }
 
@@ -1515,21 +1520,19 @@ public class ZkStateReader implements SolrCloseable {
    * @see ZkStateReader#unregisterCore(String)
    */
   public void registerCore(String collection) {
-    AtomicReference<StateWatcher> newWatcherRef = new AtomicReference<>();
+    AtomicBoolean reconstructState = new AtomicBoolean(false);
     collectionWatches.compute(
         collection,
         (k, v) -> {
           if (v == null) {
-            StateWatcher stateWatcher = new StateWatcher(collection);
-            newWatcherRef.set(stateWatcher);
-            v = new StatefulCollectionWatch(stateWatcher);
+            reconstructState.set(true);
+            v = new StatefulCollectionWatch();
           }
           v.coreRefCount++;
           return v;
         });
-    StateWatcher newWatcher = newWatcherRef.get();
-    if (newWatcher != null) {
-      newWatcher.refreshAndWatch();
+    if (reconstructState.get()) {
+      new StateWatcher(collection).refreshAndWatch();
     }
   }
 
@@ -1604,22 +1607,20 @@ public class ZkStateReader implements SolrCloseable {
   public void registerDocCollectionWatcher(
       String collection, DocCollectionWatcher docCollectionWatcher) {
     log.debug("registerDocCollectionWatcher collection={}", collection);
-    AtomicReference<StateWatcher> newWatcherRef = new AtomicReference<>();
+    AtomicBoolean watchSet = new AtomicBoolean(false);
     collectionWatches.compute(
         collection,
         (k, v) -> {
           if (v == null) {
-            StateWatcher stateWatcher = new StateWatcher(collection);
-            newWatcherRef.set(stateWatcher);
-            v = new StatefulCollectionWatch(stateWatcher);
+            v = new StatefulCollectionWatch();
+            watchSet.set(true);
           }
           v.stateWatchers.add(docCollectionWatcher);
           return v;
         });
 
-    StateWatcher newWatcher = newWatcherRef.get();
-    if (newWatcher != null) {
-      newWatcher.refreshAndWatch();
+    if (watchSet.get()) {
+      new StateWatcher(collection).refreshAndWatch();
     }
 
     DocCollection state = clusterState.getCollectionOrNull(collection);

@@ -1,0 +1,10 @@
+title: >
+  Fixed duplicated ZK watch callbacks when a collection state is modified. This was happening when a collection
+  is watched, unwatched and watched again. This reproduce on every waitForState() call made by
+  Collection API commands for a collection not already watched by the Solr node.
+type: fixed
+authors:
+  - name: Pierre Salagnac
+links:
+  - name: SOLR-18775
+    url: https://issues.apache.org/jira/browse/SOLR-18775
