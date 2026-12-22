@@ -17,6 +17,10 @@
 package org.apache.solr.handler.sql;
 
 import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -58,6 +62,20 @@ public class TestSQLHandlerNonCloud extends SolrTestCaseJ4 {
     SolrStream solrStream = new SolrStream(url, DEFAULT_TEST_COLLECTION_NAME, "/sql", sParams);
     IOException ex = expectThrows(IOException.class, () -> getTuples(solrStream));
     assertTrue(ex.getMessage().contains(SQLHandler.sqlNonCloudErrorMsg));
+  }
+
+  @Test
+  public void testV2ApiRequiresCloud() throws Exception {
+    String v2Url = solrTestRule.getBaseUrl().replaceFirst("/solr$", "/api");
+    URI uri = URI.create(v2Url + "/cores/" + DEFAULT_TEST_COLLECTION_NAME + "/sql");
+    HttpRequest request =
+        HttpRequest.newBuilder(uri)
+            .header("Content-Type", "application/sql")
+            .POST(HttpRequest.BodyPublishers.ofString("select id from collection1"))
+            .build();
+    try (HttpClient client = HttpClient.newHttpClient()) {
+      assertEquals(400, client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode());
+    }
   }
 
   private List<Tuple> getTuples(TupleStream tupleStream) throws IOException {
