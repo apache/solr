@@ -643,6 +643,9 @@ Data can be imported from any `repository` and `location` supported by Solr's pl
 The specified `location` must contain all files that make up a core's `data/index` directory.
 Users are responsible for ensuring that the index installed to a shard is compatible with the schema and configuration for the collection hosting that shard.
 
+TIP: To create a new collection from indexes built outside the cluster, consider writing them as a backup instead, then restoring it.
+See xref:indexing-guide:offline-indexing.adoc[].
+
 
 [tabs#installshard-request]
 ======
