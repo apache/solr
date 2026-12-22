@@ -1,0 +1,8 @@
+# See https://github.com/apache/solr/blob/main/dev-docs/changelog.adoc
+title: SQL now resolves only the tables for collections the requesting user can query.
+type: changed
+authors:
+  - name: Eric Pugh
+links:
+  - name: PR#5549
+    url: https://github.com/apache/solr/pull/5549
