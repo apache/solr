@@ -20,9 +20,7 @@ apply plugin: 'java-library'
 description = 'cuVS plugin'
 
 dependencies {
-  implementation(libs.cuvs.lucene) {
-    changing = true
-  }
+  implementation libs.cuvs.lucene
   implementation libs.cuvs.java
   implementation libs.opentelemetry.api
   implementation project(':solr:core')

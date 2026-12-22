@@ -1138,10 +1138,10 @@ Details about using the ReRank Query Parser can be found in the xref:query-guide
 [NOTE]
 This is feature is currently experimental.
 
-[WARNING]
+[NOTE]
 ====
-Vector indexing with GPU acceleration does not work in Solr 10.1 (see SOLR-18556), and is expected to be fixed in a subsequent Solr 10.x release.
-See xref:upgrade-notes:major-changes-in-solr-10.adoc#cuvs-gpu-acceleration-broken[Major Changes in Solr 10] for details.
+GPU acceleration does not work in Solr 10.1.
+See xref:upgrade-notes:major-changes-in-solr-10.adoc#cuvs-gpu-acceleration-restored[Major Changes in Solr 10] before upgrading an index that uses it.
 ====
 
 Building HNSW graphs, esp. with high dimensions and cardinality, is usually slow. If you have a NVIDIA GPU, then building HNSW based indexes can be sped up manifold. This is powered by the https://github.com/rapidsai/cuvs-lucene[cuVS-Lucene] library, a pluggable vectors format for Apache Lucene. It uses the state of the art https://arxiv.org/abs/2308.15136[CAGRA algorithm] for quickly building a fixed degree connected graph, which is then serialized into a HNSW graph. https://developer.nvidia.com/cuda-downloads[CUDA 13.0+] and https://jdk.java.net/archive/[JDK 22] are required to use this feature.
@@ -1159,7 +1159,7 @@ Define the `fieldType` in the schema, with knnAlgorithm set to `cagra_hnsw`:
 
 [source,xml]
 ----
-<fieldType name="knn_vector" class="solr.DenseVectorField" vectorDimension="8" knnAlgorithm="cagra_hnsw" similarityFunction="cosine" cuvsWriterThreads="32" cuvsIntGraphDegree="128" cuvsGraphDegree="64" cuvsHnswLayers="1" cuvsHnswM="16" cuvsHnswEfConstruction="100"/>
+<fieldType name="knn_vector" class="solr.DenseVectorField" vectorDimension="8" knnAlgorithm="cagra_hnsw" similarityFunction="cosine" cuvsWriterThreads="32" cuvsHnswLayers="1" cuvsHnswM="32" cuvsHnswEfConstruction="100"/>
 ----
 
 Define the xref:configuration-guide:codec-factory.adoc[codecFactory] in xref:configuration-guide:configuring-solrconfig-xml.adoc[solrconfig.xml]
@@ -1171,17 +1171,28 @@ Define the xref:configuration-guide:codec-factory.adoc[codecFactory] in xref:con
 
 Where:
 
-* `cuvsWriterThreads` - number of threads to use
+* `cuvsWriterThreads` - Number of CPU threads that cuVS uses while building a graph.
+The default is `32`.
 
-* `cuvsIntGraphDegree` - Intermediate graph degree for building the CAGRA index
+* `cuvsHnswM` - The M of the HNSW graph, from 1 to 512.
+A node has at most twice as many neighbors.
+Both the GPU and the CPU fallback build graphs with it.
+A higher value improves recall, at the cost of a larger index and slower searches.
+The default is `32`.
 
-* `cuvsGraphDegree` - Graph degree for building the CAGRA index
+* `cuvsHnswEfConstruction` - The size of the candidate list while building a graph, from 1 to 512.
+The default is `100`.
 
-* `cuvsHnswLayers` - Number of HNSW graph layers to construct while building the HNSW index
+* `cuvsHnswLayers` - Number of HNSW graph layers to construct when building on the GPU.
+The default is `1`.
 
-* `cuvsHnswM` - cuvsHnswM parameter passed to the fallback Lucene99HnswVectorsWriter
+* `cuvsIntGraphDegree` and `cuvsGraphDegree` - Ignored since Solr 10.2, and accepted only so that existing schemas load.
+The degrees of the graph are derived from `cuvsHnswM`.
 
-* `cuvsHnswEfConstruction` - cuvsHnswEfConstruction parameter passed to the fallback Lucene99HnswVectorsWriter
+The `cagra_hnsw` algorithm needs `vectorEncoding="FLOAT32"`, which is the default.
+Indexing `BYTE` vectors with it on a GPU fails.
+
+If Solr can't use a GPU, for example because the native libraries are missing, it logs a warning and builds the graphs on the CPU.
 
 === Example
 
@@ -1259,20 +1270,20 @@ nvcc --version
 +
 [source,sh]
 ----
-# Create virtual environment and install libcuvs-cu13 from NVIDIA's RAPIDS repositories
+# Create virtual environment
 python3 -m venv libcuvs-env
 source libcuvs-env/bin/activate
 
-# Install libcuvs-cu13 from NVIDIA's RAPIDS wheels (fetches latest 25.10.x artifact)
-pip install "libcuvs-cu13<25.11.0" --pre --extra-index-url=https://pypi.anaconda.org/rapidsai-wheels-nightly/simple/
+# Install libcuvs-cu13. Its version must match that of the cuvs-java jar in modules/cuvs/lib
+pip install "libcuvs-cu13==26.12.*"
 
 # Set LD_LIBRARY_PATH to include libcuvs libraries
 SITE_PACKAGES_PATH=$(pwd)/$(find libcuvs-env -name site-packages)
-export VENV_LIB=$SITE_PACKAGES_PATH/libcuvs/lib64:$SITE_PACKAGES_PATH/librmm/lib64:$SITE_PACKAGES_PATH/rapids_logger/lib64
+export VENV_LIB=$SITE_PACKAGES_PATH/libcuvs/lib64:$SITE_PACKAGES_PATH/librmm/lib64:$SITE_PACKAGES_PATH/rapids_logger/lib64:$SITE_PACKAGES_PATH/libkvikio/lib64
 export LD_LIBRARY_PATH=$VENV_LIB:$LD_LIBRARY_PATH:/usr/local/cuda-13/lib64
 
 # Verify libcuvs_c.so is available
-find $LD_LIBRARY_PATH -name "libcuvs_c.so" | head -1
+find ${LD_LIBRARY_PATH//:/ } -name "libcuvs_c.so" | head -1
 
 # Deactivate virtual environment (optional - libraries are now accessible via LD_LIBRARY_PATH)
 deactivate
@@ -1339,10 +1350,8 @@ cat > cuvs_configset/conf/managed-schema << 'EOF'
                knnAlgorithm="cagra_hnsw"
                similarityFunction="cosine"
                cuvsWriterThreads="32"
-               cuvsIntGraphDegree="128"
-               cuvsGraphDegree="64"
                cuvsHnswLayers="1"
-               cuvsHnswM="16"
+               cuvsHnswM="32"
                cuvsHnswEfConstruction="100"/>
     <fieldType name="plong" class="solr.LongPointField" useDocValuesAsStored="false"/>
 

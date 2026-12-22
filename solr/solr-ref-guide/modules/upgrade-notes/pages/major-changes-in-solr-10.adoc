@@ -63,6 +63,24 @@ picocli is now the default. Set `SOLR_PICOCLI=false` to fall back to Commons CLI
 * Usage and help output is laid out differently throughout, so anything parsing the output of `--help` will need adjusting.
 * Typing a `zk` sub-command without the `zk` prefix, for example `bin/solr ls`, reports an unmatched argument rather than the reminder the Commons CLI prints. That syntax was removed in Solr 9; use `bin/solr zk ls`.
 
+[#cuvs-gpu-acceleration-restored]
+=== GPU Acceleration (cuVS) Works Again
+
+Vector indexing with the xref:query-guide:dense-vector-search.adoc#gpu-acceleration[GPU Acceleration] (cuVS) module works again, after being broken in Solr 10.1.
+
+* Install version 26.12 of the native libcuvs libraries. The library path also needs the directory of `libkvikio`.
+* Solr 10.2 reads and merges `cagra_hnsw` indexes that Solr 10.0 built on the CPU, which is what the released Solr 10.0 normally does because of https://issues.apache.org/jira/browse/SOLR-18210[SOLR-18210].
+* Reindex any `cagra_hnsw` field that was written by Solr 10.1.
+* `cuvsGraphDegree` and `cuvsIntGraphDegree` are ignored, and Solr logs a warning if a schema sets them.
+The graph degree is now twice `cuvsHnswM`.
+* The default of `cuvsHnswM` is now 32 instead of 16, which keeps the default graph degree of 64 that Solr 10.0 used.
+If your schema sets `cuvsHnswM="16"`, as the example in the Solr 10.0 guide did, the degree drops to 32, which lowers recall.
+Set it to 32 or remove it to keep a degree of 64.
+* `cuvsHnswEfConstruction` can be at most 512.
+A core whose schema sets a higher value does not load.
+* The GPU now chooses neighbors by the `similarityFunction` of the field, where Solr 10.0 always used the Euclidean distance.
+This improves recall mostly for vectors that are not normalized.
+
 === OpenTelemetry
 
 ==== OTLP metrics now identify the node they came from
@@ -285,8 +303,8 @@ If you use these features to query another cluster, add its connection details t
 Vector indexing with the xref:query-guide:dense-vector-search.adoc#gpu-acceleration[GPU Acceleration] (cuVS) module (`CuVSCodecFactory` with `knnAlgorithm="cagra_hnsw"`) does not work in Solr 10.1 (refer SOLR-18556 for updates).
 Solr 10.1 upgrades to Lucene 10.4, and a cuVS-lucene (library which powers the GPU accelertion) library version compatible with Lucene 10.4 is not available as of Solr 10.1 release.
 
-If you use GPU acceleration for vector indexing, skip Solr 10.1 and stay on Solr 10.0.x.
-This is expected to be fixed in a subsequent Solr 10.x release.
+If you use GPU acceleration for vector indexing, skip Solr 10.1.
+This is <<cuvs-gpu-acceleration-restored,fixed in Solr 10.2>>.
 ====
 
 === v2 API
