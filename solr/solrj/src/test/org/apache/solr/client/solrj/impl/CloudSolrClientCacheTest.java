@@ -137,10 +137,10 @@ public class CloudSolrClientCacheTest extends SolrTestCaseJ4 {
       UpdateRequest update = new UpdateRequest().add("id", "123", "desc", "Something 0");
 
       cloudClient.request(update, collName);
-      // Async refresh with deduplication means rapid retries can share the same Future.
-      // Race: sometimes async completes fast enough for 2 fetches, sometimes only 1.
+      // The initial fetch, plus at most one async refresh per comm error (3). Rapid retries may
+      // share an in-progress refresh, so the exact count is timing dependent.
       int fetchCount = refs.get(collName).getCount();
-      assertTrue("Expected 1 or 2 fetches, got " + fetchCount, fetchCount >= 1 && fetchCount <= 2);
+      assertTrue("Expected 1 to 4 fetches, got " + fetchCount, fetchCount >= 1 && fetchCount <= 4);
     }
   }
 
