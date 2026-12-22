@@ -17,13 +17,14 @@
 package org.apache.solr.client.api.endpoint;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.QueryParam;
 import org.apache.solr.client.api.model.CoreUpdateBufferResponse;
 
-@Path("/cores/{coreName}/request-buffer-updates")
+@Path("/cores/{coreName}/buffer-updates")
 public interface RequestBufferUpdatesApi {
   @POST
   @Operation(
@@ -31,5 +32,9 @@ public interface RequestBufferUpdatesApi {
       description = "Requires a SolrCloud core with an update log.",
       tags = {"cores"})
   CoreUpdateBufferResponse requestBufferUpdates(
-      @PathParam("coreName") String coreName, @QueryParam("async") String asyncId) throws Exception;
+      @Parameter(description = "The name of the core.", required = true) @PathParam("coreName")
+          String coreName,
+      @Parameter(description = "The id to associate with the async task.") @QueryParam("async")
+          String asyncId)
+      throws Exception;
 }

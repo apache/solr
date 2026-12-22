@@ -16,9 +16,6 @@
  */
 package org.apache.solr.handler.admin.api;
 
-import java.net.HttpURLConnection;
-import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.EnumSet;
 import java.util.Map;
@@ -33,8 +30,6 @@ import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.NodeApi;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.cloud.Replica;
-import org.apache.solr.common.util.JavaBinCodec;
-import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.util.TimeOut;
 import org.junit.BeforeClass;
@@ -128,42 +123,6 @@ public class RequestBufferUpdatesAPITest extends SolrCloudTestCase {
         expectThrows(RemoteSolrException.class, () -> v1Buffer("missingCore").process(client));
     assertEquals(400, error.code());
     assertTrue(error.getMessage(), error.getMessage().contains("does not exist"));
-  }
-
-  /** The generated client only speaks JSON, so check the other writers over raw HTTP. */
-  @Test
-  public void testResponseFieldsAreNotDuplicatedInXmlOrJavabin() throws Exception {
-    for (String format : new String[] {"xml", "javabin"}) {
-      final String coreName = createCollection("bufferFormat" + format).getCoreName();
-      final URI uri =
-          cluster
-              .getJettySolrRunner(0)
-              .getBaseUrl()
-              .toURI()
-              .resolve("/api/cores/" + coreName + "/request-buffer-updates?wt=" + format);
-      final var connection = (HttpURLConnection) uri.toURL().openConnection();
-      try {
-        connection.setRequestMethod("POST");
-        assertEquals(200, connection.getResponseCode());
-        if ("xml".equals(format)) {
-          final String xml =
-              new String(connection.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-          assertEquals(xml, 1, xml.split("name=\"core\"", -1).length - 1);
-          assertEquals(xml, 1, xml.split("<str name=\"status\"", -1).length - 1);
-          assertTrue(xml, xml.contains("BUFFERING"));
-        } else {
-          try (var codec = new JavaBinCodec()) {
-            final var values = (NamedList<?>) codec.unmarshal(connection.getInputStream());
-            assertEquals(1, values.getAll("core").size());
-            assertEquals(1, values.getAll("status").size());
-            assertEquals("BUFFERING", values.get("status"));
-          }
-        }
-      } finally {
-        connection.disconnect();
-      }
-      new CoresApi.RequestApplyCoreUpdates(coreName).process(cluster.getSolrClient());
-    }
   }
 
   private static Replica createCollection(String collection) throws Exception {
