@@ -1348,11 +1348,16 @@ public class IndexSchema {
      * The inverse of {@link #getTargetField}: returns the name of the source copied into a field
      * that the destination matches. With {@code *_t} copied to {@code *_s}, the source of {@code
      * a_s} is {@code a_t}. A destination without a wildcard has the source pattern as its source.
+     * Returns null if nothing is copied into the field: a source without a wildcard, such as {@code
+     * a_t}, is copied only into {@code _s}.
      */
     String getSourceName(String targetField) {
-      return getDestFieldName().contains("*")
-          ? pattern.subst(destination.pattern.remainder(targetField))
-          : getRegex();
+      if (!getDestFieldName().contains("*")) {
+        return getRegex();
+      }
+      String source = pattern.subst(destination.pattern.remainder(targetField));
+      String target = destination.pattern.subst(pattern.remainder(source));
+      return target.equals(targetField) ? source : null;
     }
 
     @Override
@@ -1628,14 +1633,18 @@ public class IndexSchema {
   /**
    * Returns the sorted sources of the copyField rules that fill a field, given its name, or a
    * dynamic field, given its pattern. Unlike {@link #getCopySources}, resolves rules with a pattern
-   * as their destination, see {@link DynamicCopy#getSourceName}.
+   * as their destination, see {@link DynamicCopy#getSourceName}, and leaves out a source that is
+   * not a field of this schema.
    */
   private SortedSet<String> copySourceNames(String fieldName) {
     SortedSet<String> sources = new TreeSet<>();
     addStaticCopySources(fieldName, sources);
     for (DynamicCopy dynamicCopy : dynamicCopyFields) {
       if (dynamicCopy.getDestination().matches(fieldName)) {
-        sources.add(dynamicCopy.getSourceName(fieldName));
+        String source = dynamicCopy.getSourceName(fieldName);
+        if (source != null && (source.contains("*") || getFieldOrNull(source) != null)) {
+          sources.add(source);
+        }
       }
     }
     return sources;

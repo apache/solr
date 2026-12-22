@@ -1220,6 +1220,33 @@ public class TestSchemaMetadata extends SolrTestCase {
   }
 
   @Test
+  public void testDerivedCopiedFromSourceWithoutWildcard() {
+    IndexSchema schema =
+        load(COPY_SCHEMA.replace("source=\"*_t\" dest=\"*_s\"", "source=\"b_t\" dest=\"*_s\""));
+    assertEquals("_s", schema.getCopyFieldsList("b_t").get(1).getDestination().getName());
+    assertEquals(List.of("b_t"), copiedFrom(schema, "_s"));
+    assertEquals(List.of("a"), copiedFrom(schema, "a_s"));
+    for (String name : List.of("x_s", "b_s", "*_s")) {
+      assertNull(name, copiedFrom(schema, name));
+    }
+  }
+
+  @Test
+  public void testDerivedCopiedFromOnlyExistingSources() {
+    IndexSchema schema =
+        load(
+            COPY_SCHEMA
+                .replace(
+                    "<field name=\"b\"", "<field name=\"title\" type=\"string\"/><field name=\"b\"")
+                .replace("source=\"*_t\" dest=\"*_s\"", "source=\"ti*\" dest=\"*_s\""));
+    assertEquals("tle_s", schema.getCopyFieldsList("title").get(0).getDestination().getName());
+    assertEquals(List.of("title"), copiedFrom(schema, "tle_s"));
+    assertEquals(List.of("ti*"), copiedFrom(schema, "*_s"));
+    assertNull(schema.getFieldOrNull("tix"));
+    assertNull(copiedFrom(schema, "x_s"));
+  }
+
+  @Test
   public void testDerivedCopiedFromIsDropped() throws IOException {
     // any list is dropped, even one that doesn't match the rules
     String stale = "<arr name=\"solr:copiedFrom\"><str>gone</str></arr>";
