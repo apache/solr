@@ -229,7 +229,7 @@ public final class SchemaMetadata {
             context,
             path + " is derived by Solr and can't be set; Solr doesn't derive it for this element");
       }
-      boolean anyList = expected == DerivedMetadata.ANY_LIST;
+      boolean anyList = DerivedMetadata.ANY_LIST.equals(expected);
       if (anyList ? !(e.getValue() instanceof List) : !expected.equals(e.getValue())) {
         throw error(
             context,
