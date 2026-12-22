@@ -59,7 +59,6 @@ import org.apache.solr.schema.IntValueFieldType;
 import org.apache.solr.schema.LongValueFieldType;
 import org.apache.solr.security.AuthorizationUtils;
 import org.apache.solr.security.PKIAuthenticationPlugin;
-import org.apache.solr.servlet.HttpSolrCall;
 
 class SolrSchema extends AbstractSchema implements Closeable {
   final Properties properties;
@@ -118,15 +117,18 @@ class SolrSchema extends AbstractSchema implements Closeable {
     return listableCollections.computeIfAbsent(
         collection,
         c -> {
-          HttpSolrCall call = currentCall();
-          return call == null ? !authorizationEnabled.getAsBoolean() : call.mayReadCollection(c);
+          SolrQueryRequest req = currentRequest();
+          if (req == null) {
+            return !authorizationEnabled.getAsBoolean();
+          }
+          return AuthorizationUtils.isCollectionReadable(req, c);
         });
   }
 
-  private static HttpSolrCall currentCall() {
+  /** The request this statement runs for, or null if there is none. */
+  private static SolrQueryRequest currentRequest() {
     SolrRequestInfo requestInfo = SolrRequestInfo.getRequestInfo();
-    SolrQueryRequest req = requestInfo == null ? null : requestInfo.getReq();
-    return req == null ? null : req.getHttpSolrCall();
+    return requestInfo == null ? null : requestInfo.getReq();
   }
 
   /**
@@ -136,8 +138,8 @@ class SolrSchema extends AbstractSchema implements Closeable {
     if (authorizedCollections.contains(collection)) {
       return;
     }
-    HttpSolrCall call = currentCall();
-    if (call == null) {
+    SolrQueryRequest req = currentRequest();
+    if (req == null) {
       if (!authorizationEnabled.getAsBoolean()) {
         return;
       }
@@ -145,15 +147,10 @@ class SolrSchema extends AbstractSchema implements Closeable {
           SolrException.ErrorCode.FORBIDDEN,
           "Cannot authorize access to collection " + collection + " outside of a request");
     }
-    AuthorizationUtils.AuthorizationFailure failure;
     try {
-      failure = call.authorizeCollectionRead(collection);
+      AuthorizationUtils.assertCollectionReadable(req, collection);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
-    }
-    if (failure != null) {
-      throw new SolrException(
-          SolrException.ErrorCode.getErrorCode(failure.statusCode()), failure.message());
     }
     authorizedCollections.add(collection);
   }

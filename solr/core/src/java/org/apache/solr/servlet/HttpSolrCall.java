@@ -96,7 +96,6 @@ import org.apache.solr.security.AuthenticationPlugin;
 import org.apache.solr.security.AuthorizationContext;
 import org.apache.solr.security.AuthorizationContext.CollectionRequest;
 import org.apache.solr.security.AuthorizationContext.RequestType;
-import org.apache.solr.security.AuthorizationPlugin;
 import org.apache.solr.security.AuthorizationUtils;
 import org.apache.solr.security.HttpServletAuthorizationContext;
 import org.apache.solr.security.PublicKeyHandler;
@@ -107,7 +106,6 @@ import org.apache.solr.util.ContentStream;
 import org.apache.solr.util.tracing.TraceUtils;
 import org.apache.zookeeper.KeeperException;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.http.HttpStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MarkerFactory;
@@ -200,6 +198,10 @@ public class HttpSolrCall {
    */
   public HttpServletRequest getReq() {
     return req;
+  }
+
+  public HttpServletResponse getResponse() {
+    return response;
   }
 
   public SolrCore getCore() {
@@ -1008,6 +1010,11 @@ public class HttpSolrCall {
     return handler;
   }
 
+  /** The handler serving this request, or null if not yet resolved. */
+  public Object getHandler() {
+    return _getHandler();
+  }
+
   /**
    * Gets the client (user-agent) SolrJ version, or null if isn't SolrJ. Note that older SolrJ
    * clients prior to 9.9 present themselves as 1.0 or 2.0.
@@ -1034,97 +1041,6 @@ public class HttpSolrCall {
       assert false : e.toString();
       return null;
     }
-  }
-
-  /**
-   * Authorizes this request's user to read the given collection, or each collection an alias
-   * resolves to, as a {@code /select} or {@code /export} request would be. For handlers that read
-   * other collections on the user's behalf.
-   *
-   * @return null if permitted, else the failure
-   */
-  public AuthorizationUtils.AuthorizationFailure authorizeCollectionRead(String collection)
-      throws IOException {
-    AuthorizationPlugin authzPlugin = cores.getAuthorizationPlugin();
-    if (authzPlugin == null) {
-      return null;
-    }
-    for (String resolved : resolveCollectionListOrAlias(collection)) {
-      List<CollectionRequest> target = List.of(new CollectionRequest(resolved));
-      String resource = readableResource(authzPlugin, target);
-      // Re-check the deciding resource through AuthorizationUtils so the outcome is audited once
-      AuthorizationUtils.AuthorizationFailure failure =
-          AuthorizationUtils.authorize(
-              req,
-              response,
-              cores,
-              collectionReadAuthCtx(resource == null ? "/select" : resource, target));
-      if (failure != null) return failure;
-    }
-    return null;
-  }
-
-  /**
-   * Whether this request's user may read the given collection, or each collection an alias resolves
-   * to, as {@link #authorizeCollectionRead} decides but without auditing. For filtering what a
-   * handler lists.
-   */
-  public boolean mayReadCollection(String collection) {
-    AuthorizationPlugin authzPlugin = cores.getAuthorizationPlugin();
-    if (authzPlugin == null) {
-      return true;
-    }
-    for (String resolved : resolveCollectionListOrAlias(collection)) {
-      if (readableResource(authzPlugin, List.of(new CollectionRequest(resolved))) == null) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  /** The first of {@code /select} and {@code /export} the user may read, or null if neither. */
-  private String readableResource(AuthorizationPlugin authzPlugin, List<CollectionRequest> target) {
-    for (String resource : List.of("/select", "/export")) {
-      int status = authzPlugin.authorize(collectionReadAuthCtx(resource, target)).statusCode;
-      if (status == HttpStatus.OK_200 || status == HttpStatus.ACCEPTED_202) {
-        return resource;
-      }
-    }
-    return null;
-  }
-
-  /**
-   * Builds a READ context for the given collections and resource on behalf of this request's user,
-   * as if they had sent that request directly.
-   */
-  private AuthorizationContext collectionReadAuthCtx(
-      String resource, List<CollectionRequest> collections) {
-    return new HttpServletAuthorizationContext(getReq()) {
-      @Override
-      public SolrParams getParams() {
-        return new ModifiableSolrParams();
-      }
-
-      @Override
-      public List<CollectionRequest> getCollectionRequests() {
-        return collections;
-      }
-
-      @Override
-      public String getResource() {
-        return resource;
-      }
-
-      @Override
-      public RequestType getRequestType() {
-        return RequestType.READ;
-      }
-
-      @Override
-      public Object getHandler() {
-        return _getHandler();
-      }
-    };
   }
 
   private AuthorizationContext getAuthCtx() {

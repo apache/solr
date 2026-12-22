@@ -149,7 +149,7 @@ public class SQLWithAuthzEnabledTest extends SolrCloudTestCase {
 
     ModifiableSolrParams params = new ModifiableSolrParams();
     params.set("stmt", "select id from " + collectionName);
-    String baseUrl = cluster.getJettySolrRunners().getFirst().getBaseUrl().toString();
+    String baseUrl = cluster.getJettySolrRunners().get(0).getBaseUrl().toString();
     SolrStream solrStream = new SolrStream(baseUrl, collectionName, "/sql", params);
     solrStream.setCredentials(SAD_USER, PASS);
 
@@ -173,7 +173,7 @@ public class SQLWithAuthzEnabledTest extends SolrCloudTestCase {
 
     ModifiableSolrParams params = new ModifiableSolrParams();
     params.set("stmt", "select id from " + permittedCollectionName);
-    String baseUrl = cluster.getJettySolrRunners().getFirst().getBaseUrl().toString();
+    String baseUrl = cluster.getJettySolrRunners().get(0).getBaseUrl().toString();
     SolrStream permitted = new SolrStream(baseUrl, permittedCollectionName, "/sql", params);
     permitted.setCredentials(LIMITED_USER, PASS);
     assertEquals(0, countTuples(permitted));
@@ -209,7 +209,7 @@ public class SQLWithAuthzEnabledTest extends SolrCloudTestCase {
   private String assertSqlRejected(String stmt) {
     ModifiableSolrParams params = new ModifiableSolrParams();
     params.set("stmt", stmt);
-    String baseUrl = cluster.getJettySolrRunners().getFirst().getBaseUrl().toString();
+    String baseUrl = cluster.getJettySolrRunners().get(0).getBaseUrl().toString();
     SolrStream stream = new SolrStream(baseUrl, permittedCollectionName, "/sql", params);
     stream.setCredentials(LIMITED_USER, PASS);
     String message = expectThrows(IOException.class, () -> countTuples(stream)).getMessage();
