@@ -64,6 +64,9 @@ public class AssertTest extends SolrCatsTestCase {
 
     run("solr assert --cloud http://localhost:${SOLR_PORT} --cloud-nodes 1")
         .assertNotContains("ERROR");
+    // A zero timeout checks once, and that check still gets time to answer.
+    run("solr assert --cloud http://localhost:${SOLR_PORT} --cloud-nodes 1 --timeout 0")
+        .assertNotContains("ERROR");
     runFail(
             "solr assert --cloud http://localhost:${SOLR_PORT} --cloud-nodes 2 --timeout 0"
                 + " --exitcode")
