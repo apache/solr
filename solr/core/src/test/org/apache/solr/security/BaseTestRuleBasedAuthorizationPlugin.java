@@ -572,26 +572,21 @@ public class BaseTestRuleBasedAuthorizationPlugin extends SolrTestCaseJ4 {
   public void testWildcardPathAppliesWhenExactPathPermissionDoesNotMatch() {
     setUserRole("lister", "lister");
     setUserRole("boss", "admin");
-    setPermissions(
-        "{name:list-collections, collection:null, path:'/admin/collections', params:{action:LIST}, role:lister}",
-        "{name:admin-all, collection:null, path:'/admin/*', role:admin}");
+    String listCollections =
+        "{name:list-collections, collection:null, path:'/admin/collections', params:{action:LIST}, role:lister}";
+    String adminAll = "{name:admin-all, collection:null, path:'/admin/*', role:admin}";
 
-    checkCollectionsAdminRequest("lister", "LIST", STATUS_OK);
-    checkCollectionsAdminRequest("lister", "DELETE", FORBIDDEN);
-    checkCollectionsAdminRequest("lister", "CREATE", FORBIDDEN);
-    checkCollectionsAdminRequest("boss", "DELETE", STATUS_OK);
-    checkCollectionsAdminRequest(null, "DELETE", PROMPT_FOR_CREDENTIALS);
-  }
-
-  @Test
-  public void testExactPathPermissionDeclaredAfterWildcardIsKept() {
-    setUserRole("lister", "lister");
-    setPermissions(
-        "{name:admin-all, collection:null, path:'/admin/*', role:admin}",
-        "{name:list-collections, collection:null, path:'/admin/collections', params:{action:LIST}, role:lister}");
-
-    checkCollectionsAdminRequest("lister", "LIST", STATUS_OK);
-    checkCollectionsAdminRequest("lister", "DELETE", FORBIDDEN);
+    // Declaration order must not matter.
+    for (String[] permissions :
+        List.of(
+            new String[] {listCollections, adminAll}, new String[] {adminAll, listCollections})) {
+      setPermissions(permissions);
+      checkCollectionsAdminRequest("lister", "LIST", STATUS_OK);
+      checkCollectionsAdminRequest("lister", "DELETE", FORBIDDEN);
+      checkCollectionsAdminRequest("lister", "CREATE", FORBIDDEN);
+      checkCollectionsAdminRequest("boss", "DELETE", STATUS_OK);
+      checkCollectionsAdminRequest(null, "DELETE", PROMPT_FOR_CREDENTIALS);
+    }
   }
 
   @Test
