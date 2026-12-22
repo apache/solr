@@ -114,6 +114,7 @@ public class SchemaDesigner extends JerseyResource
   private final SchemaSuggester schemaSuggester;
   private final SampleDocumentsLoader sampleDocLoader;
   private final SchemaDesignerSettingsDAO settingsDAO;
+  private final SchemaDesignerUpdateProcessors updateProcessors;
   private final SchemaDesignerConfigSetHelper configSetHelper;
 
   private final SolrQueryRequest solrQueryRequest;
@@ -139,6 +140,7 @@ public class SchemaDesigner extends JerseyResource
     this.configSetHelper =
         new SchemaDesignerConfigSetHelper(this.coreContainer, this.schemaSuggester);
     this.settingsDAO = new SchemaDesignerSettingsDAO(coreContainer, configSetHelper);
+    this.updateProcessors = new SchemaDesignerUpdateProcessors(configSetHelper);
   }
 
   public static SchemaSuggester newSchemaSuggester() {
@@ -284,6 +286,13 @@ public class SchemaDesigner extends JerseyResource
       String configSet, String file, InputStream fileContents) throws Exception {
     requireNotEmpty(CONFIG_SET_PARAM, configSet);
     requireNotEmpty("file", file);
+    if (ConfigFilesDiff.FILES.contains(file)) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST,
+          "'"
+              + file
+              + "' is maintained by the Schema Designer and Solr's Config API, so it can't be edited here.");
+    }
     if (fileContents == null) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST, "Request body with file contents is required!");
@@ -337,11 +346,10 @@ public class SchemaDesigner extends JerseyResource
     List<SolrInputDocument> docs = configSetHelper.retrieveSampleDocs(configSet);
     String[] analysisErrorHolder = new String[1];
     if (!docs.isEmpty()) {
-      String idField = schema.getUniqueKeyField().getName();
       try {
         errorsDuringIndexing =
             indexSampleDocsWithRebuildOnAnalysisError(
-                idField, docs, mutableId, true, analysisErrorHolder);
+                schema, docs, mutableId, true, analysisErrorHolder);
       } catch (SolrException exc) {
         solrExc = exc;
       }
@@ -543,7 +551,7 @@ public class SchemaDesigner extends JerseyResource
       try {
         errorsDuringIndexing =
             indexSampleDocsWithRebuildOnAnalysisError(
-                schema.getUniqueKeyField().getName(), docs, mutableId, false, analysisErrorHolder);
+                schema, docs, mutableId, false, analysisErrorHolder);
       } catch (SolrException exc) {
         solrExc = exc;
         updateError =
@@ -647,7 +655,6 @@ public class SchemaDesigner extends JerseyResource
 
     // re-index the sample docs, which may add the field back if field guessing is enabled
     List<SolrInputDocument> docs = configSetHelper.retrieveSampleDocs(configSet);
-    String uniqueKey = schema.getUniqueKeyField().getName();
     Map<Object, Throwable> errorsDuringIndexing = null;
     SolrException solrExc = null;
     String updateError = null;
@@ -656,7 +663,7 @@ public class SchemaDesigner extends JerseyResource
       try {
         errorsDuringIndexing =
             indexSampleDocsWithRebuildOnAnalysisError(
-                uniqueKey, docs, mutableId, false, analysisErrorHolder);
+                loadLatestSchema(mutableId), docs, mutableId, false, analysisErrorHolder);
       } catch (SolrException exc) {
         solrExc = exc;
         updateError =
@@ -903,7 +910,10 @@ public class SchemaDesigner extends JerseyResource
       if (sampleDocLoader.ensureUniqueKey(schema.getUniqueKeyField(), docs)) {
         configSetHelper.storeSampleDocs(configSet, docs);
       }
-      schema = analyzeInputDocs(schemaSuggester.transposeDocs(docs), schema, langs);
+      Map<String, List<Object>> sampleValues = schemaSuggester.transposeDocs(docs);
+      schema = analyzeInputDocs(sampleValues, schema, langs);
+      // before the reload below, so it picks up the processors
+      updateProcessors.sync(mutableId, sampleValues, schema);
     }
 
     // persist the updated schema
@@ -937,10 +947,9 @@ public class SchemaDesigner extends JerseyResource
     String[] analysisErrorHolder = new String[1];
     Map<Object, Throwable> errorsDuringIndexing = null;
     if (!docs.isEmpty()) {
-      String idField = schema.getUniqueKeyField().getName();
       errorsDuringIndexing =
           indexSampleDocsWithRebuildOnAnalysisError(
-              idField, docs, mutableId, false, analysisErrorHolder);
+              schema, docs, mutableId, false, analysisErrorHolder);
     }
 
     if (settingsDAO.persistIfChanged(mutableId, settings)) {
@@ -1053,8 +1062,7 @@ public class SchemaDesigner extends JerseyResource
       if (!docs.isEmpty()) {
         ManagedIndexSchema schema = loadLatestSchema(mutableId);
         errorsDuringIndexing =
-            indexSampleDocsWithRebuildOnAnalysisError(
-                schema.getUniqueKeyField().getName(), docs, mutableId, true, null);
+            indexSampleDocsWithRebuildOnAnalysisError(schema, docs, mutableId, true, null);
         // the version changes when you index (due to field guessing URP)
         currentVersion = configSetHelper.getCurrentSchemaVersion(mutableId);
       }
@@ -1114,6 +1122,9 @@ public class SchemaDesigner extends JerseyResource
     String sourceSchema = configExists(configSet) ? configSet : settings.getCopyFrom();
     final var response = instantiateJerseyResponse(SchemaDesignerSchemaDiffResponse.class);
     response.diff = ManagedSchemaDiff.diff(loadLatestSchema(sourceSchema), settings.getSchema());
+    response.configDiff =
+        ConfigFilesDiff.diff(
+            coreContainer.getConfigSetService(), sourceSchema, getMutableId(configSet));
     response.diffSource = sourceSchema;
     addSettingsToResponse(settings, response);
     return response;
@@ -1365,13 +1376,22 @@ public class SchemaDesigner extends JerseyResource
     return coreContainer.getZkController().getZkStateReader();
   }
 
+  /**
+   * Indexes the sample docs into the temp collection, first installing the parse processors their
+   * values need for {@code schema}, the collection's current schema.
+   */
   protected Map<Object, Throwable> indexSampleDocsWithRebuildOnAnalysisError(
-      String idField,
+      ManagedIndexSchema schema,
       List<SolrInputDocument> docs,
       final String collectionName,
       boolean asBatch,
       String[] analysisErrorHolder)
       throws IOException, SolrServerException {
+    if (updateProcessors.sync(collectionName, schemaSuggester.transposeDocs(docs), schema)) {
+      configSetHelper.reloadTempCollection(collectionName, false);
+    }
+    String idField = schema.getUniqueKeyField().getName();
+
     Map<Object, Throwable> results;
     try {
       results = indexSampleDocs(idField, docs, collectionName, asBatch);
@@ -1560,12 +1580,12 @@ public class SchemaDesigner extends JerseyResource
             .collect(Collectors.toSet());
     stripPrefix.remove(schema.getResourceName());
     stripPrefix.remove("lang");
-    stripPrefix.remove(CONFIGOVERLAY_JSON); // treat this file as private
     stripPrefix.remove(INDEXED_VERSION_ZNODE); // treat this file as private
 
     List<String> sortedFiles = new ArrayList<>(stripPrefix);
     Collections.sort(sortedFiles);
     response.files = sortedFiles;
+    response.readOnlyFiles = ConfigFilesDiff.FILES;
 
     // info about the sample docs
     if (docs != null) {

@@ -34,7 +34,6 @@ public interface SchemaDesignerConstants {
   String SOLR_CONFIG_XML = "solrconfig.xml";
   String DESIGNER_KEY = "_designer.";
   String LANGUAGES_PARAM = "languages";
-  String CONFIGOVERLAY_JSON = "configoverlay.json";
   // Separate from configoverlay.json so writes here don't trigger a collection reload.
   String INDEXED_VERSION_ZNODE = "_designer_indexed_version";
   String UPDATE_ERROR = "updateError";

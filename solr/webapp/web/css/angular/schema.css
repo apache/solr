@@ -621,7 +621,8 @@ limitations under the License.
 #content #schema .actions input,
 #content #schema .actions select,
 #content #schema .actions .buttons,
-#content #schema .actions .note span
+#content #schema .actions .note span,
+#content #schema .actions textarea#add_meta_json
 {
   float: right;
   width: 71%;
@@ -758,4 +759,94 @@ limitations under the License.
   color: #003eff;
   text-decoration-line: underline;
   text-decoration-color: #003eff;
+}
+
+#content #schema #data #field .field-options .meta
+{
+  margin-bottom: 20px;
+}
+
+#content #schema .meta-none,
+#content #schema .meta-inherited,
+#content #schema .meta-edit-hint,
+#content #schema .meta-editor .hint
+{
+  color: #999;
+}
+
+#content #schema .meta-inherited
+{
+  margin-bottom: 5px;
+}
+
+#content #schema .meta-actions
+{
+  clear: left;
+  padding-top: 5px;
+}
+
+#content #schema .meta-edit span
+{
+  background-image: url( ../../img/ico/pencil.png );
+}
+
+#content #schema #related .schema-meta
+{
+  border-bottom: 1px solid #f0f0f0;
+  margin-top: 15px;
+  padding-bottom: 15px;
+}
+
+#content #schema .actions div.action.meta-editor
+{
+  width: 450px;
+}
+
+#content #schema .actions .meta-editor label.meta-editor-title
+{
+  cursor: default;
+  float: none;
+  margin-top: 0;
+  padding: 0;
+  text-align: left;
+  width: auto;
+}
+
+#content #schema .actions .meta-editor .meta-table
+{
+  margin-bottom: 8px;
+}
+
+#content #schema .actions textarea.meta-json
+{
+  font-family: monospace;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+#content #schema .actions .meta-changed
+{
+  margin-bottom: 10px;
+}
+
+#content #schema .actions .meta-changed-text
+{
+  background-image: url( ../../img/ico/exclamation-button.png );
+  background-position: 0 1px;
+  background-repeat: no-repeat;
+  color: #c00;
+  font-weight: bold;
+  margin-bottom: 5px;
+  padding-left: 21px;
+}
+
+#content #schema .actions .meta-changed button.reload span
+{
+  background-image: url( ../../img/ico/arrow-circle.png );
+}
+
+#content #schema .actions .note.saved
+{
+  color: #080;
+  font-weight: bold;
 }

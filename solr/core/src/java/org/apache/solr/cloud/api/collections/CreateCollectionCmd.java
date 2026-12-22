@@ -439,14 +439,13 @@ public class CreateCollectionCmd implements CollApiCmds.CollectionApiCommand {
       }
 
       shardRequestTracker.processResponses(results, shardHandler, false, null, Set.of());
-      boolean failure =
-          results.get("failure") != null
-              && ((SimpleOrderedMap<?>) results.get("failure")).size() > 0;
+      Map<?, ?> failures = (Map<?, ?>) results.get("failure");
+      boolean failure = failures != null && !failures.isEmpty();
       String failureDetail = null;
       if (failure) {
         // Name the first failure only. The map holds one entry per failed core, and dumping all
         // of them puts every node's error text, URLs and paths included, in the client message.
-        failureDetail = String.valueOf(((SimpleOrderedMap<?>) results.get("failure")).getVal(0));
+        failureDetail = String.valueOf(failures.values().iterator().next());
       }
       if (isPRS) {
         TimeOut timeout =

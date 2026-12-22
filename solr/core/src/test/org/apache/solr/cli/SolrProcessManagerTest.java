@@ -96,6 +96,7 @@ public class SolrProcessManagerTest extends SolrTestCase {
     ProcessBuilder processBuilder =
         new ProcessBuilder(
             System.getProperty("java.home") + "/bin/java",
+            "-Dpadding=" + "x".repeat(5000), // Linux truncates ProcessHandle info at 4096 bytes
             "-Dsolr.port.listen=" + port,
             "-DisHttps=" + https,
             "-D" + SolrProcessManager.PROCESS_SCAN_MARKER + "=" + SCAN_MARKER,
@@ -171,6 +172,7 @@ public class SolrProcessManagerTest extends SolrTestCase {
     assertEquals(processHttp.getKey().intValue(), http.port());
     assertFalse(http.isHttps());
     assertEquals("http://localhost:" + processHttp.getKey() + "/solr", http.getLocalUrl());
+    assertEquals(SCAN_MARKER, http.scanMarker());
 
     SolrProcess https = solrProcessManager.processForPort(processHttps.getKey()).orElseThrow();
     assertEquals(processHttps.getValue().pid(), https.pid());

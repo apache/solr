@@ -125,13 +125,15 @@ public class CreateShardCmd implements CollApiCmds.CollectionApiCommand {
               addResult,
               () -> {
                 @SuppressWarnings("unchecked")
-                NamedList<Object> addResultFailure = (NamedList<Object>) addResult.get("failure");
+                Map<String, Object> addResultFailure =
+                    (Map<String, Object>) addResult.get("failure");
                 if (addResultFailure != null) {
-                  CollectionHandlingUtils.failureMap(results).addAll(addResultFailure);
+                  CollectionHandlingUtils.failureMap(results).putAll(addResultFailure);
                 } else {
                   @SuppressWarnings("unchecked")
-                  NamedList<Object> addResultSuccess = (NamedList<Object>) addResult.get("success");
-                  CollectionHandlingUtils.successMap(results).addAll(addResultSuccess);
+                  Map<String, Object> addResultSuccess =
+                      (Map<String, Object>) addResult.get("success");
+                  CollectionHandlingUtils.successMap(results).putAll(addResultSuccess);
                 }
               });
     } catch (Assign.AssignmentException e) {

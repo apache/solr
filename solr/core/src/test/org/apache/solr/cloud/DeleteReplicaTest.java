@@ -22,6 +22,7 @@ import java.lang.invoke.MethodHandles;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.EnumSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -193,7 +194,7 @@ public class DeleteReplicaTest extends SolrCloudTestCase {
     assertEquals(
         "one entry per deleted replica in " + response,
         2,
-        ((NamedList<?>) response.get("success")).size());
+        ((Map<?, ?>) response.get("success")).size());
 
     SolrException e =
         expectThrows(

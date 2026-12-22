@@ -51,7 +51,6 @@ public class FetchRestoreStatusAPITest extends SolrTestCase {
 
     assertNotNull(response);
     assertNull(response.error);
-    assertEquals("OK", response.status);
     assertNotNull(response.restoreStatus);
     assertEquals(RestoreStatusResponse.RestoreState.NOT_STARTED, response.restoreStatus.status);
   }

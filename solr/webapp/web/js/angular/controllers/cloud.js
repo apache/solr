@@ -16,7 +16,7 @@
 */
 
 solrAdminApp.controller('CloudController',
-    function($scope, $location, $timeout, $q, Zookeeper, ZookeeperReadV2, Constants, ClusterV2, CollectionsV2, SystemV2, Metrics, MetricsExtractor, ZookeeperStatus, ApiErrorHandler, NodeTarget) {
+    function($scope, $location, $timeout, $q, Zookeeper, ZookeeperReadV2, Constants, ClusterV2, CollectionsV2, SystemV2, Metrics, MetricsExtractor, ZookeeperStatusV2, ApiErrorHandler, NodeTarget) {
 
         $scope.showDebug = false;
 
@@ -37,10 +37,10 @@ solrAdminApp.controller('CloudController',
             graphSubController($scope, $timeout, Zookeeper, ClusterV2, ApiErrorHandler);
         } else if (view === "nodes") {
             $scope.resetMenu("cloud-nodes", Constants.IS_ROOT_PAGE);
-            nodesSubController($scope, $location, $timeout, ClusterV2, CollectionsV2, SystemV2, Metrics, MetricsExtractor, ApiErrorHandler, NodeTarget);
+            nodesSubController($scope, $location, $timeout, $q, ClusterV2, CollectionsV2, SystemV2, Metrics, MetricsExtractor, ApiErrorHandler, NodeTarget);
         } else if (view === "zkstatus") {
             $scope.resetMenu("cloud-zkstatus", Constants.IS_ROOT_PAGE);
-            zkStatusSubController($scope, ZookeeperStatus, false);
+            zkStatusSubController($scope, $timeout, ZookeeperStatusV2, ApiErrorHandler);
         }
     }
 );
@@ -115,7 +115,7 @@ function isNumeric(n) {
   return !isNaN(parseFloat(n)) && isFinite(n);
 }
 
-var nodesSubController = function($scope, $location, $timeout, ClusterV2, CollectionsV2, SystemV2, Metrics, MetricsExtractor, ApiErrorHandler, NodeTarget) {
+var nodesSubController = function($scope, $location, $timeout, $q, ClusterV2, CollectionsV2, SystemV2, Metrics, MetricsExtractor, ApiErrorHandler, NodeTarget) {
   $scope.pageSize = 10;
   $scope.showNodes = true;
   $scope.showTree = false;
@@ -472,8 +472,9 @@ var nodesSubController = function($scope, $location, $timeout, ClusterV2, Collec
       metricsPromises.push(promise);
     });
 
-    // Wait for all requests to complete (success or failure)
-    Promise.all(metricsPromises).then(function(results) {
+    // Wait for all requests to complete (success or failure). $q rather than Promise so the
+    // results are rendered: a native Promise resolves outside Angular's digest.
+    $q.all(metricsPromises).then(function(results) {
       // Separate successful and failed results
       var successfulResults = results.filter(function(r) { return r.success; });
       var failedResults = results.filter(function(r) { return !r.success; });
@@ -682,7 +683,7 @@ var nodesSubController = function($scope, $location, $timeout, ClusterV2, Collec
   $scope.initClusterState();
 };
 
-var zkStatusSubController = function($scope, ZookeeperStatus) {
+var zkStatusSubController = function($scope, $timeout, ZookeeperStatusV2, ApiErrorHandler) {
     $scope.showZkStatus = true;
     $scope.showNodes = false;
     $scope.showTree = false;
@@ -695,24 +696,34 @@ var zkStatusSubController = function($scope, ZookeeperStatus) {
       $scope.showDetails = !$scope.showDetails === true;
     };
 
+    $scope.mainKeys = ["ok", "clientPort", "secureClientPort", "zk_server_state", "zk_version",
+      "zk_approximate_data_size", "zk_znode_count", "zk_num_alive_connections"];
+    $scope.detailKeys = ["dataDir", "dataLogDir",
+      "zk_avg_latency", "zk_max_file_descriptor_count", "zk_watch_count",
+      "zk_packets_sent", "zk_packets_received",
+      "tickTime", "maxClientCnxns", "minSessionTimeout", "maxSessionTimeout"];
+    $scope.ensembleMainKeys = ["serverId", "electionPort", "quorumPort", "role"];
+    $scope.ensembleDetailKeys = ["peerType", "electionAlg", "initLimit", "syncLimit",
+      "zk_followers", "zk_synced_followers", "zk_pending_syncs"];
+    $scope.notEmptyRow = function(key) {
+      if (!$scope.zkState) return false;
+      for (hostId in $scope.zkState.details) {
+        if (key in $scope.zkState.details[hostId]) return true;
+      }
+      return false;
+    };
+
     $scope.initZookeeper = function() {
-      ZookeeperStatus.monitor({}, function(data) {
-        $scope.zkState = data.zkStatus;
-        $scope.mainKeys = ["ok", "clientPort", "secureClientPort", "zk_server_state", "zk_version",
-          "zk_approximate_data_size", "zk_znode_count", "zk_num_alive_connections"];
-        $scope.detailKeys = ["dataDir", "dataLogDir",
-          "zk_avg_latency", "zk_max_file_descriptor_count", "zk_watch_count",
-          "zk_packets_sent", "zk_packets_received",
-          "tickTime", "maxClientCnxns", "minSessionTimeout", "maxSessionTimeout"];
-        $scope.ensembleMainKeys = ["serverId", "electionPort", "quorumPort", "role"];
-        $scope.ensembleDetailKeys = ["peerType", "electionAlg", "initLimit", "syncLimit",
-          "zk_followers", "zk_synced_followers", "zk_pending_syncs"];
-        $scope.notEmptyRow = function(key) {
-          for (hostId in $scope.zkState.details) {
-            if (key in $scope.zkState.details[hostId]) return true;
-          }
-          return false;
-        };
+      ZookeeperStatusV2.getZooKeeperStatus(function(error, data, response) {
+        if (error) {
+          ApiErrorHandler.handle(response);
+          return;
+        }
+        $timeout(function() {
+          // The generated model drops each server's 'mntr'/'conf' keys (they're dynamic properties),
+          // so read the raw parsed body instead of the typed `data`.
+          $scope.zkState = response.body;
+        });
       });
     };
 

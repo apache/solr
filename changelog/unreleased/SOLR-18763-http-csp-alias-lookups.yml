@@ -1,0 +1,8 @@
+title: CloudSolrClient configured with Solr URLs no longer sends CLUSTERSTATUS and LISTALIASES on every request through an alias.
+type: fixed
+authors:
+  - name: Siju Varghese
+  - name: David Smiley
+links:
+  - name: SOLR-18763
+    url: https://issues.apache.org/jira/browse/SOLR-18763
