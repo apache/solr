@@ -34,7 +34,9 @@ public class SocketProxyTest extends SolrTestCase {
     InetAddress loopback = InetAddress.getLoopbackAddress();
     SocketProxy proxy = new SocketProxy();
     try (ServerSocket target = new ServerSocket(0, 1, loopback)) {
-      proxy.open(URI.create("http://127.0.0.1:" + target.getLocalPort()));
+      proxy.open(
+          new URI(
+              "http", null, loopback.getHostAddress(), target.getLocalPort(), null, null, null));
       try (Socket client = new Socket(loopback, proxy.getListenPort())) {
         String pumpName =
             "SocketProxy-Request-" + client.getLocalPort() + ":" + target.getLocalPort();
