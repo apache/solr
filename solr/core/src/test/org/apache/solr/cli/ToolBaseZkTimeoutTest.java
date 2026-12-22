@@ -19,13 +19,13 @@ package org.apache.solr.cli;
 import java.util.concurrent.TimeoutException;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.common.cloud.ZkConnectTimeoutException;
 import org.junit.Test;
 
 public class ToolBaseZkTimeoutTest extends SolrTestCase {
   @Test
   public void testConnectTimeoutMessageAndOtherFailures() {
-    var timeout =
-        new TimeoutException("Timeout while waiting for Zookeeper Client to connect: 15000 ms");
+    var timeout = new ZkConnectTimeoutException(15000, null);
     var exception = new SolrException(SolrException.ErrorCode.SERVER_ERROR, timeout);
     assertTrue(ToolBase.isZkConnectTimeout(exception));
     String message = ToolBase.errorMessage(exception);
@@ -45,10 +45,7 @@ public class ToolBaseZkTimeoutTest extends SolrTestCase {
 
   @Test
   public void testTlsHintLeadsTheMessage() {
-    var timeout =
-        new TimeoutException(
-            "Timeout while waiting for Zookeeper Client to connect: 15000 ms."
-                + " ZooKeeper at localhost:9983 requires TLS.");
+    var timeout = new ZkConnectTimeoutException(15000, "ZooKeeper at localhost:9983 requires TLS.");
     var exception = new SolrException(SolrException.ErrorCode.SERVER_ERROR, timeout);
     assertEquals(
         "ZooKeeper at localhost:9983 requires TLS."

@@ -84,7 +84,8 @@ public final class ZookeeperSSLConfigurations {
    */
   public static void configureEmbeddedClient() {
     System.setProperty(ZKClientConfig.SECURE_CLIENT, "true");
-    System.setProperty("zookeeper.clientCnxnSocket", ClientCnxnSocketNetty.class.getName());
+    System.setProperty(
+        ZKClientConfig.ZOOKEEPER_CLIENT_CNXN_SOCKET, ClientCnxnSocketNetty.class.getName());
   }
 
   /**

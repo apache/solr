@@ -100,7 +100,7 @@ public class SolrZkServer {
   }
 
   /** Whether Solr's client should use the embedded server's secure listener. */
-  public boolean isClientSecure() {
+  private boolean isClientSecure() {
     return zkProps.getSecureClientPortAddress() != null
         && (zkProps.getClientPortAddress() == null
             || EnvUtils.getPropertyAsBool(ZKClientConfig.SECURE_CLIENT, isHttpsEnabled()));

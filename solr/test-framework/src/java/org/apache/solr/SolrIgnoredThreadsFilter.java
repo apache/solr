@@ -37,9 +37,9 @@ public class SolrIgnoredThreadsFilter implements ThreadFilter {
     if (threadName.startsWith("globalEventExecutor")) {
       return true;
     }
-    // ZooKeeper's Netty transport (used for TLS) shuts its event loops down gracefully, waiting out
-    // a
-    // quiet period first. Threads still in an open, unclosed client are not in confirmShutdown.
+    // ZooKeeper's Netty transport (used for TLS) shuts its event loops down gracefully, waiting
+    // out a quiet period first. Threads still in an open, unclosed client are not in
+    // confirmShutdown.
     if (threadName.startsWith("zkNetty-") && isNettyShuttingDown(t)) {
       return true;
     }

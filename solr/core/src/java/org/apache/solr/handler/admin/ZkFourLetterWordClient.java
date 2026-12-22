@@ -71,20 +71,20 @@ public class ZkFourLetterWordClient implements Closeable {
       socket.setSoTimeout(
           EnvUtils.getPropertyAsInteger(
               "solr.zookeeper.client.timeout", SolrZkClientTimeout.DEFAULT_ZK_CLIENT_TIMEOUT));
-      // TODO: SNIHostName rejects names the JDK doesn't consider valid DNS names, such as ones
-      // with "_" (e.g. "zoo_1"); that IllegalArgumentException isn't caught below, so such hosts
-      // fail this request instead of connecting without SNI.
-      if (socket instanceof SSLSocket sslSocket && !InetAddresses.isInetAddress(host)) {
-        var parameters = sslSocket.getSSLParameters();
-        parameters.setServerNames(List.of(new SNIHostName(host)));
-        sslSocket.setSSLParameters(parameters);
-      }
       socket.connect(
           new InetSocketAddress(host, port),
           EnvUtils.getPropertyAsInteger(
               "solr.zookeeper.client.connect.timeout",
               SolrZkClientTimeout.DEFAULT_ZK_CONNECT_TIMEOUT));
       if (socket instanceof SSLSocket sslSocket) {
+        // TODO: SNIHostName rejects names the JDK doesn't consider valid DNS names, such as ones
+        // with "_" (e.g. "zoo_1"); that IllegalArgumentException isn't caught below, so such
+        // hosts fail this request instead of connecting without SNI.
+        if (!InetAddresses.isInetAddress(host)) {
+          var parameters = sslSocket.getSSLParameters();
+          parameters.setServerNames(List.of(new SNIHostName(host)));
+          sslSocket.setSSLParameters(parameters);
+        }
         sslSocket.startHandshake();
       }
       try (Writer out = new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8);

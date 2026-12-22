@@ -29,6 +29,7 @@ import javax.net.ssl.SSLSocket;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509TrustManager;
 import org.apache.solr.common.util.EnvUtils;
+import org.apache.zookeeper.client.ConnectStringParser;
 import org.apache.zookeeper.client.ZKClientConfig;
 import org.apache.zookeeper.common.ClientX509Util;
 import org.apache.zookeeper.common.X509Exception;
@@ -39,24 +40,21 @@ import org.apache.zookeeper.common.X509Exception;
  * once, after the timeout, to say what is wrong.
  */
 final class ZkTlsDiagnosis {
-  private static final int DEFAULT_PORT = 2181;
-
   private ZkTlsDiagnosis() {}
 
   /**
    * Returns a hint for a TLS mismatch with the first server in {@code zkHost}, or {@code null} if
    * TLS doesn't explain the failure.
    *
-   * @param zkHost the connect string, without a chroot
+   * @param zkHost the connect string
    * @param timeoutMs how long to wait for the probe to connect and for each read
    */
   static String explain(String zkHost, int timeoutMs) {
-    String hostPort = zkHost.split(",")[0].trim();
-    int colon = hostPort.lastIndexOf(':');
-    String host = colon < 0 ? hostPort : hostPort.substring(0, colon);
-    int port = colon < 0 ? DEFAULT_PORT : Integer.parseInt(hostPort.substring(colon + 1));
-    InetSocketAddress address = new InetSocketAddress(host, port);
     try {
+      // The parser leaves addresses unresolved; resolve the first one to connect to it.
+      InetSocketAddress first = new ConnectStringParser(zkHost).getServerAddresses().get(0);
+      InetSocketAddress address = new InetSocketAddress(first.getHostString(), first.getPort());
+      String hostPort = first.getHostString() + ":" + first.getPort();
       return EnvUtils.getPropertyAsBool(ZKClientConfig.SECURE_CLIENT, false)
           ? explainSecureClient(address, hostPort, timeoutMs)
           : explainPlaintextClient(address, hostPort, timeoutMs);
@@ -71,9 +69,9 @@ final class ZkTlsDiagnosis {
     TlsDetector detector = new TlsDetector();
     SSLContext context = SSLContext.getInstance("TLS");
     context.init(null, new TrustManager[] {detector}, null);
-    try (Socket socket = context.getSocketFactory().createSocket()) {
+    try (SSLSocket socket = (SSLSocket) context.getSocketFactory().createSocket()) {
       connect(socket, address, timeoutMs);
-      ((SSLSocket) socket).startHandshake();
+      socket.startHandshake();
     } catch (IOException e) {
       // Expected: the detector rejects the certificate once it has seen one.
     }
@@ -98,10 +96,9 @@ final class ZkTlsDiagnosis {
       }
       socket.startHandshake();
       return null;
+    } catch (SocketTimeoutException e) {
+      return null; // no answer at all, which TLS doesn't explain
     } catch (IOException e) {
-      if (e instanceof SocketTimeoutException) {
-        return null; // no answer at all, which TLS doesn't explain
-      }
       // Connected, but the handshake failed: a plaintext server hangs up, or the certificate is
       // rejected.
       CertificateException rejected = findCause(e, CertificateException.class);

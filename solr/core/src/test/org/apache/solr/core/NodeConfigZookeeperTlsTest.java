@@ -39,7 +39,6 @@ public class NodeConfigZookeeperTlsTest extends SolrTestCase {
   /** A node running the embedded ZooKeeper starts it later, so it can't be checked yet. */
   public void testEmbeddedZooKeeperSkipsPreflightConnection() throws Exception {
     System.setProperty("solr.zookeeper.server.enabled", "true");
-    System.setProperty("solr.cloud.wait.for.zk.seconds", Integer.toString(CONNECT_TIMEOUT_SECONDS));
     int unusedPort;
     try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
       unusedPort = socket.getLocalPort();
@@ -51,7 +50,9 @@ public class NodeConfigZookeeperTlsTest extends SolrTestCase {
 
   public void testPreflightConnectionUsesTls() throws Exception {
     System.setProperty("zookeeper.client.secure", "true");
-    System.setProperty("solr.cloud.wait.for.zk.seconds", Integer.toString(CONNECT_TIMEOUT_SECONDS));
+    System.setProperty(
+        "solr.zookeeper.client.timeout",
+        Long.toString(TimeUnit.SECONDS.toMillis(CONNECT_TIMEOUT_SECONDS)));
     var executor =
         ExecutorUtil.newMDCAwareSingleThreadExecutor(
             new SolrNamedThreadFactory("zk-preflight-tls"));

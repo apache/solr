@@ -30,7 +30,9 @@ import java.nio.file.Path;
 import java.util.Random;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.util.configuration.ZookeeperSSLConfigurations;
+import org.apache.zookeeper.client.ZKClientConfig;
 import org.apache.zookeeper.server.NettyServerCnxnFactory;
+import org.apache.zookeeper.server.ServerCnxnFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -76,16 +78,15 @@ public final class ZkTestTls {
    * ZooKeeper clients for it. Call it during class setup, before any ZooKeeper server or client
    * starts; the system properties it sets are restored after the class.
    */
-  public static boolean randomize(Random random, Class<?> testClass) {
+  public static void randomize(Random random, Class<?> testClass) {
     if (testClass.isAnnotationPresent(SuppressZkTls.class)) {
-      return false;
+      return;
     }
     String forced = System.getProperty(TESTS_ZK_TLS);
     boolean enabled = forced == null ? random.nextInt(4) == 0 : Boolean.parseBoolean(forced);
     if (enabled) {
       enable();
     }
-    return enabled;
   }
 
   private static void enable() {
@@ -100,8 +101,9 @@ public final class ZkTestTls {
       System.setProperty("javax.net.ssl." + kind + "Type", "JKS");
       System.setProperty("javax.net.ssl." + kind + "Password", KEYSTORE_PASSWORD);
     }
-    System.setProperty("zookeeper.client.secure", "true");
-    System.setProperty("zookeeper.serverCnxnFactory", NettyServerCnxnFactory.class.getName());
+    System.setProperty(ZKClientConfig.SECURE_CLIENT, "true");
+    System.setProperty(
+        ServerCnxnFactory.ZOOKEEPER_SERVER_CNXN_FACTORY, NettyServerCnxnFactory.class.getName());
     // Like Solr's embedded ZooKeeper, the test server does not ask clients for certificates.
     System.setProperty("zookeeper.ssl.clientAuth", "none");
     // Derive the ZooKeeper client TLS settings the way a Solr node does at startup.
