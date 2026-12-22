@@ -171,7 +171,12 @@ Other reads return exactly the metadata that was stored.
 Metadata read with these keys can be sent back unchanged to the same element.
 When Solr receives a derived key with the value Solr derives for the element, in a schema file or through the Schema API, it drops the key.
 It drops `solr:copiedFrom` from a field or dynamic field with any list as its value, because the copyField rules may have changed since the metadata was read.
-Any other `solr:` key is rejected: a key Solr doesn't derive, another derived key with a different value, or a derived key on an element Solr doesn't derive it for, such as `solr:role` on a field type, a dynamic field, the schema itself or a field that has no role, `solr:internal` on the `uniqueKey` field, `solr:prefix` on anything but the schema itself, or `solr:copiedFrom` on the schema or a field type.
+Any other `solr:` key is rejected:
+
+* a key Solr doesn't derive
+* another derived key with a different value
+* a derived key on an element Solr doesn't derive it for, such as `solr:role` on a field that has no role, `solr:prefix` on a field or `solr:copiedFrom` on a field type
+
 To reuse metadata on another element, for example to copy a field definition, remove the `solr:` keys first.
 
 === Metadata Limits

@@ -573,7 +573,8 @@ public class TestSchemaMetadata extends SolrTestCase {
     props.put("stored", "true");
     props.put(SchemaMetadata.META, meta);
 
-    SchemaField field = SchemaField.create("json", schema.getFieldTypeByName("string"), props);
+    SchemaField field =
+        SchemaField.create("json", schema.getFieldTypeByName("string"), props, Map.of());
     Map<String, Object> entries = field.getMetadata().getEntries();
     assertEquals(5, entries.get("ext:small"));
     assertEquals(5000000000L, entries.get("ext:large"));
@@ -591,7 +592,8 @@ public class TestSchemaMetadata extends SolrTestCase {
     SolrException e =
         expectThrows(
             SolrException.class,
-            () -> SchemaField.create("bad", schema.getFieldTypeByName("string"), badProps));
+            () ->
+                SchemaField.create("bad", schema.getFieldTypeByName("string"), badProps, Map.of()));
     assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, e.code());
   }
 
@@ -1206,10 +1208,8 @@ public class TestSchemaMetadata extends SolrTestCase {
     // the Schema API returns it for fields, dynamic fields and fields matched by a dynamic field
     for (Map.Entry<String, String> e :
         Map.of("all", "fields", "a_s", "fields", "*_s", "dynamicfields").entrySet()) {
-      ModifiableSolrParams params = readParams(true, true).set("includeDynamic", true);
-      if (e.getValue().equals("fields")) {
-        params.set(CommonParams.FL, e.getKey());
-      }
+      ModifiableSolrParams params =
+          readParams(true, true).set("includeDynamic", true).set(CommonParams.FL, e.getKey());
       assertEquals(
           Map.of(SchemaMetadataVocabulary.SOLR_COPIED_FROM, copiedFrom(schema, e.getKey())),
           (Map<String, Object>)
@@ -1221,7 +1221,7 @@ public class TestSchemaMetadata extends SolrTestCase {
 
   @Test
   public void testDerivedCopiedFromIsDropped() throws IOException {
-    // any list is dropped, because the copyField rules may have changed since it was read
+    // any list is dropped, even one that doesn't match the rules
     String stale = "<arr name=\"solr:copiedFrom\"><str>gone</str></arr>";
     for (String tag : List.of(fieldTag("b"), dynamicTag("*_t"))) {
       assertFalse(persist(load(withMeta(COPY_SCHEMA, tag, stale))).contains("solr:"));

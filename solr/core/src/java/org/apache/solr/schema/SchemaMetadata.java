@@ -229,20 +229,16 @@ public final class SchemaMetadata {
             context,
             path + " is derived by Solr and can't be set; Solr doesn't derive it for this element");
       }
-      if (expected == DerivedMetadata.ANY_LIST) {
-        if (!(e.getValue() instanceof List)) {
-          throw error(
-              context, path + " is derived by Solr and can't be set. Its value must be a list");
-        }
-      } else if (!expected.equals(e.getValue())) {
+      boolean anyList = expected == DerivedMetadata.ANY_LIST;
+      if (anyList ? !(e.getValue() instanceof List) : !expected.equals(e.getValue())) {
         throw error(
             context,
             path
-                + " is derived by Solr and can't be set. Its value must be the "
+                + " is derived by Solr and can't be set. Its value must be "
                 + switch (expected) {
-                  case String s -> "string '" + s + "'";
-                  case Boolean b -> "boolean " + b;
-                  default -> "map " + expected;
+                  case String s -> "the string '" + s + "'";
+                  case Boolean b -> "the boolean " + b;
+                  default -> anyList ? "a list" : "the map " + expected;
                 });
       }
     }

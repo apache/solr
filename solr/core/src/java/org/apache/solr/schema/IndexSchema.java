@@ -1344,6 +1344,17 @@ public class IndexSchema {
       return destination.makeSchemaField(targetFieldName);
     }
 
+    /**
+     * The inverse of {@link #getTargetField}: returns the name of the source copied into a field
+     * that the destination matches. With {@code *_t} copied to {@code *_s}, the source of {@code
+     * a_s} is {@code a_t}. A destination without a wildcard has the source pattern as its source.
+     */
+    String getSourceName(String targetField) {
+      return getDestFieldName().contains("*")
+          ? pattern.subst(destination.pattern.remainder(targetField))
+          : getRegex();
+    }
+
     @Override
     public String toString() {
       return destination.prototype.toString();
@@ -1544,19 +1555,24 @@ public class IndexSchema {
       return List.of();
     }
     List<String> fieldNames = new ArrayList<>();
-    for (Map.Entry<String, List<CopyField>> cfs : copyFieldsMap.entrySet()) {
-      for (CopyField copyField : cfs.getValue()) {
-        if (copyField.getDestination().getName().equals(destField)) {
-          fieldNames.add(copyField.getSource().getName());
-        }
-      }
-    }
+    addStaticCopySources(destField, fieldNames);
     for (DynamicCopy dynamicCopy : dynamicCopyFields) {
       if (dynamicCopy.getDestFieldName().equals(destField)) {
         fieldNames.add(dynamicCopy.getRegex());
       }
     }
     return fieldNames;
+  }
+
+  /** Adds the sources of the static copy fields that have the given destination. */
+  private void addStaticCopySources(String destField, Collection<String> sources) {
+    for (List<CopyField> copyFields : copyFieldsMap.values()) {
+      for (CopyField copyField : copyFields) {
+        if (copyField.getDestination().getName().equals(destField)) {
+          sources.add(copyField.getSource().getName());
+        }
+      }
+    }
   }
 
   /**
@@ -1603,31 +1619,23 @@ public class IndexSchema {
         fields.containsKey(fieldName)
             ? DerivedMetadata.forField(fieldName, uniqueKeyFieldName)
             : Map.of();
-    return DerivedMetadata.withCopySources(entries, copySourceNames(fieldName));
+    SortedSet<String> copySources = copySourceNames(fieldName);
+    return copySources.isEmpty()
+        ? entries
+        : DerivedMetadata.withCopiedFrom(entries, List.copyOf(copySources));
   }
 
   /**
    * Returns the sorted sources of the copyField rules that fill a field, given its name, or a
-   * dynamic field, given its pattern. For a rule with a pattern as its destination, the wildcard
-   * takes the value it has in the name: with a rule from {@code *_t} to {@code *_s}, {@code a_s} is
-   * copied from {@code a_t}.
+   * dynamic field, given its pattern. Unlike {@link #getCopySources}, resolves rules with a pattern
+   * as their destination, see {@link DynamicCopy#getSourceName}.
    */
   private SortedSet<String> copySourceNames(String fieldName) {
     SortedSet<String> sources = new TreeSet<>();
-    for (List<CopyField> copyFields : copyFieldsMap.values()) {
-      for (CopyField copyField : copyFields) {
-        if (copyField.getDestination().getName().equals(fieldName)) {
-          sources.add(copyField.getSource().getName());
-        }
-      }
-    }
+    addStaticCopySources(fieldName, sources);
     for (DynamicCopy dynamicCopy : dynamicCopyFields) {
-      DynamicField destination = dynamicCopy.getDestination();
-      if (destination.matches(fieldName)) {
-        sources.add(
-            destination.getRegex().contains("*")
-                ? dynamicCopy.pattern.subst(destination.pattern.remainder(fieldName))
-                : dynamicCopy.getRegex());
+      if (dynamicCopy.getDestination().matches(fieldName)) {
+        sources.add(dynamicCopy.getSourceName(fieldName));
       }
     }
     return sources;
@@ -1802,7 +1810,9 @@ public class IndexSchema {
           sf.getNamedPropertyValues(
               showDefaults,
               includeMetadata,
-              showSolrMetadata ? schema.getDerivedMetadata(sf.getName()) : Map.of());
+              includeMetadata && showSolrMetadata
+                  ? schema.getDerivedMetadata(sf.getName())
+                  : Map.of());
       if (dynamic) {
         String dynamicBase = schema.getDynamicPattern(sf.getName());
         // Add dynamicBase property if it's different from the field name.

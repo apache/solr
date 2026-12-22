@@ -1343,12 +1343,7 @@ public final class ManagedIndexSchema extends IndexSchema {
           log.error(msg);
           throw new SolrException(ErrorCode.BAD_REQUEST, msg);
         }
-        sf =
-            SchemaField.create(
-                fieldName,
-                type,
-                options,
-                DerivedMetadata.acceptedForField(fieldName, uniqueKeyFieldName));
+        sf = createField(fieldName, type, options);
       } catch (SolrException e) {
         throw e;
       } catch (Exception e) {
@@ -1379,12 +1374,7 @@ public final class ManagedIndexSchema extends IndexSchema {
           log.error(msg);
           throw new SolrException(ErrorCode.BAD_REQUEST, msg);
         }
-        sf =
-            SchemaField.create(
-                fieldNamePattern,
-                type,
-                options,
-                DerivedMetadata.acceptedForField(fieldNamePattern, uniqueKeyFieldName));
+        sf = createField(fieldNamePattern, type, options);
         if (!isValidDynamicField(Arrays.asList(dynamicFields), sf)) {
           String msg = "Invalid dynamic field '" + fieldNamePattern + "'";
           log.error(msg);
@@ -1431,6 +1421,12 @@ public final class ManagedIndexSchema extends IndexSchema {
     return ft;
   }
 
+  /** Creates a field or dynamic field, whose metadata may repeat the entries Solr derives. */
+  private SchemaField createField(String name, FieldType type, Map<String, ?> args) {
+    return SchemaField.create(
+        name, type, args, DerivedMetadata.acceptedForField(name, uniqueKeyFieldName));
+  }
+
   /**
    * Creates the replacement of a field or dynamic field. A replacement that has no {@value
    * SchemaMetadata#META} property, or a null one, keeps the metadata of the element it replaces; an
@@ -1439,8 +1435,7 @@ public final class ManagedIndexSchema extends IndexSchema {
   private SchemaField createReplacement(
       String name, FieldType type, Map<String, ?> args, SchemaMetadata existingMetadata) {
     if (args.get(SchemaMetadata.META) != null) {
-      return SchemaField.create(
-          name, type, args, DerivedMetadata.acceptedForField(name, uniqueKeyFieldName));
+      return createField(name, type, args);
     }
     Map<String, Object> declared = new HashMap<>(args);
     declared.remove(SchemaMetadata.META);

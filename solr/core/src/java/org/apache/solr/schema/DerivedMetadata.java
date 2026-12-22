@@ -30,7 +30,6 @@ import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_PREFIX
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_PREFIXES;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_ROLE;
 
-import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -70,8 +69,8 @@ final class DerivedMetadata {
   static final String KEYS_DESCRIPTION = String.join(", ", KEYS);
 
   /**
-   * Stands for any list in the entries that {@link #acceptedForField} returns. A field's copy
-   * sources can change without the field changing, so the list a client read may be out of date.
+   * Stands for any list in the entries that {@link #acceptedForField} returns, see {@link
+   * SchemaMetadataVocabulary}.
    */
   static final Object ANY_LIST = new Object();
 
@@ -105,14 +104,13 @@ final class DerivedMetadata {
   }
 
   /**
-   * Returns the derived entries of a field or dynamic field with the given copy sources.
-   *
-   * @param entries the entries that depend on the field's name, see {@link #forField}
-   * @param copySources names or patterns of the fields copied into it, may be empty
+   * Returns the entries of {@link #forField} with {@link SchemaMetadataVocabulary#SOLR_COPIED_FROM}
+   * added.
    */
-  static Map<String, Object> withCopySources(
-      Map<String, Object> entries, Collection<String> copySources) {
-    return copySources.isEmpty() ? entries : with(entries, List.copyOf(copySources));
+  static Map<String, Object> withCopiedFrom(Map<String, Object> entries, Object copiedFrom) {
+    Map<String, Object> result = new LinkedHashMap<>(entries);
+    result.put(SOLR_COPIED_FROM, copiedFrom);
+    return Collections.unmodifiableMap(result);
   }
 
   /**
@@ -121,13 +119,7 @@ final class DerivedMetadata {
    * the value {@link #ANY_LIST}.
    */
   static Map<String, Object> acceptedForField(String fieldName, String uniqueKeyFieldName) {
-    return with(forField(fieldName, uniqueKeyFieldName), ANY_LIST);
-  }
-
-  private static Map<String, Object> with(Map<String, Object> entries, Object copiedFrom) {
-    Map<String, Object> result = new LinkedHashMap<>(entries);
-    result.put(SOLR_COPIED_FROM, copiedFrom);
-    return Collections.unmodifiableMap(result);
+    return withCopiedFrom(forField(fieldName, uniqueKeyFieldName), ANY_LIST);
   }
 
   /**
