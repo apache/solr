@@ -276,6 +276,7 @@ public class PostTool extends ToolBase {
 
   boolean auto = true;
   private int currentDepth;
+  int failureCount;
 
   static HashMap<String, String> mimeMap;
   Predicate<Path> fileFilter;
@@ -535,7 +536,11 @@ public class PostTool extends ToolBase {
     credentials = postParams.credentials();
     args = postParams.args();
 
+    failureCount = 0;
     execute(postParams.mode());
+    if (failureCount > 0) {
+      throw new Exception(failureCount + " post(s) failed and were not indexed");
+    }
   }
 
   /**
@@ -594,7 +599,9 @@ public class PostTool extends ToolBase {
   private void doArgsMode(String[] args) {
     info("POSTing args to " + solrUpdateUrl + "...");
     for (String a : args) {
-      postData(stringToStream(a), null, out, type, solrUpdateUrl);
+      if (!postData(stringToStream(a), null, out, type, solrUpdateUrl)) {
+        failureCount++;
+      }
     }
   }
 
@@ -631,7 +638,9 @@ public class PostTool extends ToolBase {
 
   private void doStdinMode() {
     info("POSTing stdin to " + solrUpdateUrl + "...");
-    postData(System.in, null, out, type, solrUpdateUrl);
+    if (!postData(System.in, null, out, type, solrUpdateUrl)) {
+      failureCount++;
+    }
   }
 
   private void reset() {
@@ -764,9 +773,12 @@ public class PostTool extends ToolBase {
         if (!Files.isRegularFile(srcFile) || Files.isHidden(srcFile)) {
           continue;
         }
-        postFile(srcFile, out, type);
+        if (postFile(srcFile, out, type)) {
+          filesPosted++;
+        } else {
+          failureCount++;
+        }
         Thread.sleep(delay * 1000L);
-        filesPosted++;
       } catch (InterruptedException | MalformedURLException | URISyntaxException e) {
         throw new RuntimeException(e);
       }
@@ -912,6 +924,7 @@ public class PostTool extends ToolBase {
               subStack.addAll(children);
             }
           } else {
+            failureCount++;
             warn("An error occurred while posting " + uri);
           }
         } else {
@@ -1047,11 +1060,13 @@ public class PostTool extends ToolBase {
     return url;
   }
 
-  /** Opens the file and posts its contents to the solrUrl, writes to response to output. */
-  public void postFile(Path file, OutputStream output, String type)
+  /**
+   * Opens the file and posts its contents to the solrUrl, writes to response to output.
+   *
+   * @return true if success
+   */
+  public boolean postFile(Path file, OutputStream output, String type)
       throws MalformedURLException, URISyntaxException {
-    InputStream is = null;
-
     URI uri = solrUpdateUrl;
     String suffix = "";
     if (auto) {
@@ -1093,34 +1108,22 @@ public class PostTool extends ToolBase {
         type = DEFAULT_CONTENT_TYPE;
       }
     }
+    String message =
+        "POSTing file "
+            + file.getFileName()
+            + (auto ? " (" + type + ")" : "")
+            + " to [base]"
+            + suffix;
     if (dryRun) {
-      info(
-          "DRY RUN of POSTing file "
-              + file.getFileName()
-              + (auto ? " (" + type + ")" : "")
-              + " to [base]"
-              + suffix);
-    } else {
-      try {
-        info(
-            "POSTing file "
-                + file.getFileName()
-                + (auto ? " (" + type + ")" : "")
-                + " to [base]"
-                + suffix);
-        is = Files.newInputStream(file);
-        postData(is, Files.size(file), output, type, uri);
-      } catch (IOException e) {
-        warn("Can't open/read file: " + file);
-      } finally {
-        try {
-          if (is != null) {
-            is.close();
-          }
-        } catch (IOException e) {
-          warn("IOException while closing file: " + e);
-        }
-      }
+      info("DRY RUN of " + message);
+      return true;
+    }
+    info(message);
+    try (InputStream is = Files.newInputStream(file)) {
+      return postData(is, Files.size(file), output, type, uri);
+    } catch (IOException e) {
+      warn("Can't open/read file: " + file);
+      return false;
     }
   }
 
@@ -1207,15 +1210,17 @@ public class PostTool extends ToolBase {
         urlConnection.connect();
       } catch (IOException e) {
         warn("Connection error (is Solr running at " + solrUpdateUrl + " ?): " + e);
-        success = false;
+        return false;
       } catch (Exception e) {
         warn("POST failed with error " + e.getMessage());
+        return false;
       }
 
       try (final OutputStream out = urlConnection.getOutputStream()) {
         pipe(data, out);
       } catch (IOException e) {
         warn("IOException while posting data: " + e);
+        success = false;
       }
 
       try {
@@ -1229,6 +1234,7 @@ public class PostTool extends ToolBase {
       } catch (GeneralSecurityException e) {
         warn(
             "Looks like Solr is secured and would not let us in. Try with another user in '-u' parameter");
+        success = false;
       }
     } finally {
       if (urlConnection != null) {
