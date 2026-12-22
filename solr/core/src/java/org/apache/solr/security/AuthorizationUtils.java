@@ -187,7 +187,8 @@ public class AuthorizationUtils {
       List<AuthorizationContext.CollectionRequest> target) {
     for (String resource : List.of("/select", "/export")) {
       int status = authzPlugin.authorize(collectionReadContext(call, resource, target)).statusCode;
-      if (status == HttpStatus.OK_200 || status == HttpStatus.ACCEPTED_202) {
+      // 200 OK or 202 Accepted, the success codes authorize() accepts
+      if (status == 200 || status == 202) {
         return resource;
       }
     }
