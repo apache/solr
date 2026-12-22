@@ -66,6 +66,9 @@ public class AssertTool extends ToolBase {
   private boolean useExitCode = false;
   private Long timeoutMs = 1000L;
 
+  /** The least time each {@code --cloud-nodes} poll gets to answer, whatever is left. */
+  private static final long MIN_POLL_TIMEOUT_MS = 1000L;
+
   /**
    * @deprecated Only used by the commons-cli parser; the picocli path declares this as an annotated
    *     field.
@@ -668,10 +671,12 @@ public class AssertTool extends ToolBase {
     int numLiveNodes = 0;
     Exception lastFailure = null;
     // One connection pool for every poll; each poll gets a lightweight client whose request
-    // timeout shrinks to what is left, so an unresponsive endpoint cannot outlast --timeout.
+    // timeout shrinks to what is left, but never below MIN_POLL_TIMEOUT_MS: a short or zero
+    // --timeout still gets one real check, so an unresponsive endpoint overruns it by at most that.
     try (var baseClient = (HttpJettySolrClient) CLIUtils.getSolrClient(url, credentials)) {
       do {
-        long requestTimeoutMs = Math.max(1, timeout.timeLeft(TimeUnit.MILLISECONDS));
+        long requestTimeoutMs =
+            Math.max(MIN_POLL_TIMEOUT_MS, timeout.timeLeft(TimeUnit.MILLISECONDS));
         try (SolrClient solrClient =
             new HttpJettySolrClient.Builder(baseClient.getBaseURL())
                 .withHttpClient(baseClient)
