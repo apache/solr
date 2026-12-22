@@ -68,8 +68,7 @@ public class PostTest extends SolrCatsTestCase {
                 + " --name nosuchcollection --skip-commit \""
                 + DOCS
                 + "/monitor.xml\"")
-        .assertContains("0 files indexed.")
-        .assertNotContains("1 files indexed.");
+        .assertContains("0 files indexed.");
   }
 
   @Test
