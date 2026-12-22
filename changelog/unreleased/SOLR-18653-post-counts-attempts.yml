@@ -1,6 +1,6 @@
 title: >
   Fix `solr post` counting attempted files as indexed, and exit non-zero when
-  any file fails to index (including with `--skip-commit`).
+  any post fails to index (including with `--skip-commit`).
 type: fixed
 authors:
   - name: Prithvi S

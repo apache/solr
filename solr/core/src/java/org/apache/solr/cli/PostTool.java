@@ -276,7 +276,7 @@ public class PostTool extends ToolBase {
 
   boolean auto = true;
   private int currentDepth;
-  private int failedPosts = 0;
+  int failureCount;
 
   static HashMap<String, String> mimeMap;
   Predicate<Path> fileFilter;
@@ -536,10 +536,10 @@ public class PostTool extends ToolBase {
     credentials = postParams.credentials();
     args = postParams.args();
 
-    failedPosts = 0;
+    failureCount = 0;
     execute(postParams.mode());
-    if (failedPosts > 0) {
-      throw new Exception(failedPosts + " file(s) were not indexed");
+    if (failureCount > 0) {
+      throw new Exception(failureCount + " post(s) failed and were not indexed");
     }
   }
 
@@ -599,7 +599,9 @@ public class PostTool extends ToolBase {
   private void doArgsMode(String[] args) {
     info("POSTing args to " + solrUpdateUrl + "...");
     for (String a : args) {
-      postData(stringToStream(a), null, out, type, solrUpdateUrl);
+      if (!postData(stringToStream(a), null, out, type, solrUpdateUrl)) {
+        failureCount++;
+      }
     }
   }
 
@@ -636,7 +638,9 @@ public class PostTool extends ToolBase {
 
   private void doStdinMode() {
     info("POSTing stdin to " + solrUpdateUrl + "...");
-    postData(System.in, null, out, type, solrUpdateUrl);
+    if (!postData(System.in, null, out, type, solrUpdateUrl)) {
+      failureCount++;
+    }
   }
 
   private void reset() {
@@ -772,7 +776,7 @@ public class PostTool extends ToolBase {
         if (postFile(srcFile, out, type)) {
           filesPosted++;
         } else {
-          failedPosts++;
+          failureCount++;
         }
         Thread.sleep(delay * 1000L);
       } catch (InterruptedException | MalformedURLException | URISyntaxException e) {
@@ -920,6 +924,7 @@ public class PostTool extends ToolBase {
               subStack.addAll(children);
             }
           } else {
+            failureCount++;
             warn("An error occurred while posting " + uri);
           }
         } else {

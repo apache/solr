@@ -158,6 +158,70 @@ public class PostToolTest extends SolrCloudTestCase {
   }
 
   @Test
+  public void testArgsModePostToMissingCollectionExitsNonZero() throws Exception {
+    String[] args = {
+      "post",
+      "--solr-url",
+      cluster.getJettySolrRunner(0).getBaseUrl().toString(),
+      "--name",
+      "nosuchcollection",
+      "--credentials",
+      SecurityJson.USER_PASS,
+      "--skip-commit",
+      "--mode",
+      "args",
+      "--type",
+      "application/xml",
+      "<delete><query>*:*</query></delete>",
+    };
+    assertNotEquals(0, runTool(args, PostTool.class));
+  }
+
+  @Test
+  public void testStdinModePostToMissingCollectionExitsNonZero() throws Exception {
+    String[] args = {
+      "post",
+      "--solr-url",
+      cluster.getJettySolrRunner(0).getBaseUrl().toString(),
+      "--name",
+      "nosuchcollection",
+      "--credentials",
+      SecurityJson.USER_PASS,
+      "--skip-commit",
+      "--mode",
+      "stdin",
+      "--type",
+      "application/xml",
+    };
+    InputStream originalIn = System.in;
+    try {
+      System.setIn(
+          new ByteArrayInputStream(
+              "<delete><query>*:*</query></delete>".getBytes(StandardCharsets.UTF_8)));
+      assertNotEquals(0, runTool(args, PostTool.class));
+    } finally {
+      System.setIn(originalIn);
+    }
+  }
+
+  @Test
+  public void testWebModeFailedPostCountsAsFailure() throws Exception {
+    ToolRuntime runtime = new CLITestHelper.TestingRuntime(false);
+    PostTool postTool = new PostTool(runtime);
+    postTool.pageFetcher = new MockPageFetcher(runtime);
+    postTool.solrUpdateUrl =
+        URI.create(cluster.getJettySolrRunner(0).getBaseUrl() + "/solr/nosuchcollection/update");
+    postTool.credentials = SecurityJson.USER_PASS;
+    postTool.params = "";
+    postTool.delay = 0;
+    postTool.recursive = 0;
+
+    int num = postTool.postWebPages(new String[] {"http://[ff01::114]/"}, 0, null);
+    assertEquals(0, num);
+    assertEquals(1, postTool.failureCount);
+  }
+
+  @Test
   public void testRunWithCollectionParam() throws Exception {
     final String collection = "testRunWithCollectionParam";
 
