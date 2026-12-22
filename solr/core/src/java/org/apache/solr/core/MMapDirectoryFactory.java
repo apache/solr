@@ -33,13 +33,13 @@ import org.apache.solr.common.util.NamedList;
  * <ul>
  *   <li>maxChunkSize -- The Max chunk size. See {@link MMapDirectory#MMapDirectory(Path,
  *       LockFactory, long)}
- *   <li>preload -- When true, preload mapped index files into the page cache (default false)
  *   <li>adviseByContext -- When true, use {@link MMapDirectory#ADVISE_BY_CONTEXT} (default false)
  * </ul>
+ *
+ * <p>The {@code preload} parameter of {@link StandardDirectoryFactory} is also honored.
  */
 public class MMapDirectoryFactory extends StandardDirectoryFactory {
 
-  boolean preload;
   boolean adviseByContext;
   private long maxChunk;
 
@@ -52,7 +52,6 @@ public class MMapDirectoryFactory extends StandardDirectoryFactory {
       throw new IllegalArgumentException("maxChunk must be greater than 0");
     }
 
-    preload = params.getBool("preload", false); // default turn-off
     adviseByContext = params.getBool("adviseByContext", false);
   }
 
@@ -64,7 +63,7 @@ public class MMapDirectoryFactory extends StandardDirectoryFactory {
   }
 
   void configure(MMapDirectory mapDirectory) {
-    mapDirectory.setPreload((s, ioContext) -> preload);
+    applyPreload(mapDirectory);
     if (adviseByContext) {
       mapDirectory.setReadAdvice(MMapDirectory.ADVISE_BY_CONTEXT);
     }
