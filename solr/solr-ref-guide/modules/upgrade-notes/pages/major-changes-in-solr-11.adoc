@@ -51,28 +51,6 @@ Inside `success` and `failure`, every sub-request now has its own key of the for
 Previously the key was the node name, or `node/replica`, which repeated when a command sent several requests to the same node or core (for example `SPLITSHARD`), so the object held duplicate keys and parsers kept only one of them.
 Clients that parsed these keys to find the node should take the part before the first `/`.
 
-== Changes in Default Behavior
-
-=== Embedded ZooKeeper Client Transport Uses TLS with HTTPS
-
-IMPORTANT: An embedded ZooKeeper started with Solr HTTPS enabled now uses TLS for its client listener by default. Existing clients must enable TLS and trust its certificate before reconnecting.
-
-Solr configures the embedded server in Java at runtime, reusing the HTTPS keystore, truststore, and SSL credential providers without rewriting `zoo.cfg` or include files or creating password files.
-If only `clientPort` is configured, that port becomes `secureClientPort`; explicitly configured plain and secure ports are both preserved, and Solr selects the secure port.
-The secure listener rejects plaintext clients by default.
-Solr manages the embedded server's TLS settings: any `ssl.*` or `serverCnxnFactory` settings in `zoo.cfg` are replaced.
-As with `clientPortAddress`, the secure listener binds to `SOLR_ZOOKEEPER_EMBEDDED_HOST` (default `127.0.0.1`); a `secureClientPortAddress` in `zoo.cfg` is replaced.
-Without `-z`, a node connects to its embedded ZooKeeper by IP address (`127.0.0.1` unless `SOLR_ZOOKEEPER_EMBEDDED_HOST` is set), so with peer name checking on (`SOLR_SSL_CHECK_PEER_NAME`, the default) the certificate must list that address as an IP subject alternative name.
-Otherwise, pass `-z` with a host name the certificate covers that resolves to that address.
-
-For joining Solr nodes, add `-Dzookeeper.client.secure=true` to `SOLR_OPTS`; for command-line clients, add it to `SOLR_TOOL_OPTS`.
-With this explicit switch, ZooKeeper client TLS settings come from the existing client SSL settings (`javax.net.ssl.*` / `SOLR_SSL_CLIENT_*`, falling back to `SOLR_SSL_*`).
-See xref:getting-started:tutorial-securing-solr.adoc[] for a complete example.
-
-HTTPS does not automatically enable TLS for clients connecting to an external ZooKeeper ensemble; that ensemble's configuration remains unchanged and must be managed independently.
-This change encrypts ZooKeeper client connections, not quorum or election traffic.
-ZooKeeper digest credentials and ACLs remain separate from transport encryption.
-
 == Removed Features
 
 === Ping Request Handler and SolrJ Ping APIs
