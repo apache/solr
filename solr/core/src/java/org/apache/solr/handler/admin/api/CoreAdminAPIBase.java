@@ -73,6 +73,9 @@ public abstract class CoreAdminAPIBase extends JerseyResource {
    * throw it instead. This handle method will retrieve the checked exception from {@link
    * CoreAdminAPIBaseException} and throw it to the original calling method.
    *
+   * <p>TODO: async tasks write into the request's shared rsp; new APIs use {@link #runCoreTask}.
+   * Migrate the remaining callers and remove this method.
+   *
    * @param solrJerseyResponse the response that the calling methods expects to return.
    * @param coreName the name of the core that work is being done against.
    * @param taskId an id provided for registering async work (if null, the task is executed
@@ -118,7 +121,11 @@ public abstract class CoreAdminAPIBase extends JerseyResource {
     return solrJerseyResponse;
   }
 
-  /** Run a core task without sharing the HTTP response with an asynchronous worker. */
+  /**
+   * Run a core task without sharing the HTTP response with an asynchronous worker.
+   *
+   * <p>Prefer this over {@link #handlePotentiallyAsynchronousTask}, which it is meant to replace.
+   */
   protected <T extends SolrJerseyResponse> T runCoreTask(
       T acknowledgement, String coreName, String taskId, String action, Callable<T> work)
       throws Exception {
