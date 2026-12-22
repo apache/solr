@@ -96,9 +96,11 @@ Before, it skipped them and checked only permissions with no `path`.
 Before, it matched no requests.
 * When several wildcard paths match, the longest is checked first.
 
-One change works the other way: a wildcard path now matches only whole path segments, so `/admin/*` no longer applies to `/administer`.
+One change can allow requests that were rejected before: a wildcard path now matches only whole path segments.
+For example, `+/admin/*+` no longer applies to `/administer`, and `+/admin/collection/*+` no longer applies to `/admin/collections`.
+If a request no longer matches any wildcard permission, Solr falls back to permissions with no `path`, which may allow it.
 
-Review any permissions that use a `path` of `*` or ending in `/*` before upgrading.
+Review any permissions that use a `path` of `+*+` or ending in `+/*+` before upgrading.
 
 === Javadoc URLs Have Changed
 

@@ -311,8 +311,8 @@ The value can either be a single path string, or a JSON array containing multipl
 For APIs that access collections, path values should start after the collection name, and often just look like the request handler (e.g., `"/select"`).
 +
 For collection-agnostic (aka, "admin") APIs, path values should start at the `"/admin` path segment.
-The wildcard `\*` can be used to indicate that this permission applies to all paths.
-A path ending in `/*`, such as `"/admin/*"`, applies to that path and every path below it, such as `/admin` and `/admin/collections`, but not `/administer`.
+The wildcard `+*+` can be used to indicate that this permission applies to all paths.
+A path ending in `+/*+`, such as `+"/admin/*"+`, applies to that path and every path below it, such as `/admin` and `/admin/collections`, but not `/administer`.
 
 `method`::
 +
@@ -460,8 +460,8 @@ In effect, this means that different requests may check the same permissions in 
 A permission matches only if its `method` and `params` also fit the request.
 If a permission's path matches but its `method` or `params` do not, Solr moves on to the next permission in the order below.
 
-In these lists, a "wildcard path" is a `path` value of `*` or a path ending in `/*` that matches the request.
-When several wildcard paths match, Solr checks the longest one first, so `/admin/collections/*` comes before `/admin/*`.
+In these lists, a "wildcard path" is a `path` value of `+*+` or a path ending in `+/*+` that matches the request.
+When several wildcard paths match, Solr checks the longest one first, so `+/admin/collections/*+` comes before `+/admin/*+`.
 
 If the incoming request is collection-agnostic (doesn't apply to a particular collection), Solr checks permissions in the following order:
 
