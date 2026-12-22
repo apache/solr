@@ -33,6 +33,7 @@ import java.util.stream.Collectors;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.SolrInputField;
+import org.apache.solr.common.schema.SchemaMetadataValidator;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.core.SolrResourceLoader;
@@ -41,6 +42,7 @@ import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.schema.ManagedIndexSchema;
 import org.apache.solr.schema.SchemaField;
+import org.apache.solr.schema.SchemaMetadata;
 import org.apache.solr.update.AddUpdateCommand;
 import org.apache.solr.update.processor.FieldMutatingUpdateProcessor.FieldNameSelector;
 import org.apache.solr.update.processor.FieldMutatingUpdateProcessorFactory.SelectorParams;
@@ -82,10 +84,17 @@ import org.slf4j.LoggerFactory;
  * specify the destination field or dynamic field in a <code>&lt;str&gt;</code>; and "maxChars" may
  * optionally be specified in an <code>&lt;int&gt;</code>.
  *
+ * <p>An optional "meta" <code>&lt;lst&gt;</code> holds metadata to store with every field that this
+ * processor adds. If it would take the schema's metadata over its total size limit, the fields are
+ * added without it.
+ *
  * <p>Example configuration:
  *
  * <pre class="prettyprint">
  * &lt;updateProcessor class="solr.AddSchemaFieldsUpdateProcessorFactory" name="add-schema-fields"&gt;
+ *   &lt;lst name="meta"&gt;
+ *     &lt;str name="dc:provenance"&gt;Added by schemaless mode.&lt;/str&gt;
+ *   &lt;/lst&gt;
  *   &lt;lst name="typeMapping"&gt;
  *     &lt;str name="valueClass"&gt;java.lang.String&lt;/str&gt;
  *     &lt;str name="fieldType"&gt;text_general&lt;/str&gt;
@@ -135,6 +144,7 @@ public class AddSchemaFieldsUpdateProcessorFactory extends UpdateRequestProcesso
   private Collection<SelectorParams> exclusions = new ArrayList<>();
   private SolrResourceLoader solrResourceLoader = null;
   private String defaultFieldType;
+  private SchemaMetadata fieldMetadata = SchemaMetadata.EMPTY;
 
   @Override
   public UpdateRequestProcessor getInstance(
@@ -161,6 +171,7 @@ public class AddSchemaFieldsUpdateProcessorFactory extends UpdateRequestProcesso
       defaultFieldType = defaultFieldTypeParam.toString();
     }
 
+    fieldMetadata = parseFieldMetadata(args);
     typeMappings = parseTypeMappings(args);
     if (null == defaultFieldType && typeMappings.stream().noneMatch(TypeMapping::isDefault)) {
       throw new SolrException(
@@ -180,6 +191,15 @@ public class AddSchemaFieldsUpdateProcessorFactory extends UpdateRequestProcesso
     for (TypeMapping typeMapping : typeMappings) {
       typeMapping.populateValueClasses(core);
     }
+  }
+
+  private static SchemaMetadata parseFieldMetadata(NamedList<?> args) {
+    Object metaObj = args.remove(SchemaMetadata.META);
+    if (null != args.get(SchemaMetadata.META)) {
+      throw new SolrException(
+          SERVER_ERROR, "Only one '" + SchemaMetadata.META + "' init param is allowed");
+    }
+    return SchemaMetadata.fromObject(metaObj, "AddSchemaFieldsUpdateProcessorFactory");
   }
 
   private static List<TypeMapping> parseTypeMappings(NamedList<?> args) {
@@ -427,6 +447,8 @@ public class AddSchemaFieldsUpdateProcessorFactory extends UpdateRequestProcesso
       // can be updated during processing.  Using the cmd's schema guarantees
       // this will be detected and the cmd's schema updated.
       IndexSchema oldSchema = cmd.getReq().getSchema();
+      final Map<String, ?> fieldOptions =
+          fieldMetadata.isEmpty() ? Map.of() : Map.of(SchemaMetadata.META, fieldMetadata);
       for (; ; ) {
         List<SchemaField> newFields = new ArrayList<>();
         // Group copyField defs per field and then per maxChar, to adapt to IndexSchema API
@@ -449,7 +471,7 @@ public class AddSchemaFieldsUpdateProcessorFactory extends UpdateRequestProcesso
                       .collect(Collectors.groupingBy(CopyFieldDef::getMaxChars)));
             }
           }
-          newFields.add(oldSchema.newField(fieldName, fieldTypeName, Map.of()));
+          newFields.add(oldSchema.newField(fieldName, fieldTypeName, fieldOptions));
         }
         if (newFields.isEmpty() && newCopyFields.isEmpty()) {
           // nothing to do - no fields will be added - exit from the retry loop
@@ -494,6 +516,15 @@ public class AddSchemaFieldsUpdateProcessorFactory extends UpdateRequestProcesso
         synchronized (oldSchema.getSchemaUpdateLock()) {
           try {
             IndexSchema newSchema = oldSchema.addFields(newFields, Map.of(), false);
+            if (!fieldMetadata.isEmpty() && !SchemaMetadata.fitsTotalSize(newSchema)) {
+              log.warn(
+                  "Adding fields {} without the configured metadata, which would take the schema over"
+                      + " the limit set by {}",
+                  unknownFields.keySet(),
+                  SchemaMetadataValidator.PROP_TOTAL_SIZE_MAX);
+              newSchema =
+                  oldSchema.addFields(withoutMetadata(oldSchema, newFields), Map.of(), false);
+            }
             // Add copyFields
             for (Map.Entry<String, Map<Integer, List<CopyFieldDef>>> entry :
                 newCopyFields.entrySet()) {
@@ -530,6 +561,12 @@ public class AddSchemaFieldsUpdateProcessorFactory extends UpdateRequestProcesso
         }
       }
       super.processAdd(cmd);
+    }
+
+    private List<SchemaField> withoutMetadata(IndexSchema schema, List<SchemaField> fields) {
+      return fields.stream()
+          .map(f -> schema.newField(f.getName(), f.getType().getTypeName(), Map.of()))
+          .toList();
     }
 
     /** Recursively find unknown fields in the given doc and its child documents, if any. */

@@ -214,6 +214,8 @@ Where it helps, they also use other DCMI Terms, such as `dc:format` for the synt
 A key with several values is an `arr`: the `text_cjk` field type analyzes Chinese, Japanese and Korean text, so its metadata has `<arr name="dc:language"><str>zh</str><str>ja</str><str>ko</str></arr>`.
 They show what metadata can say, and you can change or remove them in your own copy.
 
+Fields that xref:schemaless-mode.adoc#metadata-of-added-fields[schemaless mode] adds with the `_default` and `_multilingual` configsets get a `dc:provenance` that says so, and no `dc:description`.
+
 [NOTE]
 ====
 Solr versions without metadata support ignore the `<meta>` element.

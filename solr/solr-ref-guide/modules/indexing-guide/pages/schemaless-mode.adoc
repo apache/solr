@@ -141,10 +141,13 @@ To start, you should define it as follows (see the javadoc links below for updat
     </arr>
   </updateProcessor>
   <updateProcessor class="solr.AddSchemaFieldsUpdateProcessorFactory" name="add-schema-fields"> <!--3-->
+    <lst name="meta"> <!--4-->
+      <str name="dc:provenance">Added by schemaless mode. Its type was guessed from the first values indexed.</str>
+    </lst>
     <lst name="typeMapping">
-      <str name="valueClass">java.lang.String</str> <!--4-->
+      <str name="valueClass">java.lang.String</str> <!--5-->
       <str name="fieldType">text_general</str>
-      <lst name="copyField"> <!--5-->
+      <lst name="copyField"> <!--6-->
         <str name="dest">*_str</str>
         <int name="maxChars">256</int>
       </lst>
@@ -160,7 +163,7 @@ To start, you should define it as follows (see the javadoc links below for updat
       <str name="fieldType">pdates</str>
     </lst>
     <lst name="typeMapping">
-      <str name="valueClass">java.lang.Long</str> <!--6-->
+      <str name="valueClass">java.lang.Long</str> <!--7-->
       <str name="valueClass">java.lang.Integer</str>
       <str name="fieldType">plongs</str>
     </lst>
@@ -172,7 +175,7 @@ To start, you should define it as follows (see the javadoc links below for updat
 
   <!-- The update.autoCreateFields property can be turned to false to disable schemaless mode -->
   <updateRequestProcessorChain name="add-unknown-fields-to-the-schema" default="${update.autoCreateFields:true}"
-           processor="uuid,remove-blank,field-name-mutating,parse-boolean,parse-long,parse-double,parse-date,add-schema-fields"> <!--7-->
+           processor="uuid,remove-blank,field-name-mutating,parse-boolean,parse-long,parse-double,parse-date,add-schema-fields"> <!--8-->
     <processor class="solr.LogUpdateProcessorFactory"/>
     <processor class="solr.DistributedUpdateProcessorFactory"/>
     <processor class="solr.RunUpdateProcessorFactory"/>
@@ -190,15 +193,17 @@ Note the ParseDateFieldUpdateProcessorFactory includes a long list of possible d
 If you have a custom date, you could add it to this list (see the link to the Javadocs below to get information on how).
 <3> Once the fields have been parsed, we define the field types that will be assigned to those fields.
 You can modify any of these that you would like to change.
-<4> In this definition, if the parsing step decides the incoming data in a field is a string, we will put this into a field in Solr with the field type `text_general`.
+<4> This optional xref:fields.adoc#field-metadata[metadata] is stored with every field that is added, so that people and tools reading the schema can tell these fields from the ones somebody defined.
+See <<Metadata of Added Fields>>.
+<5> In this definition, if the parsing step decides the incoming data in a field is a string, we will put this into a field in Solr with the field type `text_general`.
 This field type by default allows Solr to query on this field.
-<5> After we've added the `text_general` field, we have also defined a copy field rule that will copy all data from the new `text_general` field to a field with the same name suffixed with `_str`.
+<6> After we've added the `text_general` field, we have also defined a copy field rule that will copy all data from the new `text_general` field to a field with the same name suffixed with `_str`.
 This is done by Solr's dynamic fields feature.
 By defining the target of the copy field rule as a dynamic field in this way, you can control the field type used in your schema.
 The default selection allows Solr to facet, highlight, and sort on these fields.
-<6> This is another example of a mapping rule.
+<7> This is another example of a mapping rule.
 In this case we define that when either of the `Long` or `Integer` field parsers identify a field, they should both map their fields to the `plongs` field type.
-<7> Finally, we add a chain definition that calls the list of plugins.
+<8> Finally, we add a chain definition that calls the list of plugins.
 These plugins are each called by the names we gave to them when we defined them.
 We can also add other processors to the chain, as shown here.
 Note we have also given the entire chain a `name` ("add-unknown-fields-to-the-schema").
@@ -218,6 +223,17 @@ If you're interested in more information about the classes used in this chain, h
 * {solr-core-javadocs}/org/apache/solr/update/processor/ParseDoubleFieldUpdateProcessorFactory.html[ParseDoubleFieldUpdateProcessorFactory]
 * {solr-core-javadocs}/org/apache/solr/update/processor/ParseDateFieldUpdateProcessorFactory.html[ParseDateFieldUpdateProcessorFactory]
 * {solr-core-javadocs}/org/apache/solr/update/processor/AddSchemaFieldsUpdateProcessorFactory.html[AddSchemaFieldsUpdateProcessorFactory]
+
+==== Metadata of Added Fields
+
+The `meta` list of `AddSchemaFieldsUpdateProcessorFactory` takes the same names and values as a xref:fields.adoc#field-metadata[`<meta>` element] in the schema.
+Change it to store something else, or remove it to add fields without metadata.
+A core with invalid metadata here doesn't load.
+Changes apply only to fields added later, and a field's own metadata can be changed with the xref:schema-api.adoc#metadata-in-schema-changes[Schema API].
+
+Once you know what an added field contains, replace this metadata with a `dc:description`.
+
+If the metadata would take the schema over the xref:fields.adoc#metadata-limits[total size limit], Solr logs a warning and adds the fields without it, so the document is still indexed.
 
 === Set the Default UpdateRequestProcessorChain
 

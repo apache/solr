@@ -31,6 +31,7 @@ import org.apache.solr.common.SolrException;
 import org.apache.solr.common.schema.SchemaMetadataValidator;
 import org.apache.solr.common.schema.SchemaMetadataVocabulary;
 import org.apache.solr.common.util.DOMUtil;
+import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.response.SchemaXmlWriter;
 
@@ -157,11 +158,11 @@ public final class SchemaMetadata {
   }
 
   /**
-   * Builds metadata from a property value: an existing {@link SchemaMetadata} or a {@link Map}
-   * (e.g. parsed JSON). Integral numbers become {@link Integer} when they fit, otherwise {@link
-   * Long}; other numbers keep their type, except {@link BigDecimal} which becomes {@link Double}. A
-   * {@code solr:} key with the value Solr derives for the element is dropped; any other {@code
-   * solr:} key is rejected.
+   * Builds metadata from a property value: an existing {@link SchemaMetadata}, a {@link Map} (e.g.
+   * parsed JSON) or a {@link NamedList} (e.g. plugin configuration). Integral numbers become {@link
+   * Integer} when they fit, otherwise {@link Long}; other numbers keep their type, except {@link
+   * BigDecimal} which becomes {@link Double}. A {@code solr:} key with the value Solr derives for
+   * the element is dropped; any other {@code solr:} key is rejected.
    *
    * @param value the property value, may be null
    * @param context names the owning element in error messages, e.g. {@code field 'id'}
@@ -175,7 +176,7 @@ public final class SchemaMetadata {
     if (value instanceof SchemaMetadata metadata) {
       return metadata;
     }
-    if (!(value instanceof Map)) {
+    if (!(value instanceof Map || value instanceof NamedList)) {
       throw error(context, "expected an object, got " + describe(value));
     }
     @SuppressWarnings("unchecked")
@@ -337,6 +338,21 @@ public final class SchemaMetadata {
     if (value instanceof BigDecimal bigDecimal) {
       return bigDecimal.doubleValue();
     }
+    if (value instanceof NamedList<?> namedList) {
+      checkNesting(context, path, depth);
+      Map<String, Object> result = new LinkedHashMap<>();
+      for (Map.Entry<String, ?> e : namedList) {
+        String key = e.getKey();
+        if (key == null) {
+          throw error(context, "missing name at '" + path + "'");
+        }
+        if (result.containsKey(key)) {
+          throw error(context, "duplicate key '" + path + "/" + key + "'");
+        }
+        result.put(key, normalize(e.getValue(), context, path + "/" + key, depth + 1));
+      }
+      return Collections.unmodifiableMap(result);
+    }
     if (value instanceof Map<?, ?> map) {
       checkNesting(context, path, depth);
       Map<String, Object> result = new LinkedHashMap<>();
@@ -420,6 +436,12 @@ public final class SchemaMetadata {
             + (schema.getSchemaName() != null ? schema.getSchemaName() : schema.getResourceName())
             + "'",
         SchemaMetadataValidator.Limits.fromSystemProperties());
+  }
+
+  /** Returns true if all metadata in the schema stays within the total size limit. */
+  public static boolean fitsTotalSize(IndexSchema schema) {
+    return totalSize(schema)
+        <= SchemaMetadataValidator.Limits.fromSystemProperties().maxTotalSize();
   }
 
   /**
