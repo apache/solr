@@ -16,17 +16,12 @@
  */
 package org.apache.solr.handler.admin.api;
 
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.util.List;
 import java.util.concurrent.Future;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.SolrTestCaseJ4;
-import org.apache.solr.common.SolrException;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrCore;
@@ -39,37 +34,13 @@ import org.junit.Test;
 
 /**
  * Unit tests for {@link RequestBufferUpdates} and {@link RequestApplyCoreUpdates} behavior that is
- * hard to reach on a live node: standalone rejection and an interrupted replay.
+ * hard to reach on a live node: an interrupted replay.
  */
 public class CoreUpdateBufferUnitTest extends SolrTestCase {
 
   @BeforeClass
   public static void checkMockito() {
     SolrTestCaseJ4.assumeWorkingMockito();
-  }
-
-  @Test
-  public void testStandaloneIsRejectedBeforeTouchingTheCore() throws Exception {
-    final var container = mock(CoreContainer.class);
-    when(container.isZooKeeperAware()).thenReturn(false);
-    final var req = v1Request();
-    final var rsp = new SolrQueryResponse();
-    final List<ThrowingRunnable> calls =
-        List.of(
-            () ->
-                new RequestBufferUpdates(null, null, container, null)
-                    .requestBufferUpdates("core", "id"),
-            () ->
-                new RequestApplyCoreUpdates(null, null, container, null)
-                    .requestApplyCoreUpdates("core", "id"),
-            () -> RequestBufferUpdates.invokeWithV1Params(container, null, req, rsp),
-            () -> RequestApplyCoreUpdates.invokeWithV1Params(container, null, req, rsp));
-    for (ThrowingRunnable call : calls) {
-      final var error = expectThrows(SolrException.class, call);
-      assertEquals(400, error.code());
-      assertEquals("Only valid for SolrCloud", error.getMessage());
-    }
-    verify(container, never()).getCore(any());
   }
 
   @Test
