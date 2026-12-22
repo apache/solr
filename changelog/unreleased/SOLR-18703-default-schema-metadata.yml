@@ -1,7 +1,8 @@
 title: >
   The _default and _multilingual configsets describe their schema, fields, dynamic fields and
   field types with DCMI terms in schema metadata. sample_techproducts_configs does so for its
-  schema, field types and dynamic fields, and for the fields whose purpose its sample data shows.
+  schema, field types and dynamic fields, and for the fields whose purpose its sample data shows,
+  including units, links between documents and the kinds of documents.
 type: added
 authors:
   - name: Andrzej Białecki

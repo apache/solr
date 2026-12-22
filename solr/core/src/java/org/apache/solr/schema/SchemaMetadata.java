@@ -61,8 +61,8 @@ public final class SchemaMetadata {
 
   /**
    * Boolean Schema API read parameter, default false: whether the metadata of the schema and of the
-   * fields that Solr uses itself includes the {@code solr:} keys that Solr derives. Takes effect
-   * only with {@link #INCLUDE_METADATA}, and never in the {@code schema.xml} format.
+   * fields includes the {@code solr:} keys that Solr derives. Takes effect only with {@link
+   * #INCLUDE_METADATA}, and never in the {@code schema.xml} format.
    */
   public static final String SHOW_SOLR_METADATA = "showSolrMetadata";
 
@@ -197,7 +197,7 @@ public final class SchemaMetadata {
   /**
    * Checks {@code solr:} keys, which {@link #of} then removes. A {@code solr:} key must be one Solr
    * derives, with the value Solr derives for the element, so that metadata read with the derived
-   * keys can be sent back.
+   * keys can be sent back. For {@link DerivedMetadata#ANY_LIST} the value can be any list.
    */
   private static void checkSolrKeys(
       Map<String, Object> entries, String context, Map<String, Object> derived) {
@@ -229,7 +229,12 @@ public final class SchemaMetadata {
             context,
             path + " is derived by Solr and can't be set; Solr doesn't derive it for this element");
       }
-      if (!expected.equals(e.getValue())) {
+      if (expected == DerivedMetadata.ANY_LIST) {
+        if (!(e.getValue() instanceof List)) {
+          throw error(
+              context, path + " is derived by Solr and can't be set. Its value must be a list");
+        }
+      } else if (!expected.equals(e.getValue())) {
         throw error(
             context,
             path

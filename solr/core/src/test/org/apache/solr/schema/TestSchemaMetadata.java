@@ -953,7 +953,7 @@ public class TestSchemaMetadata extends SolrTestCase {
             elements(
                 schema.getNamedPropertyValues(null, readParams(true, true)), "dynamicFields")));
 
-    // a field matched by a dynamic field has no derived keys, even with a reserved name
+    // a field matched by a dynamic field has no role, even with a reserved name
     IndexSchema dynamicOnly =
         load(
             ROLE_SCHEMA
@@ -1156,6 +1156,113 @@ public class TestSchemaMetadata extends SolrTestCase {
     }
     assertEquals(
         Map.of("dc:description", "the key"), current.getField("key").getMetadata().getEntries());
+  }
+
+  private static final String COPY_SCHEMA =
+      """
+      <schema name="copies" version="1.7">
+        <fieldType name="string" class="solr.StrField" multiValued="true"/>
+        <field name="b" type="string"/>
+        <field name="a" type="string"/>
+        <field name="all" type="string"/>
+        <field name="_root_" type="string"/>
+        <dynamicField name="*_t" type="string"/>
+        <dynamicField name="*_s" type="string"/>
+        <copyField source="b" dest="all"/>
+        <copyField source="a" dest="all"/>
+        <copyField source="*_t" dest="all"/>
+        <copyField source="*_t" dest="*_s"/>
+        <copyField source="a" dest="a_s"/>
+        <copyField source="a" dest="_root_"/>
+      </schema>
+      """;
+
+  private static String dynamicTag(String pattern) {
+    return "<dynamicField name=\"" + pattern + "\" type=\"string\"/>";
+  }
+
+  private static Object copiedFrom(IndexSchema schema, String fieldName) {
+    return schema.getDerivedMetadata(fieldName).get(SchemaMetadataVocabulary.SOLR_COPIED_FROM);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  public void testDerivedCopiedFrom() throws IOException {
+    IndexSchema schema = load(COPY_SCHEMA);
+    assertEquals(List.of("*_t", "a", "b"), copiedFrom(schema, "all"));
+    assertEquals(List.of("*_t"), copiedFrom(schema, "*_s"));
+    assertEquals(List.of("x_t"), copiedFrom(schema, "x_s"));
+    assertEquals(List.of("a", "a_t"), copiedFrom(schema, "a_s"));
+    for (String name : List.of("a", "b", "*_t", "x_t")) {
+      assertEquals(name, Map.of(), schema.getDerivedMetadata(name));
+    }
+    assertEquals(
+        List.of(
+            SchemaMetadataVocabulary.SOLR_ROLE,
+            SchemaMetadataVocabulary.SOLR_INTERNAL,
+            SchemaMetadataVocabulary.SOLR_COPIED_FROM),
+        new ArrayList<>(schema.getDerivedMetadata(IndexSchema.ROOT_FIELD_NAME).keySet()));
+
+    // the Schema API returns it for fields, dynamic fields and fields matched by a dynamic field
+    for (Map.Entry<String, String> e :
+        Map.of("all", "fields", "a_s", "fields", "*_s", "dynamicfields").entrySet()) {
+      ModifiableSolrParams params = readParams(true, true).set("includeDynamic", true);
+      if (e.getValue().equals("fields")) {
+        params.set(CommonParams.FL, e.getKey());
+      }
+      assertEquals(
+          Map.of(SchemaMetadataVocabulary.SOLR_COPIED_FROM, copiedFrom(schema, e.getKey())),
+          (Map<String, Object>)
+              fieldsByName(schema, e.getValue(), params).get(e.getKey()).get(SchemaMetadata.META));
+    }
+    assertNull(fieldsByName(schema, "fields", readParams(true, false)).get("all").get("meta"));
+    assertFalse(persist(schema).contains("solr:"));
+  }
+
+  @Test
+  public void testDerivedCopiedFromIsDropped() throws IOException {
+    // any list is dropped, because the copyField rules may have changed since it was read
+    String stale = "<arr name=\"solr:copiedFrom\"><str>gone</str></arr>";
+    for (String tag : List.of(fieldTag("b"), dynamicTag("*_t"))) {
+      assertFalse(persist(load(withMeta(COPY_SCHEMA, tag, stale))).contains("solr:"));
+    }
+    assertLoadFails(
+        withMeta(COPY_SCHEMA, dynamicTag("*_t"), "<str name=\"solr:copiedFrom\">a</str>"),
+        "'meta/solr:copiedFrom' is derived by Solr and can't be set. Its value must be a list");
+    String schemaTag = "<schema name=\"copies\" version=\"1.7\">";
+    assertLoadFails(
+        COPY_SCHEMA.replace(schemaTag, schemaTag + "<meta>" + stale + "</meta>"),
+        "Solr doesn't derive it for this element");
+
+    ManagedIndexSchema schema = loadManaged(COPY_SCHEMA);
+    FieldType string = schema.getFieldTypeByName("string");
+    Map<String, Object> read =
+        Map.of("dc:title", "All", SchemaMetadataVocabulary.SOLR_COPIED_FROM, List.of("a", "b"));
+    Map<String, Object> attributes = Map.of(SchemaMetadata.META, read);
+    Map<String, Object> stored = Map.of("dc:title", "All");
+    assertEquals(stored, schema.newField("n", "string", attributes).getMetadata().getEntries());
+    assertEquals(
+        stored, schema.newDynamicField("*_n", "string", attributes).getMetadata().getEntries());
+    schema = schema.replaceField("all", string, attributes);
+    schema = schema.replaceDynamicField("*_s", string, attributes);
+    assertEquals(stored, schema.getField("all").getMetadata().getEntries());
+    assertFalse(persist(schema).contains("solr:"));
+    // replacing the fields keeps the rules
+    assertEquals(List.of("*_t", "a", "b"), copiedFrom(schema, "all"));
+    assertEquals(List.of("*_t"), copiedFrom(schema, "*_s"));
+
+    schema = schema.deleteCopyFields(Map.of("a", List.of("all")));
+    assertEquals(List.of("*_t", "b"), copiedFrom(schema, "all"));
+
+    ManagedIndexSchema current = schema;
+    SolrException e =
+        expectThrows(
+            SolrException.class,
+            () ->
+                current.replaceField(
+                    "all", string, meta(SchemaMetadataVocabulary.SOLR_COPIED_FROM, "a")));
+    assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, e.code());
+    assertTrue(e.getMessage(), e.getMessage().contains("Its value must be a list"));
   }
 
   @Test

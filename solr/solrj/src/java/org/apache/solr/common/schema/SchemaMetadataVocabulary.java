@@ -31,11 +31,13 @@ import java.util.Set;
  *
  * <p>{@code solr:} keys are derived by Solr and never stored. A field that Solr uses itself has
  * {@link #SOLR_ROLE}, which says what Solr uses it for. Except for the {@code uniqueKey} field,
- * which users choose, it also has {@link #SOLR_INTERNAL} set to {@code true}. The schema itself has
- * {@link #SOLR_PREFIXES}, which maps prefixes to the namespaces they stand for. Schema API reads
- * return them with {@code includeMetadata=true&showSolrMetadata=true}. Solr drops a derived key
- * that it receives with the derived value, so metadata read with them can be sent back to the same
- * element, and rejects any other {@code solr:} key.
+ * which users choose, it also has {@link #SOLR_INTERNAL} set to {@code true}. A field or dynamic
+ * field that copyField rules fill has {@link #SOLR_COPIED_FROM}. The schema itself has {@link
+ * #SOLR_PREFIXES}, which maps prefixes to the namespaces they stand for. Schema API reads return
+ * them with {@code includeMetadata=true&showSolrMetadata=true}. Solr drops a derived key that it
+ * receives with the derived value, so metadata read with them can be sent back to the same element,
+ * and rejects any other {@code solr:} key. It drops {@link #SOLR_COPIED_FROM} with any list,
+ * because the copyField rules may have changed since the metadata was read.
  */
 public final class SchemaMetadataVocabulary {
 
@@ -61,6 +63,12 @@ public final class SchemaMetadataVocabulary {
    * #ROLE_UNIQUE_KEY}.
    */
   public static final String SOLR_INTERNAL = SOLR_PREFIX + ":internal";
+
+  /**
+   * Derived key listing the sources that copyField rules copy into a field or dynamic field, sorted
+   * by name. A source is a field name or a pattern such as {@code *_t}.
+   */
+  public static final String SOLR_COPIED_FROM = SOLR_PREFIX + ":copiedFrom";
 
   /**
    * Derived key of the schema's metadata: a map from each predefined prefix to the namespace it

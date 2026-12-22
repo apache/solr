@@ -38,6 +38,7 @@ import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 import java.util.SortedMap;
+import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
@@ -736,7 +737,7 @@ public class IndexSchema {
       }
       SchemaMetadata metadata =
           SchemaMetadata.fromConfigNode(
-              node, "field '" + name + "'", DerivedMetadata.forField(name, uniqueKeyName));
+              node, "field '" + name + "'", DerivedMetadata.acceptedForField(name, uniqueKeyName));
 
       SchemaField f = SchemaField.create(name, ft, args, metadata);
 
@@ -1594,11 +1595,42 @@ public class IndexSchema {
   }
 
   /**
-   * Returns the {@code solr:} metadata entries Solr derives for a field, empty if Solr doesn't use
-   * the field itself. They are never stored.
+   * Returns the {@code solr:} metadata entries Solr derives for a field, a dynamic field or a field
+   * matched by a dynamic field. They are never stored. Only an explicit field can have a role.
    */
   Map<String, Object> getDerivedMetadata(String fieldName) {
-    return DerivedMetadata.forField(fieldName, uniqueKeyFieldName);
+    Map<String, Object> entries =
+        fields.containsKey(fieldName)
+            ? DerivedMetadata.forField(fieldName, uniqueKeyFieldName)
+            : Map.of();
+    return DerivedMetadata.withCopySources(entries, copySourceNames(fieldName));
+  }
+
+  /**
+   * Returns the sorted sources of the copyField rules that fill a field, given its name, or a
+   * dynamic field, given its pattern. For a rule with a pattern as its destination, the wildcard
+   * takes the value it has in the name: with a rule from {@code *_t} to {@code *_s}, {@code a_s} is
+   * copied from {@code a_t}.
+   */
+  private SortedSet<String> copySourceNames(String fieldName) {
+    SortedSet<String> sources = new TreeSet<>();
+    for (List<CopyField> copyFields : copyFieldsMap.values()) {
+      for (CopyField copyField : copyFields) {
+        if (copyField.getDestination().getName().equals(fieldName)) {
+          sources.add(copyField.getSource().getName());
+        }
+      }
+    }
+    for (DynamicCopy dynamicCopy : dynamicCopyFields) {
+      DynamicField destination = dynamicCopy.getDestination();
+      if (destination.matches(fieldName)) {
+        sources.add(
+            destination.getRegex().contains("*")
+                ? dynamicCopy.pattern.subst(destination.pattern.remainder(fieldName))
+                : dynamicCopy.getRegex());
+      }
+    }
+    return sources;
   }
 
   /**
@@ -1766,12 +1798,11 @@ public class IndexSchema {
 
     SimpleOrderedMap<Object> getProperties(SchemaField sf) {
       boolean dynamic = schema.isDynamicField(sf.name);
-      // Solr derives keys only for explicit fields; a field matched by a dynamic field has none
       SimpleOrderedMap<Object> result =
           sf.getNamedPropertyValues(
               showDefaults,
               includeMetadata,
-              showSolrMetadata && !dynamic ? schema.getDerivedMetadata(sf.getName()) : Map.of());
+              showSolrMetadata ? schema.getDerivedMetadata(sf.getName()) : Map.of());
       if (dynamic) {
         String dynamicBase = schema.getDynamicPattern(sf.getName());
         // Add dynamicBase property if it's different from the field name.

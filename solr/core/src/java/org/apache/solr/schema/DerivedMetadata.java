@@ -23,13 +23,16 @@ import static org.apache.solr.common.schema.SchemaMetadataVocabulary.ROLE_NEST_P
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.ROLE_ROOT;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.ROLE_UNIQUE_KEY;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.ROLE_VERSION;
+import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_COPIED_FROM;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_INTERNAL;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_NAMESPACE;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_PREFIX;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_PREFIXES;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_ROLE;
 
+import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.apache.solr.common.params.CommonParams;
@@ -37,8 +40,9 @@ import org.apache.solr.common.schema.SchemaMetadataVocabulary;
 import org.apache.solr.common.util.Utils;
 
 /**
- * The {@code solr:} metadata keys Solr derives for the schema and for the fields it uses itself.
- * They are never stored; see {@link SchemaMetadataVocabulary}.
+ * The {@code solr:} metadata keys Solr derives for the schema, for the fields it uses itself and
+ * for the fields that copyField rules fill. They are never stored; see {@link
+ * SchemaMetadataVocabulary}.
  */
 final class DerivedMetadata {
 
@@ -59,10 +63,17 @@ final class DerivedMetadata {
   /** Users choose and change the uniqueKey field, so it isn't internal. */
   private static final Map<String, Object> UNIQUE_KEY_ENTRIES = Map.of(SOLR_ROLE, ROLE_UNIQUE_KEY);
 
-  private static final List<String> KEYS = List.of(SOLR_ROLE, SOLR_INTERNAL, SOLR_PREFIXES);
+  private static final List<String> KEYS =
+      List.of(SOLR_ROLE, SOLR_INTERNAL, SOLR_COPIED_FROM, SOLR_PREFIXES);
 
   /** Names the derived keys in error messages. */
   static final String KEYS_DESCRIPTION = String.join(", ", KEYS);
+
+  /**
+   * Stands for any list in the entries that {@link #acceptedForField} returns. A field's copy
+   * sources can change without the field changing, so the list a client read may be out of date.
+   */
+  static final Object ANY_LIST = new Object();
 
   private DerivedMetadata() {}
 
@@ -77,7 +88,8 @@ final class DerivedMetadata {
   }
 
   /**
-   * Returns the derived entries of a field, empty if Solr doesn't use it itself.
+   * Returns the derived entries that depend only on a field's name, empty if Solr doesn't use the
+   * field itself.
    *
    * @param uniqueKeyFieldName name of the schema's {@code uniqueKey} field, may be null
    */
@@ -90,6 +102,32 @@ final class DerivedMetadata {
       return entries;
     }
     return fieldName.equals(uniqueKeyFieldName) ? UNIQUE_KEY_ENTRIES : Map.of();
+  }
+
+  /**
+   * Returns the derived entries of a field or dynamic field with the given copy sources.
+   *
+   * @param entries the entries that depend on the field's name, see {@link #forField}
+   * @param copySources names or patterns of the fields copied into it, may be empty
+   */
+  static Map<String, Object> withCopySources(
+      Map<String, Object> entries, Collection<String> copySources) {
+    return copySources.isEmpty() ? entries : with(entries, List.copyOf(copySources));
+  }
+
+  /**
+   * Returns the derived entries that Solr accepts, and drops, in the metadata of a field or dynamic
+   * field: those of {@link #forField}, and {@link SchemaMetadataVocabulary#SOLR_COPIED_FROM} with
+   * the value {@link #ANY_LIST}.
+   */
+  static Map<String, Object> acceptedForField(String fieldName, String uniqueKeyFieldName) {
+    return with(forField(fieldName, uniqueKeyFieldName), ANY_LIST);
+  }
+
+  private static Map<String, Object> with(Map<String, Object> entries, Object copiedFrom) {
+    Map<String, Object> result = new LinkedHashMap<>(entries);
+    result.put(SOLR_COPIED_FROM, copiedFrom);
+    return Collections.unmodifiableMap(result);
   }
 
   /**

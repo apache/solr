@@ -936,7 +936,7 @@ See xref:fields.adoc#field-metadata[Field Metadata].
 |Optional |Default: `false`
 |===
 +
-If `true` and `includeMetadata=true`, the metadata of the schema includes the `solr:prefix` key, and the fields that Solr uses itself get the `solr:role` and `solr:internal` keys that Solr derives; see xref:fields.adoc#keys-derived-by-solr[Keys Derived by Solr].
+If `true` and `includeMetadata=true`, the metadata of the schema includes the `solr:prefix` key, the fields that Solr uses itself get the `solr:role` and `solr:internal` keys that Solr derives, and the fields that copyField rules fill get `solr:copiedFrom`; see xref:fields.adoc#keys-derived-by-solr[Keys Derived by Solr].
 With `wt=schema.xml` this parameter is ignored, so that the output can be loaded as a schema file.
 
 ==== Retrieve Schema Response
@@ -1189,7 +1189,7 @@ See xref:fields.adoc#field-metadata[Field Metadata].
 |Optional |Default: `false`
 |===
 +
-If `true` and `includeMetadata=true`, the fields that Solr uses itself also get the `solr:role` and `solr:internal` keys that Solr derives; see xref:fields.adoc#keys-derived-by-solr[Keys Derived by Solr].
+If `true` and `includeMetadata=true`, the fields that Solr uses itself also get the `solr:role` and `solr:internal` keys that Solr derives, and the fields that copyField rules fill get `solr:copiedFrom`; see xref:fields.adoc#keys-derived-by-solr[Keys Derived by Solr].
 
 ==== List Fields Response
 

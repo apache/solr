@@ -48,7 +48,8 @@
 <schema name="example" version="1.7">
   <meta>
     <str name="dc:title">Solr techproducts sample schema</str>
-    <str name="dc:description">Schema of the techproducts sample data: electronics products, books and rich documents extracted with Solr Cell.</str>
+    <str name="dc:description">Schema of the techproducts sample data. Books have book in cat and currencies have currency in cat, manufacturers have compName_s, and rich documents are extracted with Solr Cell and have content_type.</str>
+    <arr name="dc:type"><str>product</str><str>book</str><str>manufacturer</str><str>currency</str><str>rich document</str></arr>
   </meta>
 
   <!-- attribute "name" is the name of this schema and is only used for display purposes.
@@ -151,6 +152,12 @@
    <field name="manu" type="text_gen_sort" indexed="true" stored="true" omitNorms="true" multiValued="false" useDocValuesAsStored="true">
      <meta><str name="dc:description">Name of the manufacturer of a product, for example Apache Software Foundation.</str></meta>
    </field>
+   <field name="manu_id_s" type="string" indexed="true" stored="true">
+     <meta>
+       <str name="dc:description">Id of the manufacturer of a product. The currency records also have one, but no matching manufacturer document.</str>
+       <str name="dc:relation">id of a manufacturer document in the same collection</str>
+     </meta>
+   </field>
    <field name="cat" type="string" indexed="true" stored="true" multiValued="true">
      <meta><str name="dc:description">Category labels of a product or book, for example electronics, memory, software or paperback.</str></meta>
    </field>
@@ -162,10 +169,18 @@
    </field>
 
    <field name="weight" type="pfloat" indexed="true" stored="true">
-     <meta><str name="dc:description">Weight of a product.</str></meta>
+     <meta>
+       <str name="dc:description">Weight of a product.</str>
+       <str name="dc:format">ounces, UCUM code [oz_av]</str>
+       <str name="dc:conformsTo">UCUM</str>
+     </meta>
    </field>
    <field name="price"  type="pfloat" indexed="true" stored="true">
-     <meta><str name="dc:description">Price of a product or book. The copyField into price_c also keeps it as an amount with a currency.</str></meta>
+     <meta>
+       <str name="dc:description">Price of a product or book. The copyField into price_c also keeps it as an amount with a currency.</str>
+       <str name="dc:format">US dollars, currency code USD</str>
+       <str name="dc:conformsTo">ISO 4217</str>
+     </meta>
    </field>
    <field name="popularity" type="pint" indexed="true" stored="true">
      <meta><str name="dc:description">Popularity of a product, as a whole number; the sample data uses 0 to 10, where a higher number is more popular.</str></meta>
@@ -218,7 +233,10 @@
      <meta><str name="dc:description">Address (URL) of a rich document, as extracted by Solr Cell.</str></meta>
    </field>
    <field name="content_type" type="string" indexed="true" stored="true" multiValued="true">
-     <meta><str name="dc:description">Content type (MIME type) of a rich document, taken from the HTTP headers of the incoming stream.</str></meta>
+     <meta>
+       <str name="dc:description">Content type (MIME type) of a rich document, taken from the HTTP headers of the incoming stream.</str>
+       <str name="dc:conformsTo">IANA media types (RFC 6838)</str>
+     </meta>
    </field>
    <field name="last_modified" type="pdate" indexed="true" stored="true">
      <meta>
@@ -361,6 +379,7 @@
      <meta>
        <str name="dc:description">Amount with a currency.</str>
        <str name="dc:format">amount,currency, for example 1000.00,EUR</str>
+       <str name="dc:conformsTo">ISO 4217 (currency code)</str>
        <arr name="dc:references"><str>currency.xml</str></arr>
      </meta>
    </dynamicField>
@@ -944,6 +963,7 @@
       <meta>
         <str name="dc:description">Monetary amount in a currency, converted with the exchange rates in currency.xml. Amounts without a currency use USD.</str>
         <str name="dc:format">amount,currency, for example 1000.00,EUR</str>
+        <str name="dc:conformsTo">ISO 4217 (currency code)</str>
         <arr name="dc:references"><str>currency.xml</str></arr>
       </meta>
     </fieldType>

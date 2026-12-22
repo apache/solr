@@ -328,7 +328,8 @@ public final class SchemaField extends FieldProperties implements IndexableField
    * Like {@link #create(String, FieldType, Map)}, for a field that Solr derives {@code solr:}
    * metadata for. The metadata may repeat the derived entries; other values for them are rejected.
    *
-   * @param derived the field's derived entries, see {@link IndexSchema#getDerivedMetadata(String)}
+   * @param derived the derived entries accepted for the field, see {@link
+   *     DerivedMetadata#acceptedForField(String, String)}
    */
   static SchemaField create(
       String name, FieldType ft, Map<String, ?> props, Map<String, Object> derived) {
