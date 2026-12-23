@@ -27,30 +27,42 @@ For example, if you are currently using Solr 10.1, you should review changes mad
 
 == API Changes
 
-=== V2 core sync and leader election
+[[v2-core-sync-and-rejoin]]
+=== V2 core sync and shard leader election
 
-Solr 11 removes two v2 commands.
-Send each request to the SolrCloud node that hosts the core.
+Solr 11 removes the `request-sync-shard` and `rejoin-leader-election` commands from the shared v2 paths.
+The v1 CoreAdmin actions remain available.
+Send each replacement request to the SolrCloud node that hosts the target core.
 
-* Replace the `request-sync-shard` command at `POST /api/cores/\{coreName}` with `POST /api/cores/\{coreName}/request-sync-shard` without a request body.
-Pass the optional `async` ID as a query parameter.
-The core must have an update log, so PULL replicas cannot be synced with this API.
-* Replace the `rejoin-leader-election` command at `POST /api/node` with `POST /api/node/rejoin-leader-election`.
-Send the fields directly in the JSON body, without the command wrapper.
-The `rejoinAtHead` and `async` fields are optional.
-For example, the following body uses the default `rejoinAtHead` value of `false`.
+* *Shard sync.* Replace the `request-sync-shard` command at `POST /api/cores/\{coreName}` with `POST /api/cores/\{coreName}/request-sync-shard`.
+Remove the request body.
+Keep the optional `async` ID in the query string, for example `?async=sync-42`.
+SolrJ callers can use `CoresApi.RequestSyncShard`.
+* *Election rejoin.* Replace the `rejoin-leader-election` command at `POST /api/node` with `POST /api/node/rejoin-leader-election`.
+Remove the command wrapper and send the fields directly in the JSON body.
+SolrJ callers can use `NodeApi.RejoinLeaderElection`.
+
+IMPORTANT: If you used `?async=rejoin-42` for election rejoin, move the ID into the JSON body.
+The new rejoin endpoint runs synchronously when the body omits `async`.
+
+This example requests an asynchronous rejoin and leaves `rejoinAtHead` at its default of `false`.
 
 [source,json]
 ----
 {
   "collection": "books",
   "coreNodeName": "core_node2",
-  "core": "books_shard1_replica_n1"
+  "core": "books_shard1_replica_n1",
+  "async": "rejoin-42"
 }
 ----
 
-Poll asynchronous requests on the same node.
-The v1 core-admin actions remain available.
+Poll this request with `GET /api/node/commands/rejoin-42` on the same node.
+Both endpoints return HTTP 404 for a missing core before queuing work.
+Sync returns HTTP 400 for a core without an update log, including a PULL replica.
+Rejoin returns HTTP 400 for a mismatched collection or replica ID, or a replica that cannot participate in elections.
+These errors leave no new task to poll.
+See xref:configuration-guide:v2-api.adoc#core-sync-and-rejoin[Core sync and shard leader election] for target selection and permissions.
 
 === V2 alias and collection snapshot responses
 

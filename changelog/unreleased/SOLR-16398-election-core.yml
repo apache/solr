@@ -1,4 +1,4 @@
-title: Migrate v2 core sync and leader election commands to JAX-RS and remove their old command-style routes
+title: Replace the v2 core sync and election rejoin commands with dedicated endpoints and generated SolrJ requests
 type: changed
 authors:
   - name: Nick Shanin

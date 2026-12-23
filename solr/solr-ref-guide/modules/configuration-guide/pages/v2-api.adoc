@@ -46,23 +46,48 @@ Following are some v2 API URL paths and path prefixes, along with some of the op
 |`/api/c/\{collectionName}/shards/\{shardName}` |Delete a shard, force leader election
 |`/api/c/\{collectionName}/shards/\{shardName}/\{replicaName}` |Delete a replica.
 |`/api/cores` |Create a core.
-|`/api/cores/\{coreName}` |Reload, rename, delete, and unload a core.
-|`/api/node` |Perform overseer operation, rejoin leader election.
+|`/api/cores/\{coreName}` |Reload, rename, delete, and unload a core. Request a shard sync.
+|`/api/node` |Perform an overseer operation, rejoin a shard leader election, and check the status of a core command.
 |`/api/cluster/nodes` |List live nodes.
 |`/api/cluster/properties` |List, get, set, and delete cluster properties.
 |`/api/cluster` |`POST` sets the cluster rate limiter.
 |===
 
-The core sync and leader election operations use the following v2 paths:
+[[core-sync-and-rejoin]]
+== Core sync and shard leader election
 
-* `POST /api/cores/\{coreName}/request-sync-shard`, with an optional `async` query parameter.
-The core must have an update log.
-* `POST /api/node/rejoin-leader-election`, with `collection`, `coreNodeName`, and `core` in the JSON body. The body also accepts `rejoinAtHead` and `async`.
+Send these requests to the SolrCloud node that hosts the target core.
+With rule-based authorization, both operations require `core-admin-edit`.
+If you used the old v2 commands, see the xref:upgrade-notes:major-changes-in-solr-11.adoc#v2-core-sync-and-rejoin[Solr 11 migration examples].
 
-Send the request and poll its asynchronous status on the SolrCloud node that hosts the core.
-The older command-style v2 forms, `request-sync-shard` at `/api/cores/\{coreName}` and `rejoin-leader-election` at `/api/node`, have been removed.
-Clients that use these forms must switch to the paths above.
-The v1 core-admin actions remain available.
+=== Request a shard sync
+
+Collection-level shard sync targets the shard leader.
+To follow that workflow, send `POST /api/cores/\{coreName}/request-sync-shard` to the leader's node with the leader's core name.
+Send no request body.
+For asynchronous execution, pass `async` as a query parameter.
+PULL replicas lack the update log that this operation requires.
+A completed sync task does not guarantee that every replica has recovered.
+
+=== Rejoin a shard leader election
+
+Send `POST /api/node/rejoin-leader-election` with the fields `collection`, `coreNodeName` and `core` in the JSON body.
+Use xref:deployment-guide:cluster-node-management.adoc#clusterstatus[cluster status] to identify the replica.
+For `coreNodeName`, use the replica's key in the shard's `replicas` map, such as `core_node2`.
+For `core`, use that replica's `core` value.
+The replica must be eligible to lead the shard.
+
+The optional `rejoinAtHead` field defaults to `false`.
+Set it to `true` to request a place at the front of the queue behind the current leader.
+This does not guarantee leadership.
+For asynchronous execution, include `async` in the JSON body.
+
+=== Check an asynchronous request
+
+Use the returned `requestid` to call `GET /api/node/commands/\{requestId}` on the same node.
+The node tracks these IDs locally and loses them when it restarts.
+With rule-based authorization, polling requires `core-admin-read`.
+See xref:coreadmin-api.adoc#coreadmin-requeststatus[CoreAdmin REQUESTSTATUS].
 
 == Invocation Examples
 
