@@ -22,7 +22,7 @@
 <config>
   <dataDir>${solr.data.dir:}</dataDir>
 
-  <directoryFactory name="DirectoryFactory" class="solr.StandardDirectoryFactory"/>
+  <directoryFactory class="solr.StandardDirectoryFactory"/>
 
   <schemaFactory class="ClassicIndexSchemaFactory"/>
 

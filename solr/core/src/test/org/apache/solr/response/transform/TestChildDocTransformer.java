@@ -66,6 +66,91 @@ public class TestChildDocTransformer extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void testEmptyIndex() {
+    // nothing to read beforehand for an empty page of an empty index
+    assertQ(
+        req(
+            "q",
+            "*:*",
+            "fl",
+            "*,[child parentFilter=\"subject:parentDocument\" childFilter=\"{!cache=false}title:foo\"]"),
+        "//*[@numFound='0']");
+  }
+
+  @Test
+  public void testUncachedChildFilterMatchesCachedChildFilter() throws Exception {
+    createSimpleIndex();
+    // without a parentFilter each doc's children are matched on their own, with one the page's are
+    for (String parentFilter : new String[] {"", " parentFilter=\"subject:parentDocument\""}) {
+      for (String filter : new String[] {"title:foo", "title:bar", "*:* -title:foo"}) {
+        for (String limit : new String[] {"", " limit=1"}) {
+          String rest = "\"" + parentFilter + limit + "]";
+          assertEquals(
+              filter + parentFilter + limit,
+              h.query(childFilterRequest("[child childFilter=\"" + filter + rest)),
+              h.query(childFilterRequest("[child childFilter=\"{!cache=false}" + filter + rest)));
+        }
+      }
+    }
+  }
+
+  @Test
+  public void testUncachedChildFilterOfARerankedDoc() throws Exception {
+    createSimpleIndex(); // children 2 to 7 of 1; title foo: 2, 4, 6
+    // the page is read beforehand only for an uncached childFilter; the children of a reranked doc
+    // are given its original score either way
+    assertQ(
+        rerankedChildrenRequest("title:foo"),
+        "count(/response/result/doc/doc/float[@name='originalScore()'])=3");
+    assertQ(
+        rerankedChildrenRequest("{!cache=false}title:foo"),
+        "count(/response/result/doc/doc/float[@name='originalScore()'])=3");
+    assertEquals(
+        h.query(rerankedChildrenRequest("title:foo")),
+        h.query(rerankedChildrenRequest("{!cache=false}title:foo")));
+  }
+
+  private static SolrQueryRequest rerankedChildrenRequest(String childFilter) {
+    return req(
+        "q",
+        "subject:parentDocument",
+        "rq",
+        "{!rerank reRankQuery=$rrq reRankDocs=10 reRankWeight=2}",
+        "rrq",
+        "id:1",
+        "fl",
+        "id,originalScore(),[child parentFilter=\"subject:parentDocument\" childFilter=\""
+            + childFilter
+            + "\" fl=id,originalScore()]");
+  }
+
+  @Test
+  public void testSortAndStartOfAnonymousChildren() throws Exception {
+    createSimpleIndex(); // children 2 to 7 of 1; title bar: 3, 5, 7
+    assertJQ(
+        req(
+            "q",
+            "id:1",
+            "fl",
+            "id, [child childFilter=\"title:bar\" sort=\"id desc\" start=1 limit=1 fl=id]"),
+        "/response/docs/[0]/_childDocuments_==[{'id':'5'}]");
+  }
+
+  private static SolrQueryRequest childFilterRequest(String transformer) {
+    return req(
+        "q",
+        "*:*",
+        "fq",
+        "subject:\"parentDocument\" ",
+        "fl",
+        "*," + transformer,
+        "wt",
+        "json",
+        "omitHeader",
+        "true");
+  }
+
+  @Test
   public void testAllParams() throws Exception {
     createSimpleIndex();
     testChildDoctransformerJSON();

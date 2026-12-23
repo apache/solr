@@ -72,7 +72,13 @@ public class PrometheusResponseWriter implements QueryResponseWriter {
   /** Write MetricSnapshots in Prometheus or OpenMetrics format */
   public void writeMetricSnapshots(
       OutputStream out, SolrQueryRequest request, MetricSnapshots snapshots) throws IOException {
-    if (writeOpenMetricsFormat(request)) {
+    writeMetricSnapshots(out, writeOpenMetricsFormat(request), snapshots);
+  }
+
+  /** Write MetricSnapshots in OpenMetrics format if {@code openMetrics}, else Prometheus */
+  public void writeMetricSnapshots(OutputStream out, boolean openMetrics, MetricSnapshots snapshots)
+      throws IOException {
+    if (openMetrics) {
       new OpenMetricsTextFormatWriter(false, true).write(out, snapshots);
     } else {
       new PrometheusTextFormatWriter(false).write(out, snapshots);

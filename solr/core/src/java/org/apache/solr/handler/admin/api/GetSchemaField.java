@@ -20,6 +20,7 @@ package org.apache.solr.handler.admin.api;
 import jakarta.inject.Inject;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.api.endpoint.GetSchemaApi;
 import org.apache.solr.client.api.model.SchemaGetDynamicFieldInfoResponse;
@@ -32,6 +33,7 @@ import org.apache.solr.client.api.model.SchemaListFieldsResponse;
 import org.apache.solr.common.MapWriter;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.SolrClassLoader;
+import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
@@ -39,6 +41,7 @@ import org.apache.solr.core.PluginInfo;
 import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.pkg.PackageListeningClassLoader;
 import org.apache.solr.schema.IndexSchema;
+import org.apache.solr.schema.SchemaMetadata;
 import org.apache.solr.security.PermissionNameProvider;
 
 /**
@@ -48,6 +51,7 @@ import org.apache.solr.security.PermissionNameProvider;
  *   <li>/fields
  *   <li>/fields/{fieldName}
  *   <li>/copyfields
+ *   <li>/copyfields/{sourceField}
  *   <li>/dynamicfields
  *   <li>/dynamicfields/{dynamicFieldName}
  *   <li>/fieldtypes
@@ -69,18 +73,21 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaListFieldsResponse listSchemaFields() {
+  public SchemaListFieldsResponse listSchemaFields(
+      Boolean includeMetadata, Boolean showSolrMetadata) {
     SchemaListFieldsResponse response = instantiateJerseyResponse(SchemaListFieldsResponse.class);
     final String realName = "fields";
 
-    response.fields = listAllFieldsOfType(realName, params);
+    response.fields =
+        listAllFieldsOfType(realName, withMetadataArgs(includeMetadata, showSolrMetadata));
 
     return response;
   }
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaGetFieldInfoResponse getFieldInfo(String fieldName) {
+  public SchemaGetFieldInfoResponse getFieldInfo(
+      String fieldName, Boolean includeMetadata, Boolean showSolrMetadata) {
     if (fieldName == null) {
       throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "Field name must not be null");
     }
@@ -88,7 +95,9 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
         instantiateJerseyResponse(SchemaGetFieldInfoResponse.class);
     final String realName = "fields";
 
-    SimpleOrderedMap<Object> fieldInfo = retrieveFieldInfoOfType(realName, fieldName, params);
+    SimpleOrderedMap<Object> fieldInfo =
+        retrieveFieldInfoOfType(
+            realName, fieldName, withMetadataArgs(includeMetadata, showSolrMetadata));
     if (fieldInfo != null) {
       response.fieldInfo = fieldInfo;
       return response;
@@ -110,19 +119,34 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaListDynamicFieldsResponse listDynamicFields() {
-    SchemaListDynamicFieldsResponse response =
-        instantiateJerseyResponse(SchemaListDynamicFieldsResponse.class);
-    final String realName = "dynamicfields";
+  public SchemaListCopyFieldsResponse listCopyFieldsBySource(String sourceField) {
+    SchemaListCopyFieldsResponse response =
+        instantiateJerseyResponse(SchemaListCopyFieldsResponse.class);
 
-    response.dynamicFields = listAllFieldsOfType(realName, params);
+    response.copyFields =
+        List.copyOf(indexSchema.getCopyFieldProperties(false, Set.of(sourceField), null));
 
     return response;
   }
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaGetDynamicFieldInfoResponse getDynamicFieldInfo(String dynamicFieldName) {
+  public SchemaListDynamicFieldsResponse listDynamicFields(
+      Boolean includeMetadata, Boolean showSolrMetadata) {
+    SchemaListDynamicFieldsResponse response =
+        instantiateJerseyResponse(SchemaListDynamicFieldsResponse.class);
+    final String realName = "dynamicfields";
+
+    response.dynamicFields =
+        listAllFieldsOfType(realName, withMetadataArgs(includeMetadata, showSolrMetadata));
+
+    return response;
+  }
+
+  @Override
+  @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
+  public SchemaGetDynamicFieldInfoResponse getDynamicFieldInfo(
+      String dynamicFieldName, Boolean includeMetadata, Boolean showSolrMetadata) {
     if (dynamicFieldName == null) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST, "Dynamic field name must not be null");
@@ -132,7 +156,8 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
     final String realName = "dynamicfields";
 
     SimpleOrderedMap<Object> dynamicFieldInfo =
-        retrieveFieldInfoOfType(realName, dynamicFieldName, params);
+        retrieveFieldInfoOfType(
+            realName, dynamicFieldName, withMetadataArgs(includeMetadata, showSolrMetadata));
     if (dynamicFieldInfo != null) {
       response.dynamicFieldInfo = dynamicFieldInfo;
       return response;
@@ -143,19 +168,22 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaListFieldTypesResponse listSchemaFieldTypes() {
+  public SchemaListFieldTypesResponse listSchemaFieldTypes(
+      Boolean includeMetadata, Boolean showSolrMetadata) {
     SchemaListFieldTypesResponse response =
         instantiateJerseyResponse(SchemaListFieldTypesResponse.class);
     final String realName = "fieldtypes";
 
-    response.fieldTypes = listAllFieldsOfType(realName, params);
+    response.fieldTypes =
+        listAllFieldsOfType(realName, withMetadataArgs(includeMetadata, showSolrMetadata));
 
     return response;
   }
 
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
-  public SchemaGetFieldTypeInfoResponse getFieldTypeInfo(String fieldTypeName) {
+  public SchemaGetFieldTypeInfoResponse getFieldTypeInfo(
+      String fieldTypeName, Boolean includeMetadata, Boolean showSolrMetadata) {
     if (fieldTypeName == null) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST, "Field type name must not be null");
@@ -166,13 +194,32 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
     final String realName = "fieldtypes";
 
     SimpleOrderedMap<Object> fieldTypeInfo =
-        retrieveFieldInfoOfType(realName, fieldTypeName, params);
+        retrieveFieldInfoOfType(
+            realName, fieldTypeName, withMetadataArgs(includeMetadata, showSolrMetadata));
     if (fieldTypeInfo != null) {
       response.fieldTypeInfo = fieldTypeInfo;
       return response;
     }
     throw new SolrException(
         SolrException.ErrorCode.NOT_FOUND, "No such field type [" + fieldTypeName + "]");
+  }
+
+  /**
+   * Returns {@link #params} with the given metadata arguments, when non-null, taking precedence
+   * over the same-named request parameters.
+   */
+  private SolrParams withMetadataArgs(Boolean includeMetadata, Boolean showSolrMetadata) {
+    if (includeMetadata == null && showSolrMetadata == null) {
+      return params;
+    }
+    final var overrides = new ModifiableSolrParams();
+    if (includeMetadata != null) {
+      overrides.set(SchemaMetadata.INCLUDE_METADATA, includeMetadata);
+    }
+    if (showSolrMetadata != null) {
+      overrides.set(SchemaMetadata.SHOW_SOLR_METADATA, showSolrMetadata);
+    }
+    return SolrParams.wrapDefaults(overrides, params);
   }
 
   private List<Object> listAllFieldsOfType(String realName, SolrParams params) {
@@ -225,6 +272,8 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
       NamedList<Object> nl = (NamedList<Object>) o;
       nl.forEach(
           (n, v) -> {
+            // Metadata is free-form user data, not plugin configuration.
+            if (SchemaMetadata.META.equals(n)) return;
             if (v instanceof NamedList || v instanceof List) insertPackageInfo(v);
           });
       Object v = nl.get("class");

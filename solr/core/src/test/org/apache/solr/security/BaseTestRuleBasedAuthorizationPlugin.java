@@ -22,6 +22,7 @@ import static org.apache.solr.common.util.Utils.getObjectByPath;
 import java.io.IOException;
 import java.io.StringReader;
 import java.security.Principal;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
@@ -567,6 +568,135 @@ public class BaseTestRuleBasedAuthorizationPlugin extends SolrTestCaseJ4 {
         customRules);
   }
 
+  @Test
+  public void testWildcardPathAppliesWhenExactPathPermissionDoesNotMatch() {
+    setUserRole("lister", "lister");
+    setUserRole("boss", "admin");
+    String listCollections =
+        "{name:list-collections, collection:null, path:'/admin/collections', params:{action:LIST}, role:lister}";
+    String adminAll = "{name:admin-all, collection:null, path:'/admin/*', role:admin}";
+
+    // Declaration order must not matter.
+    for (String[] permissions :
+        List.of(
+            new String[] {listCollections, adminAll}, new String[] {adminAll, listCollections})) {
+      setPermissions(permissions);
+      checkCollectionsAdminRequest("lister", "LIST", STATUS_OK);
+      checkCollectionsAdminRequest("lister", "DELETE", FORBIDDEN);
+      checkCollectionsAdminRequest("lister", "CREATE", FORBIDDEN);
+      checkCollectionsAdminRequest("boss", "DELETE", STATUS_OK);
+      checkCollectionsAdminRequest(null, "DELETE", PROMPT_FOR_CREDENTIALS);
+    }
+  }
+
+  @Test
+  public void testLongestWildcardPrefixIsCheckedFirst() {
+    setUserRole("lister", "lister");
+    setUserRole("boss", "admin");
+    setPermissions(
+        "{name:admin-all, collection:null, path:'/admin/*', role:admin}",
+        "{name:collections-all, collection:null, path:'/admin/collections/*', role:lister}");
+
+    checkAdminRequest("lister", "/admin/collections/foo", new CollectionsHandler(), STATUS_OK);
+    checkAdminRequest("lister", "/admin/cores", new CoreAdminHandler(), FORBIDDEN);
+    checkAdminRequest("boss", "/admin/cores", new CoreAdminHandler(), STATUS_OK);
+  }
+
+  @Test
+  public void testBareStarPathAppliesToAllPaths() {
+    setUserRole("lister", "lister");
+    setUserRole("boss", "admin");
+    setPermissions(
+        "{name:list-collections, collection:null, path:'/admin/collections', params:{action:LIST}, role:lister}",
+        "{name:lockdown, collection:null, path:'*', role:admin}");
+
+    checkCollectionsAdminRequest("lister", "LIST", STATUS_OK);
+    checkCollectionsAdminRequest("lister", "DELETE", FORBIDDEN);
+    checkAdminRequest("lister", "/admin/cores", new CoreAdminHandler(), FORBIDDEN);
+    checkAdminRequest("boss", "/admin/cores", new CoreAdminHandler(), STATUS_OK);
+  }
+
+  @Test
+  public void testWildcardMatchesOnPathSegmentBoundary() {
+    setUserRole("lister", "lister");
+    setPermissions(
+        "{name:open, collection:null, path:'/admin/c/*', role:null}",
+        "{name:admin-all, collection:null, path:'/admin/*', role:admin}");
+
+    checkAdminRequest("lister", "/admin/c", new CollectionsHandler(), STATUS_OK);
+    checkAdminRequest("lister", "/admin/c/x", new CollectionsHandler(), STATUS_OK);
+    checkAdminRequest("lister", "/admin/cores", new CoreAdminHandler(), FORBIDDEN);
+    checkAdminRequest("lister", "/admin", new CollectionsHandler(), FORBIDDEN);
+  }
+
+  @Test
+  public void testExactPathAlongsideWildcardWithSamePrefix() {
+    setUserRole("lister", "lister");
+    setPermissions(
+        "{name:admin-all, collection:null, path:'/admin/*', role:admin}",
+        "{name:admin-list, collection:null, path:'/admin', params:{action:LIST}, role:lister}");
+
+    checkAdminRequest("lister", "/admin", new CollectionsHandler(), "LIST", STATUS_OK);
+    checkAdminRequest("lister", "/admin", new CollectionsHandler(), "DELETE", FORBIDDEN);
+  }
+
+  @Test
+  public void testCollectionScopedWildcard() {
+    setUserRole("lister", "lister");
+    setPermissions(
+        "{name:mycoll-schema-read, collection:mycoll, path:'/schema', method:GET, role:lister}",
+        "{name:mycoll-all, collection:mycoll, path:'/*', role:admin}");
+
+    checkSchemaRequest("mycoll", "GET", STATUS_OK);
+    checkSchemaRequest("mycoll", "POST", FORBIDDEN);
+    checkSchemaRequest("othercoll", "POST", STATUS_OK);
+  }
+
+  private void checkSchemaRequest(String collection, String method, int expected) {
+    checkRules(
+        Map.of(
+            "resource",
+            "/schema",
+            "httpMethod",
+            method,
+            "userPrincipal",
+            "lister",
+            "requestType",
+            RequestType.UNKNOWN,
+            "collectionRequests",
+            collection,
+            "handler",
+            new SchemaHandler()),
+        expected);
+  }
+
+  private void setPermissions(String... permissions) {
+    List<Object> list = new ArrayList<>();
+    for (String p : permissions) list.add(Utils.fromJSONString(p));
+    rules.put("permissions", list);
+  }
+
+  private void checkCollectionsAdminRequest(String user, String action, int expected) {
+    checkAdminRequest(user, "/admin/collections", new CollectionsHandler(), action, expected);
+  }
+
+  private void checkAdminRequest(
+      String user, String resource, SolrRequestHandler handler, int expected) {
+    checkAdminRequest(user, resource, handler, "LIST", expected);
+  }
+
+  private void checkAdminRequest(
+      String user, String resource, SolrRequestHandler handler, String action, int expected) {
+    Map<String, Object> values = new HashMap<>();
+    values.put("resource", resource);
+    values.put("httpMethod", "GET");
+    values.put("requestType", RequestType.ADMIN);
+    values.put("handler", handler);
+    values.put("params", new MapSolrParams(Map.of("action", action)));
+    if (user != null) values.put("userPrincipal", user);
+    checkRules(values, expected);
+  }
+
   /*
    * RuleBasedAuthorizationPlugin handles requests differently based on whether the underlying handler implements
    * PermissionNameProvider or not.  If this test fails because UpdateRequestHandler stops implementing
@@ -809,8 +939,130 @@ public class BaseTestRuleBasedAuthorizationPlugin extends SolrTestCaseJ4 {
     assertEquals(0, permList.size());
   }
 
+  public void testDeleteByIdTwiceRemovesOnlyThatPermission() throws IOException {
+    Perms perms = new Perms();
+    perms.runCmd("{set-permission : {name: all, role: admin}}", true);
+    perms.runCmd("{set-permission : {name: read, role: dev}}", true);
+    perms.runCmd("{set-permission : {name: update, role: dev}}", true);
+    Object readId = perms.getVal("permissions[1]/id");
+    assertNotNull(readId);
+
+    perms.runCmd("{delete-permission : {id : '" + readId + "'}}", true);
+    perms.runCmd("{delete-permission : {id : '" + readId + "'}}", false);
+    assertEquals(
+        List.of("No such permission id: " + readId), perms.parsedCommands.get(0).getErrors());
+    assertEquals(List.of("all", "update"), perms.names());
+  }
+
+  public void testIdsSurviveRenumbering() throws IOException {
+    Perms perms = new Perms();
+    perms.runCmd("{set-permission : {name: read, role: a}}", true);
+    perms.runCmd("{set-permission : {name: update, role: a}}", true);
+    perms.runCmd("{set-permission : {name: config-edit, role: a}}", true);
+    Object updateId = perms.getVal("permissions[1]/id");
+    Object configId = perms.getVal("permissions[2]/id");
+
+    perms.runCmd("{delete-permission : 1}", true);
+    perms.runCmd("{set-permission : {name: schema-edit, role: a, before: 1}}", true);
+    assertEquals(List.of("schema-edit", "update", "config-edit"), perms.names());
+    Object schemaId = perms.getVal("permissions[0]/id");
+    assertNotNull(schemaId);
+    assertNotEquals(updateId, schemaId);
+    assertNotEquals(configId, schemaId);
+
+    perms.runCmd("{update-permission : {id: '" + configId + "', role: c}}", true);
+    perms.runCmd("{set-permission : {name: update, role: d, index: 2}}", true);
+    assertEquals(updateId, perms.getVal("permissions[1]/id"));
+    assertEquals("d", perms.getVal("permissions[1]/role"));
+    assertEquals(configId, perms.getVal("permissions[2]/id"));
+    assertEquals("c", perms.getVal("permissions[2]/role"));
+    assertEquals(3, perms.getVal("permissions[2]/index"));
+
+    perms.runCmd("{update-permission : {id: '" + configId + "', index: 2, role: e}}", false);
+    perms.runCmd("{update-permission : {id: nope, role: e}}", false);
+    assertEquals(List.of("No such permission id: nope"), perms.parsedCommands.get(0).getErrors());
+  }
+
+  public void testBackfilledIdsAreDeterministicAndUnique() throws IOException {
+    List<List<Object>> runs = new ArrayList<>();
+    for (int run = 0; run < 2; run++) {
+      Perms perms = new Perms();
+      List<Map<String, Object>> stored = new ArrayList<>();
+      stored.add(new HashMap<>(Map.of("name", "read", "role", "a")));
+      stored.add(new HashMap<>(Map.of("name", "update", "role", "a", "id", "dup")));
+      stored.add(new HashMap<>(Map.of("name", "read", "role", "a", "id", "dup")));
+      perms.conf.put("permissions", stored);
+      perms.runCmd("{update-permission : {index: 2, role: a}}", true);
+      runs.add(perms.permissions().stream().map(p -> p.get("id")).toList());
+    }
+    assertEquals(runs.get(0), runs.get(1));
+    assertEquals("dup", runs.get(0).get(1));
+    assertEquals(3, Set.copyOf(runs.get(0)).size());
+  }
+
+  public void testUpdateByIdWithPartialIndexes() throws IOException {
+    Perms perms = new Perms();
+    List<Map<String, Object>> stored = new ArrayList<>();
+    stored.add(new HashMap<>(Map.of("name", "read", "role", "a", "index", 1)));
+    stored.add(new HashMap<>(Map.of("name", "update", "role", "a", "id", "u1")));
+    stored.add(new HashMap<>(Map.of("name", "config-edit", "role", "a")));
+    perms.conf.put("permissions", stored);
+
+    perms.runCmd("{update-permission : {id: u1, role: b}}", true);
+    assertEquals(List.of("read", "update", "config-edit"), perms.names());
+    assertEquals("a", perms.getVal("permissions[0]/role"));
+    assertEquals("b", perms.getVal("permissions[1]/role"));
+    assertEquals("a", perms.getVal("permissions[2]/role"));
+  }
+
+  public void testZeroBasedIndexesStillWork() throws IOException {
+    Perms perms = new Perms();
+    List<Map<String, Object>> stored = new ArrayList<>();
+    stored.add(new HashMap<>(Map.of("name", "read", "role", "a", "index", 0)));
+    stored.add(new HashMap<>(Map.of("name", "update", "role", "a", "index", 1)));
+    perms.conf.put("permissions", stored);
+    perms.runCmd("{delete-permission : 0}", true);
+    assertEquals(List.of("update"), perms.names());
+  }
+
+  public void testReadModifyWriteKeepsId() throws IOException {
+    Perms perms = new Perms();
+    perms.runCmd("{set-permission : {name: read, role: a}}", true);
+    perms.runCmd("{set-permission : {name: update, role: a}}", true);
+    Object readId = perms.getVal("permissions[0]/id");
+
+    Map<String, Object> read = new HashMap<>(perms.permissions().get(0));
+    read.put("role", "b");
+    perms.runCmd(Utils.toJSONString(Map.of("update-permission", read)), true);
+    read.put("role", "c");
+    perms.runCmd(Utils.toJSONString(Map.of("set-permission", read)), true);
+    assertEquals(readId, perms.getVal("permissions[0]/id"));
+    assertEquals("c", perms.getVal("permissions[0]/role"));
+
+    read.put("index", 2);
+    perms.runCmd(Utils.toJSONString(Map.of("set-permission", read)), false);
+    read.remove("index");
+    perms.runCmd(Utils.toJSONString(Map.of("set-permission", read)), false);
+  }
+
+  public void testClientCannotSetId() throws IOException {
+    Perms perms = new Perms();
+    perms.runCmd("{set-permission : {name: read, role: a, id: mine}}", false);
+    assertEquals(List.of("'id' is assigned by Solr"), perms.parsedCommands.get(0).getErrors());
+  }
+
   static class Perms {
     Map<String, Object> conf = new HashMap<>();
+
+    @SuppressWarnings("unchecked")
+    List<Map<String, Object>> permissions() {
+      return (List<Map<String, Object>>) getVal("permissions");
+    }
+
+    List<Object> names() {
+      return permissions().stream().map(p -> p.get("name")).toList();
+    }
+
     ConfigEditablePlugin plugin = new RuleBasedAuthorizationPlugin();
     List<CommandOperation> parsedCommands;
 

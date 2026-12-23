@@ -20,19 +20,24 @@ package org.apache.solr.cli;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.UncheckedIOException;
 import java.net.Socket;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
+import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -40,6 +45,10 @@ import java.util.Map;
 import java.util.Scanner;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManagerFactory;
 import org.apache.commons.cli.CommandLine;
 import org.apache.commons.cli.Option;
 import org.apache.commons.cli.Options;
@@ -577,10 +586,6 @@ public class RunExampleTool extends ToolBase {
       String solrHomeArg,
       String exampleType)
       throws Exception {
-    if ("secure".equals(exampleType) && CLIUtils.isWindows()) {
-      throw new IllegalArgumentException(
-          "The secure example requires Unix or macOS; Windows is not supported.");
-    }
     serverDir = Path.of(serverDirArg);
     if (!Files.isDirectory(serverDir))
       throw new IllegalArgumentException(
@@ -651,14 +656,18 @@ public class RunExampleTool extends ToolBase {
       throw new IllegalArgumentException(
           "The secure example requires its own embedded ZooKeeper in SolrCloud mode.");
     }
-    if (start.host() != null
-        || start.jvmOpts() != null
-        || !start.extraArgs().isEmpty()
-        || params.scriptInputs() != null
-        || System.getenv("SOLR_DATA_HOME") != null) {
+    List<String> unsupported = new ArrayList<>();
+    if (start.host() != null) unsupported.add("--host");
+    if (start.jvmOpts() != null && !start.jvmOpts().isBlank()) unsupported.add("--jvm-opts");
+    if (!start.extraArgs().isEmpty()) unsupported.addAll(start.extraArgs());
+    if (params.scriptInputs() != null) unsupported.add("--script-inputs");
+    if (System.getenv("SOLR_DATA_HOME") != null) unsupported.add("SOLR_DATA_HOME");
+    if (!unsupported.isEmpty()) {
       throw new IllegalArgumentException(
-          "Unsupported argument provided.  'secure' example currently only supports: --solr-home,"
-              + " -p, --no-prompt, -m, or --force.");
+          "Unsupported argument provided: "
+              + String.join(", ", unsupported)
+              + ".  'secure' example currently only supports: --solr-home, -p, --no-prompt, -m,"
+              + " or --force.");
     }
     int port = params.basePort();
     String password = generateSecureExamplePassword();
@@ -667,7 +676,7 @@ public class RunExampleTool extends ToolBase {
         "Commands below use paths relative to "
             + serverDir.getParent().toAbsolutePath().normalize());
     Path tls = home.resolve("tls");
-    Path include = tls.resolve("solr.in.sh");
+    Path include = tls.resolve(CLIUtils.isWindows() ? "solr.in.cmd" : "solr.in.sh");
     String zkHost = "localhost:" + (port + 1000);
     Map<String, String> environment = new HashMap<>(EnvironmentUtils.getProcEnvironment());
     environment.put("SOLR_INCLUDE", include.toString());
@@ -690,9 +699,8 @@ public class RunExampleTool extends ToolBase {
           "");
     }
     resetSecureExampleHome(home, environment);
-    Files.setPosixFilePermissions(home, PosixFilePermissions.fromString("rwx------"));
-    Files.createDirectories(tls);
-    Files.setPosixFilePermissions(tls, PosixFilePermissions.fromString("rwx------"));
+    restrictToOwner(home);
+    restrictToOwner(Files.createDirectories(tls));
     for (String node : List.of("node1", "node2")) {
       Path nodeHome = Files.createDirectories(home.resolve(node).resolve("solr"));
       for (String file : List.of("solr.xml", "zoo.cfg")) {
@@ -701,135 +709,55 @@ public class RunExampleTool extends ToolBase {
     }
     writeSecureExampleFile(
         include,
-        String.format(
-            Locale.ROOT,
-            """
-            SOLR_ULIMIT_CHECKS=false
-            SOLR_HOST_BIND=127.0.0.1
-            SOLR_HOST_ADVERTISE=127.0.0.1
-            SOLR_PID_DIR=%s
-            SOLR_OPTS=%s
-            """,
-            secureExampleShellQuote(home.toString()),
-            secureExampleShellQuote("-Dsolr.security.allow.paths=" + home)));
+        includeSet("SOLR_ULIMIT_CHECKS", "false")
+            + includeSet("SOLR_HOST_BIND", "127.0.0.1")
+            + includeSet("SOLR_HOST_ADVERTISE", "127.0.0.1")
+            + includeSet("SOLR_PID_DIR", home.toString())
+            + includeSet("SOLR_OPTS", "-Dsolr.security.allow.paths=" + home));
+    HttpClient https = null;
     boolean ready = false;
     try {
       echo("\n");
       echo("1. Start both nodes.");
       startSecureNodes(params, home, environment, zkHost);
-      for (int nodePort : List.of(port, port + 1)) {
-        waitForSecureExample(
-            environment, tls, null, "http://localhost:" + nodePort + "/api/node/health");
+      try (HttpClient http =
+          HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()) {
+        waitForSecureNodes(http, "http", port, null, null, "/api/node/health");
       }
       stopSecureNodes(port, environment);
 
       echo("\n");
       echo("2. Generate a self-signed certificate and PKCS12 key and trust stores.");
-      String keytool = Path.of(EnvUtils.getProperty("java.home"), "bin", "keytool").toString();
-      runSecureCommand(
-          environment,
-          keytool,
-          "-genkeypair",
-          "-alias",
-          "solr-ssl",
-          "-keyalg",
-          "RSA",
-          "-keysize",
-          "2048",
-          "-validity",
-          "365",
-          "-dname",
-          "CN=localhost",
-          "-ext",
-          "SAN=DNS:localhost,IP:127.0.0.1",
-          "-storetype",
-          "PKCS12",
-          "-keystore",
-          tls.resolve("solr-ssl.keystore.p12").toString(),
-          "-storepass",
-          password,
-          "-keypass",
-          password);
-      runSecureCommand(
-          environment,
-          keytool,
-          "-exportcert",
-          "-rfc",
-          "-alias",
-          "solr-ssl",
-          "-keystore",
-          tls.resolve("solr-ssl.keystore.p12").toString(),
-          "-storetype",
-          "PKCS12",
-          "-storepass",
-          password,
-          "-file",
-          tls.resolve("cert.pem").toString());
-      runSecureCommand(
-          environment,
-          keytool,
-          "-importcert",
-          "-noprompt",
-          "-alias",
-          "solr-ssl",
-          "-file",
-          tls.resolve("cert.pem").toString(),
-          "-storetype",
-          "PKCS12",
-          "-keystore",
-          tls.resolve("solr-ssl.truststore.p12").toString(),
-          "-storepass",
-          password);
-      runSecureCommand(
-          environment,
-          "openssl",
-          "x509",
-          "-in",
-          tls.resolve("cert.pem").toString(),
-          "-noout",
-          "-subject",
-          "-dates");
+      X509Certificate certificate = SecureExampleCertificate.write(tls, password.toCharArray());
+      echo("subject=" + certificate.getSubjectX500Principal().getName());
+      echo("notBefore=" + certificate.getNotBefore().toInstant());
+      echo("notAfter=" + certificate.getNotAfter().toInstant());
+      https = secureExampleHttpClient(certificate);
+      String trustStore = tls.resolve("solr-ssl.truststore.p12").toString();
       Files.writeString(
           include,
-          String.format(
-              Locale.ROOT,
-              """
-              SOLR_SSL_ENABLED=true
-              SOLR_SSL_KEY_STORE=%s
-              SOLR_SSL_KEY_STORE_TYPE=PKCS12
-              SOLR_SSL_KEY_STORE_PASSWORD=%s
-              SOLR_SSL_TRUST_STORE=%s
-              SOLR_SSL_TRUST_STORE_TYPE=PKCS12
-              SOLR_SSL_TRUST_STORE_PASSWORD=%s
-              SOLR_SSL_CLIENT_TRUST_STORE=${SOLR_SSL_CLIENT_TRUST_STORE:-%s}
-              SOLR_SSL_CLIENT_TRUST_STORE_TYPE=PKCS12
-              SOLR_SSL_CLIENT_TRUST_STORE_PASSWORD=%s
-              SOLR_SSL_NEED_CLIENT_AUTH=false
-              SOLR_SSL_WANT_CLIENT_AUTH=false
-              SOLR_SSL_CHECK_PEER_NAME=true
-              """,
-              secureExampleShellQuote(tls.resolve("solr-ssl.keystore.p12").toString()),
-              secureExampleShellQuote(password),
-              secureExampleShellQuote(tls.resolve("solr-ssl.truststore.p12").toString()),
-              secureExampleShellQuote(password),
-              secureExampleShellQuote(tls.resolve("solr-ssl.truststore.p12").toString()),
-              secureExampleShellQuote(password)),
+          includeSet("SOLR_SSL_ENABLED", "true")
+              + includeSet("SOLR_SSL_KEY_STORE", tls.resolve("solr-ssl.keystore.p12").toString())
+              + includeSet("SOLR_SSL_KEY_STORE_TYPE", "PKCS12")
+              + includeSet("SOLR_SSL_KEY_STORE_PASSWORD", password)
+              + includeSet("SOLR_SSL_TRUST_STORE", trustStore)
+              + includeSet("SOLR_SSL_TRUST_STORE_TYPE", "PKCS12")
+              + includeSet("SOLR_SSL_TRUST_STORE_PASSWORD", password)
+              + includeSetIfUnset("SOLR_SSL_CLIENT_TRUST_STORE", trustStore)
+              + includeSet("SOLR_SSL_CLIENT_TRUST_STORE_TYPE", "PKCS12")
+              + includeSet("SOLR_SSL_CLIENT_TRUST_STORE_PASSWORD", password)
+              + includeSet("SOLR_SSL_NEED_CLIENT_AUTH", "false")
+              + includeSet("SOLR_SSL_WANT_CLIENT_AUTH", "false")
+              + includeSet("SOLR_SSL_CHECK_PEER_NAME", "true"),
           StandardOpenOption.APPEND);
       for (String file : List.of("solr-ssl.keystore.p12", "solr-ssl.truststore.p12")) {
-        Files.setPosixFilePermissions(
-            tls.resolve(file), PosixFilePermissions.fromString("rw-------"));
+        restrictToOwner(tls.resolve(file));
       }
 
       echo("\n");
       echo("3. Restart both nodes with HTTPS and verify the certificate.");
       startSecureNodes(params, home, environment, zkHost);
-      for (int nodePort : List.of(port, port + 1)) {
-        waitForSecureExample(
-            environment,
-            tls,
-            "admin:" + password,
-            "https://localhost:" + nodePort + "/api/node/health");
-      }
+      waitForSecureNodes(https, "https", port, "admin", password, "/api/node/health");
       echo("\n");
       echo("\n");
       echo(
@@ -848,13 +776,12 @@ public class RunExampleTool extends ToolBase {
           "-z",
           zkHost);
       waitForSecureExample(
-          environment, tls, "admin:" + password, "https://localhost:" + port + "/api/node/health");
+          https, "admin", password, secureExampleUrl("https", port, "/api/node/health"));
       secureExampleRequest(
-          environment,
-          tls,
-          port,
+          https,
+          "admin",
           password,
-          "/api/cluster/security/authentication",
+          secureExampleUrl("https", port, "/api/cluster/security/authentication"),
           String.format(
               Locale.ROOT,
               """
@@ -868,11 +795,10 @@ public class RunExampleTool extends ToolBase {
               password,
               password));
       secureExampleRequest(
-          environment,
-          tls,
-          port,
+          https,
+          "admin",
           password,
-          "/api/cluster/security/authorization",
+          secureExampleUrl("https", port, "/api/cluster/security/authorization"),
           """
           {
             "update-permission": {"index": 9, "role": ["admin", "search"]},
@@ -906,29 +832,19 @@ public class RunExampleTool extends ToolBase {
               + "-DzkCredentialsProvider=org.apache.solr.common.cloud.DigestZkCredentialsProvider "
               + "-DzkACLProvider=org.apache.solr.common.cloud.DigestZkACLProvider ";
       String zkSettings =
-          String.format(
-              Locale.ROOT,
-              """
-
-              SOLR_ZK_CREDS_AND_ACLS=%s
-              SOLR_OPTS="$SOLR_OPTS $SOLR_ZK_CREDS_AND_ACLS"
-              """,
-              secureExampleShellQuote(zkOptions + "-DzkDigestCredentialsFile=" + credentials));
+          "\n"
+              + includeSet(
+                  "SOLR_ZK_CREDS_AND_ACLS", zkOptions + "-DzkDigestCredentialsFile=" + credentials)
+              + includeAppendToSolrOpts("SOLR_ZK_CREDS_AND_ACLS");
       Files.writeString(include, zkSettings, StandardOpenOption.APPEND);
       echo("Added ZooKeeper settings to " + secureExampleDisplayArgument(include.toString()) + ":");
       echo(zkSettings.strip());
       stopSecureNodes(port, environment);
       startSecureNodes(params, home, environment, zkHost);
-      for (int nodePort : List.of(port, port + 1)) {
-        waitForSecureExample(
-            environment,
-            tls,
-            "admin:" + password,
-            "https://localhost:" + nodePort + "/api/node/health");
-      }
+      waitForSecureNodes(https, "https", port, "admin", password, "/api/node/health");
       runSecureCommand(environment, script, "zk", "updateacls", "/", "-z", zkHost);
       Map<String, String> adminEnvironment = new HashMap<>(environment);
-      adminEnvironment.put("SOLR_INCLUDE", "/dev/null");
+      adminEnvironment.put("SOLR_INCLUDE", noInclude(home));
       adminEnvironment.put(
           "SOLR_ZK_CREDS_AND_ACLS",
           zkOptions + "-DzkDigestUsername=zk-admin -DzkDigestPassword=" + password);
@@ -966,9 +882,19 @@ public class RunExampleTool extends ToolBase {
           "index:" + password,
           "--solr-url",
           "https://localhost:" + port,
-          exampleDir.resolve("exampledocs/*.xml").toAbsolutePath().toString());
+          "--filetypes",
+          "xml",
+          exampleDir.resolve("exampledocs").toAbsolutePath().toString());
+      waitForSecureNodes(
+          https,
+          "https",
+          port,
+          "search",
+          password,
+          "/api/collections/techproducts/select?q=*:*&rows=0&shards.tolerant=false");
       ready = true;
     } finally {
+      if (https != null) https.close();
       if (!ready) {
         echo(
             "Setup failed. See "
@@ -982,15 +908,6 @@ public class RunExampleTool extends ToolBase {
           }
         }
       }
-    }
-    for (int nodePort : List.of(port, port + 1)) {
-      waitForSecureExample(
-          environment,
-          tls,
-          "search:" + password,
-          "https://localhost:"
-              + nodePort
-              + "/api/collections/techproducts/select?q=*:*&rows=0&shards.tolerant=false");
     }
     echo("\n\n");
     echo(
@@ -1009,15 +926,9 @@ public class RunExampleTool extends ToolBase {
             + password
             + ".");
     echo("Configuration: " + secureExampleDisplayArgument(include.toString()));
-    echo(
-        "Check status: SOLR_INCLUDE='"
-            + secureExampleDisplayArgument(include.toString())
-            + "' ./bin/solr status");
+    echo("Check status: " + secureExampleScriptHint(include, "status"));
     echo("\n");
-    echo(
-        "Stop nodes: SOLR_INCLUDE='"
-            + secureExampleDisplayArgument(include.toString())
-            + "' ./bin/solr stop --all ");
+    echo("Stop nodes: " + secureExampleScriptHint(include, "stop --all"));
     echo("\n");
     echo(
         "See the Securing Solr tutorial for the individual commands and inter-node trust exercise.");
@@ -1027,7 +938,7 @@ public class RunExampleTool extends ToolBase {
       throws IOException {
     echo("Resetting the secure example in " + secureExampleDisplayArgument(home.toString()));
     Map<String, String> stopEnvironment = new HashMap<>(environment);
-    stopEnvironment.put("SOLR_INCLUDE", "/dev/null");
+    stopEnvironment.put("SOLR_INCLUDE", noInclude(home));
     runSecureCommand(stopEnvironment, script, "stop", "--all");
     PathUtils.deleteDirectory(home);
     Files.createDirectories(home);
@@ -1082,73 +993,189 @@ public class RunExampleTool extends ToolBase {
   }
 
   private void writeSecureExampleFile(Path file, String content) throws IOException {
-    if (!Files.exists(file))
-      Files.createFile(
-          file, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+    if (!Files.exists(file)) {
+      if (supportsPosix(file)) {
+        Files.createFile(
+            file,
+            PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+      } else {
+        Files.createFile(file);
+      }
+    }
     Files.writeString(file, content);
   }
 
-  private void secureExampleRequest(
-      Map<String, String> environment, Path tls, int port, String password, String api, String json)
-      throws IOException {
-    runSecureCommand(
-        environment,
-        "curl",
-        "--silent",
-        "--show-error",
-        "--fail",
-        "--cacert",
-        tls.resolve("cert.pem").toString(),
-        "--user",
-        "admin:" + password,
-        "-H",
-        "Content-Type: application/json",
-        "--data-binary",
-        json,
-        "https://localhost:" + port + api);
+  private static boolean supportsPosix(Path path) {
+    return path.getFileSystem().supportedFileAttributeViews().contains("posix");
   }
 
-  private void waitForSecureExample(
-      Map<String, String> environment, Path tls, String credentials, String url) throws Exception {
-    List<String> command = new ArrayList<>(List.of("curl", "--silent", "--show-error", "--fail"));
-    if (url.startsWith("https://")) {
-      command.addAll(List.of("--cacert", tls.resolve("cert.pem").toString()));
+  /** Restricts a file or directory to its owner where the file system has POSIX permissions. */
+  private static void restrictToOwner(Path path) throws IOException {
+    if (supportsPosix(path)) {
+      Files.setPosixFilePermissions(
+          path,
+          PosixFilePermissions.fromString(Files.isDirectory(path) ? "rwx------" : "rw-------"));
     }
-    if (credentials != null) command.addAll(List.of("--user", credentials));
-    command.add(url);
-    new TimeOut(60, TimeUnit.SECONDS, TimeSource.NANO_TIME)
-        .waitFor(
-            "Timed out waiting for " + url,
-            () -> {
-              try {
-                runSecureCommand(environment, command.toArray(String[]::new));
-                return true;
-              } catch (ExecuteException e) {
-                return false;
-              } catch (IOException e) {
-                throw new UncheckedIOException(e);
-              }
-            });
+  }
+
+  /** An include-file assignment in {@code solr.in.cmd} or {@code solr.in.sh} syntax. */
+  private static String includeSet(String name, String value) {
+    return CLIUtils.isWindows()
+        ? "set " + name + "=" + value + "\n"
+        : name + "=" + secureExampleShellQuote(value) + "\n";
+  }
+
+  /** Like {@link #includeSet}, but keeps a value already set in the environment. */
+  private static String includeSetIfUnset(String name, String value) {
+    return CLIUtils.isWindows()
+        ? "if not defined " + name + " set " + name + "=" + value + "\n"
+        : name + "=${" + name + ":-" + secureExampleShellQuote(value) + "}\n";
+  }
+
+  private static String includeAppendToSolrOpts(String name) {
+    return CLIUtils.isWindows()
+        ? "set SOLR_OPTS=%SOLR_OPTS% %" + name + "%\n"
+        : "SOLR_OPTS=\"$SOLR_OPTS $" + name + "\"\n";
+  }
+
+  /**
+   * A {@code SOLR_INCLUDE} value that loads no include file: both {@code bin/solr} and {@code
+   * solr.cmd} skip a path that does not exist, whereas an empty value falls back to the default
+   * include file.
+   */
+  private static String noInclude(Path home) {
+    return home.resolve("no-include").toString();
+  }
+
+  private String secureExampleScriptHint(Path include, String arguments) {
+    String file = secureExampleDisplayArgument(include.toString());
+    return CLIUtils.isWindows()
+        ? "set \"SOLR_INCLUDE=" + file + "\" && bin\\solr.cmd " + arguments
+        : "SOLR_INCLUDE='" + file + "' ./bin/solr " + arguments;
+  }
+
+  /** An HTTP client that trusts only the secure example's generated certificate. */
+  private static HttpClient secureExampleHttpClient(X509Certificate certificate)
+      throws GeneralSecurityException, IOException {
+    TrustManagerFactory trust =
+        TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+    trust.init(SecureExampleCertificate.trustStore(certificate));
+    SSLContext ssl = SSLContext.getInstance("TLS");
+    ssl.init(null, trust.getTrustManagers(), null);
+    return HttpClient.newBuilder().sslContext(ssl).connectTimeout(Duration.ofSeconds(10)).build();
+  }
+
+  /**
+   * A URL on one of the secure example's nodes. Uses {@code 127.0.0.1}, which the nodes bind to,
+   * rather than {@code localhost}, which may resolve to {@code ::1} first; {@link HttpClient} does
+   * not fall back to the next address.
+   */
+  private static String secureExampleUrl(String scheme, int port, String path) {
+    return scheme + "://127.0.0.1:" + port + path;
+  }
+
+  private void secureExampleRequest(
+      HttpClient client, String user, String password, String url, String json) throws Exception {
+    echo("\nPOST " + url + " (as " + user + ")\n" + json.strip().replace(password, "********"));
+    HttpResponse<String> response =
+        client.send(
+            secureExampleHttpRequest(url, user, password)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json))
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+    if (response.statusCode() / 100 != 2) {
+      throw new IOException(
+          "Secure example request to "
+              + url
+              + " failed: HTTP "
+              + response.statusCode()
+              + "\n"
+              + response.body());
+    }
+  }
+
+  /** Waits for {@code path} to answer with a 2xx on both nodes. */
+  private void waitForSecureNodes(
+      HttpClient client, String scheme, int port, String user, String password, String path)
+      throws Exception {
+    for (int nodePort : List.of(port, port + 1)) {
+      waitForSecureExample(client, user, password, secureExampleUrl(scheme, nodePort, path));
+    }
+  }
+
+  private void waitForSecureExample(HttpClient client, String user, String password, String url)
+      throws Exception {
+    echo("\nGET " + url + (user == null ? "" : " (as " + user + ")"));
+    HttpRequest request = secureExampleHttpRequest(url, user, password).GET().build();
+    AtomicReference<String> lastFailure = new AtomicReference<>("no response");
+    try {
+      new TimeOut(60, TimeUnit.SECONDS, TimeSource.NANO_TIME)
+          .waitFor(
+              "Timed out waiting for " + url,
+              () -> {
+                try {
+                  int status =
+                      client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
+                  lastFailure.set("HTTP " + status);
+                  return status / 100 == 2;
+                } catch (IOException e) {
+                  lastFailure.set(e.toString());
+                  return false;
+                } catch (InterruptedException e) {
+                  Thread.currentThread().interrupt();
+                  throw new RuntimeException(e);
+                }
+              });
+    } catch (TimeoutException e) {
+      throw new TimeoutException(e.getMessage() + "; last failure: " + lastFailure.get());
+    }
+  }
+
+  private static HttpRequest.Builder secureExampleHttpRequest(
+      String url, String user, String password) {
+    HttpRequest.Builder request =
+        HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(30));
+    if (user != null) {
+      String credentials = user + ":" + password;
+      request.header(
+          "Authorization",
+          "Basic "
+              + Base64.getEncoder().encodeToString(credentials.getBytes(StandardCharsets.UTF_8)));
+    }
+    return request;
   }
 
   private String secureExampleDisplayArgument(String argument) {
-    String installPrefix = serverDir.getParent().toAbsolutePath().normalize() + "/";
+    String separator = serverDir.getFileSystem().getSeparator();
+    String installPrefix = serverDir.getParent().toAbsolutePath().normalize() + separator;
     return argument.startsWith(installPrefix)
-        ? "./" + argument.substring(installPrefix.length())
+        ? "." + separator + argument.substring(installPrefix.length())
         : argument;
   }
 
   private void runSecureCommand(Map<String, String> environment, String... arguments)
       throws IOException {
-    var command = new org.apache.commons.exec.CommandLine(arguments[0]);
-    command.addArguments(Arrays.copyOfRange(arguments, 1, arguments.length), false);
     echo(
         "\n"
             + String.join(
                 " ", Arrays.stream(arguments).map(this::secureExampleDisplayArgument).toList()));
-    int result = executor.execute(command, environment);
-    if (result != 0)
-      throw new ExecuteException("Secure example command failed: " + arguments[0], result);
+    // Waits for the command itself only: on Windows, the Solr node that solr.cmd starts keeps
+    // inherited output pipes open, so waiting for them to close (as commons-exec does) never ends.
+    ProcessBuilder builder = new ProcessBuilder(arguments).inheritIO();
+    builder.environment().clear();
+    builder.environment().putAll(environment);
+    int result;
+    try {
+      result = builder.start().waitFor();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IOException(e);
+    }
+    if (result != 0) {
+      throw new IOException(
+          "Secure example command failed with exit code " + result + ": " + arguments[0]);
+    }
   }
 
   void runExample(RunExampleParams params) throws Exception {

@@ -207,10 +207,10 @@ public sealed class NamedList<T>
    * @return the value at the index removed
    */
   public T remove(int idx) {
-    int index = (idx << 1);
-    nvPairs.remove(index);
-    @SuppressWarnings("unchecked")
-    T result = (T) nvPairs.remove(index); // same index, as things shifted in previous remove
+    int index = idx << 1;
+    T result = (T) nvPairs.get(index + 1);
+    // remove name/value pair with a single shift
+    nvPairs.subList(index, index + 2).clear();
     return result;
   }
 
@@ -325,23 +325,24 @@ public sealed class NamedList<T>
 
   @SuppressWarnings("rawtypes")
   public Map asMap(int maxDepth) {
-    LinkedHashMap result = new LinkedHashMap<>();
+    LinkedHashMap result = CollectionUtil.newLinkedHashMap(size());
     for (int i = 0; i < size(); i++) {
       Object val = getVal(i);
       if (val instanceof NamedList && maxDepth > 0) {
         // the maxDepth check is to avoid stack overflow due to infinite recursion
         val = ((NamedList) val).asMap(maxDepth - 1);
       }
-      Object old = result.put(getName(i), val);
+      String name = getName(i);
+      Object old = result.put(name, val);
       if (old != null) {
         if (old instanceof List list) {
           list.add(val);
-          result.put(getName(i), old);
+          result.put(name, old);
         } else {
           ArrayList l = new ArrayList<>();
           l.add(old);
           l.add(val);
-          result.put(getName(i), l);
+          result.put(name, l);
         }
       }
     }
@@ -354,7 +355,7 @@ public sealed class NamedList<T>
    * retained as such in arrays/lists but otherwise will NPE.
    */
   public SolrParams toSolrParams() {
-    HashMap<String, String[]> map = new HashMap<>();
+    HashMap<String, String[]> map = CollectionUtil.newHashMap(size());
     for (int i = 0; i < this.size(); i++) {
       String name = this.getName(i);
       Object val = this.getVal(i);

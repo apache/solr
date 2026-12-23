@@ -1,0 +1,9 @@
+title: >
+  bin/solr start -e secure no longer requires OpenSSL or curl; it generates its certificate with
+  BouncyCastle and makes its HTTP requests in Java
+type: changed
+authors:
+  - name: Eric Pugh
+links:
+  - name: SOLR-18753
+    url: https://issues.apache.org/jira/browse/SOLR-18753

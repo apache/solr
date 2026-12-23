@@ -69,7 +69,7 @@ public class FloatPointField extends PointField implements FloatValueFieldType {
     } else {
       actualMin = parseFloatFromUser(field.getName(), min);
       if (!minInclusive) {
-        if (actualMin == Float.POSITIVE_INFINITY) return new MatchNoDocsQuery();
+        if (actualMin == Float.POSITIVE_INFINITY) return MatchNoDocsQuery.INSTANCE;
         actualMin = FloatPoint.nextUp(actualMin);
       }
     }
@@ -78,7 +78,7 @@ public class FloatPointField extends PointField implements FloatValueFieldType {
     } else {
       actualMax = parseFloatFromUser(field.getName(), max);
       if (!maxInclusive) {
-        if (actualMax == Float.NEGATIVE_INFINITY) return new MatchNoDocsQuery();
+        if (actualMax == Float.NEGATIVE_INFINITY) return MatchNoDocsQuery.INSTANCE;
         actualMax = FloatPoint.nextDown(actualMax);
       }
     }

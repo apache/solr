@@ -1,0 +1,10 @@
+title: >
+  CloudSolrClient no longer fails with a ClassCastException when the server reports stale collection state
+  on a request parsed as JSON, such as with JsonMapResponseParser; it refreshes the collection state instead.
+type: fixed
+authors:
+  - name: Eric Pugh
+    nick: epugh
+links:
+  - name: PR#5448
+    url: https://github.com/apache/solr/pull/5448
