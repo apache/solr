@@ -35,23 +35,23 @@ public class SchemaHandlerTest extends SolrTestCase {
   }
 
   @Test
-  public void testCopyWarningsAppendsToExistingWarnings() {
+  public void testSquashWithWarningsAppendsToExistingWarnings() {
     final var rsp = new SolrQueryResponse();
     rsp.addResponseHeader(new SimpleOrderedMap<>());
 
-    SchemaHandler.copyWarnings(v2Response(null), rsp);
+    SchemaHandler.squashWithWarnings(rsp, v2Response(null));
     assertNull(rsp.getResponseHeader().get("warnings"));
 
-    SchemaHandler.copyWarnings(v2Response("first"), rsp);
-    SchemaHandler.copyWarnings(v2Response("second"), rsp);
+    SchemaHandler.squashWithWarnings(rsp, v2Response("first"));
+    SchemaHandler.squashWithWarnings(rsp, v2Response("second"));
     assertEquals(List.of(List.of("first", "second")), rsp.getResponseHeader().getAll("warnings"));
   }
 
   @Test
-  public void testCopyWarningsWithoutResponseHeader() {
+  public void testSquashWithWarningsWithoutResponseHeader() {
     final var rsp = new SolrQueryResponse();
     assertNull(rsp.getResponseHeader());
-    SchemaHandler.copyWarnings(v2Response("warning"), rsp);
+    SchemaHandler.squashWithWarnings(rsp, v2Response("warning"));
     assertNull(rsp.getResponseHeader());
   }
 }

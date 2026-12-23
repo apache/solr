@@ -33,7 +33,6 @@ import org.apache.solr.client.api.model.SchemaListCopyFieldsResponse;
 import org.apache.solr.client.api.model.SchemaListDynamicFieldsResponse;
 import org.apache.solr.client.api.model.SchemaListFieldTypesResponse;
 import org.apache.solr.client.api.model.SchemaListFieldsResponse;
-import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.common.MapWriter;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.SolrClassLoader;
@@ -121,7 +120,7 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
     SimpleOrderedMap<Object> fieldInfo = retrieveFieldInfoOfType(realName, fieldName, fieldParams);
     if (fieldInfo != null) {
       response.fieldInfo = fieldInfo;
-      addWarning(response, warning);
+      appendWarnings(response.responseHeader.unknownProperties(), warning);
       return response;
     }
     throw notFound("No such field [" + fieldName + "]", warning);
@@ -192,7 +191,7 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
                 dynamicFieldName, withMetadataArgs(includeMetadata, showSolrMetadata)));
     if (dynamicFieldInfo != null) {
       response.dynamicFieldInfo = dynamicFieldInfo;
-      addWarning(response, warning);
+      appendWarnings(response.responseHeader.unknownProperties(), warning);
       return response;
     }
     throw notFound("No such dynamic field [" + dynamicFieldName + "]", warning);
@@ -277,18 +276,24 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
     return FIELD_LIST_SEPARATOR.matcher(name).find();
   }
 
-  /** Appends the warning, if not null, to those already in the response header. */
-  static void addWarning(SolrJerseyResponse response, String warning) {
-    if (warning == null) {
+  /**
+   * Appends to the warnings already in a response header. Does nothing if either argument is null.
+   *
+   * @param warnings one warning or a collection of them
+   */
+  public static void appendWarnings(Map<String, Object> header, Object warnings) {
+    if (header == null || warnings == null) {
       return;
     }
-    final var warnings = new ArrayList<Object>();
-    if (response.responseHeader.unknownProperties().get(WARNINGS)
-        instanceof Collection<?> existing) {
-      warnings.addAll(existing);
+    final var merged = new ArrayList<Object>();
+    for (Object value : new Object[] {header.get(WARNINGS), warnings}) {
+      if (value instanceof Collection<?> collection) {
+        merged.addAll(collection);
+      } else if (value != null) {
+        merged.add(value);
+      }
     }
-    warnings.add(warning);
-    response.responseHeader.setUnknownProperty(WARNINGS, warnings);
+    header.put(WARNINGS, merged);
   }
 
   private static SolrException notFound(String message, String warning) {

@@ -158,15 +158,14 @@ public class GetSchemaFieldsAPITest extends SolrTestCaseJ4 {
   }
 
   @Test
-  public void testAddWarningKeepsExistingWarnings() {
-    final var response = new SolrJerseyResponse();
-    GetSchemaField.addWarning(response, null);
-    assertNull(response.responseHeader.unknownProperties().get("warnings"));
+  public void testAppendWarningsKeepsExistingWarnings() {
+    final var header = new SolrJerseyResponse().responseHeader.unknownProperties();
+    GetSchemaField.appendWarnings(header, null);
+    assertNull(header.get("warnings"));
 
-    GetSchemaField.addWarning(response, "first");
-    GetSchemaField.addWarning(response, "second");
-    assertEquals(
-        List.of("first", "second"), response.responseHeader.unknownProperties().get("warnings"));
+    GetSchemaField.appendWarnings(header, "first");
+    GetSchemaField.appendWarnings(header, "second");
+    assertEquals(List.of("first", "second"), header.get("warnings"));
   }
 
   private static void assertSplitNameWarning(String name, SolrJerseyResponse response) {

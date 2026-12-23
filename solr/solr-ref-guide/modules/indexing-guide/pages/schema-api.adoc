@@ -1147,6 +1147,7 @@ The options are `json` or `xml`.
 +
 Comma- or space-separated list of one or more fields to return.
 If not specified, all fields will be returned by default.
+Ignored if the `fieldname` path parameter is used.
 
 `includeDynamic`::
 +

@@ -25,7 +25,6 @@ import static org.apache.solr.schema.IndexSchema.SchemaProps.Handler.FIELD_TYPES
 import io.opentelemetry.api.common.Attributes;
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -223,11 +222,10 @@ public class SchemaHandler extends RequestHandlerBase
                 case "fields":
                   {
                     if (parts.size() > 2) {
-                      final var response =
+                      squashWithWarnings(
+                          rsp,
                           new GetSchemaField(req.getSchema(), req.getParams())
-                              .getFieldInfo(parts.get(2), null, null, null);
-                      V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, response);
-                      copyWarnings(response, rsp);
+                              .getFieldInfo(parts.get(2), null, null, null));
                     } else {
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
@@ -245,11 +243,10 @@ public class SchemaHandler extends RequestHandlerBase
                 case "dynamicfields":
                   {
                     if (parts.size() > 2) {
-                      final var response =
+                      squashWithWarnings(
+                          rsp,
                           new GetSchemaField(req.getSchema(), req.getParams())
-                              .getDynamicFieldInfo(parts.get(2), null, null);
-                      V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, response);
-                      copyWarnings(response, rsp);
+                              .getDynamicFieldInfo(parts.get(2), null, null));
                     } else {
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
@@ -288,25 +285,12 @@ public class SchemaHandler extends RequestHandlerBase
     }
   }
 
-  /** Appends the warnings in a v2 response header, if any, to those in the v1 response header. */
-  static void copyWarnings(SolrJerseyResponse from, SolrQueryResponse to) {
-    final var header = to.getResponseHeader();
-    if (header == null
-        || !(from.responseHeader.unknownProperties().get(GetSchemaField.WARNINGS)
-            instanceof List<?> warnings)) {
-      return;
-    }
-    final var merged = new ArrayList<Object>();
-    final int index = header.indexOf(GetSchemaField.WARNINGS, 0);
-    if (index >= 0 && header.getVal(index) instanceof Collection<?> existing) {
-      merged.addAll(existing);
-    }
-    merged.addAll(warnings);
-    if (index >= 0) {
-      header.setVal(index, merged);
-    } else {
-      header.add(GetSchemaField.WARNINGS, merged);
-    }
+  /** Copies a v2 response, without its header except for any warnings, into the v1 response. */
+  static void squashWithWarnings(SolrQueryResponse rsp, SolrJerseyResponse response) {
+    V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, response);
+    GetSchemaField.appendWarnings(
+        rsp.getResponseHeader(),
+        response.responseHeader.unknownProperties().get(GetSchemaField.WARNINGS));
   }
 
   private static final Set<String> subPaths =
