@@ -5,6 +5,8 @@ title: >
   including units, links between documents and the kinds of documents.
   AddSchemaFieldsUpdateProcessorFactory has a new "meta" option with metadata for the fields it adds;
   _default and _multilingual use it to mark fields added by schemaless mode.
+  With showSolrMetadata=true the Schema API lists the values of enum fields, all of them in
+  solr:enumValues or, for long enums, the first 20 in solr:enumValuesPartial.
 type: added
 authors:
   - name: Andrzej Białecki

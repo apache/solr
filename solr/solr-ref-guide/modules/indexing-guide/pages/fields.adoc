@@ -153,9 +153,16 @@ All of them except the `uniqueKey` field also get `solr:internal`, which is alwa
 A field or dynamic field that xref:copy-fields.adoc[copyField rules] fill gets `solr:copiedFrom`, a sorted list of the sources they copy from, for example `"solr:copiedFrom": ["author", "title"]`.
 A source with a wildcard is listed as its pattern, such as `*_t`.
 When the destination has a wildcard too, a field gets the name of its own source: with a rule from `*_t` to `*_s`, the field `a_s` is copied from `a_t`.
-A field matched by a dynamic field also gets this key, but never `solr:role` or `solr:internal`.
 
-Tools can use these keys, for example, to hide internal fields from a list of fields to edit, to warn before a field with a predefined role is changed or removed, or to tell a copy made for searching or sorting from the original field.
+A field or dynamic field with an xref:enum-fields.adoc[enum type] gets the values of the enum, in their sort order:
+
+* `solr:enumValues` always has all values, for example `"solr:enumValues": ["Low", "Medium", "High"]`.
+* An enum with more than 20 values has `solr:enumValuesPartial` instead, with the `first` 20 values and the `total` number of values, for example `"solr:enumValuesPartial": {"first": ["AD", "AE", ...], "total": 249}`.
+The full list is in the file that the field type names in `enumsConfig`.
+
+A field matched by a dynamic field also gets these keys, but never `solr:role` or `solr:internal`.
+
+Tools can use these keys, for example, to hide internal fields from a list of fields to edit, to warn before a field with a predefined role is changed or removed, to tell a copy made for searching or sorting from the original field, or to filter on values that an enum field can have.
 
 The metadata of the schema itself gets `solr:prefix`, which maps each predefined prefix to the namespace it stands for, so that tools can expand keys to full URIs or to consult online documentation for the full semantics of used terms:
 
@@ -170,7 +177,7 @@ Other reads return exactly the metadata that was stored.
 
 Metadata read with these keys can be sent back unchanged to the same element.
 When Solr receives a derived key with the value Solr derives for the element, in a schema file or through the Schema API, it drops the key.
-It drops `solr:copiedFrom` from a field or dynamic field with any list as its value, because the copyField rules may have changed since the metadata was read.
+It drops `solr:copiedFrom` and `solr:enumValues` from a field or dynamic field with any list as their value, and `solr:enumValuesPartial` with any object, because the copyField rules or the enum may have changed since the metadata was read.
 Any other `solr:` key is rejected:
 
 * a key Solr doesn't derive
@@ -213,6 +220,18 @@ Where it helps, they also use other DCMI Terms, such as `dc:format` for the synt
 `sample_techproducts_configs` also shows `dc:type`, `dc:relation` and units, as in <<Describing What Values Mean>>.
 A key with several values is an `arr`: the `text_cjk` field type analyzes Chinese, Japanese and Korean text, so its metadata has `<arr name="dc:language"><str>zh</str><str>ja</str><str>ko</str></arr>`.
 They show what metadata can say, and you can change or remove them in your own copy.
+
+The title and description of the schema in `_default` and `_multilingual` are placeholders.
+Replace them in each new collection with what its documents are, for example with xref:schema-api.adoc#set-schema-metadata[`set-schema-meta`]:
+
+[source,bash]
+----
+curl 'http://localhost:8983/api/collections/gettingstarted/schema/bulk' -H 'Content-type:application/json' --data-binary '[
+  { "operationType":"set-schema-meta", "meta":{
+      "dc:title":"Support tickets",
+      "dc:description":"Customer support tickets since 2020, one document per ticket." } }
+]'
+----
 
 Fields that xref:schemaless-mode.adoc#metadata-of-added-fields[schemaless mode] adds with the `_default` and `_multilingual` configsets get a `dc:provenance` that says so, and no `dc:description`.
 

@@ -198,7 +198,8 @@ public final class SchemaMetadata {
   /**
    * Checks {@code solr:} keys, which {@link #of} then removes. A {@code solr:} key must be one Solr
    * derives, with the value Solr derives for the element, so that metadata read with the derived
-   * keys can be sent back. For {@link DerivedMetadata#ANY_LIST} the value can be any list.
+   * keys can be sent back. For a {@link DerivedMetadata.AnyValue} the value can be any of that
+   * kind.
    */
   private static void checkSolrKeys(
       Map<String, Object> entries, String context, Map<String, Object> derived) {
@@ -230,8 +231,11 @@ public final class SchemaMetadata {
             context,
             path + " is derived by Solr and can't be set; Solr doesn't derive it for this element");
       }
-      boolean anyList = DerivedMetadata.ANY_LIST.equals(expected);
-      if (anyList ? !(e.getValue() instanceof List) : !expected.equals(e.getValue())) {
+      boolean accepted =
+          expected instanceof DerivedMetadata.AnyValue any
+              ? any.matches(e.getValue())
+              : expected.equals(e.getValue());
+      if (!accepted) {
         throw error(
             context,
             path
@@ -239,7 +243,8 @@ public final class SchemaMetadata {
                 + switch (expected) {
                   case String s -> "the string '" + s + "'";
                   case Boolean b -> "the boolean " + b;
-                  default -> anyList ? "a list" : "the map " + expected;
+                  case DerivedMetadata.AnyValue any -> any.description;
+                  default -> "the map " + expected;
                 });
       }
     }

@@ -30,6 +30,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -68,6 +69,7 @@ import org.apache.solr.common.cloud.SolrClassLoader;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
+import org.apache.solr.common.schema.SchemaMetadataVocabulary;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.core.ConfigSetService;
@@ -1620,14 +1622,18 @@ public class IndexSchema {
    * matched by a dynamic field. They are never stored. Only an explicit field can have a role.
    */
   Map<String, Object> getDerivedMetadata(String fieldName) {
-    Map<String, Object> entries =
-        fields.containsKey(fieldName)
-            ? DerivedMetadata.forField(fieldName, uniqueKeyFieldName)
-            : Map.of();
+    Map<String, Object> entries = new LinkedHashMap<>();
+    if (fields.containsKey(fieldName)) {
+      entries.putAll(DerivedMetadata.forField(fieldName, uniqueKeyFieldName));
+    }
     SortedSet<String> copySources = copySourceNames(fieldName);
-    return copySources.isEmpty()
-        ? entries
-        : DerivedMetadata.withCopiedFrom(entries, List.copyOf(copySources));
+    if (!copySources.isEmpty()) {
+      entries.put(SchemaMetadataVocabulary.SOLR_COPIED_FROM, List.copyOf(copySources));
+    }
+    if (getFieldTypeNoEx(fieldName) instanceof EnumFieldType enumType) {
+      entries.putAll(DerivedMetadata.forEnum(enumType.getEnumMapping()));
+    }
+    return Collections.unmodifiableMap(entries);
   }
 
   /**

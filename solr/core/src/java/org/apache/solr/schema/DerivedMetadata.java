@@ -18,12 +18,16 @@ package org.apache.solr.schema;
 
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.DC_NAMESPACE;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.DC_PREFIX;
+import static org.apache.solr.common.schema.SchemaMetadataVocabulary.ENUM_FIRST;
+import static org.apache.solr.common.schema.SchemaMetadataVocabulary.ENUM_TOTAL;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.ROLE_NEST_PARENT;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.ROLE_NEST_PATH;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.ROLE_ROOT;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.ROLE_UNIQUE_KEY;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.ROLE_VERSION;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_COPIED_FROM;
+import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_ENUM_VALUES;
+import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_ENUM_VALUES_PARTIAL;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_INTERNAL;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_NAMESPACE;
 import static org.apache.solr.common.schema.SchemaMetadataVocabulary.SOLR_PREFIX;
@@ -34,14 +38,16 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.schema.SchemaMetadataVocabulary;
 import org.apache.solr.common.util.Utils;
+import org.apache.solr.schema.EnumFieldType.EnumMapping;
 
 /**
- * The {@code solr:} metadata keys Solr derives for the schema, for the fields it uses itself and
- * for the fields that copyField rules fill. They are never stored; see {@link
- * SchemaMetadataVocabulary}.
+ * The {@code solr:} metadata keys Solr derives for the schema, for the fields it uses itself, for
+ * the fields that copyField rules fill and for the fields with an enum type. They are never stored;
+ * see {@link SchemaMetadataVocabulary}.
  */
 final class DerivedMetadata {
 
@@ -63,16 +69,46 @@ final class DerivedMetadata {
   private static final Map<String, Object> UNIQUE_KEY_ENTRIES = Map.of(SOLR_ROLE, ROLE_UNIQUE_KEY);
 
   private static final List<String> KEYS =
-      List.of(SOLR_ROLE, SOLR_INTERNAL, SOLR_COPIED_FROM, SOLR_PREFIXES);
+      List.of(
+          SOLR_ROLE,
+          SOLR_INTERNAL,
+          SOLR_COPIED_FROM,
+          SOLR_ENUM_VALUES,
+          SOLR_ENUM_VALUES_PARTIAL,
+          SOLR_PREFIXES);
 
   /** Names the derived keys in error messages. */
   static final String KEYS_DESCRIPTION = String.join(", ", KEYS);
 
+  /** The longest enum that is listed completely. */
+  private static final int MAX_ENUM_VALUES = 20;
+
   /**
-   * Stands for any list in the entries that {@link #acceptedForField} returns, see {@link
-   * SchemaMetadataVocabulary}.
+   * Stands for any value of a kind in the entries that {@link #acceptedForField} returns, see
+   * {@link SchemaMetadataVocabulary}.
    */
-  static final Object ANY_LIST = new Object();
+  enum AnyValue {
+    LIST(List.class, "a list"),
+    MAP(Map.class, "a map");
+
+    private final Class<?> valueClass;
+    final String description;
+
+    AnyValue(Class<?> valueClass, String description) {
+      this.valueClass = valueClass;
+      this.description = description;
+    }
+
+    boolean matches(Object value) {
+      return valueClass.isInstance(value);
+    }
+  }
+
+  private static final Map<String, Object> CHANGEABLE_ENTRIES =
+      Map.of(
+          SOLR_COPIED_FROM, AnyValue.LIST,
+          SOLR_ENUM_VALUES, AnyValue.LIST,
+          SOLR_ENUM_VALUES_PARTIAL, AnyValue.MAP);
 
   private DerivedMetadata() {}
 
@@ -103,23 +139,30 @@ final class DerivedMetadata {
     return fieldName.equals(uniqueKeyFieldName) ? UNIQUE_KEY_ENTRIES : Map.of();
   }
 
-  /**
-   * Returns the entries of {@link #forField} with {@link SchemaMetadataVocabulary#SOLR_COPIED_FROM}
-   * added.
-   */
-  static Map<String, Object> withCopiedFrom(Map<String, Object> entries, Object copiedFrom) {
-    Map<String, Object> result = new LinkedHashMap<>(entries);
-    result.put(SOLR_COPIED_FROM, copiedFrom);
-    return Collections.unmodifiableMap(result);
+  /** Returns the derived entries of a field that has the given enum as its type. */
+  static Map<String, Object> forEnum(EnumMapping enumMapping) {
+    int total = enumMapping.enumIntToStringMap.size();
+    List<String> values =
+        IntStream.range(0, Math.min(total, MAX_ENUM_VALUES))
+            .mapToObj(enumMapping.enumIntToStringMap::get)
+            .toList();
+    if (total <= MAX_ENUM_VALUES) {
+      return Map.of(SOLR_ENUM_VALUES, values);
+    }
+    return Map.of(
+        SOLR_ENUM_VALUES_PARTIAL,
+        Collections.unmodifiableMap(Utils.<Object>makeMap(ENUM_FIRST, values, ENUM_TOTAL, total)));
   }
 
   /**
    * Returns the derived entries that Solr accepts, and drops, in the metadata of a field or dynamic
-   * field: those of {@link #forField}, and {@link SchemaMetadataVocabulary#SOLR_COPIED_FROM} with
-   * the value {@link #ANY_LIST}.
+   * field: those of {@link #forField}, and the entries that can change independently of the field,
+   * with an {@link AnyValue}.
    */
   static Map<String, Object> acceptedForField(String fieldName, String uniqueKeyFieldName) {
-    return withCopiedFrom(forField(fieldName, uniqueKeyFieldName), ANY_LIST);
+    Map<String, Object> result = new LinkedHashMap<>(CHANGEABLE_ENTRIES);
+    result.putAll(forField(fieldName, uniqueKeyFieldName));
+    return Collections.unmodifiableMap(result);
   }
 
   /**

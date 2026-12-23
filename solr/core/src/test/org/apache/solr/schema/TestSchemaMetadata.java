@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.apache.lucene.util.Version;
 import org.apache.solr.SolrTestCase;
@@ -320,7 +321,7 @@ public class TestSchemaMetadata extends SolrTestCase {
   }
 
   private ManagedIndexSchema loadManaged(String xml) throws IOException {
-    Path instanceDir = createTempDir();
+    Path instanceDir = loader.getInstancePath();
     Files.createDirectories(instanceDir.resolve("conf"));
     Files.writeString(
         instanceDir.resolve("conf").resolve("solrconfig.xml"),
@@ -1290,6 +1291,127 @@ public class TestSchemaMetadata extends SolrTestCase {
                     "all", string, meta(SchemaMetadataVocabulary.SOLR_COPIED_FROM, "a")));
     assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, e.code());
     assertTrue(e.getMessage(), e.getMessage().contains("Its value must be a list"));
+  }
+
+  private static final String ENUM_SCHEMA =
+      """
+      <schema name="enums" version="1.7">
+        <fieldType name="string" class="solr.StrField"/>
+        <fieldType name="short" class="solr.EnumFieldType" docValues="true" enumsConfig="enums.xml" enumName="short"/>
+        <fieldType name="max" class="solr.EnumFieldType" docValues="true" enumsConfig="enums.xml" enumName="max"/>
+        <fieldType name="long" class="solr.EnumFieldType" docValues="true" enumsConfig="enums.xml" enumName="long"/>
+        <field name="plain" type="string"/>
+        <field name="severity" type="short"/>
+        <field name="severity_copy" type="short"/>
+        <field name="level" type="max"/>
+        <field name="country" type="long"/>
+        <dynamicField name="*_severity" type="short"/>
+        <copyField source="severity" dest="severity_copy"/>
+      </schema>
+      """;
+
+  private static List<String> enumValues(int count) {
+    return IntStream.range(0, count).mapToObj(i -> "v" + i).toList();
+  }
+
+  private static String enumElement(String name, List<String> values) {
+    return "<enum name=\""
+        + name
+        + "\"><value>"
+        + String.join("</value><value>", values)
+        + "</value></enum>";
+  }
+
+  private void writeEnums() throws IOException {
+    Files.writeString(
+        Files.createDirectories(loader.getConfigPath()).resolve("enums.xml"),
+        "<enumsConfig>"
+            + enumElement("short", List.of("Low", "Medium", "High"))
+            + enumElement("max", enumValues(20))
+            + enumElement("long", enumValues(21))
+            + "</enumsConfig>");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  public void testDerivedEnumValues() throws IOException {
+    writeEnums();
+    IndexSchema schema = load(ENUM_SCHEMA);
+    Map<String, Object> complete =
+        Map.of(SchemaMetadataVocabulary.SOLR_ENUM_VALUES, List.of("Low", "Medium", "High"));
+    Map<String, Map<String, Object>> expected =
+        Map.of(
+            "severity",
+            complete,
+            "level",
+            Map.of(SchemaMetadataVocabulary.SOLR_ENUM_VALUES, enumValues(20)),
+            "country",
+            Map.of(
+                SchemaMetadataVocabulary.SOLR_ENUM_VALUES_PARTIAL,
+                Map.of("first", enumValues(20), "total", 21)),
+            "x_severity",
+            complete,
+            "severity_copy",
+            Map.of(
+                SchemaMetadataVocabulary.SOLR_COPIED_FROM,
+                List.of("severity"),
+                SchemaMetadataVocabulary.SOLR_ENUM_VALUES,
+                List.of("Low", "Medium", "High")));
+    ModifiableSolrParams params =
+        readParams(true, true)
+            .set("includeDynamic", true)
+            .set(CommonParams.FL, String.join(",", expected.keySet()));
+    Map<String, SimpleOrderedMap<Object>> fields = fieldsByName(schema, "fields", params);
+    expected.forEach(
+        (name, meta) ->
+            assertEquals(
+                name, meta, (Map<String, Object>) fields.get(name).get(SchemaMetadata.META)));
+    Map<String, SimpleOrderedMap<Object>> dynamicFields =
+        fieldsByName(schema, "dynamicfields", readParams(true, true));
+    assertEquals(
+        complete, (Map<String, Object>) dynamicFields.get("*_severity").get(SchemaMetadata.META));
+
+    assertEquals(Map.of(), schema.getDerivedMetadata("plain"));
+    assertNull(fieldsByName(schema, "fields", readParams(true, false)).get("severity").get("meta"));
+    assertFalse(persist(schema).contains("solr:"));
+  }
+
+  @Test
+  public void testDerivedEnumValuesAreDropped() throws IOException {
+    writeEnums();
+    ManagedIndexSchema schema = loadManaged(ENUM_SCHEMA);
+    FieldType enumType = schema.getFieldTypeByName("short");
+    // any list or map is dropped, because the enum may have changed since it was read
+    Map<String, Object> read =
+        Map.of(
+            "dc:title",
+            "Severity",
+            SchemaMetadataVocabulary.SOLR_ENUM_VALUES,
+            List.of("gone"),
+            SchemaMetadataVocabulary.SOLR_ENUM_VALUES_PARTIAL,
+            Map.of("first", List.of("gone"), "total", 99));
+    ManagedIndexSchema replaced =
+        schema
+            .replaceField("severity", enumType, Map.of(SchemaMetadata.META, read))
+            .replaceDynamicField("*_severity", enumType, Map.of(SchemaMetadata.META, read));
+    assertEquals(
+        Map.of("dc:title", "Severity"), replaced.getField("severity").getMetadata().getEntries());
+    assertFalse(persist(replaced).contains("solr:"));
+
+    for (Map.Entry<String, String> e :
+        Map.of(
+                SchemaMetadataVocabulary.SOLR_ENUM_VALUES, "a list",
+                SchemaMetadataVocabulary.SOLR_ENUM_VALUES_PARTIAL, "a map")
+            .entrySet()) {
+      SolrException rejected =
+          expectThrows(
+              SolrException.class,
+              () -> schema.replaceField("severity", enumType, meta(e.getKey(), "Low")));
+      assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, rejected.code());
+      assertTrue(
+          rejected.getMessage(),
+          rejected.getMessage().contains("Its value must be " + e.getValue()));
+    }
   }
 
   @Test

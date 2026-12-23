@@ -32,12 +32,14 @@ import java.util.Set;
  * <p>{@code solr:} keys are derived by Solr and never stored. A field that Solr uses itself has
  * {@link #SOLR_ROLE}, which says what Solr uses it for. Except for the {@code uniqueKey} field,
  * which users choose, it also has {@link #SOLR_INTERNAL} set to {@code true}. A field or dynamic
- * field that copyField rules fill has {@link #SOLR_COPIED_FROM}. The schema itself has {@link
+ * field that copyField rules fill has {@link #SOLR_COPIED_FROM}, and one with an enum type has
+ * {@link #SOLR_ENUM_VALUES} or {@link #SOLR_ENUM_VALUES_PARTIAL}. The schema itself has {@link
  * #SOLR_PREFIXES}, which maps prefixes to the namespaces they stand for. Schema API reads return
  * them with {@code includeMetadata=true&showSolrMetadata=true}. Solr drops a derived key that it
  * receives with the derived value, so metadata read with them can be sent back to the same element,
- * and rejects any other {@code solr:} key. It drops {@link #SOLR_COPIED_FROM} with any list,
- * because the copyField rules may have changed since the metadata was read.
+ * and rejects any other {@code solr:} key. It drops {@link #SOLR_COPIED_FROM} and {@link
+ * #SOLR_ENUM_VALUES} with any list, and {@link #SOLR_ENUM_VALUES_PARTIAL} with any map, because the
+ * copyField rules or the enum may have changed since the metadata was read.
  */
 public final class SchemaMetadataVocabulary {
 
@@ -69,6 +71,25 @@ public final class SchemaMetadataVocabulary {
    * by name. A source is a field name or a pattern such as {@code *_t}.
    */
   public static final String SOLR_COPIED_FROM = SOLR_PREFIX + ":copiedFrom";
+
+  /**
+   * Derived key listing all values of the enum that a field or dynamic field has as its type, in
+   * their sort order. An enum with too many values to list has {@link #SOLR_ENUM_VALUES_PARTIAL}
+   * instead.
+   */
+  public static final String SOLR_ENUM_VALUES = SOLR_PREFIX + ":enumValues";
+
+  /**
+   * Derived key of a field or dynamic field whose enum has too many values to list: a map with the
+   * {@link #ENUM_FIRST} values in their sort order and the {@link #ENUM_TOTAL} number of values.
+   */
+  public static final String SOLR_ENUM_VALUES_PARTIAL = SOLR_PREFIX + ":enumValuesPartial";
+
+  /** Key in {@link #SOLR_ENUM_VALUES_PARTIAL} of the list of the first values. */
+  public static final String ENUM_FIRST = "first";
+
+  /** Key in {@link #SOLR_ENUM_VALUES_PARTIAL} of the number of values that the enum has. */
+  public static final String ENUM_TOTAL = "total";
 
   /**
    * Derived key of the schema's metadata: a map from each predefined prefix to the namespace it
