@@ -55,6 +55,15 @@ public abstract class RuleBasedAuthorizationPluginBase
   private final Map<String, Set<Permission>> roleToPermissionsMap = new HashMap<>();
 
   /**
+   * Returns copies of the stored permissions with the {@code index} and {@code id} that edit
+   * commands address them by, including ids not yet stored because no edit has happened since.
+   */
+  public static List<Map<String, Object>> addressablePermissions(
+      List<Map<String, Object>> permissions) {
+    return AutorizationEditOperation.normalize(permissions);
+  }
+
+  /**
    * Permissions for one collection, indexed by path. A path of {@code *} or one ending in {@code
    * /*} is a wildcard and is kept apart from exact paths; permissions with no path are kept in
    * {@link #pathless}.
