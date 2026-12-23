@@ -20,6 +20,7 @@ package org.apache.solr.handler.admin.api;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest;
+import org.apache.solr.client.solrj.request.CoresApi;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.NodeApi;
 import org.apache.solr.common.util.NamedList;
@@ -61,5 +62,20 @@ public class CoreElectionV2StandaloneTest extends SolrTestCaseJ4 {
             params("action", "REJOINLEADERELECTION", "core", "core"));
     final var header = (NamedList<?>) legacy.process(client).getResponse().get("responseHeader");
     assertEquals(0, header.get("status"));
+  }
+
+  @Test
+  public void testStandaloneSyncRejectedBeforeSubmission() throws Exception {
+    final var client = solrTestRule.getAdminClient();
+    final var request = new CoresApi.RequestSyncShard("core");
+    final var error = expectThrows(RemoteSolrException.class, () -> request.process(client));
+    assertEquals(400, error.code());
+    assertTrue(error.getMessage(), error.getMessage().contains("Only valid for SolrCloud"));
+
+    request.setAsync("standalone-sync");
+    assertEquals(
+        400, expectThrows(RemoteSolrException.class, () -> request.process(client)).code());
+    assertEquals(
+        "notfound", new NodeApi.GetCommandStatus("standalone-sync").process(client).status);
   }
 }

@@ -70,6 +70,7 @@ public class RejoinLeaderElection extends CoreAdminAPIBase implements RejoinLead
     if (zkController == null) {
       throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "Only valid for SolrCloud");
     }
+    validateTarget(requestBody);
 
     final var params = new ModifiableSolrParams();
     params.set(COLLECTION_PROP, requestBody.collection);
@@ -86,26 +87,30 @@ public class RejoinLeaderElection extends CoreAdminAPIBase implements RejoinLead
         requestBody.async,
         "rejoinleaderelection",
         () -> {
-          final var descriptor = coreContainer.getCoreDescriptor(requestBody.core);
-          if (descriptor == null || descriptor.getCloudDescriptor() == null) {
-            throw new SolrException(
-                SolrException.ErrorCode.NOT_FOUND, "Core [" + requestBody.core + "] not found");
-          }
-          final var cloud = descriptor.getCloudDescriptor();
-          if (!requestBody.collection.equals(cloud.getCollectionName())
-              || !requestBody.coreNodeName.equals(cloud.getCoreNodeName())) {
-            throw new SolrException(
-                SolrException.ErrorCode.BAD_REQUEST,
-                "Collection and coreNodeName must identify the specified core");
-          }
-          if (!cloud.getReplicaType().leaderEligible) {
-            throw new SolrException(
-                SolrException.ErrorCode.BAD_REQUEST,
-                "Replica type " + cloud.getReplicaType() + " does not participate in elections");
-          }
+          validateTarget(requestBody);
           zkController.rejoinShardLeaderElection(params);
           return new AsyncJerseyResponse();
         });
+  }
+
+  private void validateTarget(RejoinLeaderElectionRequestBody requestBody) {
+    final var descriptor = coreContainer.getCoreDescriptor(requestBody.core);
+    if (descriptor == null || descriptor.getCloudDescriptor() == null) {
+      throw new SolrException(
+          SolrException.ErrorCode.NOT_FOUND, "Core [" + requestBody.core + "] not found");
+    }
+    final var cloud = descriptor.getCloudDescriptor();
+    if (!requestBody.collection.equals(cloud.getCollectionName())
+        || !requestBody.coreNodeName.equals(cloud.getCoreNodeName())) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST,
+          "Collection and coreNodeName must identify the specified core");
+    }
+    if (!cloud.getReplicaType().leaderEligible) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST,
+          "Replica type " + cloud.getReplicaType() + " does not participate in elections");
+    }
   }
 
   /** Called by the v1 handler, which has already dealt with asynchronous submission. */

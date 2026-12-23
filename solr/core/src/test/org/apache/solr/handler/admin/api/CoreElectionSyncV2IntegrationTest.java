@@ -19,8 +19,6 @@ package org.apache.solr.handler.admin.api;
 
 import java.time.Duration;
 import java.util.EnumSet;
-import java.util.concurrent.atomic.AtomicReference;
-import org.apache.solr.client.api.model.GetNodeCommandStatusResponse;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrRequest;
@@ -91,31 +89,15 @@ public class CoreElectionSyncV2IntegrationTest extends SolrCloudTestCase {
   }
 
   @Test
-  public void testAsyncMissingCoreFails() throws Exception {
+  public void testAsyncMissingCoreRejectedBeforeSubmission() throws Exception {
     final String id = "missing-sync-" + random().nextLong();
     final var request = new CoresApi.RequestSyncShard("missingCore");
     final var nodeClient = cluster.getJettySolrRunner(0).getSolrClient();
     request.setAsync(id);
-    assertEquals(id, request.process(nodeClient).requestId);
-    assertTrue(String.valueOf(waitForFailedTask(nodeClient, id).response).contains("not found"));
-  }
-
-  private static GetNodeCommandStatusResponse waitForFailedTask(SolrClient client, String id)
-      throws Exception {
-    final var status = new AtomicReference<GetNodeCommandStatusResponse>();
-    new TimeOut(Duration.ofSeconds(60), TimeSource.NANO_TIME)
-        .waitFor(
-            "Task did not fail: " + id,
-            () -> {
-              try {
-                status.set(new NodeApi.GetCommandStatus(id).process(client));
-                assertNotEquals("completed", status.get().status);
-                return "failed".equals(status.get().status);
-              } catch (Exception e) {
-                throw new AssertionError(e);
-              }
-            });
-    return status.get();
+    final var error = expectThrows(RemoteSolrException.class, () -> request.process(nodeClient));
+    assertEquals(404, error.code());
+    assertTrue(error.getMessage(), error.getMessage().contains("not found"));
+    assertEquals("notfound", new NodeApi.GetCommandStatus(id).process(nodeClient).status);
   }
 
   @Test
@@ -218,9 +200,12 @@ public class CoreElectionSyncV2IntegrationTest extends SolrCloudTestCase {
 
     final String id = "rejoin-pull-" + random().nextLong();
     request.setAsync(id);
-    assertEquals(id, request.process(client).requestId);
-    final String response = String.valueOf(waitForFailedTask(client, id).response);
-    assertTrue(response, response.contains("does not participate in elections"));
+    final var asyncError = expectThrows(RemoteSolrException.class, () -> request.process(client));
+    assertEquals(400, asyncError.code());
+    assertTrue(
+        asyncError.getMessage(),
+        asyncError.getMessage().contains("does not participate in elections"));
+    assertEquals("notfound", new NodeApi.GetCommandStatus(id).process(client).status);
     assertEquals(before, zkClient.getChildren(electionPath, null));
   }
 
