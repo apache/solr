@@ -1170,6 +1170,16 @@ public class IndexSchema {
        */
       abstract String subst(String replacement);
 
+      /**
+       * Returns true if a name can match both this pattern and the other, both with an asterisk.
+       */
+      boolean overlaps(DynamicPattern other) {
+        // a prefix and a suffix can always be combined
+        return regex.startsWith("*") != other.regex.startsWith("*")
+            || matches(other.regex)
+            || other.matches(regex);
+      }
+
       /** Returns the length of the original regex, including the asterisk, if any. */
       public int length() {
         return regex.length();
@@ -1639,8 +1649,8 @@ public class IndexSchema {
   /**
    * Returns the sorted sources of the copyField rules that fill a field, given its name, or a
    * dynamic field, given its pattern. Unlike {@link #getCopySources}, resolves rules with a pattern
-   * as their destination, see {@link DynamicCopy#getSourceName}, and leaves out a source that is
-   * not a field of this schema.
+   * as their destination, see {@link DynamicCopy#getSourceName}, and leaves out a source that
+   * {@link #canExist can't exist}.
    */
   private SortedSet<String> copySourceNames(String fieldName) {
     SortedSet<String> sources = new TreeSet<>();
@@ -1648,12 +1658,29 @@ public class IndexSchema {
     for (DynamicCopy dynamicCopy : dynamicCopyFields) {
       if (dynamicCopy.getDestination().matches(fieldName)) {
         String source = dynamicCopy.getSourceName(fieldName);
-        if (source != null && (source.contains("*") || getFieldOrNull(source) != null)) {
+        if (source != null && canExist(source)) {
           sources.add(source);
         }
       }
     }
     return sources;
+  }
+
+  /**
+   * Returns true if the name is a field of this schema, or a valid pattern that a field or a name
+   * matched by a dynamic field can match.
+   */
+  private boolean canExist(String nameOrPattern) {
+    if (!nameOrPattern.contains("*")) {
+      return getFieldOrNull(nameOrPattern) != null;
+    }
+    if (!isValidFieldGlob(nameOrPattern)) {
+      return false;
+    }
+    DynamicReplacement.DynamicPattern pattern =
+        DynamicReplacement.DynamicPattern.createPattern(nameOrPattern);
+    return fields.keySet().stream().anyMatch(pattern::matches)
+        || Arrays.stream(dynamicFields).anyMatch(f -> f.pattern.overlaps(pattern));
   }
 
   /**

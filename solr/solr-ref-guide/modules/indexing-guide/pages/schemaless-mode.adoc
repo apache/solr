@@ -234,6 +234,9 @@ Changes apply only to fields added later, and a field's own metadata can be chan
 Once you know what an added field contains, replace this metadata with a `dc:description`.
 
 If the metadata would take the schema over the xref:fields.adoc#metadata-limits[total size limit], Solr logs a warning and adds the fields without it, so the document is still indexed.
+Metadata you then try to add with the Schema API is rejected until you raise the limit or remove other metadata.
+With the default metadata and limit this takes more than 1,500 added fields.
+If you lower the limit or expect that many fields, use a shorter `meta` or remove it.
 
 === Set the Default UpdateRequestProcessorChain
 

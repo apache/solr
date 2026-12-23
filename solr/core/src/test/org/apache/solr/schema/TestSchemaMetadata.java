@@ -1248,6 +1248,46 @@ public class TestSchemaMetadata extends SolrTestCase {
   }
 
   @Test
+  public void testDerivedCopiedFromOnlyPossiblePatterns() {
+    IndexSchema schema =
+        load(
+            """
+            <schema name="patterns" version="1.7">
+              <fieldType name="string" class="solr.StrField"/>
+              <field name="title" type="string"/>
+              <field name="all" type="string"/>
+              <dynamicField name="*_long_s" type="string"/>
+              <dynamicField name="*_s" type="string"/>
+              <dynamicField name="attr_*" type="string"/>
+              <copyField source="ti*" dest="*_s"/>
+              <copyField source="ti*" dest="all"/>
+              <copyField source="*_foo" dest="all"/>
+              <copyField source="attr_x_*" dest="all"/>
+              <copyField source="at*" dest="all"/>
+              <copyField source="*_x_s" dest="all"/>
+            </schema>
+            """);
+    assertEquals(List.of("ti*"), copiedFrom(schema, "*_s"));
+    // the source would be ti*_long, which is not a valid pattern
+    assertNull(copiedFrom(schema, "*_long_s"));
+    // attr_a_foo is a possible source for *_foo
+    assertEquals(List.of("*_foo", "*_x_s", "at*", "attr_x_*", "ti*"), copiedFrom(schema, "all"));
+
+    IndexSchema noMatch =
+        load(
+            """
+            <schema name="no-match" version="1.7">
+              <fieldType name="string" class="solr.StrField"/>
+              <field name="all" type="string"/>
+              <dynamicField name="*_s" type="string"/>
+              <copyField source="*_foo" dest="all"/>
+              <copyField source="*_s" dest="all"/>
+            </schema>
+            """);
+    assertEquals(List.of("*_s"), copiedFrom(noMatch, "all"));
+  }
+
+  @Test
   public void testDerivedCopiedFromIsDropped() throws IOException {
     // any list is dropped, even one that doesn't match the rules
     String stale = "<arr name=\"solr:copiedFrom\"><str>gone</str></arr>";
