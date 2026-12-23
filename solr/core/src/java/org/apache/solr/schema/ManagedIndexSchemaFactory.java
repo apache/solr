@@ -282,7 +282,7 @@ public class ManagedIndexSchemaFactory extends IndexSchemaFactory implements Sol
                 schemaZkVersion,
                 getSchemaUpdateLock());
       } catch (Exception e) {
-        throw new SolrException(ErrorCode.SERVER_ERROR, "Error loading parsing schema", e);
+        throw new SolrException(ErrorCode.SERVER_ERROR, "Error parsing the schema", e);
       }
     } finally {
       // XML Parser should close but in exceptional cases might not; so let's be safe

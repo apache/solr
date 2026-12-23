@@ -38,6 +38,14 @@ limitations under the License.
         </dl>
 
       </div>
+
+      <div class="schema-meta" ng-show="schemaMetaView" ng-class="{loaded: schemaMetaLoaded}">
+
+        <h3><a href="#/{{collectionName}}/schema">Schema Metadata</a></h3>
+
+        <meta-table view="schemaMetaView"></meta-table>
+
+      </div>
     </div>
 
     <div id="shards" class="block fieldlist">

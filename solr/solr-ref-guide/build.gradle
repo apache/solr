@@ -672,15 +672,14 @@ Set<String> extractRequiredTokens(String synopsis, java.util.regex.Pattern patte
 // truth instead of reaching into the CommandSpec.
 // See https://github.com/remkop/picocli/issues/2519.
 // Normalize a generated CLI page before comparing committed vs freshly generated content.
-// Absorbs cosmetic churn (line endings, trailing whitespace, blank-line runs and the
-// generator's tag comments) so that a picocli upgrade does not fail `check` repo-wide
-// for a purely presentational difference.
+// Absorbs line endings, trailing whitespace and the generator's tag comments. Blank lines
+// are compared exactly, so a hand-edit that leaves an extra one fails `check` instead of
+// being silently rewritten by the next `generateCliDocs` run.
 String normalizeCliDoc(String content) {
   return content
     .replace('\r\n', '\n')
     .replaceAll(/(?m)^\/\/ (tag|end)::picocli-generated-[^\n]*$/, '')
     .replaceAll(/(?m)[ \t]+$/, '')
-    .replaceAll(/\n{3,}/, '\n\n')
     .trim()
 }
 

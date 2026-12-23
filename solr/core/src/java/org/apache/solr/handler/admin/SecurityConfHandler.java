@@ -32,6 +32,7 @@ import org.apache.solr.api.AnnotatedApi;
 import org.apache.solr.api.Api;
 import org.apache.solr.api.ApiBag;
 import org.apache.solr.api.ApiBag.ReqHandlerToApi;
+import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.common.SolrErrorWrappingException;
 import org.apache.solr.common.SolrException;
@@ -48,6 +49,9 @@ import org.apache.solr.handler.admin.api.GetAuthenticationConfigAPI;
 import org.apache.solr.handler.admin.api.GetAuthorizationConfigAPI;
 import org.apache.solr.handler.admin.api.ModifyNoAuthPluginSecurityConfigAPI;
 import org.apache.solr.handler.admin.api.ModifyNoAuthzPluginSecurityConfigAPI;
+import org.apache.solr.handler.admin.api.Permissions;
+import org.apache.solr.handler.admin.api.Roles;
+import org.apache.solr.handler.admin.api.Users;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.security.AuthenticationPlugin;
@@ -91,30 +95,12 @@ public abstract class SecurityConfHandler extends RequestHandlerBase
     if (SolrRequest.METHOD.GET.equals(httpMethod)) {
       getConf(rsp, key);
     } else if (SolrRequest.METHOD.POST.equals(httpMethod)) {
-      Object plugin = getPlugin(key);
-      doEdit(req, rsp, path, key, plugin);
+      doEdit(req, rsp, key);
     }
   }
 
-  private void doEdit(
-      SolrQueryRequest req,
-      SolrQueryResponse rsp,
-      String path,
-      final String key,
-      final Object plugin)
+  private void doEdit(SolrQueryRequest req, SolrQueryResponse rsp, final String key)
       throws IOException {
-    ConfigEditablePlugin configEditablePlugin = null;
-
-    if (plugin == null) {
-      throw new SolrException(
-          SolrException.ErrorCode.BAD_REQUEST, "No " + key + " plugin configured");
-    }
-    if (plugin instanceof ConfigEditablePlugin) {
-      configEditablePlugin = (ConfigEditablePlugin) plugin;
-    } else {
-      throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, key + " plugin is not editable");
-    }
-
     if (req.getContentStreams() == null) {
       throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "No contentStream");
     }
@@ -122,6 +108,26 @@ public abstract class SecurityConfHandler extends RequestHandlerBase
     if (ops == null) {
       throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "No commands");
     }
+    editSecurityConfig(req, key, ops);
+  }
+
+  /**
+   * Applies security commands, retrying when a concurrent edit prevents persistence.
+   *
+   * @return the commands as applied by the edit that was persisted
+   */
+  public List<CommandOperation> editSecurityConfig(
+      SolrQueryRequest req, String key, List<CommandOperation> ops) throws IOException {
+    Object plugin = getPlugin(key);
+    if (plugin == null) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST, "No " + key + " plugin configured");
+    }
+    if (!(plugin instanceof ConfigEditablePlugin)) {
+      throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, key + " plugin is not editable");
+    }
+    ConfigEditablePlugin configEditablePlugin = (ConfigEditablePlugin) plugin;
+
     for (int count = 1; count <= 3; count++) {
       SecurityConfig securityConfig = getSecurityConfig(true);
       Map<String, Object> data = securityConfig.getData();
@@ -152,7 +158,7 @@ public abstract class SecurityConfHandler extends RequestHandlerBase
               SolrException.ErrorCode.BAD_REQUEST, "error processing commands", errs);
         }
         log.debug("No edits made");
-        return;
+        return commandsCopy;
       } else {
         if (!Objects.equals(latestConf.get("class"), out.get("class"))) {
           throw new SolrException(SERVER_ERROR, "class cannot be modified");
@@ -164,7 +170,7 @@ public abstract class SecurityConfHandler extends RequestHandlerBase
         if (persistConf(securityConfig)) {
           securityConfEdited();
           updateTraceOps(req, configEditablePlugin.getClass().getSimpleName(), commandsCopy);
-          return;
+          return commandsCopy;
         }
       }
       log.debug("Security edit operation failed {} time(s)", count);
@@ -214,7 +220,10 @@ public abstract class SecurityConfHandler extends RequestHandlerBase
     return Category.ADMIN;
   }
 
-  /** Gets security.json from source */
+  /**
+   * Reads security.json. In SolrCloud, pass {@code true} to bypass the asynchronously refreshed
+   * ZooKeeper cache and observe completed writes. Standalone mode always reads from disk.
+   */
   public abstract SecurityConfig getSecurityConfig(boolean getFresh);
 
   /** Persist security.json to the source, optionally with a version */
@@ -372,5 +381,10 @@ public abstract class SecurityConfHandler extends RequestHandlerBase
   @Override
   public Boolean registerV2() {
     return Boolean.TRUE;
+  }
+
+  @Override
+  public Collection<Class<? extends JerseyResource>> getJerseyResources() {
+    return List.of(Users.class, Roles.class, Permissions.class);
   }
 }

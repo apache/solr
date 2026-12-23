@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -58,9 +59,11 @@ import org.apache.solr.metrics.otel.instruments.AttributedLongCounter;
 import org.apache.solr.metrics.otel.instruments.AttributedLongHistogram;
 import org.apache.solr.request.SolrQueryRequestBase;
 import org.apache.solr.schema.IndexSchema;
+import org.apache.solr.schema.SchemaField;
 import org.apache.solr.update.AddUpdateCommand;
 import org.apache.solr.update.CommitUpdateCommand;
 import org.apache.solr.update.DeleteUpdateCommand;
+import org.apache.solr.update.UpdateCommand;
 import org.apache.solr.update.processor.DistributedUpdateProcessor;
 import org.apache.solr.update.processor.UpdateRequestProcessor;
 import org.junit.Before;
@@ -77,6 +80,7 @@ public class MirroringUpdateProcessorTest extends SolrTestCaseJ4 {
   private DeleteUpdateCommand deleteUpdateCommand;
   private CommitUpdateCommand commitUpdateCommand;
   private SolrQueryRequestBase req;
+  private SchemaField uniqueKey;
   UpdateRequest requestMock;
   private UpdateRequestProcessor nextProcessor;
   private SolrCore core;
@@ -111,6 +115,10 @@ public class MirroringUpdateProcessorTest extends SolrTestCaseJ4 {
 
     IndexSchema schema = mock(IndexSchema.class);
     when(req.getSchema()).thenReturn(schema);
+    uniqueKey = mock(SchemaField.class);
+    when(uniqueKey.getName()).thenReturn("id");
+    when(uniqueKey.stored()).thenReturn(true);
+    when(schema.getUniqueKeyField()).thenReturn(uniqueKey);
 
     deleteUpdateCommand = new DeleteUpdateCommand(req);
     deleteUpdateCommand.query = "*:*";
@@ -269,6 +277,7 @@ public class MirroringUpdateProcessorTest extends SolrTestCaseJ4 {
     when(clusterState.getCollection(any())).thenReturn(docCollection);
     when(docCollection.getRouter()).thenReturn(docRouter);
     when(docRouter.getTargetSlice(any(), any(), any(), any(), any())).thenReturn(slice);
+    when(docRouter.getSearchSlices(any(), any(), any())).thenReturn(List.of(slice));
     when(docCollection.getSlicesMap()).thenReturn(Map.of("shard1", slice));
     when(zkController.getClusterState()).thenReturn(clusterState);
     when(coreContainer.getZkController()).thenReturn(zkController);
@@ -571,6 +580,161 @@ public class MirroringUpdateProcessorTest extends SolrTestCaseJ4 {
     assertEquals(2, counters.get("submitted").get());
     assertEquals(1, counters.get("submittedAdd").get());
     assertEquals(1, counters.get("submittedDeleteByQuery").get());
+  }
+
+  private MirroringUpdateProcessor processorInPhase(DistributedUpdateProcessor.DistribPhase phase) {
+    return new MirroringUpdateProcessor(
+        next,
+        true,
+        true,
+        true,
+        CrossDcConf.ExpandDbq.EXPAND,
+        1000L,
+        new ModifiableSolrParams(),
+        phase,
+        requestMirroringHandler,
+        producerMetrics) {
+      @Override
+      UpdateRequest createMirrorRequest() {
+        return requestMock;
+      }
+    };
+  }
+
+  @Test
+  public void testAddToLeaderIsMirroredWithoutLeaderLookup() throws Exception {
+    when(cloudDesc.getCoreNodeName()).thenReturn("not-the-leader");
+    processorInPhase(DistributedUpdateProcessor.DistribPhase.TOLEADER).processAdd(addUpdateCommand);
+    verify(requestMirroringHandler, times(1)).mirror(requestMock);
+    verify(zkStateReader, never()).getLeaderRetry(any(), any());
+  }
+
+  @Test
+  public void testAddFromLeaderIsNotMirrored() throws Exception {
+    processorInPhase(DistributedUpdateProcessor.DistribPhase.FROMLEADER)
+        .processAdd(addUpdateCommand);
+    verify(requestMirroringHandler, never()).mirror(any());
+  }
+
+  @Test
+  public void testAddReplayedFromLogIsMirroredByLeader() throws Exception {
+    when(cloudDesc.getCoreNodeName()).thenReturn("replica1");
+    addUpdateCommand.setFlags(UpdateCommand.REPLAY);
+    processorInPhase(DistributedUpdateProcessor.DistribPhase.FROMLEADER)
+        .processAdd(addUpdateCommand);
+    verify(requestMirroringHandler, times(1)).mirror(requestMock);
+  }
+
+  @Test
+  public void testAddReplayedFromLogIsNotMirroredByReplica() throws Exception {
+    when(cloudDesc.getCoreNodeName()).thenReturn("not-the-leader");
+    addUpdateCommand.setFlags(UpdateCommand.REPLAY);
+    processorInPhase(DistributedUpdateProcessor.DistribPhase.FROMLEADER)
+        .processAdd(addUpdateCommand);
+    verify(requestMirroringHandler, never()).mirror(any());
+  }
+
+  @Test
+  public void testExpandedDbqIsNotMirroredOnReplica() throws Exception {
+    when(cloudDesc.getCoreNodeName()).thenReturn("replica1");
+    deleteUpdateCommand.query = "id:test*";
+    processorInPhase(DistributedUpdateProcessor.DistribPhase.FROMLEADER)
+        .processDelete(deleteUpdateCommand);
+    verify(next, times(1)).processDelete(deleteUpdateCommand);
+    verify(requestMirroringHandler, never()).mirror(any());
+  }
+
+  @Test
+  public void testExpandedDbqReplayedFromLogIsNotMirroredByReplica() throws Exception {
+    when(cloudDesc.getCoreNodeName()).thenReturn("not-the-leader");
+    deleteUpdateCommand.query = "id:test*";
+    deleteUpdateCommand.setFlags(UpdateCommand.REPLAY);
+    processorInPhase(DistributedUpdateProcessor.DistribPhase.FROMLEADER)
+        .processDelete(deleteUpdateCommand);
+    verify(next, times(1)).processDelete(deleteUpdateCommand);
+    verify(requestMirroringHandler, never()).mirror(any());
+  }
+
+  @Test
+  public void testDeleteByIdReplayedFromLogIsMirroredByLeader() throws Exception {
+    when(cloudDesc.getCoreNodeName()).thenReturn("replica1");
+    deleteUpdateCommand.setId("test");
+    deleteUpdateCommand.query = null;
+    deleteUpdateCommand.setFlags(UpdateCommand.REPLAY);
+    processorInPhase(DistributedUpdateProcessor.DistribPhase.FROMLEADER)
+        .processDelete(deleteUpdateCommand);
+    verify(requestMirroringHandler, times(1)).mirror(requestMock);
+  }
+
+  @Test
+  public void testDeleteByIdReplayedFromLogIsNotMirroredByReplica() throws Exception {
+    when(cloudDesc.getCoreNodeName()).thenReturn("not-the-leader");
+    deleteUpdateCommand.setId("test");
+    deleteUpdateCommand.query = null;
+    deleteUpdateCommand.setFlags(UpdateCommand.REPLAY);
+    processorInPhase(DistributedUpdateProcessor.DistribPhase.FROMLEADER)
+        .processDelete(deleteUpdateCommand);
+    verify(next, times(1)).processDelete(deleteUpdateCommand);
+    verify(requestMirroringHandler, never()).mirror(any());
+  }
+
+  @Test
+  public void testExpandedDbqIsNotMirroredByNodeThatOnlyForwardsIt() throws Exception {
+    when(cloudDesc.getCoreNodeName()).thenReturn("not-the-leader");
+    deleteUpdateCommand.query = "id:test*";
+    processorInPhase(DistributedUpdateProcessor.DistribPhase.NONE)
+        .processDelete(deleteUpdateCommand);
+    verify(next, times(1)).processDelete(deleteUpdateCommand);
+    verify(requestMirroringHandler, never()).mirror(any());
+    assertNull(counters.get("submitted"));
+  }
+
+  @Test
+  public void testDbqKeepingDescendantsIsMirroredAsIsByNodeThatReceivesIt() throws Exception {
+    when(cloudDesc.getCoreNodeName()).thenReturn("not-the-leader");
+    deleteUpdateCommand.query = "{!lucene withDescendants=false}id:test*";
+    processorInPhase(DistributedUpdateProcessor.DistribPhase.NONE)
+        .processDelete(deleteUpdateCommand);
+    verify(next, times(1)).processDelete(deleteUpdateCommand);
+    verify(requestMock, times(1)).deleteByQuery(deleteUpdateCommand.query);
+    verify(requestMirroringHandler, times(1)).mirror(requestMock);
+    assertEquals(1, counters.get("submittedDeleteByQuery").get());
+  }
+
+  @Test
+  public void testDbqKeepingDescendantsIsNotExpandedByLeader() throws Exception {
+    when(cloudDesc.getCoreNodeName()).thenReturn("replica1");
+    deleteUpdateCommand.query = "{!lucene withDescendants=$wd}id:test*";
+    when(req.getParams()).thenReturn(new ModifiableSolrParams().set("wd", "false"));
+    processorInPhase(DistributedUpdateProcessor.DistribPhase.TOLEADER)
+        .processDelete(deleteUpdateCommand);
+    verify(next, times(1)).processDelete(deleteUpdateCommand);
+    verify(requestMirroringHandler, never()).mirror(any());
+  }
+
+  @Test
+  public void testDbqIsMirroredAsIsWhenTheUniqueKeyCantBeRead() throws Exception {
+    when(cloudDesc.getCoreNodeName()).thenReturn("not-the-leader");
+    when(uniqueKey.stored()).thenReturn(false);
+    when(uniqueKey.hasDocValues()).thenReturn(false);
+    deleteUpdateCommand.query = "id:test*";
+    processorInPhase(DistributedUpdateProcessor.DistribPhase.NONE)
+        .processDelete(deleteUpdateCommand);
+    verify(next, times(1)).processDelete(deleteUpdateCommand);
+    verify(requestMock, times(1)).deleteByQuery(deleteUpdateCommand.query);
+    verify(requestMirroringHandler, times(1)).mirror(requestMock);
+  }
+
+  @Test
+  public void testDbqIsExpandedWhenTheUniqueKeyHasOnlyDocValues() throws Exception {
+    when(cloudDesc.getCoreNodeName()).thenReturn("not-the-leader");
+    when(uniqueKey.stored()).thenReturn(false);
+    when(uniqueKey.hasDocValues()).thenReturn(true);
+    deleteUpdateCommand.query = "id:test*";
+    processorInPhase(DistributedUpdateProcessor.DistribPhase.NONE)
+        .processDelete(deleteUpdateCommand);
+    verify(next, times(1)).processDelete(deleteUpdateCommand);
+    verify(requestMirroringHandler, never()).mirror(any());
   }
 
   @Test

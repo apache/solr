@@ -22,8 +22,8 @@ import org.junit.Test;
 /**
  * Port of {@code test_assert.bats}.
  *
- * <p>Each test starts its own node — one user-managed, one in cloud mode — and the harness stops it
- * when the test ends.
+ * <p>Each test starts its own nodes — one user-managed, two in cloud mode — and the harness stops
+ * them when the test ends.
  */
 public class AssertTest extends SolrCatsTestCase {
 
@@ -41,6 +41,11 @@ public class AssertTest extends SolrCatsTestCase {
         .assertContains("ERROR: Solr is not running in cloud mode");
 
     runFail("solr assert --cloud http://localhost:${SOLR_PORT} --exitcode");
+
+    runFail(
+            "solr assert --cloud http://localhost:${SOLR_PORT} --cloud-nodes 1 --timeout 0"
+                + " --exitcode")
+        .assertExitCode(1);
   }
 
   @Test
@@ -56,5 +61,19 @@ public class AssertTest extends SolrCatsTestCase {
         .assertContains("ERROR: Solr is not running in standalone mode");
 
     runFail("solr assert --not-cloud http://localhost:${SOLR_PORT} --exitcode");
+
+    run("solr assert --cloud http://localhost:${SOLR_PORT} --cloud-nodes 1")
+        .assertNotContains("ERROR");
+    // A zero timeout checks once, and that check still gets time to answer.
+    run("solr assert --cloud http://localhost:${SOLR_PORT} --cloud-nodes 1 --timeout 0")
+        .assertNotContains("ERROR");
+    runFail(
+            "solr assert --cloud http://localhost:${SOLR_PORT} --cloud-nodes 2 --timeout 0"
+                + " --exitcode")
+        .assertExitCode(1);
+
+    run("solr start -z localhost:${ZK_PORT} -p ${SOLR2_PORT}");
+    run("solr assert --cloud http://localhost:${SOLR2_PORT} --cloud-nodes 2 --timeout 5000")
+        .assertNotContains("ERROR");
   }
 }

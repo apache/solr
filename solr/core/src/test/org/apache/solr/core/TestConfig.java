@@ -139,6 +139,9 @@ public class TestConfig extends SolrTestCaseJ4 {
     assertEquals("default maxCommitMergeWaitTime", -1, sic.maxCommitMergeWaitMillis);
 
     ++numDefaultsTested;
+    assertEquals("default maxDocValuesOverlays", 0, sic.maxDocValuesOverlays);
+
+    ++numDefaultsTested;
     ++numNullDefaults;
     assertNull("default mergePolicyFactoryInfo", sic.mergePolicyFactoryInfo);
 

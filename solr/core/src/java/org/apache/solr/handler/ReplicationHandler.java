@@ -80,6 +80,7 @@ import org.apache.solr.api.Api;
 import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.api.model.CommitsResponse;
 import org.apache.solr.client.api.model.CommitsResponse.CommitDetails;
+import org.apache.solr.client.api.model.FileListResponse;
 import org.apache.solr.client.api.model.FileMetaData;
 import org.apache.solr.client.api.model.IndexVersionResponse;
 import org.apache.solr.client.api.model.ReplicationDetailsResponse;
@@ -87,7 +88,6 @@ import org.apache.solr.client.api.model.ReplicationDetailsResponse.FollowerDetai
 import org.apache.solr.client.api.model.ReplicationDetailsResponse.LeaderDetails;
 import org.apache.solr.client.api.model.ReplicationDetailsResponse.ReplicationDetails;
 import org.apache.solr.client.api.model.ReplicationPollingRequestBody;
-import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrException.ErrorCode;
 import org.apache.solr.common.params.ModifiableSolrParams;
@@ -111,6 +111,7 @@ import org.apache.solr.handler.IndexFetcher.IndexFetchResult;
 import org.apache.solr.handler.ReplicationHandler.ReplicationHandlerConfig;
 import org.apache.solr.handler.admin.api.CoreReplication;
 import org.apache.solr.handler.admin.api.ReplicationAPIBase;
+import org.apache.solr.handler.admin.api.ReplicationAPIBase.FileListException;
 import org.apache.solr.handler.admin.api.SnapshotBackupAPI;
 import org.apache.solr.handler.api.V2ApiUtils;
 import org.apache.solr.jersey.APIConfigProvider;
@@ -301,15 +302,23 @@ public class ReplicationHandler extends RequestHandlerBase
     // This command does not give the current index version of the leader
     // It gives the current 'replicateable' index version
     if (command.equals(CMD_INDEX_VERSION)) {
-      final SolrJerseyResponse indexVersionResponse = getIndexVersionResponse();
-      V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, indexVersionResponse);
+      V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, getIndexVersionResponse());
+      rsp.add(STATUS, OK_STATUS);
     } else if (command.equals(CMD_GET_FILE)) {
       getFileStream(solrParams, rsp, req);
     } else if (command.equals(CMD_GET_FILE_LIST)) {
       final CoreReplication coreReplicationAPI = new CoreReplication(core, req, rsp);
-      V2ApiUtils.squashIntoSolrResponseWithoutHeader(
-          rsp,
-          coreReplicationAPI.fetchFileList(Long.parseLong(solrParams.required().get(GENERATION))));
+      try {
+        final FileListResponse fileList =
+            coreReplicationAPI.fetchFileList(Long.parseLong(solrParams.required().get(GENERATION)));
+        V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, fileList);
+        // v1 has historically reported status=OK only when conf files are included
+        if (fileList.confFiles != null) {
+          rsp.add(STATUS, OK_STATUS);
+        }
+      } catch (FileListException e) {
+        reportErrorOnResponse(rsp, e.v1Message(), (Exception) e.getCause());
+      }
     } else if (command.equalsIgnoreCase(CMD_BACKUP)) {
       doSnapShoot(new ModifiableSolrParams(solrParams), rsp, req);
     } else if (command.equalsIgnoreCase(CMD_RESTORE)) {
@@ -336,17 +345,29 @@ public class ReplicationHandler extends RequestHandlerBase
       rsp.add(STATUS, OK_STATUS);
     } else if (command.equals(CMD_DETAILS)) {
       final CoreReplication coreReplicationAPI = new CoreReplication(core, req, rsp);
-      // stringifyBooleans=true: V1's command=details has always rendered isLeader/isFollower/etc.
-      // as Strings, while the v2 API exposes them as proper JSON booleans.
-      V2ApiUtils.squashObjectIntoNamedList(
-          rsp.getValues(),
-          coreReplicationAPI.fetchReplicationDetails(solrParams.getBool("follower", true)),
-          true,
-          true);
+      final ReplicationDetailsResponse replicationDetails =
+          coreReplicationAPI.fetchReplicationDetails(solrParams.getBool("follower", true));
+      // V2 omits nextExecutionAt when polling is disabled, but V1 reports "Polling disabled" in
+      // its place; fill the slot so squashing keeps the field's position, then replace it below.
+      final FollowerDetails followerDetails = replicationDetails.details.follower;
+      final boolean pollingDisabled =
+          followerDetails != null && Boolean.TRUE.equals(followerDetails.isPollingDisabled);
+      if (pollingDisabled) {
+        followerDetails.nextExecutionAt = new Date(0);
+      }
+      rsp.add(STATUS, OK_STATUS);
+      // legacyV1Strings=true: V1's command=details has always rendered isLeader/isFollower/etc.
+      // and follower dates as Strings, while the v2 API exposes booleans and ISO-8601 dates.
+      V2ApiUtils.squashObjectIntoNamedList(rsp.getValues(), replicationDetails, true, true);
       // V1 has rendered commits as NamedList (flatmap), not a map
       @SuppressWarnings("unchecked")
       final var details = (NamedList<Object>) rsp.getValues().get(CMD_DETAILS);
       details.setVal(details.indexOf(CMD_SHOW_COMMITS, 0), getCommits());
+      if (pollingDisabled) {
+        @SuppressWarnings("unchecked")
+        final var follower = (NamedList<Object>) details.get("follower");
+        follower.setVal(follower.indexOf(NEXT_EXECUTION_AT, 0), "Polling disabled");
+      }
     } else if (CMD_ENABLE_REPL.equalsIgnoreCase(command)) {
       setReplicationEnabled(true);
       rsp.add(STATUS, OK_STATUS);
@@ -578,7 +599,6 @@ public class ReplicationHandler extends RequestHandlerBase
   public CommitsResponse getCommitsResponse() {
     CommitsResponse response = new CommitsResponse();
     response.commits = getCommitDetails();
-    response.status = OK_STATUS;
     return response;
   }
 
@@ -695,7 +715,6 @@ public class ReplicationHandler extends RequestHandlerBase
       rsp.indexVersion = 0L;
       rsp.generation = 0L;
     }
-    rsp.status = OK_STATUS;
 
     return rsp;
   }
@@ -996,16 +1015,14 @@ public class ReplicationHandler extends RequestHandlerBase
       if (getPollInterval() != null) {
         follower.pollInterval = getPollInterval();
       }
-      Date nextScheduled = getNextScheduledExecTime();
-      if (nextScheduled != null && !isPollingDisabled()) {
-        follower.nextExecutionAt = nextScheduled.toString();
-      } else if (isPollingDisabled()) {
-        follower.nextExecutionAt = "Polling disabled";
+      final boolean pollingDisabled = isPollingDisabled();
+      if (!pollingDisabled) {
+        follower.nextExecutionAt = getNextScheduledExecTime();
       }
       addReplicationProperties(follower, props);
 
-      follower.currentDate = new Date().toString();
-      follower.isPollingDisabled = isPollingDisabled();
+      follower.currentDate = new Date();
+      follower.isPollingDisabled = pollingDisabled;
       boolean isReplicating = isReplicating();
       follower.isReplicating = isReplicating;
       if (isReplicating) {
@@ -1059,10 +1076,7 @@ public class ReplicationHandler extends RequestHandlerBase
 
           long estimatedTimeRemaining = 0;
 
-          Date replicationStartTimeStamp = fetcher.getReplicationStartTimeStamp();
-          if (replicationStartTimeStamp != null) {
-            follower.replicationStartTime = replicationStartTimeStamp.toString();
-          }
+          follower.replicationStartTime = fetcher.getReplicationStartTimeStamp();
           long elapsed = fetcher.getReplicationTimeElapsed();
           follower.timeElapsed = elapsed + "s";
 
@@ -1093,23 +1107,23 @@ public class ReplicationHandler extends RequestHandlerBase
     NamedList<?> snapshotStats = snapShootDetails;
     if (snapshotStats != null) details.backup = snapshotStats;
 
-    return new ReplicationDetailsResponse(details, OK_STATUS);
+    return new ReplicationDetailsResponse(details);
   }
 
   @SuppressWarnings("unchecked")
   private void addReplicationProperties(FollowerDetails followerDetails, Properties props) {
     addVal(
-        v -> followerDetails.indexReplicatedAt = (String) v,
+        v -> followerDetails.indexReplicatedAt = (Date) v,
         IndexFetcher.INDEX_REPLICATED_AT,
         props,
         Date.class);
     addVal(
-        v -> followerDetails.indexReplicatedAtList = (List<String>) v,
+        v -> followerDetails.indexReplicatedAtList = (List<Date>) v,
         IndexFetcher.INDEX_REPLICATED_AT_LIST,
         props,
         List.class);
     addVal(
-        v -> followerDetails.replicationFailedAtList = (List<String>) v,
+        v -> followerDetails.replicationFailedAtList = (List<Date>) v,
         IndexFetcher.REPLICATION_FAILED_AT_LIST,
         props,
         List.class);
@@ -1129,7 +1143,7 @@ public class ReplicationHandler extends RequestHandlerBase
         props,
         Integer.class);
     addVal(
-        v -> followerDetails.confFilesReplicatedAt = (String) v,
+        v -> followerDetails.confFilesReplicatedAt = (Date) v,
         IndexFetcher.CONF_FILES_REPLICATED_AT,
         props,
         Date.class);
@@ -1144,7 +1158,7 @@ public class ReplicationHandler extends RequestHandlerBase
         props,
         Integer.class);
     addVal(
-        v -> followerDetails.replicationFailedAt = (String) v,
+        v -> followerDetails.replicationFailedAt = (Date) v,
         IndexFetcher.REPLICATION_FAILED_AT,
         props,
         Date.class);
@@ -1180,16 +1194,15 @@ public class ReplicationHandler extends RequestHandlerBase
     if (s == null || s.trim().length() == 0) return null;
     if (clzz == Date.class) {
       try {
-        long l = Long.parseLong(s);
-        return new Date(l).toString();
+        return new Date(Long.parseLong(s));
       } catch (NumberFormatException e) {
         return null;
       }
     } else if (clzz == List.class) {
       String[] ss = s.split(",");
-      List<String> l = new ArrayList<>();
+      List<Date> l = new ArrayList<>();
       for (String s1 : ss) {
-        l.add(new Date(Long.parseLong(s1)).toString());
+        l.add(new Date(Long.parseLong(s1)));
       }
       return l;
     } else if (clzz == Long.class) {
@@ -1338,7 +1351,7 @@ public class ReplicationHandler extends RequestHandlerBase
 
     if (!enableFollower && !enableLeader) {
       enableLeader = true;
-      leader = new NamedList<>();
+      leader = new SimpleOrderedMap<>();
     }
 
     if (enableLeader) {

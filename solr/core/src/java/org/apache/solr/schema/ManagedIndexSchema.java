@@ -17,7 +17,6 @@
 package org.apache.solr.schema;
 
 import java.io.IOException;
-import java.io.StringWriter;
 import java.lang.invoke.MethodHandles;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -129,15 +128,10 @@ public final class ManagedIndexSchema extends IndexSchema {
     }
     // Persist locally. Serialize first, so that a failure leaves the existing file untouched.
     Path managedSchemaFile = loader.getConfigPath().resolve(managedSchemaResourceName);
-    StringWriter schemaXml = new StringWriter();
-    try {
-      persist(schemaXml);
-    } catch (IOException e) {
-      throw new SolrException(ErrorCode.SERVER_ERROR, "Error serializing managed schema", e);
-    }
+    String schemaXml = persistToString();
     try {
       Files.createDirectories(managedSchemaFile.getParent());
-      Files.writeString(managedSchemaFile, schemaXml.toString(), StandardCharsets.UTF_8);
+      Files.writeString(managedSchemaFile, schemaXml, StandardCharsets.UTF_8);
       log.info("Upgraded to managed schema at {}", managedSchemaFile);
     } catch (IOException e) {
       final String msg = "Error persisting managed schema " + managedSchemaFile;
@@ -172,14 +166,9 @@ public final class ManagedIndexSchema extends IndexSchema {
         zkLoader.getConfigSetZkPath() + "/" + managedSchemaResourceName;
     boolean success = true;
     boolean schemaChangedInZk = false;
-    // outside the try below, so that the client gets this 400 and not a generic 500
-    SchemaMetadata.validateTotalSize(this);
+    // outside the try below, so that the client gets a 400 and not a generic 500
+    final byte[] data = persistToString().getBytes(StandardCharsets.UTF_8);
     try {
-      // Persist the managed schema
-      StringWriter writer = new StringWriter();
-      persist(writer);
-
-      final byte[] data = writer.toString().getBytes(StandardCharsets.UTF_8);
       if (createOnly) {
         try {
           zkClient.create(managedSchemaPath, data, CreateMode.PERSISTENT);
@@ -777,7 +766,8 @@ public final class ManagedIndexSchema extends IndexSchema {
       log.error(msg);
       throw new SolrException(ErrorCode.SERVER_ERROR, msg);
     }
-    SchemaMetadata replacement = SchemaMetadata.fromObject(meta, "schema");
+    SchemaMetadata replacement =
+        SchemaMetadata.fromObject(meta, "schema", DerivedMetadata.forSchema());
     ManagedIndexSchema newSchema = shallowCopy(true);
     newSchema.metadata = replacement;
     newSchema.postReadInform();
@@ -1353,7 +1343,7 @@ public final class ManagedIndexSchema extends IndexSchema {
           log.error(msg);
           throw new SolrException(ErrorCode.BAD_REQUEST, msg);
         }
-        sf = SchemaField.create(fieldName, type, options);
+        sf = SchemaField.create(fieldName, type, options, getDerivedMetadata(fieldName));
       } catch (SolrException e) {
         throw e;
       } catch (Exception e) {
@@ -1436,10 +1426,10 @@ public final class ManagedIndexSchema extends IndexSchema {
    * SchemaMetadata#META} property, or a null one, keeps the metadata of the element it replaces; an
    * empty map clears it.
    */
-  private static SchemaField createReplacement(
+  private SchemaField createReplacement(
       String name, FieldType type, Map<String, ?> args, SchemaMetadata existingMetadata) {
     if (args.get(SchemaMetadata.META) != null) {
-      return SchemaField.create(name, type, args);
+      return SchemaField.create(name, type, args, getDerivedMetadata(name));
     }
     Map<String, Object> declared = new HashMap<>(args);
     declared.remove(SchemaMetadata.META);

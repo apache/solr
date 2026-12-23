@@ -163,45 +163,42 @@ public class ZkShardTermsTest extends SolrCloudTestCase {
 
   public void testRegisterTerm() throws InterruptedException {
     String collection = "registerTerm";
-    ZkShardTerms rep1Terms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
-    ZkShardTerms rep2Terms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
+    try (ZkShardTerms rep1Terms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
+        ZkShardTerms rep2Terms = new ZkShardTerms(collection, "shard1", cluster.getZkClient())) {
+      rep1Terms.registerTerm("rep1");
+      rep2Terms.registerTerm("rep2");
+      try (ZkShardTerms zkShardTerms =
+          new ZkShardTerms(collection, "shard1", cluster.getZkClient())) {
+        assertEquals(0L, zkShardTerms.getTerm("rep1"));
+        assertEquals(0L, zkShardTerms.getTerm("rep2"));
+      }
+      waitFor(2, () -> rep1Terms.getTerms().size());
+      rep1Terms.ensureTermsIsHigher("rep1", Set.of("rep2"));
+      assertEquals(1L, rep1Terms.getTerm("rep1"));
+      assertEquals(0L, rep1Terms.getTerm("rep2"));
 
-    rep1Terms.registerTerm("rep1");
-    rep2Terms.registerTerm("rep2");
-    try (ZkShardTerms zkShardTerms =
-        new ZkShardTerms(collection, "shard1", cluster.getZkClient())) {
-      assertEquals(0L, zkShardTerms.getTerm("rep1"));
-      assertEquals(0L, zkShardTerms.getTerm("rep2"));
+      // assert registerTerm does not override current value
+      rep1Terms.registerTerm("rep1");
+      assertEquals(1L, rep1Terms.getTerm("rep1"));
+
+      waitFor(1L, () -> rep2Terms.getTerm("rep1"));
+      rep2Terms.setTermEqualsToLeader("rep2");
+      assertEquals(1L, rep2Terms.getTerm("rep2"));
+      rep2Terms.registerTerm("rep2");
+      assertEquals(1L, rep2Terms.getTerm("rep2"));
+
+      // zkShardTerms must stay updated by watcher
+      Map<String, Long> expectedTerms = new HashMap<>();
+      expectedTerms.put("rep1", 1L);
+      expectedTerms.put("rep2", 1L);
+
+      TimeOut timeOut = new TimeOut(10, TimeUnit.SECONDS, new TimeSource.CurrentTimeSource());
+      while (!timeOut.hasTimedOut()) {
+        if (Objects.equals(expectedTerms, rep1Terms.getTerms())
+            && Objects.equals(expectedTerms, rep2Terms.getTerms())) break;
+      }
+      if (timeOut.hasTimedOut()) fail("Expected zkShardTerms must stay updated");
     }
-    waitFor(2, () -> rep1Terms.getTerms().size());
-    rep1Terms.ensureTermsIsHigher("rep1", Set.of("rep2"));
-    assertEquals(1L, rep1Terms.getTerm("rep1"));
-    assertEquals(0L, rep1Terms.getTerm("rep2"));
-
-    // assert registerTerm does not override current value
-    rep1Terms.registerTerm("rep1");
-    assertEquals(1L, rep1Terms.getTerm("rep1"));
-
-    waitFor(1L, () -> rep2Terms.getTerm("rep1"));
-    rep2Terms.setTermEqualsToLeader("rep2");
-    assertEquals(1L, rep2Terms.getTerm("rep2"));
-    rep2Terms.registerTerm("rep2");
-    assertEquals(1L, rep2Terms.getTerm("rep2"));
-
-    // zkShardTerms must stay updated by watcher
-    Map<String, Long> expectedTerms = new HashMap<>();
-    expectedTerms.put("rep1", 1L);
-    expectedTerms.put("rep2", 1L);
-
-    TimeOut timeOut = new TimeOut(10, TimeUnit.SECONDS, new TimeSource.CurrentTimeSource());
-    while (!timeOut.hasTimedOut()) {
-      if (Objects.equals(expectedTerms, rep1Terms.getTerms())
-          && Objects.equals(expectedTerms, rep2Terms.getTerms())) break;
-    }
-    if (timeOut.hasTimedOut()) fail("Expected zkShardTerms must stay updated");
-
-    rep1Terms.close();
-    rep2Terms.close();
   }
 
   @Test
@@ -263,77 +260,74 @@ public class ZkShardTermsTest extends SolrCloudTestCase {
 
   public void testCoreTermWatcher() throws InterruptedException {
     String collection = "coreTermWatcher";
-    ZkShardTerms leaderTerms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
-    leaderTerms.registerTerm("leader");
-    ZkShardTerms replicaTerms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
-    AtomicInteger count = new AtomicInteger(0);
-    // this will get called for almost 3 times
-    ZkShardTerms.CoreTermWatcher watcher = terms -> count.incrementAndGet() < 3;
-    replicaTerms.addListener(watcher);
-    replicaTerms.registerTerm("replica");
-    waitFor(1, count::get);
-    leaderTerms.ensureTermsIsHigher("leader", Set.of("replica"));
-    waitFor(2, count::get);
-    replicaTerms.setTermEqualsToLeader("replica");
-    waitFor(3, count::get);
-    assertEquals(0, replicaTerms.getNumListeners());
-
-    leaderTerms.close();
-    replicaTerms.close();
+    try (ZkShardTerms leaderTerms = new ZkShardTerms(collection, "shard1", cluster.getZkClient())) {
+      // register the leader before the replica's watcher exists, so it isn't counted below
+      leaderTerms.registerTerm("leader");
+      try (ZkShardTerms replicaTerms =
+          new ZkShardTerms(collection, "shard1", cluster.getZkClient())) {
+        AtomicInteger count = new AtomicInteger(0);
+        // this will get called for almost 3 times
+        ZkShardTerms.CoreTermWatcher watcher = terms -> count.incrementAndGet() < 3;
+        replicaTerms.addListener(watcher);
+        replicaTerms.registerTerm("replica");
+        waitFor(1, count::get);
+        leaderTerms.ensureTermsIsHigher("leader", Set.of("replica"));
+        waitFor(2, count::get);
+        replicaTerms.setTermEqualsToLeader("replica");
+        waitFor(3, count::get);
+        assertEquals(0, replicaTerms.getNumListeners());
+      }
+    }
   }
 
   public void testSetTermToZero() {
     String collection = "setTermToZero";
-    ZkShardTerms terms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
-    terms.registerTerm("leader");
-    terms.registerTerm("replica");
-    terms.ensureTermsIsHigher("leader", Set.of("replica"));
-    assertEquals(1L, terms.getTerm("leader"));
-    terms.setTermToZero("leader");
-    assertEquals(0L, terms.getTerm("leader"));
-    terms.close();
+    try (ZkShardTerms terms = new ZkShardTerms(collection, "shard1", cluster.getZkClient())) {
+      terms.registerTerm("leader");
+      terms.registerTerm("replica");
+      terms.ensureTermsIsHigher("leader", Set.of("replica"));
+      assertEquals(1L, terms.getTerm("leader"));
+      terms.setTermToZero("leader");
+      assertEquals(0L, terms.getTerm("leader"));
+    }
   }
 
   public void testReplicaCanBecomeLeader() throws InterruptedException {
     String collection = "replicaCanBecomeLeader";
-    ZkShardTerms leaderTerms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
-    ZkShardTerms replicaTerms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
-    leaderTerms.registerTerm("leader");
-    replicaTerms.registerTerm("replica");
+    try (ZkShardTerms leaderTerms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
+        ZkShardTerms replicaTerms = new ZkShardTerms(collection, "shard1", cluster.getZkClient())) {
+      leaderTerms.registerTerm("leader");
+      replicaTerms.registerTerm("replica");
 
-    leaderTerms.ensureTermsIsHigher("leader", Set.of("replica"));
-    waitFor(false, () -> replicaTerms.canBecomeLeader("replica"));
-    waitFor(true, () -> leaderTerms.skipSendingUpdatesTo("replica"));
+      leaderTerms.ensureTermsIsHigher("leader", Set.of("replica"));
+      waitFor(false, () -> replicaTerms.canBecomeLeader("replica"));
+      waitFor(true, () -> leaderTerms.skipSendingUpdatesTo("replica"));
 
-    replicaTerms.startRecovering("replica");
-    waitFor(false, () -> replicaTerms.canBecomeLeader("replica"));
-    waitFor(false, () -> leaderTerms.skipSendingUpdatesTo("replica"));
+      replicaTerms.startRecovering("replica");
+      waitFor(false, () -> replicaTerms.canBecomeLeader("replica"));
+      waitFor(false, () -> leaderTerms.skipSendingUpdatesTo("replica"));
 
-    replicaTerms.doneRecovering("replica");
-    waitFor(true, () -> replicaTerms.canBecomeLeader("replica"));
-    waitFor(false, () -> leaderTerms.skipSendingUpdatesTo("replica"));
-
-    leaderTerms.close();
-    replicaTerms.close();
+      replicaTerms.doneRecovering("replica");
+      waitFor(true, () -> replicaTerms.canBecomeLeader("replica"));
+      waitFor(false, () -> leaderTerms.skipSendingUpdatesTo("replica"));
+    }
   }
 
   public void testSetTermEqualsToLeader() throws InterruptedException {
     String collection = "setTermEqualsToLeader";
-    ZkShardTerms leaderTerms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
-    ZkShardTerms replicaTerms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
-    leaderTerms.registerTerm("leader");
-    replicaTerms.registerTerm("replica");
+    try (ZkShardTerms leaderTerms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
+        ZkShardTerms replicaTerms = new ZkShardTerms(collection, "shard1", cluster.getZkClient())) {
+      leaderTerms.registerTerm("leader");
+      replicaTerms.registerTerm("replica");
 
-    leaderTerms.ensureTermsIsHigher("leader", Set.of("replica"));
-    waitFor(false, () -> replicaTerms.canBecomeLeader("replica"));
-    waitFor(true, () -> leaderTerms.skipSendingUpdatesTo("replica"));
+      leaderTerms.ensureTermsIsHigher("leader", Set.of("replica"));
+      waitFor(false, () -> replicaTerms.canBecomeLeader("replica"));
+      waitFor(true, () -> leaderTerms.skipSendingUpdatesTo("replica"));
 
-    replicaTerms.setTermEqualsToLeader("replica");
-    waitFor(true, () -> replicaTerms.canBecomeLeader("replica"));
-    waitFor(false, () -> leaderTerms.skipSendingUpdatesTo("replica"));
-
-    leaderTerms.close();
-    replicaTerms.close();
+      replicaTerms.setTermEqualsToLeader("replica");
+      waitFor(true, () -> replicaTerms.canBecomeLeader("replica"));
+      waitFor(false, () -> leaderTerms.skipSendingUpdatesTo("replica"));
+    }
   }
 
   public void testSetHighestTerms() throws Exception {
@@ -343,38 +337,36 @@ public class ZkShardTermsTest extends SolrCloudTestCase {
     when(readOnlyCollection.isReadOnly()).thenReturn(true);
     when(nonReadOnlyCollection.isReadOnly()).thenReturn(false);
 
-    ZkShardTerms leaderTerms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
-    ZkShardTerms replica1Terms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
-    ZkShardTerms replica2Terms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
-    ZkShardTerms replica3Terms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
-    leaderTerms.registerTerm("leader");
-    replica1Terms.registerTerm("replica1");
-    replica2Terms.registerTerm("replica2");
-    replica3Terms.registerTerm("replica3");
+    try (ZkShardTerms leaderTerms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
+        ZkShardTerms replica1Terms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
+        ZkShardTerms replica2Terms = new ZkShardTerms(collection, "shard1", cluster.getZkClient());
+        ZkShardTerms replica3Terms =
+            new ZkShardTerms(collection, "shard1", cluster.getZkClient())) {
+      leaderTerms.registerTerm("leader");
+      replica1Terms.registerTerm("replica1");
+      replica2Terms.registerTerm("replica2");
+      replica3Terms.registerTerm("replica3");
 
-    expectThrows(
-        SolrServerException.class,
-        () -> leaderTerms.ensureHighestTerms(nonReadOnlyCollection, Set.of("leader", "replica1")));
+      expectThrows(
+          SolrServerException.class,
+          () ->
+              leaderTerms.ensureHighestTerms(nonReadOnlyCollection, Set.of("leader", "replica1")));
 
-    leaderTerms.ensureHighestTerms(readOnlyCollection, Set.of("leader", "replica1"));
-    waitFor(true, () -> leaderTerms.canBecomeLeader("leader"));
-    waitFor(true, () -> replica1Terms.canBecomeLeader("replica1"));
-    waitFor(false, () -> replica2Terms.canBecomeLeader("replica2"));
-    waitFor(false, () -> replica3Terms.canBecomeLeader("replica3"));
-    waitFor(false, () -> leaderTerms.skipSendingUpdatesTo("replica1"));
-    waitFor(true, () -> leaderTerms.skipSendingUpdatesTo("replica2"));
-    waitFor(true, () -> leaderTerms.skipSendingUpdatesTo("replica3"));
+      leaderTerms.ensureHighestTerms(readOnlyCollection, Set.of("leader", "replica1"));
+      waitFor(true, () -> leaderTerms.canBecomeLeader("leader"));
+      waitFor(true, () -> replica1Terms.canBecomeLeader("replica1"));
+      waitFor(false, () -> replica2Terms.canBecomeLeader("replica2"));
+      waitFor(false, () -> replica3Terms.canBecomeLeader("replica3"));
+      waitFor(false, () -> leaderTerms.skipSendingUpdatesTo("replica1"));
+      waitFor(true, () -> leaderTerms.skipSendingUpdatesTo("replica2"));
+      waitFor(true, () -> leaderTerms.skipSendingUpdatesTo("replica3"));
 
-    leaderTerms.ensureHighestTerms(readOnlyCollection, Set.of("replica2", "replica3"));
-    waitFor(false, () -> leaderTerms.canBecomeLeader("leader"));
-    waitFor(false, () -> replica1Terms.canBecomeLeader("replica1"));
-    waitFor(true, () -> replica2Terms.canBecomeLeader("replica2"));
-    waitFor(true, () -> replica3Terms.canBecomeLeader("replica3"));
-
-    leaderTerms.close();
-    replica1Terms.close();
-    replica2Terms.close();
-    replica3Terms.close();
+      leaderTerms.ensureHighestTerms(readOnlyCollection, Set.of("replica2", "replica3"));
+      waitFor(false, () -> leaderTerms.canBecomeLeader("leader"));
+      waitFor(false, () -> replica1Terms.canBecomeLeader("replica1"));
+      waitFor(true, () -> replica2Terms.canBecomeLeader("replica2"));
+      waitFor(true, () -> replica3Terms.canBecomeLeader("replica3"));
+    }
   }
 
   private <T> void waitFor(T expected, Supplier<T> supplier) throws InterruptedException {

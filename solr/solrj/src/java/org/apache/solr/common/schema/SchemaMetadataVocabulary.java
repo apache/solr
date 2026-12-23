@@ -16,26 +16,75 @@
  */
 package org.apache.solr.common.schema;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
  * The vocabulary of top-level schema metadata keys. A key is either a <a
  * href="https://www.dublincore.org/specifications/dublin-core/dcmi-terms/">DCMI Term</a>, written
  * as {@code dc:title} or just {@code title}, or carries another prefix that marks it as an
- * extension, such as {@code ext:unit}. The {@code dc:} prefix accepts only DCMI Terms, and the
- * {@code solr:} prefix is reserved for keys Solr may define later. Prefixes are case-insensitive;
- * names, including DCMI Terms, are case-sensitive.
+ * extension, such as {@code ext:unit}. The predefined {@code dc:} prefix accepts only DCMI Terms.
+ * Prefixes are case-insensitive; names, including DCMI Terms, are case-sensitive.
+ *
+ * <p>{@code solr:} keys are derived by Solr and never stored. A field that Solr uses itself has
+ * {@link #SOLR_ROLE}, which says what Solr uses it for. Except for the {@code uniqueKey} field,
+ * which users choose, it also has {@link #SOLR_INTERNAL} set to {@code true}. The schema itself has
+ * {@link #SOLR_PREFIXES}, which maps prefixes to the namespaces they stand for. Schema API reads
+ * return them with {@code includeMetadata=true&showSolrMetadata=true}. Solr drops a derived key
+ * that it receives with the derived value, so metadata read with them can be sent back to the same
+ * element, and rejects any other {@code solr:} key.
  */
 public final class SchemaMetadataVocabulary {
 
   /** Prefix of the DCMI Terms. */
   public static final String DC_PREFIX = "dc";
 
-  /** Prefix reserved for keys defined by Solr. */
-  public static final String RESERVED_PREFIX = "solr";
+  /** Namespace of the DCMI Terms, which {@link #DC_PREFIX} stands for. */
+  public static final String DC_NAMESPACE = "http://purl.org/dc/terms/";
 
-  /** The DCMI Terms, from the {@code http://purl.org/dc/terms/} namespace. */
+  /** Prefix of the keys that Solr derives. */
+  public static final String SOLR_PREFIX = "solr";
+
+  /** Namespace of the keys that Solr derives, which {@link #SOLR_PREFIX} stands for. */
+  public static final String SOLR_NAMESPACE = "http://solr.apache.org/";
+
+  /**
+   * Derived key naming the role of a field that Solr itself uses; one of the {@code ROLE_*} values.
+   */
+  public static final String SOLR_ROLE = SOLR_PREFIX + ":role";
+
+  /**
+   * Derived key, {@code true} on every field that has a {@link #SOLR_ROLE} other than {@link
+   * #ROLE_UNIQUE_KEY}.
+   */
+  public static final String SOLR_INTERNAL = SOLR_PREFIX + ":internal";
+
+  /**
+   * Derived key of the schema's metadata: a map from each predefined prefix to the namespace it
+   * stands for: {@link #DC_PREFIX} to {@link #DC_NAMESPACE} and {@link #SOLR_PREFIX} to {@link
+   * #SOLR_NAMESPACE}.
+   */
+  public static final String SOLR_PREFIXES = SOLR_PREFIX + ":prefix";
+
+  /** {@link #SOLR_ROLE} of the {@code _version_} field. */
+  public static final String ROLE_VERSION = "version";
+
+  /** {@link #SOLR_ROLE} of the {@code _root_} field. */
+  public static final String ROLE_ROOT = "root";
+
+  /** {@link #SOLR_ROLE} of the {@code _nest_path_} field. */
+  public static final String ROLE_NEST_PATH = "nestPath";
+
+  /** {@link #SOLR_ROLE} of the {@code _nest_parent_} field. */
+  public static final String ROLE_NEST_PARENT = "nestParent";
+
+  /** {@link #SOLR_ROLE} of the schema's {@code uniqueKey} field. */
+  public static final String ROLE_UNIQUE_KEY = "uniqueKey";
+
+  /** The DCMI Terms, from the {@link #DC_NAMESPACE} namespace. */
   public static final Set<String> DCMI_TERMS =
       Set.of(
           "abstract",
@@ -99,6 +148,24 @@ public final class SchemaMetadataVocabulary {
   /** Returns true if the name is a DCMI Term. Names are case-sensitive. */
   public static boolean isDcmiTerm(String name) {
     return DCMI_TERMS.contains(name);
+  }
+
+  /** Returns true if the key has the {@code solr:} prefix, in any case. */
+  public static boolean isSolrKey(String key) {
+    int length = SOLR_PREFIX.length();
+    return key.length() > length
+        && key.charAt(length) == ':'
+        && key.regionMatches(true, 0, SOLR_PREFIX, 0, length);
+  }
+
+  /** Returns the entries without {@code solr:} keys: the same map if it has none, else a copy. */
+  public static <V> Map<String, V> withoutSolrKeys(Map<String, V> entries) {
+    if (entries.keySet().stream().noneMatch(SchemaMetadataVocabulary::isSolrKey)) {
+      return entries;
+    }
+    Map<String, V> result = new LinkedHashMap<>(entries);
+    result.keySet().removeIf(SchemaMetadataVocabulary::isSolrKey);
+    return Collections.unmodifiableMap(result);
   }
 
   /** Returns the prefix of a key, or null if the key has none. */
