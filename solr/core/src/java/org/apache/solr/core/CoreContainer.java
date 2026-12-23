@@ -670,6 +670,13 @@ public class CoreContainer {
     return pkiAuthenticationSecurityBuilder;
   }
 
+  /**
+   * @return this node's PKI public key, Base64-encoded X.509, or null if there is no key pair
+   */
+  public String getNodePublicKeyStr() {
+    return nodeKeyPair == null ? null : nodeKeyPair.getKeyPair().getPublicKeyStr();
+  }
+
   public SolrMetricManager getMetricManager() {
     return metricManager;
   }

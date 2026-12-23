@@ -1,0 +1,11 @@
+# See https://github.com/apache/solr/blob/main/dev-docs/changelog.adoc
+title: >
+  Solr nodes now publish their PKI public key in their live_nodes entry in ZooKeeper, so other
+  nodes no longer need an HTTP call to fetch it before validating inter-node requests. Nodes that
+  don't publish a key (older versions) are still asked for it over HTTP.
+type: changed
+authors:
+  - name: Anshum Gupta
+links:
+  - name: SOLR-18751
+    url: https://issues.apache.org/jira/browse/SOLR-18751
