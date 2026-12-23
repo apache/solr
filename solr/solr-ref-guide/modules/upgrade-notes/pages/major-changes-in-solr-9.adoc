@@ -77,6 +77,23 @@ Due to changes in Lucene 9, that isn't possible any more.
 
 == Solr 9.12
 
+=== Wildcard paths in authorization rules are enforced more strictly
+
+The Rule-Based Authorization Plugin now applies wildcard `path` values as the guide describes in xref:deployment-guide:rule-based-authorization-plugin.adoc#permission-ordering-and-resolution[Permission Ordering and Resolution].
+Some requests that were allowed before are now rejected with HTTP 403:
+
+* If a permission for an exact path doesn't match a request's `method` or `params`, Solr now checks wildcard permissions such as `/admin/*` next.
+Before, it skipped them and checked only permissions with no `path`.
+* A `path` of `*` now applies to all paths.
+Before, it matched no requests.
+* When several wildcard paths match, the longest is checked first.
+
+One change can allow requests that were rejected before: a wildcard path now matches only whole path segments.
+For example, `+/admin/*+` no longer applies to `/administer`, and `+/admin/collection/*+` no longer applies to `/admin/collections`.
+If a request no longer matches any wildcard permission, Solr falls back to permissions with no `path`, which may allow it.
+
+Review any permissions that use a `path` of `+*+` or ending in `+/*+` before upgrading.
+
 === SolrJ Request Timeout
 
 `Http2SolrClient` no longer has a default request timeout (total time); previously it equaled the idle timeout (10 minutes by default), which cut off long responses such as streaming expressions.

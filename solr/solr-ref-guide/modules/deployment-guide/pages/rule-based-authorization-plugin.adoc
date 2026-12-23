@@ -323,7 +323,8 @@ The value can either be a single path string, or a JSON array containing multipl
 For APIs that access collections, path values should start after the collection name, and often just look like the request handler (e.g., `"/select"`).
 +
 For collection-agnostic (aka, "admin") APIs, path values should start at the `"/admin` path segment.
-The wildcard `\*` can be used to indicate that this permission applies to all paths.
+The wildcard `+*+` can be used to indicate that this permission applies to all paths.
+A path ending in `+/*+`, such as `+"/admin/*"+`, applies to that path and every path below it, such as `/admin` and `/admin/collections`, but not `/administer`.
 
 `method`::
 +
@@ -471,19 +472,25 @@ The ordering Solr uses is complex.
 Solr tries to check first any permissions which are specific or relevant to the incoming request, only moving on to more general permissions if none of the more-specific ones match.
 In effect, this means that different requests may check the same permissions in very different orders.
 
+A permission matches only if its `method` and `params` also fit the request.
+If a permission's path matches but its `method` or `params` do not, Solr moves on to the next permission in the order below.
+
+In these lists, a "wildcard path" is a `path` value of `+*+` or a path ending in `+/*+` that matches the request.
+When several wildcard paths match, Solr checks the longest one first, so `+/admin/collections/*+` comes before `+/admin/*+`.
+
 If the incoming request is collection-agnostic (doesn't apply to a particular collection), Solr checks permissions in the following order:
 
 . Permissions with a `collection` value of `null` and a `path` value matching the request's request handler
-. Permissions with a `collection` value of `null` and a `path` value of `*`
+. Permissions with a `collection` value of `null` and a wildcard path
 . Permissions with a `collection` value of `null` and a `path` value of `null`
 
 If the incoming request is to a collection, Solr checks permissions in the following order:
 
 . Permissions with `collection` and `path` values matching the request specifically (not a wildcard match)
-. Permissions with `collection` matching the request specifically, and a `path` value of `*`
+. Permissions with `collection` matching the request specifically, and a wildcard path
 . Permissions with `collection` matching the request specifically, and a `path` value of `null`
 . Permissions with `path` matching the request specifically, and a `collection` value of `*`
-. Permissions with both `collection` and `path` values of `*`.
+. Permissions with a `collection` value of `*` and a wildcard path
 . Permissions with a `collection` value of `*` and a `path` value of `null`
 
 As an example, consider the permissions below:
@@ -503,6 +510,18 @@ For a query to the "techproducts" collection, permission 3 will be used because 
 Only users with the `other` role will be authorized.
 
 For a query to a collection called `collection1` on the other hand, the most specific permission present is permission 2, so _all_ roles are given access.
+
+As a second example, consider these permissions for collection-agnostic APIs:
+
+[source,json]
+----
+{"name": "list-collections", "collection": null, "path": "/admin/collections", "params": {"action": ["LIST"]}, "role": "viewer"}, <1>
+{"name": "admin-apis", "collection": null, "path": "/admin/*", "role": "admin"} <2>
+----
+
+A request to `/admin/collections?action=LIST` matches permission 1, so users with the `viewer` role can list collections.
+A request to `/admin/collections?action=DELETE` has the same path, but permission 1 does not match its parameters.
+Solr then checks permission 2, so only users with the `admin` role can delete collections.
 
 == Authorization API
 
