@@ -282,6 +282,7 @@ public class RollingUpgradeTest extends SolrTestCase {
           assertExec(
               node1.execAsSolr(
                   "solr", "auth", "migrate", "--confirm-upgraded", "--zk-host", node1.zkAddress()));
+          assertStoredSecurityFormat(node1, true);
           assertSecurity(nodes, true, READER);
           awaitReaderRole(node2, "mixed-version");
           new TimeOut(30, TimeUnit.SECONDS, TimeSource.NANO_TIME)
@@ -355,6 +356,7 @@ public class RollingUpgradeTest extends SolrTestCase {
           }
 
           assertExec(node1.execAsSolr("solr", "auth", "rollback", "--zk-host", node1.zkAddress()));
+          assertStoredSecurityFormat(node1, false);
           assertSecurity(nodes, false, ROTATED_READER);
           for (Node node : nodes) {
             awaitReadResponse(node, READER, "401");
@@ -368,6 +370,8 @@ public class RollingUpgradeTest extends SolrTestCase {
           nodes.add(old);
           old.removeVolume();
           old.create(beginImage, node1.zkAddress(), pullPolicyFor(beginImage));
+          // An older major refuses to join a newer cluster unless downgrade is enabled.
+          old.container.withEnv("SOLR_CLOUD_DOWNGRADE_ENABLED", "true");
           old.start();
           old.assertStarted(30_000, true);
           assertSecurity(List.of(old), false, ROTATED_READER);
@@ -478,6 +482,27 @@ public class RollingUpgradeTest extends SolrTestCase {
         original.getStdout().equals(observed.getStdout()));
   }
 
+  /** Asserts security.json in ZooKeeper is the version 2 single-Basic format, or legacy Basic. */
+  private static void assertStoredSecurityFormat(Node node, boolean migrated) {
+    String copy = "/tmp/security-format-check.json";
+    assertExec(
+        node.execAsSolr(
+            "solr", "zk", "cp", "zk:/security.json", copy, "--zk-host", node.zkAddress()));
+    var stored = node.exec("cat", copy);
+    assertExec(stored);
+    String json = stored.getStdout();
+    var formatVersion = Pattern.compile("\"formatVersion\"\\s*:\\s*2\\b");
+    var basicScheme = Pattern.compile("\"scheme\"\\s*:\\s*\"basic\"");
+    String authentication = migrated ? "MultiAuthPlugin" : "BasicAuthPlugin";
+    String authorization =
+        migrated ? "MultiAuthRuleBasedAuthorizationPlugin" : "RuleBasedAuthorizationPlugin";
+    assertEquals(json, migrated, formatVersion.matcher(json).find());
+    assertEquals(json, migrated, json.contains("\"formatVersion\""));
+    assertEquals(json, migrated ? 2 : 0, basicScheme.matcher(json).results().count());
+    assertTrue(json, json.contains("\"solr." + authentication + "\""));
+    assertTrue(json, json.contains("\"solr." + authorization + "\""));
+  }
+
   private static Node replicaHostFrom(String clusterStatus, List<Node> candidates) {
     for (Node node : candidates) {
       if (Pattern.compile("\"node_name\"\\s*:\\s*\"" + Pattern.quote(node.name + ":"))
@@ -508,8 +533,9 @@ public class RollingUpgradeTest extends SolrTestCase {
             READER,
             "-fsS");
     assertExec(result);
-    assertEquals("1", firstGroup(result.getStdout(), "\"numFound\"\\s*:\\s*(\\d+)"));
     var response = (Map<?, ?>) Utils.fromJSONString(result.getStdout());
+    // shards.info precedes the response and carries per-shard numFound values.
+    assertEquals(1L, ((Number) ((Map<?, ?>) response.get("response")).get("numFound")).longValue());
     var shards = (Map<?, ?>) response.get("shards.info");
     assertNotNull("Expected shard diagnostics on the mixed-version query", shards);
     assertTrue(
@@ -852,6 +878,15 @@ public class RollingUpgradeTest extends SolrTestCase {
     /** Testcontainers' stop() also removes the container. */
     void stop() {
       if (container != null) {
+        // A clean shutdown removes the live node at once; a killed node's lingers until its
+        // ZooKeeper session expires, stalling the replacement node's startup.
+        if (container.isRunning()) {
+          container
+              .getDockerClient()
+              .stopContainerCmd(container.getContainerId())
+              .withTimeout(30)
+              .exec();
+        }
         container.stop();
         container = null;
       }
