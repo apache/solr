@@ -23,7 +23,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.client.solrj.jetty.HttpJettySolrClient;
-import org.apache.solr.client.solrj.request.AbstractUpdateRequest.ACTION;
 import org.apache.solr.client.solrj.request.SolrQuery;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.client.solrj.response.QueryResponse;
@@ -99,7 +98,7 @@ public abstract class SolrExampleTestsBase extends SolrTestCaseJ4 {
     doc3.addField("price", 10);
     UpdateRequest up = new UpdateRequest();
     up.add(doc3);
-    up.setCommitWithin(500); // a smaller commitWithin caused failures on the
+    up.commitWithin(500, TimeUnit.MILLISECONDS); // a smaller commitWithin caused failures on the
     // following assert
     up.process(client);
 
@@ -179,7 +178,7 @@ public abstract class SolrExampleTestsBase extends SolrTestCaseJ4 {
 
     // now test commitWithin on a delete operation
     UpdateRequest up = new UpdateRequest();
-    up.setCommitWithin(1000);
+    up.commitWithin(1000, TimeUnit.MILLISECONDS);
     up.deleteById("id3");
     up.process(client);
 
@@ -258,7 +257,7 @@ public abstract class SolrExampleTestsBase extends SolrTestCaseJ4 {
       doc.addField("cat", "foocat");
       req.add(doc);
     }
-    req.setAction(ACTION.COMMIT, true, true);
+    req.commit();
     req.process(client);
 
     // Make sure it ran OK

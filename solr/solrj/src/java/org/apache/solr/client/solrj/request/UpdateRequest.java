@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrServerException;
@@ -94,6 +95,12 @@ public class UpdateRequest extends AbstractUpdateRequest {
     return this;
   }
 
+  @Override
+  public UpdateRequest withParam(String name, String value) {
+    super.withParam(name, value);
+    return this;
+  }
+
   public UpdateRequest add(String... fields) {
     return add(new SolrInputDocument(fields));
   }
@@ -104,7 +111,8 @@ public class UpdateRequest extends AbstractUpdateRequest {
    * @param doc the document
    * @param overwrite true if the document should overwrite existing docs with the same id
    * @throws NullPointerException if the document is null
-   * @deprecated set overwrite separately for the whole request
+   * @deprecated set {@link UpdateParams#OVERWRITE} for the whole request via {@link
+   *     #withParam(String, String)}
    */
   @Deprecated
   public UpdateRequest add(final SolrInputDocument doc, Boolean overwrite) {
@@ -129,7 +137,8 @@ public class UpdateRequest extends AbstractUpdateRequest {
    * @param commitWithin the time horizon by which the document should be committed (in ms)
    * @param overwrite true if the document should overwrite existing docs with the same id
    * @throws NullPointerException if the document is null
-   * @deprecated set overwrite separately for the whole request
+   * @deprecated set {@link UpdateParams#OVERWRITE} for the whole request via {@link
+   *     #withParam(String, String)}
    */
   @Deprecated
   public UpdateRequest add(final SolrInputDocument doc, Integer commitWithin, Boolean overwrite) {
@@ -275,7 +284,7 @@ public class UpdateRequest extends AbstractUpdateRequest {
         if (request == null) {
           UpdateRequest updateRequest = new UpdateRequest(getPath());
           updateRequest.setMethod(getMethod());
-          updateRequest.setCommitWithin(getCommitWithin());
+          updateRequest.commitWithin(getCommitWithin(), TimeUnit.MILLISECONDS);
           updateRequest.setParams(params);
           updateRequest.setBasicAuthCredentials(getBasicAuthUser(), getBasicAuthPassword());
           updateRequest.setResponseParser(getResponseParser());
@@ -336,7 +345,7 @@ public class UpdateRequest extends AbstractUpdateRequest {
           UpdateRequest urequest = new UpdateRequest();
           urequest.setParams(params);
           urequest.deleteById(deleteId, route, version);
-          urequest.setCommitWithin(getCommitWithin());
+          urequest.commitWithin(getCommitWithin(), TimeUnit.MILLISECONDS);
           urequest.setBasicAuthCredentials(getBasicAuthUser(), getBasicAuthPassword());
           request =
               new LBSolrClient.Req(

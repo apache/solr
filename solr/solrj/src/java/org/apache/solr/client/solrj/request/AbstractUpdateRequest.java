@@ -48,6 +48,7 @@ public abstract class AbstractUpdateRequest extends CollectionRequiringSolrReque
    */
   public AbstractUpdateRequest softCommit() {
     params.set(UpdateParams.SOFT_COMMIT, true);
+    setWaitSearcherTrue();
     return this;
   }
 
@@ -58,6 +59,7 @@ public abstract class AbstractUpdateRequest extends CollectionRequiringSolrReque
    */
   public AbstractUpdateRequest commit() {
     params.set(UpdateParams.COMMIT, true);
+    setWaitSearcherTrue();
     return this;
   }
 
@@ -67,6 +69,7 @@ public abstract class AbstractUpdateRequest extends CollectionRequiringSolrReque
   public AbstractUpdateRequest commitFlushOnly() {
     params.set(UpdateParams.COMMIT, true);
     params.set(UpdateParams.OPEN_SEARCHER, false);
+    setWaitSearcherTrue();
     return this;
   }
 
@@ -86,6 +89,7 @@ public abstract class AbstractUpdateRequest extends CollectionRequiringSolrReque
    */
   public AbstractUpdateRequest commitAndOptimize(int maxSegments) {
     params.set(UpdateParams.OPTIMIZE, true); // implies commit
+    setWaitSearcherTrue();
     if (maxSegments != Integer.MAX_VALUE) {
       params.set(UpdateParams.MAX_OPTIMIZE_SEGMENTS, maxSegments);
     }
@@ -99,27 +103,48 @@ public abstract class AbstractUpdateRequest extends CollectionRequiringSolrReque
   public AbstractUpdateRequest commitAndExpungeDeletes() {
     params.set(UpdateParams.COMMIT, true); // required for expunging
     params.set(UpdateParams.EXPUNGE_DELETES, true);
+    setWaitSearcherTrue();
     return this;
   }
 
-  /** Sets appropriate parameters for the given ACTION */
+  // TODO remove in Solr 11; only needed as ConcurrentUpdateBaseSolrClient presumes false if absent
+  private void setWaitSearcherTrue() {
+    params.set(UpdateParams.WAIT_SEARCHER, true);
+  }
+
+  /**
+   * @deprecated use {@link #commit()}, {@link #softCommit()}, {@link #commitAndOptimize(int)}, or
+   *     similar
+   */
   @Deprecated
   public AbstractUpdateRequest setAction(ACTION action, boolean waitFlush, boolean waitSearcher) {
     return setAction(action, waitFlush, waitSearcher, 1);
   }
 
+  /**
+   * @deprecated use {@link #commit()}, {@link #softCommit()}, {@link #commitAndOptimize(int)}, or
+   *     similar
+   */
   @Deprecated
   public AbstractUpdateRequest setAction(
       ACTION action, boolean waitFlush, boolean waitSearcher, boolean softCommit) {
     return setAction(action, waitFlush, waitSearcher, softCommit, 1);
   }
 
+  /**
+   * @deprecated use {@link #commit()}, {@link #softCommit()}, {@link #commitAndOptimize(int)}, or
+   *     similar
+   */
   @Deprecated
   public AbstractUpdateRequest setAction(
       ACTION action, boolean waitFlush, boolean waitSearcher, int maxSegments) {
     return setAction(action, waitFlush, waitSearcher, false, maxSegments);
   }
 
+  /**
+   * @deprecated use {@link #commit()}, {@link #softCommit()}, {@link #commitAndOptimize(int)}, or
+   *     similar
+   */
   @Deprecated
   public AbstractUpdateRequest setAction(
       ACTION action, boolean waitFlush, boolean waitSearcher, boolean softCommit, int maxSegments) {
@@ -134,6 +159,10 @@ public abstract class AbstractUpdateRequest extends CollectionRequiringSolrReque
     return this;
   }
 
+  /**
+   * @deprecated use {@link #commit()}, {@link #softCommit()}, {@link #commitAndOptimize(int)}, or
+   *     similar
+   */
   @Deprecated
   public AbstractUpdateRequest setAction(
       ACTION action,
@@ -147,6 +176,10 @@ public abstract class AbstractUpdateRequest extends CollectionRequiringSolrReque
     return this;
   }
 
+  /**
+   * @deprecated use {@link #commit()}, {@link #softCommit()}, {@link #commitAndOptimize(int)}, or
+   *     similar
+   */
   @Deprecated
   public AbstractUpdateRequest setAction(
       ACTION action,
@@ -157,6 +190,10 @@ public abstract class AbstractUpdateRequest extends CollectionRequiringSolrReque
     return setAction(action, waitFlush, waitSearcher, maxSegments, false, expungeDeletes);
   }
 
+  /**
+   * @deprecated use {@link #commit()}, {@link #softCommit()}, {@link #commitAndOptimize(int)}, or
+   *     similar
+   */
   @Deprecated
   public AbstractUpdateRequest setAction(
       ACTION action,
@@ -183,6 +220,12 @@ public abstract class AbstractUpdateRequest extends CollectionRequiringSolrReque
     params.set(param, value);
   }
 
+  /** Like {@link #setParam(String, String)} but fluent. */
+  public AbstractUpdateRequest withParam(String name, String value) {
+    setParam(name, value);
+    return this;
+  }
+
   @Override
   public ModifiableSolrParams getParams() {
     return params;
@@ -198,16 +241,25 @@ public abstract class AbstractUpdateRequest extends CollectionRequiringSolrReque
     return new UpdateResponse();
   }
 
+  /**
+   * @deprecated use {@link #getParams()}
+   */
   @Deprecated
   public boolean isWaitSearcher() {
     return params.getBool(UpdateParams.WAIT_SEARCHER, false);
   }
 
+  /**
+   * @deprecated use {@link #commitAsync()} to not wait
+   */
   @Deprecated
   public void setWaitSearcher(boolean waitSearcher) {
     setParam(UpdateParams.WAIT_SEARCHER, waitSearcher + "");
   }
 
+  /**
+   * @deprecated use {@link #getParams()}
+   */
   @Deprecated
   public ACTION getAction() {
     if (params.getBool(UpdateParams.COMMIT, false)) return ACTION.COMMIT;
@@ -219,12 +271,18 @@ public abstract class AbstractUpdateRequest extends CollectionRequiringSolrReque
     return commitWithin;
   }
 
+  /**
+   * @deprecated use {@link #commitWithin(int, TimeUnit)}
+   */
   @Deprecated
   public AbstractUpdateRequest setCommitWithin(int commitWithin) {
     this.commitWithin = commitWithin;
     return this;
   }
 
+  /**
+   * @deprecated use methods like {@link #commit()} and {@link #commitAndOptimize(int)}
+   */
   @Deprecated
   public enum ACTION {
     COMMIT,

@@ -18,7 +18,6 @@
 package org.apache.solr.client.solrj.request.json;
 
 import java.util.List;
-import org.apache.solr.client.solrj.request.AbstractUpdateRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.ContentWriterUpdateRequest;
 import org.apache.solr.client.solrj.response.QueryResponse;
@@ -54,7 +53,7 @@ public class DirectJsonQueryRequestFacetingIntegrationTest extends SolrCloudTest
     ContentWriterUpdateRequest up = new ContentWriterUpdateRequest("/update");
     up.setParam("collection", COLLECTION_NAME);
     up.addFile(getFile("solrj/techproducts.xml"), "application/xml");
-    up.setAction(AbstractUpdateRequest.ACTION.COMMIT, true, true);
+    up.commit();
     UpdateResponse updateResponse = up.process(cluster.getSolrClient());
     assertEquals(0, updateResponse.getStatus());
   }

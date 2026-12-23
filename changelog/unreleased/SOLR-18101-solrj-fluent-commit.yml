@@ -1,0 +1,7 @@
+title: "SolrJ: UpdateRequest has new fluent methods for commit options: commit(), softCommit(), commitWithin(int, TimeUnit), commitAndOptimize(int), and more. The setAction() methods and setCommitWithin() are deprecated."
+type: added
+authors:
+  - name: David Smiley
+links:
+  - name: SOLR-18101
+    url: https://issues.apache.org/jira/browse/SOLR-18101

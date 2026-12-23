@@ -231,8 +231,9 @@ public class CloudHttp2SolrClientTest extends SolrCloudTestCase {
         "There should be one document because overwrite=true", 1, resp.getResults().getNumFound());
 
     new UpdateRequest()
-        .add(new SolrInputDocument(id, "1", "a_t", "hello1"), /* overwrite= */ false)
-        .add(new SolrInputDocument(id, "1", "a_t", "hello2"), false)
+        .withParam(UpdateParams.OVERWRITE, "false")
+        .add(new SolrInputDocument(id, "1", "a_t", "hello1"))
+        .add(new SolrInputDocument(id, "1", "a_t", "hello2"))
         .commit(cluster.getSolrClient(), "overwrite");
 
     resp = getRandomClient().query("overwrite", new SolrQuery("*:*"));
@@ -563,10 +564,7 @@ public class CloudHttp2SolrClientTest extends SolrCloudTestCase {
     cluster.waitForActiveCollection("routing_collection", 2, 2);
 
     AbstractUpdateRequest request =
-        new UpdateRequest()
-            .add(id, "0", "a_t", "hello1")
-            .add(id, "2", "a_t", "hello2")
-            .setAction(AbstractUpdateRequest.ACTION.COMMIT, true, true);
+        new UpdateRequest().add(id, "0", "a_t", "hello1").add(id, "2", "a_t", "hello2").commit();
 
     // Test single threaded routed updates for UpdateRequest
     NamedList<Object> response = getRandomClient().request(request, "routing_collection");
