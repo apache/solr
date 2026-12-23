@@ -84,7 +84,7 @@ public class RawValueTransformerFactory extends TransformerFactory
     boolean apply = true;
     if (applyToWT != null) {
       String qwt = req.getParams().get(CommonParams.WT);
-      if (qwt == null) {
+      if (StrUtils.isNullOrEmpty(qwt)) {
         QueryResponseWriter qw = req.getCore().getQueryResponseWriter(req);
         QueryResponseWriter dw = req.getCore().getQueryResponseWriter(applyToWT);
         if (qw != dw) {
