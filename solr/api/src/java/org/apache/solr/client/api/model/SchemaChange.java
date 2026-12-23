@@ -42,6 +42,7 @@ import com.fasterxml.jackson.annotation.OptBoolean;
   @JsonSubTypes.Type(value = DeleteDynamicFieldOperation.class, name = "delete-dynamic-field"),
   @JsonSubTypes.Type(value = AddCopyFieldOperation.class, name = "add-copy-field"),
   @JsonSubTypes.Type(value = DeleteCopyFieldOperation.class, name = "delete-copy-field"),
+  @JsonSubTypes.Type(value = SetSchemaMetaOperation.class, name = "set-schema-meta"),
 })
 public class SchemaChange {
 

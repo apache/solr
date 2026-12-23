@@ -1,0 +1,13 @@
+title: >-
+  Admin UI fixes: the collection selection survives menu refreshes and the alias overview follows it;
+  in a cluster with several live nodes, core pages no longer hide behind the "Select a node" prompt;
+  and the Nodes view reliably shows disk usage and document counts.
+type: fixed
+authors:
+  - name: Nick Shanin
+  - name: Eric Pugh
+links:
+  - name: SOLR-16398
+    url: https://issues.apache.org/jira/browse/SOLR-16398
+  - name: PR#5282
+    url: https://github.com/apache/solr/pull/5282

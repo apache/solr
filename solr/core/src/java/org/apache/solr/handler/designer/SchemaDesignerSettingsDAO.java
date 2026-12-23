@@ -154,7 +154,7 @@ class SchemaDesignerSettingsDAO implements SchemaDesignerConstants {
   @SuppressWarnings("unchecked")
   private ConfigOverlay getConfigOverlay(String config) throws IOException {
     ConfigOverlay overlay = null;
-    String path = getConfigSetZkPath(config, CONFIGOVERLAY_JSON);
+    String path = getConfigSetZkPath(config, ConfigOverlay.RESOURCE_NAME);
     byte[] data = null;
     Stat stat = new Stat();
     try {

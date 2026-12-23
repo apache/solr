@@ -865,13 +865,13 @@ If the status is anything other than "success", an error message will explain wh
     <int name="QTime">603</int>
   </lst>
   <lst name="success">
-    <lst name="10.0.1.6:8983_solr">
+    <lst name="10.0.1.6:8983_solr/techproducts_v2_shard1_replica_n1/UNLOAD">
       <lst name="responseHeader">
         <int name="status">0</int>
         <int name="QTime">19</int>
       </lst>
     </lst>
-    <lst name="10.0.1.4:8983_solr">
+    <lst name="10.0.1.4:8983_solr/techproducts_v2_shard2_replica_n2/UNLOAD">
       <lst name="responseHeader">
         <int name="status">0</int>
         <int name="QTime">67</int>

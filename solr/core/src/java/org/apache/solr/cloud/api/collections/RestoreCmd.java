@@ -272,8 +272,8 @@ public class RestoreCmd implements CollApiCmds.CollectionApiCommand {
           restoreCollection,
           rc.adminCmdContext.withClusterState(rc.zkStateReader.getClusterState()),
           replicaPositions);
-      Object failures = results.get("failure");
-      if (failures != null && ((SimpleOrderedMap<?>) failures).size() > 0) {
+      Map<?, ?> failures = (Map<?, ?>) results.get("failure");
+      if (failures != null && !failures.isEmpty()) {
         log.error("Restore failed to create initial replicas.");
         CollectionHandlingUtils.cleanupCollection(
             rc.adminCmdContext, rc.restoreCollectionName, new SimpleOrderedMap<>(), ccc);
@@ -467,15 +467,15 @@ public class RestoreCmd implements CollApiCmds.CollectionApiCommand {
                 addReplicaResult,
                 () -> {
                   @SuppressWarnings("unchecked")
-                  NamedList<Object> addResultFailure =
-                      (NamedList<Object>) addReplicaResult.get("failure");
+                  Map<String, Object> addResultFailure =
+                      (Map<String, Object>) addReplicaResult.get("failure");
                   if (addResultFailure != null) {
-                    CollectionHandlingUtils.failureMap(results).addAll(addResultFailure);
+                    CollectionHandlingUtils.failureMap(results).putAll(addResultFailure);
                   } else {
                     @SuppressWarnings("unchecked")
-                    NamedList<Object> addReplicaSuccess =
-                        (NamedList<Object>) addReplicaResult.get("success");
-                    CollectionHandlingUtils.successMap(results).addAll(addReplicaSuccess);
+                    Map<String, Object> addReplicaSuccess =
+                        (Map<String, Object>) addReplicaResult.get("success");
+                    CollectionHandlingUtils.successMap(results).putAll(addReplicaSuccess);
                   }
                   countDownLatch.countDown();
                 });

@@ -27,14 +27,10 @@ public class IndexVersionResponse extends SolrJerseyResponse {
   @JsonProperty("generation")
   public Long generation;
 
-  @JsonProperty("status")
-  public String status;
-
   public IndexVersionResponse() {}
 
-  public IndexVersionResponse(Long indexVersion, Long generation, String status) {
+  public IndexVersionResponse(Long indexVersion, Long generation) {
     this.indexVersion = indexVersion;
     this.generation = generation;
-    this.status = status;
   }
 }
