@@ -68,7 +68,15 @@ solrAdminServices.factory('Metrics',
         // superagent callbacks fire outside Angular's digest cycle, so changes here are invisible
         // until the next digest -- $timeout both defers and triggers one.
         $timeout(function() {
-          if (response.status === 401) {
+          var url = (response.req && response.req.url) || '';
+          if (response.status !== 401 && url.indexOf('/api/cluster/security/') !== -1) {
+            // As in httpInterceptor, the Security screen shows these in its own dialog.
+            var data = response.body && response.body.error ? response.body
+                : {error: {msg: 'Request to ' + url + ' failed: HTTP ' + response.status
+                    + (response.statusText ? ' ' + response.statusText : '')}};
+            $rootScope.$broadcast('securityApiError',
+                {status: response.status, data: data, config: {url: url}});
+          } else if (response.status === 401) {
             var headers = response.headers || {};
             sessionStorage.setItem("auth.wwwAuthHeader", headers['www-authenticate']);
             sessionStorage.setItem("auth.authDataHeader", headers['x-solr-authdata']);
@@ -90,7 +98,7 @@ solrAdminServices.factory('Metrics',
           } else if (response.status === 403) {
             $rootScope.showAuthzFailures = true;
           } else {
-            var url = (response.req && response.req.url) || (response.status + ' ' + $location.url());
+            url = url || (response.status + ' ' + $location.url());
             var body = response.body || {};
             var msg = (body.error && body.error.msg)
                 || 'Request to ' + url + ' failed: HTTP ' + response.status
@@ -260,6 +268,8 @@ solrAdminServices.factory('Metrics',
 .factory('LoggingV2', function() { return newV2Api('LoggingApi'); })
 .factory('SystemV2', function() { return newV2Api('SystemApi'); })
 .factory('AliasesV2', function() { return newV2Api('AliasesApi'); })
+.factory('AuthenticationV2', function() { return newV2Api('AuthenticationApi'); })
+.factory('AuthorizationV2', function() { return newV2Api('AuthorizationApi'); })
 .factory('ShardsV2', function() { return newV2Api('ShardsApi'); })
 .factory('ReplicasV2', function() { return newV2Api('ReplicasApi'); })
 .factory('ConfigSetsV2', function() { return newV2Api('ConfigsetsApi'); })
