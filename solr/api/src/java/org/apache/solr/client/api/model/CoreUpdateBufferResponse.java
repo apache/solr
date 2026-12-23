@@ -14,9 +14,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+package org.apache.solr.client.api.model;
 
-package org.apache.solr.client.solrj.request.beans;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
-import org.apache.solr.common.util.ReflectMapWriter;
-
-public class RequestBufferUpdatesPayload implements ReflectMapWriter {}
+/** Result of a core update-buffer operation. */
+public class CoreUpdateBufferResponse extends AsyncJerseyResponse {
+  @JsonProperty public String core;
+  @JsonProperty public String status;
+}

@@ -21,6 +21,7 @@ import java.util.function.Supplier;
 import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.handler.admin.CoreAdminHandler;
 import org.apache.solr.handler.api.V2ApiUtils;
@@ -72,6 +73,9 @@ public abstract class CoreAdminAPIBase extends JerseyResource {
    * throw it instead. This handle method will retrieve the checked exception from {@link
    * CoreAdminAPIBaseException} and throw it to the original calling method.
    *
+   * <p>TODO: async tasks write into the request's shared rsp; new APIs use {@link #runCoreTask}.
+   * Migrate the remaining callers and remove this method.
+   *
    * @param solrJerseyResponse the response that the calling methods expects to return.
    * @param coreName the name of the core that work is being done against.
    * @param taskId an id provided for registering async work (if null, the task is executed
@@ -115,6 +119,36 @@ public abstract class CoreAdminAPIBase extends JerseyResource {
     }
 
     return solrJerseyResponse;
+  }
+
+  /**
+   * Run a core task without sharing the HTTP response with an asynchronous worker.
+   *
+   * <p>Prefer this over {@link #handlePotentiallyAsynchronousTask}, which it is meant to replace.
+   */
+  protected <T extends SolrJerseyResponse> T runCoreTask(
+      T acknowledgement, String coreName, String taskId, String action, Callable<T> work)
+      throws Exception {
+    try {
+      MDCLoggingContext.setCoreName(coreName);
+      TraceUtils.setDbInstance(req, coreName);
+      if (taskId == null) return work.call();
+      Callable<SolrQueryResponse> task =
+          () -> {
+            T result = work.call();
+            SolrQueryResponse taskResponse = new SolrQueryResponse();
+            var operationResponse = new SimpleOrderedMap<Object>();
+            V2ApiUtils.squashIntoNamedListWithoutHeader(operationResponse, result);
+            taskResponse.addResponse(operationResponse);
+            return taskResponse;
+          };
+      coreAdminAsyncTracker.submitAsyncTask(
+          new CoreAdminHandler.CoreAdminAsyncTracker.TaskObject(
+              taskId, action, isExpensive(), task));
+      return acknowledgement;
+    } finally {
+      if (rsp != null) rsp.setHttpCaching(false);
+    }
   }
 
   /**
