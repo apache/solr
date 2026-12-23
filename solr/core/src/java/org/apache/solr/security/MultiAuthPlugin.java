@@ -52,6 +52,8 @@ import org.eclipse.jetty.http.HttpHeader;
 public class MultiAuthPlugin extends AuthenticationPlugin
     implements ConfigEditablePlugin, SpecProvider {
   public static final int SECURITY_CONFIG_FORMAT_VERSION = 2;
+  public static final String PROPERTY_FORMAT_VERSION = "formatVersion";
+  public static final String BASIC_SCHEME = "basic";
   public static final String PROPERTY_SCHEMES = "schemes";
   public static final String PROPERTY_SCHEME = "scheme";
   public static final String AUTHORIZATION_HEADER = "Authorization";
@@ -109,11 +111,12 @@ public class MultiAuthPlugin extends AuthenticationPlugin
     return madeChanges;
   }
 
-  static boolean hasSingleBasicScheme(Map<String, Object> config) {
+  /** Whether {@code config} wraps exactly one scheme, named {@value #BASIC_SCHEME}. */
+  public static boolean hasSingleBasicScheme(Map<?, ?> config) {
     return config.get(PROPERTY_SCHEMES) instanceof List<?> schemes
         && schemes.size() == 1
         && schemes.getFirst() instanceof Map<?, ?> scheme
-        && "basic".equals(scheme.get(PROPERTY_SCHEME));
+        && BASIC_SCHEME.equals(scheme.get(PROPERTY_SCHEME));
   }
 
   static Map<String, Object> schemeEditData(CommandOperation command, boolean legacyBasic) {
@@ -128,7 +131,7 @@ public class MultiAuthPlugin extends AuthenticationPlugin
             default -> false;
           };
       if (unwrapped) {
-        return Map.of("basic", payload);
+        return Map.of(BASIC_SCHEME, payload);
       }
     }
     return command.getDataMap();
@@ -329,7 +332,7 @@ public class MultiAuthPlugin extends AuthenticationPlugin
   public Map<String, Object> edit(Map<String, Object> latestConf, List<CommandOperation> commands) {
     boolean madeChanges = false;
     boolean legacyBasic =
-        pluginMap.get("basic") instanceof BasicAuthPlugin && hasSingleBasicScheme(latestConf);
+        pluginMap.get(BASIC_SCHEME) instanceof BasicAuthPlugin && hasSingleBasicScheme(latestConf);
 
     for (CommandOperation c : commands) {
       Map<String, Object> dataMap = schemeEditData(c, legacyBasic);

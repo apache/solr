@@ -490,44 +490,64 @@ public class AuthTool extends ToolBase {
         : "Migrated security.json to MultiAuth format version 2.";
   }
 
+  /** The parsed root, authentication and authorization sections of a security.json. */
+  private record SecuritySections(Map<?, ?> config, Map<?, ?> authn, Map<?, ?> authz) {
+    static SecuritySections parse(byte[] existing, String operation) {
+      if (!(Utils.fromJSON(existing) instanceof Map<?, ?> config)
+          || !(config.get("authentication") instanceof Map<?, ?> authn)
+          || !(config.get("authorization") instanceof Map<?, ?> authz)) {
+        throw new IllegalArgumentException(
+            operation + " requires both authentication and authorization.");
+      }
+      return new SecuritySections(config, authn, authz);
+    }
+
+    Object formatVersion() {
+      return config.get(MultiAuthPlugin.PROPERTY_FORMAT_VERSION);
+    }
+
+    boolean isLegacyFormat() {
+      return formatVersion() == null || isConfigFormat(formatVersion(), 1);
+    }
+
+    boolean isLegacyBasic() {
+      return isLegacyFormat()
+          && hasPlugin(authn, BasicAuthPlugin.class)
+          && hasPlugin(authz, RuleBasedAuthorizationPlugin.class);
+    }
+
+    boolean hasMultiAuthPlugins() {
+      return hasPlugin(authn, MultiAuthPlugin.class)
+          && hasPlugin(authz, MultiAuthRuleBasedAuthorizationPlugin.class);
+    }
+  }
+
   /**
    * Converts the supported legacy plugin pair and preserves other root properties. Returns {@code
    * null} for a configuration that already uses MultiAuth.
    */
   @SuppressWarnings("unchecked")
   static Map<String, Object> migrateBasicSecurityConfig(byte[] existing, int nextVersion) {
-    Object parsed = Utils.fromJSON(existing);
-    if (!(parsed instanceof Map<?, ?> config)
-        || !(config.get("authentication") instanceof Map<?, ?> authentication)
-        || !(config.get("authorization") instanceof Map<?, ?> authorization)) {
-      throw new IllegalArgumentException(
-          "Migration requires both authentication and authorization.");
-    }
-    Object version = config.get("formatVersion");
-    boolean legacy = version == null || isConfigFormat(version, 1);
-    boolean current = isConfigFormat(version, MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION);
-    if ((legacy || current)
-        && hasPlugin(authentication, MultiAuthPlugin.class)
-        && hasPlugin(authorization, MultiAuthRuleBasedAuthorizationPlugin.class)) {
+    var sections = SecuritySections.parse(existing, "Migration");
+    boolean current =
+        isConfigFormat(sections.formatVersion(), MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION);
+    if ((sections.isLegacyFormat() || current) && sections.hasMultiAuthPlugins()) {
       return null;
     }
-    if (!legacy
-        || !hasPlugin(authentication, BasicAuthPlugin.class)
-        || !hasPlugin(authorization, RuleBasedAuthorizationPlugin.class)
-        || authentication.containsKey(MultiAuthPlugin.PROPERTY_SCHEME)
-        || authorization.containsKey(MultiAuthPlugin.PROPERTY_SCHEME)) {
+    if (!sections.isLegacyBasic()
+        || sections.authn().containsKey(MultiAuthPlugin.PROPERTY_SCHEME)
+        || sections.authz().containsKey(MultiAuthPlugin.PROPERTY_SCHEME)) {
       throw new IllegalArgumentException(
           "Migration supports legacy BasicAuthPlugin and RuleBasedAuthorizationPlugin"
               + " configurations.");
     }
 
-    LinkedHashMap<String, Object> authnScheme =
-        new LinkedHashMap<>((Map<String, Object>) authentication);
-    LinkedHashMap<String, Object> authzScheme =
-        new LinkedHashMap<>((Map<String, Object>) authorization);
+    var authnScheme = new LinkedHashMap<String, Object>((Map<String, Object>) sections.authn());
+    var authzScheme = new LinkedHashMap<String, Object>((Map<String, Object>) sections.authz());
     authnScheme.putIfAbsent(BasicAuthPlugin.PROPERTY_REALM, "solr");
-    LinkedHashMap<String, Object> migrated = new LinkedHashMap<>((Map<String, Object>) config);
-    migrated.put("formatVersion", MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION);
+    var migrated = new LinkedHashMap<String, Object>((Map<String, Object>) sections.config());
+    migrated.put(
+        MultiAuthPlugin.PROPERTY_FORMAT_VERSION, MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION);
     migrated.put(
         "authentication", wrapBasicScheme(authnScheme, MultiAuthPlugin.class, nextVersion));
     var authz =
@@ -542,34 +562,24 @@ public class AuthTool extends ToolBase {
   /** Converts the current policy to legacy Basic before older nodes are restarted. */
   @SuppressWarnings("unchecked")
   static Map<String, Object> rollbackBasicSecurityConfig(byte[] existing, int nextVersion) {
-    Object parsed = Utils.fromJSON(existing);
-    if (!(parsed instanceof Map<?, ?> config)
-        || !(config.get("authentication") instanceof Map<?, ?> authentication)
-        || !(config.get("authorization") instanceof Map<?, ?> authorization)) {
-      throw new IllegalArgumentException(
-          "Rollback requires both authentication and authorization.");
-    }
-    Object version = config.get("formatVersion");
-    boolean legacy = version == null || isConfigFormat(version, 1);
-    if (legacy
-        && hasPlugin(authentication, BasicAuthPlugin.class)
-        && hasPlugin(authorization, RuleBasedAuthorizationPlugin.class)) {
+    var sections = SecuritySections.parse(existing, "Rollback");
+    if (sections.isLegacyBasic()) {
       return null;
     }
-    if (!isConfigFormat(version, MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION)
-        || !hasPlugin(authentication, MultiAuthPlugin.class)
-        || !hasPlugin(authorization, MultiAuthRuleBasedAuthorizationPlugin.class)) {
+    if (!isConfigFormat(sections.formatVersion(), MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION)
+        || !sections.hasMultiAuthPlugins()) {
       throw new IllegalArgumentException(
           "Rollback requires a version 2 single-Basic MultiAuth configuration.");
     }
 
-    var authn = unwrapBasicScheme(authentication, BasicAuthPlugin.class, nextVersion);
-    var authz = unwrapBasicScheme(authorization, RuleBasedAuthorizationPlugin.class, nextVersion);
-    if (authorization.containsKey("permissions")) {
-      authz.put("permissions", authorization.get("permissions"));
+    var authn = unwrapBasicScheme(sections.authn(), BasicAuthPlugin.class, false, nextVersion);
+    var authz =
+        unwrapBasicScheme(sections.authz(), RuleBasedAuthorizationPlugin.class, true, nextVersion);
+    if (sections.authz().containsKey("permissions")) {
+      authz.put("permissions", sections.authz().get("permissions"));
     }
-    LinkedHashMap<String, Object> rolledBack = new LinkedHashMap<>((Map<String, Object>) config);
-    rolledBack.remove("formatVersion");
+    var rolledBack = new LinkedHashMap<String, Object>((Map<String, Object>) sections.config());
+    rolledBack.remove(MultiAuthPlugin.PROPERTY_FORMAT_VERSION);
     rolledBack.put("authentication", authn);
     rolledBack.put("authorization", authz);
     return rolledBack;
@@ -577,24 +587,25 @@ public class AuthTool extends ToolBase {
 
   @SuppressWarnings("unchecked")
   private static Map<String, Object> unwrapBasicScheme(
-      Map<?, ?> wrapper, Class<?> type, int nextVersion) {
-    boolean authz = type == RuleBasedAuthorizationPlugin.class;
+      Map<?, ?> wrapper, Class<?> type, boolean authz, int nextVersion) {
     var supportedKeys =
         authz
             ? Set.of("class", MultiAuthPlugin.PROPERTY_SCHEMES, "", "permissions")
             : Set.of("class", MultiAuthPlugin.PROPERTY_SCHEMES, "");
     if (!supportedKeys.containsAll(wrapper.keySet())
-        || !(wrapper.get(MultiAuthPlugin.PROPERTY_SCHEMES) instanceof List<?> schemes)
-        || schemes.size() != 1
-        || !(schemes.getFirst() instanceof Map<?, ?> scheme)
-        || !"basic".equals(scheme.get(MultiAuthPlugin.PROPERTY_SCHEME))
-        || !hasPlugin(scheme, type)
+        || !MultiAuthPlugin.hasSingleBasicScheme(wrapper)) {
+      throw new IllegalArgumentException(
+          "Rollback requires a single Basic scheme without additional wrapper settings.");
+    }
+    var scheme =
+        (Map<String, Object>) ((List<?>) wrapper.get(MultiAuthPlugin.PROPERTY_SCHEMES)).getFirst();
+    if (!hasPlugin(scheme, type)
         || scheme.containsKey("")
         || (authz && scheme.containsKey("permissions"))) {
       throw new IllegalArgumentException(
           "Rollback requires a single Basic scheme without additional wrapper settings.");
     }
-    LinkedHashMap<String, Object> result = new LinkedHashMap<>((Map<String, Object>) scheme);
+    var result = new LinkedHashMap<String, Object>(scheme);
     result.remove(MultiAuthPlugin.PROPERTY_SCHEME);
     result.put("", securitySectionRevision(wrapper.get(""), nextVersion));
     return result;
@@ -614,7 +625,7 @@ public class AuthTool extends ToolBase {
   private static Map<String, Object> wrapBasicScheme(
       Map<String, Object> scheme, Class<?> wrapperType, int nextVersion) {
     var revision = securitySectionRevision(scheme.remove(""), nextVersion);
-    scheme.put(MultiAuthPlugin.PROPERTY_SCHEME, "basic");
+    scheme.put(MultiAuthPlugin.PROPERTY_SCHEME, MultiAuthPlugin.BASIC_SCHEME);
     var wrapper = new LinkedHashMap<String, Object>();
     wrapper.put("class", "solr." + wrapperType.getSimpleName());
     wrapper.put(MultiAuthPlugin.PROPERTY_SCHEMES, List.of(scheme));
@@ -695,7 +706,8 @@ public class AuthTool extends ToolBase {
       throws KeeperException, InterruptedException {
     var membership = new Stat();
     try {
-      var liveNodes = Set.copyOf(zkClient.getChildren(LIVE_NODES_ZKNODE, null, membership));
+      var liveNodes =
+          new TreeSet<String>(zkClient.getChildren(LIVE_NODES_ZKNODE, null, membership));
       if (liveNodes.isEmpty()) {
         throw new IllegalStateException(
             "No live Solr nodes can confirm support for single-scheme MultiAuth.");
@@ -724,7 +736,7 @@ public class AuthTool extends ToolBase {
         }
       }
 
-      for (String node : liveNodes.stream().sorted().toList()) {
+      for (String node : liveNodes) {
         String path = LIVE_NODES_ZKNODE + "/" + node;
         var registrationStat = new Stat();
         byte[] data = zkClient.getData(path, null, registrationStat);
@@ -732,19 +744,20 @@ public class AuthTool extends ToolBase {
             || data.length == 0
             || !(Utils.fromJSON(data) instanceof Map<?, ?> registration)
             || !(registration.get(LIVE_NODE_SECURITY_CONFIG_VERSIONS) instanceof List<?> versions)
-            || !(versions.contains(MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION)
-                || versions.contains((long) MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION))) {
+            || versions.stream()
+                .noneMatch(
+                    v -> isConfigFormat(v, MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION))) {
           throw new IllegalStateException(
               "Solr node " + node + " does not advertise support for single-scheme MultiAuth.");
         }
         operations.add(op -> op.check().withVersion(registrationStat.getVersion()).forPath(path));
       }
 
-      var checked = new Stat();
-      var currentNodes = zkClient.getChildren(LIVE_NODES_ZKNODE, null, checked);
-      if (membership.getCzxid() != checked.getCzxid()
-          || membership.getCversion() != checked.getCversion()
-          || !liveNodes.equals(Set.copyOf(currentNodes))) {
+      // Same czxid and cversion means the child list is unchanged.
+      Stat checked = zkClient.exists(LIVE_NODES_ZKNODE, null);
+      if (checked == null
+          || membership.getCzxid() != checked.getCzxid()
+          || membership.getCversion() != checked.getCversion()) {
         throw new IllegalStateException(
             "SolrCloud membership changed while checking cutover readiness. Retry.");
       }

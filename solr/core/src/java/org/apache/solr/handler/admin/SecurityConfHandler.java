@@ -137,7 +137,7 @@ public abstract class SecurityConfHandler extends RequestHandlerBase
         throw new SolrException(SERVER_ERROR, "No configuration present for " + key);
       }
       // A migration can replace the stored plugin before the ZooKeeper watch reloads it here.
-      if ((data.containsKey("formatVersion")
+      if ((data.containsKey(MultiAuthPlugin.PROPERTY_FORMAT_VERSION)
               || plugin instanceof MultiAuthPlugin
               || plugin instanceof MultiAuthRuleBasedAuthorizationPlugin)
           && latestConf.get("class") instanceof String className

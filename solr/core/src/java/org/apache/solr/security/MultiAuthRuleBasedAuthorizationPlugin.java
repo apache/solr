@@ -126,7 +126,7 @@ public class MultiAuthRuleBasedAuthorizationPlugin extends RuleBasedAuthorizatio
   public Map<String, Object> edit(Map<String, Object> latestConf, List<CommandOperation> commands) {
     boolean madeChanges = false;
     boolean legacyBasic =
-        pluginMap.get("basic") instanceof RuleBasedAuthorizationPlugin
+        pluginMap.get(MultiAuthPlugin.BASIC_SCHEME) instanceof RuleBasedAuthorizationPlugin
             && hasSingleBasicScheme(latestConf);
     for (CommandOperation c : commands) {
 
