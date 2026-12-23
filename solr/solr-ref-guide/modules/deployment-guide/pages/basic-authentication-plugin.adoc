@@ -406,7 +406,10 @@ Creates a new user, or changes an existing user's password if it already exists.
 V1 API::
 +
 ====
-There is no V1 equivalent of this action.
+[source,bash]
+----
+curl --user solr:SolrRocks http://localhost:8983/solr/admin/authentication -H 'Content-type:application/json' -d '{"set-user": {"tom": "TomIsCool"}}'
+----
 ====
 
 V2 API::
@@ -430,7 +433,10 @@ Removes a user. Returns a 404 if the username does not exist, or a 409 if it is 
 V1 API::
 +
 ====
-There is no V1 equivalent of this action.
+[source,bash]
+----
+curl --user solr:SolrRocks http://localhost:8983/solr/admin/authentication -H 'Content-type:application/json' -d '{"delete-user": ["tom"]}'
+----
 ====
 
 V2 API::

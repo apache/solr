@@ -156,6 +156,16 @@ public class AdminUiSecurityAuthTest extends AdminUiTestBase {
     waitUntil(
         permission + " should be deleted",
         () -> List.of("security-edit", "all").equals(permissionNames()));
+
+    // a failed v2 security call shows in the security dialog, not the page banner
+    ((JavascriptExecutor) driver)
+        .executeScript(
+            "var injector = angular.element(document.body).injector();"
+                + " var handler = injector.get('ApiErrorHandler');"
+                + " injector.get('AuthenticationV2').deleteUser('nosuchuser', {},"
+                + " function (error, data, response) { if (error) handler.handle(response); });");
+    assertTrue(waitForText(By.id("error-dialog-note")).contains("No such user [nosuchuser]"));
+    assertTrue(driver.findElements(By.id("http-exception")).isEmpty());
   }
 
   /** Opens the named permission's edit dialog and saves it at the given 1-based position. */

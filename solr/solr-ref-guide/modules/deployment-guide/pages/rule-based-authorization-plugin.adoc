@@ -797,7 +797,10 @@ Replaces all of a user's roles with the ones supplied. This is the resource-orie
 V1 API::
 +
 ====
-There is no V1 equivalent of this action.
+[source,bash]
+----
+curl --user solr:SolrRocks http://localhost:8983/solr/admin/authorization -H 'Content-type:application/json' -d '{"set-user-role": {"solr": ["admin", "dev"]}}'
+----
 ====
 
 V2 API::
@@ -821,7 +824,10 @@ Removes all roles from a user. This replaces the `set-user-role`-with-`null` idi
 V1 API::
 +
 ====
-There is no V1 equivalent of this action.
+[source,bash]
+----
+curl --user solr:SolrRocks http://localhost:8983/solr/admin/authorization -H 'Content-type:application/json' -d '{"set-user-role": {"harry": null}}'
+----
 ====
 
 V2 API::
@@ -921,7 +927,10 @@ A request that includes an `id` is rejected with a 400 error.
 V1 API::
 +
 ====
-There is no V1 equivalent of this action.
+[source,bash]
+----
+curl --user solr:SolrRocks http://localhost:8983/solr/admin/authorization -H 'Content-type:application/json' -d '{"set-permission": {"name": "read", "role": ["guest"]}}'
+----
 ====
 
 V2 API::
@@ -957,7 +966,10 @@ Include `before` to also move the permission ahead of the permission with that i
 V1 API::
 +
 ====
-There is no V1 equivalent of this action.
+[source,bash]
+----
+curl --user solr:SolrRocks http://localhost:8983/solr/admin/authorization -H 'Content-type:application/json' -d '{"update-permission": {"id": "9c41...", "role": ["guest", "dev"]}}'
+----
 ====
 
 V2 API::
@@ -981,7 +993,10 @@ Deletes the permission with the given id. Returns a 404 if no permission has tha
 V1 API::
 +
 ====
-There is no V1 equivalent of this action.
+[source,bash]
+----
+curl --user solr:SolrRocks http://localhost:8983/solr/admin/authorization -H 'Content-type:application/json' -d '{"delete-permission": {"id": "9c41..."}}'
+----
 ====
 
 V2 API::
