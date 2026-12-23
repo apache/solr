@@ -17,6 +17,7 @@
 
 package org.apache.solr.handler.admin.api;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -26,6 +27,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.client.api.model.SolrJerseyResponse;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.SimpleOrderedMap;
@@ -74,13 +77,103 @@ public class GetSchemaFieldsAPITest extends SolrTestCaseJ4 {
 
   @Test
   public void testReliesOnIndexSchemaWhenFetchingSpecificField() {
-    when(mockSchema.getNamedPropertyValues("fields", mockParams))
+    when(mockSchema.getNamedPropertyValues(eq("fields"), argThat(p -> "id".equals(p.get("fl")))))
         .thenReturn(Map.of("fields", mockFieldList));
 
-    final var response = api.getFieldInfo("id", null, null);
+    final var response =
+        new GetSchemaField(mockSchema, new ModifiableSolrParams())
+            .getFieldInfo("id", null, null, null);
 
     assertNotNull(response);
     assertCorrectField((SimpleOrderedMap<?>) response.fieldInfo);
+    assertNull(response.responseHeader.unknownProperties().get("warnings"));
+  }
+
+  @Test
+  public void testNameInPathReplacesFieldListParam() {
+    final var requestParams = ModifiableSolrParams.of("fl", "other", "showDefaults", "true");
+    final var apiWithRealParams = new GetSchemaField(mockSchema, requestParams);
+    when(mockSchema.getNamedPropertyValues(
+            eq("fields"),
+            argThat(p -> "id".equals(p.get("fl")) && p.getBool("showDefaults", false))))
+        .thenReturn(Map.of("fields", mockFieldList));
+    when(mockSchema.getNamedPropertyValues(
+            eq("dynamicfields"), argThat(p -> "id".equals(p.get("fl")))))
+        .thenReturn(Map.of("dynamicFields", mockFieldList));
+
+    assertCorrectField(
+        (SimpleOrderedMap<?>) apiWithRealParams.getFieldInfo("id", null, null, null).fieldInfo);
+    assertCorrectField(
+        (SimpleOrderedMap<?>)
+            apiWithRealParams.getDynamicFieldInfo("id", null, null).dynamicFieldInfo);
+    assertEquals("request params must not change", "other", requestParams.get("fl"));
+  }
+
+  @Test
+  public void testIncludeDynamicArgumentAndRequestParam() {
+    when(mockSchema.getNamedPropertyValues(eq("fields"), any()))
+        .thenAnswer(
+            invocation ->
+                invocation.<SolrParams>getArgument(1).getBool("includeDynamic", false)
+                    ? Map.of("fields", mockFieldList)
+                    : Map.of("fields", List.of()));
+
+    final var noParam = new GetSchemaField(mockSchema, new ModifiableSolrParams());
+    assertCorrectField(
+        (SimpleOrderedMap<?>) noParam.getFieldInfo("id", true, null, null).fieldInfo);
+    expectThrows(SolrException.class, () -> noParam.getFieldInfo("id", null, null, null));
+
+    final var withParam =
+        new GetSchemaField(mockSchema, ModifiableSolrParams.of("includeDynamic", "true"));
+    assertCorrectField(
+        (SimpleOrderedMap<?>) withParam.getFieldInfo("id", null, null, null).fieldInfo);
+    expectThrows(SolrException.class, () -> withParam.getFieldInfo("id", false, null, null));
+  }
+
+  @Test
+  public void testNamesThatFieldListParamWouldSplit() {
+    final var apiWithRealParams =
+        new GetSchemaField(mockSchema, ModifiableSolrParams.of("fl", "other"));
+    when(mockSchema.getNamedPropertyValues(any(), argThat(p -> p.get("fl") == null)))
+        .thenReturn(Map.of("fields", mockFieldList, "dynamicFields", mockFieldList));
+
+    for (String name : List.of("my field", "my,field")) {
+      mockField.setVal(mockField.indexOf("name"), name);
+
+      final var fieldResponse = apiWithRealParams.getFieldInfo(name, null, null, null);
+      assertSame(mockField, fieldResponse.fieldInfo);
+      assertSplitNameWarning(name, fieldResponse);
+
+      final var dynamicFieldResponse = apiWithRealParams.getDynamicFieldInfo(name, null, null);
+      assertSame(mockField, dynamicFieldResponse.dynamicFieldInfo);
+      assertSplitNameWarning(name, dynamicFieldResponse);
+
+      final var e =
+          expectThrows(
+              SolrException.class,
+              () -> apiWithRealParams.getFieldInfo("not " + name, true, null, null));
+      assertEquals(SolrException.ErrorCode.NOT_FOUND.code, e.code());
+      assertTrue(e.getMessage(), e.getMessage().contains("comma or whitespace"));
+    }
+  }
+
+  @Test
+  public void testAddWarningKeepsExistingWarnings() {
+    final var response = new SolrJerseyResponse();
+    GetSchemaField.addWarning(response, null);
+    assertNull(response.responseHeader.unknownProperties().get("warnings"));
+
+    GetSchemaField.addWarning(response, "first");
+    GetSchemaField.addWarning(response, "second");
+    assertEquals(
+        List.of("first", "second"), response.responseHeader.unknownProperties().get("warnings"));
+  }
+
+  private static void assertSplitNameWarning(String name, SolrJerseyResponse response) {
+    final var warnings = (List<?>) response.responseHeader.unknownProperties().get("warnings");
+    assertEquals(1, warnings.size());
+    final String warning = warnings.get(0).toString();
+    assertTrue(warning, warning.contains("[" + name + "] contains a comma or whitespace"));
   }
 
   @Test
@@ -107,10 +200,13 @@ public class GetSchemaFieldsAPITest extends SolrTestCaseJ4 {
 
   @Test
   public void testReliesOnIndexSchemaWhenFetchingSpecificDynamicField() {
-    when(mockSchema.getNamedPropertyValues("dynamicfields", mockParams))
+    when(mockSchema.getNamedPropertyValues(
+            eq("dynamicfields"), argThat(p -> "id".equals(p.get("fl")))))
         .thenReturn(Map.of("dynamicFields", mockFieldList));
 
-    final var response = api.getDynamicFieldInfo("id", null, null);
+    final var response =
+        new GetSchemaField(mockSchema, new ModifiableSolrParams())
+            .getDynamicFieldInfo("id", null, null);
 
     assertNotNull(response);
     assertCorrectField((SimpleOrderedMap<?>) response.dynamicFieldInfo);
@@ -153,7 +249,7 @@ public class GetSchemaFieldsAPITest extends SolrTestCaseJ4 {
 
     assertCorrectListFields(apiWithRealParams.listSchemaFields(true, true).fields);
     assertCorrectField(
-        (SimpleOrderedMap<?>) apiWithRealParams.getFieldInfo("id", true, true).fieldInfo);
+        (SimpleOrderedMap<?>) apiWithRealParams.getFieldInfo("id", null, true, true).fieldInfo);
   }
 
   @Test

@@ -18,9 +18,12 @@
 package org.apache.solr.handler.admin.api;
 
 import jakarta.inject.Inject;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.api.endpoint.GetSchemaApi;
 import org.apache.solr.client.api.model.SchemaGetDynamicFieldInfoResponse;
@@ -30,9 +33,11 @@ import org.apache.solr.client.api.model.SchemaListCopyFieldsResponse;
 import org.apache.solr.client.api.model.SchemaListDynamicFieldsResponse;
 import org.apache.solr.client.api.model.SchemaListFieldTypesResponse;
 import org.apache.solr.client.api.model.SchemaListFieldsResponse;
+import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.common.MapWriter;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.SolrClassLoader;
+import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.NamedList;
@@ -59,6 +64,11 @@ import org.apache.solr.security.PermissionNameProvider;
  * </ul>
  */
 public class GetSchemaField extends JerseyResource implements GetSchemaApi.Fields {
+
+  /** Response header key for the list of warnings about a request. */
+  public static final String WARNINGS = "warnings";
+
+  private static final Pattern FIELD_LIST_SEPARATOR = Pattern.compile("[,\\s]");
 
   private final IndexSchema indexSchema;
   private final SolrParams params;
@@ -87,7 +97,7 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
   @Override
   @PermissionName(PermissionNameProvider.Name.SCHEMA_READ_PERM)
   public SchemaGetFieldInfoResponse getFieldInfo(
-      String fieldName, Boolean includeMetadata, Boolean showSolrMetadata) {
+      String fieldName, Boolean includeDynamic, Boolean includeMetadata, Boolean showSolrMetadata) {
     if (fieldName == null) {
       throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "Field name must not be null");
     }
@@ -95,14 +105,26 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
         instantiateJerseyResponse(SchemaGetFieldInfoResponse.class);
     final String realName = "fields";
 
-    SimpleOrderedMap<Object> fieldInfo =
-        retrieveFieldInfoOfType(
-            realName, fieldName, withMetadataArgs(includeMetadata, showSolrMetadata));
+    final var fieldParams =
+        withNameAsFieldList(fieldName, withMetadataArgs(includeMetadata, showSolrMetadata));
+    if (includeDynamic != null) {
+      fieldParams.set("includeDynamic", includeDynamic);
+    }
+    final String warning =
+        isSplitAsFieldList(fieldName)
+            ? "Field name ["
+                + fieldName
+                + "] contains a comma or whitespace, so 'fl' was dropped and 'includeDynamic'"
+                + " can't match it"
+            : null;
+
+    SimpleOrderedMap<Object> fieldInfo = retrieveFieldInfoOfType(realName, fieldName, fieldParams);
     if (fieldInfo != null) {
       response.fieldInfo = fieldInfo;
+      addWarning(response, warning);
       return response;
     }
-    throw new SolrException(SolrException.ErrorCode.NOT_FOUND, "No such field [" + fieldName + "]");
+    throw notFound("No such field [" + fieldName + "]", warning);
   }
 
   @Override
@@ -155,15 +177,25 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
         instantiateJerseyResponse(SchemaGetDynamicFieldInfoResponse.class);
     final String realName = "dynamicfields";
 
+    final String warning =
+        isSplitAsFieldList(dynamicFieldName)
+            ? "Dynamic field name ["
+                + dynamicFieldName
+                + "] contains a comma or whitespace, so 'fl' was dropped"
+            : null;
+
     SimpleOrderedMap<Object> dynamicFieldInfo =
         retrieveFieldInfoOfType(
-            realName, dynamicFieldName, withMetadataArgs(includeMetadata, showSolrMetadata));
+            realName,
+            dynamicFieldName,
+            withNameAsFieldList(
+                dynamicFieldName, withMetadataArgs(includeMetadata, showSolrMetadata)));
     if (dynamicFieldInfo != null) {
       response.dynamicFieldInfo = dynamicFieldInfo;
+      addWarning(response, warning);
       return response;
     }
-    throw new SolrException(
-        SolrException.ErrorCode.NOT_FOUND, "No such dynamic field [" + dynamicFieldName + "]");
+    throw notFound("No such dynamic field [" + dynamicFieldName + "]", warning);
   }
 
   @Override
@@ -220,6 +252,48 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
       overrides.set(SchemaMetadata.SHOW_SOLR_METADATA, showSolrMetadata);
     }
     return SolrParams.wrapDefaults(overrides, params);
+  }
+
+  /**
+   * Returns a copy of the given params with {@code fl} set to the name in the path, because {@link
+   * IndexSchema} matches dynamic fields only for the names in {@code fl}. If the name contains a
+   * comma or whitespace, {@code fl} is removed instead.
+   */
+  private static ModifiableSolrParams withNameAsFieldList(String name, SolrParams params) {
+    final var result = new ModifiableSolrParams(params);
+    if (isSplitAsFieldList(name)) {
+      result.remove(CommonParams.FL);
+    } else {
+      result.set(CommonParams.FL, name);
+    }
+    return result;
+  }
+
+  /**
+   * Returns true if the name contains a comma or whitespace. Such a name can't be passed in {@code
+   * fl}, which is split on those characters.
+   */
+  private static boolean isSplitAsFieldList(String name) {
+    return FIELD_LIST_SEPARATOR.matcher(name).find();
+  }
+
+  /** Appends the warning, if not null, to those already in the response header. */
+  static void addWarning(SolrJerseyResponse response, String warning) {
+    if (warning == null) {
+      return;
+    }
+    final var warnings = new ArrayList<Object>();
+    if (response.responseHeader.unknownProperties().get(WARNINGS)
+        instanceof Collection<?> existing) {
+      warnings.addAll(existing);
+    }
+    warnings.add(warning);
+    response.responseHeader.setUnknownProperty(WARNINGS, warnings);
+  }
+
+  private static SolrException notFound(String message, String warning) {
+    return new SolrException(
+        SolrException.ErrorCode.NOT_FOUND, warning == null ? message : message + ". " + warning);
   }
 
   private List<Object> listAllFieldsOfType(String realName, SolrParams params) {
