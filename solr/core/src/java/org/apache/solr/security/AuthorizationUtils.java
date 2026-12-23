@@ -31,8 +31,12 @@ import java.util.Map;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import org.apache.http.HttpStatus;
+import org.apache.solr.common.SolrException;
+import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.core.CoreContainer;
+import org.apache.solr.request.SolrQueryRequest;
+import org.apache.solr.servlet.HttpSolrCall;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -132,6 +136,128 @@ public class AuthorizationUtils {
           .doAudit(new AuditEvent(AuditEvent.EventType.AUTHORIZED, servletReq, context));
     }
     return null;
+  }
+
+  /**
+   * Checks that the user of {@code req} may read the given collection, or each collection an alias
+   * resolves to, as a {@code /select} or {@code /export} request would be. The outcome is audited.
+   * For handlers that read other collections on the user's behalf.
+   *
+   * @throws SolrException with the authorization failure's status code if not permitted, or
+   *     FORBIDDEN if authorization is enabled and {@code req} did not come over HTTP
+   */
+  public static void assertCollectionReadable(SolrQueryRequest req, String collection)
+      throws IOException {
+    final CoreContainer cores = req.getCoreContainer();
+    final AuthorizationPlugin authzPlugin = cores == null ? null : cores.getAuthorizationPlugin();
+    if (authzPlugin == null) {
+      return;
+    }
+    final HttpSolrCall call = req.getHttpSolrCall();
+    if (call == null) {
+      throw new SolrException(
+          SolrException.ErrorCode.FORBIDDEN,
+          "Cannot authorize access to collection " + collection + " outside of an HTTP request");
+    }
+    for (String resolved : resolveAliases(cores, collection)) {
+      List<AuthorizationContext.CollectionRequest> target =
+          List.of(new AuthorizationContext.CollectionRequest(resolved));
+      String resource = readableResource(authzPlugin, call, target);
+      // Re-check the deciding resource through authorize() so the outcome is audited once
+      AuthorizationFailure failure =
+          authorize(
+              call.getReq(),
+              call.getResponse(),
+              cores,
+              collectionReadContext(call, resource == null ? "/select" : resource, target));
+      if (failure != null) {
+        throw new SolrException(
+            SolrException.ErrorCode.getErrorCode(failure.getStatusCode()), failure.getMessage());
+      }
+    }
+  }
+
+  /**
+   * Whether the user of {@code req} may read the given collection, or each collection an alias
+   * resolves to, as {@link #assertCollectionReadable} decides but without auditing. For filtering
+   * what a handler lists.
+   */
+  public static boolean isCollectionReadable(SolrQueryRequest req, String collection) {
+    final CoreContainer cores = req.getCoreContainer();
+    final AuthorizationPlugin authzPlugin = cores == null ? null : cores.getAuthorizationPlugin();
+    if (authzPlugin == null) {
+      return true;
+    }
+    final HttpSolrCall call = req.getHttpSolrCall();
+    if (call == null) {
+      return false;
+    }
+    for (String resolved : resolveAliases(cores, collection)) {
+      List<AuthorizationContext.CollectionRequest> target =
+          List.of(new AuthorizationContext.CollectionRequest(resolved));
+      if (readableResource(authzPlugin, call, target) == null) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static List<String> resolveAliases(CoreContainer cores, String collection) {
+    return cores.isZooKeeperAware()
+        ? cores.getAliases().resolveAliases(collection)
+        : List.of(collection);
+  }
+
+  /** The first of {@code /select} and {@code /export} the user may read, or null if neither. */
+  private static String readableResource(
+      AuthorizationPlugin authzPlugin,
+      HttpSolrCall call,
+      List<AuthorizationContext.CollectionRequest> target) {
+    for (String resource : List.of("/select", "/export")) {
+      int status = authzPlugin.authorize(collectionReadContext(call, resource, target)).statusCode;
+      // 200 OK or 202 Accepted, the success codes authorize() accepts
+      if (status == 200 || status == 202) {
+        return resource;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * A READ context for the given collections and resource on behalf of the user of {@code call}, as
+   * if they had sent that request directly. The handler of {@code call} is kept so predefined
+   * permissions still match.
+   */
+  private static AuthorizationContext collectionReadContext(
+      HttpSolrCall call,
+      String resource,
+      List<AuthorizationContext.CollectionRequest> collections) {
+    return new HttpServletAuthorizationContext(call.getReq()) {
+      @Override
+      public SolrParams getParams() {
+        return new ModifiableSolrParams();
+      }
+
+      @Override
+      public List<CollectionRequest> getCollectionRequests() {
+        return collections;
+      }
+
+      @Override
+      public String getResource() {
+        return resource;
+      }
+
+      @Override
+      public RequestType getRequestType() {
+        return RequestType.READ;
+      }
+
+      @Override
+      public Object getHandler() {
+        return call.getHandler();
+      }
+    };
   }
 
   public static List<AuthorizationContext.CollectionRequest> getCollectionRequests(
