@@ -191,6 +191,56 @@ public class SecurityConfHandlerTest extends SolrTestCaseJ4 {
     assertStaleAuthenticationEditConflicts(true);
   }
 
+  public void testUnresolvableStoredClassDoesNotBlockEdits() throws Exception {
+    assumeWorkingMockito();
+    try (var loader = new SolrResourceLoader(createTempDir())) {
+      var cores = mock(CoreContainer.class);
+      when(cores.getResourceLoader()).thenReturn(loader);
+      try (var basic = new BasicAuthPlugin()) {
+        var credentials =
+            Map.of(
+                "admin",
+                "orwp2Ghgj39lmnrZOTm7Qtre1VqHFDfwAEzr0ApbN3Y= Ju5osoAqOX8iafhWpPP01E5P+sg8tK8tHON7rCYZRRw=");
+        basic.init(Map.of("class", "solr.BasicAuthPlugin", "credentials", credentials));
+        var authn = new HashMap<String, Object>();
+        authn.put("class", "pkg:com.example.MissingPlugin");
+        authn.put("credentials", new HashMap<>(credentials));
+        var data = new HashMap<String, Object>();
+        data.put("formatVersion", 2);
+        data.put("authentication", authn);
+        var persisted = new SecurityConfig[1];
+        try (var handler =
+                new SecurityConfHandler(cores) {
+                  @Override
+                  Object getPlugin(String key) {
+                    return basic;
+                  }
+
+                  @Override
+                  protected void getConf(SolrQueryResponse rsp, String key) {}
+
+                  @Override
+                  public SecurityConfig getSecurityConfig(boolean getFresh) {
+                    return new SecurityConfig().setData(new HashMap<>(data)).setVersion(1);
+                  }
+
+                  @Override
+                  protected boolean persistConf(SecurityConfig candidate) {
+                    persisted[0] = candidate;
+                    return true;
+                  }
+                };
+            var req = new SolrQueryRequestBase(null, new ModifiableSolrParams())) {
+          handler.editSecurityConfig(
+              req,
+              "authentication",
+              List.of(new CommandOperation("set-user", Map.of("tom", "TomIsCool"))));
+          assertNotNull("The edit must be persisted", persisted[0]);
+        }
+      }
+    }
+  }
+
   private void assertStaleAuthenticationEditConflicts(boolean rollback) throws Exception {
     assumeWorkingMockito();
     try (var loader = new SolrResourceLoader(createTempDir())) {

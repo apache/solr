@@ -28,6 +28,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.apache.commons.io.file.PathUtils;
 import org.apache.curator.framework.AuthInfo;
 import org.apache.solr.cloud.SolrCloudTestCase;
@@ -357,6 +358,43 @@ public class AuthToolTest extends SolrCloudTestCase {
         writer.setACL(SOLR_SECURITY_CONF_PATH, originalAcl);
       }
     }
+  }
+
+  @Test
+  public void testConvertWithoutSecurityJsonExplainsMissingConfig() throws Exception {
+    var zk = cluster.getZkClient();
+    if (zk.exists(SOLR_SECURITY_CONF_PATH)) {
+      zk.delete(SOLR_SECURITY_CONF_PATH, -1);
+    }
+    for (boolean rollback : new boolean[] {false, true}) {
+      var e =
+          expectThrows(
+              IllegalArgumentException.class, () -> AuthTool.convertBasicAuth(zk, rollback));
+      assertTrue(e.getMessage(), e.getMessage().contains("No security.json exists"));
+    }
+  }
+
+  @Test
+  public void testRollbackAcceptsMixedCaseBasicScheme() {
+    byte[] config =
+        """
+        {
+          "formatVersion": 2,
+          "authentication": {
+            "class": "solr.MultiAuthPlugin",
+            "schemes": [{"scheme": "Basic", "class": "solr.BasicAuthPlugin", "credentials": {}}]
+          },
+          "authorization": {
+            "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+            "schemes": [{"scheme": "Basic", "class": "solr.RuleBasedAuthorizationPlugin"}]
+          }
+        }
+        """
+            .getBytes(StandardCharsets.UTF_8);
+    var rolledBack = AuthTool.rollbackBasicSecurityConfig(config, 2);
+    assertNotNull(rolledBack);
+    assertEquals(
+        "solr.BasicAuthPlugin", ((Map<?, ?>) rolledBack.get("authentication")).get("class"));
   }
 
   @Test

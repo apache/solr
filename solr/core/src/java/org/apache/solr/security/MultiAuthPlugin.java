@@ -116,7 +116,8 @@ public class MultiAuthPlugin extends AuthenticationPlugin
     return config.get(PROPERTY_SCHEMES) instanceof List<?> schemes
         && schemes.size() == 1
         && schemes.getFirst() instanceof Map<?, ?> scheme
-        && BASIC_SCHEME.equals(scheme.get(PROPERTY_SCHEME));
+        && scheme.get(PROPERTY_SCHEME) instanceof String name
+        && BASIC_SCHEME.equalsIgnoreCase(name);
   }
 
   static Map<String, Object> schemeEditData(CommandOperation command, boolean legacyBasic) {

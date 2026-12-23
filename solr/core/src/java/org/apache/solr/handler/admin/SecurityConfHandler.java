@@ -141,9 +141,7 @@ public abstract class SecurityConfHandler extends RequestHandlerBase
               || plugin instanceof MultiAuthPlugin
               || plugin instanceof MultiAuthRuleBasedAuthorizationPlugin)
           && latestConf.get("class") instanceof String className
-          && !plugin
-              .getClass()
-              .equals(cores.getResourceLoader().findClass(className, Object.class))) {
+          && isStalePlugin(plugin, className)) {
         throw new SolrException(
             SolrException.ErrorCode.CONFLICT, "Security plugin changed. Retry the request.");
       }
@@ -186,6 +184,20 @@ public abstract class SecurityConfHandler extends RequestHandlerBase
 
   /** Hook where you can do stuff after a config has been edited. Defaults to NOP */
   protected void securityConfEdited() {}
+
+  /**
+   * Whether the running plugin differs from the stored class. A class this loader cannot resolve,
+   * such as a package plugin, is left to the edit's own checks.
+   */
+  private boolean isStalePlugin(Object plugin, String className) {
+    try {
+      return !plugin
+          .getClass()
+          .equals(cores.getResourceLoader().findClass(className, Object.class));
+    } catch (SolrException e) {
+      return false;
+    }
+  }
 
   Object getPlugin(String key) {
     Object plugin = null;

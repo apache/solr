@@ -384,6 +384,18 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void testSingleBasicSchemeIgnoresCase() {
+    for (String name : List.of("basic", "Basic", "BASIC")) {
+      assertTrue(
+          name,
+          MultiAuthPlugin.hasSingleBasicScheme(Map.of("schemes", List.of(Map.of("scheme", name)))));
+    }
+    assertFalse(
+        MultiAuthPlugin.hasSingleBasicScheme(
+            Map.of("schemes", List.of(Map.of("scheme", "bearer")))));
+  }
+
+  @Test
   public void testMultiAuthWithSinglePlugin() throws Exception {
     final String user = "admin";
     final String pass = "SolrRocks";

@@ -441,8 +441,9 @@ public class AuthTool extends ToolBase {
               + " and older nodes are prevented from joining.");
     }
     if (params.zkHost() == null) {
-      throw new IllegalArgumentException(
-          "A ZooKeeper connection is required to convert security.json.");
+      printZkHostError(params.zkHostSpecified());
+      runtime.exit(1);
+      return;
     }
     try (SolrZkClient zkClient = zkClient(params.zkHost())) {
       echo(convertBasicAuth(zkClient, rollback));
@@ -452,7 +453,12 @@ public class AuthTool extends ToolBase {
   static String convertBasicAuth(SolrZkClient zkClient, boolean rollback)
       throws KeeperException, InterruptedException {
     var stat = new Stat();
-    byte[] existing = zkClient.getData(SOLR_SECURITY_CONF_PATH, null, stat);
+    byte[] existing;
+    try {
+      existing = zkClient.getData(SOLR_SECURITY_CONF_PATH, null, stat);
+    } catch (KeeperException.NoNodeException e) {
+      throw new IllegalArgumentException("No security.json exists in ZooKeeper to convert.", e);
+    }
     int nextVersion = stat.getVersion() + 1;
     Map<String, Object> converted =
         rollback
@@ -715,7 +721,13 @@ public class AuthTool extends ToolBase {
 
       try (var reader = new ZkStateReader(zkClient)) {
         var offline = new TreeSet<String>();
-        for (String collection : zkClient.getChildren(COLLECTIONS_ZKNODE, null)) {
+        List<String> collections;
+        try {
+          collections = zkClient.getChildren(COLLECTIONS_ZKNODE, null);
+        } catch (KeeperException.NoNodeException e) {
+          collections = List.of();
+        }
+        for (String collection : collections) {
           var state = reader.getCollectionLive(collection);
           if (state == null) {
             throw new IllegalStateException(
