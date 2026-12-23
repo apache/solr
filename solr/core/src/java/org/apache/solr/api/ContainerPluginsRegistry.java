@@ -198,17 +198,20 @@ public class ContainerPluginsRegistry implements ClusterPropertiesListener, MapW
       if (e.getValue() == Diff.REMOVED) {
         ApiInfo apiInfo = currentPlugins.remove(e.getKey());
         if (apiInfo == null) continue;
-        listeners.forEach(listener -> listener.deleted(apiInfo));
-        for (ApiHolder holder : apiInfo.holders) {
-          Api old =
-              containerApiBag.unregister(
-                  holder.api.getEndPoint().method()[0],
-                  getActualPath(apiInfo, holder.api.getEndPoint().path()[0]));
-          if (old instanceof Closeable) {
-            closeWhileHandlingException((Closeable) old);
+        try {
+          listeners.forEach(listener -> listener.deleted(apiInfo));
+          for (ApiHolder holder : apiInfo.holders) {
+            Api old =
+                containerApiBag.unregister(
+                    holder.api.getEndPoint().method()[0],
+                    getActualPath(apiInfo, holder.api.getEndPoint().path()[0]));
+            if (old instanceof Closeable) {
+              closeWhileHandlingException((Closeable) old);
+            }
           }
+        } finally {
+          closeInstance(apiInfo);
         }
-        closeInstance(apiInfo);
       } else {
         // ADDED or UPDATED
         PluginMetaHolder info = newState.get(e.getKey());
@@ -241,17 +244,20 @@ public class ContainerPluginsRegistry implements ClusterPropertiesListener, MapW
             containerApiBag.register(holder, getTemplateVars(apiInfo.info));
           }
           final ApiInfo apiInfoFinal = apiInfo;
-          listeners.forEach(listener -> listener.modified(old, apiInfoFinal));
-          if (old != null) {
-            // this is an update of the plugin. But, it is possible that
-            // some paths are remved in the newer version of the plugin
-            for (ApiHolder oldHolder : old.holders) {
-              if (apiInfo.get(oldHolder.api.getEndPoint()) == null) {
-                // there was a path in the old plugin which is not present in the new one
-                containerApiBag.unregister(
-                    oldHolder.getMethod(), getActualPath(old, oldHolder.getPath()));
+          try {
+            listeners.forEach(listener -> listener.modified(old, apiInfoFinal));
+            if (old != null) {
+              // this is an update of the plugin. But, it is possible that
+              // some paths are remved in the newer version of the plugin
+              for (ApiHolder oldHolder : old.holders) {
+                if (apiInfo.get(oldHolder.api.getEndPoint()) == null) {
+                  // there was a path in the old plugin which is not present in the new one
+                  containerApiBag.unregister(
+                      oldHolder.getMethod(), getActualPath(old, oldHolder.getPath()));
+                }
               }
             }
+          } finally {
             // close the old instance of the plugin
             closeInstance(old);
           }
