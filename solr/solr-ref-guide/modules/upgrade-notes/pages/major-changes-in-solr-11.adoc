@@ -27,6 +27,31 @@ For example, if you are currently using Solr 10.1, you should review changes mad
 
 == API Changes
 
+=== V2 core sync and leader election
+
+Solr 11 removes two v2 commands.
+Send each request to the SolrCloud node that hosts the core.
+
+* Replace the `request-sync-shard` command at `POST /api/cores/\{coreName}` with `POST /api/cores/\{coreName}/request-sync-shard` without a request body.
+Pass the optional `async` ID as a query parameter.
+The core must have an update log, so PULL replicas cannot be synced with this API.
+* Replace the `rejoin-leader-election` command at `POST /api/node` with `POST /api/node/rejoin-leader-election`.
+Send the fields directly in the JSON body, without the command wrapper.
+The `rejoinAtHead` and `async` fields are optional.
+For example, the following body uses the default `rejoinAtHead` value of `false`.
+
+[source,json]
+----
+{
+  "collection": "books",
+  "coreNodeName": "core_node2",
+  "core": "books_shard1_replica_n1"
+}
+----
+
+Poll asynchronous requests on the same node.
+The v1 core-admin actions remain available.
+
 === V2 alias and collection snapshot responses
 
 `GET /api/aliases` now returns an object for each alias, containing its `name`, a `collections` array, and a `properties` map.

@@ -63,15 +63,7 @@ public class RequestSyncShard extends CoreAdminAPIBase implements RequestSyncSha
   @PermissionName(CORE_EDIT_PERM)
   public AsyncJerseyResponse requestSyncShard(String coreName, String asyncId) throws Exception {
     ensureRequiredParameterProvided(CORE, coreName);
-    if (coreContainer.getZkController() == null) {
-      throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "Only valid for SolrCloud");
-    }
-    try (SolrCore core = coreContainer.getCore(coreName)) {
-      if (core == null) {
-        throw new SolrException(
-            SolrException.ErrorCode.NOT_FOUND, "Core [" + coreName + "] not found");
-      }
-    }
+    RequestBufferUpdates.validateCloudCoreWithUpdateLog(coreContainer, coreName);
 
     final var response = instantiateJerseyResponse(AsyncJerseyResponse.class);
     response.requestId = asyncId;

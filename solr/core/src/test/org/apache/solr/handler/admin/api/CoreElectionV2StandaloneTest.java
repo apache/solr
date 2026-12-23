@@ -17,19 +17,20 @@
 
 package org.apache.solr.handler.admin.api;
 
-import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.SolrTestCase;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.CoresApi;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.NodeApi;
+import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.util.SolrJettyTestRule;
 import org.junit.BeforeClass;
 import org.junit.ClassRule;
 import org.junit.Test;
 
-public class CoreElectionV2StandaloneTest extends SolrTestCaseJ4 {
+public class CoreElectionV2StandaloneTest extends SolrTestCase {
   @ClassRule public static SolrJettyTestRule solrTestRule = new SolrJettyTestRule();
 
   @BeforeClass
@@ -59,7 +60,7 @@ public class CoreElectionV2StandaloneTest extends SolrTestCaseJ4 {
             SolrRequest.METHOD.GET,
             "/admin/cores",
             SolrRequest.SolrRequestType.ADMIN,
-            params("action", "REJOINLEADERELECTION", "core", "core"));
+            ModifiableSolrParams.of("action", "REJOINLEADERELECTION", "core", "core"));
     final var header = (NamedList<?>) legacy.process(client).getResponse().get("responseHeader");
     assertEquals(0, header.get("status"));
   }
