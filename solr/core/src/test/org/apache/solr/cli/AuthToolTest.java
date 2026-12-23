@@ -94,7 +94,7 @@ public class AuthToolTest extends SolrCloudTestCase {
   }
 
   @Test
-  public void testEnableAuthUsesLegacyFormatOnUpgradedCluster() throws Exception {
+  public void testEnableAuthWritesFormatVersion2OnUpgradedCluster() throws Exception {
     Path solrIncludeFile = Files.createFile(dir.resolve("solrIncludeFile.txt"));
     String[] args = {
       "auth",
@@ -111,14 +111,41 @@ public class AuthToolTest extends SolrCloudTestCase {
       "true"
     };
     assertEquals(0, runTool(args, AuthTool.class));
+    var version = new Stat();
     var config =
-        new ObjectMapper().readTree(cluster.getZkClient().getData("/security.json", null, null));
-    assertFalse(config.has("formatVersion"));
-    assertEquals("solr.BasicAuthPlugin", config.at("/authentication/class").asText());
-    assertEquals("solr.RuleBasedAuthorizationPlugin", config.at("/authorization/class").asText());
-    assertTrue(config.at("/authentication/blockUnknown").asBoolean());
-    assertTrue(config.at("/authentication/credentials/solr").isTextual());
-    assertTrue(config.at("/authorization/user-role/solr").isArray());
+        new ObjectMapper().readTree(cluster.getZkClient().getData("/security.json", null, version));
+    assertEquals(2, config.get("formatVersion").asInt());
+    assertEquals("solr.MultiAuthPlugin", config.at("/authentication/class").asText());
+    assertEquals(
+        "solr.MultiAuthRuleBasedAuthorizationPlugin", config.at("/authorization/class").asText());
+    assertEquals("basic", config.at("/authentication/schemes/0/scheme").asText());
+    assertTrue(config.at("/authentication/schemes/0/blockUnknown").asBoolean());
+    assertTrue(config.at("/authentication/schemes/0/credentials/solr").isTextual());
+    assertTrue(config.at("/authorization/schemes/0/user-role/solr").isArray());
+    assertTrue(config.at("/authorization/permissions").isArray());
+    assertEquals(version.getVersion(), config.at("/authentication//v").asInt());
+    assertNotNull(
+        "The rollback must accept what enable writes",
+        AuthTool.rollbackBasicSecurityConfig(
+            cluster.getZkClient().getData("/security.json", null, null), 1));
+  }
+
+  @Test
+  public void testEnableAuthWritesLegacyFormatWhileNodesLackSupport() throws Exception {
+    var zk = cluster.getZkClient();
+    String livePath = "/live_nodes/" + zk.getChildren("/live_nodes", null).getFirst();
+    byte[] original = zk.getData(livePath, null, null);
+    var mapper = new ObjectMapper();
+    var registration = (ObjectNode) mapper.readTree(original);
+    registration.remove(LIVE_NODE_SECURITY_CONFIG_VERSIONS);
+    zk.setData(livePath, mapper.writeValueAsBytes(registration));
+    try {
+      byte[] legacy = LEGACY_BASIC_POLICY.getBytes(StandardCharsets.UTF_8);
+      assertArrayEquals(legacy, AuthTool.installBasicSecurityConfig(zk, legacy));
+      assertArrayEquals(legacy, zk.getData(SOLR_SECURITY_CONF_PATH, null, null));
+    } finally {
+      zk.setData(livePath, original);
+    }
   }
 
   @Test

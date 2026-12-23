@@ -1,5 +1,6 @@
 title: >
-  MultiAuth now supports a single Basic scheme for authentication and authorization.
+  MultiAuth now supports a single Basic scheme for authentication and authorization, and
+  `bin/solr auth enable` writes that format when every live node supports it.
   In SolrCloud, the auth CLI can migrate a legacy Basic configuration after a rolling upgrade
   and convert the current policy back before a downgrade. A single Basic scheme accepts legacy
   edit payloads.

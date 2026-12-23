@@ -390,9 +390,16 @@ public class AuthTool extends ToolBase {
     }
     ((ObjectNode) userRoleNode).set(username, rolesNode);
     if (!params.updateIncludeFileOnly()) {
-      echoIfVerbose("Uploading following security.json: " + securityJson1.toPrettyString());
+      byte[] legacy = mapper.writeValueAsBytes(securityJson1);
       try (SolrZkClient zkClient = zkClient(zkHost)) {
-        installBasicSecurityConfig(zkClient, mapper.writeValueAsBytes(securityJson1));
+        byte[] written = installBasicSecurityConfig(zkClient, legacy);
+        if (Arrays.equals(written, legacy)) {
+          echo(
+              "Some live nodes do not support MultiAuth format version 2, so legacy Basic was"
+                  + " written. After upgrading them, run 'bin/solr auth migrate --confirm-upgraded'.");
+        }
+        echoIfVerbose(
+            "Uploaded following security.json: " + new String(written, StandardCharsets.UTF_8));
       } catch (IllegalStateException e) {
         CLIO.out(e.getMessage());
         runtime.exit(1);
@@ -516,7 +523,13 @@ public class AuthTool extends ToolBase {
   static Set<String> nodesWithoutMultiAuthSupport(SolrZkClient zkClient, Set<String> checked)
       throws KeeperException, InterruptedException {
     var unconfirmed = new TreeSet<String>();
-    for (String node : zkClient.getChildren(LIVE_NODES_ZKNODE, null)) {
+    List<String> liveNodes;
+    try {
+      liveNodes = zkClient.getChildren(LIVE_NODES_ZKNODE, null);
+    } catch (KeeperException.NoNodeException e) {
+      return unconfirmed;
+    }
+    for (String node : liveNodes) {
       if (checked.contains(node)) {
         continue;
       }
@@ -726,20 +739,30 @@ public class AuthTool extends ToolBase {
         .build();
   }
 
-  private void installBasicSecurityConfig(SolrZkClient zkClient, byte[] legacy)
+  /**
+   * Writes the Basic policy in MultiAuth format version 2, or in the legacy layout while any live
+   * node lacks support for it. Returns the bytes written.
+   */
+  static byte[] installBasicSecurityConfig(SolrZkClient zkClient, byte[] legacy)
       throws KeeperException, InterruptedException {
     Stat original = requireEmptySecurityConfig(zkClient);
+    int nextVersion = original == null ? 0 : original.getVersion() + 1;
+    byte[] config =
+        nodesWithoutMultiAuthSupport(zkClient, Set.of()).isEmpty()
+            ? Utils.toJSON(migrateBasicSecurityConfig(legacy, nextVersion))
+            : legacy;
     try {
       if (original == null) {
-        zkClient.create(SOLR_SECURITY_CONF_PATH, legacy, CreateMode.PERSISTENT);
+        zkClient.create(SOLR_SECURITY_CONF_PATH, config, CreateMode.PERSISTENT);
       } else {
-        zkClient.setData(SOLR_SECURITY_CONF_PATH, legacy, original.getVersion());
+        zkClient.setData(SOLR_SECURITY_CONF_PATH, config, original.getVersion());
       }
     } catch (KeeperException.NodeExistsException | KeeperException.BadVersionException e) {
       // Another writer configured security between the check and this write.
       requireEmptySecurityConfig(zkClient);
       throw new IllegalStateException("security.json changed concurrently. Retry.", e);
     }
+    return config;
   }
 
   static Stat requireEmptySecurityConfig(SolrZkClient zkClient)

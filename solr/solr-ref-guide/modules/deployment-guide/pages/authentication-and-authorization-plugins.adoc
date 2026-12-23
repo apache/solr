@@ -95,7 +95,9 @@ The authorization scheme maps users to roles, with permissions shared at the top
 
 === In a SolrCloud Cluster
 
-Use `bin/solr auth enable` to create a legacy Basic configuration, or prepare a `security.json` for the plugins you use.
+Use `bin/solr auth enable` to create a Basic configuration, or prepare a `security.json` for the plugins you use.
+When every live node supports it, `auth enable` writes one `basic` MultiAuth scheme with `formatVersion: 2`.
+If any live node does not, it writes the legacy Basic layout, which you can migrate after the upgrade.
 For manual setup, upload the file to ZooKeeper:
 
 
