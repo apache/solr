@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import org.apache.commons.io.file.PathUtils;
 import org.apache.curator.framework.AuthInfo;
 import org.apache.solr.cloud.SolrCloudTestCase;
@@ -371,6 +372,52 @@ public class AuthToolTest extends SolrCloudTestCase {
           expectThrows(
               IllegalArgumentException.class, () -> AuthTool.convertBasicAuth(zk, rollback));
       assertTrue(e.getMessage(), e.getMessage().contains("No security.json exists"));
+    }
+  }
+
+  @Test
+  public void testEnableAuthOnSecuredClusterExplainsHowToDisable() throws Exception {
+    var zk = cluster.getZkClient();
+    byte[] existing = LEGACY_BASIC_POLICY.getBytes(StandardCharsets.UTF_8);
+    zk.makePath(SOLR_SECURITY_CONF_PATH, existing, false);
+    var e =
+        expectThrows(IllegalStateException.class, () -> AuthTool.requireEmptySecurityConfig(zk));
+    assertTrue(e.getMessage(), e.getMessage().contains("bin/solr auth disable"));
+    assertTrue(e.getMessage(), e.getMessage().contains("solr.BasicAuthPlugin"));
+
+    String[] args = {
+      "auth",
+      "enable",
+      "-z",
+      zk.getZkServerAddress(),
+      "--auth-conf-dir",
+      dir.toAbsolutePath().toString(),
+      "--solr-include-file",
+      Files.createFile(dir.resolve("securedInclude.txt")).toAbsolutePath().toString(),
+      "--credentials",
+      "solr:SolrRocks"
+    };
+    assertNotEquals(0, runTool(args, AuthTool.class));
+    assertArrayEquals(existing, zk.getData(SOLR_SECURITY_CONF_PATH, null, null));
+  }
+
+  @Test
+  public void testMigrationReportsNodesWithoutSupportAfterCheck() throws Exception {
+    var zk = cluster.getZkClient();
+    String livePath = "/live_nodes/" + zk.getChildren("/live_nodes", null).getFirst();
+    byte[] original = zk.getData(livePath, null, null);
+    assertTrue(AuthTool.nodesWithoutMultiAuthSupport(zk, Set.of()).isEmpty());
+
+    var mapper = new ObjectMapper();
+    var registration = (ObjectNode) mapper.readTree(original);
+    registration.remove(LIVE_NODE_SECURITY_CONFIG_VERSIONS);
+    zk.setData(livePath, mapper.writeValueAsBytes(registration));
+    try {
+      String node = livePath.substring("/live_nodes/".length());
+      assertEquals(Set.of(node), AuthTool.nodesWithoutMultiAuthSupport(zk, Set.of()));
+      assertTrue(AuthTool.nodesWithoutMultiAuthSupport(zk, Set.of(node)).isEmpty());
+    } finally {
+      zk.setData(livePath, original);
     }
   }
 
