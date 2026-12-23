@@ -319,8 +319,9 @@ goto err
 @echo                   this directory. This allows you to run multiple Solr instances on the same host
 @echo                   while reusing the same server directory set using the --server-dir parameter. If set, the
 @echo                   specified directory should contain a solr.xml file, unless solr.xml exists in Zookeeper.
-@echo                   This parameter is ignored when running examples (-e), as the solr.solr.home depends
-@echo                   on which example is run. The default value is server/solr. If passed a relative dir
+@echo                   With -e, this is where the example writes its data; SOLR_HOME from the environment
+@echo                   or solr.in.cmd is also used. Relative paths with -e are resolved from the current
+@echo                   directory. Without -e, the default value is server/solr. If passed a relative dir
 @echo                   validation with the current dir will be done before trying the default server/^<dir^>
 @echo.
 @echo   --data-home dir Sets the solr.data.home system property, where Solr will store index data in ^<instance_dir^>/data subdirectories.
@@ -795,6 +796,7 @@ IF "%STOP_KEY%"=="" set STOP_KEY=solrrocks
 
 IF NOT "%EXAMPLE%"=="" (
   REM Run the requested example
+  IF NOT "!SOLR_HOME!"=="" set "PASS_TO_RUN_EXAMPLE=--solr-home "!SOLR_HOME!" !PASS_TO_RUN_EXAMPLE!"
 
   "%JAVA%" %SOLR_SSL_OPTS% %AUTHC_OPTS% %SOLR_ZK_CREDS_AND_ACLS% %SOLR_TOOL_OPTS% -Dsolr.install.dir="%SOLR_TIP%" ^
     -Dlog4j.configurationFile="file:///%DEFAULT_SERVER_DIR%\resources\log4j2-console.xml" ^
