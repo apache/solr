@@ -37,6 +37,7 @@ import org.apache.lucene.search.Query;
 import org.apache.lucene.search.SortField;
 import org.apache.lucene.util.ResourceLoader;
 import org.apache.lucene.util.ResourceLoaderAware;
+import org.apache.lucene.util.Version;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrException.ErrorCode;
 import org.apache.solr.response.TextResponseWriter;
@@ -73,6 +74,13 @@ public class CurrencyFieldType extends FieldType implements SchemaAware, Resourc
   private ExchangeRateProvider provider;
 
   /**
+   * Whether the sub-fields get docValues. Older versions never wrote them, and Lucene rejects
+   * documents that add docValues to a field indexed without them, so this needs {@code
+   * luceneMatchVersion} 10.6 or later (SOLR-15358).
+   */
+  private boolean writeSubFieldDocValues;
+
+  /**
    * A wrapper around <code>Currency.getInstance</code> that returns null instead of throwing <code>
    * IllegalArgumentException</code> if the specified Currency does not exist in this JVM.
    *
@@ -101,6 +109,8 @@ public class CurrencyFieldType extends FieldType implements SchemaAware, Resourc
           getClass().getSimpleName() + " types can not be multiValued: " + this.typeName);
     }
     this.schema = schema;
+    this.writeSubFieldDocValues =
+        schema.getDefaultLuceneMatchVersion().onOrAfter(Version.LUCENE_10_6_0);
 
     this.defaultCurrency = args.get(PARAM_DEFAULT_CURRENCY);
     if (this.defaultCurrency == null) {
@@ -186,9 +196,15 @@ public class CurrencyFieldType extends FieldType implements SchemaAware, Resourc
 
     List<IndexableField> f = new ArrayList<>();
     SchemaField amountField = getAmountField(field);
-    f.add(amountField.createField(String.valueOf(value.getAmount())));
+    String amount = String.valueOf(value.getAmount());
     SchemaField currencyField = getCurrencyField(field);
-    f.add(currencyField.createField(value.getCurrencyCode()));
+    if (writeSubFieldDocValues) {
+      f.addAll(amountField.createFields(amount));
+      f.addAll(currencyField.createFields(value.getCurrencyCode()));
+    } else {
+      f.add(amountField.createField(amount));
+      f.add(currencyField.createField(value.getCurrencyCode()));
+    }
 
     if (field.stored()) {
       String storedValue = externalVal.toString().trim();

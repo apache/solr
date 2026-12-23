@@ -66,8 +66,8 @@ import org.apache.solr.handler.admin.api.RejoinLeaderElection;
 import org.apache.solr.handler.admin.api.RejoinLeaderElectionAPI;
 import org.apache.solr.handler.admin.api.ReloadCore;
 import org.apache.solr.handler.admin.api.RenameCore;
-import org.apache.solr.handler.admin.api.RequestApplyCoreUpdatesAPI;
-import org.apache.solr.handler.admin.api.RequestBufferUpdatesAPI;
+import org.apache.solr.handler.admin.api.RequestApplyCoreUpdates;
+import org.apache.solr.handler.admin.api.RequestBufferUpdates;
 import org.apache.solr.handler.admin.api.RequestCoreRecoveryAPI;
 import org.apache.solr.handler.admin.api.RequestSyncShard;
 import org.apache.solr.handler.admin.api.RequestSyncShardAPI;
@@ -315,9 +315,7 @@ public class CoreAdminHandler extends RequestHandlerBase implements PermissionNa
     // Internal APIs
     apis.addAll(AnnotatedApi.getApis(new RequestCoreRecoveryAPI(this)));
     apis.addAll(AnnotatedApi.getApis(new PrepareCoreRecoveryAPI(this)));
-    apis.addAll(AnnotatedApi.getApis(new RequestApplyCoreUpdatesAPI(this)));
     apis.addAll(AnnotatedApi.getApis(new RequestSyncShardAPI(this)));
-    apis.addAll(AnnotatedApi.getApis(new RequestBufferUpdatesAPI(this)));
 
     return apis;
   }
@@ -339,7 +337,9 @@ public class CoreAdminHandler extends RequestHandlerBase implements PermissionNa
         SplitCoreAPI.class,
         GetNodeCommandStatus.class,
         RequestSyncShard.class,
-        RejoinLeaderElection.class);
+        RejoinLeaderElection.class,
+        RequestBufferUpdates.class,
+        RequestApplyCoreUpdates.class);
   }
 
   public interface CoreAdminOp {

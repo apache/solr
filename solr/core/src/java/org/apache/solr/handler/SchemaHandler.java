@@ -157,15 +157,20 @@ public class SchemaHandler extends RequestHandlerBase
       switch (path) {
         case "/schema":
           {
-            // the schema.xml format is meant to reproduce the schema, so it includes metadata
+            // the schema.xml format is meant to reproduce the schema, so it includes the stored
+            // metadata and never the derived keys, which a schema file must not contain
             final var params = req.getParams();
+            final boolean schemaXml = "schema.xml".equals(params.get(CommonParams.WT));
             final boolean includeMetadata =
                 params.getBool(
                     SchemaMetadata.INCLUDE_METADATA,
-                    "schema.xml".equals(params.get(CommonParams.WT))
-                        || SchemaMetadata.INCLUDE_METADATA_DEFAULT);
+                    schemaXml || SchemaMetadata.INCLUDE_METADATA_DEFAULT);
+            final boolean showSolrMetadata =
+                !schemaXml && params.getBool(SchemaMetadata.SHOW_SOLR_METADATA, false);
             V2ApiUtils.squashIntoSolrResponseWithoutHeader(
-                rsp, new GetSchema(req.getCore(), req.getSchema()).getSchemaInfo(includeMetadata));
+                rsp,
+                new GetSchema(req.getCore(), req.getSchema())
+                    .getSchemaInfo(includeMetadata, showSolrMetadata));
             break;
           }
         case "/schema/version":
@@ -219,11 +224,12 @@ public class SchemaHandler extends RequestHandlerBase
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
                           new GetSchemaField(req.getSchema(), req.getParams())
-                              .getFieldInfo(parts.get(2)));
+                              .getFieldInfo(parts.get(2), null, null));
                     } else {
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
-                          new GetSchemaField(req.getSchema(), req.getParams()).listSchemaFields());
+                          new GetSchemaField(req.getSchema(), req.getParams())
+                              .listSchemaFields(null, null));
                     }
                     return;
                   }
@@ -239,11 +245,12 @@ public class SchemaHandler extends RequestHandlerBase
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
                           new GetSchemaField(req.getSchema(), req.getParams())
-                              .getDynamicFieldInfo(parts.get(2)));
+                              .getDynamicFieldInfo(parts.get(2), null, null));
                     } else {
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
-                          new GetSchemaField(req.getSchema(), req.getParams()).listDynamicFields());
+                          new GetSchemaField(req.getSchema(), req.getParams())
+                              .listDynamicFields(null, null));
                     }
                     return;
                   }
@@ -253,12 +260,12 @@ public class SchemaHandler extends RequestHandlerBase
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
                           new GetSchemaField(req.getSchema(), req.getParams())
-                              .getFieldTypeInfo(parts.get(2)));
+                              .getFieldTypeInfo(parts.get(2), null, null));
                     } else {
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
                           new GetSchemaField(req.getSchema(), req.getParams())
-                              .listSchemaFieldTypes());
+                              .listSchemaFieldTypes(null, null));
                     }
                     return;
                   }

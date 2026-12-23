@@ -14,9 +14,18 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+package org.apache.solr.client.api.model;
 
-package org.apache.solr.client.solrj.request.beans;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.Map;
 
-import org.apache.solr.common.util.ReflectMapWriter;
+/** Response for fetching a single document by id ({@code GET .../documents/{id}}). */
+public class GetDocumentResponse extends SolrJerseyResponse {
 
-public class RequestBufferUpdatesPayload implements ReflectMapWriter {}
+  /**
+   * The requested document, as a map from field name to value. Multi-valued fields have a list as
+   * their value.
+   */
+  @JsonProperty("document")
+  public Map<String, Object> document;
+}

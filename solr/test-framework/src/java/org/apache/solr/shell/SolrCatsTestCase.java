@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.cats.CatsDsl;
+import org.apache.solr.cats.EnabledOnShell;
 import org.apache.solr.cats.session.CatsSessionRule;
 import org.apache.solr.cats.session.CliSession;
 import org.apache.solr.shell.env.SolrCatsHarnessEnv;
@@ -29,6 +30,7 @@ import org.apache.solr.shell.exec.SolrProgram;
 import org.apache.solr.shell.session.SolrCliHelpers;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
+import org.junit.ClassRule;
 import org.junit.Rule;
 import org.junit.rules.RuleChain;
 import org.junit.rules.TestRule;
@@ -91,6 +93,9 @@ public abstract class SolrCatsTestCase extends SolrTestCase implements CatsDsl {
     classCli = SESSION.classSession();
   }
 
+  /** Saves a snapshot when class setup fails, which per-test snapshots do not cover. */
+  @ClassRule public static final TestRule classFailureSnapshot = SESSION.classFailureSnapshot();
+
   @AfterClass
   public static void tearDownShellHarness() {
     harnessEnv = null;
@@ -107,6 +112,13 @@ public abstract class SolrCatsTestCase extends SolrTestCase implements CatsDsl {
   @Override
   public CliSession cli() {
     return cli;
+  }
+
+  /**
+   * The include file name the shell under test reads: {@code solr.in.sh} or {@code solr.in.cmd}.
+   */
+  protected String includeFileName() {
+    return EnabledOnShell.BASH.equals(cli.shell().id()) ? "solr.in.sh" : "solr.in.cmd";
   }
 
   /** The ports this run owns, under the names the BATS suites used. */
