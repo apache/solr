@@ -259,7 +259,7 @@ public class ContainerPluginsRegistry implements ClusterPropertiesListener, MapW
       }
     }
   }
-  
+
   private static void closeInstance(ApiInfo apiInfo) {
     if (apiInfo != null && apiInfo.instance instanceof Closeable closeable) {
       closeWhileHandlingException(closeable);
