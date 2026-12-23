@@ -111,9 +111,13 @@ public class CoreElectionSyncV2IntegrationTest extends SolrCloudTestCase {
     final var header =
         (NamedList<?>) v1.process(cluster.getSolrClient()).getResponse().get("responseHeader");
     assertEquals(0, header.get("status"));
-    assertNotNull(
-        request("/cores/missingCore", "{\"request-sync-shard\":{}}")
-            .process(cluster.getSolrClient()));
+    final var oldCommand =
+        expectThrows(
+            RemoteSolrException.class,
+            () ->
+                request("/cores/missingCore", "{\"request-sync-shard\":{}}")
+                    .process(cluster.getSolrClient()));
+    assertEquals(400, oldCommand.code());
   }
 
   @Test
@@ -147,6 +151,20 @@ public class CoreElectionSyncV2IntegrationTest extends SolrCloudTestCase {
     final String electionPath = ZkStateReader.getShardLeadersElectPath(collection, "shard1");
     final var before = zkClient.getChildren(electionPath, null);
     assertEquals(1, before.size());
+    final String oldCommandBody =
+        "{\"rejoin-leader-election\":{\"collection\":\""
+            + collection
+            + "\",\"coreNodeName\":\""
+            + replica.getName()
+            + "\",\"core\":\""
+            + replica.getCoreName()
+            + "\"}}";
+    assertEquals(
+        400,
+        expectThrows(
+                RemoteSolrException.class, () -> request("/node", oldCommandBody).process(client))
+            .code());
+    assertEquals(before, zkClient.getChildren(electionPath, null));
     final var request = new NodeApi.RejoinLeaderElection();
     request.setCollection(collection);
     request.setCoreNodeName(replica.getName());
