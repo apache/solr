@@ -19,7 +19,6 @@ package org.apache.solr.cli;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import org.apache.solr.client.solrj.request.AbstractUpdateRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.cloud.SolrCloudTestCase;
@@ -43,7 +42,7 @@ public class ExportToolTest extends SolrCloudTestCase {
     cluster.waitForActiveCollection(COLLECTION, 1, 1);
 
     UpdateRequest ur = new UpdateRequest();
-    ur.setAction(AbstractUpdateRequest.ACTION.COMMIT, true, true);
+    ur.commit();
     for (int i = 0; i < DOCS; i++) {
       ur.add("id", String.valueOf(i), "desc_s", "doc" + i);
     }
