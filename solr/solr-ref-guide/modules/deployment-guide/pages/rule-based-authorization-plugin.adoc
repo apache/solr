@@ -147,20 +147,29 @@ This example `security.json` shows how the xref:basic-authentication-plugin.adoc
 [source,json]
 ----
 {
+  "formatVersion": 2,
   "authentication": {
-    "class": "solr.BasicAuthPlugin", <1>
-    "blockUnknown": true,
-    "credentials": {
-      "admin-user": "IV0EHq1OnNrj6gvRCwvFwTrZ1+z1oBbnQdiVC3otuq0= Ndd7LKvVBAaZIF0QAVi1ekCfAJXr1GGfLtRUXhgrF8c=",
-      "dev-user": "IV0EHq1OnNrj6gvRCwvFwTrZ1+z1oBbnQdiVC3otuq0= Ndd7LKvVBAaZIF0QAVi1ekCfAJXr1GGfLtRUXhgrF8c="
-    }
+    "class": "solr.MultiAuthPlugin",
+    "schemes": [{
+      "scheme": "basic",
+      "class": "solr.BasicAuthPlugin", <1>
+      "blockUnknown": true,
+      "credentials": {
+        "admin-user": "IV0EHq1OnNrj6gvRCwvFwTrZ1+z1oBbnQdiVC3otuq0= Ndd7LKvVBAaZIF0QAVi1ekCfAJXr1GGfLtRUXhgrF8c=",
+        "dev-user": "IV0EHq1OnNrj6gvRCwvFwTrZ1+z1oBbnQdiVC3otuq0= Ndd7LKvVBAaZIF0QAVi1ekCfAJXr1GGfLtRUXhgrF8c="
+      }
+    }]
   },
   "authorization": {
-    "class": "solr.RuleBasedAuthorizationPlugin", <2>
-    "user-role": { <3>
-      "admin-user": "admin",
-      "dev-user": "dev"
-    },
+    "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+    "schemes": [{
+      "scheme": "basic",
+      "class": "solr.RuleBasedAuthorizationPlugin", <2>
+      "user-role": { <3>
+        "admin-user": "admin",
+        "dev-user": "dev"
+      }
+    }],
     "permissions": [ <4>
       { "name": "dev-private-collection", "collection": "dev-private", "role": "dev"},
       { "name": "security-read", "role": "admin"},
@@ -170,10 +179,10 @@ This example `security.json` shows how the xref:basic-authentication-plugin.adoc
 }
 ----
 
-<1> Solr is using the Basic Authentication plugin for authentication.
+<1> Solr is using the Basic Authentication plugin for authentication, as the single `basic` scheme of the `MultiAuthPlugin`.
 This configuration establishes two users: `admin-user` and `dev-user`.
 <2> The `authorization` property begins the authorization configuration.
-Solr will use RBAP for authorization.
+Solr will use RBAP for authorization of the `basic` scheme.
 <3> Two roles are defined: `admin` and `dev`.
 Each user belongs to one role: `admin-user` is an `admin`, and `dev-user` is a `dev`.
 <4> Three permissions restrict access to Solr.
@@ -184,6 +193,9 @@ See below for more information on permission syntax.
 Altogether, this example carves out two restricted areas.
 Only `admin-user` can access Solr's Authentication and Authorization APIs, and only `dev-user` can access their `dev-private` collection.
 All other APIs are left open, and can be accessed by both users.
+
+Solr also accepts the legacy layout, with `solr.BasicAuthPlugin` and `solr.RuleBasedAuthorizationPlugin` as the top-level classes, no `schemes` list, and no `formatVersion`.
+See xref:authentication-and-authorization-plugins.adoc#migrating-an-existing-basic-configuration[Migrating an Existing Basic Configuration].
 
 === Example for External Role RuleBasedAuthorizationPlugin with JWT auth
 
@@ -725,7 +737,8 @@ In addition to the `set-user-role`/`set-permission`/`update-permission`/`delete-
 * v2: `\http://localhost:8983/api/cluster/security/authorization/users`
 
 When using `MultiAuthRuleBasedAuthorizationPlugin`, add a `scheme` query parameter naming the scheme the role mappings belong to, as configured in its `schemes` list (e.g. `?scheme=basic`).
-The parameter is required with that plugin, and is rejected with a 400 error otherwise, since a plain `RuleBasedAuthorizationPlugin` setup has only one set of role mappings.
+The parameter is required when that plugin lists more than one scheme, and defaults to the only scheme when it lists one.
+It is rejected with a 400 error for other plugins, since a plain `RuleBasedAuthorizationPlugin` setup has only one set of role mappings.
 A scheme using `ExternalRoleRuleBasedAuthorizationPlugin`, which takes roles from the request, returns 404. Unlike roles, permissions are shared across every scheme, so the Permissions API below takes no `scheme` parameter.
 
 ==== List Every User's Roles

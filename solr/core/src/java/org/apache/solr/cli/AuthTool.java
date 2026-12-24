@@ -372,8 +372,11 @@ public class AuthTool extends ToolBase {
     try (var stream = resource.openStream()) {
       securityJson1 = mapper.readTree(stream);
     }
-    ObjectNode basicAuthentication = (ObjectNode) securityJson1.get("authentication");
-    ObjectNode basicAuthorization = (ObjectNode) securityJson1.get("authorization");
+    // The template uses MultiAuth format version 2 with a single basic scheme.
+    ObjectNode basicAuthentication =
+        (ObjectNode) securityJson1.at("/authentication/" + MultiAuthPlugin.PROPERTY_SCHEMES + "/0");
+    ObjectNode basicAuthorization =
+        (ObjectNode) securityJson1.at("/authorization/" + MultiAuthPlugin.PROPERTY_SCHEMES + "/0");
     // Only override blockUnknown if explicitly passed; otherwise let the template decide
     if (params.blockUnknown() != null) {
       boolean blockUnknown = Boolean.parseBoolean(params.blockUnknown());
@@ -390,10 +393,10 @@ public class AuthTool extends ToolBase {
     }
     ((ObjectNode) userRoleNode).set(username, rolesNode);
     if (!params.updateIncludeFileOnly()) {
-      byte[] legacy = mapper.writeValueAsBytes(securityJson1);
+      byte[] policy = mapper.writeValueAsBytes(securityJson1);
       try (SolrZkClient zkClient = zkClient(zkHost)) {
-        byte[] written = installBasicSecurityConfig(zkClient, legacy);
-        if (Arrays.equals(written, legacy)) {
+        byte[] written = installBasicSecurityConfig(zkClient, policy);
+        if (!Arrays.equals(written, policy)) {
           echo(
               "Some live nodes do not support MultiAuth format version 2, so legacy Basic was"
                   + " written. After upgrading them, run 'bin/solr auth migrate --confirm-upgraded'.");
@@ -740,17 +743,17 @@ public class AuthTool extends ToolBase {
   }
 
   /**
-   * Writes the Basic policy in MultiAuth format version 2, or in the legacy layout while any live
-   * node lacks support for it. Returns the bytes written.
+   * Writes a single-Basic MultiAuth format version 2 policy, or its legacy layout while any live
+   * node lacks support for version 2. Returns the bytes written.
    */
-  static byte[] installBasicSecurityConfig(SolrZkClient zkClient, byte[] legacy)
+  static byte[] installBasicSecurityConfig(SolrZkClient zkClient, byte[] policy)
       throws KeeperException, InterruptedException {
     Stat original = requireEmptySecurityConfig(zkClient);
     int nextVersion = original == null ? 0 : original.getVersion() + 1;
     byte[] config =
         nodesWithoutMultiAuthSupport(zkClient, Set.of()).isEmpty()
-            ? Utils.toJSON(migrateBasicSecurityConfig(legacy, nextVersion))
-            : legacy;
+            ? policy
+            : Utils.toJSON(rollbackBasicSecurityConfig(policy, nextVersion));
     try {
       if (original == null) {
         zkClient.create(SOLR_SECURITY_CONF_PATH, config, CreateMode.PERSISTENT);

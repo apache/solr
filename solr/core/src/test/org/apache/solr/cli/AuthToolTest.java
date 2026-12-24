@@ -123,7 +123,6 @@ public class AuthToolTest extends SolrCloudTestCase {
     assertTrue(config.at("/authentication/schemes/0/credentials/solr").isTextual());
     assertTrue(config.at("/authorization/schemes/0/user-role/solr").isArray());
     assertTrue(config.at("/authorization/permissions").isArray());
-    assertEquals(version.getVersion(), config.at("/authentication//v").asInt());
     assertNotNull(
         "The rollback must accept what enable writes",
         AuthTool.rollbackBasicSecurityConfig(
@@ -140,9 +139,16 @@ public class AuthToolTest extends SolrCloudTestCase {
     registration.remove(LIVE_NODE_SECURITY_CONFIG_VERSIONS);
     zk.setData(livePath, mapper.writeValueAsBytes(registration));
     try {
-      byte[] legacy = LEGACY_BASIC_POLICY.getBytes(StandardCharsets.UTF_8);
-      assertArrayEquals(legacy, AuthTool.installBasicSecurityConfig(zk, legacy));
-      assertArrayEquals(legacy, zk.getData(SOLR_SECURITY_CONF_PATH, null, null));
+      byte[] policy =
+          Utils.toJSON(
+              AuthTool.migrateBasicSecurityConfig(
+                  LEGACY_BASIC_POLICY.getBytes(StandardCharsets.UTF_8), 1));
+      byte[] written = AuthTool.installBasicSecurityConfig(zk, policy);
+      assertArrayEquals(written, zk.getData(SOLR_SECURITY_CONF_PATH, null, null));
+      var config = mapper.readTree(written);
+      assertFalse(config.has("formatVersion"));
+      assertEquals("solr.BasicAuthPlugin", config.at("/authentication/class").asText());
+      assertEquals("solr.RuleBasedAuthorizationPlugin", config.at("/authorization/class").asText());
     } finally {
       zk.setData(livePath, original);
     }

@@ -17,6 +17,7 @@
 package org.apache.solr.handler.admin.api;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.apache.solr.common.SolrException;
@@ -29,14 +30,27 @@ import org.apache.solr.security.MultiAuthPlugin;
  * Resolves the optional {@code scheme} parameter of the user and role APIs.
  *
  * <p>A scheme is required when the plugin is a multi-scheme one (MultiAuthPlugin or
- * MultiAuthRuleBasedAuthorizationPlugin) and must be omitted otherwise, so a resolved scheme is
- * non-null exactly when the plugin is multi-scheme.
+ * MultiAuthRuleBasedAuthorizationPlugin) with more than one scheme, defaults to the only scheme
+ * when there is one, and must be omitted for other plugins. A resolved scheme is therefore non-null
+ * exactly when the plugin is multi-scheme.
  */
 final class SecuritySchemes {
   private SecuritySchemes() {}
 
-  /** Validates {@code scheme} against whether the plugin is multi-scheme, and returns it. */
-  static String resolve(String scheme, boolean multiScheme) {
+  /**
+   * Validates {@code scheme} against whether the plugin is multi-scheme, and returns it. A missing
+   * scheme defaults to the only one listed in {@code section}, the stored plugin configuration.
+   */
+  static String resolve(String scheme, boolean multiScheme, Map<String, Object> section) {
+    if (multiScheme
+        && StrUtils.isBlank(scheme)
+        && section != null
+        && section.get(MultiAuthPlugin.PROPERTY_SCHEMES) instanceof List<?> schemes
+        && schemes.size() == 1
+        && schemes.getFirst() instanceof Map<?, ?> only
+        && only.get(MultiAuthPlugin.PROPERTY_SCHEME) instanceof String name) {
+      return name;
+    }
     if (multiScheme && StrUtils.isBlank(scheme)) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST,
