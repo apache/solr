@@ -926,6 +926,13 @@ public class RealTimeGetComponent extends SearchComponent {
         }
         out.addField(fname, val);
       }
+      if (sf != null
+          && sf.multiValued()
+          && sf.getType() instanceof DenseVectorField
+          && out.containsKey(fname)
+          && out.getField(fname).getValue() instanceof Number coordinate) {
+        out.setField(fname, List.of(coordinate));
+      }
     }
     DocumentBuilder.removeSubFields(out, schema);
     return out;
