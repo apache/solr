@@ -43,8 +43,8 @@ import org.apache.solr.util.TestInjection;
  */
 public final class QueryLimits implements QueryTimeout {
   public static final String UNLIMITED = "This request is unlimited.";
-  private final List<QueryLimit> limits =
-      new ArrayList<>(3); // timeAllowed, cpu, and memory anticipated
+  // timeAllowed, cpu, and memory anticipated; an array because shouldExit() is called very often
+  private final QueryLimit[] limits;
 
   public static final QueryLimits NONE = new QueryLimits();
 
@@ -68,6 +68,7 @@ public final class QueryLimits implements QueryTimeout {
   public QueryLimits(SolrQueryRequest req, SolrQueryResponse rsp) {
     this.rsp = rsp;
     this.allowPartialResults = req == null || SolrQueryRequest.allowPartialResults(req.getParams());
+    List<QueryLimit> limits = new ArrayList<>(3);
     if (req != null) {
       if (hasTimeLimit(req)) {
         limits.add(new TimeAllowedLimit(req));
@@ -83,6 +84,7 @@ public final class QueryLimits implements QueryTimeout {
     if (TestInjection.queryTimeout != null) {
       limits.add(TestInjection.queryTimeout);
     }
+    this.limits = limits.toArray(new QueryLimit[0]);
   }
 
   @Override
@@ -90,13 +92,13 @@ public final class QueryLimits implements QueryTimeout {
     if (limitsTripped) {
       return true;
     }
-    for (QueryTimeout limit : limits) {
+    for (QueryLimit limit : limits) {
       if (limit.shouldExit()) {
         limitsTripped = true;
-        break;
+        return true;
       }
     }
-    return limitsTripped;
+    return false;
   }
 
   /**
@@ -173,7 +175,7 @@ public final class QueryLimits implements QueryTimeout {
    * @return A string describing the state pass/fail state of each limit specified for this request.
    */
   public String limitStatusMessage() {
-    if (limits.isEmpty()) {
+    if (limits.length == 0) {
       return UNLIMITED;
     }
     StringBuilder sb = new StringBuilder("Query limits: ");
@@ -198,7 +200,7 @@ public final class QueryLimits implements QueryTimeout {
 
   /** Return true if there are any limits enabled for the current request. */
   public boolean isLimitsEnabled() {
-    return !limits.isEmpty();
+    return limits.length > 0;
   }
 
   /**
