@@ -165,7 +165,7 @@ public class SolrFeature extends Feature {
           // note: QParser can return a null Query sometimes, such as if the query is a stopword or
           // just symbols
           if (scoreQuery == null) {
-            scoreQuery = new MatchNoDocsQuery(); // debatable; all or none?
+            scoreQuery = MatchNoDocsQuery.INSTANCE; // debatable; all or none?
           }
         }
 

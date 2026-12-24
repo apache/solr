@@ -42,6 +42,7 @@ import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.params.CoreAdminParams.CoreAdminAction;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.core.snapshots.CollectionSnapshotMetaData;
 import org.apache.solr.core.snapshots.CollectionSnapshotMetaData.CoreSnapshotMetaData;
 import org.apache.solr.core.snapshots.CollectionSnapshotMetaData.SnapshotStatus;
@@ -93,7 +94,7 @@ public class CreateSnapshotCmd implements CollApiCmds.CollectionApiCommand {
         collectionName,
         commitName);
 
-    NamedList<Object> shardRequestResults = new NamedList<>();
+    NamedList<Object> shardRequestResults = new SimpleOrderedMap<>();
     Map<String, Slice> shardByCoreName = new HashMap<>();
     ShardHandler shardHandler = ccc.newShardHandler();
 
@@ -134,12 +135,12 @@ public class CreateSnapshotCmd implements CollApiCmds.CollectionApiCommand {
     Set<String> failedShards = new HashSet<>();
 
     shardRequestTracker.processResponses(shardRequestResults, shardHandler, false, null);
-    NamedList<?> success = (NamedList<?>) shardRequestResults.get("success");
+    Map<?, ?> success = (Map<?, ?>) shardRequestResults.get("success");
     List<CoreSnapshotMetaData> replicas = new ArrayList<>();
     if (success != null) {
-      for (int i = 0; i < success.size(); i++) {
+      for (Object value : success.values()) {
         @SuppressWarnings("unchecked")
-        NamedList<Object> resp = (NamedList<Object>) success.getVal(i);
+        NamedList<Object> resp = (NamedList<Object>) value;
 
         // Check if this core is the leader for the shard. The idea here is that during the backup
         // operation we preferably use the snapshot of the "leader" replica since it is most likely

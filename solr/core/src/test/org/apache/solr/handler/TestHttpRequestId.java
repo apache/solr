@@ -16,6 +16,8 @@
  */
 package org.apache.solr.handler;
 
+import static org.apache.solr.core.CoreContainer.ALLOW_PATHS_SYSPROP;
+
 import java.util.Queue;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
@@ -28,11 +30,13 @@ import java.util.concurrent.TimeoutException;
 import org.apache.logging.log4j.core.LogEvent;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.client.solrj.jetty.HttpJettySolrClient;
-import org.apache.solr.client.solrj.request.SolrPing;
+import org.apache.solr.client.solrj.request.QueryRequest;
+import org.apache.solr.common.util.EnvUtils;
 import org.apache.solr.common.util.ExecutorUtil;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SolrNamedThreadFactory;
 import org.apache.solr.common.util.SuppressForbidden;
+import org.apache.solr.util.ExternalPaths;
 import org.apache.solr.util.LogLevel;
 import org.apache.solr.util.LogListener;
 import org.apache.solr.util.SolrJettyTestRule;
@@ -48,40 +52,46 @@ public class TestHttpRequestId extends SolrTestCaseJ4 {
 
   @BeforeClass
   public static void beforeTest() throws Exception {
+    EnvUtils.setProperty(
+        ALLOW_PATHS_SYSPROP, ExternalPaths.SERVER_HOME.toAbsolutePath().toString());
     solrTestRule.startSolr();
+    solrTestRule.newCollection().withConfigSet(ExternalPaths.DEFAULT_CONFIGSET).create();
   }
 
   @Test
   public void mdcContextTest() {
-    String collection = "/collection1";
+    String collection = DEFAULT_TEST_COLLECTION_NAME;
     BlockingQueue<Runnable> workQueue = new SynchronousQueue<>(false);
-    setupClientAndRun(collection, workQueue, 0);
+    setupClientAndRun(collection, workQueue, 0, false);
   }
 
   @Test
   public void mdcContextFailureTest() {
-    String collection = "/doesnotexist";
+    String collection = "doesnotexist";
     BlockingQueue<Runnable> workQueue = new SynchronousQueue<>(false);
-    setupClientAndRun(collection, workQueue, 0);
+    setupClientAndRun(collection, workQueue, 0, true);
   }
 
   @Test
   public void mdcContextTest2() {
-    String collection = "/collection1";
+    String collection = DEFAULT_TEST_COLLECTION_NAME;
     BlockingQueue<Runnable> workQueue = new ArrayBlockingQueue<>(10, false);
-    setupClientAndRun(collection, workQueue, 3);
+    setupClientAndRun(collection, workQueue, 3, false);
   }
 
   @Test
   public void mdcContextFailureTest2() {
-    String collection = "/doesnotexist";
+    String collection = "doesnotexist";
     BlockingQueue<Runnable> workQueue = new ArrayBlockingQueue<>(10, false);
-    setupClientAndRun(collection, workQueue, 3);
+    setupClientAndRun(collection, workQueue, 3, true);
   }
 
   @SuppressForbidden(reason = "We need to use log4J2 classes directly to test MDC impacts")
   private void setupClientAndRun(
-      String collection, BlockingQueue<Runnable> workQueue, int corePoolSize) {
+      String collection,
+      BlockingQueue<Runnable> workQueue,
+      int corePoolSize,
+      boolean expectFailure) {
     final String key = "mdcContextTestKey" + System.nanoTime();
     final String value = "TestHttpRequestId" + System.nanoTime();
 
@@ -106,7 +116,7 @@ public class TestHttpRequestId extends SolrTestCaseJ4 {
         MDC.put(key, value);
         cf =
             client
-                .requestAsync(new SolrPing(), null)
+                .requestAsync(new QueryRequest(), null)
                 .whenComplete((nl, e) -> assertEquals(value, MDC.get(key)));
       } finally {
         ExecutorUtil.shutdownAndAwaitTermination(commExecutor);
@@ -115,13 +125,14 @@ public class TestHttpRequestId extends SolrTestCaseJ4 {
 
       try {
         cf.get(1, TimeUnit.MINUTES);
+        assertFalse("expected request to fail", expectFailure);
       } catch (InterruptedException ie) {
         Thread.currentThread().interrupt();
         fail("interrupted");
       } catch (TimeoutException te) {
         fail("timeout");
       } catch (ExecutionException ee) {
-        // ignore
+        assertTrue("unexpected failure: " + ee, expectFailure);
       }
 
       // expecting 2 events: success|failed, completed

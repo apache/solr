@@ -61,7 +61,16 @@ public class ChildFieldValueSourceParser extends ValueSourceParser {
 
       @Override
       public void setTopValue(String value) {
-        byteRefs.setTopValue(new BytesRef(value));
+        byteRefs.setTopValue(toBytesRef(value));
+      }
+
+      @Override
+      public int compareValues(String first, String second) {
+        return byteRefs.compareValues(toBytesRef(first), toBytesRef(second));
+      }
+
+      private static BytesRef toBytesRef(String value) {
+        return value == null ? null : new BytesRef(value);
       }
 
       @Override
@@ -119,9 +128,11 @@ public class ChildFieldValueSourceParser extends ValueSourceParser {
 
     @Override
     public SortField getSortField(boolean reverse) {
-      final Type type = childField.getSortField(reverse).getType();
+      final SortField childSort = childField.getSortField(reverse);
+      final Type type = childSort.getType();
+      final Object missingValue = childSort.getMissingValue();
       return new ToParentBlockJoinSortField(
-          childField.getName(), type, reverse, parentFilter, childFilter) {
+          childField.getName(), type, reverse, missingValue, null, parentFilter, childFilter) {
         @SuppressWarnings("unchecked")
         @Override
         public FieldComparator<?> getComparator(int numHits, Pruning pruning) {

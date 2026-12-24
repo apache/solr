@@ -122,6 +122,8 @@ openApiGenerate {
   generateApiDocumentation = false
   generateModelDocumentation = false
   cleanupOutput = true
+  // strips the '<tag>_' prefix of operationIds that would otherwise collide; see dev-docs/apis-v2-conventions.adoc
+  removeOperationIdPrefix = true
   additionalProperties = ["modelPackage": "org.apache.solr.client.api.model"]
 }
 

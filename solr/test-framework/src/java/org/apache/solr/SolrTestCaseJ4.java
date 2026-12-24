@@ -454,6 +454,8 @@ public abstract class SolrTestCaseJ4 extends SolrTestCase {
     System.setProperty(
         "solr.tests.ramPerThreadHardLimitMB", String.valueOf(iwc.getRAMPerThreadHardLimitMB()));
     System.setProperty("solr.tests.ramBufferSizeMB", String.valueOf(iwc.getRAMBufferSizeMB()));
+    System.setProperty(
+        "solr.tests.maxDocValuesOverlays", String.valueOf(iwc.getMaxDocValuesOverlays()));
 
     String mergeSchedulerClass = iwc.getMergeScheduler().getClass().getName();
     if (mergeSchedulerClass.contains("$")) {
@@ -1430,8 +1432,9 @@ public abstract class SolrTestCaseJ4 extends SolrTestCase {
             else out.append(',');
             if (val instanceof SolrInputDocument) {
               json((SolrInputDocument) val, out);
+            } else {
+              out.append(JSONUtil.toJSON(val));
             }
-            out.append(JSONUtil.toJSON(val));
           }
           out.append(']');
         } else if (sfield.getValue() instanceof SolrInputDocument) {

@@ -229,7 +229,8 @@ public class ExportTool extends ToolBase {
       names = "--format",
       paramLabel = "FORMAT",
       description =
-          "Output format for exported docs (${COMPLETION-CANDIDATES}), defaulting to json.")
+          "Output format for exported docs (${COMPLETION-CANDIDATES}), defaulting to json."
+              + " A jsonl export can be posted back to /update/ndjson.")
   private Format formatOpt;
 
   @picocli.CommandLine.Option(

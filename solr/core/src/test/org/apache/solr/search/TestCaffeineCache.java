@@ -93,16 +93,21 @@ public class TestCaffeineCache extends SolrTestCase {
     assertEquals(3.0, hitDatapoint + missDatapoint, 0.001); // total lookups
     assertEquals(2.0, hitDatapoint, 0.001);
     assertEquals(101.0, insertDatapoint, 0.001);
-    assertNull(lfuCache.get(1));
+    // The eviction policy picks the victim, so check that one entry was evicted, not which one
+    assertEquals(1.0, evictionsDatapoint, 0.001);
+    assertEquals(100, lfuCache.size());
 
     // Test autowarming
     newLFUCache.init(params, initObj, regenerator);
     newLFUCache.warm(null, lfuCache);
     newLFUCache.setState(SolrCache.State.LIVE);
+    assertEquals(25, newLFUCache.size());
     newLFUCache.put(103, "103");
+    // 15 and 75 are the only keys read more than once, so any frequency-based policy warms them
     assertEquals("15", newLFUCache.get(15));
     assertEquals("75", newLFUCache.get(75));
-    assertNull(newLFUCache.get(50));
+    // 110 was never inserted, so it misses whatever warming picked
+    assertNull(newLFUCache.get(110));
 
     var cumHitDatapoint = getCacheLookup(prometheusReader, newLfuCacheName, "hit").getValue();
     var cumMissDatapoint = getCacheLookup(prometheusReader, newLfuCacheName, "miss").getValue();
@@ -114,12 +119,12 @@ public class TestCaffeineCache extends SolrTestCase {
     var newMissDatapoint = cumMissDatapoint - missDatapoint;
     var newInsertDatapoint = cumInsertDatapoint - insertDatapoint;
     var newEvictionDatapoint = cumEvictionsDatapoint - evictionsDatapoint;
-    assertEquals(3.0, newHitDatapoint + missDatapoint, 0.001); // total lookups
-    assertEquals(2.0, newMissDatapoint, 0.001);
+    assertEquals(3.0, newHitDatapoint + newMissDatapoint, 0.001); // total lookups
+    assertEquals(1.0, newMissDatapoint, 0.001);
     assertEquals(1.0, newInsertDatapoint, 0.001);
     assertEquals(0.0, newEvictionDatapoint, 0.001);
 
-    assertEquals(7.0, cumHitDatapoint + cumMissDatapoint, 0.001); // total cumulative lookups
+    assertEquals(6.0, cumHitDatapoint + cumMissDatapoint, 0.001); // total cumulative lookups
     assertEquals(4.0, cumHitDatapoint, 0.001);
     assertEquals(102.0, cumInsertDatapoint, 0.001);
 

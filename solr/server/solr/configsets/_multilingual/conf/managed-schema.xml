@@ -1,0 +1,1502 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!--
+ Licensed to the Apache Software Foundation (ASF) under one or more
+ contributor license agreements.  See the NOTICE file distributed with
+ this work for additional information regarding copyright ownership.
+ The ASF licenses this file to You under the Apache License, Version 2.0
+ (the "License"); you may not use this file except in compliance with
+ the License.  You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+-->
+
+<!--
+
+ This example schema is the recommended starting point for users.
+ It should be kept correct and concise, usable out-of-the-box.
+
+
+ For more information, on how to customize this file, please see
+ https://solr.apache.org/guide/solr/latest/indexing-guide/schema-elements.html
+
+ PERFORMANCE NOTE: this schema includes many optional features and should not
+ be used for benchmarking.  To improve performance one could
+  - set stored="false" for all fields possible (esp large fields) when you
+    only need to search on the field but don't need to return the original
+    value.
+  - set indexed="false" if you don't need to search on the field, but only
+    return the field as a result of searching on other indexed fields.
+  - remove all unneeded copyField statements
+  - for best index size and searching performance, set "index" to false
+    for all general text fields, use copyField to copy them to the
+    catchall "text" field, and use that for searching.
+-->
+
+<schema name="multilingual-config" version="1.7">
+    <meta>
+      <str name="dc:title">Solr multilingual schema</str>
+      <str name="dc:description">Like the default schema, but its general text types don't remove stop words or apply synonyms. It adds text analysis for many languages, in dynamic fields named *_txt_ plus a language code, such as title_txt_fr. Other fields are guessed on first use. It powers the Schema Designer's language support.</str>
+    </meta>
+
+    <!-- attribute "name" is the name of this schema and is only used for display purposes.
+       version="x.y" is Solr's version number for the schema syntax and
+       semantics.  It should not normally be changed by applications.
+
+       1.0: multiValued attribute did not exist, all fields are multiValued
+            by nature
+       1.1: multiValued attribute introduced, false by default
+       1.2: omitTermFreqAndPositions attribute introduced, true by default
+            except for text fields.
+       1.3: removed optional field compress feature
+       1.4: autoGeneratePhraseQueries attribute introduced to drive QueryParser
+            behavior when a single string produces multiple tokens.  Defaults
+            to off for version >= 1.4
+       1.5: omitNorms defaults to true for primitive field types
+            (int, float, boolean, string...)
+       1.6: useDocValuesAsStored defaults to true.
+       1.7: docValues defaults to true, uninvertible defaults to false.
+    -->
+
+    <!-- Valid attributes for fields:
+     name: mandatory - the name for the field
+     type: mandatory - the name of a field type from the
+       fieldTypes section
+     indexed: true if this field should be indexed (searchable or sortable)
+     stored: true if this field should be retrievable
+     docValues: true if this field should have doc values. Doc Values is
+       recommended (required, if you are using *Point fields) for faceting,
+       grouping, sorting and function queries. Doc Values will make the index
+       faster to load, more NRT-friendly and more memory-efficient.
+       They are currently only supported by StrField, UUIDField, all
+       *PointFields, and depending on the field type, they might require
+       the field to be single-valued, be required or have a default value
+       (check the documentation of the field type you're interested in for
+       more information)
+     multiValued: true if this field may contain multiple values per document
+     omitNorms: (expert) set to true to omit the norms associated with
+       this field (this disables length normalization and index-time
+       boosting for the field, and saves some memory).  Only full-text
+       fields or fields that need an index-time boost need norms.
+       Norms are omitted for primitive (non-analyzed) types by default.
+     termVectors: [false] set to true to store the term vector for a
+       given field.
+       When using MoreLikeThis, fields used for similarity should be
+       stored for best performance.
+     termPositions: Store position information with the term vector.
+       This will increase storage costs.
+     termOffsets: Store offset information with the term vector. This
+       will increase storage costs.
+     required: The field is required.  It will throw an error if the
+       value does not exist
+     default: a value that should be used if no value is specified
+       when adding a document.
+    -->
+
+    <!-- field names should consist of alphanumeric or underscore characters only and
+      not start with a digit.  This is not currently strictly enforced,
+      but other field names will not have first class support from all components
+      and back compatibility is not guaranteed.  Names with both leading and
+      trailing underscores (e.g. _version_) are reserved.
+    -->
+
+    <!-- In this _default configset, only four fields are pre-declared:
+         id, _version_, and _text_ and _root_. All other fields will be type guessed and added via the
+         "add-unknown-fields-to-the-schema" update request processor chain declared in solrconfig.xml.
+
+         Note that many dynamic fields are also defined - you can use them to specify a
+         field's type via field naming conventions - see below.
+
+         WARNING: The _text_ catch-all field will significantly increase your index size.
+         If you don't need it, consider removing it and the corresponding copyField directive.
+    -->
+
+    <field name="id" type="string" indexed="true" stored="true" required="true" multiValued="false">
+      <meta><str name="dc:description">Unique document key (uniqueKey). Indexing a document with an existing id replaces the old one.</str></meta>
+    </field>
+    <!-- docValues are enabled by default for long type so we don't need to index the version field  -->
+    <field name="_version_" type="plong" indexed="false" stored="false">
+      <meta>
+        <str name="dc:description">Document version, used for optimistic concurrency and SolrCloud replication. Assigned by Solr; send it only in update requests that need a version check.</str>
+      </meta>
+    </field>
+
+    <field name="_root_" type="string" indexed="true" stored="false">
+      <meta>
+        <str name="dc:description">Id of the root document of a nested (parent/child) block. Set by Solr when indexing; used by block-join queries and atomic updates of child documents. Can be removed if you don't index nested documents.</str>
+      </meta>
+    </field>
+    <field name="_nest_path_" type="_nest_path_">
+      <meta>
+        <str name="dc:description">Path of a child document inside its root document. Set by Solr when indexing. Can be removed if you don't index nested documents.</str>
+        <str name="dc:format">/childA#0/childB#23</str>
+      </meta>
+    </field>
+    <fieldType name="_nest_path_" class="solr.NestPathField">
+      <meta><str name="dc:description">Type of the _nest_path_ field, which records where a child document sits in a nested block.</str></meta>
+    </fieldType>
+
+    <field name="_text_" type="text_general" indexed="true" stored="false" multiValued="true">
+      <meta><str name="dc:description">Catch-all full-text field and the default search field (df) of the /select and /query handlers. Nothing fills it unless you add a copyField; the one in this schema is commented out because indexing everything twice is expensive.</str></meta>
+    </field>
+
+    <!-- This can be enabled, in case the client does not know what fields may be searched. It isn't enabled by default
+         because it's very expensive to index everything twice. -->
+    <!-- <copyField source="*" dest="_text_"/> -->
+
+    <!-- Dynamic field definitions allow using convention over configuration
+       for fields via the specification of patterns to match field names.
+       EXAMPLE:  name="*_i" will match any field ending in _i (like myid_i, z_i)
+       RESTRICTION: the glob-like pattern in the name attribute must have a "*"
+       only at the start or the end.  -->
+
+    <dynamicField name="*_i"   type="pint"     indexed="true"  stored="true">
+      <meta><str name="dc:description">32-bit integer.</str></meta>
+    </dynamicField>
+    <dynamicField name="*_is"  type="pints"    indexed="true"  stored="true">
+      <meta><str name="dc:description">32-bit integers.</str></meta>
+    </dynamicField>
+    <dynamicField name="*_s"   type="string"   indexed="true"  stored="true">
+      <meta><str name="dc:description">Exact-match string.</str></meta>
+    </dynamicField>
+    <dynamicField name="*_ss"  type="strings"  indexed="true"  stored="true">
+      <meta><str name="dc:description">Exact-match strings.</str></meta>
+    </dynamicField>
+    <dynamicField name="*_l"   type="plong"    indexed="true"  stored="true">
+      <meta><str name="dc:description">64-bit integer.</str></meta>
+    </dynamicField>
+    <dynamicField name="*_ls"  type="plongs"   indexed="true"  stored="true">
+      <meta><str name="dc:description">64-bit integers.</str></meta>
+    </dynamicField>
+    <dynamicField name="*_b"   type="boolean"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Boolean.</str>
+        <str name="dc:format">true or false; a value starting with 1, t or T is true, any other is false</str>
+      </meta>
+    </dynamicField>
+    <dynamicField name="*_bs"  type="booleans" indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Booleans.</str>
+        <str name="dc:format">true or false; a value starting with 1, t or T is true, any other is false</str>
+      </meta>
+    </dynamicField>
+    <dynamicField name="*_f"   type="pfloat"   indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">32-bit floating point number.</str>
+        <str name="dc:conformsTo">IEEE 754</str>
+      </meta>
+    </dynamicField>
+    <dynamicField name="*_fs"  type="pfloats"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">32-bit floating point numbers.</str>
+        <str name="dc:conformsTo">IEEE 754</str>
+      </meta>
+    </dynamicField>
+    <dynamicField name="*_d"   type="pdouble"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">64-bit floating point number.</str>
+        <str name="dc:conformsTo">IEEE 754</str>
+      </meta>
+    </dynamicField>
+    <dynamicField name="*_ds"  type="pdoubles" indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">64-bit floating point numbers.</str>
+        <str name="dc:conformsTo">IEEE 754</str>
+      </meta>
+    </dynamicField>
+    <dynamicField name="*_dt"  type="pdate"    indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">UTC date and time.</str>
+        <str name="dc:temporal">A point in time, UTC, millisecond precision</str>
+        <str name="dc:format">yyyy-MM-dd'T'HH:mm:ss[.SSS]'Z', for example 1995-12-31T23:59:59Z</str>
+        <str name="dc:conformsTo">XML Schema dateTime, a restricted subset of ISO 8601</str>
+      </meta>
+    </dynamicField>
+    <dynamicField name="*_dts" type="pdates"   indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">UTC dates and times.</str>
+        <str name="dc:temporal">A point in time, UTC, millisecond precision</str>
+        <str name="dc:format">yyyy-MM-dd'T'HH:mm:ss[.SSS]'Z', for example 1995-12-31T23:59:59Z</str>
+        <str name="dc:conformsTo">XML Schema dateTime, a restricted subset of ISO 8601</str>
+      </meta>
+    </dynamicField>
+    <dynamicField name="*_t"   type="text_general" indexed="true" stored="true" multiValued="false">
+      <meta><str name="dc:description">Full text. To sort or facet on it, copy it to a *_t_sort field with a copyField.</str></meta>
+    </dynamicField>
+    <dynamicField name="*_txt" type="text_general" indexed="true" stored="true">
+      <meta><str name="dc:description">Full text. To sort or facet on it, copy it to a *_txt_sort field with a copyField.</str></meta>
+    </dynamicField>
+
+    <dynamicField name="random_*" type="random">
+      <meta><str name="dc:description">Pseudo-random sort order: sort on random_ followed by a seed, for example random_1234.</str></meta>
+    </dynamicField>
+    <dynamicField name="ignored_*" type="ignored">
+      <meta><str name="dc:description">Values are discarded.</str></meta>
+    </dynamicField>
+
+    <dynamicField name="*_str" type="strings" stored="false" docValues="true" indexed="false" useDocValuesAsStored="false">
+      <meta>
+        <str name="dc:description">String copy of a text field, for sorting and faceting. The data-driven chain adds one for each text field it creates, cut to 256 characters.</str>
+        <str name="dc:source">The text field with the same name, without the _str suffix</str>
+      </meta>
+    </dynamicField>
+
+    <dynamicField name="*_p"  type="location" indexed="true" stored="true">
+      <meta>
+        <str name="dc:description">Point for geospatial filtering and distance sorting.</str>
+        <str name="dc:spatial">Geodetic point (latitude, longitude)</str>
+        <str name="dc:format">lat,lon</str>
+      </meta>
+    </dynamicField>
+    <dynamicField name="*_srpt"  type="location_rpt" indexed="true" stored="true">
+      <meta>
+        <str name="dc:description">Geospatial points and shapes, for area queries.</str>
+        <str name="dc:spatial">Geodetic points and shapes. Polygons need spatialContextFactory="JTS"</str>
+        <str name="dc:format">lat,lon, or a WKT shape</str>
+      </meta>
+    </dynamicField>
+
+    <dynamicField name="*_dpf" type="delimited_payloads_float" indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Tokens with float payloads.</str>
+        <str name="dc:format">term|1.5</str>
+      </meta>
+    </dynamicField>
+    <dynamicField name="*_dpi" type="delimited_payloads_int" indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Tokens with integer payloads.</str>
+        <str name="dc:format">term|2</str>
+      </meta>
+    </dynamicField>
+    <dynamicField name="*_dps" type="delimited_payloads_string" indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Tokens with string payloads.</str>
+        <str name="dc:format">term|noun</str>
+      </meta>
+    </dynamicField>
+
+    <dynamicField name="attr_*" type="text_general" indexed="true" stored="true" multiValued="true">
+      <meta><str name="dc:description">Free text for attributes that have no field of their own, for example those Solr Cell (Tika) extracts from rich documents when uprefix is set to attr_.</str></meta>
+    </dynamicField>
+
+    <!-- Field to use to determine and enforce document uniqueness.
+      Unless this field is marked with required="false", it will be a required field
+    -->
+    <uniqueKey>id</uniqueKey>
+
+    <!-- copyField commands copy one field to another at the time a document
+       is added to the index.  It's used either to index the same field differently,
+       or to add multiple fields to the same field for easier/faster searching.
+
+    <copyField source="sourceFieldName" dest="destinationFieldName"/>
+    -->
+
+    <!-- field type definitions. The "name" attribute is
+       just a label to be used by field definitions.  The "class"
+       attribute and any other attributes determine the real
+       behavior of the fieldType.
+         Class names starting with "solr" refer to java classes in a
+       standard package such as org.apache.solr.analysis
+    -->
+
+    <!-- sortMissingLast and sortMissingFirst attributes are optional attributes are
+         currently supported on types that are sorted internally as strings
+         and on numeric types.
+       This includes "string", "boolean", "pint", "pfloat", "plong", "pdate", "pdouble".
+       - If sortMissingLast="true", then a sort on this field will cause documents
+         without the field to come after documents with the field,
+         regardless of the requested sort order (asc or desc).
+       - If sortMissingFirst="true", then a sort on this field will cause documents
+         without the field to come before documents with the field,
+         regardless of the requested sort order.
+       - If sortMissingLast="false" and sortMissingFirst="false" (the default),
+         then default lucene sorting will be used which places docs without the
+         field first in an ascending sort and last in a descending sort.
+    -->
+
+    <fieldType name="string" class="solr.StrField" sortMissingLast="true">
+      <meta><str name="dc:description">Exact-match text: not analyzed, so the whole value is one term. For ids, codes and tags, and for sorting and faceting.</str></meta>
+    </fieldType>
+    <fieldType name="strings" class="solr.StrField" sortMissingLast="true" multiValued="true">
+      <meta><str name="dc:description">Exact-match text: not analyzed, so the whole value is one term. For ids, codes and tags, and for sorting and faceting.</str></meta>
+    </fieldType>
+
+    <fieldType name="boolean" class="solr.BoolField" sortMissingLast="true">
+      <meta>
+        <str name="dc:description">Boolean value.</str>
+        <str name="dc:format">true or false; a value starting with 1, t or T is true, any other is false</str>
+      </meta>
+    </fieldType>
+    <fieldType name="booleans" class="solr.BoolField" sortMissingLast="true" multiValued="true">
+      <meta>
+        <str name="dc:description">Boolean value.</str>
+        <str name="dc:format">true or false; a value starting with 1, t or T is true, any other is false</str>
+      </meta>
+    </fieldType>
+
+    <!-- docValues are enabled by default for point fields, so they need not be set explicitly. -->
+    <fieldType name="pint" class="solr.IntPointField">
+      <meta><str name="dc:description">32-bit integer, indexed as a point value. Supports range queries; sorting, faceting and functions work through docValues.</str></meta>
+    </fieldType>
+    <fieldType name="pfloat" class="solr.FloatPointField">
+      <meta>
+        <str name="dc:description">32-bit floating point number, indexed as a point value. Supports range queries; sorting, faceting and functions work through docValues.</str>
+        <str name="dc:conformsTo">IEEE 754</str>
+      </meta>
+    </fieldType>
+    <fieldType name="plong" class="solr.LongPointField">
+      <meta><str name="dc:description">64-bit integer, indexed as a point value. Supports range queries; sorting, faceting and functions work through docValues.</str></meta>
+    </fieldType>
+    <fieldType name="pdouble" class="solr.DoublePointField">
+      <meta>
+        <str name="dc:description">64-bit floating point number, indexed as a point value. Supports range queries; sorting, faceting and functions work through docValues.</str>
+        <str name="dc:conformsTo">IEEE 754</str>
+      </meta>
+    </fieldType>
+
+    <fieldType name="pints" class="solr.IntPointField" multiValued="true">
+      <meta><str name="dc:description">32-bit integer, indexed as a point value. Supports range queries; sorting, faceting and functions work through docValues.</str></meta>
+    </fieldType>
+    <fieldType name="pfloats" class="solr.FloatPointField" multiValued="true">
+      <meta>
+        <str name="dc:description">32-bit floating point number, indexed as a point value. Supports range queries; sorting, faceting and functions work through docValues.</str>
+        <str name="dc:conformsTo">IEEE 754</str>
+      </meta>
+    </fieldType>
+    <fieldType name="plongs" class="solr.LongPointField" multiValued="true">
+      <meta><str name="dc:description">64-bit integer, indexed as a point value. Supports range queries; sorting, faceting and functions work through docValues.</str></meta>
+    </fieldType>
+    <fieldType name="pdoubles" class="solr.DoublePointField" multiValued="true">
+      <meta>
+        <str name="dc:description">64-bit floating point number, indexed as a point value. Supports range queries; sorting, faceting and functions work through docValues.</str>
+        <str name="dc:conformsTo">IEEE 754</str>
+      </meta>
+    </fieldType>
+    <fieldType name="random" class="solr.RandomSortField" indexed="true">
+      <meta><str name="dc:description">Not a data field. Sorting on a field of this type, for example random_1234, gives a pseudo-random order that the seed makes repeatable.</str></meta>
+    </fieldType>
+
+    <fieldType name="ignored" stored="false" indexed="false" multiValued="true" docValues="false" class="solr.StrField">
+      <meta><str name="dc:description">Values sent to fields of this type are discarded.</str></meta>
+    </fieldType>
+
+    <!-- Expressions can be used to denote calculations that should be
+         performed relative to "NOW" to determine the value, ie...
+
+               NOW/HOUR
+                  ... Round to the start of the current hour
+               NOW-1DAY
+                  ... Exactly 1 day prior to now
+               NOW/DAY+6MONTHS+3DAYS
+                  ... 6 months and 3 days in the future from the start of
+                      the current day
+
+      -->
+    <fieldType name="pdate" class="solr.DatePointField">
+      <meta>
+        <str name="dc:description">Date and time. Queries can use date math such as NOW-1DAY.</str>
+        <str name="dc:temporal">A point in time, UTC, millisecond precision</str>
+        <str name="dc:format">yyyy-MM-dd'T'HH:mm:ss[.SSS]'Z', for example 1995-12-31T23:59:59Z</str>
+        <str name="dc:conformsTo">XML Schema dateTime, a restricted subset of ISO 8601</str>
+      </meta>
+    </fieldType>
+    <fieldType name="pdates" class="solr.DatePointField" multiValued="true">
+      <meta>
+        <str name="dc:description">Date and time. Queries can use date math such as NOW-1DAY.</str>
+        <str name="dc:temporal">A point in time, UTC, millisecond precision</str>
+        <str name="dc:format">yyyy-MM-dd'T'HH:mm:ss[.SSS]'Z', for example 1995-12-31T23:59:59Z</str>
+        <str name="dc:conformsTo">XML Schema dateTime, a restricted subset of ISO 8601</str>
+      </meta>
+    </fieldType>
+
+    <fieldType name="binary" class="solr.BinaryField">
+      <meta>
+        <str name="dc:description">Binary data. Cannot be searched.</str>
+        <str name="dc:format">Base64</str>
+      </meta>
+    </fieldType>
+
+    <fieldType name="rank" class="solr.RankField">
+      <meta>
+        <str name="dc:description">Stores a scoring factor that improves document ranking. Experimental.</str>
+        <str name="dc:requires">The rank query parser, {!rank}</str>
+      </meta>
+    </fieldType>
+
+    <!-- solr.TextField allows the specification of custom text analyzers
+         specified as a tokenizer and a list of token filters. Different
+         analyzers may be specified for indexing and querying.
+
+         The optional positionIncrementGap puts space between multiple fields of
+         this type on the same document, with the purpose of preventing false phrase
+         matching across fields.
+
+         For more info on customizing your analyzer chain, please see
+         https://solr.apache.org/guide/solr/latest/indexing-guide/document-analysis.html#using-analyzers-tokenizers-and-filters
+     -->
+
+    <!-- One can also specify an existing Analyzer class that has a
+         default constructor via the class attribute on the analyzer element.
+         Example:
+    <fieldType name="text_greek" class="solr.TextField">
+      <analyzer class="org.apache.lucene.analysis.el.GreekAnalyzer"/>
+    </fieldType>
+    -->
+
+    <dynamicField name="*_ws" type="text_ws"  indexed="true"  stored="true">
+      <meta><str name="dc:description">Text split on whitespace only, so words match exactly, including case and punctuation.</str></meta>
+    </dynamicField>
+    <fieldType name="text_ws" class="solr.TextField" positionIncrementGap="100">
+      <meta><str name="dc:description">Text split on whitespace only, so words match exactly, including case and punctuation.</str></meta>
+      <analyzer>
+        <tokenizer name="whitespace"/>
+      </analyzer>
+    </fieldType>
+
+    <fieldType name="text_general" class="solr.TextField" positionIncrementGap="100" multiValued="true">
+      <meta><str name="dc:description">General full text with language-neutral defaults: standard tokenizer and lower-casing, without stop words or synonyms.</str></meta>
+      <analyzer type="index">
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+      </analyzer>
+      <analyzer type="query">
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+      </analyzer>
+    </fieldType>
+
+
+    <!-- The 1024-character limit can be changed with maxCharsForDocValues. -->
+    <dynamicField name="*_t_sort" type="text_gen_sort" indexed="true" stored="true" multiValued="false">
+      <meta><str name="dc:description">Full text that can also be sorted and faceted on the first 1024 characters of the original value.</str></meta>
+    </dynamicField>
+    <dynamicField name="*_txt_sort" type="text_gen_sort" indexed="true" stored="true">
+      <meta><str name="dc:description">Full text that can also be sorted and faceted on the first 1024 characters of the original value.</str></meta>
+    </dynamicField>
+    <fieldType name="text_gen_sort" class="solr.SortableTextField" positionIncrementGap="100" multiValued="true">
+      <meta><str name="dc:description">Full text like text_general, which can also be sorted and faceted on the first 1024 characters of the original value. Takes more disk space than text_general.</str></meta>
+      <analyzer type="index">
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+      </analyzer>
+      <analyzer type="query">
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_en" type="text_en"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">English full text.</str>
+        <str name="dc:language">en</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_en" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">English full text: standard tokenizer, stop words, lower-casing, removal of possessive 's and Porter stemming. Words in lang/protwords_en.txt are not stemmed. Synonyms from lang/synonyms_en.txt apply at query time only.</str>
+        <str name="dc:language">en</str>
+      </meta>
+      <analyzer type="index">
+        <tokenizer name="standard"/>
+        <!-- in this example, we will only use synonyms at query time
+        <filter name="synonymGraph" synonyms="index_synonyms.txt" ignoreCase="true" expand="false"/>
+        <filter name="flattenGraph"/>
+        -->
+        <!-- Case insensitive stop word removal.
+        -->
+        <filter name="stop"
+                ignoreCase="true"
+                words="lang/stopwords_en.txt"
+            />
+        <filter name="lowercase"/>
+        <filter name="englishPossessive"/>
+        <filter name="keywordMarker" protected="lang/protwords_en.txt"/>
+        <!-- Optionally you may want to use this less aggressive stemmer instead of PorterStemFilterFactory:
+        <filter name="englishMinimalStem"/>
+        -->
+        <filter name="porterStem"/>
+      </analyzer>
+      <analyzer type="query">
+        <tokenizer name="standard"/>
+        <filter name="synonymGraph" synonyms="lang/synonyms_en.txt" ignoreCase="true" expand="true"/>
+        <filter name="stop"
+                ignoreCase="true"
+                words="lang/stopwords_en.txt"
+        />
+        <filter name="lowercase"/>
+        <filter name="englishPossessive"/>
+        <filter name="keywordMarker" protected="lang/protwords_en.txt"/>
+        <!-- Optionally you may want to use this less aggressive stemmer instead of PorterStemFilterFactory:
+        <filter name="englishMinimalStem"/>
+        -->
+        <filter name="porterStem"/>
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_en_split" type="text_en_splitting"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">English full text.</str>
+        <str name="dc:language">en</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_en_splitting" class="solr.TextField" positionIncrementGap="100" autoGeneratePhraseQueries="true">
+      <meta>
+        <str name="dc:description">English full text like text_en, which also splits words on case changes, letter-digit boundaries and punctuation. The query "wi fi" matches "WiFi" and "wi-fi", and compound words match their parts.</str>
+        <str name="dc:language">en</str>
+      </meta>
+      <analyzer type="index">
+        <tokenizer name="whitespace"/>
+        <!-- in this example, we will only use synonyms at query time
+        <filter name="synonymGraph" synonyms="index_synonyms.txt" ignoreCase="true" expand="false"/>
+        -->
+        <!-- Case insensitive stop word removal.
+        -->
+        <filter name="stop"
+                ignoreCase="true"
+                words="lang/stopwords_en.txt"
+        />
+        <filter name="wordDelimiterGraph" generateWordParts="1" generateNumberParts="1" catenateWords="1" catenateNumbers="1" catenateAll="0" splitOnCaseChange="1"/>
+        <filter name="lowercase"/>
+        <filter name="keywordMarker" protected="lang/protwords_en.txt"/>
+        <filter name="porterStem"/>
+        <filter name="flattenGraph" />
+      </analyzer>
+      <analyzer type="query">
+        <tokenizer name="whitespace"/>
+        <filter name="synonymGraph" synonyms="lang/synonyms_en.txt" ignoreCase="true" expand="true"/>
+        <filter name="stop"
+                ignoreCase="true"
+                words="lang/stopwords_en.txt"
+        />
+        <filter name="wordDelimiterGraph" generateWordParts="1" generateNumberParts="1" catenateWords="0" catenateNumbers="0" catenateAll="0" splitOnCaseChange="1"/>
+        <filter name="lowercase"/>
+        <filter name="keywordMarker" protected="lang/protwords_en.txt"/>
+        <filter name="porterStem"/>
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_en_split_tight" type="text_en_splitting_tight"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">English full text.</str>
+        <str name="dc:language">en</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_en_splitting_tight" class="solr.TextField" positionIncrementGap="100" autoGeneratePhraseQueries="true">
+      <meta>
+        <str name="dc:description">English full text with word splitting like text_en_splitting, but less flexible matching and fewer false matches, and a minimal stemmer. Probably not ideal for product names but may suit SKUs: dashes can be inserted in the wrong place and still match. Synonyms apply at index and query time.</str>
+        <str name="dc:language">en</str>
+      </meta>
+      <analyzer type="index">
+        <tokenizer name="whitespace"/>
+        <filter name="synonymGraph" synonyms="lang/synonyms_en.txt" ignoreCase="true" expand="false"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_en.txt"/>
+        <filter name="wordDelimiterGraph" generateWordParts="0" generateNumberParts="0" catenateWords="1" catenateNumbers="1" catenateAll="0"/>
+        <filter name="lowercase"/>
+        <filter name="keywordMarker" protected="lang/protwords_en.txt"/>
+        <filter name="englishMinimalStem"/>
+        <!-- this filter can remove any duplicate tokens that appear at the same position - sometimes
+             possible with WordDelimiterGraphFilter in conjuncton with stemming. -->
+        <filter name="removeDuplicates"/>
+        <filter name="flattenGraph" />
+      </analyzer>
+      <analyzer type="query">
+        <tokenizer name="whitespace"/>
+        <filter name="synonymGraph" synonyms="lang/synonyms_en.txt" ignoreCase="true" expand="false"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_en.txt"/>
+        <filter name="wordDelimiterGraph" generateWordParts="0" generateNumberParts="0" catenateWords="1" catenateNumbers="1" catenateAll="0"/>
+        <filter name="lowercase"/>
+        <filter name="keywordMarker" protected="lang/protwords_en.txt"/>
+        <filter name="englishMinimalStem"/>
+        <!-- this filter can remove any duplicate tokens that appear at the same position - sometimes
+             possible with WordDelimiterGraphFilter in conjuncton with stemming. -->
+        <filter name="removeDuplicates"/>
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_rev" type="text_general_rev"  indexed="true"  stored="true">
+      <meta><str name="dc:description">Full text with reversed tokens as well, which makes leading-wildcard queries efficient.</str></meta>
+    </dynamicField>
+    <fieldType name="text_general_rev" class="solr.TextField" positionIncrementGap="100">
+      <meta><str name="dc:description">Like text_general, but also indexes each token reversed, which makes leading-wildcard queries efficient.</str></meta>
+      <analyzer type="index">
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+        <filter name="reversedWildcard" withOriginal="true"
+                maxPosAsterisk="3" maxPosQuestion="2" maxFractionAsterisk="0.33"/>
+      </analyzer>
+      <analyzer type="query">
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_phon_en" type="phonetic_en"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">English text matched by sound, using the Double Metaphone algorithm.</str>
+        <str name="dc:language">en</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="phonetic_en" stored="false" indexed="true" class="solr.TextField" >
+      <meta>
+        <str name="dc:description">English text matched by sound, using the Double Metaphone algorithm.</str>
+        <str name="dc:language">en</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <filter name="doubleMetaphone" inject="false"/>
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_s_lower" type="lowercase"  indexed="true"  stored="true">
+      <meta><str name="dc:description">String lower-cased as a single token, for case-insensitive exact match.</str></meta>
+    </dynamicField>
+    <fieldType name="lowercase" class="solr.TextField" positionIncrementGap="100">
+      <meta><str name="dc:description">The whole value as a single lower-cased token, for case-insensitive exact match.</str></meta>
+      <analyzer>
+        <tokenizer name="keyword"/>
+        <filter name="lowercase" />
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_descendent_path" type="descendent_path"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Hierarchical path. A query for a path matches documents at that path and in its descendent paths.</str>
+        <str name="dc:format">/a/b/c</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="descendent_path" class="solr.TextField">
+      <meta>
+        <str name="dc:description">Hierarchical path. A query for a path matches documents at that path and in its descendent paths.</str>
+        <str name="dc:format">/a/b/c</str>
+      </meta>
+      <analyzer type="index">
+        <tokenizer name="pathHierarchy" delimiter="/" />
+      </analyzer>
+      <analyzer type="query">
+        <tokenizer name="keyword" />
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_ancestor_path" type="ancestor_path"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Hierarchical path. A query for a path matches documents at that path and in its ancestor paths.</str>
+        <str name="dc:format">/a/b/c</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="ancestor_path" class="solr.TextField">
+      <meta>
+        <str name="dc:description">Hierarchical path. A query for a path matches documents at that path and in its ancestor paths.</str>
+        <str name="dc:format">/a/b/c</str>
+      </meta>
+      <analyzer type="index">
+        <tokenizer name="keyword" />
+      </analyzer>
+      <analyzer type="query">
+        <tokenizer name="pathHierarchy" delimiter="/" />
+      </analyzer>
+    </fieldType>
+
+    <!-- This point type indexes the coordinates as separate fields (subFields)
+      If subFieldType is defined, it references a type, and a dynamic field
+      definition is created matching *___<typename>.  Alternately, if
+      subFieldSuffix is defined, that is used to create the subFields.
+      Example: if subFieldType="double", then the coordinates would be
+        indexed in fields myloc_0___double,myloc_1___double.
+      Example: if subFieldSuffix="_d" then the coordinates would be indexed
+        in fields myloc_0_d,myloc_1_d
+     -->
+    <dynamicField name="*_point" type="point"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Two-dimensional point, indexed as two sub-fields with the _d suffix.</str>
+        <str name="dc:spatial">Cartesian point (x, y), not latitude and longitude</str>
+        <str name="dc:format">x,y</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="point" class="solr.PointType" dimension="2" subFieldSuffix="_d">
+      <meta>
+        <str name="dc:description">Two-dimensional point, indexed as two sub-fields with the _d suffix, for example myloc_0_d and myloc_1_d. The sub-fields are an implementation detail.</str>
+        <str name="dc:spatial">Cartesian point (x, y), not latitude and longitude</str>
+        <str name="dc:format">x,y</str>
+      </meta>
+    </fieldType>
+
+    <fieldType name="location" class="solr.LatLonPointSpatialField">
+      <meta>
+        <str name="dc:description">Point for geospatial filtering and distance sorting.</str>
+        <str name="dc:spatial">Geodetic point (latitude, longitude)</str>
+        <str name="dc:format">lat,lon</str>
+      </meta>
+    </fieldType>
+
+    <fieldType name="location_rpt" class="solr.SpatialRecursivePrefixTreeFieldType"
+               geo="true" distErrPct="0.025" maxDistErr="0.001" distanceUnits="kilometers">
+      <meta>
+        <str name="dc:description">Geospatial points and shapes, for area queries.</str>
+        <str name="dc:spatial">Geodetic points and shapes. Polygons need spatialContextFactory="JTS"</str>
+        <str name="dc:format">lat,lon, or a WKT shape</str>
+      </meta>
+    </fieldType>
+
+    <fieldType name="delimited_payloads_float" stored="false" indexed="true" class="solr.TextField">
+      <meta>
+        <str name="dc:description">Tokens with a float payload after a | delimiter, such as a weight that the payload_score query parser can use in the score.</str>
+        <str name="dc:format">term|1.5</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="whitespace"/>
+        <filter name="delimitedPayload" encoder="float"/>
+      </analyzer>
+    </fieldType>
+    <fieldType name="delimited_payloads_int" stored="false" indexed="true" class="solr.TextField">
+      <meta>
+        <str name="dc:description">Tokens with an integer payload after a | delimiter, such as a weight that the payload_score query parser can use in the score.</str>
+        <str name="dc:format">term|2</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="whitespace"/>
+        <filter name="delimitedPayload" encoder="integer"/>
+      </analyzer>
+    </fieldType>
+    <fieldType name="delimited_payloads_string" stored="false" indexed="true" class="solr.TextField">
+      <meta>
+        <str name="dc:description">Tokens with a string payload after a | delimiter, such as a part of speech or the position of a word on a scanned page. The payload_check query parser can match on it.</str>
+        <str name="dc:format">term|noun</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="whitespace"/>
+        <filter name="delimitedPayload" encoder="identity"/>
+      </analyzer>
+    </fieldType>
+
+    <!-- some examples for different languages (generally ordered by ISO code) -->
+
+    <dynamicField name="*_txt_ar" type="text_ar"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Arabic full text.</str>
+        <str name="dc:language">ar</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_ar" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Arabic full text: standard tokenizer, lower-casing, Arabic normalization, stop words and Arabic stemming.</str>
+        <str name="dc:language">ar</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <!-- for any non-arabic -->
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_ar.txt" />
+        <!-- normalizes ﻯ to ﻱ, etc -->
+        <filter name="arabicNormalization"/>
+        <filter name="arabicStem"/>
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_bg" type="text_bg"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Bulgarian full text.</str>
+        <str name="dc:language">bg</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_bg" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Bulgarian full text: standard tokenizer, lower-casing, stop words and Bulgarian stemming.</str>
+        <str name="dc:language">bg</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_bg.txt" />
+        <filter name="bulgarianStem"/>
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_ca" type="text_ca"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Catalan full text.</str>
+        <str name="dc:language">ca</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_ca" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Catalan full text: standard tokenizer, lower-casing, elision of contracted articles, stop words and Snowball stemming.</str>
+        <str name="dc:language">ca</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <!-- removes l', etc -->
+        <filter name="elision" ignoreCase="true" articles="lang/contractions_ca.txt"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_ca.txt" />
+        <filter name="snowballPorter" language="Catalan"/>
+      </analyzer>
+    </fieldType>
+
+    <!-- See text_ja for a Japanese configuration using morphological analysis. -->
+    <dynamicField name="*_txt_cjk" type="text_cjk"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Chinese, Japanese and Korean full text.</str>
+        <arr name="dc:language"><str>zh</str><str>ja</str><str>ko</str></arr>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_cjk" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Chinese, Japanese and Korean text without a dictionary: character width normalization, lower-casing and overlapping character bigrams.</str>
+        <arr name="dc:language"><str>zh</str><str>ja</str><str>ko</str></arr>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <!-- normalize width before bigram, as e.g. half-width dakuten combine  -->
+        <filter name="CJKWidth"/>
+        <!-- for any non-CJK -->
+        <filter name="lowercase"/>
+        <filter name="CJKBigram"/>
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_cs" type="text_cs"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Czech full text.</str>
+        <str name="dc:language">cs</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_cs" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Czech full text: standard tokenizer, lower-casing, stop words and Czech stemming.</str>
+        <str name="dc:language">cs</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_cs.txt" />
+        <filter name="czechStem"/>
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_da" type="text_da"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Danish full text.</str>
+        <str name="dc:language">da</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_da" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Danish full text: standard tokenizer, lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">da</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_da.txt" format="snowball" />
+        <filter name="snowballPorter" language="Danish"/>
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_de" type="text_de"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">German full text.</str>
+        <str name="dc:language">de</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_de" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">German full text: standard tokenizer, lower-casing, German normalization, stop words and light stemming.</str>
+        <str name="dc:language">de</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_de.txt" format="snowball" />
+        <filter name="germanNormalization"/>
+        <filter name="germanLightStem"/>
+        <!-- less aggressive: <filter name="germanMinimalStem"/> -->
+        <!-- more aggressive: <filter name="snowballPorter" language="German2"/> -->
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_el" type="text_el"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Greek full text.</str>
+        <str name="dc:language">el</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_el" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Greek full text: standard tokenizer, Greek lower-casing, stop words and Greek stemming.</str>
+        <str name="dc:language">el</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <!-- greek specific lowercase for sigma -->
+        <filter name="greekLowercase"/>
+        <filter name="stop" ignoreCase="false" words="lang/stopwords_el.txt" />
+        <filter name="greekStem"/>
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_es" type="text_es"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Spanish full text.</str>
+        <str name="dc:language">es</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_es" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Spanish full text: standard tokenizer, lower-casing, stop words and light stemming.</str>
+        <str name="dc:language">es</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_es.txt" format="snowball" />
+        <filter name="spanishLightStem"/>
+        <!-- more aggressive: <filter name="snowballPorter" language="Spanish"/> -->
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_et" type="text_et"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Estonian full text.</str>
+        <str name="dc:language">et</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_et" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Estonian full text: standard tokenizer, lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">et</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_et.txt" />
+        <filter name="snowballPorter" language="Estonian"/>
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_eu" type="text_eu"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Basque full text.</str>
+        <str name="dc:language">eu</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_eu" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Basque full text: standard tokenizer, lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">eu</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_eu.txt" />
+        <filter name="snowballPorter" language="Basque"/>
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_fa" type="text_fa"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Persian full text.</str>
+        <str name="dc:language">fa</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_fa" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Persian full text: standard tokenizer, lower-casing, Arabic and Persian normalization and stop words.</str>
+        <str name="dc:language">fa</str>
+      </meta>
+      <analyzer>
+        <!-- for ZWNJ -->
+        <charFilter name="persian"/>
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+        <filter name="arabicNormalization"/>
+        <filter name="persianNormalization"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_fa.txt" />
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_fi" type="text_fi"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Finnish full text.</str>
+        <str name="dc:language">fi</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_fi" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Finnish full text: standard tokenizer, lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">fi</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_fi.txt" format="snowball" />
+        <filter name="snowballPorter" language="Finnish"/>
+        <!-- less aggressive: <filter name="finnishLightStem"/> -->
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_fr" type="text_fr"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">French full text.</str>
+        <str name="dc:language">fr</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_fr" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">French full text: standard tokenizer, lower-casing, elision of contracted articles, stop words and light stemming.</str>
+        <str name="dc:language">fr</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <!-- removes l', etc -->
+        <filter name="elision" ignoreCase="true" articles="lang/contractions_fr.txt"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_fr.txt" format="snowball" />
+        <filter name="frenchLightStem"/>
+        <!-- less aggressive: <filter name="frenchMinimalStem"/> -->
+        <!-- more aggressive: <filter name="snowballPorter" language="French"/> -->
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_ga" type="text_ga"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Irish full text.</str>
+        <str name="dc:language">ga</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_ga" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Irish full text: standard tokenizer, elision of contracted articles, Irish lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">ga</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <!-- removes d', etc -->
+        <filter name="elision" ignoreCase="true" articles="lang/contractions_ga.txt"/>
+        <!-- removes n-, etc. position increments is intentionally false! -->
+        <filter name="stop" ignoreCase="true" words="lang/hyphenations_ga.txt"/>
+        <filter name="irishLowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_ga.txt"/>
+        <filter name="snowballPorter" language="Irish"/>
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_gl" type="text_gl"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Galician full text.</str>
+        <str name="dc:language">gl</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_gl" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Galician full text: standard tokenizer, lower-casing, stop words and Galician stemming.</str>
+        <str name="dc:language">gl</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_gl.txt" />
+        <filter name="galicianStem"/>
+        <!-- less aggressive: <filter name="galicianMinimalStem"/> -->
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_hi" type="text_hi"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Hindi full text.</str>
+        <str name="dc:language">hi</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_hi" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Hindi full text: standard tokenizer, lower-casing, Indic and Hindi normalization, stop words and Hindi stemming.</str>
+        <str name="dc:language">hi</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+        <!-- normalizes unicode representation -->
+        <filter name="indicNormalization"/>
+        <!-- normalizes variation in spelling -->
+        <filter name="hindiNormalization"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_hi.txt" />
+        <filter name="hindiStem"/>
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_hu" type="text_hu"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Hungarian full text.</str>
+        <str name="dc:language">hu</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_hu" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Hungarian full text: standard tokenizer, lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">hu</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_hu.txt" format="snowball" />
+        <filter name="snowballPorter" language="Hungarian"/>
+        <!-- less aggressive: <filter name="hungarianLightStem"/> -->
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_hy" type="text_hy"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Armenian full text.</str>
+        <str name="dc:language">hy</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_hy" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Armenian full text: standard tokenizer, lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">hy</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_hy.txt" />
+        <filter name="snowballPorter" language="Armenian"/>
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_id" type="text_id"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Indonesian full text.</str>
+        <str name="dc:language">id</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_id" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Indonesian full text: standard tokenizer, lower-casing, stop words and Indonesian stemming.</str>
+        <str name="dc:language">id</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_id.txt" />
+        <!-- for a less aggressive approach (only inflectional suffixes), set stemDerivational to false -->
+        <filter name="indonesianStem" stemDerivational="true"/>
+      </analyzer>
+    </fieldType>
+
+  <dynamicField name="*_txt_it" type="text_it"  indexed="true"  stored="true">
+    <meta>
+      <str name="dc:description">Italian full text.</str>
+      <str name="dc:language">it</str>
+    </meta>
+  </dynamicField>
+  <fieldType name="text_it" class="solr.TextField" positionIncrementGap="100">
+    <meta>
+      <str name="dc:description">Italian full text: standard tokenizer, lower-casing, elision of contracted articles, stop words and light stemming.</str>
+      <str name="dc:language">it</str>
+    </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <!-- removes l', etc -->
+        <filter name="elision" ignoreCase="true" articles="lang/contractions_it.txt"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_it.txt" format="snowball" />
+        <filter name="italianLightStem"/>
+        <!-- more aggressive: <filter name="snowballPorter" language="Italian"/> -->
+      </analyzer>
+    </fieldType>
+
+    <!-- See text_cjk for a configuration using bigramming.
+         NOTE: If you want to optimize search for precision, use default operator AND in your request
+         handler config (q.op) Use OR if you would like to optimize for recall (default).
+    -->
+    <dynamicField name="*_txt_ja" type="text_ja"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Japanese full text.</str>
+        <str name="dc:language">ja</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_ja" class="solr.TextField" positionIncrementGap="100" autoGeneratePhraseQueries="false">
+      <meta>
+        <str name="dc:description">Japanese full text: morphological tokenizer, base forms, part-of-speech stop words, width normalization, stop words, katakana stemming and lower-casing.</str>
+        <str name="dc:language">ja</str>
+      </meta>
+      <analyzer>
+        <!-- Kuromoji Japanese morphological analyzer/tokenizer (JapaneseTokenizer)
+
+           Kuromoji has a search mode (default) that does segmentation useful for search.  A heuristic
+           is used to segment compounds into its parts and the compound itself is kept as synonym.
+
+           Valid values for attribute mode are:
+              normal: regular segmentation
+              search: segmentation useful for search with synonyms compounds (default)
+            extended: same as search mode, but unigrams unknown words (experimental)
+
+           For some applications it might be good to use search mode for indexing and normal mode for
+           queries to reduce recall and prevent parts of compounds from being matched and highlighted.
+           Use <analyzer type="index"> and <analyzer type="query"> for this and mode normal in query.
+
+           Kuromoji also has a convenient user dictionary feature that allows overriding the statistical
+           model with your own entries for segmentation, part-of-speech tags and readings without a need
+           to specify weights.  Notice that user dictionaries have not been subject to extensive testing.
+
+           User dictionary attributes are:
+                     userDictionary: user dictionary filename
+             userDictionaryEncoding: user dictionary encoding (default is UTF-8)
+
+           See lang/userdict_ja.txt for a sample user dictionary file.
+
+           Punctuation characters are discarded by default.  Use discardPunctuation="false" to keep them.
+        -->
+        <tokenizer name="japanese" mode="search"/>
+        <!--<tokenizer name="japanese" mode="search" userDictionary="lang/userdict_ja.txt"/>-->
+        <!-- Reduces inflected verbs and adjectives to their base/dictionary forms (辞書形) -->
+        <filter name="japaneseBaseForm"/>
+        <!-- Removes tokens with certain part-of-speech tags -->
+        <filter name="japanesePartOfSpeechStop" tags="lang/stoptags_ja.txt" />
+        <!-- Normalizes full-width romaji to half-width and half-width kana to full-width (Unicode NFKC subset) -->
+        <filter name="cjkWidth"/>
+        <!-- Removes common tokens typically not useful for search, but have a negative effect on ranking -->
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_ja.txt" />
+        <!-- Normalizes common katakana spelling variations by removing any last long sound character (U+30FC) -->
+        <filter name="japaneseKatakanaStem" minimumLength="4"/>
+        <!-- Lower-cases romaji characters -->
+        <filter name="lowercase"/>
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_ko" type="text_ko"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Korean full text.</str>
+        <str name="dc:language">ko</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_ko" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Korean full text: morphological tokenizer, part-of-speech stop words, reading forms and lower-casing.</str>
+        <str name="dc:language">ko</str>
+      </meta>
+      <analyzer>
+        <!-- Nori Korean morphological analyzer/tokenizer (KoreanTokenizer)
+          The Korean (nori) analyzer integrates Lucene nori analysis module into Solr.
+          It uses the mecab-ko-dic dictionary to perform morphological analysis of Korean texts.
+
+          This dictionary was built with MeCab, it defines a format for the features adapted
+          for the Korean language.
+
+          Nori also has a convenient user dictionary feature that allows overriding the statistical
+          model with your own entries for segmentation, part-of-speech tags and readings without a need
+          to specify weights. Notice that user dictionaries have not been subject to extensive testing.
+
+          The tokenizer supports multiple schema attributes:
+            * userDictionary: User dictionary path.
+            * userDictionaryEncoding: User dictionary encoding.
+            * decompoundMode: Decompound mode. Either 'none', 'discard', 'mixed'. Default is 'discard'.
+            * outputUnknownUnigrams: If true outputs unigrams for unknown words.
+        -->
+        <tokenizer name="korean" decompoundMode="discard" outputUnknownUnigrams="false"/>
+        <!-- Removes some part of speech stuff like EOMI (Pos.E), you can add a parameter 'tags',
+          listing the tags to remove. By default it removes:
+          E, IC, J, MAG, MAJ, MM, SP, SSC, SSO, SC, SE, XPN, XSA, XSN, XSV, UNA, NA, VSV
+          This is basically an equivalent to stemming.
+        -->
+        <filter name="koreanPartOfSpeechStop" />
+        <!-- Replaces term text with the Hangul transcription of Hanja characters, if applicable: -->
+        <filter name="koreanReadingForm" />
+        <filter name="lowercase" />
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_lv" type="text_lv"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Latvian full text.</str>
+        <str name="dc:language">lv</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_lv" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Latvian full text: standard tokenizer, lower-casing, stop words and Latvian stemming.</str>
+        <str name="dc:language">lv</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_lv.txt" />
+        <filter name="latvianStem"/>
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_nl" type="text_nl"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Dutch full text.</str>
+        <str name="dc:language">nl</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_nl" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Dutch full text: standard tokenizer, lower-casing, stop words, a stemmer override dictionary and Snowball stemming.</str>
+        <str name="dc:language">nl</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_nl.txt" format="snowball" />
+        <filter name="stemmerOverride" dictionary="lang/stemdict_nl.txt" ignoreCase="false"/>
+        <filter name="snowballPorter" language="Dutch"/>
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_no" type="text_no"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Norwegian full text.</str>
+        <str name="dc:language">no</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_no" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Norwegian full text: standard tokenizer, lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">no</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_no.txt" format="snowball" />
+        <filter name="snowballPorter" language="Norwegian"/>
+        <!-- less aggressive: <filter name="norwegianLightStem"/> -->
+        <!-- singular/plural: <filter name="norwegianMinimalStem"/> -->
+      </analyzer>
+    </fieldType>
+
+  <dynamicField name="*_txt_pt" type="text_pt"  indexed="true"  stored="true">
+    <meta>
+      <str name="dc:description">Portuguese full text.</str>
+      <str name="dc:language">pt</str>
+    </meta>
+  </dynamicField>
+  <fieldType name="text_pt" class="solr.TextField" positionIncrementGap="100">
+    <meta>
+      <str name="dc:description">Portuguese full text: standard tokenizer, lower-casing, stop words and light stemming.</str>
+      <str name="dc:language">pt</str>
+    </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_pt.txt" format="snowball" />
+        <filter name="portugueseLightStem"/>
+        <!-- less aggressive: <filter name="portugueseMinimalStem"/> -->
+        <!-- more aggressive: <filter name="snowballPorter" language="Portuguese"/> -->
+        <!-- most aggressive: <filter name="portugueseStem"/> -->
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_ro" type="text_ro"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Romanian full text.</str>
+        <str name="dc:language">ro</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_ro" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Romanian full text: standard tokenizer, lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">ro</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_ro.txt" />
+        <filter name="snowballPorter" language="Romanian"/>
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_ru" type="text_ru"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Russian full text.</str>
+        <str name="dc:language">ru</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_ru" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Russian full text: standard tokenizer, lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">ru</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_ru.txt" format="snowball" />
+        <filter name="snowballPorter" language="Russian"/>
+        <!-- less aggressive: <filter name="russianLightStem"/> -->
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_sv" type="text_sv"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Swedish full text.</str>
+        <str name="dc:language">sv</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_sv" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Swedish full text: standard tokenizer, lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">sv</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_sv.txt" format="snowball" />
+        <filter name="snowballPorter" language="Swedish"/>
+        <!-- less aggressive: <filter name="swedishLightStem"/> -->
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_th" type="text_th"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Thai full text.</str>
+        <str name="dc:language">th</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_th" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Thai full text: Thai word-break tokenizer, lower-casing and stop words.</str>
+        <str name="dc:language">th</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="thai"/>
+        <filter name="lowercase"/>
+        <filter name="stop" ignoreCase="true" words="lang/stopwords_th.txt" />
+      </analyzer>
+    </fieldType>
+
+    <dynamicField name="*_txt_tr" type="text_tr"  indexed="true"  stored="true">
+      <meta>
+        <str name="dc:description">Turkish full text.</str>
+        <str name="dc:language">tr</str>
+      </meta>
+    </dynamicField>
+    <fieldType name="text_tr" class="solr.TextField" positionIncrementGap="100">
+      <meta>
+        <str name="dc:description">Turkish full text: standard tokenizer, Turkish lower-casing, stop words and Snowball stemming.</str>
+        <str name="dc:language">tr</str>
+      </meta>
+      <analyzer>
+        <tokenizer name="standard"/>
+        <filter name="turkishLowercase"/>
+        <filter name="stop" ignoreCase="false" words="lang/stopwords_tr.txt" />
+        <filter name="snowballPorter" language="Turkish"/>
+      </analyzer>
+    </fieldType>
+
+    <!-- Similarity is the scoring routine for each document vs. a query.
+       A custom Similarity or SimilarityFactory may be specified here, but
+       the default is fine for most applications.
+       For more info: https://solr.apache.org/guide/solr/latest/indexing-guide/schema-elements.html#similarity
+    -->
+    <!--
+     <similarity class="com.example.solr.CustomSimilarityFactory">
+       <str name="paramkey">param value</str>
+     </similarity>
+    -->
+
+</schema>

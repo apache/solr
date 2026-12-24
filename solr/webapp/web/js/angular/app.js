@@ -431,7 +431,7 @@ solrAdminApp.config([
     var isHandledBySecurity = rejection.config.url && rejection.config.url.startsWith("/api/cluster/security/");
     // HTTP 510 means a feature is switched off in solr.xml, e.g. metrics collection. The screen
     // asking for that data explains it in place, so skip the global error banner.
-    var isDisabledFeature = rejection.status === 510 && rejection.config.url && rejection.config.url.endsWith("admin/metrics");
+    var isDisabledFeature = rejection.status === 510 && rejection.config.url && rejection.config.url.endsWith("/api/metrics");
     if (rejection.status === 0) {
       $rootScope.$broadcast('connectionStatusActive');
       if (!$rootScope.retryCount) $rootScope.retryCount=0;
@@ -513,7 +513,7 @@ solrAdminApp.config([
     };
 });
 
-solrAdminApp.controller('MainController', function($scope, $route, $rootScope, $location, $timeout, CoresV2, CollectionsV2, AliasesV2, SystemV2, ClusterV2, Ping, Constants, SchemaDesigner, ApiErrorHandler, NodeTarget) {
+solrAdminApp.controller('MainController', function($scope, $route, $rootScope, $location, $timeout, CoresV2, CollectionsV2, AliasesV2, SystemV2, ClusterV2, Constants, SchemaDesigner, ApiErrorHandler, NodeTarget) {
 
   $rootScope.exceptions={};
   var cloudLandingDone = false;
@@ -534,7 +534,8 @@ solrAdminApp.controller('MainController', function($scope, $route, $rootScope, $
     return hasAllRequiredPermissions(permissions, $scope.usersPermissions);
   }
 
-  var loadCoresForSelectedNode = function(pageType) {
+  var menuGeneration = 0;
+  var loadCoresForSelectedNode = function(pageType, generation, currentCoreName) {
     if (NodeTarget.needsSelection()) {
       $scope.cores = [];
       delete $scope.currentCore;
@@ -543,12 +544,12 @@ solrAdminApp.controller('MainController', function($scope, $route, $rootScope, $
     }
     CoresV2.getAllCoreStatus(NodeTarget.withNodes({indexInfo: false}), function(error, data, response) {
       $timeout(function() {
+        if (generation !== menuGeneration) { return; }
         if (error) { ApiErrorHandler.handle(response); return; }
         var payload = NodeTarget.unwrap(data, response) || {};
         var status = payload.status || {};
         var initFailures = payload.initFailures || {};
         $scope.cores = [];
-        var currentCoreName = $route.current.params.core;
         delete $scope.currentCore;
         for (var key in status) {
           var core = status[key];
@@ -569,13 +570,22 @@ solrAdminApp.controller('MainController', function($scope, $route, $rootScope, $
 
   $scope.refresh();
   $scope.resetMenu = function(page, pageType) {
+    var generation = ++menuGeneration;
+    var currentCoreName = $route.current.params.core;
+    var currentCollectionName = currentCoreName;
+    // Keep a same-collection selection while refreshing, but never show links for a different route.
+    if (pageType === Constants.IS_COLLECTION_PAGE && $scope.currentCollection &&
+        $scope.currentCollection.name !== currentCollectionName) {
+      delete $scope.currentCollection;
+    }
     // Standalone never hits listClusterNodes; fetch cores here (also before mode is known).
     if (!$scope.isCloudEnabled) {
-      loadCoresForSelectedNode(pageType);
+      loadCoresForSelectedNode(pageType, generation, currentCoreName);
     }
 
     SystemV2.getNodeSystemInfo({}, function(error, data, response) {
       $timeout(function() {
+        if (generation !== menuGeneration) { return; }
         if (error) {
           ApiErrorHandler.handle(response);
           // Settle mode so pages waiting on isCloudEnabled do not hang.
@@ -613,16 +623,19 @@ solrAdminApp.controller('MainController', function($scope, $route, $rootScope, $
           permissions.UPDATE_PERM
         ]);
 
-        var currentCollectionName = $route.current.params.core;
-        delete $scope.currentCollection;
         if ($scope.isCloudEnabled) {
           ClusterV2.listClusterNodes(function(error, nodesData, response) {
             $timeout(function() {
+              if (generation !== menuGeneration) { return; }
               if (error) {
                 ApiErrorHandler.handle(response);
                 NodeTarget.setLiveNodes([]);
               } else {
                 NodeTarget.setLiveNodes(nodesData.nodes || []);
+              }
+              // Core pages only show cores of the node serving the UI, so that node is the target.
+              if (pageType === Constants.IS_CORE_PAGE && NodeTarget.needsSelection()) {
+                NodeTarget.selectNode(NodeTarget.state.localNode);
               }
               $scope.liveNodes = NodeTarget.state.liveNodes;
               $scope.selectedNode = NodeTarget.state.selectedNode;
@@ -632,41 +645,47 @@ solrAdminApp.controller('MainController', function($scope, $route, $rootScope, $
                 $location.url('/');
                 return;
               }
-              loadCoresForSelectedNode(pageType);
+              loadCoresForSelectedNode(pageType, generation, currentCoreName);
             });
           });
           CollectionsV2.listCollections({}, function (error, cdata, response) {
             $timeout(function() {
+              if (generation !== menuGeneration) { return; }
               if (error) { ApiErrorHandler.handle(response); return; }
               AliasesV2.getAliases(function (error, adata, response) {
                 $timeout(function() {
+                  if (generation !== menuGeneration) { return; }
                   if (error) { ApiErrorHandler.handle(response); return; }
-                  $scope.aliases = [];
+                  var aliases = [];
+                  var collections = [];
+                  var currentCollection;
                   for (var key in adata.aliases) {
                     var details = adata.aliases[key];
                     var alias = {name: details.name, collections: details.collections, type: 'alias', properties: details.properties};
-                    $scope.aliases.push(alias);
+                    aliases.push(alias);
                     if (pageType == Constants.IS_COLLECTION_PAGE && alias.name == currentCollectionName) {
-                      $scope.currentCollection = alias;
+                      currentCollection = alias;
                     }
                   }
-                  $scope.collections = [];
                   for (var key in cdata.collections) {
                     if (cdata.collections[key].startsWith("._designer_")) {
                       continue; // ignore temp designer collections
                     }
                     var collection = {name: cdata.collections[key], type: 'collection'};
-                    $scope.collections.push(collection);
+                    collections.push(collection);
                     if (pageType == Constants.IS_COLLECTION_PAGE && collection.name == currentCollectionName) {
-                      $scope.currentCollection = collection;
+                      currentCollection = collection;
                     }
                   }
 
-                  $scope.aliases_and_collections = $scope.aliases;
-                  if ($scope.aliases.length > 0) {
-                    $scope.aliases_and_collections = $scope.aliases_and_collections.concat({name:'-----'});
+                  var aliasesAndCollections = aliases;
+                  if (aliases.length > 0) {
+                    aliasesAndCollections = aliasesAndCollections.concat({name:'-----'});
                   }
-                  $scope.aliases_and_collections = $scope.aliases_and_collections.concat($scope.collections);
+                  $scope.aliases = aliases;
+                  $scope.collections = collections;
+                  $scope.aliases_and_collections = aliasesAndCollections.concat(collections);
+                  $scope.currentCollection = currentCollection;
                 });
               });
             });
@@ -790,14 +809,6 @@ solrAdminApp.controller('MainController', function($scope, $route, $rootScope, $
     return selectedColl && selectedColl.type === 'alias' && selectedColl.collections.length > 1;
   };
 
-  $scope.ping = function() {
-    Ping.ping({core: $scope.currentCore.name}, function(data) {
-      $scope.showPing = true;
-      $scope.pingMS = data.responseHeader.QTime;
-    });
-    // @todo .attr( 'title', '/admin/ping is not configured (' + xhr.status + ': ' + error_thrown + ')' );
-  };
-
   $scope.dumpCloud = function() {
       $scope.$broadcast("cloud-dump");
   }
@@ -823,6 +834,7 @@ solrAdminApp.controller('MainController', function($scope, $route, $rootScope, $
   };
 
   $scope.$on('$routeChangeStart', function() {
+      ++menuGeneration;
       $rootScope.exceptions = {};
   });
 });
