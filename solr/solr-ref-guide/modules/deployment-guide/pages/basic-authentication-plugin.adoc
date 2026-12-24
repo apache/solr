@@ -356,7 +356,8 @@ In addition to the `set-user`/`delete-user` commands above, Solr provides a reso
 This endpoint is not collection-specific, so users are created for the entire Solr cluster.
 
 When using `MultiAuthPlugin`, add a `scheme` query parameter naming the scheme the users belong to, as configured in its `schemes` list (e.g. `?scheme=basic`) - see <<Edit Plugin Configuration Using the MultiAuthPlugin>> above.
-The parameter is required when `MultiAuthPlugin` lists more than one scheme, defaults to the only scheme when it lists one, and is rejected with a 400 error for other plugins.
+If you omit the parameter, it defaults to the only scheme that uses `BasicAuthPlugin`, so a `basic` scheme alongside a JWT `bearer` scheme needs none.
+It is required when several schemes use `BasicAuthPlugin`, and is rejected with a 400 error for plugins other than `MultiAuthPlugin`.
 A scheme whose users don't live in `security.json`, such as JWT, returns 404, as does an authentication plugin other than `BasicAuthPlugin`.
 
 === List Users

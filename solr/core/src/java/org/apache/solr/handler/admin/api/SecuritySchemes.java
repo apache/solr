@@ -20,6 +20,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Predicate;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.util.CommandOperation;
 import org.apache.solr.common.util.StrUtils;
@@ -29,42 +30,48 @@ import org.apache.solr.security.MultiAuthPlugin;
 /**
  * Resolves the optional {@code scheme} parameter of the user and role APIs.
  *
- * <p>A scheme is required when the plugin is a multi-scheme one (MultiAuthPlugin or
- * MultiAuthRuleBasedAuthorizationPlugin) with more than one scheme, defaults to the only scheme
- * when there is one, and must be omitted for other plugins. A resolved scheme is therefore non-null
- * exactly when the plugin is multi-scheme.
+ * <p>With MultiAuth, a missing scheme defaults to the only configured scheme whose users or role
+ * mappings Solr stores, and is required when several do. Omit it for other plugins.
  */
 final class SecuritySchemes {
   private SecuritySchemes() {}
 
   /**
-   * Validates {@code scheme} against whether the plugin is multi-scheme, and returns it. A missing
-   * scheme defaults to the only one listed in {@code section}, the stored plugin configuration.
+   * Validates {@code scheme} against the configured plugin and returns it. With MultiAuth, a
+   * missing scheme defaults to the only scheme listed in {@code section}, the stored plugin
+   * configuration, that {@code storesData} accepts.
    */
-  static String resolve(String scheme, boolean multiScheme, Map<String, Object> section) {
-    if (multiScheme
-        && StrUtils.isBlank(scheme)
-        && section != null
-        && section.get(MultiAuthPlugin.PROPERTY_SCHEMES) instanceof List<?> schemes
-        && schemes.size() == 1
-        && schemes.getFirst() instanceof Map<?, ?> only
-        && only.get(MultiAuthPlugin.PROPERTY_SCHEME) instanceof String name) {
-      return name;
-    }
-    if (multiScheme && StrUtils.isBlank(scheme)) {
+  static String resolve(
+      String scheme, boolean multiAuth, Map<String, Object> section, Predicate<String> storesData) {
+    if (multiAuth && StrUtils.isBlank(scheme)) {
+      List<String> candidates = schemeNames(section).stream().filter(storesData).toList();
+      if (candidates.size() == 1) {
+        return candidates.getFirst();
+      }
       throw new SolrException(
-          SolrException.ErrorCode.BAD_REQUEST,
-          "Missing required parameter 'scheme'; the configured plugin has multiple schemes");
+          SolrException.ErrorCode.BAD_REQUEST, "Missing required parameter 'scheme' for MultiAuth");
     }
-    if (!multiScheme && scheme != null) {
+    if (!multiAuth && scheme != null) {
       throw new SolrException(
-          SolrException.ErrorCode.BAD_REQUEST,
-          "Parameter 'scheme' only applies when the configured plugin has multiple schemes");
+          SolrException.ErrorCode.BAD_REQUEST, "Parameter 'scheme' only applies to MultiAuth");
     }
     return scheme;
   }
 
-  /** Wraps the command data in the scheme map that multi-scheme plugins expect. */
+  private static List<String> schemeNames(Map<String, Object> section) {
+    if (section == null
+        || !(section.get(MultiAuthPlugin.PROPERTY_SCHEMES) instanceof List<?> schemes)) {
+      return List.of();
+    }
+    return schemes.stream()
+        .filter(s -> s instanceof Map<?, ?>)
+        .map(s -> ((Map<?, ?>) s).get(MultiAuthPlugin.PROPERTY_SCHEME))
+        .filter(String.class::isInstance)
+        .map(String.class::cast)
+        .toList();
+  }
+
+  /** Wraps the command data in the scheme map that MultiAuth plugins expect. */
   static CommandOperation command(String name, String scheme, Object data) {
     return scheme == null
         ? new CommandOperation(name, data)

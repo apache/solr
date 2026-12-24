@@ -146,9 +146,15 @@ Those controls prevent older binaries from joining after the command reads membe
 Solr continues to read unversioned configurations.
 If the configuration already uses MultiAuth, migration leaves it intact and reports whether `auth rollback` can convert it.
 
-In a single `basic` scheme, the security edit APIs accept both legacy Basic payloads and commands wrapped with the scheme name.
+With a single `basic` scheme, the security command APIs accept both legacy Basic payloads and commands wrapped with the scheme name.
 Security reads expose the current MultiAuth layout, and permission commands operate on the shared permission list.
 See xref:basic-authentication-plugin.adoc#edit-plugin-configuration-using-the-multiauthplugin[Basic authentication commands with MultiAuth].
+
+The resource-oriented v2 Users and Roles APIs work without a `scheme` parameter before and after migration.
+With MultiAuth, they default to the only scheme whose users or role mappings Solr stores.
+Pass `?scheme=<name>` when several schemes do, for example `basic` and `xbasic`.
+After `auth rollback`, omit the parameter, since legacy Basic rejects it.
+The Permissions API always uses the shared permission list and takes no `scheme` parameter.
 
 === Converting the Security Configuration Before a SolrCloud Downgrade
 

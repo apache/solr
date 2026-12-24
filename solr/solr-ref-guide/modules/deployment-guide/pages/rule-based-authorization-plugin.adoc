@@ -737,7 +737,7 @@ In addition to the `set-user-role`/`set-permission`/`update-permission`/`delete-
 * v2: `\http://localhost:8983/api/cluster/security/authorization/users`
 
 When using `MultiAuthRuleBasedAuthorizationPlugin`, add a `scheme` query parameter naming the scheme the role mappings belong to, as configured in its `schemes` list (e.g. `?scheme=basic`).
-The parameter is required when that plugin lists more than one scheme, and defaults to the only scheme when it lists one.
+If you omit the parameter, it defaults to the only scheme that uses `RuleBasedAuthorizationPlugin`, and it is required when several do.
 It is rejected with a 400 error for other plugins, since a plain `RuleBasedAuthorizationPlugin` setup has only one set of role mappings.
 A scheme using `ExternalRoleRuleBasedAuthorizationPlugin`, which takes roles from the request, returns 404. Unlike roles, permissions are shared across every scheme, so the Permissions API below takes no `scheme` parameter.
 

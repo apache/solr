@@ -113,6 +113,9 @@ public class RollingUpgradeTest extends SolrTestCase {
   private static final long MEMORY_LIMIT_BYTES = 400L * 1024 * 1024;
 
   private static final String HEAP = "200m";
+  private static final String CLUSTER_STATUS = "/solr/admin/collections?action=CLUSTERSTATUS";
+  private static final String LIST_COLLECTIONS = "/solr/admin/collections?action=LIST";
+
   // Fixture credentials used only inside the private Docker network.
   private static final String ADMIN = "rolling-admin:rolling-admin-password";
   private static final String READER = "rolling-reader:rolling-reader-password";
@@ -265,8 +268,7 @@ public class RollingUpgradeTest extends SolrTestCase {
         }
 
         if (secured) {
-          var placements =
-              curl(node1, "/solr/admin/collections?action=CLUSTERSTATUS", ADMIN, "-fsS");
+          var placements = curl(node1, CLUSTER_STATUS, ADMIN, "-fsS");
           assertExec(placements);
           Node offline = replicaHostFrom(placements.getStdout(), List.of(node3, node2));
           offline.stop();
@@ -318,27 +320,29 @@ public class RollingUpgradeTest extends SolrTestCase {
         assertIndexedDocument(node1, secured ? ROTATED_READER : null);
 
         // checking cluster has exactly 3 live nodes
-        ExecResult clusterStatus =
-            curl(
-                node1,
-                "/solr/admin/collections?action=CLUSTERSTATUS",
-                secured ? ADMIN : null,
-                "-fsS");
+        ExecResult clusterStatus = curl(node1, CLUSTER_STATUS, secured ? ADMIN : null, "-fsS");
         assertExec(clusterStatus);
         assertEquals(3, liveNodeCount(clusterStatus.getStdout()));
 
         if (secured) {
           assertIndexedDocument(node1, PERMISSION_READER);
+          awaitReadResponse(node1, LIST_COLLECTIONS, PERMISSION_READER, "200");
           assertExec(
               securityEdit(
                   node1,
                   "authorization",
                   ADMIN,
                   """
-                  {"set-permission":{"name":"rolling-restrict-select","collection":"test-collection",
-                    "path":"/select","role":["superadmin","after-migration"],"before":1}}
+                  {"set-permission":[
+                    {"name":"rolling-restrict-select","collection":"test-collection",
+                     "path":"/select","role":["superadmin","after-migration"],"before":1},
+                    {"name":"rolling-restrict-list","collection":null,"path":"/admin/collections",
+                     "params":{"action":"LIST"},"role":"superadmin","before":2}
+                  ]}
                   """));
           awaitReadResponse(node1, PERMISSION_READER, "403");
+          awaitReadResponse(node1, LIST_COLLECTIONS, PERMISSION_READER, "403");
+          awaitReadResponse(node1, CLUSTER_STATUS, ROTATED_READER, "200");
           assertIndexedDocument(node1, ROTATED_READER);
           assertIndexedDocument(node1, ADMIN);
           var currentPermissions = getPermissions(node1);
@@ -358,6 +362,7 @@ public class RollingUpgradeTest extends SolrTestCase {
           assertExec(node1.execAsSolr("solr", "auth", "rollback", "--zk-host", node1.zkAddress()));
           assertStoredSecurityFormat(node1, false);
           assertSecurity(nodes, false, ROTATED_READER);
+          assertIndexedDocument(node1, ADMIN);
           for (Node node : nodes) {
             awaitReadResponse(node, READER, "401");
             awaitReadResponse(node, ROTATED_READER, "403");
@@ -375,10 +380,13 @@ public class RollingUpgradeTest extends SolrTestCase {
           old.start();
           old.assertStarted(30_000, true);
           assertSecurity(List.of(old), false, ROTATED_READER);
-          assertIndexedDocument(old, ADMIN);
-          awaitReadResponse(old, READER, "401");
-          awaitReadResponse(old, ROTATED_READER, "403");
-          awaitReadResponse(old, PERMISSION_READER, "403");
+          // With no replica, /select delegates authorization to an upgraded node.
+          // Both collection actions run locally. Only LIST has the new restriction.
+          awaitReadResponse(old, CLUSTER_STATUS, READER, "401");
+          awaitReadResponse(old, CLUSTER_STATUS, ROTATED_READER, "403");
+          awaitReadResponse(old, CLUSTER_STATUS, PERMISSION_READER, "200");
+          awaitReadResponse(old, LIST_COLLECTIONS, PERMISSION_READER, "403");
+          awaitReadResponse(old, LIST_COLLECTIONS, ADMIN, "200");
           assertEquals(currentPermissions, getPermissions(old));
         }
 
@@ -564,20 +572,18 @@ public class RollingUpgradeTest extends SolrTestCase {
 
   private static void awaitReadResponse(Node node, String credential, String expectedStatus)
       throws InterruptedException, TimeoutException {
+    awaitReadResponse(node, "/solr/test-collection/select?q=*:*", credential, expectedStatus);
+  }
+
+  private static void awaitReadResponse(
+      Node node, String endpoint, String credential, String expectedStatus)
+      throws InterruptedException, TimeoutException {
     new TimeOut(30, TimeUnit.SECONDS, TimeSource.NANO_TIME)
         .waitFor(
-            "credential to receive HTTP " + expectedStatus + " on " + node.name,
+            endpoint + " to return HTTP " + expectedStatus + " on " + node.name,
             () -> {
               var result =
-                  curl(
-                      node,
-                      "/solr/test-collection/select?q=*:*",
-                      credential,
-                      "-sS",
-                      "-o",
-                      "/dev/null",
-                      "-w",
-                      "%{http_code}");
+                  curl(node, endpoint, credential, "-sS", "-o", "/dev/null", "-w", "%{http_code}");
               return result.getExitCode() == 0 && result.getStdout().equals(expectedStatus);
             });
   }
@@ -588,8 +594,7 @@ public class RollingUpgradeTest extends SolrTestCase {
         .waitFor(
             expected + " live nodes",
             () -> {
-              var result =
-                  curl(node, "/solr/admin/collections?action=CLUSTERSTATUS", ADMIN, "-fsS");
+              var result = curl(node, CLUSTER_STATUS, ADMIN, "-fsS");
               return result.getExitCode() == 0 && liveNodeCount(result.getStdout()) == expected;
             });
   }
