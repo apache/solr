@@ -21,7 +21,6 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -63,7 +62,6 @@ public class MultiAuthPlugin extends AuthenticationPlugin
 
   private final Map<String, AuthenticationPlugin> pluginMap = new LinkedHashMap<>();
   private final Map<String, String> realms = new LinkedHashMap<>();
-  private final List<String> WWWAuthenticateHeaders = new ArrayList<>();
   private final ResourceLoader loader;
   // the first of our plugins that allows anonymous requests
   private AuthenticationPlugin allowsUnknown = null;
@@ -169,7 +167,6 @@ public class MultiAuthPlugin extends AuthenticationPlugin
       }
       initPluginForScheme((Map<String, Object>) s);
     }
-    initWWWAuthenticateHeaders();
   }
 
   protected void initPluginForScheme(Map<String, Object> schemeMap) {
@@ -208,18 +205,22 @@ public class MultiAuthPlugin extends AuthenticationPlugin
     }
   }
 
-  private void initWWWAuthenticateHeaders() {
-    for (String scheme : pluginMap.keySet()) {
-      String realm = realms.get(scheme);
-      String realmStr = realm == null ? "" : " realm=\"" + realm + "\"";
-      WWWAuthenticateHeaders.add(scheme + realmStr);
-    }
-  }
-
-  private void addWWWAuthenticateHeaders(HttpServletResponse response) {
-    for (String wwwAuthHeader : WWWAuthenticateHeaders) {
-      response.addHeader(HttpHeader.WWW_AUTHENTICATE.asString(), wwwAuthHeader);
-    }
+  /**
+   * Adds one challenge per scheme. The {@code basic} scheme is announced as {@code xBasic} to
+   * browser scripts, so they can show their own sign-in form instead of the browser's prompt.
+   */
+  private void addWWWAuthenticateHeaders(HttpServletRequest request, HttpServletResponse response) {
+    boolean suppressPrompt = BasicAuthPlugin.suppressesBrowserPrompt(request);
+    pluginMap.forEach(
+        (scheme, plugin) -> {
+          String challenge =
+              suppressPrompt && BASIC_SCHEME.equals(scheme) && plugin instanceof BasicAuthPlugin
+                  ? "xBasic"
+                  : scheme;
+          String realm = realms.get(scheme);
+          String realmStr = realm == null ? "" : " realm=\"" + realm + "\"";
+          response.addHeader(HttpHeader.WWW_AUTHENTICATE.asString(), challenge + realmStr);
+        });
   }
 
   /** Returns the plugin configured for the given scheme, or null. */
@@ -259,7 +260,7 @@ public class MultiAuthPlugin extends AuthenticationPlugin
         pluginInRequest.set(plugin);
         result = plugin.doAuthenticate(request, response, filterChain);
       } else {
-        addWWWAuthenticateHeaders(response);
+        addWWWAuthenticateHeaders(request, response);
         response.sendError(ErrorCode.UNAUTHORIZED.code, "No Authorization header");
       }
       return result;
@@ -275,7 +276,7 @@ public class MultiAuthPlugin extends AuthenticationPlugin
     }
 
     if (plugin == null) {
-      addWWWAuthenticateHeaders(response);
+      addWWWAuthenticateHeaders(request, response);
       response.sendError(
           ErrorCode.UNAUTHORIZED.code, "Authorization scheme '" + scheme + "' not supported!");
       return false;

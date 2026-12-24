@@ -650,6 +650,45 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
     }
   }
 
+  @Test
+  public void testBrowserFetchGetsXBasicChallengeForBasicScheme() throws Exception {
+    var httpClient = jetty.getSolrClient().getHttpClient();
+    String baseUrl = buildUrl(jetty.getLocalPort());
+
+    verifySecurityStatus(httpClient, baseUrl + authcPrefix, "/errorMessages", null, 5);
+
+    String multiAuthPluginSecurityJson =
+        Files.readString(
+            TEST_PATH().resolve("security").resolve("multi_auth_plugin_security.json"),
+            StandardCharsets.UTF_8);
+    securityConfHandler.persistConf(
+        new SecurityConfHandler.SecurityConfig()
+            .setData(Utils.fromJSONString(multiAuthPluginSecurityJson)));
+    securityConfHandler.securityConfEdited();
+
+    // A browser fetch() without credentials: every scheme is announced, but basic as xBasic so the
+    // browser does not show its own prompt.
+    var fetch =
+        httpClient
+            .newRequest(baseUrl + CommonParams.SYSTEM_INFO_PATH)
+            .headers(h -> h.add("Sec-Fetch-Dest", "empty").add("Sec-Fetch-Mode", "cors"))
+            .send();
+    assertEquals(401, fetch.getStatus());
+    List<String> challenges = fetch.getHeaders().getValuesList("WWW-Authenticate");
+    assertEquals(
+        List.of("xBasic realm=\"basicRealm\"", "mock realm=\"mockRealm\"", "mocknorealm"),
+        challenges);
+
+    // Other clients, such as curl or SolrJ, keep the standard Basic challenge.
+    var plain = httpClient.GET(baseUrl + CommonParams.SYSTEM_INFO_PATH);
+    assertEquals(401, plain.getStatus());
+    assertTrue(
+        plain
+            .getHeaders()
+            .getValuesList("WWW-Authenticate")
+            .contains("basic realm=\"basicRealm\""));
+  }
+
   private int doHttpGetAnonymous(HttpClient httpClient, String url) throws IOException {
     try {
       return httpClient.GET(url).getStatus();

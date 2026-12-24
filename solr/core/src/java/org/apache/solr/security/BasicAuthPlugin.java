@@ -51,6 +51,7 @@ public class BasicAuthPlugin extends AuthenticationPlugin
   private AuthenticationProvider authenticationProvider;
   private static final ThreadLocal<HttpField> authHeader = new ThreadLocal<>();
   private static final String X_REQUESTED_WITH_HEADER = "X-Requested-With";
+  private static final String SEC_FETCH_DEST = "Sec-Fetch-Dest";
   private boolean blockUnknown = true;
   private boolean forwardCredentials = false;
 
@@ -119,7 +120,7 @@ public class BasicAuthPlugin extends AuthenticationPlugin
       HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
       throws Exception {
     String authHeader = request.getHeader("Authorization");
-    boolean isAjaxRequest = isAjaxRequest(request);
+    boolean isAjaxRequest = suppressesBrowserPrompt(request);
 
     if (authHeader != null) {
       BasicAuthPlugin.authHeader.set(new HttpField("Authorization", authHeader));
@@ -253,6 +254,16 @@ public class BasicAuthPlugin extends AuthenticationPlugin
    */
   static boolean isAjaxRequest(HttpServletRequest request) {
     return "XMLHttpRequest".equalsIgnoreCase(request.getHeader(X_REQUESTED_WITH_HEADER));
+  }
+
+  /**
+   * Whether a Basic challenge to this request should use the {@code xBasic} scheme, so that a
+   * browser script handles it instead of the browser's own credentials prompt. True for AJAX
+   * requests and for browser {@code fetch()}/XHR requests, which send {@code Sec-Fetch-Dest:
+   * empty}.
+   */
+  static boolean suppressesBrowserPrompt(HttpServletRequest request) {
+    return isAjaxRequest(request) || "empty".equalsIgnoreCase(request.getHeader(SEC_FETCH_DEST));
   }
 
   // IMMUTABLE
