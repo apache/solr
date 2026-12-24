@@ -950,18 +950,6 @@ IF "%EMPTY_ADDL_JVM_ARGS%"=="true" (
   goto err
 )
 
-@REM determine if -server flag is supported by current JVM
-"%JAVA%" -server -version > nul 2>&1
-IF ERRORLEVEL 1 (
-  set IS_JDK=false
-  set "SERVEROPT="
-  @echo WARNING: You are using a JRE without support for -server option. Please upgrade to latest JDK for best performance
-  @echo.
-) ELSE (
-  set IS_JDK=true
-  set "SERVEROPT=-server"
-)
-
 IF NOT "%ZK_HOST%"=="" set SOLR_MODE=solrcloud
 IF "%SOLR_MODE%"=="" set SOLR_MODE=solrcloud
 
@@ -1173,14 +1161,14 @@ IF "%FG%"=="1" (
   REM run solr in the foreground
   title "Solr-%SOLR_PORT_LISTEN%"
   echo %SOLR_PORT_LISTEN%>"%SOLR_PID_DIR%"\solr-%SOLR_PORT_LISTEN%.port
-  "%JAVA%" %SERVEROPT% %SOLR_JAVA_MEM% %START_OPTS% ^
+  "%JAVA%" -server %SOLR_JAVA_MEM% %START_OPTS% ^
     -Dlog4j.configurationFile="%LOG4J_CONFIG%" -DSTOP.PORT=!STOP_PORT! -DSTOP.KEY=%STOP_KEY% ^
     -Dsolr.solr.home="%SOLR_HOME%" -Dsolr.install.dir="%SOLR_TIP%" -Dsolr.install.symDir="%SOLR_TIP%" ^
     -Dsolr.port.listen=%SOLR_PORT_LISTEN% -Djetty.home="%SOLR_SERVER_DIR%" ^
     -Djava.io.tmpdir="%SOLR_SERVER_DIR%\tmp" -jar start.jar %SOLR_JETTY_CONFIG% "%SOLR_JETTY_ADDL_CONFIG%"
 ) ELSE (
   START /B "Solr-%SOLR_PORT_LISTEN%" /D "%SOLR_SERVER_DIR%" ^
-    "%JAVA%" %SERVEROPT% %SOLR_JAVA_MEM% %START_OPTS% ^
+    "%JAVA%" -server %SOLR_JAVA_MEM% %START_OPTS% ^
     -Dlog4j.configurationFile="%LOG4J_CONFIG%" -DSTOP.PORT=!STOP_PORT! -DSTOP.KEY=%STOP_KEY% ^
     -Dsolr.log.muteconsole ^
     -Dsolr.solr.home="%SOLR_HOME%" -Dsolr.install.dir="%SOLR_TIP%" -Dsolr.install.symDir="%SOLR_TIP%" ^
@@ -1255,8 +1243,6 @@ exit /b 1
 REM Tests what Java we have and sets some global variables
 :resolve_java_info
 
-CALL :resolve_java_vendor
-
 set JAVA_MAJOR_VERSION=0
 set JAVA_VERSION_INFO=
 
@@ -1274,15 +1260,6 @@ FOR /f "usebackq tokens=3" %%a IN (`^""%JAVA%" -version 2^>^&1 ^| findstr "versi
     )
   )
 )
-GOTO :eof
-
-REM Set which JVM vendor we have
-:resolve_java_vendor
-REM OpenJ9 was previously known as IBM J9, this will match both
-"%JAVA%" -version 2>&1 | findstr /i /C:"IBM J9" /C:"OpenJ9" > nul
-if %ERRORLEVEL% == 1 ( set "JAVA_VENDOR=Oracle" ) else ( set "JAVA_VENDOR=OpenJ9" )
-
-set JAVA_VENDOR_OUT=
 GOTO :eof
 
 REM Safe echo which does not mess with () in strings
