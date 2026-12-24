@@ -28,29 +28,25 @@ import org.apache.solr.security.MultiAuthPlugin;
 /**
  * Resolves the optional {@code scheme} parameter of the user and role APIs.
  *
- * <p>A scheme is required when the plugin is a multi-scheme one (MultiAuthPlugin or
- * MultiAuthRuleBasedAuthorizationPlugin) and must be omitted otherwise, so a resolved scheme is
- * non-null exactly when the plugin is multi-scheme.
+ * <p>MultiAuth requires a scheme even when only one is configured. Omit it for other plugins.
  */
 final class SecuritySchemes {
   private SecuritySchemes() {}
 
-  /** Validates {@code scheme} against whether the plugin is multi-scheme, and returns it. */
-  static String resolve(String scheme, boolean multiScheme) {
-    if (multiScheme && StrUtils.isBlank(scheme)) {
+  /** Validates {@code scheme} against the configured plugin and returns it. */
+  static String resolve(String scheme, boolean multiAuth) {
+    if (multiAuth && StrUtils.isBlank(scheme)) {
       throw new SolrException(
-          SolrException.ErrorCode.BAD_REQUEST,
-          "Missing required parameter 'scheme'; the configured plugin has multiple schemes");
+          SolrException.ErrorCode.BAD_REQUEST, "Missing required parameter 'scheme' for MultiAuth");
     }
-    if (!multiScheme && scheme != null) {
+    if (!multiAuth && scheme != null) {
       throw new SolrException(
-          SolrException.ErrorCode.BAD_REQUEST,
-          "Parameter 'scheme' only applies when the configured plugin has multiple schemes");
+          SolrException.ErrorCode.BAD_REQUEST, "Parameter 'scheme' only applies to MultiAuth");
     }
     return scheme;
   }
 
-  /** Wraps the command data in the scheme map that multi-scheme plugins expect. */
+  /** Wraps the command data in the scheme map that MultiAuth plugins expect. */
   static CommandOperation command(String name, String scheme, Object data) {
     return scheme == null
         ? new CommandOperation(name, data)
