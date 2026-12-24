@@ -1,0 +1,9 @@
+title: >
+  Disable Curator ensemble tracking for ZooKeeper TLS connections, as it could break reconnects with
+  some ZooKeeper configurations
+type: fixed
+authors:
+  - name: Adam Quigley
+links:
+  - name: SOLR-18781
+    url: https://issues.apache.org/jira/browse/SOLR-18781

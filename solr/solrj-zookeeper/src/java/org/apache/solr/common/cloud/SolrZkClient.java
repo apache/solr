@@ -59,6 +59,7 @@ import org.apache.zookeeper.KeeperException;
 import org.apache.zookeeper.KeeperException.NoNodeException;
 import org.apache.zookeeper.WatchedEvent;
 import org.apache.zookeeper.Watcher;
+import org.apache.zookeeper.client.ZKClientConfig;
 import org.apache.zookeeper.data.ACL;
 import org.apache.zookeeper.data.Stat;
 import org.apache.zookeeper.server.quorum.flexible.QuorumVerifier;
@@ -181,6 +182,7 @@ public class SolrZkClient implements Closeable {
     client =
         CuratorFrameworkFactory.builder()
             .ensembleProvider(new FixedEnsembleProvider(zkHost))
+            .ensembleTracker(isEnsembleTrackingSupported())
             .namespace(chroot)
             .sessionTimeoutMs(zkClientTimeout)
             .connectionTimeoutMs(clientConnectTimeout)
@@ -218,6 +220,20 @@ public class SolrZkClient implements Closeable {
 
   public CuratorFramework getCuratorFramework() {
     return client;
+  }
+
+  /**
+   * Curator's EnsembleTracker only uses ZooKeeper's plaintext client ports, which a TLS client
+   * can't connect to.
+   */
+  static boolean isEnsembleTrackingSupported() {
+    if (new ZKClientConfig().getBoolean(ZKClientConfig.SECURE_CLIENT)) {
+      log.info(
+          "Disabling ZooKeeper ensemble tracking since {} is enabled",
+          ZKClientConfig.SECURE_CLIENT);
+      return false;
+    }
+    return true;
   }
 
   public static final String ZK_CRED_PROVIDER_CLASS_NAME_VM_PARAM_NAME = "zkCredentialsProvider";
