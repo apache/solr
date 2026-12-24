@@ -128,6 +128,9 @@
 # Enables jetty request log for all requests
 #SOLR_LOGS_REQUESTLOG_ENABLED=true
 
+# Lets Jetty finish in-flight requests on shutdown
+#SOLR_JETTY_GRACEFUL=true
+
 # Sets the port Solr binds to, default is 8983
 #SOLR_PORT_LISTEN=8983
 
