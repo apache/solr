@@ -152,13 +152,89 @@ public class TestRestManager extends SolrRestletTestBase {
   public void testResolveResourceId() {
     String path = "http://solr.apache.org/schema/analysis/synonyms/de";
     String resourceId = RestManager.ManagedEndpoint.resolveResourceId(path);
-    assertEquals(resourceId, "/schema/analysis/synonyms/de");
+    assertEquals("/schema/analysis/synonyms/de", resourceId);
   }
 
   @Test
   public void testResolveResourceIdDecodeUrlEntities() {
     String path = "http://solr.apache.org/schema/analysis/synonyms/de/%C3%84ndern";
     String resourceId = RestManager.ManagedEndpoint.resolveResourceId(path);
-    assertEquals(resourceId, "/schema/analysis/synonyms/de/Ändern");
+    assertEquals("/schema/analysis/synonyms/de/Ändern", resourceId);
+  }
+
+  @Test
+  public void testResolveResourceIdWithoutRawUriDecodesOnce() {
+    assertEquals(
+        "/schema/analysis/stopwords/test/D++",
+        RestManager.ManagedEndpoint.resolveResourceId("/schema/analysis/stopwords/test/D%2B%2B"));
+    assertEquals(
+        "/schema/analysis/stopwords/test/x y",
+        RestManager.ManagedEndpoint.resolveResourceId("/schema/analysis/stopwords/test/x%20y"));
+    assertEquals(
+        "/schema/analysis/stopwords/test/a b",
+        RestManager.ManagedEndpoint.resolveResourceId("/schema/analysis/stopwords/test/a+b"));
+    assertEquals(
+        "/schema/analysis/stopwords/test/cheerful/joyful",
+        RestManager.ManagedEndpoint.resolveResourceId(
+            "/schema/analysis/stopwords/test/cheerful/joyful"));
+  }
+
+  @Test
+  public void testResolveResourceIdPercentEncodedPlus() {
+    assertEquals(
+        "/schema/analysis/stopwords/test/a+b",
+        RestManager.ManagedEndpoint.resolveResourceId(
+            "/schema/analysis/stopwords/test/a+b",
+            "/solr/collection1/schema/analysis/stopwords/test/a%2Bb"));
+    assertEquals(
+        "/schema/analysis/stopwords/test/C++",
+        RestManager.ManagedEndpoint.resolveResourceId(
+            "/schema/analysis/stopwords/test/C++",
+            "/solr/collection1/schema/analysis/stopwords/test/C%2B%2B"));
+  }
+
+  @Test
+  public void testResolveResourceIdMixedPlusEncoding() {
+    assertEquals(
+        "/schema/analysis/stopwords/test/C++ code",
+        RestManager.ManagedEndpoint.resolveResourceId(
+            "/schema/analysis/stopwords/test/C+++code",
+            "/solr/collection1/schema/analysis/stopwords/test/C%2B%2B+code"));
+  }
+
+  @Test
+  public void testResolveResourceIdLiteralPlusMeansSpace() {
+    assertEquals(
+        "/schema/analysis/synonyms/english/hansestadt hamburg",
+        RestManager.ManagedEndpoint.resolveResourceId(
+            "/schema/analysis/synonyms/english/hansestadt+hamburg",
+            "/solr/collection1/schema/analysis/synonyms/english/hansestadt+hamburg"));
+  }
+
+  @Test
+  public void testResolveResourceIdPercentEncodedSpace() {
+    assertEquals(
+        "/schema/analysis/stopwords/test/a b",
+        RestManager.ManagedEndpoint.resolveResourceId(
+            "/schema/analysis/stopwords/test/a b",
+            "/solr/collection1/schema/analysis/stopwords/test/a%20b"));
+  }
+
+  @Test
+  public void testResolveResourceIdRawUriUnicode() {
+    assertEquals(
+        "/schema/analysis/synonyms/de/Ändern",
+        RestManager.ManagedEndpoint.resolveResourceId(
+            "/schema/analysis/synonyms/de/Ändern",
+            "/solr/collection1/schema/analysis/synonyms/de/%C3%84ndern"));
+  }
+
+  @Test
+  public void testResolveResourceIdCoreNameContainsSchema() {
+    assertEquals(
+        "/schema/analysis/stopwords/english/new york",
+        RestManager.ManagedEndpoint.resolveResourceId(
+            "/schema/analysis/stopwords/english/new+york",
+            "/solr/schemaless/schema/analysis/stopwords/english/new+york"));
   }
 }
