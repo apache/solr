@@ -152,7 +152,7 @@ See xref:basic-authentication-plugin.adoc#edit-plugin-configuration-using-the-mu
 
 The resource-oriented v2 Users and Roles APIs work without a `scheme` parameter before and after migration.
 With MultiAuth, they default to the only scheme whose users or role mappings Solr stores.
-Pass `?scheme=<name>` when several schemes do, for example `basic` and `xbasic`.
+Pass `?scheme=<name>` when several schemes do, for example a `basic` scheme for people and a separate Basic scheme for service accounts.
 After `auth rollback`, omit the parameter, since legacy Basic rejects it.
 The Permissions API always uses the shared permission list and takes no `scheme` parameter.
 
