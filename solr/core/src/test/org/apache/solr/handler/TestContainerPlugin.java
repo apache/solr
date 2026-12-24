@@ -22,13 +22,16 @@ import static org.apache.solr.filestore.TestDistribFileStore.readFile;
 import static org.apache.solr.filestore.TestDistribFileStore.uploadKey;
 import static org.hamcrest.Matchers.containsString;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Phaser;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -391,6 +394,52 @@ public class TestContainerPlugin extends SolrCloudTestCase {
         response._getStr("/plugin/validatableplugin/class"));
   }
 
+  @Test
+  public void testCloseablePluginInstancesAreClosed() throws Exception {
+    int version = phaser.getPhase();
+    int nodes = cluster.getJettySolrRunners().size();
+    ClosablePlugin.OPEN.clear();
+
+    CConfig cfg = new CConfig();
+    cfg.strVal = "v1";
+    PluginMeta plugin = new PluginMeta();
+    plugin.name = "closeable";
+    plugin.klass = ClosablePlugin.class.getName();
+    plugin.config = cfg;
+
+    // add: only the instance installed on each node stays open; the validation one is closed
+    postPlugin(Map.of("add", plugin)).process(cluster.getSolrClient());
+    version = phaser.awaitAdvanceInterruptibly(version, 10, TimeUnit.SECONDS);
+    assertOpenInstances(nodes, "v1");
+
+    // update: every superseded instance is closed
+    cfg.strVal = "v2";
+    postPlugin(Map.of("update", plugin)).process(cluster.getSolrClient());
+    version = phaser.awaitAdvanceInterruptibly(version, 10, TimeUnit.SECONDS);
+    assertOpenInstances(nodes, "v2");
+
+    // no-op update and rejected update are validated but never installed
+    postPlugin(Map.of("update", plugin)).process(cluster.getSolrClient());
+    assertOpenInstances(nodes, "v2");
+    PluginMeta unknown = plugin.copy();
+    unknown.name = "no-such-plugin";
+    expectError(postPlugin(Map.of("update", unknown)), "No such plugin: no-such-plugin");
+    assertOpenInstances(nodes, "v2");
+
+    // remove: the installed instances are closed
+    postPlugin("{remove : closeable}").process(cluster.getSolrClient());
+    phaser.awaitAdvanceInterruptibly(version, 10, TimeUnit.SECONDS);
+    assertOpenInstances(0, null);
+  }
+
+  private static void assertOpenInstances(int expected, String strVal) {
+    assertEquals(
+        "open plugin instances: " + ClosablePlugin.OPEN, expected, ClosablePlugin.OPEN.size());
+    for (ClosablePlugin p : ClosablePlugin.OPEN) {
+      assertEquals(strVal, p.cfg.strVal);
+    }
+  }
+
   public static class CC1 extends CC {}
 
   public static class CC2 extends CC1 {}
@@ -460,6 +509,27 @@ public class TestContainerPlugin extends SolrCloudTestCase {
 
     @Override
     public void configure(CConfig cfg) {}
+  }
+
+  public static class ClosablePlugin implements ConfigurablePlugin<CConfig>, Closeable {
+    static final Set<ClosablePlugin> OPEN = ConcurrentHashMap.newKeySet();
+    CConfig cfg;
+
+    @Override
+    public void configure(CConfig cfg) {
+      this.cfg = cfg;
+      OPEN.add(this);
+    }
+
+    @Override
+    public void close() {
+      OPEN.remove(this);
+    }
+
+    @Override
+    public String toString() {
+      return "ClosablePlugin{" + (cfg == null ? null : cfg.strVal) + "}";
+    }
   }
 
   public static class C5 implements ResourceLoaderAware {
