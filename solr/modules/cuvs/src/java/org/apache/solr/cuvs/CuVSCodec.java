@@ -16,24 +16,29 @@
  */
 package org.apache.solr.cuvs;
 
-import com.nvidia.cuvs.lucene.Lucene99AcceleratedHNSWVectorsFormat;
+import com.nvidia.cuvs.CagraIndexParams.CuvsDistanceType;
+import com.nvidia.cuvs.lucene.AcceleratedHNSWParams;
+import com.nvidia.cuvs.lucene.CuVSCodecs;
 import java.lang.invoke.MethodHandles;
 import org.apache.lucene.codecs.FilterCodec;
 import org.apache.lucene.codecs.KnnVectorsFormat;
 import org.apache.lucene.codecs.lucene104.Lucene104Codec;
 import org.apache.lucene.codecs.perfield.PerFieldKnnVectorsFormat;
+import org.apache.lucene.index.VectorEncoding;
+import org.apache.lucene.index.VectorSimilarityFunction;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.schema.DenseVectorField;
 import org.apache.solr.schema.FieldType;
+import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.schema.SchemaField;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * This codec utilizes the Lucene99AcceleratedHNSWVectorsFormat from the lucene-cuvs library to
- * enable GPU-based accelerated vector search.
+ * This codec utilizes the accelerated HNSW vectors format from the cuvs-lucene library to build
+ * HNSW graphs on the GPU. The graphs are searched on the CPU.
  *
  * @since 10.0.0
  */
@@ -48,6 +53,63 @@ public class CuVSCodec extends FilterCodec {
     super(FALLBACK_CODEC, fallback);
     this.core = core;
     this.fallbackCodec = fallback;
+    validateFieldTypes(core.getLatestSchema());
+  }
+
+  /** Fails core loading, rather than the first flush, if a field type has invalid parameters. */
+  private static void validateFieldTypes(IndexSchema schema) {
+    for (FieldType fieldType : schema.getFieldTypes().values()) {
+      if (fieldType instanceof DenseVectorField vectorType
+          && DenseVectorField.CAGRA_HNSW_ALGORITHM.equals(vectorType.getKnnAlgorithm())) {
+        buildParams(vectorType);
+      }
+    }
+  }
+
+  /**
+   * Translates the {@code cuvs*} attributes of a field type. The graph degrees are not passed on:
+   * the HEURISTIC strategy derives them from {@code cuvsHnswM}, so that a graph never has more
+   * neighbors per node than the M recorded in its segment allows, which merges on the CPU rely on.
+   */
+  static AcceleratedHNSWParams buildParams(DenseVectorField vectorType) {
+    // The GPU writer fails on other encodings, in a flush or merge, which closes the IndexWriter
+    if (vectorType.getVectorEncoding() != VectorEncoding.FLOAT32) {
+      throw new SolrException(
+          SolrException.ErrorCode.SERVER_ERROR,
+          "fieldType '"
+              + vectorType.getTypeName()
+              + "': knnAlgorithm '"
+              + DenseVectorField.CAGRA_HNSW_ALGORITHM
+              + "' supports only vectorEncoding FLOAT32, not "
+              + vectorType.getVectorEncoding());
+    }
+    try {
+      return new AcceleratedHNSWParams.Builder()
+          .withStrategy(AcceleratedHNSWParams.Strategy.HEURISTIC)
+          .withWriterThreads(vectorType.getCuvsWriterThreads())
+          .withHNSWLayer(vectorType.getCuvsHnswLayers())
+          .withMaxConn(vectorType.getCuvsHnswMaxConn())
+          .withBeamWidth(vectorType.getCuvsHnswEfConstruction())
+          .withCuvsDistanceType(distanceType(vectorType.getSimilarityFunction()))
+          .build();
+    } catch (IllegalArgumentException e) {
+      throw new SolrException(
+          SolrException.ErrorCode.SERVER_ERROR,
+          "Invalid cuVS parameters in fieldType '"
+              + vectorType.getTypeName()
+              + "': "
+              + e.getMessage(),
+          e);
+    }
+  }
+
+  /** Returns the distance the GPU uses to choose the neighbors in a graph. */
+  static CuvsDistanceType distanceType(VectorSimilarityFunction similarity) {
+    return switch (similarity) {
+      case EUCLIDEAN -> CuvsDistanceType.L2Expanded;
+      case COSINE -> CuvsDistanceType.CosineExpanded;
+      case DOT_PRODUCT, MAXIMUM_INNER_PRODUCT -> CuvsDistanceType.InnerProduct;
+    };
   }
 
   @Override
@@ -68,39 +130,18 @@ public class CuVSCodec extends FilterCodec {
                 return fallbackCodec.getKnnVectorsFormatForField(field);
               }
 
-              int cuvsWriterThreads = vectorType.getCuvsWriterThreads();
-              int cuvsIntGraphDegree = vectorType.getCuvsIntGraphDegree();
-              int cuvsGraphDegree = vectorType.getCuvsGraphDegree();
-              int cuvsHnswLayers = vectorType.getCuvsHnswLayers();
-              int cuvsHnswM = vectorType.getCuvsHnswMaxConn();
-              int cuvsHnswEfConstruction = vectorType.getCuvsHnswEfConstruction();
-
-              assert cuvsWriterThreads > 0 : "cuvsWriterThreads cannot be less then or equal to 0";
-              assert cuvsIntGraphDegree > 0
-                  : "cuvsIntGraphDegree cannot be less then or equal to 0";
-              assert cuvsGraphDegree > 0 : "cuvsGraphDegree cannot be less then or equal to 0";
-              assert cuvsHnswLayers > 0 : "cuvsHnswLayers cannot be less then or equal to 0";
-              assert cuvsHnswM > 0 : "cuvsHnswM cannot be less then or equal to 0";
-              assert cuvsHnswEfConstruction > 0
-                  : "cuvsHnswEfConstruction cannot be less then or equal to 0";
-
+              AcceleratedHNSWParams params = buildParams(vectorType);
               if (log.isInfoEnabled()) {
                 log.info(
-                    "Initializing Lucene99AcceleratedHNSWVectorsFormat with parameter values: cuvsWriterThreads {}, cuvsIntGraphDegree {}, cuvsGraphDegree {}, cuvsHnswLayers {}, cuvsHnswM {}, cuvsHnswEfConstruction {}",
-                    cuvsWriterThreads,
-                    cuvsIntGraphDegree,
-                    cuvsGraphDegree,
-                    cuvsHnswLayers,
-                    cuvsHnswM,
-                    cuvsHnswEfConstruction);
+                    "Creating GPU accelerated HNSW format for field {}: cuvsWriterThreads {}, cuvsHnswLayers {}, cuvsHnswM {}, cuvsHnswEfConstruction {}, distance {}",
+                    field,
+                    params.getWriterThreads(),
+                    params.getHnswLayers(),
+                    params.getMaxConn(),
+                    params.getBeamWidth(),
+                    params.getCuvsDistanceType());
               }
-              return new Lucene99AcceleratedHNSWVectorsFormat(
-                  cuvsWriterThreads,
-                  cuvsIntGraphDegree,
-                  cuvsGraphDegree,
-                  cuvsHnswLayers,
-                  cuvsHnswM,
-                  cuvsHnswEfConstruction);
+              return CuVSCodecs.acceleratedHNSWFormat(params);
             } else if (DenseVectorField.HNSW_ALGORITHM.equals(knnAlgorithm)) {
               return fallbackCodec.getKnnVectorsFormatForField(field);
             } else {
