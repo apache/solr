@@ -21,10 +21,13 @@ import static org.hamcrest.Matchers.instanceOf;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import org.apache.solr.SolrTestCase;
+import org.apache.solr.client.api.model.SchemaChange;
 import org.apache.solr.client.api.model.UpsertFieldOperation;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.util.CommandOperation;
+import org.apache.solr.jersey.SolrJacksonMapper;
 import org.junit.Test;
 
 /** Unit tests for {@link SchemaManagerUtils} */
@@ -62,5 +65,54 @@ public class SchemaManagerUtilsTest extends SolrTestCase {
     assertEquals("someFieldName", replaceFieldSchemaOpCast.name);
     assertEquals("my.FieldType", replaceFieldSchemaOpCast.type);
     assertEquals(Boolean.TRUE, replaceFieldSchemaOpCast.getAdditionalProperties().get("stored"));
+  }
+
+  @Test
+  public void testUnknownPropertiesWithNullValueAreNotReported() throws Exception {
+    assertNull(
+        SchemaManagerUtils.describeUnknownProperties(
+            parseV2(
+                """
+                {"operationType": "add-copy-field", "source": "s", "dest": "d",
+                 "bogus": null, "meta": null}""")));
+    assertEquals(
+        "Unknown property 'maxchars' in 'add-copy-field':"
+            + " only 'source', 'dest' and 'maxChars' are allowed",
+        SchemaManagerUtils.describeUnknownProperties(
+            parseV2(
+                """
+                {"operationType": "add-copy-field", "source": "s", "dest": "d",
+                 "maxchars": 10, "bogus": null, "meta": null}""")));
+  }
+
+  @Test
+  public void testUpsertCommandsKeepPropertiesWithNullValue() throws Exception {
+    final var op =
+        parseV2(
+            """
+            {"operationType": "add-field", "name": "n", "type": "t", "meta": null}""");
+    assertNull(SchemaManagerUtils.describeUnknownProperties(op));
+    assertEquals(Set.of("meta"), op.getAdditionalProperties().keySet());
+  }
+
+  /** Parses a command as the v2 API does. The v1 conversion drops properties that are null. */
+  private static SchemaChange parseV2(String json) throws Exception {
+    return SolrJacksonMapper.getObjectMapper().readValue(json, SchemaChange.class);
+  }
+
+  @Test
+  public void testReportsErrorWhenPropertyValueHasTheWrongType() {
+    // an immutable map: the Schema Designer passes these
+    final var badMaxChars =
+        new CommandOperation(
+            "add-copy-field", Map.of("source", "s", "dest", "d", "maxChars", "abc"));
+
+    final var thrown =
+        expectThrows(
+            SolrException.class,
+            () -> SchemaManagerUtils.convertToSchemaChangeOperations(badMaxChars));
+    assertEquals(400, thrown.code());
+    assertThat(thrown.getMessage(), containsStringIgnoringCase("'maxChars' in 'add-copy-field'"));
+    assertThat(thrown.getMessage(), containsStringIgnoringCase("abc"));
   }
 }

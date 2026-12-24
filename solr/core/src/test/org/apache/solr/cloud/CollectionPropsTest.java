@@ -28,7 +28,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
+import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.client.solrj.response.CollectionAdminResponse;
 import org.apache.solr.common.cloud.CollectionProperties;
 import org.apache.solr.common.cloud.CollectionPropsWatcher;
@@ -143,6 +145,31 @@ public class CollectionPropsTest extends SolrCloudTestCase {
     collectionProps.setCollectionProperty(collectionName, "property1", "value1");
     // Should be no cache, so the change should take effect immediately
     checkValue("property1", "value1");
+  }
+
+  @Test
+  public void testV2UpdateRejectsUnknownProperties() throws Exception {
+    new CollectionProperties(zkClient()).setCollectionProperty(collectionName, "property1", "old");
+
+    RemoteSolrException e =
+        expectThrows(RemoteSolrException.class, () -> v2Put("property1", Map.of("val", "new")));
+    assertEquals(400, e.code());
+    assertTrue(e.getMessage(), e.getMessage().contains("Unknown property 'val'"));
+    checkValue("property1", "old");
+
+    // an explicit null still removes the property
+    Map<String, Object> nullValue = new HashMap<>();
+    nullValue.put("value", null);
+    v2Put("property1", nullValue);
+    checkValue("property1", null);
+  }
+
+  private void v2Put(String propertyName, Map<String, Object> body) throws Exception {
+    new V2Request.Builder("/collections/" + collectionName + "/properties/" + propertyName)
+        .PUT()
+        .withPayload(body)
+        .build()
+        .process(cluster.getSolrClient());
   }
 
   private void checkValue(String propertyName, String expectedValue) {

@@ -19,7 +19,7 @@ package org.apache.solr.client.api.model;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 /** A destination and its optional character limit for a v2 copy-field rule. */
-public class CopyFieldDestination {
+public class CopyFieldDestination extends AdditionalPropertiesHolder {
   @JsonProperty(required = true)
   public String dest;
 

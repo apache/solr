@@ -20,7 +20,7 @@ package org.apache.solr.client.api.model;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 
-public class SetClusterPropertyRequestBody {
+public class SetClusterPropertyRequestBody extends AdditionalPropertiesHolder {
   @Schema(description = "The value to assign to the property.")
   @JsonProperty("value")
   public String value;

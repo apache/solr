@@ -16,29 +16,11 @@
  */
 package org.apache.solr.client.api.model;
 
-import com.fasterxml.jackson.annotation.JsonAnyGetter;
-import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
-import java.util.HashMap;
-import java.util.Map;
 
 @Schema(additionalProperties = Schema.AdditionalPropertiesValue.TRUE)
 public class UpsertDynamicFieldOperation extends SchemaChange {
   @JsonProperty public String name;
   @JsonProperty public String type;
-
-  // Used for setting index and stored settings, etc.
-  private Map<String, Object> additionalProperties = new HashMap<>();
-
-  @Schema(hidden = true)
-  @JsonAnyGetter
-  public Map<String, Object> getAdditionalProperties() {
-    return additionalProperties;
-  }
-
-  @JsonAnySetter
-  public void setAdditionalProperty(String field, Object value) {
-    additionalProperties.put(field, value);
-  }
 }

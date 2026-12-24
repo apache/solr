@@ -18,6 +18,7 @@
 package org.apache.solr.handler.admin.api;
 
 import static org.apache.solr.common.util.Utils.getObjectByPath;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.util.Utils;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.StringRequestContent;
 import org.junit.After;
 import org.junit.Before;
@@ -197,5 +199,38 @@ public class ClusterPropsAPITest extends SolrCloudTestCase {
     String path = baseUrlV2ClusterProps + "/ext.clusterPropThatDoesNotExist";
     var response = httpClient.GET(path);
     assertEquals(404, response.getStatus());
+  }
+
+  @Test
+  public void testClusterPropertyRejectsUnknownProperties() throws Exception {
+    String path = baseUrlV2ClusterProps + "/" + testClusterProperty;
+    assertEquals(200, put(path, "{\"value\": \"old\"}").getStatus());
+
+    var response = put(path, "{\"val\": \"new\"}");
+    assertEquals(400, response.getStatus());
+    assertThat(response.getContentAsString(), containsString("Unknown property 'val'"));
+    var o = (Map<?, ?>) Utils.fromJSONString(get(path).getContentAsString());
+    assertEquals("old", getObjectByPath(o, true, "clusterProperty/value"));
+
+    assertEquals(200, put(path, "{\"value\": \"newer\", \"bogus\": null}").getStatus());
+
+    // an explicit null is the documented way to unset the property with this endpoint
+    assertEquals(200, put(path, "{\"value\": null}").getStatus());
+    assertEquals(404, get(path).getStatus());
+  }
+
+  private static ContentResponse get(String path) throws Exception {
+    return cluster.getJettySolrRunner(0).getSolrClient().getHttpClient().GET(path);
+  }
+
+  private static ContentResponse put(String path, String json) throws Exception {
+    return cluster
+        .getJettySolrRunner(0)
+        .getSolrClient()
+        .getHttpClient()
+        .newRequest(path)
+        .method("PUT")
+        .body(new StringRequestContent("application/json", json, StandardCharsets.UTF_8))
+        .send();
   }
 }

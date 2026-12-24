@@ -784,6 +784,16 @@ Set property _name_ to _value_.
 +
 A dictionary of name/value pairs of properties to be set.
 
+`value` (v2, single property)::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: none
+|===
++
+The value of the property named in the path.
+A request with any other property in its body is rejected.
+
 `async`::
 +
 [%autowidth,frame=none]

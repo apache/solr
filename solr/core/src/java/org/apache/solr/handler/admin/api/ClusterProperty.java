@@ -111,6 +111,7 @@ public class ClusterProperty extends AdminAPIBase implements ClusterPropertyApis
   public SolrJerseyResponse createOrUpdateClusterProperty(
       String propertyName, SetClusterPropertyRequestBody requestBody) throws IOException {
     SolrJerseyResponse response = instantiateJerseyResponse(SolrJerseyResponse.class);
+    ensureNoUnknownProperties("cluster property", requestBody, "value");
     clusterProperties.setClusterProperty(propertyName, requestBody.value);
     return response;
   }
