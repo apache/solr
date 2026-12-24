@@ -2,6 +2,21 @@
 
 While README.md and CONTRIBUTING.md are mainly written for humans, this file is a condensed knowledge base for LLM coding agents on the Solr codebase. See https://agents.md for more info and how to make various coding assistants consume this file. Also see `dev-docs/how-to-contribute.adoc` for Solr's policy on using genAI to contribute to Solr.
 
+## Source Layout
+
+- `solr/` — the main source tree; `solr/README.adoc` describes most of its directories. Optional features live in `solr/modules/`
+- `ui/` — the new Admin UI (Kotlin/Compose), a separate Gradle build; see `dev-docs/ui/`. The original AngularJS Admin UI is in `solr/webapp/`
+- `gradle/` — build logic and `libs.versions.toml`; `build-tools/` — included builds that support the main build; `platform/` — dependency version alignment
+- `dev-tools/scripts/` — backport, release and other developer scripts; see its `README.md`
+
+## Never Without Asking
+
+Get explicit human approval before each of these, even when a doc shows the command. A direct request from the user for that action is approval; it does not extend to the other actions here.
+
+- Pushing to any `apache/solr` branch, including through `cherrypick.sh -p` or `logchange.py forward-port --push`, or merging a PR there. Pushing a branch to the user's own fork is not covered by this rule
+- Publishing or signing a release: `gradlew dockerPush`, `gradlew mavenToApache*`, `upload-maven.sh`, `buildAndPushRelease.py`, `releaseWizard.py`. The local `mavenToLocal*` tasks are fine
+- Posting publicly in the user's name: JIRA issues and comments, PRs, reviews and comments on GitHub, mailing list messages
+
 ## Licensing and Dependencies
 
 - Follow Apache Software Foundation licensing rules, avoid adding a dependency with a banned license
@@ -23,6 +38,7 @@ While README.md and CONTRIBUTING.md are mainly written for humans, this file is 
 
 - When done or preparing to commit changes to java source files, be sure to run `gradlew tidy` to format the code.  Don't bother beforehand.
 - Always run `gradlew check -x test` before declaring a feature done
+- That does not cover `ui/`. After changing anything there, also run `gradlew -p ui check`
 
 ## Code Quality and Best Practices
 
@@ -77,6 +93,7 @@ Process & tooling:
 - `dev-docs/writing-tests.adoc` — the test harnesses, how to choose one, lifecycle and randomization conventions
 - `dev-docs/ref-guide/` — ref-guide authoring (AsciiDoc syntax, Antora templates)
 - `dev-docs/dependency-upgrades.adoc`, `lucene-upgrade.md`, `working-between-major-versions.adoc` — upgrades and branch management
+- `dev-docs/cloud-script.adoc` — running a local SolrCloud cluster with `dev-tools/scripts/cloud.sh`
 - `dev-docs/releasing.adoc`, `changelog.adoc`, `asf-jenkins.adoc` — release and CI process
 
 ## Changelog
