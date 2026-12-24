@@ -16,6 +16,7 @@
  */
 package org.apache.solr.handler.admin;
 
+import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -35,6 +36,7 @@ import org.apache.solr.common.cloud.ClusterState;
 import org.apache.solr.common.cloud.DocCollection;
 import org.apache.solr.common.cloud.PerReplicaStates;
 import org.apache.solr.common.cloud.Replica;
+import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.ShardParams;
 import org.apache.solr.common.params.SolrParams;
@@ -42,12 +44,23 @@ import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.Utils;
 import org.apache.zookeeper.KeeperException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public class ClusterStatus {
+
+  private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
+
+  /**
+   * Response header key telling whether this node could read ZooKeeper while answering. When it is
+   * {@code false} the cluster state was answered from this node's last known (cached) state.
+   */
+  public static final String ZK_CONNECTED = "zkConnected";
 
   private final ZkStateReader zkStateReader;
   private final SolrParams solrParams;
   private final String collection; // maybe null
+  private boolean zkConnected = true;
 
   public static final String INCLUDE_ALL = "includeAll";
   public static final String LIVENODES_PROP = "liveNodes";
@@ -117,7 +130,7 @@ public class ClusterStatus {
     // Replica state is cross-checked against live nodes whenever the collection tree is built,
     // including when the caller asked for that tree without the live-node list itself.
     if (withLiveNodes || withCollection) {
-      liveNodes = zkStateReader.getZkClient().getChildren(ZkStateReader.LIVE_NODES_ZKNODE, null);
+      liveNodes = fetchLiveNodes();
       if (withLiveNodes) clusterStatus.add("live_nodes", liveNodes);
     }
 
@@ -144,6 +157,40 @@ public class ClusterStatus {
     }
 
     results.add("cluster", clusterStatus);
+    checkZkConnected();
+  }
+
+  /**
+   * Whether ZooKeeper could be read while answering. When {@code false}, the live nodes, collection
+   * states, aliases and cluster properties are this node's last known values, which stop updating
+   * while ZooKeeper is unreachable.
+   */
+  public boolean isZkConnected() {
+    return zkConnected;
+  }
+
+  /**
+   * The live nodes from ZooKeeper, or this node's last known live nodes if ZooKeeper can't be read.
+   */
+  private List<String> fetchLiveNodes() throws KeeperException, InterruptedException {
+    SolrZkClient zkClient = zkStateReader.getZkClient();
+    if (zkClient.isConnected()) {
+      try {
+        return zkClient.getChildren(ZkStateReader.LIVE_NODES_ZKNODE, null);
+      } catch (KeeperException.ConnectionLossException
+          | KeeperException.SessionExpiredException e) {
+        log.warn("Failed reading live_nodes from ZooKeeper. Using the last known live_nodes", e);
+      }
+    }
+    zkConnected = false;
+    return new ArrayList<>(zkStateReader.getClusterState().getLiveNodes());
+  }
+
+  /** Also covers state read from the local caches only, e.g. aliases and cluster properties. */
+  private void checkZkConnected() {
+    if (!zkStateReader.getZkClient().isConnected()) {
+      zkConnected = false;
+    }
   }
 
   /**
@@ -155,12 +202,12 @@ public class ClusterStatus {
    * that point at it. The live-node list, the alias map, and cluster properties are not returned.
    */
   public Map<String, Object> getCollectionStatuses() throws KeeperException, InterruptedException {
-    List<String> liveNodes =
-        zkStateReader.getZkClient().getChildren(ZkStateReader.LIVE_NODES_ZKNODE, null);
+    List<String> liveNodes = fetchLiveNodes();
     Aliases aliases = zkStateReader.getAliases();
     Map<String, Object> collections = new LinkedHashMap<>();
     forEachCollectionStatus(
         liveNodes, aliases, (name, status) -> collections.put(name, copyForJackson(status)));
+    checkZkConnected();
     return collections;
   }
 
