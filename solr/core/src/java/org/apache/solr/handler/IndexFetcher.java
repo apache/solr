@@ -74,6 +74,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import java.util.zip.Adler32;
 import java.util.zip.Checksum;
 import java.util.zip.InflaterInputStream;
@@ -1432,8 +1433,8 @@ public class IndexFetcher {
 
   /** Make file list TODO: return the stream directly */
   private List<Path> makeTmpConfDirFileList(Path dir) {
-    try {
-      return Files.walk(dir).filter(Files::isRegularFile).collect(Collectors.toList());
+    try (Stream<Path> walk = Files.walk(dir)) {
+      return walk.filter(Files::isRegularFile).collect(Collectors.toList());
     } catch (IOException e) {
       log.warn("Could not walk file tree", e);
       return List.of();
