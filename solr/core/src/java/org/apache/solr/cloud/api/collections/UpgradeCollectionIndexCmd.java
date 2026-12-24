@@ -41,7 +41,6 @@ import org.apache.solr.common.params.CollectionParams;
 import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.NamedList;
-import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.handler.component.ShardHandler;
 import org.apache.solr.util.TimeOut;
 import org.slf4j.Logger;
@@ -255,6 +254,12 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
     return params;
   }
 
+  /** Key under which a replica's UPGRADEINDEX sub-request is reported in the command results. */
+  private static String upgradeRequestKey(Replica replica) {
+    return CollectionHandlingUtils.requestKey(
+        replica, CoreAdminParams.CoreAdminAction.UPGRADEINDEX.toString());
+  }
+
   private ModifiableSolrParams buildCheckOnlyParams(String coreName) {
     ModifiableSolrParams params = buildUpgradeParams(coreName);
     params.set("checkOnly", "true");
@@ -288,7 +293,7 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
       // remain in pendingReplicas until they recover and report indexUpgraded=true.
       List<Replica> toCheck = new ArrayList<>();
       for (Replica replica : allReplicas) {
-        String key = CollectionHandlingUtils.requestKey(replica);
+        String key = upgradeRequestKey(replica);
         if (!confirmedConverged.contains(key)
             && latestClusterState.liveNodesContain(replica.getNodeName())) {
           toCheck.add(replica);
@@ -319,7 +324,7 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
       // is still unverified and must eventually confirm before readOnly is cleared.
       List<String> pendingReplicas =
           allReplicas.stream()
-              .map(CollectionHandlingUtils::requestKey)
+              .map(UpgradeCollectionIndexCmd::upgradeRequestKey)
               .filter(key -> !confirmedConverged.contains(key))
               .toList();
 
@@ -358,18 +363,14 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
    */
   private void updateConfirmedConverged(
       NamedList<Object> checkResults, Set<String> confirmedConverged) {
-    @SuppressWarnings("unchecked")
-    SimpleOrderedMap<Object> successes = (SimpleOrderedMap<Object>) checkResults.get("success");
-    if (successes == null) {
-      return;
-    }
-    for (int i = 0; i < successes.size(); i++) {
-      Object responseObj = successes.getVal(i);
-      if ((responseObj instanceof NamedList<?> response)
-          && Boolean.TRUE.equals(response.get("indexUpgraded"))) {
-        confirmedConverged.add(successes.getName(i));
-      }
-    }
+    CollectionHandlingUtils.successMap(checkResults)
+        .forEach(
+            (requestKey, responseObj) -> {
+              if (responseObj instanceof NamedList<?> response
+                  && Boolean.TRUE.equals(response.get("indexUpgraded"))) {
+                confirmedConverged.add(requestKey);
+              }
+            });
   }
 
   /**
