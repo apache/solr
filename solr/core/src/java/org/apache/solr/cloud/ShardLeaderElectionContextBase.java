@@ -36,6 +36,7 @@ import org.apache.solr.common.cloud.ZkNodeProps;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.util.RetryUtil;
 import org.apache.solr.common.util.Utils;
+import org.apache.solr.util.TestInjection;
 import org.apache.zookeeper.CreateMode;
 import org.apache.zookeeper.KeeperException;
 import org.apache.zookeeper.KeeperException.NoNodeException;
@@ -241,6 +242,7 @@ class ShardLeaderElectionContextBase extends ElectionContext {
             .persist(coll.getZNode(), zkStateReader.getZkClient());
       }
       try {
+        assert TestInjection.injectLeaderRegistrationTimeout();
         zkStateReader.waitForState(
             collection,
             10,
