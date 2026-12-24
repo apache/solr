@@ -129,29 +129,44 @@ public class AuthToolTest extends SolrCloudTestCase {
             cluster.getZkClient().getData("/security.json", null, null), 1));
   }
 
-  @Test
-  public void testEnableAuthWritesLegacyFormatWhileNodesLackSupport() throws Exception {
+  private interface NodeAction {
+    void run(String node) throws Exception;
+  }
+
+  /** Runs {@code action} while the live node does not advertise format version 2 support. */
+  private static void withoutMultiAuthSupport(NodeAction action) throws Exception {
     var zk = cluster.getZkClient();
-    String livePath = "/live_nodes/" + zk.getChildren("/live_nodes", null).getFirst();
+    String node = zk.getChildren("/live_nodes", null).getFirst();
+    String livePath = "/live_nodes/" + node;
     byte[] original = zk.getData(livePath, null, null);
     var mapper = new ObjectMapper();
     var registration = (ObjectNode) mapper.readTree(original);
     registration.remove(LIVE_NODE_SECURITY_CONFIG_VERSIONS);
     zk.setData(livePath, mapper.writeValueAsBytes(registration));
     try {
-      byte[] policy =
-          Utils.toJSON(
-              AuthTool.migrateBasicSecurityConfig(
-                  LEGACY_BASIC_POLICY.getBytes(StandardCharsets.UTF_8), 1));
-      byte[] written = AuthTool.installBasicSecurityConfig(zk, policy);
-      assertArrayEquals(written, zk.getData(SOLR_SECURITY_CONF_PATH, null, null));
-      var config = mapper.readTree(written);
-      assertFalse(config.has("formatVersion"));
-      assertEquals("solr.BasicAuthPlugin", config.at("/authentication/class").asText());
-      assertEquals("solr.RuleBasedAuthorizationPlugin", config.at("/authorization/class").asText());
+      action.run(node);
     } finally {
       zk.setData(livePath, original);
     }
+  }
+
+  @Test
+  public void testEnableAuthWritesLegacyFormatWhileNodesLackSupport() throws Exception {
+    var zk = cluster.getZkClient();
+    withoutMultiAuthSupport(
+        node -> {
+          byte[] policy =
+              Utils.toJSON(
+                  AuthTool.migrateBasicSecurityConfig(
+                      LEGACY_BASIC_POLICY.getBytes(StandardCharsets.UTF_8), 1));
+          byte[] written = AuthTool.installBasicSecurityConfig(zk, policy);
+          assertArrayEquals(written, zk.getData(SOLR_SECURITY_CONF_PATH, null, null));
+          var config = new ObjectMapper().readTree(written);
+          assertFalse(config.has("formatVersion"));
+          assertEquals("solr.BasicAuthPlugin", config.at("/authentication/class").asText());
+          assertEquals(
+              "solr.RuleBasedAuthorizationPlugin", config.at("/authorization/class").asText());
+        });
   }
 
   @Test
@@ -437,21 +452,12 @@ public class AuthToolTest extends SolrCloudTestCase {
   @Test
   public void testMigrationReportsNodesWithoutSupportAfterCheck() throws Exception {
     var zk = cluster.getZkClient();
-    String livePath = "/live_nodes/" + zk.getChildren("/live_nodes", null).getFirst();
-    byte[] original = zk.getData(livePath, null, null);
     assertTrue(AuthTool.nodesWithoutMultiAuthSupport(zk, Set.of()).isEmpty());
-
-    var mapper = new ObjectMapper();
-    var registration = (ObjectNode) mapper.readTree(original);
-    registration.remove(LIVE_NODE_SECURITY_CONFIG_VERSIONS);
-    zk.setData(livePath, mapper.writeValueAsBytes(registration));
-    try {
-      String node = livePath.substring("/live_nodes/".length());
-      assertEquals(Set.of(node), AuthTool.nodesWithoutMultiAuthSupport(zk, Set.of()));
-      assertTrue(AuthTool.nodesWithoutMultiAuthSupport(zk, Set.of(node)).isEmpty());
-    } finally {
-      zk.setData(livePath, original);
-    }
+    withoutMultiAuthSupport(
+        node -> {
+          assertEquals(Set.of(node), AuthTool.nodesWithoutMultiAuthSupport(zk, Set.of()));
+          assertTrue(AuthTool.nodesWithoutMultiAuthSupport(zk, Set.of(node)).isEmpty());
+        });
   }
 
   @Test

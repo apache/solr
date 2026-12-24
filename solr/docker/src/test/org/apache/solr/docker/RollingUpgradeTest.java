@@ -504,8 +504,8 @@ public class RollingUpgradeTest extends SolrTestCase {
     String authentication = migrated ? "MultiAuthPlugin" : "BasicAuthPlugin";
     String authorization =
         migrated ? "MultiAuthRuleBasedAuthorizationPlugin" : "RuleBasedAuthorizationPlugin";
-    assertEquals(json, migrated, formatVersion.matcher(json).find());
-    assertEquals(json, migrated, json.contains("\"formatVersion\""));
+    assertTrue(
+        json, migrated ? formatVersion.matcher(json).find() : !json.contains("\"formatVersion\""));
     assertEquals(json, migrated ? 2 : 0, basicScheme.matcher(json).results().count());
     assertTrue(json, json.contains("\"solr." + authentication + "\""));
     assertTrue(json, json.contains("\"solr." + authorization + "\""));

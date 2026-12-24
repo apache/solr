@@ -21,6 +21,7 @@ import static org.apache.solr.security.MultiAuthPlugin.hasSingleBasicScheme;
 import static org.apache.solr.security.MultiAuthPlugin.schemeEditData;
 
 import java.security.Principal;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -97,6 +98,11 @@ public class MultiAuthRuleBasedAuthorizationPlugin extends RuleBasedAuthorizatio
         loader.newInstance(clazz, RuleBasedAuthorizationPluginBase.class);
     pluginForScheme.init(schemeConfig);
     pluginMap.put(scheme.toLowerCase(Locale.ROOT), pluginForScheme);
+  }
+
+  /** Returns the configured plugins keyed by lower-case scheme name, in configuration order. */
+  public Map<String, RuleBasedAuthorizationPluginBase> getSchemePlugins() {
+    return Collections.unmodifiableMap(pluginMap);
   }
 
   /** Returns the plugin configured for the given scheme, or null. */

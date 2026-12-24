@@ -16,59 +16,48 @@
  */
 package org.apache.solr.handler.admin.api;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.function.Predicate;
-import java.util.stream.Stream;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.security.BasicAuthPlugin;
 
 /** Tests the {@code scheme} parameter resolution shared by the user and role APIs. */
 public class SecuritySchemesTest extends SolrTestCase {
 
-  private static Map<String, Object> withSchemes(String... names) {
-    return Map.of(
-        "class",
-        "solr.MultiAuthPlugin",
-        "schemes",
-        Stream.of(names).map(n -> Map.of("scheme", n)).toList());
+  /** Per-scheme plugins in order; names listed in {@code stores} get a user store. */
+  private static Map<String, Object> plugins(String names, String... stores) {
+    var plugins = new LinkedHashMap<String, Object>();
+    for (String name : names.split(",")) {
+      plugins.put(name, List.of(stores).contains(name) ? new BasicAuthPlugin() : new Object());
+    }
+    return plugins;
   }
 
-  /** Schemes whose users Solr stores, as decided by the API from the live plugins. */
-  private static Predicate<String> stores(String... names) {
-    return Set.of(names)::contains;
+  private static String resolve(String scheme, Map<String, ?> plugins) {
+    return SecuritySchemes.resolve(scheme, plugins, BasicAuthPlugin.class);
   }
 
   public void testMissingSchemeDefaultsToTheOnlyStoringScheme() {
-    assertEquals(
-        "basic", SecuritySchemes.resolve(null, true, withSchemes("basic"), stores("basic")));
-    assertEquals("basic", SecuritySchemes.resolve("", true, withSchemes("basic"), stores("basic")));
-    assertEquals(
-        "basic",
-        SecuritySchemes.resolve(null, true, withSchemes("bearer", "basic"), stores("basic")));
+    assertEquals("basic", resolve(null, plugins("basic", "basic")));
+    assertEquals("basic", resolve("", plugins("basic", "basic")));
+    assertEquals("basic", resolve(null, plugins("bearer,basic", "basic")));
   }
 
   public void testExplicitSchemeIsKept() {
-    assertEquals(
-        "bearer",
-        SecuritySchemes.resolve("bearer", true, withSchemes("basic", "bearer"), stores("basic")));
+    assertEquals("bearer", resolve("bearer", plugins("basic,bearer", "basic")));
   }
 
   public void testMissingSchemeIsRequiredWhenAmbiguousOrAbsent() {
-    for (var stores : List.of(stores("basic", "xbasic"), stores())) {
-      var e =
-          expectThrows(
-              SolrException.class,
-              () -> SecuritySchemes.resolve(null, true, withSchemes("basic", "xbasic"), stores));
+    for (var plugins : List.of(plugins("basic,svc", "basic", "svc"), plugins("bearer"))) {
+      var e = expectThrows(SolrException.class, () -> resolve(null, plugins));
       assertEquals(400, e.code());
     }
   }
 
   public void testSchemeIsRejectedForOtherPlugins() {
-    var basic = Map.<String, Object>of("class", "solr.BasicAuthPlugin");
-    assertNull(SecuritySchemes.resolve(null, false, basic, stores()));
-    expectThrows(
-        SolrException.class, () -> SecuritySchemes.resolve("basic", false, basic, stores()));
+    assertNull(resolve(null, null));
+    expectThrows(SolrException.class, () -> resolve("basic", null));
   }
 }

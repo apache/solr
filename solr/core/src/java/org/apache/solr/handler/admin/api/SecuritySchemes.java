@@ -20,7 +20,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.function.Predicate;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.util.CommandOperation;
 import org.apache.solr.common.util.StrUtils;
@@ -37,38 +36,28 @@ final class SecuritySchemes {
   private SecuritySchemes() {}
 
   /**
-   * Validates {@code scheme} against the configured plugin and returns it. With MultiAuth, a
-   * missing scheme defaults to the only scheme listed in {@code section}, the stored plugin
-   * configuration, that {@code storesData} accepts.
+   * Validates {@code scheme} against the configured plugin and returns it. {@code schemePlugins}
+   * holds a MultiAuth plugin's per-scheme plugins, or is null for other plugins. With MultiAuth, a
+   * missing scheme defaults to the only scheme whose plugin is a {@code storeType}.
    */
-  static String resolve(
-      String scheme, boolean multiAuth, Map<String, Object> section, Predicate<String> storesData) {
-    if (multiAuth && StrUtils.isBlank(scheme)) {
-      List<String> candidates = schemeNames(section).stream().filter(storesData).toList();
+  static String resolve(String scheme, Map<String, ?> schemePlugins, Class<?> storeType) {
+    if (schemePlugins != null && StrUtils.isBlank(scheme)) {
+      List<String> candidates =
+          schemePlugins.entrySet().stream()
+              .filter(e -> storeType.isInstance(e.getValue()))
+              .map(Map.Entry::getKey)
+              .toList();
       if (candidates.size() == 1) {
         return candidates.getFirst();
       }
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST, "Missing required parameter 'scheme' for MultiAuth");
     }
-    if (!multiAuth && scheme != null) {
+    if (schemePlugins == null && scheme != null) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST, "Parameter 'scheme' only applies to MultiAuth");
     }
     return scheme;
-  }
-
-  private static List<String> schemeNames(Map<String, Object> section) {
-    if (section == null
-        || !(section.get(MultiAuthPlugin.PROPERTY_SCHEMES) instanceof List<?> schemes)) {
-      return List.of();
-    }
-    return schemes.stream()
-        .filter(s -> s instanceof Map<?, ?>)
-        .map(s -> ((Map<?, ?>) s).get(MultiAuthPlugin.PROPERTY_SCHEME))
-        .filter(String.class::isInstance)
-        .map(String.class::cast)
-        .toList();
   }
 
   /** Wraps the command data in the scheme map that MultiAuth plugins expect. */

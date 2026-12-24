@@ -772,12 +772,13 @@ public class AuthTool extends ToolBase {
       throws KeeperException, InterruptedException {
     var stat = new Stat();
     try {
-      byte[] existing = zkClient.getData(SOLR_SECURITY_CONF_PATH, null, stat);
-      if (!"{}".equals(new String(existing, StandardCharsets.UTF_8).trim())) {
+      String existing =
+          new String(zkClient.getData(SOLR_SECURITY_CONF_PATH, null, stat), StandardCharsets.UTF_8);
+      if (!"{}".equals(existing.trim())) {
         throw new IllegalStateException(
             "Security is already enabled. You can disable it with 'bin/solr auth disable'."
                 + " Existing security.json: \n"
-                + new String(existing, StandardCharsets.UTF_8));
+                + existing);
       }
       return stat;
     } catch (KeeperException.NoNodeException e) {
