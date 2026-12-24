@@ -20,16 +20,21 @@ import static org.hamcrest.CoreMatchers.containsString;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntPredicate;
 import org.apache.lucene.index.FilterLeafReader;
+import org.apache.lucene.index.IndexFileNames;
 import org.apache.lucene.index.LeafReaderContext;
 import org.apache.lucene.index.SegmentInfo;
 import org.apache.lucene.index.SegmentReader;
+import org.apache.lucene.store.IOContext;
 import org.apache.lucene.util.Version;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
@@ -64,6 +69,10 @@ import org.junit.Test;
  */
 public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
   private static final String CONFIG = "conf";
+  private static final String BASE_CONFIGSET = "cloud-minimal-inplace-updates";
+  private static final String CUSTOM_CHAIN_CONFIG = "custom_chain_conf";
+  private static final String CUSTOM_CHAIN = "mark-reindexed";
+  private static final String CHAIN_FIELD = "reindexed_by";
   private static final String SHARD = "shard1";
   private static final String INPLACE_FIELD = "inplace_updatable_int";
   private static final String UPDATED_DOC_ID = "0";
@@ -77,10 +86,42 @@ public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
 
   @BeforeClass
   public static void setupCluster() throws Exception {
-    configureCluster(2).addConfig(CONFIG, configset("cloud-minimal-inplace-updates")).configure();
+    configureCluster(2)
+        .addConfig(CONFIG, configset(BASE_CONFIGSET))
+        .addConfig(CUSTOM_CHAIN_CONFIG, configsetWithCustomChain())
+        .configure();
     segmentInfoMinVersionHandle =
         MethodHandles.privateLookupIn(SegmentInfo.class, MethodHandles.lookup())
             .findVarHandle(SegmentInfo.class, "minVersion", Version.class);
+  }
+
+  /**
+   * The base configset plus an update chain with a processor after the distributed one, which
+   * therefore runs on every replica and not only where a document is first received.
+   */
+  private static Path configsetWithCustomChain() throws Exception {
+    String customChain =
+        String.format(
+            Locale.ROOT,
+            """
+        <updateRequestProcessorChain name="%s">
+          <processor class="solr.DistributedUpdateProcessorFactory"/>
+          <processor class="solr.DefaultValueUpdateProcessorFactory">
+            <str name="fieldName">%s</str>
+            <str name="value">%s</str>
+          </processor>
+          <processor class="solr.RunUpdateProcessorFactory"/>
+        </updateRequestProcessorChain>
+        </config>""",
+            CUSTOM_CHAIN,
+            CHAIN_FIELD,
+            CUSTOM_CHAIN);
+    Path source = configset(BASE_CONFIGSET);
+    Path copy = createTempDir();
+    Files.copy(source.resolve("schema.xml"), copy.resolve("schema.xml"));
+    String solrConfig = Files.readString(source.resolve("solrconfig.xml"));
+    Files.writeString(copy.resolve("solrconfig.xml"), solrConfig.replace("</config>", customChain));
+    return copy;
   }
 
   @After
@@ -265,11 +306,7 @@ public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
   public void testPullReplicaCannotReindexButCanBeChecked() throws Exception {
     final String collection = "pull_guard";
     createCollectionWithOldSegments(collection, 1, 1);
-    Replica pull =
-        getCollectionState(collection)
-            .getSlice(SHARD)
-            .getReplicas(EnumSet.of(Replica.Type.PULL))
-            .get(0);
+    Replica pull = pullReplica(collection);
 
     SolrException e = expectThrows(SolrException.class, () -> upgradeIndex(pull));
     assertThat(e.getMessage(), containsString("is a PULL replica"));
@@ -280,6 +317,47 @@ public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
 
     NamedList<Object> rsp = upgradeIndex(pull, "checkOnly", "true");
     assertEquals("UPGRADE_NEEDED", rsp.get("upgradeStatus"));
+  }
+
+  @Test
+  public void testRequestedUpdateChainRunsOnAllReplicas() throws Exception {
+    final String collection = "custom_chain";
+    createCollectionWithDocs(collection, CUSTOM_CHAIN_CONFIG, 2, 0);
+    markSegmentsAsPreviousMajor(collection);
+
+    NamedList<Object> rsp = upgradeIndex(leader(collection), "update.chain", CUSTOM_CHAIN);
+    assertEquals("UPGRADE_SUCCESSFUL", rsp.get("upgradeStatus"));
+
+    cluster.getSolrClient().commit(collection);
+    for (Replica replica : replicas(collection)) {
+      assertEquals(
+          replica.getCoreName(),
+          NUM_DOCS,
+          query(replica, CHAIN_FIELD + ":" + CUSTOM_CHAIN).getResults().getNumFound());
+    }
+  }
+
+  /**
+   * After a soft commit, the follower's searcher no longer has the older segment, because the
+   * leader's re-adds replaced all its documents, but the follower's last commit still does.
+   */
+  @Test
+  public void testIndexIsNotUpgradedUntilCommitted() throws Exception {
+    final String collection = "soft_commit";
+    createCollectionWithOldSegments(collection, 2, 0);
+    Replica follower = follower(collection);
+    persistSegmentMinVersions(follower);
+    assertEquals("UPGRADE_SUCCESSFUL", upgradeIndex(leader(collection)).get("upgradeStatus"));
+    softCommit(follower);
+
+    NamedList<Object> rsp = upgradeIndex(follower, "checkOnly", "true");
+    assertEquals("UPGRADE_NEEDED", rsp.get("upgradeStatus"));
+    assertEquals(Boolean.FALSE, rsp.get("indexUpgraded"));
+
+    rsp = upgradeIndex(follower);
+    assertEquals("UPGRADE_SUCCESSFUL", rsp.get("upgradeStatus"));
+    assertEquals(0, rsp.get("numPasses"));
+    assertAllReplicasUpgraded(collection);
   }
 
   @Test
@@ -304,7 +382,12 @@ public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
 
   private void createCollectionWithDocs(String collection, int numNrt, int numPull)
       throws Exception {
-    CollectionAdminRequest.createCollection(collection, CONFIG, 1, numNrt, 0, numPull)
+    createCollectionWithDocs(collection, CONFIG, numNrt, numPull);
+  }
+
+  private void createCollectionWithDocs(String collection, String config, int numNrt, int numPull)
+      throws Exception {
+    CollectionAdminRequest.createCollection(collection, config, 1, numNrt, 0, numPull)
         .process(cluster.getSolrClient());
     cluster.waitForActiveCollection(collection, 1, numNrt + numPull);
 
@@ -318,11 +401,7 @@ public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
     cluster.getSolrClient().add(collection, docs);
     cluster.getSolrClient().commit(collection);
     if (numPull > 0) {
-      Replica pull =
-          getCollectionState(collection)
-              .getSlice(SHARD)
-              .getReplicas(EnumSet.of(Replica.Type.PULL))
-              .get(0);
+      Replica pull = pullReplica(collection);
       new TimeOut(REPLICATION_TIMEOUT_SECS, TimeUnit.SECONDS, TimeSource.NANO_TIME)
           .waitFor("PULL replica did not replicate the documents", () -> numDocs(pull) == NUM_DOCS);
     }
@@ -348,6 +427,36 @@ public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
           searcherRef.decref();
         }
       }
+    }
+  }
+
+  /**
+   * Rewrites the segment info files of a replica, so that its last commit reports the versions set
+   * by {@link #markSegmentsAsPreviousMajor}, which otherwise only exist in memory.
+   */
+  private void persistSegmentMinVersions(Replica replica) throws Exception {
+    try (SolrCore core =
+        cluster.getReplicaJetty(replica).getCoreContainer().getCore(replica.getCoreName())) {
+      core.withSearcher(
+          searcher -> {
+            for (LeafReaderContext ctx : searcher.getTopReaderContext().leaves()) {
+              SegmentInfo info =
+                  ((SegmentReader) FilterLeafReader.unwrap(ctx.reader())).getSegmentInfo().info;
+              info.dir.deleteFile(IndexFileNames.segmentFileName(info.name, "", "si"));
+              info.getCodec().segmentInfoFormat().write(info.dir, info, IOContext.DEFAULT);
+            }
+            return null;
+          });
+    }
+  }
+
+  private void softCommit(Replica replica) throws Exception {
+    try (SolrCore core =
+            cluster.getReplicaJetty(replica).getCoreContainer().getCore(replica.getCoreName());
+        SolrQueryRequestBase req = new SolrQueryRequestBase(core, new ModifiableSolrParams())) {
+      CommitUpdateCommand cmd = new CommitUpdateCommand(req, false);
+      cmd.softCommit = true;
+      core.getUpdateHandler().commit(cmd);
     }
   }
 
@@ -413,6 +522,13 @@ public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
       }
     }
     throw new AssertionError("No NRT follower in " + collection);
+  }
+
+  private Replica pullReplica(String collection) {
+    return getCollectionState(collection)
+        .getSlice(SHARD)
+        .getReplicas(EnumSet.of(Replica.Type.PULL))
+        .get(0);
   }
 
   private Replica leader(String collection) throws Exception {

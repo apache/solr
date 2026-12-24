@@ -52,15 +52,21 @@ import org.junit.Test;
 public class UpgradeCoreIndexActionTest extends SolrTestCaseJ4 {
   private static final int DOCS_PER_SEGMENT = 3;
   private static final String DV_FIELD = "dvonly_i_dvo";
+  private static final String UPDATE_LOG_PROP = "enable.update.log";
 
   private static VarHandle segmentInfoMinVersionHandle;
 
   @BeforeClass
   public static void beforeClass() throws Exception {
-    initCore("solrconfig-nomergepolicyfactory.xml", "schema.xml");
+    initCoreWithUpdateLog(true);
     segmentInfoMinVersionHandle =
         MethodHandles.privateLookupIn(SegmentInfo.class, MethodHandles.lookup())
             .findVarHandle(SegmentInfo.class, "minVersion", Version.class);
+  }
+
+  private static void initCoreWithUpdateLog(boolean enabled) throws Exception {
+    System.setProperty(UPDATE_LOG_PROP, Boolean.toString(enabled));
+    initCore("solrconfig-nomergepolicyfactory.xml", "schema.xml");
   }
 
   @Before
@@ -304,6 +310,36 @@ public class UpgradeCoreIndexActionTest extends SolrTestCaseJ4 {
       assertThat(e.getMessage(), containsString("read-only"));
     } finally {
       core.readOnly = false;
+    }
+  }
+
+  @Test
+  public void testCoreWithoutUpdateLogRejected() throws Exception {
+    deleteCore();
+    initCoreWithUpdateLog(false);
+    try {
+      final SolrCore core = h.getCore();
+      assertNull(core.getUpdateHandler().getUpdateLog());
+      final SegmentLayout layout = buildThreeSegments(core.getName());
+
+      // Nothing to reindex, so nothing to reject.
+      assertEquals("NO_UPGRADE_NEEDED", upgradeIndex(core.getName()).get("upgradeStatus"));
+
+      setMinVersionForSegments(
+          core, Set.of(layout.seg1), Version.fromBits(Version.LATEST.major - 1, 0, 0));
+      final Set<String> segmentsBefore = listSegmentNames(core);
+      SolrException e = assertThrows(SolrException.class, () -> upgradeIndex(core.getName()));
+      assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, e.code());
+      assertThat(e.getMessage(), containsString("has no update log"));
+      e = assertThrows(SolrException.class, () -> toggleMergePolicy(core.getName(), "enable"));
+      assertThat(e.getMessage(), containsString("has no update log"));
+      assertEquals(segmentsBefore, listSegmentNames(core));
+
+      assertEquals(
+          "UPGRADE_NEEDED", upgradeIndex(core.getName(), "checkOnly", "true").get("upgradeStatus"));
+    } finally {
+      deleteCore();
+      initCoreWithUpdateLog(true);
     }
   }
 

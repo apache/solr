@@ -893,6 +893,9 @@ PULL replicas and TLOG replicas other than the leader are rejected; they receive
 See <<Upgrading an Index in SolrCloud Mode>> below for upgrading a whole collection.
 * Indexes containing child/nested documents are not supported.
 * The core (and in SolrCloud, its collection) must not be read-only.
+* The core must have an xref:configuration-guide:commits-transaction-logs.adoc#transaction-log[update log].
+Without one, Solr cannot tell whether a document changed during the upgrade, so the action is rejected if there is anything to upgrade.
+Enabling the update log afterwards does not help documents indexed without it, because they have no `\_version_` value; reindex them from the original source instead.
 
 The core stays writable during the upgrade.
 Each re-added document carries the `\_version_` it was read with, and is dropped if the document was updated or deleted in the meantime, so concurrent updates always win.
@@ -974,7 +977,7 @@ One of `UPGRADE_SUCCESSFUL` or `NO_UPGRADE_NEEDED`, or `UPGRADE_NEEDED` with `ch
 On failure, an exception is thrown with error details.
 
 `indexUpgraded`::
-With `checkOnly=true`, whether the index contains no older-format segments.
+With `checkOnly=true`, whether the index, including its last hard commit, contains no older-format segments.
 
 === UPGRADEINDEX Examples
 
