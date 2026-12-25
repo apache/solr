@@ -31,9 +31,13 @@ public interface PrepareCoreRecoveryApi {
   @POST
   @Operation(
       summary = "Wait for a replica to reach the requested recovery state.",
+      description =
+          "Sends the request to the node hosting the receiving core, usually the shard leader."
+              + " The replica to check is identified separately by coreNodeName.",
       tags = {"cores"})
   AsyncJerseyResponse prepareCoreRecovery(
-      @Parameter(description = "The name of the core.", required = true) @PathParam("coreName")
+      @Parameter(description = "The name of the receiving core.", required = true)
+          @PathParam("coreName")
           String coreName,
       @Parameter(description = "The id to associate with the async task.") @QueryParam("async")
           String asyncId,

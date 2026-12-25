@@ -29,7 +29,9 @@ public interface RequestCoreRecoveryApi {
   @POST
   @Operation(
       summary = "Request recovery for a SolrCloud core.",
-      description = "Acknowledges dispatch of recovery. Recovery itself runs in the background.",
+      description =
+          "Acknowledges the request; recovery runs in the background and may be skipped during"
+              + " shutdown or when another recovery is queued.",
       tags = {"cores"})
   AsyncJerseyResponse requestCoreRecovery(
       @Parameter(description = "The name of the core.", required = true) @PathParam("coreName")

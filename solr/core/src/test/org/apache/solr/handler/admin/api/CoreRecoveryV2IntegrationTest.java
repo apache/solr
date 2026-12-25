@@ -74,13 +74,15 @@ public class CoreRecoveryV2IntegrationTest extends SolrCloudTestCase {
     prepare.setCoreNodeName("core_node1");
     prepare.setState("recovering");
     prepare.setAsync(prepareId);
-    assertEquals(404, expectThrows(RemoteSolrException.class, () -> prepare.process(client)).code());
+    assertEquals(
+        404, expectThrows(RemoteSolrException.class, () -> prepare.process(client)).code());
     assertEquals("notfound", new NodeApi.GetCommandStatus(prepareId).process(client).status);
 
     final String recoveryId = "missing-recovery-" + random().nextLong();
     final var recovery = new CoresApi.RequestCoreRecovery("missingCore");
     recovery.setAsync(recoveryId);
-    assertEquals(404, expectThrows(RemoteSolrException.class, () -> recovery.process(client)).code());
+    assertEquals(
+        404, expectThrows(RemoteSolrException.class, () -> recovery.process(client)).code());
     assertEquals("notfound", new NodeApi.GetCommandStatus(recoveryId).process(client).status);
   }
 
@@ -183,6 +185,26 @@ public class CoreRecoveryV2IntegrationTest extends SolrCloudTestCase {
     prepare.setAsync(prepId);
     assertEquals(prepId, prepare.process(client).requestId);
     waitForTask(client, prepId);
+
+    final String legacyPrepId = "legacy-prep-" + random().nextLong();
+    final var legacyPrepare =
+        new GenericSolrRequest(
+            SolrRequest.METHOD.GET,
+            "/admin/cores",
+            SolrRequest.SolrRequestType.ADMIN,
+            params(
+                "action",
+                "PREPRECOVERY",
+                "core",
+                replica.getCoreName(),
+                "coreNodeName",
+                replica.getName(),
+                "state",
+                "active",
+                "async",
+                legacyPrepId));
+    legacyPrepare.process(client);
+    waitForTask(client, legacyPrepId);
 
     final var recovery = new CoresApi.RequestCoreRecovery(replica.getCoreName());
     try (var recoveryLog =

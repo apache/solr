@@ -58,4 +58,18 @@ public class CoreRecoveryV2StandaloneTest extends SolrTestCaseJ4 {
     assertEquals(
         "notfound", new NodeApi.GetCommandStatus("standalone-recovery").process(client).status);
   }
+
+  @Test
+  public void testStandalonePreparationIsRejectedBeforeDispatch() throws Exception {
+    final var client = solrTestRule.getAdminClient();
+    final var request = new CoresApi.PrepareCoreRecovery(DEFAULT_TEST_CORENAME);
+    request.setCoreNodeName("replica1");
+    request.setState("active");
+    request.setAsync("standalone-preparation");
+    final var error = expectThrows(RemoteSolrException.class, () -> request.process(client));
+    assertEquals(400, error.code());
+    assertTrue(error.getMessage(), error.getMessage().contains("Only valid for SolrCloud"));
+    assertEquals(
+        "notfound", new NodeApi.GetCommandStatus("standalone-preparation").process(client).status);
+  }
 }

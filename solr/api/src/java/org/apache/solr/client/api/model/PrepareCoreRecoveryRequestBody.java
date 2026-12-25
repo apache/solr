@@ -22,11 +22,15 @@ import io.swagger.v3.oas.annotations.media.Schema;
 public class PrepareCoreRecoveryRequestBody {
   @JsonProperty
   @Schema(
-      description = "Node that hosts the specified replica. Required when checkLive is provided.")
+      description =
+          "Node that hosts the specified replica. Required when checkLive is provided;"
+              + " if supplied, it must match that replica's node.")
   public String nodeName;
 
   @JsonProperty
-  @Schema(description = "Replica core node name", requiredMode = Schema.RequiredMode.REQUIRED)
+  @Schema(
+      description = "Core node name of the replica whose state is checked.",
+      requiredMode = Schema.RequiredMode.REQUIRED)
   public String coreNodeName;
 
   @JsonProperty
@@ -36,9 +40,18 @@ public class PrepareCoreRecoveryRequestBody {
       allowableValues = {"active", "down", "recovering", "recovery_failed"})
   public String state;
 
-  @JsonProperty public Boolean checkLive;
+  @JsonProperty
+  @Schema(
+      description =
+          "If true, wait for the replica's node to be live; if false, wait for it to be absent"
+              + " from live nodes. If omitted, do not check liveness.")
+  public Boolean checkLive;
 
-  @JsonProperty public Boolean onlyIfLeader;
+  @JsonProperty
+  @Schema(description = "If true, require the receiving core to be the shard leader.")
+  public Boolean onlyIfLeader;
 
-  @JsonProperty public Boolean onlyIfLeaderActive;
+  @JsonProperty
+  @Schema(description = "If true, wait for the receiving core to be active.")
+  public Boolean onlyIfLeaderActive;
 }

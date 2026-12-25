@@ -23,6 +23,7 @@ import jakarta.inject.Inject;
 import java.lang.invoke.MethodHandles;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.solr.client.api.endpoint.PrepareCoreRecoveryApi;
 import org.apache.solr.client.api.model.AsyncJerseyResponse;
 import org.apache.solr.client.api.model.PrepareCoreRecoveryRequestBody;
@@ -66,7 +67,8 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
   @Override
   @PermissionName(CORE_EDIT_PERM)
   public AsyncJerseyResponse prepareCoreRecovery(
-      String coreName, String asyncId, PrepareCoreRecoveryRequestBody requestBody) throws Exception {
+      String coreName, String asyncId, PrepareCoreRecoveryRequestBody requestBody)
+      throws Exception {
     ensureRequiredParameterProvided(CORE, coreName);
     ensureRequiredRequestBodyProvided(requestBody);
     ensureRequiredParameterProvided("coreNodeName", requestBody.coreNodeName);
@@ -151,6 +153,7 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
       collectionName = core.getCoreDescriptor().getCloudDescriptor().getCollectionName();
       cloudDescriptor = core.getCoreDescriptor().getCloudDescriptor();
     }
+    final var invalidReplicaNode = new AtomicBoolean();
     try {
       coreContainer
           .getZkController()
@@ -191,8 +194,8 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
                     } else {
                       final String replicaNode = replica.getNodeName();
                       if (nodeName != null && !nodeName.equals(replicaNode)) {
-                        throw new SolrException(
-                            ErrorCode.BAD_REQUEST, "nodeName must identify the specified replica");
+                        invalidReplicaNode.set(true);
+                        return true;
                       }
                       live = n.contains(replicaNode);
                     }
@@ -286,6 +289,10 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
     } catch (TimeoutException | InterruptedException e) {
       throw new NotInClusterStateException(
           ErrorCode.SERVER_ERROR, "Timeout waiting for collection state.");
+    }
+    if (invalidReplicaNode.get()) {
+      throw new SolrException(
+          ErrorCode.BAD_REQUEST, "nodeName must identify the specified replica");
     }
   }
 }

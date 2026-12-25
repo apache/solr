@@ -46,12 +46,42 @@ Following are some v2 API URL paths and path prefixes, along with some of the op
 |`/api/c/\{collectionName}/shards/\{shardName}` |Delete a shard, force leader election
 |`/api/c/\{collectionName}/shards/\{shardName}/\{replicaName}` |Delete a replica.
 |`/api/cores` |Create a core.
-|`/api/cores/\{coreName}` |Reload, rename, delete, and unload a core.
+|`/api/cores/\{coreName}` |Reload, rename, delete, and unload a core; request or prepare recovery.
 |`/api/node` |Perform overseer operation, rejoin leader election.
 |`/api/cluster/nodes` |List live nodes.
 |`/api/cluster/properties` |List, get, set, and delete cluster properties.
 |`/api/cluster` |`POST` sets the cluster rate limiter.
 |===
+
+== Core recovery commands
+
+These SolrCloud commands are used by recovery and administrative workflows.
+Send each request to the node hosting the named core.
+With rule-based authorization, submitting a command requires `core-admin-edit`.
+
+`POST /api/cores/\{coreName}/request-recovery` asks the named core to start recovery and takes no request body.
+A successful response acknowledges the request; it does not mean that recovery has started or completed.
+For example, recovery may be skipped during shutdown or when another recovery is already queued.
+
+`POST /api/cores/\{coreName}/prep-recovery` waits for a replica in the receiving core's shard to reach the requested state.
+The receiving core is usually the shard leader; `coreNodeName` in the body identifies the replica being checked.
+For example:
+
+[source,bash]
+----
+curl -X POST 'http://localhost:8983/api/cores/books_shard1_replica_n1/prep-recovery' \
+  -H 'Content-Type: application/json' \
+  -d '{"coreNodeName":"core_node2","state":"recovering","nodeName":"node2:8983_solr","checkLive":true,"onlyIfLeader":true}'
+----
+
+The optional `checkLive` field controls whether the replica's node must be live (`true`), not live (`false`), or is not checked (omitted).
+When `checkLive` is supplied, `nodeName` is required and must match the replica's node.
+`onlyIfLeader` requires the receiving core to be the shard leader; `onlyIfLeaderActive` waits for that core to be active.
+Omitted boolean options do not enable these checks.
+
+For either command, supply an optional `async` request ID as a query parameter and poll `GET /api/node/commands/\{requestId}` on the same node; polling requires `core-admin-read`.
+The task records execution of the command, not whether recovery started or completed.
+The existing v1 actions and command-style v2 requests remain available.
 
 == Invocation Examples
 
