@@ -22,7 +22,6 @@ import static jakarta.ws.rs.core.HttpHeaders.CONTENT_TYPE;
 import static jakarta.ws.rs.core.MediaType.APPLICATION_JSON;
 import static org.apache.solr.common.params.CommonParams.WT;
 import static org.apache.solr.jersey.RequestContextKeys.SOLR_PARAMS;
-import static org.apache.solr.jersey.RequestContextKeys.SOLR_QUERY_REQUEST;
 
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerResponseContext;
@@ -31,16 +30,13 @@ import jakarta.ws.rs.container.ResourceInfo;
 import jakarta.ws.rs.core.Context;
 import java.io.IOException;
 import org.apache.solr.common.params.SolrParams;
-import org.apache.solr.handler.api.V2ApiUtils;
 import org.apache.solr.logging.DeprecationLog;
-import org.apache.solr.request.SolrQueryRequest;
 import org.glassfish.jersey.server.ExtendedUriInfo;
 import org.glassfish.jersey.server.model.ResourceMethod;
 
 /**
- * Overrides the response content-type based on the deprecated 'wt' parameter, else defaults it to
- * JSON unless the client sent an 'Accept' header. Endpoints that declare their own formats via
- * {@code Produces} are left alone.
+ * Defaults the response content-type to JSON, unless the client sent an 'Accept' header or the
+ * matched endpoint declares its own formats via {@code Produces}. The 'wt' parameter is ignored.
  */
 public class MediaTypeOverridingFilter implements ContainerResponseFilter {
 
@@ -59,8 +55,8 @@ public class MediaTypeOverridingFilter implements ContainerResponseFilter {
     if (wt != null && !"json".equals(wt) && !explicitAccept) {
       DeprecationLog.log(
           "v2-wt-param",
-          "The 'wt' request parameter is deprecated for v2 APIs and will be ignored in a future "
-              + "release; use the 'Accept' header instead.");
+          "The 'wt' request parameter has no effect on v2 API response format and is ignored; "
+              + "use the 'Accept' header instead.");
     }
 
     // Solr has historically ignored client/server error responses here, so maintain that
@@ -73,23 +69,9 @@ public class MediaTypeOverridingFilter implements ContainerResponseFilter {
       return;
     }
 
-    final String wtMediaType = V2ApiUtils.getMediaTypeFromWtParam(wtParams(requestContext), null);
-    if (wtMediaType != null) {
-      responseContext.getHeaders().putSingle(CONTENT_TYPE, wtMediaType);
-    } else if (!explicitAccept) {
+    if (!explicitAccept) {
       responseContext.getHeaders().putSingle(CONTENT_TYPE, APPLICATION_JSON);
     }
-  }
-
-  // Collection-scoped Jersey requests can be served without a local SolrQueryRequest.
-  private static SolrParams wtParams(ContainerRequestContext requestContext) {
-    final SolrQueryRequest solrQueryRequest =
-        (SolrQueryRequest) requestContext.getProperty(SOLR_QUERY_REQUEST);
-    final SolrParams params =
-        solrQueryRequest != null
-            ? solrQueryRequest.getParams()
-            : (SolrParams) requestContext.getProperty(SOLR_PARAMS);
-    return params == null ? SolrParams.of() : params;
   }
 
   private static boolean hasExplicitAccept(ContainerRequestContext requestContext) {
