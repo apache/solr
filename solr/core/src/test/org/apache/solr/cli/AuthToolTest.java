@@ -151,21 +151,24 @@ public class AuthToolTest extends SolrCloudTestCase {
   }
 
   @Test
-  public void testEnableAuthWritesLegacyFormatWhileNodesLackSupport() throws Exception {
+  public void testEnableAuthRefusesWhileNodesLackSupport() throws Exception {
     var zk = cluster.getZkClient();
+    zk.makePath(SOLR_SECURITY_CONF_PATH, "{}".getBytes(StandardCharsets.UTF_8), false);
     withoutMultiAuthSupport(
         node -> {
           byte[] policy =
               Utils.toJSON(
                   AuthTool.migrateBasicSecurityConfig(
                       LEGACY_BASIC_POLICY.getBytes(StandardCharsets.UTF_8), 1));
-          byte[] written = AuthTool.installBasicSecurityConfig(zk, policy);
-          assertArrayEquals(written, zk.getData(SOLR_SECURITY_CONF_PATH, null, null));
-          var config = new ObjectMapper().readTree(written);
-          assertFalse(config.has("formatVersion"));
-          assertEquals("solr.BasicAuthPlugin", config.at("/authentication/class").asText());
+          var e =
+              expectThrows(
+                  IllegalStateException.class,
+                  () -> AuthTool.installBasicSecurityConfig(zk, policy));
+          assertTrue(e.getMessage(), e.getMessage().contains(node));
+          assertTrue(e.getMessage(), e.getMessage().contains("Finish upgrading the cluster"));
           assertEquals(
-              "solr.RuleBasedAuthorizationPlugin", config.at("/authorization/class").asText());
+              "{}",
+              new String(zk.getData(SOLR_SECURITY_CONF_PATH, null, null), StandardCharsets.UTF_8));
         });
   }
 

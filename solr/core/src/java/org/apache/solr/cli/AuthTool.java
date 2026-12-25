@@ -329,6 +329,7 @@ public class AuthTool extends ToolBase {
 
       try (SolrZkClient zkClient = zkClient(zkHost)) {
         requireEmptySecurityConfig(zkClient);
+        requireMultiAuthSupport(zkClient);
       } catch (IllegalStateException e) {
         CLIO.out(e.getMessage());
         runtime.exit(1);
@@ -393,16 +394,9 @@ public class AuthTool extends ToolBase {
     }
     ((ObjectNode) userRoleNode).set(username, rolesNode);
     if (!params.updateIncludeFileOnly()) {
-      byte[] policy = mapper.writeValueAsBytes(securityJson1);
+      echoIfVerbose("Uploading following security.json: " + securityJson1.toPrettyString());
       try (SolrZkClient zkClient = zkClient(zkHost)) {
-        byte[] written = installBasicSecurityConfig(zkClient, policy);
-        if (!Arrays.equals(written, policy)) {
-          echo(
-              "Some live nodes do not support MultiAuth format version 2, so legacy Basic was"
-                  + " written. After upgrading them, run 'bin/solr auth migrate --confirm-upgraded'.");
-        }
-        echoIfVerbose(
-            "Uploaded following security.json: " + new String(written, StandardCharsets.UTF_8));
+        installBasicSecurityConfig(zkClient, mapper.writeValueAsBytes(securityJson1));
       } catch (IllegalStateException e) {
         CLIO.out(e.getMessage());
         runtime.exit(1);
@@ -742,30 +736,35 @@ public class AuthTool extends ToolBase {
         .build();
   }
 
-  /**
-   * Writes a single-Basic MultiAuth format version 2 policy, or its legacy layout while any live
-   * node lacks support for version 2. Returns the bytes written.
-   */
-  static byte[] installBasicSecurityConfig(SolrZkClient zkClient, byte[] policy)
+  /** Writes the MultiAuth format version 2 policy once every live node supports it. */
+  static void installBasicSecurityConfig(SolrZkClient zkClient, byte[] policy)
       throws KeeperException, InterruptedException {
     Stat original = requireEmptySecurityConfig(zkClient);
-    int nextVersion = original == null ? 0 : original.getVersion() + 1;
-    byte[] config =
-        nodesWithoutMultiAuthSupport(zkClient, Set.of()).isEmpty()
-            ? policy
-            : Utils.toJSON(rollbackBasicSecurityConfig(policy, nextVersion));
+    requireMultiAuthSupport(zkClient);
     try {
       if (original == null) {
-        zkClient.create(SOLR_SECURITY_CONF_PATH, config, CreateMode.PERSISTENT);
+        zkClient.create(SOLR_SECURITY_CONF_PATH, policy, CreateMode.PERSISTENT);
       } else {
-        zkClient.setData(SOLR_SECURITY_CONF_PATH, config, original.getVersion());
+        zkClient.setData(SOLR_SECURITY_CONF_PATH, policy, original.getVersion());
       }
     } catch (KeeperException.NodeExistsException | KeeperException.BadVersionException e) {
       // Another writer configured security between the check and this write.
       requireEmptySecurityConfig(zkClient);
       throw new IllegalStateException("security.json changed concurrently. Retry.", e);
     }
-    return config;
+  }
+
+  /** Refuses to enable authentication while a rolling upgrade is still in progress. */
+  private static void requireMultiAuthSupport(SolrZkClient zkClient)
+      throws KeeperException, InterruptedException {
+    var unsupported = nodesWithoutMultiAuthSupport(zkClient, Set.of());
+    if (!unsupported.isEmpty()) {
+      throw new IllegalStateException(
+          "Solr nodes "
+              + unsupported
+              + " do not support MultiAuth format version 2."
+              + " Finish upgrading the cluster before enabling authentication.");
+    }
   }
 
   static Stat requireEmptySecurityConfig(SolrZkClient zkClient)
