@@ -43,9 +43,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * V2 API for the v1 /admin/cores?action=requestsyncshard command.
+ * V2 API implementation for asking a core to sync its shard with the other replicas.
  *
- * <p>This API is equivalent to the v1 CoreAdmin 'requestSyncShard' command.
+ * <p>This API is equivalent to the v1 /admin/cores?action=REQUESTSYNCSHARD command.
  */
 public class RequestSyncShard extends CoreAdminAPIBase implements RequestSyncShardApi {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
@@ -63,7 +63,7 @@ public class RequestSyncShard extends CoreAdminAPIBase implements RequestSyncSha
   @PermissionName(CORE_EDIT_PERM)
   public AsyncJerseyResponse requestSyncShard(String coreName, String asyncId) throws Exception {
     ensureRequiredParameterProvided(CORE, coreName);
-    RequestBufferUpdates.validateCloudCoreWithUpdateLog(coreContainer, coreName);
+    validateCloudCoreWithUpdateLog(coreContainer, coreName);
 
     final var response = instantiateJerseyResponse(AsyncJerseyResponse.class);
     response.requestId = asyncId;
@@ -78,10 +78,20 @@ public class RequestSyncShard extends CoreAdminAPIBase implements RequestSyncSha
         });
   }
 
-  /** Retain the v1 missing-core behavior for existing callers. */
-  public AsyncJerseyResponse requestSyncShardFromV1(String coreName) throws Exception {
-    doSync(coreName, true);
-    return new AsyncJerseyResponse();
+  /**
+   * Handles a v1 REQUESTSYNCSHARD request.
+   *
+   * <p>v1 keeps its own behavior for a missing core: it logs an error and reports success.
+   */
+  public static void invokeWithV1Params(
+      CoreContainer coreContainer,
+      CoreAdminHandler.CoreAdminAsyncTracker coreAdminAsyncTracker,
+      SolrQueryRequest req,
+      SolrQueryResponse rsp)
+      throws Exception {
+    final String coreName = req.getParams().required().get(CORE);
+    final var api = new RequestSyncShard(req, rsp, coreContainer, coreAdminAsyncTracker);
+    api.doSync(coreName, true);
   }
 
   private void doSync(String cname, boolean allowMissing) throws Exception {
@@ -130,9 +140,10 @@ public class RequestSyncShard extends CoreAdminAPIBase implements RequestSyncSha
           throw new SolrException(SolrException.ErrorCode.SERVER_ERROR, "Sync Failed");
         }
       } else {
-        if (!allowMissing)
+        if (!allowMissing) {
           throw new SolrException(
               SolrException.ErrorCode.NOT_FOUND, "Core [" + cname + "] not found");
+        }
         log.error("Could not find core to call sync: {}", cname);
       }
     } finally {

@@ -41,10 +41,7 @@ public class CoreElectionV2StandaloneTest extends SolrTestCase {
   @Test
   public void testStandaloneRejoinRejectsV2WithoutChangingV1() throws Exception {
     final var client = solrTestRule.getAdminClient();
-    final var request = new NodeApi.RejoinLeaderElection();
-    request.setCollection("collection");
-    request.setCoreNodeName("core_node1");
-    request.setCore("core");
+    final var request = new CoresApi.RejoinLeaderElection("core");
     final var error = expectThrows(RemoteSolrException.class, () -> request.process(client));
     assertEquals(400, error.code());
     assertTrue(error.getMessage(), error.getMessage().contains("Only valid for SolrCloud"));

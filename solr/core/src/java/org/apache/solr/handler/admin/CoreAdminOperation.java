@@ -171,14 +171,9 @@ public enum CoreAdminOperation implements CoreAdminOp {
       }),
   REQUESTSYNCSHARD_OP(
       REQUESTSYNCSHARD,
-      it -> {
-        String coreName = it.req.getParams().required().get(CoreAdminParams.CORE);
-        var api =
-            new RequestSyncShard(
-                it.req, it.rsp, it.handler.coreContainer, it.handler.getCoreAdminAsyncTracker());
-        V2ApiUtils.squashIntoSolrResponseWithoutHeader(
-            it.rsp, api.requestSyncShardFromV1(coreName));
-      }),
+      it ->
+          RequestSyncShard.invokeWithV1Params(
+              it.handler.coreContainer, it.handler.getCoreAdminAsyncTracker(), it.req, it.rsp)),
 
   REQUESTBUFFERUPDATES_OP(
       REQUESTBUFFERUPDATES,
@@ -232,12 +227,7 @@ public enum CoreAdminOperation implements CoreAdminOp {
 
   REJOINLEADERELECTION_OP(
       REJOINLEADERELECTION,
-      it -> {
-        var api =
-            new RejoinLeaderElection(
-                it.req, it.rsp, it.handler.coreContainer, it.handler.getCoreAdminAsyncTracker());
-        V2ApiUtils.squashIntoSolrResponseWithoutHeader(it.rsp, api.rejoin(it.req.getParams()));
-      }),
+      it -> RejoinLeaderElection.invokeWithV1Params(it.handler.coreContainer, it.req)),
   BACKUPCORE_OP(BACKUPCORE, new BackupCoreOp()),
   RESTORECORE_OP(RESTORECORE, new RestoreCoreOp()),
   INSTALLCOREDATA_OP(INSTALLCOREDATA, new InstallCoreDataOp()),

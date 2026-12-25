@@ -46,8 +46,8 @@ Following are some v2 API URL paths and path prefixes, along with some of the op
 |`/api/c/\{collectionName}/shards/\{shardName}` |Delete a shard, force leader election
 |`/api/c/\{collectionName}/shards/\{shardName}/\{replicaName}` |Delete a replica.
 |`/api/cores` |Create a core.
-|`/api/cores/\{coreName}` |Reload, rename, delete, and unload a core. Request a shard sync.
-|`/api/node` |Perform an overseer operation, rejoin a shard leader election, and check the status of a core command.
+|`/api/cores/\{coreName}` |Reload, rename, delete, and unload a core. Request a shard sync, rejoin a shard leader election.
+|`/api/node` |Perform an overseer operation, and check the status of a core command.
 |`/api/cluster/nodes` |List live nodes.
 |`/api/cluster/properties` |List, get, set, and delete cluster properties.
 |`/api/cluster` |`POST` sets the cluster rate limiter.
@@ -58,7 +58,7 @@ Following are some v2 API URL paths and path prefixes, along with some of the op
 
 Send these requests to the SolrCloud node that hosts the target core.
 With rule-based authorization, both operations require `core-admin-edit`.
-If you used the old v2 commands, see the xref:upgrade-notes:major-changes-in-solr-11.adoc#v2-core-sync-and-rejoin[Solr 11 migration examples].
+If you used the old v2 commands, see the xref:upgrade-notes:major-changes-in-solr-10.adoc#v2-core-sync-and-rejoin[Solr 10 migration examples].
 
 === Request a shard sync
 
@@ -71,16 +71,14 @@ A completed sync task does not guarantee that every replica has recovered.
 
 === Rejoin a shard leader election
 
-Send `POST /api/node/rejoin-leader-election` with the fields `collection`, `coreNodeName` and `core` in the JSON body.
-Use xref:deployment-guide:cluster-node-management.adoc#clusterstatus[cluster status] to identify the replica.
-For `coreNodeName`, use the replica's key in the shard's `replicas` map, such as `core_node2`.
-For `core`, use that replica's `core` value.
+Send `POST /api/cores/\{coreName}/rejoin-leader-election` with no request body.
+Use xref:deployment-guide:cluster-node-management.adoc#clusterstatus[cluster status] to find the replica's `core` value.
 The replica must be eligible to lead the shard.
+For asynchronous execution, pass `async` as a query parameter.
 
-The optional `rejoinAtHead` field defaults to `false`.
+The optional `rejoinAtHead` query parameter defaults to `false`.
 Set it to `true` to request a place at the front of the queue behind the current leader.
 This does not guarantee leadership.
-For asynchronous execution, include `async` in the JSON body.
 
 === Check an asynchronous request
 

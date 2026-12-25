@@ -64,7 +64,7 @@ public class CoreElectionSyncV2PermissionTest extends SolrCloudTestCase {
     for (String[] example :
         new String[][] {
           {"/cores/missingCore/request-sync-shard", "{}", "404"},
-          {"/node/rejoin-leader-election", "{}", "400"}
+          {"/cores/missingCore/rejoin-leader-election", "{}", "404"}
         }) {
       assertEquals(example[0], 403, execute(example, "reader").code());
       // Editor gets through authorization to the resource's own missing-input/core validation.

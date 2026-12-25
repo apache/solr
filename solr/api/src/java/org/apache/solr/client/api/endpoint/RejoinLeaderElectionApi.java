@@ -17,21 +17,30 @@
 package org.apache.solr.client.api.endpoint;
 
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.parameters.RequestBody;
+import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.QueryParam;
 import org.apache.solr.client.api.model.AsyncJerseyResponse;
-import org.apache.solr.client.api.model.RejoinLeaderElectionRequestBody;
 
-@Path("/node/rejoin-leader-election")
+@Path("/cores/{coreName}/rejoin-leader-election")
 public interface RejoinLeaderElectionApi {
   @POST
   @Operation(
-      summary = "Rejoin the leader election for a core.",
+      summary = "Request that a core rejoin its shard leader election.",
       description = "Requires a SolrCloud replica that participates in shard leader elections.",
-      tags = {"node"})
+      tags = {"cores"})
   AsyncJerseyResponse rejoinLeaderElection(
-      @RequestBody(description = "Leader election parameters", required = true)
-          RejoinLeaderElectionRequestBody requestBody)
+      @Parameter(description = "The name of the core.", required = true) @PathParam("coreName")
+          String coreName,
+      @Parameter(
+              description =
+                  "Request a place at the front of the election queue, behind the current"
+                      + " leader. Defaults to false.")
+          @QueryParam("rejoinAtHead")
+          Boolean rejoinAtHead,
+      @Parameter(description = "The id to associate with the async task.") @QueryParam("async")
+          String asyncId)
       throws Exception;
 }

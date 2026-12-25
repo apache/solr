@@ -30,7 +30,6 @@ import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.cloud.Replica;
-import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.util.TimeOut;
@@ -38,8 +37,8 @@ import org.junit.After;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
-/** Exercises the migrated core command routes. */
-public class CoreElectionSyncV2IntegrationTest extends SolrCloudTestCase {
+/** Tests for the v2 {@link RequestSyncShard} API. */
+public class RequestSyncShardAPITest extends SolrCloudTestCase {
 
   @BeforeClass
   public static void setupCluster() throws Exception {
@@ -161,95 +160,6 @@ public class CoreElectionSyncV2IntegrationTest extends SolrCloudTestCase {
     assertEquals(400, oldCommand.code());
   }
 
-  @Test
-  public void testRejoinLeaderElectionIsRouted() throws Exception {
-    for (String[] example :
-        new String[][] {
-          {"{}", "collection"},
-          {"{\"collection\":\"coll\"}", "coreNodeName"},
-          {"{\"collection\":\"coll\",\"coreNodeName\":\"node\"}", "core"}
-        }) {
-      final var error =
-          expectThrows(
-              RemoteSolrException.class,
-              () ->
-                  request("/node/rejoin-leader-election", example[0])
-                      .process(cluster.getSolrClient()));
-      assertEquals(400, error.code());
-      assertTrue(error.getMessage(), error.getMessage().contains(example[1]));
-    }
-  }
-
-  @Test
-  public void testRejoinLeaderElectionWithValidFields() throws Exception {
-    final String collection = "v2RejoinElection";
-    CollectionAdminRequest.createCollection(collection, "conf", 1, 1)
-        .process(cluster.getSolrClient());
-    cluster.waitForActiveCollection(collection, 1, 1);
-    final var replica = getCollectionState(collection).getSlice("shard1").getLeader();
-    final var client = cluster.getReplicaJetty(replica).getSolrClient();
-    final var zkClient = cluster.getZkClient();
-    final String electionPath = ZkStateReader.getShardLeadersElectPath(collection, "shard1");
-    final var before = zkClient.getChildren(electionPath, null);
-    assertEquals(1, before.size());
-    final String oldCommandBody =
-        "{\"rejoin-leader-election\":{\"collection\":\""
-            + collection
-            + "\",\"coreNodeName\":\""
-            + replica.getName()
-            + "\",\"core\":\""
-            + replica.getCoreName()
-            + "\"}}";
-    assertEquals(
-        400,
-        expectThrows(
-                RemoteSolrException.class, () -> request("/node", oldCommandBody).process(client))
-            .code());
-    assertEquals(before, zkClient.getChildren(electionPath, null));
-    final var request = new NodeApi.RejoinLeaderElection();
-    request.setCoreNodeName(replica.getName());
-    request.setCore(replica.getCoreName());
-    request.setCollection("differentCollection");
-    assertRejoinRejected(client, request, 400);
-    assertEquals(before, zkClient.getChildren(electionPath, null));
-    request.setCollection(collection);
-    request.setCoreNodeName("differentCoreNode");
-    assertRejoinRejected(client, request, 400);
-    assertEquals(before, zkClient.getChildren(electionPath, null));
-    request.setCoreNodeName(replica.getName());
-    request.setCore("missingCore");
-    assertRejoinRejected(client, request, 404);
-    assertEquals(before, zkClient.getChildren(electionPath, null));
-
-    request.setCore(replica.getCoreName());
-    assertNotNull(request.process(client));
-    final var afterSync = zkClient.getChildren(electionPath, null);
-    assertEquals(1, afterSync.size());
-    assertNotEquals(before, afterSync);
-
-    final String id = "rejoin-" + random().nextLong();
-    request.setRejoinAtHead(true);
-    request.setAsync(id);
-    assertEquals(id, request.process(client).requestId);
-    waitForTask(client, id);
-    final var afterAsync = zkClient.getChildren(electionPath, null);
-    assertEquals(1, afterAsync.size());
-    assertNotEquals(afterSync, afterAsync);
-    cluster.waitForActiveCollection(collection, 1, 1);
-  }
-
-  private static void assertRejoinRejected(
-      SolrClient client, NodeApi.RejoinLeaderElection request, int status) throws Exception {
-    assertEquals(
-        status, expectThrows(RemoteSolrException.class, () -> request.process(client)).code());
-    final String id = "invalid-rejoin-" + random().nextLong();
-    request.setAsync(id);
-    assertEquals(
-        status, expectThrows(RemoteSolrException.class, () -> request.process(client)).code());
-    assertEquals("notfound", new NodeApi.GetCommandStatus(id).process(client).status);
-    request.setAsync(null);
-  }
-
   private static Replica createPullReplica(String collection) throws Exception {
     CollectionAdminRequest.createCollection(collection, "conf", 1, 1, 0, 1)
         .process(cluster.getSolrClient());
@@ -281,37 +191,6 @@ public class CoreElectionSyncV2IntegrationTest extends SolrCloudTestCase {
     assertEquals(400, error.code());
     assertTrue(error.getMessage(), error.getMessage().contains("has no update log"));
     assertEquals("notfound", new NodeApi.GetCommandStatus(id).process(client).status);
-  }
-
-  @Test
-  public void testRejoinLeaderElectionRejectsPullReplica() throws Exception {
-    final String collection = "v2RejoinPull";
-    final var replica = createPullReplica(collection);
-    final var client = cluster.getReplicaJetty(replica).getSolrClient();
-    final var zkClient = cluster.getZkClient();
-    final String electionPath = ZkStateReader.getShardLeadersElectPath(collection, "shard1");
-    final var before = zkClient.getChildren(electionPath, null);
-    assertEquals(1, before.size());
-
-    final var request = new NodeApi.RejoinLeaderElection();
-    request.setCollection(collection);
-    request.setCoreNodeName(replica.getName());
-    request.setCore(replica.getCoreName());
-    final var error = expectThrows(RemoteSolrException.class, () -> request.process(client));
-    assertEquals(400, error.code());
-    assertTrue(
-        error.getMessage(), error.getMessage().contains("does not participate in elections"));
-    assertEquals(before, zkClient.getChildren(electionPath, null));
-
-    final String id = "rejoin-pull-" + random().nextLong();
-    request.setAsync(id);
-    final var asyncError = expectThrows(RemoteSolrException.class, () -> request.process(client));
-    assertEquals(400, asyncError.code());
-    assertTrue(
-        asyncError.getMessage(),
-        asyncError.getMessage().contains("does not participate in elections"));
-    assertEquals("notfound", new NodeApi.GetCommandStatus(id).process(client).status);
-    assertEquals(before, zkClient.getChildren(electionPath, null));
   }
 
   private static V2Request request(String path, String payload) {
