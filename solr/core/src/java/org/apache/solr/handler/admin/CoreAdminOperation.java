@@ -152,13 +152,9 @@ public enum CoreAdminOperation implements CoreAdminOp {
 
   REQUESTRECOVERY_OP(
       REQUESTRECOVERY,
-      it -> {
-        String coreName = it.req.getParams().required().get(CoreAdminParams.CORE);
-        var api =
-            new RequestCoreRecovery(
-                it.req, it.rsp, it.handler.coreContainer, it.handler.getCoreAdminAsyncTracker());
-        V2ApiUtils.squashIntoSolrResponseWithoutHeader(it.rsp, api.recover(coreName));
-      }),
+      it ->
+          RequestCoreRecovery.invokeWithV1Params(
+              it.handler.coreContainer, it.handler.getCoreAdminAsyncTracker(), it.req, it.rsp)),
   REQUESTSYNCSHARD_OP(REQUESTSYNCSHARD, new RequestSyncShardOp()),
 
   REQUESTBUFFERUPDATES_OP(

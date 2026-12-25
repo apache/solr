@@ -18,14 +18,11 @@
 package org.apache.solr.handler.admin;
 
 import org.apache.solr.handler.admin.api.PrepareCoreRecovery;
-import org.apache.solr.handler.api.V2ApiUtils;
 
 class PrepRecoveryOp implements CoreAdminHandler.CoreAdminOp {
   @Override
   public void execute(CoreAdminHandler.CallInfo it) throws Exception {
-    var api =
-        new PrepareCoreRecovery(
-            it.req, it.rsp, it.handler.coreContainer, it.handler.getCoreAdminAsyncTracker());
-    V2ApiUtils.squashIntoSolrResponseWithoutHeader(it.rsp, api.prepareFromV1(it.req.getParams()));
+    PrepareCoreRecovery.invokeWithV1Params(
+        it.handler.coreContainer, it.handler.getCoreAdminAsyncTracker(), it.req, it.rsp);
   }
 }

@@ -28,6 +28,7 @@ import org.apache.solr.common.SolrException.ErrorCode;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.handler.admin.CoreAdminHandler;
+import org.apache.solr.handler.api.V2ApiUtils;
 import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
@@ -58,6 +59,11 @@ public class RequestCoreRecovery extends CoreAdminAPIBase implements RequestCore
     if (!coreContainer.isZooKeeperAware()) {
       throw new SolrException(ErrorCode.BAD_REQUEST, "Only valid for SolrCloud");
     }
+    try (SolrCore core = coreContainer.getCore(coreName)) {
+      if (core == null) {
+        throw new SolrException(ErrorCode.NOT_FOUND, "Unable to locate core " + coreName);
+      }
+    }
 
     final var response = instantiateJerseyResponse(AsyncJerseyResponse.class);
     response.requestId = asyncId;
@@ -71,6 +77,17 @@ public class RequestCoreRecovery extends CoreAdminAPIBase implements RequestCore
 
   public AsyncJerseyResponse recover(String coreName) {
     return recover(coreName, ErrorCode.BAD_REQUEST);
+  }
+
+  /** Handles the v1 action after its outer handler has processed async submission. */
+  public static void invokeWithV1Params(
+      CoreContainer coreContainer,
+      CoreAdminHandler.CoreAdminAsyncTracker tracker,
+      SolrQueryRequest req,
+      SolrQueryResponse rsp) {
+    final String coreName = req.getParams().required().get(CORE);
+    final var api = new RequestCoreRecovery(req, rsp, coreContainer, tracker);
+    V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, api.recover(coreName));
   }
 
   private AsyncJerseyResponse recover(String coreName, ErrorCode missingCoreCode) {

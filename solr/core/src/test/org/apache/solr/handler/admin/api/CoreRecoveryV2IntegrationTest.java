@@ -67,6 +67,24 @@ public class CoreRecoveryV2IntegrationTest extends SolrCloudTestCase {
   }
 
   @Test
+  public void testMissingCoreIsRejectedBeforeAsyncSubmission() throws Exception {
+    final var client = cluster.getJettySolrRunners().getFirst().getSolrClient();
+    final String prepareId = "missing-prep-" + random().nextLong();
+    final var prepare = new CoresApi.PrepareCoreRecovery("missingCore");
+    prepare.setCoreNodeName("core_node1");
+    prepare.setState("recovering");
+    prepare.setAsync(prepareId);
+    assertEquals(404, expectThrows(RemoteSolrException.class, () -> prepare.process(client)).code());
+    assertEquals("notfound", new NodeApi.GetCommandStatus(prepareId).process(client).status);
+
+    final String recoveryId = "missing-recovery-" + random().nextLong();
+    final var recovery = new CoresApi.RequestCoreRecovery("missingCore");
+    recovery.setAsync(recoveryId);
+    assertEquals(404, expectThrows(RemoteSolrException.class, () -> recovery.process(client)).code());
+    assertEquals("notfound", new NodeApi.GetCommandStatus(recoveryId).process(client).status);
+  }
+
+  @Test
   public void testPrepareRecoveryRequiresValidStateAndReplica() throws Exception {
     final String collection = "v2RecoveryValidation";
     CollectionAdminRequest.createCollection(collection, "conf", 1, 1)

@@ -121,30 +121,6 @@ public abstract class CoreAdminAPIBase extends JerseyResource {
     return solrJerseyResponse;
   }
 
-  /** Run a core task without sharing the HTTP response with an asynchronous worker. */
-  protected <T extends SolrJerseyResponse> T runCoreTask(
-      T acknowledgement, String coreName, String taskId, String action, Callable<T> work)
-      throws Exception {
-    try {
-      MDCLoggingContext.setCoreName(coreName);
-      TraceUtils.setDbInstance(req, coreName);
-      if (taskId == null) return work.call();
-      Callable<SolrQueryResponse> task =
-          () -> {
-            T result = work.call();
-            SolrQueryResponse taskResponse = new SolrQueryResponse();
-            V2ApiUtils.squashIntoSolrResponseWithoutHeader(taskResponse, result);
-            return taskResponse;
-          };
-      coreAdminAsyncTracker.submitAsyncTask(
-          new CoreAdminHandler.CoreAdminAsyncTracker.TaskObject(
-              taskId, action, isExpensive(), task));
-      return acknowledgement;
-    } finally {
-      if (rsp != null) rsp.setHttpCaching(false);
-    }
-  }
-
   /**
    * Run a core task without sharing the HTTP response with an asynchronous worker.
    *

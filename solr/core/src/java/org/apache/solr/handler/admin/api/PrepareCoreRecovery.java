@@ -37,6 +37,7 @@ import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.handler.admin.CoreAdminHandler;
+import org.apache.solr.handler.api.V2ApiUtils;
 import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
@@ -65,7 +66,7 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
   @Override
   @PermissionName(CORE_EDIT_PERM)
   public AsyncJerseyResponse prepareCoreRecovery(
-      String coreName, PrepareCoreRecoveryRequestBody requestBody) throws Exception {
+      String coreName, String asyncId, PrepareCoreRecoveryRequestBody requestBody) throws Exception {
     ensureRequiredParameterProvided(CORE, coreName);
     ensureRequiredRequestBodyProvided(requestBody);
     ensureRequiredParameterProvided("coreNodeName", requestBody.coreNodeName);
@@ -80,12 +81,17 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
     }
     if (!coreContainer.isZooKeeperAware())
       throw new SolrException(ErrorCode.BAD_REQUEST, "Only valid for SolrCloud");
+    try (SolrCore core = coreContainer.getCore(coreName)) {
+      if (core == null) {
+        throw new SolrException(ErrorCode.NOT_FOUND, "core not found: " + coreName);
+      }
+    }
     final var response = instantiateJerseyResponse(AsyncJerseyResponse.class);
-    response.requestId = requestBody.async;
+    response.requestId = asyncId;
     return runCoreTask(
         response,
         coreName,
-        requestBody.async,
+        asyncId,
         "preprecovery",
         () -> {
           prepare(coreName, requestBody, false);
@@ -104,6 +110,17 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
     body.onlyIfLeaderActive = params.getBool("onlyIfLeaderActive");
     prepare(params.get(CORE, ""), body, true);
     return new AsyncJerseyResponse();
+  }
+
+  /** Handles the v1 action after its outer handler has processed async submission. */
+  public static void invokeWithV1Params(
+      CoreContainer coreContainer,
+      CoreAdminHandler.CoreAdminAsyncTracker tracker,
+      SolrQueryRequest req,
+      SolrQueryResponse rsp)
+      throws Exception {
+    final var api = new PrepareCoreRecovery(req, rsp, coreContainer, tracker);
+    V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, api.prepareFromV1(req.getParams()));
   }
 
   private void prepare(String cname, PrepareCoreRecoveryRequestBody body, boolean legacy)

@@ -17,6 +17,7 @@
 package org.apache.solr.client.api.endpoint;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
@@ -31,5 +32,9 @@ public interface RequestCoreRecoveryApi {
       description = "Acknowledges dispatch of recovery. Recovery itself runs in the background.",
       tags = {"cores"})
   AsyncJerseyResponse requestCoreRecovery(
-      @PathParam("coreName") String coreName, @QueryParam("async") String asyncId) throws Exception;
+      @Parameter(description = "The name of the core.", required = true) @PathParam("coreName")
+          String coreName,
+      @Parameter(description = "The id to associate with the async task.") @QueryParam("async")
+          String asyncId)
+      throws Exception;
 }

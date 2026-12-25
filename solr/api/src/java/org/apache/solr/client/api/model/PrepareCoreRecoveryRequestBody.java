@@ -41,6 +41,4 @@ public class PrepareCoreRecoveryRequestBody {
   @JsonProperty public Boolean onlyIfLeader;
 
   @JsonProperty public Boolean onlyIfLeaderActive;
-
-  @JsonProperty public String async;
 }

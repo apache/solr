@@ -17,10 +17,12 @@
 package org.apache.solr.client.api.endpoint;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.QueryParam;
 import org.apache.solr.client.api.model.AsyncJerseyResponse;
 import org.apache.solr.client.api.model.PrepareCoreRecoveryRequestBody;
 
@@ -31,7 +33,10 @@ public interface PrepareCoreRecoveryApi {
       summary = "Wait for a replica to reach the requested recovery state.",
       tags = {"cores"})
   AsyncJerseyResponse prepareCoreRecovery(
-      @PathParam("coreName") String coreName,
+      @Parameter(description = "The name of the core.", required = true) @PathParam("coreName")
+          String coreName,
+      @Parameter(description = "The id to associate with the async task.") @QueryParam("async")
+          String asyncId,
       @RequestBody(description = "Recovery preparation parameters", required = true)
           PrepareCoreRecoveryRequestBody requestBody)
       throws Exception;
