@@ -17,17 +17,18 @@
 
 package org.apache.solr.handler.admin.api;
 
-import static org.apache.solr.common.cloud.ZkStateReader.CORE_NAME_PROP;
-
+import java.time.Duration;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import org.apache.solr.client.solrj.RemoteSolrException;
+import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.CoresApi;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.NodeApi;
-import org.apache.solr.update.DefaultSolrCoreState;
-import org.apache.solr.util.LogListener;
+import org.apache.solr.common.util.TimeSource;
+import org.apache.solr.util.TimeOut;
 import org.junit.Test;
 
 public class RequestCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
@@ -61,20 +62,37 @@ public class RequestCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
         .process(cluster.getSolrClient());
     cluster.waitForActiveCollection(collection, 1, 1);
     final var replica = getCollectionState(collection).getSlice("shard1").getLeader();
-    final var client = cluster.getReplicaJetty(replica).getSolrClient();
-    final var recovery = new CoresApi.RequestCoreRecovery(replica.getCoreName());
-    try (var recoveryLog =
-        LogListener.info(DefaultSolrCoreState.class).substring("Running recovery")) {
-      assertNull(recovery.process(client).requestId);
-      final var event = recoveryLog.getQueue().poll(30, TimeUnit.SECONDS);
-      assertNotNull("Recovery worker did not start", event);
-      assertEquals(replica.getCoreName(), event.getContextData().getValue(CORE_NAME_PROP));
+    final var jetty = cluster.getReplicaJetty(replica);
+    try (var core = jetty.getCoreContainer().getCore(replica.getCoreName())) {
+      final var lock = (ReentrantLock) core.getSolrCoreState().getRecoveryLock();
+      assertRecoveryDispatched(jetty.getSolrClient(), core.getName(), lock, null);
+      assertRecoveryDispatched(
+          jetty.getSolrClient(), core.getName(), lock, "recovery-" + random().nextLong());
+    }
+  }
+
+  private static void assertRecoveryDispatched(
+      SolrClient client, String coreName, ReentrantLock lock, String asyncId) throws Exception {
+    final var recovery = new CoresApi.RequestCoreRecovery(coreName);
+    if (asyncId != null) recovery.setAsync(asyncId);
+
+    // Hold this core's recovery lock so even a fast worker stays observable. The command
+    // should complete while DefaultSolrCoreState's background recovery is still waiting.
+    assertTrue("Recovery lock is busy", lock.tryLock(30, TimeUnit.SECONDS));
+    try {
+      assertFalse("Unexpected recovery already waiting", lock.hasQueuedThreads());
+      assertEquals(asyncId, recovery.process(client).requestId);
+      if (asyncId != null) waitForTask(client, asyncId);
+      new TimeOut(Duration.ofSeconds(30), TimeSource.NANO_TIME)
+          .waitFor("No recovery queued for " + coreName, lock::hasQueuedThreads);
+    } finally {
+      lock.unlock();
     }
 
-    // Task completion acknowledges the request, independent of background recovery.
-    final String id = "recovery-" + random().nextLong();
-    recovery.setAsync(id);
-    assertEquals(id, recovery.process(client).requestId);
-    waitForTask(client, id);
+    // Let the worker leave the critical section before the next request or cluster teardown.
+    new TimeOut(Duration.ofSeconds(30), TimeSource.NANO_TIME)
+        .waitFor(
+            "Recovery still running for " + coreName,
+            () -> !lock.hasQueuedThreads() && !lock.isLocked());
   }
 }
