@@ -13,5 +13,21 @@
         "forwardCredentials": false
       }
     ]
+  },
+  "authorization": {
+    "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+    "schemes": [
+      {
+        "scheme": "basic",
+        "class": "solr.RuleBasedAuthorizationPlugin",
+        "user-role": {
+          "admin": ["admin"]
+        }
+      }
+    ],
+    "permissions": [
+      {"name": "security-read", "role": "admin"},
+      {"name": "security-edit", "role": "admin"}
+    ]
   }
 }

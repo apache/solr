@@ -101,7 +101,8 @@ public class SecureExampleTest extends SolrCatsTestCase {
         .get()
         .assertStatus(200)
         .assertContains("\"admin\"")
-        .assertNotContains("\"solr\"");
+        // The template's "solr" user must be gone; "realm":"solr" is expected.
+        .assertNotContains("\"solr\":");
 
     for (int port : List.of(ports().solr(), ports().solr2())) {
       https(port, "/solr/techproducts/select?q=*:*&rows=0&shards.info=true")

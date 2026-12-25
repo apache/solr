@@ -30,36 +30,47 @@ See xref:cli/solr-auth.adoc[Enabling Basic Authentication] for details.
 Alternatively, you can create the `security.json` file manually.
 This file and where to put it is described in detail in the section xref:authentication-and-authorization-plugins.adoc#configuring-security-json[Configuring security.json].
 
-For Basic authentication, `security.json` must have an `authentication` block which defines the class being used for authentication.
-Usernames and passwords could be added when the file is created, or can be added later with the Authentication API, described below.
-
-An example `security.json` showing `authentication` and `authorization` blocks is shown below to show how authentication and authorization plugins can work together:
+For manual setup, here is a `security.json` with one named Basic scheme.
+Solr reads the authentication and authorization settings for that scheme from the two entries named `basic`.
 
 [source,json]
 ----
 {
-"authentication":{ <1>
-   "blockUnknown": true, <2>
-   "class":"solr.BasicAuthPlugin",
-   "credentials":{"solr":"IV0EHq1OnNrj6gvRCwvFwTrZ1+z1oBbnQdiVC3otuq0= Ndd7LKvVBAaZIF0QAVi1ekCfAJXr1GGfLtRUXhgrF8c="}, <3>
-   "realm":"My Solr users", <4>
-   "forwardCredentials": false <5>
-},
-"authorization":{
-   "class":"solr.RuleBasedAuthorizationPlugin",
-   "permissions":[{"name":"security-edit",
-      "role":"admin"}],
-   "user-role":{"solr":"admin"}
-}}
+  "formatVersion": 2,
+  "authentication": {
+    "class": "solr.MultiAuthPlugin",
+    "schemes": [
+      {
+        "scheme": "basic", <1>
+        "class": "solr.BasicAuthPlugin",
+        "blockUnknown": true, <2>
+        "credentials": {"solr": "IV0EHq1OnNrj6gvRCwvFwTrZ1+z1oBbnQdiVC3otuq0= Ndd7LKvVBAaZIF0QAVi1ekCfAJXr1GGfLtRUXhgrF8c="}, <3>
+        "realm": "My Solr users", <4>
+        "forwardCredentials": false <5>
+      }
+    ]
+  },
+  "authorization": {
+    "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+    "schemes": [
+      {
+        "scheme": "basic",
+        "class": "solr.RuleBasedAuthorizationPlugin",
+        "user-role": {"solr": "admin"}
+      }
+    ],
+    "permissions": [{"name": "security-edit", "role": "admin"}]
+  }
+}
 ----
 
 There are several options defined in this example:
 
-<1> The first block defines the authentication plugin to be used and its parameters.
-<2> The parameter `"blockUnknown":true` means that unauthenticated requests are not allowed to pass through.
-<3> A user called 'solr', with a password `'SolrRocks'`, in the encoded format detailed above, has been defined.
-<4> We override the `realm` property to display another text on the login prompt.
-<5> The parameter `"forwardCredentials":false` means we let Solr's PKI authentication handle distributed request instead of forwarding the Basic Auth header.
+<1> The `basic` scheme defines which plugin handles Basic authentication.
+<2> The parameter `"blockUnknown":true` requires authentication.
+<3> A user called 'solr', with a password `'SolrRocks'`, is defined using <<Password Encoding>>.
+<4> The `realm` property sets the text shown in the login prompt.
+<5> The parameter `"forwardCredentials":false` lets Solr use PKI authentication for distributed requests.
 
 Save your settings to a file called `security.json` locally.
 If you are using Solr in standalone installation, you should put this file in `$SOLR_HOME`.
@@ -147,28 +158,9 @@ For un-authenticated, non-AJAX requests the `MultiAuthPlugin` returns all availa
 `WWW-Authenticate` headers, if no plugin is configured to use `"blockUnknown": false`. Otherwise,
 the request is delegated to the first plugin that has set `blockUnknown` to `false`.
 
-=== Special Case for Basic Scheme
-
-A special case exists for the authentication scheme `Basic`. Some browser applications like the new UI
-may support multiple authentication options, but the `Basic` scheme in the `WWW-Authenticate` header
-triggers automatically a credentials prompt if received in the browser. For the scenario where the
-`Basic` scheme is used in combination with the `solr.BasicAuthPlugin`, the plugin maps the scheme
-to `xBasic` for AJAX requests, suppressing this way the prompt. For non-AJAX requests, this is not
-the case. The `BasicAuthPlugin` expects clients to continue using the `Basic` scheme in the
-`Authorization`header.
-
-In case you are using a web client that provides its own sign-in mask for the basic authentication
-and don't want to show the browser prompt you have the following options:
-- Configure `MultiAuthPlugin` with `BasicAuthPlugin` and scheme `xBasic`, so that it does not send
-  `WWW-Authenticate` header with `Basic` scheme (which triggers the browser prompt). This
-  configuration is supported starting with Solr 10.
-- Send the `X-Requested-With` header with `XMLHttpRequest` as value to let the `BasicAuthPlugin`
-  think it is an AJAX request (if it isn't already). This disables multiple authentication challenges
-  for unauthorized requests, but it is supported for all Solr versions.
-- Write a custom `AuthenticationPlugin` and use a custom scheme that is supported by your clients.
-
-If using basic authentication in combination with the new UI, it is recommended to use
-`MultiAuthPlugin`, even if you only have `BasicAuthPlugin` enabled.
+MultiAuth returns HTTP 401 for an `Authorization` header with an unsupported scheme, even when a configured plugin sets `blockUnknown` to `false`.
+Legacy Basic authentication can treat a request with a different scheme as anonymous when `blockUnknown` is `false`.
+After migrating, omit the `Authorization` header for requests that should be treated as anonymous.
 
 == Editing Basic Authentication Plugin Configuration
 
@@ -307,7 +299,8 @@ curl --user solr:SolrRocks 'http://localhost:8983/api/cluster/security/authentic
 
 === Edit Plugin Configuration Using the MultiAuthPlugin
 
-When using the `MultiAuthPlugin`, you need to wrap the command data with a single-keyed object that identifies the `scheme`.
+When using the `MultiAuthPlugin`, wrap the command data with a single-keyed object that identifies the `scheme`.
+If the only scheme is named `basic` and uses Basic authentication, the existing unwrapped Basic authentication commands also work.
 For instance, the `set-user` command for the `Basic` plugin would be:
 
 [source,json]
@@ -340,7 +333,8 @@ In addition to the `set-user`/`delete-user` commands above, Solr provides a reso
 This endpoint is not collection-specific, so users are created for the entire Solr cluster.
 
 When using `MultiAuthPlugin`, add a `scheme` query parameter naming the scheme the users belong to, as configured in its `schemes` list (e.g. `?scheme=basic`) - see <<Edit Plugin Configuration Using the MultiAuthPlugin>> above.
-The parameter is required with `MultiAuthPlugin`, and is rejected with a 400 error otherwise.
+If you omit the parameter, it defaults to the only scheme that uses `BasicAuthPlugin`, so a `basic` scheme alongside a JWT `bearer` scheme needs none.
+It is required when several schemes use `BasicAuthPlugin`, and is rejected with a 400 error for plugins other than `MultiAuthPlugin`.
 A scheme whose users don't live in `security.json`, such as JWT, returns 404, as does an authentication plugin other than `BasicAuthPlugin`.
 
 === List Users

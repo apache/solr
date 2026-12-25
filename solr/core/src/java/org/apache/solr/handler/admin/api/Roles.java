@@ -112,10 +112,13 @@ public class Roles extends AdminAPIBase implements AuthorizationRolesApi {
   /** Validates the scheme and that it stores role assignments, and returns the resolved scheme. */
   private String requireRoleStore(String scheme) {
     AuthorizationPlugin plugin = coreContainer.getAuthorizationPlugin();
-    scheme =
-        SecuritySchemes.resolve(scheme, plugin instanceof MultiAuthRuleBasedAuthorizationPlugin);
     if (plugin instanceof MultiAuthRuleBasedAuthorizationPlugin multiAuth) {
+      scheme =
+          SecuritySchemes.resolve(
+              scheme, multiAuth.getSchemePlugins(), RuleBasedAuthorizationPlugin.class);
       plugin = multiAuth.getPlugin(scheme);
+    } else {
+      scheme = SecuritySchemes.resolve(scheme, null, RuleBasedAuthorizationPlugin.class);
     }
     if (!(plugin instanceof RuleBasedAuthorizationPlugin)) {
       throw new SolrException(

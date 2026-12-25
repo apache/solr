@@ -22,6 +22,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -51,6 +52,9 @@ import org.eclipse.jetty.http.HttpHeader;
  */
 public class MultiAuthPlugin extends AuthenticationPlugin
     implements ConfigEditablePlugin, SpecProvider {
+  public static final int SECURITY_CONFIG_FORMAT_VERSION = 2;
+  public static final String PROPERTY_FORMAT_VERSION = "formatVersion";
+  public static final String BASIC_SCHEME = "basic";
   public static final String PROPERTY_SCHEMES = "schemes";
   public static final String PROPERTY_SCHEME = "scheme";
   public static final String AUTHORIZATION_HEADER = "Authorization";
@@ -59,8 +63,9 @@ public class MultiAuthPlugin extends AuthenticationPlugin
   private static final String UNKNOWN_SCHEME = "";
 
   private final Map<String, AuthenticationPlugin> pluginMap = new LinkedHashMap<>();
+  private List<String> challenges = List.of();
+  private List<String> browserChallenges = List.of();
   private final Map<String, String> realms = new LinkedHashMap<>();
-  private final List<String> WWWAuthenticateHeaders = new ArrayList<>();
   private final ResourceLoader loader;
   // the first of our plugins that allows anonymous requests
   private AuthenticationPlugin allowsUnknown = null;
@@ -108,6 +113,33 @@ public class MultiAuthPlugin extends AuthenticationPlugin
     return madeChanges;
   }
 
+  /** Whether {@code config} wraps exactly one scheme, named {@value #BASIC_SCHEME}. */
+  public static boolean hasSingleBasicScheme(Map<?, ?> config) {
+    return config.get(PROPERTY_SCHEMES) instanceof List<?> schemes
+        && schemes.size() == 1
+        && schemes.getFirst() instanceof Map<?, ?> scheme
+        && scheme.get(PROPERTY_SCHEME) instanceof String name
+        && BASIC_SCHEME.equalsIgnoreCase(name);
+  }
+
+  static Map<String, Object> schemeEditData(CommandOperation command, boolean legacyBasic) {
+    if (legacyBasic) {
+      Object payload = command.getCommandData();
+      boolean unwrapped =
+          switch (command.name) {
+            case "delete-user" -> payload instanceof String || payload instanceof List<?>;
+            case "set-user", "set-property", "set-user-role" ->
+                payload instanceof Map<?, ?> map
+                    && map.values().stream().noneMatch(Map.class::isInstance);
+            default -> false;
+          };
+      if (unwrapped) {
+        return Map.of(BASIC_SCHEME, payload);
+      }
+    }
+    return command.getDataMap();
+  }
+
   private static Map<String, Object> withoutScheme(final Map<String, Object> data) {
     Map<String, Object> updatedData = new HashMap<>(data);
     updatedData.remove(PROPERTY_SCHEME);
@@ -139,7 +171,7 @@ public class MultiAuthPlugin extends AuthenticationPlugin
       }
       initPluginForScheme((Map<String, Object>) s);
     }
-    initWWWAuthenticateHeaders();
+    initChallenges();
   }
 
   protected void initPluginForScheme(Map<String, Object> schemeMap) {
@@ -163,6 +195,9 @@ public class MultiAuthPlugin extends AuthenticationPlugin
     }
 
     AuthenticationPlugin pluginForScheme = loader.newInstance(clazz, AuthenticationPlugin.class);
+    if (realm != null && pluginForScheme instanceof BasicAuthPlugin) {
+      schemeConfig.put(BasicAuthPlugin.PROPERTY_REALM, realm);
+    }
     pluginForScheme.init(schemeConfig);
     pluginMap.put(scheme.toLowerCase(Locale.ROOT), pluginForScheme);
 
@@ -175,18 +210,36 @@ public class MultiAuthPlugin extends AuthenticationPlugin
     }
   }
 
-  private void initWWWAuthenticateHeaders() {
-    for (String scheme : pluginMap.keySet()) {
-      String realm = realms.get(scheme);
-      String realmStr = realm == null ? "" : " realm=\"" + realm + "\"";
-      WWWAuthenticateHeaders.add(scheme + realmStr);
+  /**
+   * Builds one challenge per scheme. Browser scripts get the {@code basic} scheme announced as
+   * {@code xBasic}, so they can show their own sign-in form instead of the browser's prompt.
+   */
+  private void initChallenges() {
+    var plain = new ArrayList<String>();
+    var browser = new ArrayList<String>();
+    pluginMap.forEach(
+        (scheme, plugin) -> {
+          String realm = realms.get(scheme);
+          String realmStr = realm == null ? "" : " realm=\"" + realm + "\"";
+          plain.add(scheme + realmStr);
+          boolean basic = BASIC_SCHEME.equals(scheme) && plugin instanceof BasicAuthPlugin;
+          browser.add((basic ? BasicAuthPlugin.BROWSER_SCHEME : scheme) + realmStr);
+        });
+    challenges = List.copyOf(plain);
+    browserChallenges = List.copyOf(browser);
+  }
+
+  private void addWWWAuthenticateHeaders(HttpServletRequest request, HttpServletResponse response) {
+    var selected =
+        BasicAuthPlugin.suppressesBrowserPrompt(request) ? browserChallenges : challenges;
+    for (String challenge : selected) {
+      response.addHeader(HttpHeader.WWW_AUTHENTICATE.asString(), challenge);
     }
   }
 
-  private void addWWWAuthenticateHeaders(HttpServletResponse response) {
-    for (String wwwAuthHeader : WWWAuthenticateHeaders) {
-      response.addHeader(HttpHeader.WWW_AUTHENTICATE.asString(), wwwAuthHeader);
-    }
+  /** Returns the configured plugins keyed by lower-case scheme name, in configuration order. */
+  public Map<String, AuthenticationPlugin> getSchemePlugins() {
+    return Collections.unmodifiableMap(pluginMap);
   }
 
   /** Returns the plugin configured for the given scheme, or null. */
@@ -216,7 +269,8 @@ public class MultiAuthPlugin extends AuthenticationPlugin
     final String authHeader = request.getHeader(AUTHORIZATION_HEADER);
     if (authHeader == null) {
       // no Authorization header but if it's an AJAX request, forward to the default scheme so it
-      // can handle it otherwise, send to the first plugin that allows blockUnknown = false
+      // can handle it otherwise, send to the first plugin that allows blockUnknown = false.
+      // Other browser scripts (fetch) still get every scheme's challenge to choose from.
       final AuthenticationPlugin plugin =
           BasicAuthPlugin.isAjaxRequest(request)
               ? pluginMap.values().iterator().next()
@@ -226,7 +280,7 @@ public class MultiAuthPlugin extends AuthenticationPlugin
         pluginInRequest.set(plugin);
         result = plugin.doAuthenticate(request, response, filterChain);
       } else {
-        addWWWAuthenticateHeaders(response);
+        addWWWAuthenticateHeaders(request, response);
         response.sendError(ErrorCode.UNAUTHORIZED.code, "No Authorization header");
       }
       return result;
@@ -242,7 +296,7 @@ public class MultiAuthPlugin extends AuthenticationPlugin
     }
 
     if (plugin == null) {
-      addWWWAuthenticateHeaders(response);
+      addWWWAuthenticateHeaders(request, response);
       response.sendError(
           ErrorCode.UNAUTHORIZED.code, "Authorization scheme '" + scheme + "' not supported!");
       return false;
@@ -299,9 +353,11 @@ public class MultiAuthPlugin extends AuthenticationPlugin
   @Override
   public Map<String, Object> edit(Map<String, Object> latestConf, List<CommandOperation> commands) {
     boolean madeChanges = false;
+    boolean legacyBasic =
+        pluginMap.get(BASIC_SCHEME) instanceof BasicAuthPlugin && hasSingleBasicScheme(latestConf);
 
     for (CommandOperation c : commands) {
-      Map<String, Object> dataMap = c.getDataMap();
+      Map<String, Object> dataMap = schemeEditData(c, legacyBasic);
       // expect the "scheme" wrapper map around the actual command data
       if (dataMap == null || dataMap.size() != 1) {
         throw new SolrException(

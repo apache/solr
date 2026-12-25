@@ -17,8 +17,11 @@
 package org.apache.solr.security;
 
 import static org.apache.solr.security.MultiAuthPlugin.applyEditCommandToSchemePlugin;
+import static org.apache.solr.security.MultiAuthPlugin.hasSingleBasicScheme;
+import static org.apache.solr.security.MultiAuthPlugin.schemeEditData;
 
 import java.security.Principal;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -60,10 +63,10 @@ public class MultiAuthRuleBasedAuthorizationPlugin extends RuleBasedAuthorizatio
     }
 
     List<Object> schemeList = (List<Object>) o;
-    if (schemeList.size() < 2) {
+    if (schemeList.isEmpty()) {
       throw new SolrException(
           SolrException.ErrorCode.SERVER_ERROR,
-          "Invalid config: " + getClass().getName() + " requires at least two schemes!");
+          "Invalid config: " + getClass().getName() + " requires at least one scheme!");
     }
 
     for (Object s : schemeList) {
@@ -97,6 +100,11 @@ public class MultiAuthRuleBasedAuthorizationPlugin extends RuleBasedAuthorizatio
     pluginMap.put(scheme.toLowerCase(Locale.ROOT), pluginForScheme);
   }
 
+  /** Returns the configured plugins keyed by lower-case scheme name, in configuration order. */
+  public Map<String, RuleBasedAuthorizationPluginBase> getSchemePlugins() {
+    return Collections.unmodifiableMap(pluginMap);
+  }
+
   /** Returns the plugin configured for the given scheme, or null. */
   public RuleBasedAuthorizationPluginBase getPlugin(String scheme) {
     return pluginMap.get(scheme.toLowerCase(Locale.ROOT));
@@ -123,6 +131,9 @@ public class MultiAuthRuleBasedAuthorizationPlugin extends RuleBasedAuthorizatio
   @Override
   public Map<String, Object> edit(Map<String, Object> latestConf, List<CommandOperation> commands) {
     boolean madeChanges = false;
+    boolean legacyBasic =
+        pluginMap.get(MultiAuthPlugin.BASIC_SCHEME) instanceof RuleBasedAuthorizationPlugin
+            && hasSingleBasicScheme(latestConf);
     for (CommandOperation c : commands) {
 
       // just let the base class handle permission commands
@@ -135,7 +146,8 @@ public class MultiAuthRuleBasedAuthorizationPlugin extends RuleBasedAuthorizatio
         continue;
       }
 
-      Map<String, Object> dataMap = c.getDataMap();
+      Map<String, Object> dataMap =
+          schemeEditData(c, legacyBasic && "set-user-role".equals(c.name));
       // expect the "scheme" wrapper map around the actual command data
       if (dataMap == null || dataMap.size() != 1) {
         throw new SolrException(

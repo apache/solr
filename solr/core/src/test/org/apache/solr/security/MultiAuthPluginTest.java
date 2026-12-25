@@ -384,6 +384,18 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void testSingleBasicSchemeIgnoresCase() {
+    for (String name : List.of("basic", "Basic", "BASIC")) {
+      assertTrue(
+          name,
+          MultiAuthPlugin.hasSingleBasicScheme(Map.of("schemes", List.of(Map.of("scheme", name)))));
+    }
+    assertFalse(
+        MultiAuthPlugin.hasSingleBasicScheme(
+            Map.of("schemes", List.of(Map.of("scheme", "bearer")))));
+  }
+
+  @Test
   public void testMultiAuthWithSinglePlugin() throws Exception {
     final String user = "admin";
     final String pass = "SolrRocks";
@@ -393,7 +405,7 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
 
     verifySecurityStatus(httpClient, baseUrl + authcPrefix, "/errorMessages", null, 5);
 
-    // Initialize security.json with a single plugin configured
+    // Configure a single Basic scheme for authentication and authorization
     String multiAuthPluginSecurityJson =
         Files.readString(
             TEST_PATH()
@@ -408,11 +420,158 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
     // verify "WWW-Authenticate" headers are returned
     verifyWWWAuthenticateHeaders(httpClient, baseUrl);
 
-    // Command that does not update anything in the current config
-    String command = "{ 'set-property': { 'basic': { 'blockUnknown': true } } }";
+    String addUser = "{ 'set-user': { 'basic': { 'reader': 'ReadOnly' } } }";
+    doHttpPost(httpClient, baseUrl + authcPrefix, addUser, user, pass, 200);
 
-    // verify that a single plugin configuration is allowed and works
-    doHttpPost(httpClient, baseUrl + authcPrefix, command, user, pass, 200);
+    String setRole = "{ 'set-user-role': { 'basic': { 'reader': ['reader'] } } }";
+    doHttpPost(httpClient, baseUrl + authzPrefix, setRole, user, pass, 200);
+    verifySecurityStatus(
+        httpClient,
+        baseUrl + authzPrefix,
+        "authorization/schemes[0]/user-role/reader",
+        new ExpectedValuePredicate(List.of("reader")),
+        5,
+        user,
+        pass);
+
+    doHttpPost(httpClient, baseUrl + authzPrefix, setRole, "reader", "ReadOnly", 403);
+
+    // A legacy username can be the same as the scheme. A password is a scalar, not a wrapper.
+    doHttpPost(
+        httpClient,
+        baseUrl + authcPrefix,
+        "{ 'set-user': { 'basic': 'LegacyBasicPassword', 'other': 'LegacyOtherPassword' } }",
+        user,
+        pass,
+        200);
+    doHttpPost(
+        httpClient,
+        baseUrl + authzPrefix,
+        "{ 'set-user-role': { 'basic': ['reader'] } }",
+        user,
+        pass,
+        200);
+    verifySecurityStatus(
+        httpClient,
+        baseUrl + authzPrefix,
+        "authorization/schemes[0]/user-role/basic",
+        new ExpectedValuePredicate(List.of("reader")),
+        5,
+        user,
+        pass);
+    doHttpPost(
+        httpClient,
+        baseUrl + authzPrefix,
+        "{ 'set-user-role': { 'basic': null } }",
+        user,
+        pass,
+        200);
+    verifySecurityStatus(
+        httpClient,
+        baseUrl + authzPrefix,
+        "authorization/schemes[0]/user-role/basic",
+        null,
+        5,
+        user,
+        pass);
+    doHttpPost(
+        httpClient,
+        baseUrl + authcPrefix,
+        "{ 'set-property': { 'blockUnknown': true } }",
+        user,
+        pass,
+        200);
+    doHttpPost(
+        httpClient,
+        baseUrl + authcPrefix,
+        "{ 'delete-user': ['basic', 'other'] }",
+        user,
+        pass,
+        200);
+    doHttpPost(httpClient, baseUrl + authzPrefix, setRole, "basic", "LegacyBasicPassword", 401);
+  }
+
+  @Test
+  public void testSingleBasicMultiAuthRejectsOtherSchemesWhenAnonymousAllowed() throws Exception {
+    var credentials =
+        Map.of(
+            "admin",
+            "orwp2Ghgj39lmnrZOTm7Qtre1VqHFDfwAEzr0ApbN3Y= Ju5osoAqOX8iafhWpPP01E5P+sg8tK8tHON7rCYZRRw=");
+    var authentication =
+        Map.of(
+            "class",
+            "solr.BasicAuthPlugin",
+            "realm",
+            "BasicRealm",
+            "blockUnknown",
+            false,
+            "credentials",
+            credentials);
+    var authorization =
+        Map.of(
+            "class",
+            "solr.RuleBasedAuthorizationPlugin",
+            "permissions",
+            List.of(Map.of("name", "security-read", "role", "admin")));
+    securityConfHandler.persistConf(
+        new SecurityConfHandler.SecurityConfig()
+            .setData(Map.of("authentication", authentication, "authorization", authorization)));
+    securityConfHandler.securityConfEdited();
+
+    var httpClient = jetty.getSolrClient().getHttpClient();
+    String baseUrl = buildUrl(jetty.getLocalPort());
+    String publicUrl = baseUrl + CommonParams.SYSTEM_INFO_PATH;
+    assertEquals(200, httpClient.GET(publicUrl).getStatus());
+    assertEquals(
+        200,
+        httpClient
+            .newRequest(publicUrl)
+            .headers(h -> h.add("Authorization", "Bearer test"))
+            .send()
+            .getStatus());
+
+    securityConfHandler.persistConf(
+        new SecurityConfHandler.SecurityConfig()
+            .setData(
+                Map.of(
+                    "authentication",
+                    Map.of(
+                        "class",
+                        "solr.MultiAuthPlugin",
+                        "schemes",
+                        List.of(
+                            Map.of(
+                                "class",
+                                "solr.BasicAuthPlugin",
+                                "scheme",
+                                "basic",
+                                "realm",
+                                "BasicRealm",
+                                "blockUnknown",
+                                false,
+                                "credentials",
+                                credentials))),
+                    "authorization",
+                    Map.of(
+                        "class", "solr.MultiAuthRuleBasedAuthorizationPlugin",
+                        "schemes",
+                            List.of(
+                                Map.of(
+                                    "class",
+                                    "solr.RuleBasedAuthorizationPlugin",
+                                    "scheme",
+                                    "basic")),
+                        "permissions", authorization.get("permissions")))));
+    securityConfHandler.securityConfEdited();
+
+    assertEquals(200, httpClient.GET(publicUrl).getStatus());
+    var unsupported =
+        httpClient.newRequest(publicUrl).headers(h -> h.add("Authorization", "Bearer test")).send();
+    assertEquals(401, unsupported.getStatus());
+    assertEquals(
+        List.of("basic realm=\"BasicRealm\""),
+        unsupported.getHeaders().getValuesList("WWW-Authenticate"));
+    assertEquals(401, httpClient.GET(baseUrl + authcPrefix).getStatus());
   }
 
   @Test
@@ -481,7 +640,7 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
 
       // In case of BasicAuthPlugin, xBasic should be returned if AJAX request sent and handled by
       // BasicAuthPlugin
-      String expectedScheme = "xBasic realm=\"solr\"";
+      String expectedScheme = "xBasic realm=\"basicRealm\"";
       assertEquals(
           "Mapped xBasic challenge expected from first plugin which is BasicAuthPlugin",
           expectedScheme,
@@ -489,6 +648,45 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
     } catch (Exception e) {
       throw new RuntimeException(e);
     }
+  }
+
+  @Test
+  public void testBrowserFetchGetsXBasicChallengeForBasicScheme() throws Exception {
+    var httpClient = jetty.getSolrClient().getHttpClient();
+    String baseUrl = buildUrl(jetty.getLocalPort());
+
+    verifySecurityStatus(httpClient, baseUrl + authcPrefix, "/errorMessages", null, 5);
+
+    String multiAuthPluginSecurityJson =
+        Files.readString(
+            TEST_PATH().resolve("security").resolve("multi_auth_plugin_security.json"),
+            StandardCharsets.UTF_8);
+    securityConfHandler.persistConf(
+        new SecurityConfHandler.SecurityConfig()
+            .setData(Utils.fromJSONString(multiAuthPluginSecurityJson)));
+    securityConfHandler.securityConfEdited();
+
+    // A browser fetch() without credentials: every scheme is announced, but basic as xBasic so the
+    // browser does not show its own prompt.
+    var fetch =
+        httpClient
+            .newRequest(baseUrl + CommonParams.SYSTEM_INFO_PATH)
+            .headers(h -> h.add("Sec-Fetch-Dest", "empty").add("Sec-Fetch-Mode", "cors"))
+            .send();
+    assertEquals(401, fetch.getStatus());
+    List<String> challenges = fetch.getHeaders().getValuesList("WWW-Authenticate");
+    assertEquals(
+        List.of("xBasic realm=\"basicRealm\"", "mock realm=\"mockRealm\"", "mocknorealm"),
+        challenges);
+
+    // Other clients, such as curl or SolrJ, keep the standard Basic challenge.
+    var plain = httpClient.GET(baseUrl + CommonParams.SYSTEM_INFO_PATH);
+    assertEquals(401, plain.getStatus());
+    assertTrue(
+        plain
+            .getHeaders()
+            .getValuesList("WWW-Authenticate")
+            .contains("basic realm=\"basicRealm\""));
   }
 
   private int doHttpGetAnonymous(HttpClient httpClient, String url) throws IOException {

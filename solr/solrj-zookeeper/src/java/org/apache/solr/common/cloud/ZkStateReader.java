@@ -166,6 +166,8 @@ public class ZkStateReader implements SolrCloseable {
   /** Live node JSON property keys. */
   public static final String LIVE_NODE_SOLR_VERSION = "solrVersion";
 
+  public static final String LIVE_NODE_SECURITY_CONFIG_VERSIONS = "securityConfigVersions";
+
   public static final String LIVE_NODE_NODE_NAME = "nodeName";
   public static final String LIVE_NODE_ROLES = "roles";
 

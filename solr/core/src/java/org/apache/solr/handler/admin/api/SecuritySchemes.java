@@ -17,6 +17,7 @@
 package org.apache.solr.handler.admin.api;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.apache.solr.common.SolrException;
@@ -28,29 +29,38 @@ import org.apache.solr.security.MultiAuthPlugin;
 /**
  * Resolves the optional {@code scheme} parameter of the user and role APIs.
  *
- * <p>A scheme is required when the plugin is a multi-scheme one (MultiAuthPlugin or
- * MultiAuthRuleBasedAuthorizationPlugin) and must be omitted otherwise, so a resolved scheme is
- * non-null exactly when the plugin is multi-scheme.
+ * <p>With MultiAuth, a missing scheme defaults to the only configured scheme whose users or role
+ * mappings Solr stores, and is required when several do. Omit it for other plugins.
  */
 final class SecuritySchemes {
   private SecuritySchemes() {}
 
-  /** Validates {@code scheme} against whether the plugin is multi-scheme, and returns it. */
-  static String resolve(String scheme, boolean multiScheme) {
-    if (multiScheme && StrUtils.isBlank(scheme)) {
+  /**
+   * Validates {@code scheme} against the configured plugin and returns it. {@code schemePlugins}
+   * holds a MultiAuth plugin's per-scheme plugins, or is null for other plugins. With MultiAuth, a
+   * missing scheme defaults to the only scheme whose plugin is a {@code storeType}.
+   */
+  static String resolve(String scheme, Map<String, ?> schemePlugins, Class<?> storeType) {
+    if (schemePlugins != null && StrUtils.isBlank(scheme)) {
+      List<String> candidates =
+          schemePlugins.entrySet().stream()
+              .filter(e -> storeType.isInstance(e.getValue()))
+              .map(Map.Entry::getKey)
+              .toList();
+      if (candidates.size() == 1) {
+        return candidates.getFirst();
+      }
       throw new SolrException(
-          SolrException.ErrorCode.BAD_REQUEST,
-          "Missing required parameter 'scheme'; the configured plugin has multiple schemes");
+          SolrException.ErrorCode.BAD_REQUEST, "Missing required parameter 'scheme' for MultiAuth");
     }
-    if (!multiScheme && scheme != null) {
+    if (schemePlugins == null && scheme != null) {
       throw new SolrException(
-          SolrException.ErrorCode.BAD_REQUEST,
-          "Parameter 'scheme' only applies when the configured plugin has multiple schemes");
+          SolrException.ErrorCode.BAD_REQUEST, "Parameter 'scheme' only applies to MultiAuth");
     }
     return scheme;
   }
 
-  /** Wraps the command data in the scheme map that multi-scheme plugins expect. */
+  /** Wraps the command data in the scheme map that MultiAuth plugins expect. */
   static CommandOperation command(String name, String scheme, Object data) {
     return scheme == null
         ? new CommandOperation(name, data)
