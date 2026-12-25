@@ -53,20 +53,25 @@ Following are some v2 API URL paths and path prefixes, along with some of the op
 |`/api/cluster` |`POST` sets the cluster rate limiter.
 |===
 
+[[core-recovery]]
 == Core recovery commands
 
-These SolrCloud commands are used by recovery and administrative workflows.
-Send each request to the node hosting the named core.
+Send each request to the SolrCloud node hosting the named core.
 With rule-based authorization, submitting a command requires `core-admin-edit`.
+If you used the old v2 commands, see the xref:upgrade-notes:major-changes-in-solr-10.adoc#v2-core-recovery[core recovery migration notes].
+
+=== Request recovery
 
 `POST /api/cores/\{coreName}/request-recovery` asks the named core to start recovery and takes no request body.
-A successful response acknowledges the request; it does not mean that recovery has started or completed.
+A successful response acknowledges the request.
 For example, recovery may be skipped during shutdown or when another recovery is already queued.
+
+=== Prepare recovery
 
 `POST /api/cores/\{coreName}/prep-recovery` waits for a replica in the receiving core's shard to reach the requested state.
 The receiving core is usually the shard leader.
 The required body fields are `coreNodeName` (the replica ID in that shard) and `state` (`active`, `down`, `recovering` or `recovery_failed`).
-For example:
+This example asks the leader to wait for a live replica to enter the `recovering` state.
 
 [source,bash]
 ----
@@ -88,13 +93,18 @@ Any liveness check still applies.
 The separate option `onlyIfLeaderActive=true` waits for the receiving core to publish `active`.
 Both options default to false.
 
+If shutdown releases the wait before Solr observes a match, the synchronous request fails with HTTP 503.
+An asynchronous task in the same situation fails.
+
+=== Asynchronous requests
+
 Both commands reject standalone mode (HTTP 400) and a missing core (HTTP 404) before queuing work.
 For asynchronous execution, pass `async` as a query parameter and poll the returned `requestid` at `GET /api/node/commands/\{requestId}` on the same node.
 Polling requires `core-admin-read`.
 Task IDs do not survive a restart.
 If a check fails after submission, the task reports `failed`.
-The task records execution of the command, not whether recovery started or completed.
-The existing v1 actions and command-style v2 requests remain available.
+For `request-recovery`, a completed task confirms only that Solr processed the request.
+Check the replica's state separately to track recovery.
 
 == Invocation Examples
 

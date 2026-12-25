@@ -35,11 +35,7 @@ import org.apache.solr.response.SolrQueryResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * V2 API for the v1 /admin/cores?action=requestrecovery command.
- *
- * <p>This API is equivalent to the v1 CoreAdmin 'requestCoreRecovery' command.
- */
+/** Requests background recovery for a core. Also handles the v1 REQUESTRECOVERY action. */
 public class RequestCoreRecovery extends CoreAdminAPIBase implements RequestCoreRecoveryApi {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 

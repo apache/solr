@@ -49,8 +49,7 @@ import org.slf4j.LoggerFactory;
 /**
  * V2 API for waiting for a replica to reach a requested recovery state.
  *
- * <p>This API (POST /v2/cores/coreName/prep-recovery) is equivalent to the v1
- * /admin/cores?action=preprecovery command.
+ * <p>Also handles the v1 PREPRECOVERY action with its original validation and error codes.
  */
 public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCoreRecoveryApi {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
@@ -323,6 +322,14 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
       throw new NotInClusterStateException(
           ErrorCode.SERVER_ERROR, "Timeout waiting for collection state.");
     }
-    if (result.get() != null) result.get().requireSuccess(cname, legacy);
+    // ZkStateReader.close() also releases waitForState's latch, even without a match.
+    final WaitResult outcome = result.get();
+    if (outcome != null) {
+      outcome.requireSuccess(cname, legacy);
+    } else if (!legacy) {
+      throw new SolrException(
+          ErrorCode.SERVICE_UNAVAILABLE,
+          "State reader closed before recovery preparation completed for core " + cname);
+    }
   }
 }

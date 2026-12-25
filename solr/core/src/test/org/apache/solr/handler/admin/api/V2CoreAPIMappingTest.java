@@ -19,9 +19,7 @@ package org.apache.solr.handler.admin.api;
 
 import static org.apache.solr.common.params.CommonParams.ACTION;
 import static org.apache.solr.common.params.CoreAdminParams.CORE;
-import static org.apache.solr.common.params.CoreAdminParams.CORE_NODE_NAME;
 
-import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.handler.admin.CoreAdminHandler;
 import org.apache.solr.handler.admin.V2ApiMappingTest;
@@ -53,43 +51,7 @@ public class V2CoreAPIMappingTest extends V2ApiMappingTest<CoreAdminHandler> {
   @Override
   public void populateApiBag() {
     final CoreAdminHandler handler = getRequestHandler();
-    apiBag.registerObject(new RequestCoreRecoveryAPI(handler));
-    apiBag.registerObject(new PrepareCoreRecoveryAPI(handler));
     apiBag.registerObject(new RequestSyncShardAPI(handler));
-  }
-
-  @Test
-  public void testRequestCoreRecoveryAllParams() throws Exception {
-    final SolrParams v1Params =
-        captureConvertedV1Params("/cores/coreName", "POST", "{\"request-recovery\": {}}");
-
-    assertEquals("requestrecovery", v1Params.get(ACTION));
-    assertEquals("coreName", v1Params.get(CORE));
-  }
-
-  @Test
-  public void testPrepareCoreRecoveryAllParams() throws Exception {
-    final SolrParams v1Params =
-        captureConvertedV1Params(
-            "/cores/coreName",
-            "POST",
-            "{\"prep-recovery\": {"
-                + "\"nodeName\": \"someNodeName\", "
-                + "\"coreNodeName\": \"someCoreNodeName\", "
-                + "\"state\": \"someState\", "
-                + "\"checkLive\": true, "
-                + "\"onlyIfLeader\": true, "
-                + "\"onlyIfLeaderActive\": true "
-                + "}}");
-
-    assertEquals("preprecovery", v1Params.get(ACTION));
-    assertEquals("coreName", v1Params.get(CORE));
-    assertEquals("someNodeName", v1Params.get("nodeName"));
-    assertEquals("someCoreNodeName", v1Params.get(CORE_NODE_NAME));
-    assertEquals("someState", v1Params.get(ZkStateReader.STATE_PROP));
-    assertTrue(v1Params.getPrimitiveBool("checkLive"));
-    assertTrue(v1Params.getPrimitiveBool("onlyIfLeader"));
-    assertTrue(v1Params.getPrimitiveBool("onlyIfLeaderActive"));
   }
 
   @Test

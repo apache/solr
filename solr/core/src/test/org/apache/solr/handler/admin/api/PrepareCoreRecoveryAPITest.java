@@ -17,6 +17,7 @@
 
 package org.apache.solr.handler.admin.api;
 
+import java.util.Map;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
@@ -213,20 +214,23 @@ public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
     prepare.setNodeName(replica.getNodeName());
     prepare.setCheckLive(true);
     assertNotNull(prepare.process(client));
-    assertNotNull(
-        request(
-                "/cores/" + replica.getCoreName(),
-                "{\"prep-recovery\":{\"coreNodeName\":\""
-                    + replica.getName()
-                    + "\",\"nodeName\":\""
-                    + replica.getNodeName()
-                    + "\",\"state\":\"active\"}}")
-            .process(client));
 
     final String prepId = "prep-" + random().nextLong();
     prepare.setAsync(prepId);
     assertEquals(prepId, prepare.process(client).requestId);
     waitForTask(client, prepId);
+
+    assertRemovedCommand(
+        client,
+        replica.getCoreName(),
+        "prep-recovery",
+        Map.of(
+            "coreNodeName",
+            replica.getName(),
+            "nodeName",
+            replica.getNodeName(),
+            "state",
+            "active"));
   }
 
   @Test

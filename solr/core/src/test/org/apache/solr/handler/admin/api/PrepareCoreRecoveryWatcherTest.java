@@ -134,9 +134,41 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
   }
 
   @Test
+  public void testReaderCloseWithoutMatchReturnsUnavailable() throws Exception {
+    closeReaderWithoutMatch();
+    final var error = prepareFailure();
+    assertEquals(503, error.code());
+    assertTrue(error.getMessage(), error.getMessage().contains("State reader closed"));
+  }
+
+  @Test
+  public void testReaderCloseWithoutMatchFailsAsyncTask() throws Exception {
+    closeReaderWithoutMatch();
+    assertAsyncFailure("State reader closed");
+  }
+
+  private void closeReaderWithoutMatch() throws Exception {
+    final var collection = mock(DocCollection.class);
+    // The replica is absent. ZkStateReader.close() releases the latch without a matching callback.
+    doAnswer(
+            invocation -> {
+              CollectionStatePredicate predicate = invocation.getArgument(3);
+              assertFalse(predicate.matches(Set.of(), collection));
+              return null;
+            })
+        .when(reader)
+        .waitForState(
+            eq("books"), anyLong(), eq(TimeUnit.MILLISECONDS), any(CollectionStatePredicate.class));
+  }
+
+  @Test
   public void testLeadershipLostBeforeAsyncExecution() throws Exception {
     body.onlyIfLeader = true;
     when(cloud.isLeader()).thenReturn(true, false);
+    assertAsyncFailure("not the leader");
+  }
+
+  private void assertAsyncFailure(String message) throws Exception {
     final var tracker = new CoreAdminAsyncTracker();
     try {
       final var api = new PrepareCoreRecovery(null, null, container, tracker);
@@ -146,7 +178,7 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
     }
     final var task = tracker.getAsyncRequestForStatus("queued");
     assertEquals("failed", task.getStatus());
-    assertTrue(task.getRspObject(), task.getRspObject().contains("not the leader"));
+    assertTrue(task.getRspObject(), task.getRspObject().contains(message));
   }
 
   private SolrException prepareFailure() {

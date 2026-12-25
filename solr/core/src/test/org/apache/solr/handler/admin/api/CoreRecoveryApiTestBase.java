@@ -18,8 +18,12 @@
 package org.apache.solr.handler.admin.api;
 
 import java.time.Duration;
+import java.util.Map;
+import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrClient;
+import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.NodeApi;
+import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.util.TimeOut;
@@ -30,6 +34,17 @@ public abstract class CoreRecoveryApiTestBase extends SolrCloudTestCase {
   @BeforeClass
   public static void setupCluster() throws Exception {
     configureCluster(2).addConfig("conf", configset("cloud-minimal")).configure();
+  }
+
+  protected static void assertRemovedCommand(
+      SolrClient client, String coreName, String command, Map<String, String> arguments) {
+    final var request =
+        new V2Request.Builder("/cores/" + coreName)
+            .withMethod(SolrRequest.METHOD.POST)
+            .withPayload(Map.of(command, arguments))
+            .build();
+    final var error = expectThrows(RemoteSolrException.class, () -> request.process(client));
+    assertEquals(command, 400, error.code());
   }
 
   protected static void waitForTask(SolrClient client, String id) throws Exception {

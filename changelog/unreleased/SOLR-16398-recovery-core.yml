@@ -1,5 +1,7 @@
-title: Migrate v2 core recovery commands to JAX-RS
-type: added
+title: >
+  Replace the v2 prep-recovery and request-recovery commands with dedicated core endpoints
+  and return HTTP 503 if shutdown ends a v2 preparation wait without a match.
+type: changed
 authors:
   - name: Nick Shanin
 links:

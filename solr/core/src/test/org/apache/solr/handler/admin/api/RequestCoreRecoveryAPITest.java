@@ -18,6 +18,7 @@
 package org.apache.solr.handler.admin.api;
 
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import org.apache.solr.client.solrj.RemoteSolrException;
@@ -69,6 +70,8 @@ public class RequestCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
       assertRecoveryDispatched(
           jetty.getSolrClient(), core.getName(), lock, "recovery-" + random().nextLong());
     }
+    assertRemovedCommand(
+        jetty.getSolrClient(), replica.getCoreName(), "request-recovery", Map.of());
   }
 
   private static void assertRecoveryDispatched(
