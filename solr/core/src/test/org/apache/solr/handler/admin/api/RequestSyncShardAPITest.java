@@ -26,6 +26,7 @@ import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.CoresApi;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.NodeApi;
+import org.apache.solr.client.solrj.request.ShardsApi;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.cloud.SolrCloudTestCase;
@@ -62,15 +63,42 @@ public class RequestSyncShardAPITest extends SolrCloudTestCase {
 
   @Test
   public void testRequestSyncShardRepairsFollower() throws Exception {
-    assertSyncRepairsGap("v2SyncCore", null);
+    assertSyncRepairsGap(
+        "v2SyncCore",
+        (leader, nodeClient) ->
+            assertNotNull(new CoresApi.RequestSyncShard(leader.getCoreName()).process(nodeClient)));
   }
 
   @Test
   public void testAsyncRequestSyncShardRepairsFollower() throws Exception {
-    assertSyncRepairsGap("v2AsyncSyncCore", "sync-" + random().nextLong());
+    final String asyncId = "sync-" + random().nextLong();
+    assertSyncRepairsGap(
+        "v2AsyncSyncCore",
+        (leader, nodeClient) -> {
+          final var request = new CoresApi.RequestSyncShard(leader.getCoreName());
+          request.setAsync(asyncId);
+          assertEquals(asyncId, request.process(nodeClient).requestId);
+          waitForTask(nodeClient, asyncId);
+        });
   }
 
-  private static void assertSyncRepairsGap(String collection, String asyncId) throws Exception {
+  /** Collection-level shard sync reaches this API through the v1 REQUESTSYNCSHARD action. */
+  @Test
+  public void testCollectionSyncShardRepairsFollower() throws Exception {
+    final String collection = "collectionSyncShard";
+    assertSyncRepairsGap(
+        collection,
+        (leader, nodeClient) ->
+            assertNotNull(
+                new ShardsApi.SyncShard(collection, "shard1").process(cluster.getSolrClient())));
+  }
+
+  private interface SyncTrigger {
+    void sync(Replica leader, SolrClient leaderNodeClient) throws Exception;
+  }
+
+  private static void assertSyncRepairsGap(String collection, SyncTrigger trigger)
+      throws Exception {
     CollectionAdminRequest.createCollection(collection, "conf", 1, 2)
         .process(cluster.getSolrClient());
     cluster.waitForActiveCollection(collection, 1, 2);
@@ -90,14 +118,7 @@ public class RequestSyncShardAPITest extends SolrCloudTestCase {
     assertTrue(hasLocalDocument(leader, "missing"));
     assertFalse(hasLocalDocument(follower, "missing"));
 
-    final var request = new CoresApi.RequestSyncShard(leader.getCoreName());
-    if (asyncId == null) {
-      assertNotNull(request.process(nodeClient));
-    } else {
-      request.setAsync(asyncId);
-      assertEquals(asyncId, request.process(nodeClient).requestId);
-      waitForTask(nodeClient, asyncId);
-    }
+    trigger.sync(leader, nodeClient);
     new TimeOut(Duration.ofSeconds(30), TimeSource.NANO_TIME)
         .waitFor(
             "Sync did not restore the missing document on " + follower.getCoreName(),
