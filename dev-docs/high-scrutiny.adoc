@@ -1,0 +1,58 @@
+= Flagging files as HIGH-SCRUTINY
+
+Some files deserve particularly high scrutiny in review: security code,
+performance-sensitive code, compatibility-sensitive and highly-referenced
+types (for example `NamedList`), the default configset, and shared test
+configs that are supposed to stay minimal.
+
+== How it works
+
+A file opts in with a marker in its own comment syntax, within the first
+100 lines, on one line:
+
+----
+HIGH-SCRUTINY: <why this file deserves extra review attention>
+----
+
+The marker lives in the file so the reason is visible to anyone editing
+it, in the place they are already reading. The marker is not the whole
+mechanism, though: prose in a file speaks to the editor, and the failures
+this targets happen at review time, when nobody has the file's header in
+front of them.
+
+`dev-tools/scripts/compileHighScrutinyList.py` therefore compiles the
+markers into the artifacts PR automation reads: the list in
+`dev-docs/high-scrutiny-files.txt`, with the reason for each entry, and
+the `high-scrutiny` block in `.github/labeler.yml`, whose globs flag
+any change touching a listed path with the label. The list also carries
+path rules for directories where every file deserves scrutiny (the
+shipped configsets, the shared collection1 test configuration, the
+security package). The markers are the single source of truth; the list
+and the labeler block are both generated from them, so there is no
+second copy to keep in step by hand.
+
+== Keeping the list honest
+
+The list and the labeler block are generated, never edited by hand.
+The script's `--verify` mode fails when either committed artifact
+disagrees with the markers in the tree; it is the check CI should run,
+so neither artifact can drift as files are renamed, added, or
+unmarked. To add a file, add its marker; to remove one, remove the
+marker; then re-run the script, which regenerates both artifacts, and
+commit them with the change. A path rule is removed by deleting its
+entry from the script's path rules and re-running the script. The script skips
+the files that document the format itself
+(this note, the script, and AGENTS.md), so quoting the marker format
+there does not register those files.
+
+== Scope of the flag
+
+The flag asks for attention; it does not gate the merge on specific
+reviewers and it does not block anything. A label is enough: the goal
+is that a change to one of these files is never reviewed casually by
+accident. Two rollout conditions apply: the `high-scrutiny` label must
+exist in the repository (a maintainer creates it; the labeler workflow
+cannot create labels with its current permissions), and because the
+labeler reads its configuration from the target branch, the rule labels
+pull requests only once the configuration has landed there, not the
+pull request that introduces it.
