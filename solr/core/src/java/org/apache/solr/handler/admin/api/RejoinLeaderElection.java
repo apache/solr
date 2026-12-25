@@ -100,6 +100,15 @@ public class RejoinLeaderElection extends CoreAdminAPIBase implements RejoinLead
           SolrException.ErrorCode.BAD_REQUEST,
           "Replica type " + cloud.getReplicaType() + " does not participate in elections");
     }
+    // ZkController.rejoinShardLeaderElection requires both, e.g. not while the core is starting.
+    if (!coreContainer.isLoaded(coreName)
+        || !coreContainer
+            .getZkController()
+            .isInShardLeaderElection(cloud.getCollectionName(), cloud.getCoreNodeName())) {
+      throw new SolrException(
+          SolrException.ErrorCode.CONFLICT,
+          "Core [" + coreName + "] is not registered in its shard leader election yet");
+    }
     return cloud;
   }
 

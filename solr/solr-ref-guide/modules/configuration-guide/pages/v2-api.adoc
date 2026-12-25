@@ -67,6 +67,7 @@ The leader syncs with the other replicas, then asks them to sync from it.
 Send no request body.
 For asynchronous execution, pass `async` as a query parameter.
 A request for any other replica returns HTTP 409; to sync a shard without looking up its leader, use the collection-level shard sync instead.
+During a leader change, cluster status can briefly disagree with the node; recheck cluster status and retry on HTTP 409.
 A completed sync task does not guarantee that every replica has recovered.
 
 === Rejoin a shard leader election
@@ -74,6 +75,7 @@ A completed sync task does not guarantee that every replica has recovered.
 Send `POST /api/cores/\{coreName}/rejoin-leader-election` with no request body.
 Use xref:deployment-guide:cluster-node-management.adoc#clusterstatus[cluster status] to find the replica's `core` value.
 The replica must be eligible to lead the shard.
+A replica that has not yet joined its election, for example while its node is starting, returns HTTP 409; retry once it is active.
 For asynchronous execution, pass `async` as a query parameter.
 
 The optional `rejoinAtHead` query parameter defaults to `false`.

@@ -242,6 +242,7 @@ Poll this request with `GET /api/node/commands/rejoin-42` on the same node.
 Both endpoints return HTTP 404 for a missing core before queuing work.
 Sync returns HTTP 400 for a core without an update log, including a PULL replica.
 Rejoin returns HTTP 400 for a replica that cannot participate in elections.
+Rejoin returns HTTP 409 for a replica that has not yet joined its election.
 These errors leave no new task to poll.
 See xref:configuration-guide:v2-api.adoc#core-sync-and-rejoin[Core sync and shard leader election] for target selection and permissions.
 

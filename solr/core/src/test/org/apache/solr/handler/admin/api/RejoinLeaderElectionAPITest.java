@@ -21,7 +21,9 @@ import static org.apache.solr.common.cloud.ZkStateReader.COLLECTION_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.CORE_NAME_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.CORE_NODE_NAME_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.REJOIN_AT_HEAD_PROP;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -38,6 +40,7 @@ import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.cloud.CloudDescriptor;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.cloud.ZkController;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.SolrParams;
@@ -78,7 +81,29 @@ public class RejoinLeaderElectionAPITest extends SolrCloudTestCase {
     assertEquals("core", defaults.get(CORE_NAME_PROP));
   }
 
-  private static SolrParams captureRejoinParams(Boolean rejoinAtHead) throws Exception {
+  @Test
+  public void testRejectsCoreNotInElection() throws Exception {
+    assumeWorkingMockito();
+    final var container = mockContainer();
+    final var controller = container.getZkController();
+    when(controller.isInShardLeaderElection("collection", "core_node1")).thenReturn(false);
+    final var api = new RejoinLeaderElection(null, null, container, null);
+    final var error =
+        expectThrows(SolrException.class, () -> api.rejoinLeaderElection("core", null, null));
+    assertEquals(409, error.code());
+    assertTrue(error.getMessage(), error.getMessage().contains("not registered"));
+    verify(controller, never()).rejoinShardLeaderElection(any());
+
+    when(controller.isInShardLeaderElection("collection", "core_node1")).thenReturn(true);
+    when(container.isLoaded("core")).thenReturn(false);
+    assertEquals(
+        409,
+        expectThrows(SolrException.class, () -> api.rejoinLeaderElection("core", null, null))
+            .code());
+    verify(controller, never()).rejoinShardLeaderElection(any());
+  }
+
+  private static CoreContainer mockContainer() {
     final var container = mock(CoreContainer.class);
     final var controller = mock(ZkController.class);
     final var descriptor = mock(CoreDescriptor.class);
@@ -86,10 +111,18 @@ public class RejoinLeaderElectionAPITest extends SolrCloudTestCase {
     when(container.isZooKeeperAware()).thenReturn(true);
     when(container.getZkController()).thenReturn(controller);
     when(container.getCoreDescriptor("core")).thenReturn(descriptor);
+    when(container.isLoaded("core")).thenReturn(true);
     when(descriptor.getCloudDescriptor()).thenReturn(cloud);
     when(cloud.getCollectionName()).thenReturn("collection");
     when(cloud.getCoreNodeName()).thenReturn("core_node1");
     when(cloud.getReplicaType()).thenReturn(Replica.Type.NRT);
+    when(controller.isInShardLeaderElection("collection", "core_node1")).thenReturn(true);
+    return container;
+  }
+
+  private static SolrParams captureRejoinParams(Boolean rejoinAtHead) throws Exception {
+    final var container = mockContainer();
+    final var controller = container.getZkController();
 
     new RejoinLeaderElection(null, null, container, null)
         .rejoinLeaderElection("core", rejoinAtHead, null);
