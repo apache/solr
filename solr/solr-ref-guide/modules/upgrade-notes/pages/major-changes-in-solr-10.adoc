@@ -227,6 +227,8 @@ SolrJ callers can use `CoresApi.RequestSyncShard`.
 Pass `rejoinAtHead` as a query parameter; Solr reads the collection and replica name from the core, so `collection` and `coreNodeName` are no longer sent.
 SolrJ callers can use `CoresApi.RejoinLeaderElection`.
 
+The SolrJ classes `RequestSyncShardPayload` and `RejoinLeaderElectionPayload` are removed; use `CoresApi.RequestSyncShard` and `CoresApi.RejoinLeaderElection` instead.
+
 Both endpoints take the optional `async` ID as a query parameter.
 This example requests an asynchronous rejoin at the front of the election queue:
 
