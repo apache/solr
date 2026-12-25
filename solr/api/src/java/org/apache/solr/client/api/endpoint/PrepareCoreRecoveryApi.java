@@ -32,7 +32,7 @@ public interface PrepareCoreRecoveryApi {
   @Operation(
       summary = "Wait for a replica to reach the requested recovery state.",
       description =
-          "Sends the request to the node hosting the receiving core, usually the shard leader."
+          "Send the request to the node hosting the receiving core, usually the shard leader."
               + " The replica to check is identified separately by coreNodeName.",
       tags = {"cores"})
   AsyncJerseyResponse prepareCoreRecovery(
