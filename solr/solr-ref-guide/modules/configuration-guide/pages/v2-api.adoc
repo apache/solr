@@ -62,11 +62,11 @@ If you used the old v2 commands, see the xref:upgrade-notes:major-changes-in-sol
 
 === Request a shard sync
 
-Collection-level shard sync targets the shard leader.
-To follow that workflow, send `POST /api/cores/\{coreName}/request-sync-shard` to the leader's node with the leader's core name.
+Send `POST /api/cores/\{coreName}/request-sync-shard` to the shard leader's node, using the leader's core name.
+The leader syncs with the other replicas, then asks them to sync from it.
 Send no request body.
 For asynchronous execution, pass `async` as a query parameter.
-PULL replicas lack the update log that this operation requires.
+A request for any other replica returns HTTP 409; to sync a shard without looking up its leader, use the collection-level shard sync instead.
 A completed sync task does not guarantee that every replica has recovered.
 
 === Rejoin a shard leader election

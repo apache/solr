@@ -171,6 +171,30 @@ public class RequestSyncShardAPITest extends SolrCloudTestCase {
   }
 
   @Test
+  public void testRequestSyncShardRejectsFollower() throws Exception {
+    final String collection = "v2SyncFollower";
+    CollectionAdminRequest.createCollection(collection, "conf", 1, 2)
+        .process(cluster.getSolrClient());
+    cluster.waitForActiveCollection(collection, 1, 2);
+    final var follower =
+        getCollectionState(collection)
+            .getSlice("shard1")
+            .getReplicas(r -> !r.isLeader())
+            .getFirst();
+    final var client = cluster.getReplicaJetty(follower).getSolrClient();
+    final var request = new CoresApi.RequestSyncShard(follower.getCoreName());
+    final var error = expectThrows(RemoteSolrException.class, () -> request.process(client));
+    assertEquals(409, error.code());
+    assertTrue(error.getMessage(), error.getMessage().contains("is not the leader"));
+
+    final String id = "sync-follower-" + random().nextLong();
+    request.setAsync(id);
+    assertEquals(
+        409, expectThrows(RemoteSolrException.class, () -> request.process(client)).code());
+    assertEquals("notfound", new NodeApi.GetCommandStatus(id).process(client).status);
+  }
+
+  @Test
   public void testRequestSyncShardRejectsPullReplica() throws Exception {
     final var replica = createPullReplica("v2SyncPull");
     final var client = cluster.getReplicaJetty(replica).getSolrClient();

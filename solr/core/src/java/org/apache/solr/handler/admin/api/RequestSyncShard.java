@@ -64,6 +64,7 @@ public class RequestSyncShard extends CoreAdminAPIBase implements RequestSyncSha
   public AsyncJerseyResponse requestSyncShard(String coreName, String asyncId) throws Exception {
     ensureRequiredParameterProvided(CORE, coreName);
     validateCloudCoreWithUpdateLog(coreContainer, coreName);
+    requireLeader(coreName);
 
     final var response = instantiateJerseyResponse(AsyncJerseyResponse.class);
     response.requestId = asyncId;
@@ -73,9 +74,28 @@ public class RequestSyncShard extends CoreAdminAPIBase implements RequestSyncSha
         asyncId,
         "requestsyncshard",
         () -> {
+          // Checked again because leadership may have changed while the task was queued.
+          requireLeader(coreName);
           doSync(coreName, false);
           return new AsyncJerseyResponse();
         });
+  }
+
+  /**
+   * Sync treats the core as its shard's leader and asks the other replicas to sync from it, so v2
+   * only accepts the current leader.
+   */
+  private void requireLeader(String coreName) {
+    final var descriptor = coreContainer.getCoreDescriptor(coreName);
+    if (descriptor == null || descriptor.getCloudDescriptor() == null) {
+      throw new SolrException(
+          SolrException.ErrorCode.NOT_FOUND, "Core [" + coreName + "] not found");
+    }
+    if (!descriptor.getCloudDescriptor().isLeader()) {
+      throw new SolrException(
+          SolrException.ErrorCode.CONFLICT,
+          "Core [" + coreName + "] is not the leader of its shard");
+    }
   }
 
   /**
