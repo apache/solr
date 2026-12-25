@@ -19,7 +19,7 @@ package org.apache.solr.handler.admin.api;
 
 import static org.apache.solr.core.CoreContainer.ALLOW_PATHS_SYSPROP;
 
-import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.SolrTestCase;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.request.CoresApi;
 import org.apache.solr.client.solrj.request.NodeApi;
@@ -30,7 +30,9 @@ import org.junit.BeforeClass;
 import org.junit.ClassRule;
 import org.junit.Test;
 
-public class CoreRecoveryV2StandaloneTest extends SolrTestCaseJ4 {
+public class CoreRecoveryV2StandaloneTest extends SolrTestCase {
+  private static final String CORE_NAME = "standaloneRecovery";
+
   @ClassRule public static SolrJettyTestRule solrTestRule = new SolrJettyTestRule();
 
   @BeforeClass
@@ -38,16 +40,13 @@ public class CoreRecoveryV2StandaloneTest extends SolrTestCaseJ4 {
     EnvUtils.setProperty(
         ALLOW_PATHS_SYSPROP, ExternalPaths.SERVER_HOME.toAbsolutePath().toString());
     solrTestRule.startSolr(createTempDir());
-    solrTestRule
-        .newCollection(DEFAULT_TEST_CORENAME)
-        .withConfigSet(ExternalPaths.DEFAULT_CONFIGSET)
-        .create();
+    solrTestRule.newCollection(CORE_NAME).withConfigSet(ExternalPaths.DEFAULT_CONFIGSET).create();
   }
 
   @Test
   public void testStandaloneRecoveryIsRejectedBeforeDispatch() throws Exception {
     final var client = solrTestRule.getAdminClient();
-    final var request = new CoresApi.RequestCoreRecovery(DEFAULT_TEST_CORENAME);
+    final var request = new CoresApi.RequestCoreRecovery(CORE_NAME);
     final var error = expectThrows(RemoteSolrException.class, () -> request.process(client));
     assertEquals(400, error.code());
     assertTrue(error.getMessage(), error.getMessage().contains("Only valid for SolrCloud"));
@@ -62,7 +61,7 @@ public class CoreRecoveryV2StandaloneTest extends SolrTestCaseJ4 {
   @Test
   public void testStandalonePreparationIsRejectedBeforeDispatch() throws Exception {
     final var client = solrTestRule.getAdminClient();
-    final var request = new CoresApi.PrepareCoreRecovery(DEFAULT_TEST_CORENAME);
+    final var request = new CoresApi.PrepareCoreRecovery(CORE_NAME);
     request.setCoreNodeName("replica1");
     request.setState("active");
     request.setAsync("standalone-preparation");

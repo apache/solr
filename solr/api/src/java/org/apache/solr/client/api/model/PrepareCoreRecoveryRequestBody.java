@@ -21,10 +21,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 public class PrepareCoreRecoveryRequestBody {
   @JsonProperty
-  @Schema(
-      description =
-          "Node that hosts the specified replica. Required when checkLive is provided;"
-              + " if supplied, it must match that replica's node.")
+  @Schema(description = "If supplied, must match the replica's node in cluster state.")
   public String nodeName;
 
   @JsonProperty
@@ -48,7 +45,7 @@ public class PrepareCoreRecoveryRequestBody {
   public Boolean checkLive;
 
   @JsonProperty
-  @Schema(description = "If true, require the receiving core to be the shard leader.")
+  @Schema(description = "If true, reject a follower with HTTP 409 before queuing the request.")
   public Boolean onlyIfLeader;
 
   @JsonProperty

@@ -64,22 +64,35 @@ A successful response acknowledges the request; it does not mean that recovery h
 For example, recovery may be skipped during shutdown or when another recovery is already queued.
 
 `POST /api/cores/\{coreName}/prep-recovery` waits for a replica in the receiving core's shard to reach the requested state.
-The receiving core is usually the shard leader; `coreNodeName` in the body identifies the replica being checked.
+The receiving core is usually the shard leader.
+The required body fields are `coreNodeName` (the replica ID in that shard) and `state` (`active`, `down`, `recovering` or `recovery_failed`).
 For example:
 
 [source,bash]
 ----
 curl -X POST 'http://localhost:8983/api/cores/books_shard1_replica_n1/prep-recovery' \
   -H 'Content-Type: application/json' \
-  -d '{"coreNodeName":"core_node2","state":"recovering","nodeName":"node2:8983_solr","checkLive":true,"onlyIfLeader":true}'
+  -d '{"coreNodeName":"core_node2","state":"recovering","checkLive":true,"onlyIfLeader":true}'
 ----
 
 The optional `checkLive` field controls whether the replica's node must be live (`true`), not live (`false`), or is not checked (omitted).
-When `checkLive` is supplied, `nodeName` is required and must match the replica's node.
-`onlyIfLeader` requires the receiving core to be the shard leader; `onlyIfLeaderActive` waits for that core to be active.
-Omitted boolean options do not enable these checks.
+Solr obtains the replica's node from cluster state.
+If you supply `nodeName`, it must match that node even when `checkLive` is omitted.
+Solr checks the match when it observes the replica.
 
-For either command, supply an optional `async` request ID as a query parameter and poll `GET /api/node/commands/\{requestId}` on the same node; polling requires `core-admin-read`.
+With `onlyIfLeader=true`, a follower returns HTTP 409 before the command is queued.
+Check the current leader and retry on its node.
+Solr rechecks leadership when the task runs and while it waits.
+An active leader checking its own replica with this option can satisfy a request for `recovering` while remaining active.
+Any liveness check still applies.
+The separate option `onlyIfLeaderActive=true` waits for the receiving core to publish `active`.
+Both options default to false.
+
+Both commands reject standalone mode (HTTP 400) and a missing core (HTTP 404) before queuing work.
+For asynchronous execution, pass `async` as a query parameter and poll the returned `requestid` at `GET /api/node/commands/\{requestId}` on the same node.
+Polling requires `core-admin-read`.
+Task IDs do not survive a restart.
+If a check fails after submission, the task reports `failed`.
 The task records execution of the command, not whether recovery started or completed.
 The existing v1 actions and command-style v2 requests remain available.
 

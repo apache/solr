@@ -23,7 +23,7 @@ import jakarta.inject.Inject;
 import java.lang.invoke.MethodHandles;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.solr.client.api.endpoint.PrepareCoreRecoveryApi;
 import org.apache.solr.client.api.model.AsyncJerseyResponse;
 import org.apache.solr.client.api.model.PrepareCoreRecoveryRequestBody;
@@ -73,8 +73,12 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
     ensureRequiredRequestBodyProvided(requestBody);
     ensureRequiredParameterProvided("coreNodeName", requestBody.coreNodeName);
     ensureRequiredParameterProvided("state", requestBody.state);
-    if (requestBody.checkLive != null)
-      ensureRequiredParameterProvided("nodeName", requestBody.nodeName);
+    if (requestBody.coreNodeName.isBlank()) {
+      throw new SolrException(ErrorCode.BAD_REQUEST, "coreNodeName must not be blank");
+    }
+    if (requestBody.nodeName != null && requestBody.nodeName.isBlank()) {
+      throw new SolrException(ErrorCode.BAD_REQUEST, "nodeName must not be blank");
+    }
     try {
       Replica.State.getState(requestBody.state);
     } catch (IllegalArgumentException e) {
@@ -84,9 +88,7 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
     if (!coreContainer.isZooKeeperAware())
       throw new SolrException(ErrorCode.BAD_REQUEST, "Only valid for SolrCloud");
     try (SolrCore core = coreContainer.getCore(coreName)) {
-      if (core == null) {
-        throw new SolrException(ErrorCode.NOT_FOUND, "core not found: " + coreName);
-      }
+      checkTarget(core, requestBody.onlyIfLeader).requireSuccess(coreName, false);
     }
     final var response = instantiateJerseyResponse(AsyncJerseyResponse.class);
     response.requestId = asyncId;
@@ -125,10 +127,44 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
     V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, api.prepareFromV1(req.getParams()));
   }
 
+  private enum WaitResult {
+    SUCCESS,
+    MISSING_CORE,
+    NOT_LEADER,
+    WRONG_NODE;
+
+    void requireSuccess(String coreName, boolean legacy) {
+      switch (this) {
+        case SUCCESS -> {}
+        case MISSING_CORE ->
+            throw new SolrException(
+                legacy ? ErrorCode.BAD_REQUEST : ErrorCode.NOT_FOUND,
+                "core not found: " + coreName);
+        case NOT_LEADER ->
+            throw new SolrException(
+                legacy ? ErrorCode.BAD_REQUEST : ErrorCode.CONFLICT,
+                legacy
+                    ? "We are not the leader"
+                    : "Core [" + coreName + "] is not the leader of its shard");
+        case WRONG_NODE ->
+            throw new SolrException(
+                ErrorCode.BAD_REQUEST, "nodeName must identify the specified replica");
+      }
+    }
+  }
+
+  private static WaitResult checkTarget(SolrCore core, Boolean onlyIfLeader) {
+    if (core == null) return WaitResult.MISSING_CORE;
+    if (Boolean.TRUE.equals(onlyIfLeader)
+        && !core.getCoreDescriptor().getCloudDescriptor().isLeader()) {
+      return WaitResult.NOT_LEADER;
+    }
+    return WaitResult.SUCCESS;
+  }
+
   private void prepare(String cname, PrepareCoreRecoveryRequestBody body, boolean legacy)
       throws Exception {
     assert TestInjection.injectPrepRecoveryOpPauseForever();
-    ErrorCode missingCoreCode = legacy ? ErrorCode.BAD_REQUEST : ErrorCode.NOT_FOUND;
     String nodeName = body.nodeName;
     String coreNodeName = body.coreNodeName;
     Replica.State waitForState = Replica.State.getState(body.state);
@@ -149,11 +185,14 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
     String collectionName;
     CloudDescriptor cloudDescriptor;
     try (SolrCore core = coreContainer.getCore(cname)) {
-      if (core == null) throw new SolrException(missingCoreCode, "core not found: " + cname);
-      collectionName = core.getCoreDescriptor().getCloudDescriptor().getCollectionName();
+      // Recheck when a queued v2 task starts. V1 checks leadership only in the predicate.
+      checkTarget(core, legacy ? null : onlyIfLeader).requireSuccess(cname, legacy);
       cloudDescriptor = core.getCoreDescriptor().getCloudDescriptor();
+      collectionName = cloudDescriptor.getCollectionName();
     }
-    final var invalidReplicaNode = new AtomicBoolean();
+    // waitForState retries exceptions from watchers and may call them again after a match.
+    // Keep the first terminal result and report v2 errors on the waiting thread.
+    final var result = new AtomicReference<WaitResult>();
     try {
       coreContainer
           .getZkController()
@@ -163,6 +202,7 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
               conflictWaitMs,
               TimeUnit.MILLISECONDS,
               (n, c) -> {
+                if (result.get() != null) return true;
                 if (c == null) return false;
                 if (coreContainer.isShutDown()) {
                   log.info("Not going to wait for replica to recover - Solr is shutting down");
@@ -170,13 +210,11 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
                 }
 
                 try (SolrCore core = coreContainer.getCore(cname)) {
-                  if (core == null)
-                    throw new SolrException(missingCoreCode, "core not found: " + cname);
-                  if (onlyIfLeader != null && onlyIfLeader) {
-                    if (!core.getCoreDescriptor().getCloudDescriptor().isLeader()) {
-                      throw new SolrException(
-                          SolrException.ErrorCode.BAD_REQUEST, "We are not the leader");
-                    }
+                  final var target = checkTarget(core, onlyIfLeader);
+                  if (target != WaitResult.SUCCESS) {
+                    if (legacy) target.requireSuccess(cname, true);
+                    result.compareAndSet(null, target);
+                    return true;
                   }
                 }
 
@@ -194,7 +232,7 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
                     } else {
                       final String replicaNode = replica.getNodeName();
                       if (nodeName != null && !nodeName.equals(replicaNode)) {
-                        invalidReplicaNode.set(true);
+                        result.compareAndSet(null, WaitResult.WRONG_NODE);
                         return true;
                       }
                       live = n.contains(replicaNode);
@@ -271,15 +309,10 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
                               + replica); // nowarn
                     }
                     if (!onlyIfActiveCheckResult
-                        && replica != null
-                        && (state == waitForState || leaderDoesNotNeedRecovery)) {
-                      if (checkLive == null) {
-                        return true;
-                      } else if (checkLive && live) {
-                        return true;
-                      } else if (!checkLive && !live) {
-                        return true;
-                      }
+                        && (state == waitForState || leaderDoesNotNeedRecovery)
+                        && (checkLive == null || checkLive == live)) {
+                      result.compareAndSet(null, WaitResult.SUCCESS);
+                      return true;
                     }
                   }
                 }
@@ -290,9 +323,6 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
       throw new NotInClusterStateException(
           ErrorCode.SERVER_ERROR, "Timeout waiting for collection state.");
     }
-    if (invalidReplicaNode.get()) {
-      throw new SolrException(
-          ErrorCode.BAD_REQUEST, "nodeName must identify the specified replica");
-    }
+    if (result.get() != null) result.get().requireSuccess(cname, legacy);
   }
 }

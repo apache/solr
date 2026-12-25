@@ -30,10 +30,12 @@ import org.apache.solr.client.api.model.PrepareCoreRecoveryRequestBody;
 public interface PrepareCoreRecoveryApi {
   @POST
   @Operation(
-      summary = "Wait for a replica to reach the requested recovery state.",
+      summary = "Check a replica's recovery state from a core in its shard.",
       description =
           "Send the request to the node hosting the receiving core, usually the shard leader."
-              + " The replica to check is identified separately by coreNodeName.",
+              + " The replica to check is identified separately by coreNodeName."
+              + " An active leader checking itself with onlyIfLeader=true can satisfy a wait"
+              + " for recovering while remaining active.",
       tags = {"cores"})
   AsyncJerseyResponse prepareCoreRecovery(
       @Parameter(description = "The name of the receiving core.", required = true)
