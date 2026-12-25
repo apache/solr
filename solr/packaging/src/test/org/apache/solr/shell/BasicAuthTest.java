@@ -97,8 +97,6 @@ public class BasicAuthTest extends SolrCatsTestCase {
         .assertContains("Created collection 'COLL_NAME'");
 
     // Test post
-    // Posts to the collection this test created. Naming a collection nothing creates makes every
-    // document 404 while `solr post` still prints "1 files indexed." - recorded separately.
     run("solr post -u name:password -t application/xml --solr-url"
             + " http://localhost:${SOLR_PORT} --name COLL_NAME"
             + " \"${SOLR_TIP}/example/exampledocs/monitor.xml\"")

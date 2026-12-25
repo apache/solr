@@ -22,7 +22,6 @@ import java.util.ArrayList;
 import java.util.List;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.NamedList;
-import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.update.AddUpdateCommand;
@@ -75,6 +74,7 @@ public class LogUpdateProcessorFactory extends UpdateRequestProcessorFactory
 
     int numAdds;
     int numDeletes;
+    private int numDeleteByQueriesLogged;
 
     // hold on to the added list for logging and the response
     private List<String> adds;
@@ -98,7 +98,8 @@ public class LogUpdateProcessorFactory extends UpdateRequestProcessorFactory
       // (ryan) maybe?  I added it mostly to show that it *can* be configurable
       slowUpdateThresholdMillis = factory.slowUpdateThresholdMillis;
 
-      this.toLog = new SimpleOrderedMap<>();
+      // keys repeat: there is one entry per delete-by-query, commit, rollback and merge command
+      this.toLog = new NamedList<>();
     }
 
     @Override
@@ -145,11 +146,12 @@ public class LogUpdateProcessorFactory extends UpdateRequestProcessorFactory
           deletes.add(msg);
         }
       } else {
-        if (toLog.size() < maxNumToLog) {
+        if (numDeleteByQueriesLogged < maxNumToLog) {
           long version = cmd.getVersion();
           String msg = cmd.query;
           if (version != 0) msg = msg + " (" + version + ')';
           toLog.add("deleteByQuery", msg);
+          numDeleteByQueriesLogged++;
         }
       }
       numDeletes++;

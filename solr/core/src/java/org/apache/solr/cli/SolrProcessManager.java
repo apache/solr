@@ -166,11 +166,17 @@ public class SolrProcessManager {
             .anyMatch(
                 arg ->
                     List.of("--module=https", "--module=ssl", "--module=ssl-reload").contains(arg));
+    String scanMarker =
+        args.stream()
+            .filter(a -> a.startsWith("-D" + PROCESS_SCAN_MARKER + "="))
+            .findFirst()
+            .map(a -> a.substring(a.indexOf('=') + 1))
+            .orElse(null);
     return args.stream()
         .filter(a -> a.startsWith("-Dsolr.port.listen="))
         .findFirst()
         .map(a -> Integer.parseInt(a.substring(a.indexOf('=') + 1)))
-        .map(port -> new SolrProcess(ph.pid(), port, isHttps));
+        .map(port -> new SolrProcess(ph.pid(), port, isHttps, scanMarker));
   }
 
   /**
@@ -253,8 +259,13 @@ public class SolrProcessManager {
     }
   }
 
-  /** Represents a running Solr process */
-  public record SolrProcess(long pid, int port, boolean isHttps) {
+  /**
+   * Represents a running Solr process.
+   *
+   * @param scanMarker the value of its {@code -Dsolr.process.scan.marker} argument, or null if it
+   *     has none
+   */
+  public record SolrProcess(long pid, int port, boolean isHttps, String scanMarker) {
 
     public String getLocalUrl() {
       return String.format(Locale.ROOT, "%s://localhost:%s/solr", isHttps ? "https" : "http", port);

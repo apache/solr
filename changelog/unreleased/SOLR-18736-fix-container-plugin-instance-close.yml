@@ -1,0 +1,10 @@
+title: >
+  Closeable cluster plugins (/cluster/plugin) are now closed when they are updated or removed, and
+  the temporary instance created to validate a request is also closed
+type: fixed
+authors:
+  - name: Ravi Ranjan Jha
+links:
+  - name: SOLR-18736
+    url: https://issues.apache.org/jira/browse/SOLR-18736  
+

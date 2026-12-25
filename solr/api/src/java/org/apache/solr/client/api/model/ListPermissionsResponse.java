@@ -15,8 +15,14 @@
  * limitations under the License.
  */
 
-package org.apache.solr.client.solrj.request.beans;
+package org.apache.solr.client.api.model;
 
-import org.apache.solr.common.util.ReflectMapWriter;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
+import java.util.List;
 
-public class RequestBufferUpdatesPayload implements ReflectMapWriter {}
+public class ListPermissionsResponse extends SolrJerseyResponse {
+  @Schema(description = "The configured permissions, in evaluation order.")
+  @JsonProperty("permissions")
+  public List<PermissionDetails> permissions;
+}

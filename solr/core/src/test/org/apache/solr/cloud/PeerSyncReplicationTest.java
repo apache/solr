@@ -196,7 +196,7 @@ public class PeerSyncReplicationTest extends AbstractFullDistribZkTestBase {
       assertNull(
           SolrMetricTestUtils.getCounterDatapoint(
               core,
-              "solr_core_sync_with_leader_sync_errors",
+              "solr_core_sync_with_leader_errors",
               SolrMetricTestUtils.newCloudLabelsBuilder(core)
                   .label("category", "REPLICATION")
                   .build()));

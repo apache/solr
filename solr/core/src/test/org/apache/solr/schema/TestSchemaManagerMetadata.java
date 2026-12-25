@@ -372,12 +372,12 @@ public class TestSchemaManagerMetadata extends SolrTestCase {
 
   @Test
   public void testValidationErrorsNameTheElementAndTheKey() throws Exception {
-    Map<String, Object> reserved = Map.of("solr:x", "v");
+    Map<String, Object> derived = Map.of("solr:role", "v");
     Map<String, Object> unprefixed = Map.of("bogus", "v");
     Map<String, Object> badName = Map.of("ext:has space", "v");
     Map<String, String> keys =
-        Map.of("solr:x", "solr:x", "bogus", "bogus", "ext:has space", "has space");
-    for (Map<String, Object> invalid : List.of(reserved, unprefixed, badName)) {
+        Map.of("solr:role", "solr:role", "bogus", "bogus", "ext:has space", "has space");
+    for (Map<String, Object> invalid : List.of(derived, unprefixed, badName)) {
       String key = keys.get(invalid.keySet().iterator().next());
       assertErrorNames(
           key, "new_field", field("add-field", "new_field", Map.of("stored", true), invalid));

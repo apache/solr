@@ -126,7 +126,7 @@ public class DatePointField extends PointField implements DateValueFieldType {
     } else {
       actualMin = DateMathParser.parseMath(null, min).getTime();
       if (!minInclusive) {
-        if (actualMin == Long.MAX_VALUE) return new MatchNoDocsQuery();
+        if (actualMin == Long.MAX_VALUE) return MatchNoDocsQuery.INSTANCE;
         actualMin++;
       }
     }
@@ -135,7 +135,7 @@ public class DatePointField extends PointField implements DateValueFieldType {
     } else {
       actualMax = DateMathParser.parseMath(null, max).getTime();
       if (!maxInclusive) {
-        if (actualMax == Long.MIN_VALUE) return new MatchNoDocsQuery();
+        if (actualMax == Long.MIN_VALUE) return MatchNoDocsQuery.INSTANCE;
         actualMax--;
       }
     }

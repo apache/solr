@@ -17,17 +17,12 @@
 
 package org.apache.solr.shell;
 
-import static org.apache.solr.cats.EnabledOnShell.BASH;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
-import org.apache.lucene.tests.util.LuceneTestCase.Nightly;
-import org.apache.solr.cats.EnabledOnShell;
 import org.apache.solr.cats.exec.CommandResult;
-import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -42,11 +37,6 @@ import org.junit.Test;
  * <p>{@code curl --fail} turned an HTTP error into a non-zero exit and a message naming the status,
  * which is what the original asserted on; here the status itself is.
  */
-@Nightly // The BATS original was tagged nightly: the example starts both nodes three times over.
-@EnabledOnShell(BASH)
-// Bash-only: RunExampleTool refuses the secure example on Windows outright, and would in any case
-// drop every SOLR_* variable from the spawned nodes' environment, so they would get neither the
-// process-scan marker nor SOLR_PID_DIR and could not be discovered or stopped (SOLR-18650).
 public class SecureExampleTest extends SolrCatsTestCase {
 
   /** Stands in for the distribution's include file, which the example must leave alone. */
@@ -54,11 +44,9 @@ public class SecureExampleTest extends SolrCatsTestCase {
 
   @Before
   public void setUpSecureExample() {
-    // The example shells out to openssl to print the certificate it generated.
-    Assume.assumeTrue("OpenSSL is not available", tryRun("openssl version").succeeded());
     // The distribution's own include file is shared with every test class, so the example is
     // handed a private one and must come back without having written to it.
-    globalInclude = touch("global-solr.in.sh");
+    globalInclude = touch("global-" + includeFileName());
     env("SOLR_INCLUDE", globalInclude.toString());
     env("SOLR_STOP_WAIT", "15");
     // The example gives each node a SOLR_HOME of its own under ${SOLR_HOME}/node<n>/solr, with a
@@ -69,6 +57,9 @@ public class SecureExampleTest extends SolrCatsTestCase {
   }
 
   @Test
+  // The setup runs in RunExampleTool, not the CLI parser, and takes minutes, so the deprecated
+  // commons-cli pass would only repeat it.
+  @EnabledOnCli("picocli")
   public void startsTwoHttpsNodesWithAuthenticationAndZooKeeperAcls() throws IOException {
     Path home = harnessEnv.solrHome();
     Files.createDirectories(home.resolve("node1"));
@@ -85,11 +76,12 @@ public class SecureExampleTest extends SolrCatsTestCase {
             "solr start -e secure --no-prompt --solr-home \"${SOLR_HOME}\" -p ${SOLR_PORT}");
     example
         .assertContains("Two-node secure example is ready")
-        .assertContains("http://localhost:${SOLR_PORT}/api/node/health")
-        .assertContains("http://localhost:${SOLR2_PORT}/api/node/health")
+        .assertContains("http://127.0.0.1:${SOLR_PORT}/api/node/health")
+        .assertContains("http://127.0.0.1:${SOLR2_PORT}/api/node/health")
         .assertNotContains("forcefully killing it now")
         .assertNotContains("set SOLR_ULIMIT_CHECKS to false")
-        .assertContains("Check status: SOLR_INCLUDE=");
+        .assertContains("Check status: ")
+        .assertContains("SOLR_INCLUDE=");
 
     String password = example.firstMatch("Generated password: ([A-Za-z0-9]+)");
 
@@ -158,10 +150,11 @@ public class SecureExampleTest extends SolrCatsTestCase {
       http(port, "/api/node/health").assertConnectionFailed();
     }
 
-    env("SOLR_INCLUDE", home.resolve("tls").resolve("solr.in.sh").toString());
+    env("SOLR_INCLUDE", home.resolve("tls").resolve(includeFileName()).toString());
     run("solr zk ls / --zk-host \"localhost:${ZK_PORT}\"").assertContains("collections");
 
-    env("SOLR_INCLUDE", "/dev/null");
+    // Both scripts skip an include file that does not exist.
+    env("SOLR_INCLUDE", workDir().resolve("no-include").toString());
     env("SOLR_ZK_CREDS_AND_ACLS", "");
     runFail("solr zk ls / --zk-host \"localhost:${ZK_PORT}\"").assertContains("NoAuth");
 
