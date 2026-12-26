@@ -18,11 +18,20 @@ package org.apache.solr.handler.admin;
 
 import static org.hamcrest.CoreMatchers.containsString;
 
+import jakarta.servlet.Filter;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletRequest;
+import jakarta.servlet.ServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrRequest;
@@ -57,7 +66,10 @@ public class UpgradeCollectionIndexTest extends UpgradeIndexCloudTestCase {
 
   @BeforeClass
   public static void setupCluster() throws Exception {
-    configureCluster(3).addConfig(CONFIG, configset("cloud-minimal-inplace-updates")).configure();
+    configureCluster(3)
+        .withJettyConfig(b -> b.withFilter(FailingStatusFilter.class, "/*"))
+        .addConfig(CONFIG, configset("cloud-minimal-inplace-updates"))
+        .configure();
   }
 
   @After
@@ -145,6 +157,34 @@ public class UpgradeCollectionIndexTest extends UpgradeIndexCloudTestCase {
             .query(COLLECTION, new ModifiableSolrParams().set("q", "*:*"))
             .getResults()
             .getNumFound());
+  }
+
+  /** The coordinator must not give up on a core just because its node misses status requests. */
+  @Test
+  public void testFailedStatusRequestsAreRetried() throws Exception {
+    createCollectionWithOldSegments(2, 0, 0);
+    FailingStatusFilter.REMAINING_FAILURES.set(3);
+    assertEquals(
+        Map.of("shard1", "upgraded", "shard2", "upgraded"), upgradeCollection().get("shards"));
+    assertEquals(0, FailingStatusFilter.REMAINING_FAILURES.get());
+  }
+
+  /** Rejects a number of core status requests, on whichever node they arrive. */
+  public static class FailingStatusFilter implements Filter {
+    static final AtomicInteger REMAINING_FAILURES = new AtomicInteger();
+
+    @Override
+    public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)
+        throws IOException, ServletException {
+      HttpServletRequest req = (HttpServletRequest) request;
+      if (req.getRequestURI().endsWith("/admin/cores")
+          && String.valueOf(req.getQueryString()).contains("action=REQUESTSTATUS")
+          && REMAINING_FAILURES.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {
+        ((HttpServletResponse) response).sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+      } else {
+        chain.doFilter(request, response);
+      }
+    }
   }
 
   private static RequestStatusState requestState(CollectionAdminRequest.RequestStatus status) {

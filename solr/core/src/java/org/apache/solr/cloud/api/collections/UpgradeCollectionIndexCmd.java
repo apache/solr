@@ -27,6 +27,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import org.apache.solr.client.solrj.SolrRequest;
+import org.apache.solr.client.solrj.jetty.HttpJettySolrClient;
+import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.cloud.api.collections.CollectionHandlingUtils.ShardRequestTracker;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.ClusterState;
@@ -34,10 +37,14 @@ import org.apache.solr.common.cloud.DocCollection;
 import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.cloud.Slice;
 import org.apache.solr.common.cloud.ZkNodeProps;
+import org.apache.solr.common.params.CommonAdminParams;
 import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.params.UpdateParams;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.TimeSource;
+import org.apache.solr.handler.admin.CoreAdminHandler.CoreAdminAsyncTracker;
 import org.apache.solr.handler.component.ShardHandler;
 import org.apache.solr.util.IdUtils;
 import org.apache.solr.util.TimeOut;
@@ -78,6 +85,15 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
 
   private static final long REPLICA_CONVERGENCE_POLL_MS = TimeUnit.SECONDS.toMillis(5);
   private static final int LEADER_TIMEOUT_MS = 30000;
+
+  private static final long CORE_STATUS_POLL_MS = TimeUnit.SECONDS.toMillis(1);
+  private static final int CORE_STATUS_REQUEST_TIMEOUT_SECS = 30;
+
+  /**
+   * How long a node may leave status requests unanswered before the upgrade of its core is given up
+   * on. Long enough to outlast a network problem or a GC pause.
+   */
+  private static final int CORE_STATUS_UNANSWERED_TIMEOUT_SECS = 120;
 
   private static final String STATUS_NOT_STARTED = "not_started";
   private static final String STATUS_FAILED = "failed";
@@ -206,22 +222,95 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
    */
   private void upgradeCore(
       AdminCmdContext adminCmdContext, ZkNodeProps message, String collectionName, Replica replica)
-      throws Exception {
-    final ModifiableSolrParams params = coreParams(replica);
+      throws InterruptedException {
+    final String requestId =
+        "upgradeindex_" + collectionName + "_" + replica.getCoreName() + "_" + IdUtils.randomId();
+    final ModifiableSolrParams params = new ModifiableSolrParams();
+    params.set(CommonAdminParams.ASYNC, requestId);
     params.set(MAX_PASSES_PARAM, message.getStr(MAX_PASSES_PARAM));
     params.set(UpdateParams.UPDATE_CHAIN, message.getStr(UpdateParams.UPDATE_CHAIN));
+    throwOnFailure(sendToReplicas(adminCmdContext, List.of(replica), params), "Upgrade");
+    waitForCoreUpgrade(replica, requestId);
+  }
 
-    final NamedList<Object> results = new NamedList<>();
-    final ShardHandler shardHandler = ccc.newShardHandler();
-    final ShardRequestTracker tracker =
-        CollectionHandlingUtils.requestTracker(
-            "upgradeindex_" + collectionName + "_" + IdUtils.randomId() + "_",
-            adminCmdContext.getLockId(),
-            ccc.getAdminPath(),
-            ccc);
-    tracker.sendShardRequest(replica, params, shardHandler);
-    tracker.processResponses(results, shardHandler, false, null);
-    throwOnFailure(results, "Upgrade");
+  /**
+   * Polls the status of a core's upgrade until it ends, however long that takes. The upgrade does
+   * not depend on these requests, so they may fail for a while without failing the command.
+   */
+  private void waitForCoreUpgrade(Replica replica, String requestId) throws InterruptedException {
+    final TimeSource timeSource = ccc.getSolrCloudManager().getTimeSource();
+    TimeOut unanswered = null;
+    while (true) {
+      if (unanswered == null) {
+        unanswered = new TimeOut(CORE_STATUS_UNANSWERED_TIMEOUT_SECS, TimeUnit.SECONDS, timeSource);
+      }
+      NamedList<Object> response = null;
+      try {
+        response = requestCoreStatus(replica, requestId);
+        unanswered = null;
+      } catch (InterruptedException e) {
+        throw e;
+      } catch (Exception e) {
+        if (unanswered.hasTimedOut()) {
+          throw new SolrException(
+              SolrException.ErrorCode.SERVER_ERROR,
+              "Lost contact with the upgrade of core '"
+                  + replica.getCoreName()
+                  + "': node "
+                  + replica.getNodeName()
+                  + " did not answer any status request for "
+                  + CORE_STATUS_UNANSWERED_TIMEOUT_SECS
+                  + "s. The upgrade may still be running there; it is safe to re-run UPGRADEINDEX"
+                  + " regardless. Last error: "
+                  + e,
+              e);
+        }
+        log.warn("Status request for core upgrade [{}] failed, will retry", requestId, e);
+      }
+      if (response != null) {
+        final String status = String.valueOf(response.get("STATUS"));
+        switch (status) {
+          case CoreAdminAsyncTracker.COMPLETED -> {
+            return;
+          }
+          case CoreAdminAsyncTracker.FAILED ->
+              throw new SolrException(
+                  SolrException.ErrorCode.SERVER_ERROR,
+                  "Upgrade failed on core '"
+                      + replica.getCoreName()
+                      + "': "
+                      + response.get("response"));
+          case CoreAdminAsyncTracker.RUNNING -> {}
+          default ->
+              throw new SolrException(
+                  SolrException.ErrorCode.SERVER_ERROR,
+                  "Node "
+                      + replica.getNodeName()
+                      + " no longer knows about the upgrade of core '"
+                      + replica.getCoreName()
+                      + "' (status '"
+                      + status
+                      + "'), probably because it restarted. Re-run UPGRADEINDEX to continue.");
+        }
+      }
+      timeSource.sleep(CORE_STATUS_POLL_MS);
+    }
+  }
+
+  private NamedList<Object> requestCoreStatus(Replica replica, String requestId) throws Exception {
+    final ModifiableSolrParams params = new ModifiableSolrParams();
+    params.set(CoreAdminParams.ACTION, CoreAdminParams.CoreAdminAction.REQUESTSTATUS.toString());
+    params.set(CoreAdminParams.REQUESTID, requestId);
+    final var request =
+        new GenericSolrRequest(
+            SolrRequest.METHOD.GET, ccc.getAdminPath(), SolrRequest.SolrRequestType.ADMIN, params);
+    final var client = (HttpJettySolrClient) ccc.getCoreContainer().getDefaultHttpSolrClient();
+    // Asynchronous to be able to give up on it long before the client's idle timeout.
+    return client
+        .requestWithBaseUrl(
+            ccc.getZkStateReader().getBaseUrlForNodeName(replica.getNodeName()),
+            c -> c.requestAsync(request))
+        .get(CORE_STATUS_REQUEST_TIMEOUT_SECS, TimeUnit.SECONDS);
   }
 
   /** Also fails, before anything is reindexed, if a replica has no update log. */
@@ -240,19 +329,25 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
 
   private NamedList<Object> sendMergePolicyRequests(
       AdminCmdContext adminCmdContext, List<Replica> replicas, String mode) {
-    return sendToReplicas(adminCmdContext, replicas, "latestVersionMergePolicy", mode);
+    return sendToReplicas(
+        adminCmdContext,
+        replicas,
+        new ModifiableSolrParams().set("latestVersionMergePolicy", mode));
   }
 
-  /** Sends a quick UPGRADEINDEX core request to the replicas in parallel. */
+  /**
+   * Sends an UPGRADEINDEX core request to the replicas in parallel, and waits for the responses.
+   */
   private NamedList<Object> sendToReplicas(
-      AdminCmdContext adminCmdContext, List<Replica> replicas, String param, String value) {
+      AdminCmdContext adminCmdContext, List<Replica> replicas, SolrParams extraParams) {
     final NamedList<Object> results = new NamedList<>();
     final ShardHandler shardHandler = ccc.newShardHandler();
     final ShardRequestTracker tracker =
         CollectionHandlingUtils.syncRequestTracker(adminCmdContext, ccc);
     for (Replica replica : replicas) {
-      final ModifiableSolrParams params = coreParams(replica);
-      params.set(param, value);
+      final ModifiableSolrParams params = new ModifiableSolrParams(extraParams);
+      params.set(CoreAdminParams.ACTION, CoreAdminParams.CoreAdminAction.UPGRADEINDEX.toString());
+      params.set(CoreAdminParams.CORE, replica.getCoreName());
       tracker.sendShardRequest(replica, params, shardHandler);
     }
     tracker.processResponses(results, shardHandler, false, null);
@@ -311,7 +406,10 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
   private Map<String, Boolean> checkReplicas(AdminCmdContext adminCmdContext, Slice slice) {
     final Map<String, Object> responses =
         CollectionHandlingUtils.successMap(
-            sendToReplicas(adminCmdContext, List.copyOf(slice.getReplicas()), "checkOnly", "true"));
+            sendToReplicas(
+                adminCmdContext,
+                List.copyOf(slice.getReplicas()),
+                new ModifiableSolrParams().set("checkOnly", "true")));
     final Map<String, Boolean> upgraded = new LinkedHashMap<>();
     for (Replica replica : slice.getReplicas()) {
       final String key =
@@ -331,13 +429,6 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
         .toList();
   }
 
-  private static ModifiableSolrParams coreParams(Replica replica) {
-    final ModifiableSolrParams params = new ModifiableSolrParams();
-    params.set(CoreAdminParams.ACTION, CoreAdminParams.CoreAdminAction.UPGRADEINDEX.toString());
-    params.set(CoreAdminParams.CORE, replica.getCoreName());
-    return params;
-  }
-
   private static void throwOnFailure(NamedList<Object> results, String step) {
     final Map<String, Object> failures = CollectionHandlingUtils.failureMap(results);
     if (failures.isEmpty()) {
@@ -346,21 +437,13 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
     final List<String> messages = new ArrayList<>();
     SolrException.ErrorCode code = SolrException.ErrorCode.SERVER_ERROR;
     for (Map.Entry<String, Object> failure : failures.entrySet()) {
-      final String reason;
-      if (failure.getValue() instanceof Exception e) {
-        reason = e.getMessage();
-        if (e instanceof SolrException se) {
-          code = SolrException.ErrorCode.getErrorCode(se.code());
-        }
-      } else if (failure.getValue() instanceof NamedList<?> response
-          && response.get("response") != null) {
-        reason = response.get("response").toString();
-      } else {
-        reason =
-            "its node did not answer a status request. The upgrade of this core may still be"
-                + " running there; it is safe to re-run UPGRADEINDEX regardless.";
+      if (failure.getValue() instanceof SolrException e) {
+        code = SolrException.ErrorCode.getErrorCode(e.code());
       }
-      messages.add(failure.getKey() + ": " + reason);
+      messages.add(
+          failure.getKey()
+              + ": "
+              + (failure.getValue() instanceof Throwable t ? t.getMessage() : failure.getValue()));
     }
     throw new SolrException(code, step + " failed on " + String.join("; ", messages));
   }
