@@ -18,8 +18,6 @@ package org.apache.solr.handler.admin;
 
 import static org.hamcrest.CoreMatchers.containsString;
 
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.VarHandle;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -29,18 +27,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntPredicate;
-import org.apache.lucene.index.FilterLeafReader;
-import org.apache.lucene.index.IndexFileNames;
-import org.apache.lucene.index.LeafReaderContext;
-import org.apache.lucene.index.SegmentInfo;
-import org.apache.lucene.index.SegmentReader;
-import org.apache.lucene.store.IOContext;
-import org.apache.lucene.util.Version;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.response.QueryResponse;
-import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrInputDocument;
@@ -52,14 +42,10 @@ import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.embedded.JettySolrRunner;
-import org.apache.solr.handler.admin.api.UpgradeCoreIndex;
 import org.apache.solr.request.SolrQueryRequestBase;
-import org.apache.solr.search.SolrIndexSearcher;
 import org.apache.solr.update.AddUpdateCommand;
 import org.apache.solr.update.CommitUpdateCommand;
-import org.apache.solr.util.RefCounted;
 import org.apache.solr.util.TimeOut;
-import org.junit.After;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -67,7 +53,7 @@ import org.junit.Test;
  * Tests the CoreAdmin UPGRADEINDEX action in SolrCloud, where re-adds go through the distributed
  * update path and the shard leader arbitrates versions.
  */
-public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
+public class UpgradeCoreIndexCloudTest extends UpgradeIndexCloudTestCase {
   private static final String CONFIG = "conf";
   private static final String BASE_CONFIGSET = "cloud-minimal-inplace-updates";
   private static final String CUSTOM_CHAIN_CONFIG = "custom_chain_conf";
@@ -82,17 +68,12 @@ public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
   private static final int OVERWRITTEN_VALUE = 999;
   private static final long MISPLACED_DOC_VERSION = 1234L;
 
-  private static VarHandle segmentInfoMinVersionHandle;
-
   @BeforeClass
   public static void setupCluster() throws Exception {
     configureCluster(2)
         .addConfig(CONFIG, configset(BASE_CONFIGSET))
         .addConfig(CUSTOM_CHAIN_CONFIG, configsetWithCustomChain())
         .configure();
-    segmentInfoMinVersionHandle =
-        MethodHandles.privateLookupIn(SegmentInfo.class, MethodHandles.lookup())
-            .findVarHandle(SegmentInfo.class, "minVersion", Version.class);
   }
 
   /**
@@ -122,11 +103,6 @@ public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
     String solrConfig = Files.readString(source.resolve("solrconfig.xml"));
     Files.writeString(copy.resolve("solrconfig.xml"), solrConfig.replace("</config>", customChain));
     return copy;
-  }
-
-  @After
-  public void restoreUpgradeFactory() {
-    UpgradeCoreIndexOp.UPGRADE_CORE_INDEX_FACTORY = UpgradeCoreIndex::new;
   }
 
   /**
@@ -408,46 +384,8 @@ public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
   }
 
   /** Simulates an index written by the previous Lucene major version on every replica. */
-  private void markSegmentsAsPreviousMajor(String collection) {
+  private void markSegmentsAsPreviousMajor(String collection) throws Exception {
     markSegmentsAsPreviousMajor(replicas(collection));
-  }
-
-  private void markSegmentsAsPreviousMajor(List<Replica> replicas) {
-    Version previousMajor = Version.fromBits(Version.LATEST.major - 1, 0, 0);
-    for (Replica replica : replicas) {
-      try (SolrCore core =
-          cluster.getReplicaJetty(replica).getCoreContainer().getCore(replica.getCoreName())) {
-        RefCounted<SolrIndexSearcher> searcherRef = core.getSearcher();
-        try {
-          for (LeafReaderContext ctx : searcherRef.get().getTopReaderContext().leaves()) {
-            SegmentReader reader = (SegmentReader) FilterLeafReader.unwrap(ctx.reader());
-            segmentInfoMinVersionHandle.set(reader.getSegmentInfo().info, previousMajor);
-          }
-        } finally {
-          searcherRef.decref();
-        }
-      }
-    }
-  }
-
-  /**
-   * Rewrites the segment info files of a replica, so that its last commit reports the versions set
-   * by {@link #markSegmentsAsPreviousMajor}, which otherwise only exist in memory.
-   */
-  private void persistSegmentMinVersions(Replica replica) throws Exception {
-    try (SolrCore core =
-        cluster.getReplicaJetty(replica).getCoreContainer().getCore(replica.getCoreName())) {
-      core.withSearcher(
-          searcher -> {
-            for (LeafReaderContext ctx : searcher.getTopReaderContext().leaves()) {
-              SegmentInfo info =
-                  ((SegmentReader) FilterLeafReader.unwrap(ctx.reader())).getSegmentInfo().info;
-              info.dir.deleteFile(IndexFileNames.segmentFileName(info.name, "", "si"));
-              info.getCodec().segmentInfoFormat().write(info.dir, info, IOContext.DEFAULT);
-            }
-            return null;
-          });
-    }
   }
 
   private void softCommit(Replica replica) throws Exception {
@@ -462,21 +400,12 @@ public class UpgradeCoreIndexCloudTest extends SolrCloudTestCase {
 
   /** Runs {@code action} at the start of each upgrade pass that {@code onPass} matches. */
   private void beforePass(IntPredicate onPass, ThrowingRunnable action) {
-    UpgradeCoreIndexOp.UPGRADE_CORE_INDEX_FACTORY =
-        (coreContainer, asyncTracker, req, rsp) ->
-            new UpgradeCoreIndex(coreContainer, asyncTracker, req, rsp) {
-              @Override
-              protected void beforeReindexPass(SolrCore core, int pass) {
-                if (!onPass.test(pass)) {
-                  return;
-                }
-                try {
-                  action.run();
-                } catch (Throwable t) {
-                  throw new RuntimeException(t);
-                }
-              }
-            };
+    beforeEachPass(
+        (core, pass) -> {
+          if (onPass.test(pass)) {
+            action.run();
+          }
+        });
   }
 
   private void incrementInPlace(String collection) throws Exception {

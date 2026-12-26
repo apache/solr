@@ -152,6 +152,7 @@ import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.RequiredSolrParams;
 import org.apache.solr.common.params.SolrParams;
+import org.apache.solr.common.params.UpdateParams;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.StrUtils;
@@ -595,11 +596,14 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
 
     UPGRADEINDEX_OP(
         UPGRADEINDEX,
+        TimeUnit.HOURS.toMillis(1),
         (req, rsp, h) -> {
-          Map<String, Object> m = copy(req.getParams().required(), null, NAME);
-          copy(req.getParams(), m, FOLLOW_ALIASES);
-          copy(
-              req.getParams(), m, UpgradeCollectionIndexCmd.REPLICA_CONVERGENCE_TIMEOUT_SECS_PARAM);
+          SolrParams params = req.getParams();
+          Map<String, Object> m = copy(params.required(), null, NAME);
+          copy(params, m, FOLLOW_ALIASES, UpdateParams.UPDATE_CHAIN);
+          copyPositiveInt(params, m, UpgradeCollectionIndexCmd.MAX_PASSES_PARAM);
+          copyPositiveInt(
+              params, m, UpgradeCollectionIndexCmd.REPLICA_CONVERGENCE_TIMEOUT_SECS_PARAM);
           return m;
         }),
 
@@ -1266,5 +1270,17 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
   public static Map<String, Object> copy(
       SolrParams source, Map<String, Object> sink, String... paramNames) {
     return copy(source, sink, paramNames == null ? List.of() : Arrays.asList(paramNames));
+  }
+
+  private static void copyPositiveInt(
+      SolrParams source, Map<String, Object> sink, String paramName) {
+    Integer value = source.getInt(paramName);
+    if (value == null) {
+      return;
+    }
+    if (value < 1) {
+      throw new SolrException(BAD_REQUEST, paramName + " must be at least 1, but was " + value);
+    }
+    sink.put(paramName, value);
   }
 }

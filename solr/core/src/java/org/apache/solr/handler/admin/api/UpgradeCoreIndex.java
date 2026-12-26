@@ -266,9 +266,11 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
         if (docsAfterPass >= remainingDocs) {
           log.error(
               "UPGRADEINDEX on core [{}]: pass {} made no progress; {} live documents remain in"
-                  + " older-format segments. Every remaining re-add was rejected, either because"
+                  + " older-format segments. The remaining re-adds were rejected, either because"
                   + " the documents were updated in-place again during the pass, or because the"
-                  + " shard leader does not hold them at the version this core has.",
+                  + " shard leader does not hold them at the version this core has. In SolrCloud"
+                  + " it can also mean that this replica was not active during the pass, so the"
+                  + " leader did not send it the re-added documents.",
               coreName,
               numPasses,
               docsAfterPass);
@@ -280,7 +282,9 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
                   + numPasses
                   + "; "
                   + docsAfterPass
-                  + " live documents remain in older-format segments.");
+                  + " live documents remain in older-format segments. This can happen when a"
+                  + " replica of the shard went down or the leader changed during the upgrade."
+                  + " Re-run UPGRADEINDEX when all replicas are active.");
         }
         remainingDocs = docsAfterPass;
       }
@@ -312,7 +316,15 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
       if (ex instanceof CoreAdminAPIBaseException) {
         throw (CoreAdminAPIBaseException) ex;
       }
-      throw new CoreAdminAPIBaseException(ex);
+      if (ex instanceof SolrException) {
+        throw new CoreAdminAPIBaseException(ex);
+      }
+      // Any other type would reach the user as a generic message without the cause.
+      throw new CoreAdminAPIBaseException(
+          new SolrException(
+              SolrException.ErrorCode.SERVER_ERROR,
+              "UPGRADEINDEX failed on core '" + coreName + "': " + ex,
+              ex));
 
     } finally {
       if (installedMergePolicy) {

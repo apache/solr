@@ -16,19 +16,17 @@
  */
 package org.apache.solr.cloud.api.collections;
 
+import static org.apache.solr.common.params.CollectionAdminParams.FOLLOW_ALIASES;
 import static org.apache.solr.common.params.CommonParams.NAME;
 
 import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
-import org.apache.solr.cloud.DistributedClusterStateUpdater;
-import org.apache.solr.cloud.Overseer;
 import org.apache.solr.cloud.api.collections.CollectionHandlingUtils.ShardRequestTracker;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.ClusterState;
@@ -36,50 +34,55 @@ import org.apache.solr.common.cloud.DocCollection;
 import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.cloud.Slice;
 import org.apache.solr.common.cloud.ZkNodeProps;
-import org.apache.solr.common.cloud.ZkStateReader;
-import org.apache.solr.common.params.CollectionParams;
 import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.params.UpdateParams;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.handler.component.ShardHandler;
+import org.apache.solr.util.IdUtils;
 import org.apache.solr.util.TimeOut;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Upgrades a collection's index by rewriting old-format Lucene segments into the current format.
+ * Upgrades a collection's index in place, by rewriting the documents of older-format Lucene
+ * segments into the current format. The collection stays open for writes.
  *
- * <p>The operation sets the collection to readOnly, then for each shard:
+ * <p>Requires every replica of the active shards to be up. Shards are upgraded one at a time:
  *
  * <ol>
- *   <li>Upgrades the shard leader's index locally (no distributed forwarding).
- *   <li>Upgrades each NRT non-leader replica's index locally in parallel.
- *   <li>TLOG and PULL replicas converge by replicating committed leader states via their normal
- *       background replication mechanism. Intermediate commits during upgrade are allowed, so these
- *       replicas may fetch more than once before reaching the terminal state.
- *   <li>Polls every live replica with {@code checkOnly=true} until all report no old-format
- *       segments remaining.
+ *   <li>Every replica that will reindex gets an in-memory merge policy that keeps older-format
+ *       segments out of merges until the shard is done.
+ *   <li>The leader is upgraded, then each other NRT replica in turn. Their re-adds go through the
+ *       regular update path, where the leader drops those that lost to a concurrent update.
+ *   <li>The other TLOG and PULL replicas copy the upgraded index from the leader. The shard is done
+ *       once all of its replicas report that no older-format segments are left.
  * </ol>
  *
- * <p>After all shards are processed and validated, readOnly is cleared. If validation fails, the
- * collection remains read-only so writes do not resume on a partially upgraded collection.
+ * <p>The first shard that fails ends the command. A re-run skips the shards that are done, and in
+ * the others only reads the documents that are still in older-format segments.
  *
  * @see org.apache.solr.handler.admin.api.UpgradeCoreIndex
  */
 public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiCommand {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
-  /**
-   * Parameter name for the configurable convergence timeout (in seconds). If not specified,
-   * defaults to {@link #DEFAULT_REPLICA_CONVERGENCE_TIMEOUT_SECS}.
-   */
+  /** How long to wait for a shard's TLOG and PULL replicas to copy the upgraded index. */
   public static final String REPLICA_CONVERGENCE_TIMEOUT_SECS_PARAM =
       "replicaConvergenceTimeoutSecs";
 
-  /** Default timeout for waiting for TLOG/PULL replicas to converge after the upgrade. */
-  static final int DEFAULT_REPLICA_CONVERGENCE_TIMEOUT_SECS = 1800; // 30 minutes
+  /** Passed on to the upgrade of each core. */
+  public static final String MAX_PASSES_PARAM = "maxPasses";
 
-  private static final long REPLICA_CONVERGENCE_POLL_MS = TimeUnit.SECONDS.toMillis(30);
+  static final int DEFAULT_REPLICA_CONVERGENCE_TIMEOUT_SECS = 1800;
+
+  private static final long REPLICA_CONVERGENCE_POLL_MS = TimeUnit.SECONDS.toMillis(5);
+  private static final int LEADER_TIMEOUT_MS = 30000;
+
+  private static final String STATUS_NOT_STARTED = "not_started";
+  private static final String STATUS_FAILED = "failed";
+  private static final String STATUS_UPGRADED = "upgraded";
+  private static final String STATUS_NO_UPGRADE_NEEDED = "no_upgrade_needed";
 
   private final CollectionCommandContext ccc;
 
@@ -90,317 +93,315 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
   @Override
   public void call(AdminCmdContext adminCmdContext, ZkNodeProps message, NamedList<Object> results)
       throws Exception {
-    String collectionName = message.getStr(NAME);
-    if (collectionName == null) {
+    final String requestedName = message.getStr(NAME);
+    if (requestedName == null) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST, "Collection name is required for UPGRADEINDEX");
     }
+    final String collectionName =
+        message.getBool(FOLLOW_ALIASES, false)
+            ? ccc.getSolrCloudManager().getClusterStateProvider().resolveSimpleAlias(requestedName)
+            : requestedName;
 
-    ClusterState clusterState = adminCmdContext.getClusterState();
-    DocCollection collection = clusterState.getCollectionOrNull(collectionName);
-    if (collection == null) {
+    final DocCollection collection = getCollection(collectionName);
+    if (collection.isReadOnly()) {
       throw new SolrException(
-          SolrException.ErrorCode.BAD_REQUEST, "Collection '" + collectionName + "' not found");
+          SolrException.ErrorCode.BAD_REQUEST,
+          "UPGRADEINDEX cannot run on collection '"
+              + collectionName
+              + "' because it is read-only. The upgrade re-adds documents through the update"
+              + " chain, so writes must be allowed.");
     }
+    final Map<String, String> shardStatuses = new LinkedHashMap<>();
+    for (Slice slice : collection.getActiveSlices()) {
+      ensureReplicasActive(collectionName, slice);
+      shardStatuses.put(slice.getName(), STATUS_NOT_STARTED);
+    }
+    results.add("shards", shardStatuses);
 
     log.info("Starting UPGRADEINDEX for collection [{}]", collectionName);
-
-    final int convergenceTimeoutSecs =
-        message.getInt(
-            REPLICA_CONVERGENCE_TIMEOUT_SECS_PARAM, DEFAULT_REPLICA_CONVERGENCE_TIMEOUT_SECS);
-
-    boolean readOnlyWasSet = false;
-    boolean upgradeCompleted = false;
-    try {
-      // 1. Set collection readOnly to block external writes
-      setCollectionReadOnly(collectionName, true);
-      readOnlyWasSet = true;
-
-      // 2. Process each shard
-      Map<String, Object> shardResults = new LinkedHashMap<>();
-      for (Slice slice : collection.getSlices()) {
-        NamedList<Object> shardResult = new NamedList<>();
-        upgradeShardIndex(
-            adminCmdContext, collectionName, slice, shardResult, convergenceTimeoutSecs);
-        shardResults.put(slice.getName(), shardResult);
-      }
-      results.add("shardResults", shardResults);
-      upgradeCompleted = true;
-
-      log.info("UPGRADEINDEX completed successfully for collection [{}]", collectionName);
-    } finally {
-      // 3. Clear readOnly only after all shards are verified upgraded. On failure we keep the
-      // collection read-only to avoid resuming writes on a partially upgraded collection.
-      if (readOnlyWasSet && upgradeCompleted) {
-        try {
-          setCollectionReadOnly(collectionName, false);
-        } catch (Exception e) {
-          log.error(
-              "Failed to clear readOnly on collection [{}] after UPGRADEINDEX. "
-                  + "Collection remains read-only and must be manually restored via "
-                  + "MODIFYCOLLECTION action.",
-              collectionName,
-              e);
-          results.add(
-              "warning",
-              "Failed to clear readOnly on collection. Use MODIFYCOLLECTION to restore writes.");
+    for (String shard : List.copyOf(shardStatuses.keySet())) {
+      try {
+        shardStatuses.put(shard, upgradeShard(adminCmdContext, message, collectionName, shard));
+      } catch (Exception e) {
+        shardStatuses.put(shard, STATUS_FAILED);
+        if (SolrException.hasCause(e, InterruptedException.class)) {
+          // Raised when this node shuts down. With the interrupt restored, the Overseer leaves the
+          // command queued for its successor instead of recording it as failed.
+          Thread.currentThread().interrupt();
         }
-      } else if (readOnlyWasSet) {
-        log.warn(
-            "UPGRADEINDEX did not complete successfully for collection [{}]; keeping"
-                + " collection readOnly for operator intervention.",
-            collectionName);
-        results.add(
-            "warning",
-            "Upgrade did not complete successfully. Collection remains read-only until it is"
-                + " manually restored via MODIFYCOLLECTION.");
+        throw new SolrException(
+            SolrException.ErrorCode.getErrorCode(
+                e instanceof SolrException se
+                    ? se.code()
+                    : SolrException.ErrorCode.SERVER_ERROR.code),
+            "UPGRADEINDEX of collection '"
+                + collectionName
+                + "' failed on shard '"
+                + shard
+                + "'. Status of all shards: "
+                + shardStatuses
+                + ". Documents upgraded so far are not processed again when UPGRADEINDEX is"
+                + " re-run. Cause: "
+                + e.getMessage(),
+            e);
       }
     }
+    log.info("UPGRADEINDEX completed for collection [{}]: {}", collectionName, shardStatuses);
   }
 
-  private void upgradeShardIndex(
-      AdminCmdContext adminCmdContext,
-      String collectionName,
-      Slice slice,
-      NamedList<Object> shardResult,
-      int convergenceTimeoutSecs)
+  /**
+   * @return the status to report for the shard
+   */
+  private String upgradeShard(
+      AdminCmdContext adminCmdContext, ZkNodeProps message, String collectionName, String shard)
       throws Exception {
+    // Earlier shards can take hours, so check again.
+    ensureReplicasActive(collectionName, getSlice(collectionName, shard));
+    final Replica leader =
+        ccc.getZkStateReader().getLeaderRetry(collectionName, shard, LEADER_TIMEOUT_MS);
+    final Slice slice = getSlice(collectionName, shard);
 
-    String shardName = slice.getName();
-    log.info("Upgrading shard [{}] of collection [{}]", shardName, collectionName);
-
-    // Refresh cluster state to get the current leader
-    ClusterState clusterState = ccc.getZkStateReader().getClusterState();
-
-    Replica leader = ccc.getZkStateReader().getLeaderRetry(collectionName, shardName, 30000);
-
-    ShardHandler shardHandler = ccc.newShardHandler();
-    ShardRequestTracker tracker = CollectionHandlingUtils.asyncRequestTracker(adminCmdContext, ccc);
-
-    // Step 1: Upgrade the leader (can be NRT or TLOG — both are leader-eligible and have
-    // an active IndexWriter when serving as leader)
-    if (log.isInfoEnabled()) {
-      log.info(
-          "Upgrading leader [{}] (type={}) for shard [{}]",
-          leader.getCoreName(),
-          leader.getType(),
-          shardName);
+    if (replicasNotUpgraded(slice, checkReplicas(adminCmdContext, slice)).isEmpty()) {
+      log.info("Shard [{}] of collection [{}] needs no upgrade", shard, collectionName);
+      return STATUS_NO_UPGRADE_NEEDED;
     }
-    ModifiableSolrParams leaderParams = buildUpgradeParams(leader.getCoreName());
-    tracker.sendShardRequest(leader, leaderParams, shardHandler);
-    tracker.processResponses(
-        shardResult, shardHandler, true, "Leader upgrade failed for shard " + shardName);
 
-    // Step 2: Upgrade NRT non-leader replicas in parallel.
-    // NRT replicas own their index via IndexWriter, so they can upgrade locally.
-    // If the leader is TLOG, all NRT replicas in the shard are non-leaders and are upgraded here.
-    List<Replica> nrtNonLeaders = new ArrayList<>();
+    final List<Replica> reindexingReplicas = new ArrayList<>();
+    reindexingReplicas.add(leader);
     for (Replica replica : slice.getReplicas(EnumSet.of(Replica.Type.NRT))) {
-      if (!replica.getName().equals(leader.getName())
-          && clusterState.liveNodesContain(replica.getNodeName())) {
-        nrtNonLeaders.add(replica);
-      }
-    }
-
-    if (!nrtNonLeaders.isEmpty()) {
-      if (log.isInfoEnabled()) {
-        log.info(
-            "Upgrading {} NRT non-leader replica(s) for shard [{}]",
-            nrtNonLeaders.size(),
-            shardName);
-      }
-
-      ShardHandler nrtHandler = ccc.newShardHandler();
-      ShardRequestTracker nrtTracker =
-          CollectionHandlingUtils.asyncRequestTracker(adminCmdContext, ccc);
-      for (Replica nrtReplica : nrtNonLeaders) {
-        ModifiableSolrParams nrtParams = buildUpgradeParams(nrtReplica.getCoreName());
-        nrtTracker.sendShardRequest(nrtReplica, nrtParams, nrtHandler);
-      }
-      nrtTracker.processResponses(
-          shardResult, nrtHandler, true, "NRT replica upgrade failed for shard " + shardName);
-    }
-
-    // Step 3: TLOG and PULL non-leader replicas converge via their normal background
-    // replication from committed leader states. Because auto-commit may persist intermediate
-    // progress during the leader upgrade, these replicas can begin converging before the leader's
-    // final explicit commit, so completion must be gated on replica-side validation rather than on
-    // assuming a single terminal fetch. We do not upgrade them locally to avoid racing with their
-    // background replication thread.
-    List<String> replicatingReplicas = new ArrayList<>();
-    for (Replica replica : slice.getReplicas(EnumSet.of(Replica.Type.TLOG, Replica.Type.PULL))) {
       if (!replica.getName().equals(leader.getName())) {
-        replicatingReplicas.add(replica.getCoreName() + " (" + replica.getType() + ")");
+        reindexingReplicas.add(replica);
       }
     }
-    if (!replicatingReplicas.isEmpty()) {
-      log.info(
-          "TLOG/PULL replicas for shard [{}] will converge via replication from leader: {}",
-          shardName,
-          replicatingReplicas);
-      shardResult.add("replicatingFromLeader", replicatingReplicas);
+
+    try {
+      enableMergePolicy(adminCmdContext, reindexingReplicas);
+      for (Replica replica : reindexingReplicas) {
+        if (log.isInfoEnabled()) {
+          log.info(
+              "Upgrading core [{}] of shard [{}], collection [{}]",
+              replica.getCoreName(),
+              shard,
+              collectionName);
+        }
+        upgradeCore(adminCmdContext, message, collectionName, replica);
+      }
+      waitForAllReplicasUpgraded(
+          adminCmdContext,
+          collectionName,
+          shard,
+          message.getInt(
+              REPLICA_CONVERGENCE_TIMEOUT_SECS_PARAM, DEFAULT_REPLICA_CONVERGENCE_TIMEOUT_SECS));
+    } finally {
+      disableMergePolicy(adminCmdContext, reindexingReplicas);
     }
-
-    waitForShardReplicaConvergence(
-        adminCmdContext, collectionName, slice, shardResult, convergenceTimeoutSecs);
-
-    log.info("Shard [{}] upgrade complete", shardName);
+    log.info("Shard [{}] of collection [{}] is upgraded", shard, collectionName);
+    return STATUS_UPGRADED;
   }
 
-  private ModifiableSolrParams buildUpgradeParams(String coreName) {
-    ModifiableSolrParams params = new ModifiableSolrParams();
-    params.set(CoreAdminParams.ACTION, CoreAdminParams.CoreAdminAction.UPGRADEINDEX.toString());
-    params.set(CoreAdminParams.CORE, coreName);
-    return params;
-  }
-
-  /** Key under which a replica's UPGRADEINDEX sub-request is reported in the command results. */
-  private static String upgradeRequestKey(Replica replica) {
-    return CollectionHandlingUtils.requestKey(
-        replica, CoreAdminParams.CoreAdminAction.UPGRADEINDEX.toString());
-  }
-
-  private ModifiableSolrParams buildCheckOnlyParams(String coreName) {
-    ModifiableSolrParams params = buildUpgradeParams(coreName);
-    params.set("checkOnly", "true");
-    return params;
-  }
-
-  private void waitForShardReplicaConvergence(
-      AdminCmdContext adminCmdContext,
-      String collectionName,
-      Slice slice,
-      NamedList<Object> shardResult,
-      int convergenceTimeoutSecs)
+  /**
+   * Upgrades one core and waits for it to finish. Always runs as an asynchronous core request, even
+   * if the command itself is synchronous, since it can outlast any HTTP timeout.
+   */
+  private void upgradeCore(
+      AdminCmdContext adminCmdContext, ZkNodeProps message, String collectionName, Replica replica)
       throws Exception {
-    final String shardName = slice.getName();
+    final ModifiableSolrParams params = coreParams(replica);
+    params.set(MAX_PASSES_PARAM, message.getStr(MAX_PASSES_PARAM));
+    params.set(UpdateParams.UPDATE_CHAIN, message.getStr(UpdateParams.UPDATE_CHAIN));
+
+    final NamedList<Object> results = new NamedList<>();
+    final ShardHandler shardHandler = ccc.newShardHandler();
+    final ShardRequestTracker tracker =
+        CollectionHandlingUtils.requestTracker(
+            "upgradeindex_" + collectionName + "_" + IdUtils.randomId() + "_",
+            adminCmdContext.getLockId(),
+            ccc.getAdminPath(),
+            ccc);
+    tracker.sendShardRequest(replica, params, shardHandler);
+    tracker.processResponses(results, shardHandler, false, null);
+    throwOnFailure(results, "Upgrade");
+  }
+
+  /** Also fails, before anything is reindexed, if a replica has no update log. */
+  private void enableMergePolicy(AdminCmdContext adminCmdContext, List<Replica> replicas) {
+    throwOnFailure(sendMergePolicyRequests(adminCmdContext, replicas, "enable"), "Preparation");
+  }
+
+  /** Best effort: a merge policy that is left behind only lasts until the core reloads. */
+  private void disableMergePolicy(AdminCmdContext adminCmdContext, List<Replica> replicas) {
+    try {
+      throwOnFailure(sendMergePolicyRequests(adminCmdContext, replicas, "disable"), "Cleanup");
+    } catch (Exception e) {
+      log.warn("Could not restore the merge policy after UPGRADEINDEX", e);
+    }
+  }
+
+  private NamedList<Object> sendMergePolicyRequests(
+      AdminCmdContext adminCmdContext, List<Replica> replicas, String mode) {
+    return sendToReplicas(adminCmdContext, replicas, "latestVersionMergePolicy", mode);
+  }
+
+  /** Sends a quick UPGRADEINDEX core request to the replicas in parallel. */
+  private NamedList<Object> sendToReplicas(
+      AdminCmdContext adminCmdContext, List<Replica> replicas, String param, String value) {
+    final NamedList<Object> results = new NamedList<>();
+    final ShardHandler shardHandler = ccc.newShardHandler();
+    final ShardRequestTracker tracker =
+        CollectionHandlingUtils.syncRequestTracker(adminCmdContext, ccc);
+    for (Replica replica : replicas) {
+      final ModifiableSolrParams params = coreParams(replica);
+      params.set(param, value);
+      tracker.sendShardRequest(replica, params, shardHandler);
+    }
+    tracker.processResponses(results, shardHandler, false, null);
+    return results;
+  }
+
+  /**
+   * Waits until every replica of the shard reports, in the same round, that it has no older-format
+   * segments left. Fails right away if the leader still has some: every replica that can reindex
+   * has done so, and the others copy the leader. That happens when leadership moved to a TLOG
+   * replica that had not copied the upgraded index yet.
+   */
+  private void waitForAllReplicasUpgraded(
+      AdminCmdContext adminCmdContext, String collectionName, String shard, int timeoutSecs)
+      throws InterruptedException {
     final TimeOut timeout =
-        new TimeOut(
-            convergenceTimeoutSecs, TimeUnit.SECONDS, ccc.getSolrCloudManager().getTimeSource());
-
-    // Monotonically accumulates replica keys that have confirmed indexUpgraded=true.
-    // A replica that confirms in iteration N is not re-checked in iteration N+1, so a
-    // momentary probe failure (GC pause, brief network blip) on a subsequent poll cannot
-    // un-confirm an already-verified replica.
-    final Set<String> confirmedConverged = new HashSet<>();
-
+        new TimeOut(timeoutSecs, TimeUnit.SECONDS, ccc.getSolrCloudManager().getTimeSource());
     while (true) {
-      ClusterState latestClusterState = ccc.getZkStateReader().getClusterState();
-      Slice latestSlice = latestClusterState.getCollection(collectionName).getSlice(shardName);
-      List<Replica> allReplicas = new ArrayList<>(latestSlice.getReplicas());
-
-      // Probe only the live replicas that have not yet been confirmed. Non-live replicas
-      // remain in pendingReplicas until they recover and report indexUpgraded=true.
-      List<Replica> toCheck = new ArrayList<>();
-      for (Replica replica : allReplicas) {
-        String key = upgradeRequestKey(replica);
-        if (!confirmedConverged.contains(key)
-            && latestClusterState.liveNodesContain(replica.getNodeName())) {
-          toCheck.add(replica);
-        }
-      }
-
-      if (!toCheck.isEmpty()) {
-        NamedList<Object> checkResults = new NamedList<>();
-        ShardHandler checkHandler = ccc.newShardHandler();
-        ShardRequestTracker checkTracker =
-            CollectionHandlingUtils.syncRequestTracker(adminCmdContext, ccc);
-        for (Replica replica : toCheck) {
-          checkTracker.sendShardRequest(
-              replica, buildCheckOnlyParams(replica.getCoreName()), checkHandler);
-        }
-        // abortOnError=false: transient request failures are treated as "not yet converged"
-        // rather than fatal errors that would permanently leave the collection read-only.
-        checkTracker.processResponses(
-            checkResults,
-            checkHandler,
-            false,
-            "Replica validation failed for shard " + shardName + " during UPGRADEINDEX");
-
-        updateConfirmedConverged(checkResults, confirmedConverged);
-      }
-
-      // Pending = ALL replicas of the shard (live or not) not yet confirmed. A down replica
-      // is still unverified and must eventually confirm before readOnly is cleared.
-      List<String> pendingReplicas =
-          allReplicas.stream()
-              .map(UpgradeCollectionIndexCmd::upgradeRequestKey)
-              .filter(key -> !confirmedConverged.contains(key))
-              .toList();
-
-      if (pendingReplicas.isEmpty()) {
-        shardResult.add(
-            "validatedReplicas", allReplicas.stream().map(Replica::getCoreName).toList());
+      final Slice slice = getSlice(collectionName, shard);
+      final Map<String, Boolean> upgraded = checkReplicas(adminCmdContext, slice);
+      final List<String> pending = replicasNotUpgraded(slice, upgraded);
+      if (pending.isEmpty()) {
         return;
       }
-
+      final Replica leader = slice.getLeader();
+      if (leader != null && Boolean.FALSE.equals(upgraded.get(leader.getName()))) {
+        throw new SolrException(
+            SolrException.ErrorCode.SERVER_ERROR,
+            "The shard leader, core '"
+                + leader.getCoreName()
+                + "', still has older-format segments after the upgrade, probably because it became"
+                + " leader during the upgrade. Re-run UPGRADEINDEX to upgrade it.");
+      }
       if (timeout.hasTimedOut()) {
         throw new SolrException(
             SolrException.ErrorCode.SERVER_ERROR,
-            "Timed out waiting for shard "
-                + shardName
-                + " replicas to converge to the upgraded index format after "
-                + convergenceTimeoutSecs
+            "The documents are reindexed, but these cores did not report an upgraded index within "
+                + timeoutSecs
                 + "s: "
-                + pendingReplicas);
+                + pending
+                + ". TLOG and PULL replicas keep copying the index from the leader in the"
+                + " background. Re-run UPGRADEINDEX to check them again, with a higher "
+                + REPLICA_CONVERGENCE_TIMEOUT_SECS_PARAM
+                + " if they need more time.");
       }
-
-      if (log.isInfoEnabled()) {
-        log.info(
-            "Shard [{}] waiting for replica convergence ({} pending, {}s remaining): {}",
-            shardName,
-            pendingReplicas.size(),
-            timeout.timeLeft(TimeUnit.SECONDS),
-            pendingReplicas);
-      }
+      log.info("Shard [{}] is waiting for replicas to copy the upgraded index: {}", shard, pending);
       timeout.sleep(REPLICA_CONVERGENCE_POLL_MS);
     }
   }
 
   /**
-   * Adds to {@code confirmedConverged} the keys of replicas that responded with {@code
-   * indexUpgraded=true} in this poll round.
+   * Asks every replica whether its index is upgraded.
+   *
+   * @return the answers by replica name, without the replicas that did not respond
    */
-  private void updateConfirmedConverged(
-      NamedList<Object> checkResults, Set<String> confirmedConverged) {
-    CollectionHandlingUtils.successMap(checkResults)
-        .forEach(
-            (requestKey, responseObj) -> {
-              if (responseObj instanceof NamedList<?> response
-                  && Boolean.TRUE.equals(response.get("indexUpgraded"))) {
-                confirmedConverged.add(requestKey);
-              }
-            });
+  private Map<String, Boolean> checkReplicas(AdminCmdContext adminCmdContext, Slice slice) {
+    final Map<String, Object> responses =
+        CollectionHandlingUtils.successMap(
+            sendToReplicas(adminCmdContext, List.copyOf(slice.getReplicas()), "checkOnly", "true"));
+    final Map<String, Boolean> upgraded = new LinkedHashMap<>();
+    for (Replica replica : slice.getReplicas()) {
+      final String key =
+          CollectionHandlingUtils.requestKey(
+              replica, CoreAdminParams.CoreAdminAction.UPGRADEINDEX.toString());
+      if (responses.get(key) instanceof NamedList<?> response) {
+        upgraded.put(replica.getName(), Boolean.TRUE.equals(response.get("indexUpgraded")));
+      }
+    }
+    return upgraded;
   }
 
-  /**
-   * Sets or clears the readOnly property on a collection via MODIFYCOLLECTION. Setting readOnly to
-   * true blocks all external writes at the {@link
-   * org.apache.solr.update.processor.DistributedZkUpdateProcessor} layer.
-   */
-  private void setCollectionReadOnly(String collectionName, boolean readOnly) throws Exception {
-    String readOnlyValue = readOnly ? "true" : null; // null clears the property
+  private static List<String> replicasNotUpgraded(Slice slice, Map<String, Boolean> upgraded) {
+    return slice.getReplicas().stream()
+        .filter(replica -> !Boolean.TRUE.equals(upgraded.get(replica.getName())))
+        .map(Replica::getCoreName)
+        .toList();
+  }
 
-    log.info("Setting readOnly={} on collection [{}]", readOnly, collectionName);
+  private static ModifiableSolrParams coreParams(Replica replica) {
+    final ModifiableSolrParams params = new ModifiableSolrParams();
+    params.set(CoreAdminParams.ACTION, CoreAdminParams.CoreAdminAction.UPGRADEINDEX.toString());
+    params.set(CoreAdminParams.CORE, replica.getCoreName());
+    return params;
+  }
 
-    ZkNodeProps props =
-        new ZkNodeProps(
-            Overseer.QUEUE_OPERATION,
-            CollectionParams.CollectionAction.MODIFYCOLLECTION.toLower(),
-            ZkStateReader.COLLECTION_PROP,
-            collectionName,
-            ZkStateReader.READ_ONLY,
-            readOnlyValue);
-
-    if (ccc.getDistributedClusterStateUpdater().isDistributedStateUpdate()) {
-      ccc.getDistributedClusterStateUpdater()
-          .doSingleStateUpdate(
-              DistributedClusterStateUpdater.MutatingCommand.CollectionModifyCollection,
-              props,
-              ccc.getSolrCloudManager(),
-              ccc.getZkStateReader());
-    } else {
-      ccc.offerStateUpdate(props);
+  private static void throwOnFailure(NamedList<Object> results, String step) {
+    final Map<String, Object> failures = CollectionHandlingUtils.failureMap(results);
+    if (failures.isEmpty()) {
+      return;
     }
+    final List<String> messages = new ArrayList<>();
+    SolrException.ErrorCode code = SolrException.ErrorCode.SERVER_ERROR;
+    for (Map.Entry<String, Object> failure : failures.entrySet()) {
+      final String reason;
+      if (failure.getValue() instanceof Exception e) {
+        reason = e.getMessage();
+        if (e instanceof SolrException se) {
+          code = SolrException.ErrorCode.getErrorCode(se.code());
+        }
+      } else if (failure.getValue() instanceof NamedList<?> response
+          && response.get("response") != null) {
+        reason = response.get("response").toString();
+      } else {
+        reason =
+            "its node did not answer a status request. The upgrade of this core may still be"
+                + " running there; it is safe to re-run UPGRADEINDEX regardless.";
+      }
+      messages.add(failure.getKey() + ": " + reason);
+    }
+    throw new SolrException(code, step + " failed on " + String.join("; ", messages));
+  }
+
+  private void ensureReplicasActive(String collectionName, Slice slice) {
+    final Set<String> liveNodes = ccc.getZkStateReader().getClusterState().getLiveNodes();
+    final List<String> inactive =
+        slice.getReplicas().stream()
+            .filter(replica -> !replica.isActive(liveNodes))
+            .map(replica -> replica.getCoreName() + " on " + replica.getNodeName())
+            .toList();
+    if (!inactive.isEmpty()) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST,
+          "UPGRADEINDEX needs every replica to be active, but in shard '"
+              + slice.getName()
+              + "' of collection '"
+              + collectionName
+              + "' these are not: "
+              + inactive
+              + ". Bring them back, or delete them, and retry.");
+    }
+  }
+
+  private DocCollection getCollection(String collectionName) {
+    final ClusterState clusterState = ccc.getZkStateReader().getClusterState();
+    final DocCollection collection = clusterState.getCollectionOrNull(collectionName);
+    if (collection == null) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST, "Collection '" + collectionName + "' not found");
+    }
+    return collection;
+  }
+
+  private Slice getSlice(String collectionName, String shard) {
+    final Slice slice = getCollection(collectionName).getActiveSlicesMap().get(shard);
+    if (slice == null) {
+      throw new SolrException(
+          SolrException.ErrorCode.SERVER_ERROR,
+          "Shard '" + shard + "' of collection '" + collectionName + "' is no longer active.");
+    }
+    return slice;
   }
 }
