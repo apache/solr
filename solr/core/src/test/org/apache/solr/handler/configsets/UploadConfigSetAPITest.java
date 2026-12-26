@@ -249,6 +249,41 @@ public class UploadConfigSetAPITest extends SolrTestCase {
   }
 
   @Test
+  public void testCleanupKeepsUploadedFilesInSubdirectories() throws Exception {
+    final String configSetName = "cleanupsubdirs";
+    createExistingConfigSet(
+        configSetName,
+        "solrconfig.xml",
+        "<old-config/>",
+        "lang/stopwords_en.txt",
+        "old",
+        "lang/old.txt",
+        "to be deleted",
+        "a/b/deep.txt",
+        "old",
+        "unused/dir/old.txt",
+        "to be deleted");
+
+    // The ZIP has no entries for the directories themselves
+    InputStream zipStream =
+        createZipStream(
+            "solrconfig.xml", "<new-config/>",
+            "lang/stopwords_en.txt", "new",
+            "a/b/deep.txt", "new");
+    final var api = new UploadConfigSet(mockCoreContainer, null, null);
+    api.uploadConfigSet(configSetName, true, true, zipStream);
+
+    assertEquals(
+        List.of("a/", "a/b/", "a/b/deep.txt", "lang/", "lang/stopwords_en.txt", "solrconfig.xml"),
+        configSetService.getAllConfigFiles(configSetName));
+    assertEquals(
+        "new",
+        new String(
+            configSetService.downloadFileFromConfig(configSetName, "lang/stopwords_en.txt"),
+            StandardCharsets.UTF_8));
+  }
+
+  @Test
   public void testCleanupFalseKeepsExistingFiles() throws Exception {
     final String configSetName = "nocleanup";
     // Create existing configset with multiple files
