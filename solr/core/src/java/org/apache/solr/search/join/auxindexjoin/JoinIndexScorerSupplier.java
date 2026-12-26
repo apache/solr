@@ -190,11 +190,13 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
   private final IndexReader toReader;
 
   private final class LazyConfirmationIterator extends TwoPhaseIterator {
+    private final BitSetIterator bitSetApproximation;
     FixedBitSet falseNegToDocsBits = null;
     private int shift;
 
-    private LazyConfirmationIterator(DocIdSetIterator approximation) {
+    private LazyConfirmationIterator(BitSetIterator approximation) {
       super(approximation);
+      this.bitSetApproximation = approximation;
     }
 
     @Override
@@ -285,6 +287,7 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
         FixedBitSet.orRange(
             falseNegToDocsBits, 0, falsePositiveToDocsBits, shift, lastToDoc - shift + 1);
       }
+      bitSetApproximation.setDocId(doc);
       assert !falsePositiveToDocsBits.get(doc);
       logConfirmationDone("converged");
     }
@@ -1123,8 +1126,7 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
     }
     setUpLazyConfirmation();
     logContextSetUp("lazy");
-    DocIdSetIterator approximation =
-        new BitSetIterator(falsePositiveToDocsBits, matchedToDocsCount);
+    BitSetIterator approximation = new BitSetIterator(falsePositiveToDocsBits, matchedToDocsCount);
 
     TwoPhaseIterator twoPhase = new LazyConfirmationIterator(approximation);
     return new ConstantScoreScorer(boost, scoreMode, twoPhase);
