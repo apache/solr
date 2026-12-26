@@ -221,6 +221,11 @@ The `prep-recovery` and `request-recovery` commands have been removed from `POST
 Send the replacement requests to the SolrCloud node hosting the named core.
 The v1 CoreAdmin actions `PREPRECOVERY` and `REQUESTRECOVERY` are unchanged.
 
+During a rolling upgrade, use the v2 request format supported by the node hosting the core.
+If you need one format across all nodes, you can use the v1 actions until every target node supports the new paths.
+For v1 `PREPRECOVERY`, supply the replica's actual `nodeName` along with `coreNodeName` and `state`.
+In v1, `onlyIfLeaderActive` checks only the receiving core's local state.
+
 * *Prepare recovery.* Use `POST /api/cores/\{coreName}/prep-recovery` and send the contents of the old `prep-recovery` object as the request body.
 Keep `coreNodeName` (the replica ID) and `state`.
 Solr now derives the node from the replica even when you set `checkLive`.

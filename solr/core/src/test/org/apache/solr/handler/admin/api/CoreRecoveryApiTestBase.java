@@ -59,15 +59,29 @@ public abstract class CoreRecoveryApiTestBase extends SolrCloudTestCase {
   }
 
   protected static void waitForTask(SolrClient client, String id) throws Exception {
+    waitForTask(client, id, null);
+  }
+
+  protected static void waitForTask(SolrClient client, String id, String expectedFailure)
+      throws Exception {
     new TimeOut(Duration.ofSeconds(60), TimeSource.NANO_TIME)
         .waitFor(
-            "Task did not complete: " + id,
+            "Task did not finish: " + id,
             () -> {
               try {
                 final var status = new NodeApi.GetCommandStatus(id).process(client);
-                assertNotEquals(
-                    "Task " + id + " failed: " + status.response, "failed", status.status);
-                return "completed".equals(status.status);
+                if ("running".equals(status.status)) return false;
+                assertEquals(
+                    "Task " + id + ": " + status.response,
+                    expectedFailure == null ? "completed" : "failed",
+                    status.status);
+                if (expectedFailure != null) {
+                  assertTrue(
+                      "Unexpected task failure: " + status.response,
+                      status.response instanceof String message
+                          && message.contains(expectedFailure));
+                }
+                return true;
               } catch (Exception e) {
                 throw new AssertionError(e);
               }

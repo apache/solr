@@ -25,6 +25,7 @@ import org.apache.solr.client.solrj.request.CoresApi;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.NodeApi;
 import org.apache.solr.client.solrj.request.V2Request;
+import org.apache.solr.embedded.JettySolrRunner;
 import org.junit.Test;
 
 public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
@@ -160,12 +161,7 @@ public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
     cluster.waitForActiveCollection(collection, 1, 1);
     final var replica = getCollectionState(collection).getSlice("shard1").getLeader();
     final var replicaJetty = cluster.getReplicaJetty(replica);
-    final String otherLiveNode =
-        cluster.getJettySolrRunners().stream()
-            .filter(jetty -> jetty != replicaJetty)
-            .findFirst()
-            .orElseThrow()
-            .getNodeName();
+    final String otherLiveNode = getOtherLiveNode(replicaJetty);
     final var prepare = new CoresApi.PrepareCoreRecovery(replica.getCoreName());
     prepare.setCoreNodeName(replica.getName());
     prepare.setNodeName(otherLiveNode);
@@ -196,6 +192,35 @@ public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
                 "checkLive",
                 "true"));
     assertNotNull(legacy.process(replicaJetty.getSolrClient()));
+  }
+
+  @Test
+  public void testAsyncPreparationReportsWrongNode() throws Exception {
+    final String collection = "v2RecoveryAsyncWrongNode";
+    CollectionAdminRequest.createCollection(collection, "conf", 1, 1)
+        .process(cluster.getSolrClient());
+    cluster.waitForActiveCollection(collection, 1, 1);
+    final var replica = getCollectionState(collection).getSlice("shard1").getLeader();
+    final var jetty = cluster.getReplicaJetty(replica);
+    final var client = jetty.getSolrClient();
+    final var prepare = new CoresApi.PrepareCoreRecovery(replica.getCoreName());
+    prepare.setCoreNodeName(replica.getName());
+    prepare.setNodeName(getOtherLiveNode(jetty));
+    prepare.setState("active");
+    final String id = "wrong-node-" + random().nextLong();
+    prepare.setAsync(id);
+
+    // Replica identity is checked by the worker even when checkLive is omitted.
+    assertEquals(id, prepare.process(client).requestId);
+    waitForTask(client, id, "nodeName must identify");
+  }
+
+  private static String getOtherLiveNode(JettySolrRunner replicaJetty) {
+    return cluster.getJettySolrRunners().stream()
+        .filter(jetty -> jetty != replicaJetty)
+        .findFirst()
+        .orElseThrow()
+        .getNodeName();
   }
 
   @Test
