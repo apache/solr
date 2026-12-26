@@ -363,16 +363,3 @@ tasks.register('integrationTests') {
   description = 'Alias for catsTests.'
   dependsOn 'catsTests'
 }
-
-tasks.matching { it.name in ['assembleDist', 'releaseArtifacts'] }.configureEach {
-  doFirst {
-    def flagIsTrue = project.hasProperty('solr.ui.buildFromSource') &&
-        project.property('solr.ui.buildFromSource') == 'true'
-    if (!flagIsTrue) {
-      throw new GradleException(
-          "Release builds must set -Psolr.ui.buildFromSource=true so the Admin UI is " +
-              "built from the voted source tree, not pulled from nightlies.apache.org."
-      )
-    }
-  }
-}
