@@ -1,0 +1,11 @@
+title: >-
+  An atomic update of a child document no longer fails with "Did not find child ID" when the label of
+  its children is undeclared and taken by a dynamic field that is neither stored nor has doc values,
+  such as a catch-all "*" of an ignored type: the block it rebuilds keeps its children.
+type: fixed
+authors:
+  - name: Dmitrii Tikhonov
+    nick: squallsama
+links:
+  - name: SOLR-18769
+    url: https://issues.apache.org/jira/browse/SOLR-18769
