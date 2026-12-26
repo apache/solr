@@ -890,7 +890,7 @@ Fields that are neither stored nor docValues-backed will lose their data, unless
 * In SolrCloud mode, the action can only run on an NRT replica or on the shard leader.
 Documents are re-added through the normal distributed update path, so the shard leader assigns new `\_version_` values and forwards them to the other replicas.
 PULL replicas and TLOG replicas other than the leader are rejected; they receive the upgraded index by replication from the leader.
-See <<Upgrading an Index in SolrCloud Mode>> below for upgrading a whole collection.
+To upgrade a whole collection, see <<Upgrading an Index in SolrCloud Mode>> below.
 * Indexes containing child/nested documents are not supported.
 * The core (and in SolrCloud, its collection) must not be read-only.
 * The core must have an xref:configuration-guide:commits-transaction-logs.adoc#transaction-log[update log].
@@ -925,6 +925,10 @@ The name of the core whose index should be upgraded.
 +
 Request ID to track this action which will be processed asynchronously.
 Use <<coreadmin-requeststatus,REQUESTSTATUS>> with the provided `requestid` to poll for completion and retrieve the operation response.
++
+Poll regularly: a node forgets a running request after 60 minutes without a status request, and then reports `notfound` even though the upgrade continues.
+The `solr.admin.async.timeout.minutes` system property changes this limit.
+If the status is lost, use `checkOnly=true` to find out whether the index is upgraded.
 
 `update.chain`::
 +
@@ -1004,8 +1008,9 @@ http://localhost:8983/solr/admin/cores?action=REQUESTSTATUS&requestid=upgrade_1
 
 === Upgrading an Index in SolrCloud Mode
 
-Currently, a corresponding Collections API `UPGRADEINDEX` action for SolrCloud is not available.
-However, the equivalent goal -- making the index compatible with the next Solr major version -- can be achieved by reindexing all documents while `LatestVersionMergePolicyFactory` is the active merge policy on the collection.
+Use the xref:deployment-guide:collection-management.adoc#upgradeindex[UPGRADEINDEX] Collections API action to upgrade all shards and replicas of a collection.
+
+Alternatively, the same goal -- making the index compatible with the next Solr major version -- can be achieved by reindexing all documents while `LatestVersionMergePolicyFactory` is the active merge policy on the collection.
 
 The procedure below avoids reprocessing documents that have already been reindexed, including across restarts:
 
