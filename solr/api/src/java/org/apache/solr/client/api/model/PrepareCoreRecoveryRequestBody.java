@@ -49,6 +49,9 @@ public class PrepareCoreRecoveryRequestBody {
   public Boolean onlyIfLeader;
 
   @JsonProperty
-  @Schema(description = "If true, wait for the receiving core to be active.")
+  @Schema(
+      description =
+          "If true, wait for the receiving core to be active both locally and in shard state."
+              + " This does not require it to be the leader.")
   public Boolean onlyIfLeaderActive;
 }

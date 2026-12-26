@@ -26,6 +26,7 @@ import org.apache.solr.client.solrj.request.NodeApi;
 import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.util.TimeSource;
+import org.apache.solr.embedded.JettySolrRunner;
 import org.apache.solr.util.TimeOut;
 import org.junit.BeforeClass;
 
@@ -45,6 +46,16 @@ public abstract class CoreRecoveryApiTestBase extends SolrCloudTestCase {
             .build();
     final var error = expectThrows(RemoteSolrException.class, () -> request.process(client));
     assertEquals(command, 400, error.code());
+  }
+
+  protected static void assertEmptyAsyncIdRejected(JettySolrRunner jetty, SolrRequest<?> request) {
+    final var error =
+        expectThrows(RemoteSolrException.class, () -> request.process(jetty.getSolrClient()));
+    assertEquals(400, error.code());
+    assertTrue(error.getMessage(), error.getMessage().contains("async must not be empty"));
+    // An empty ID cannot be addressed through the node command status URL.
+    final var tracker = jetty.getCoreContainer().getMultiCoreHandler().getCoreAdminAsyncTracker();
+    assertNull(tracker.getAsyncRequestForStatus(""));
   }
 
   protected static void waitForTask(SolrClient client, String id) throws Exception {

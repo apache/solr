@@ -39,6 +39,7 @@ import org.apache.solr.common.cloud.DocCollection;
 import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.cloud.Slice;
 import org.apache.solr.common.cloud.ZkStateReader;
+import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.CoreDescriptor;
 import org.apache.solr.core.SolrCore;
@@ -76,15 +77,36 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
     body.state = "active";
   }
 
-  private void observeReplica(Set<String> liveNodes) throws Exception {
-    final var collection = mock(DocCollection.class);
-    final var slice = mock(Slice.class);
-    final var replica = mock(Replica.class);
-    when(collection.getSlice("shard1")).thenReturn(slice);
-    when(slice.getReplicasMap()).thenReturn(Map.of("replica1", replica));
-    when(replica.getNodeName()).thenReturn("actual-node");
-    when(replica.getState()).thenReturn(Replica.State.ACTIVE);
+  private static Replica replica(String id, String node, Replica.State state) {
+    return new Replica(
+        id,
+        node,
+        "books",
+        "shard1",
+        id.equals("receiver") ? "leader" : "peer",
+        state,
+        Replica.Type.NRT,
+        Map.of(Replica.ReplicaStateProps.BASE_URL, "http://" + node + "/solr"));
+  }
 
+  private static DocCollection withActivePeer(Replica.State receiverState) {
+    final var peer = replica("replica1", "actual-node", Replica.State.ACTIVE);
+    final var replicas =
+        receiverState == null
+            ? Map.of(peer.getName(), peer)
+            : Map.of(
+                peer.getName(),
+                peer,
+                "receiver",
+                replica("receiver", "receiving-node", receiverState));
+    final var collection = mock(DocCollection.class);
+    when(collection.getSlice("shard1"))
+        .thenReturn(new Slice("shard1", replicas, Map.of(), "books"));
+    return collection;
+  }
+
+  private void observeReplica(Set<String> liveNodes) throws Exception {
+    final var collection = withActivePeer(Replica.State.DOWN);
     // A single exception in the watcher predicate does not release waitForState's latch.
     doAnswer(
             invocation -> {
@@ -99,6 +121,55 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
         .when(reader)
         .waitForState(
             eq("books"), anyLong(), eq(TimeUnit.MILLISECONDS), any(CollectionStatePredicate.class));
+  }
+
+  @Test
+  public void testWaitForReceivingReplicaToBecomeActive() throws Exception {
+    final var absent = withActivePeer(null);
+    final var down = withActivePeer(Replica.State.DOWN);
+    final var active = withActivePeer(Replica.State.ACTIVE);
+    when(cloud.getCoreNodeName()).thenReturn("receiver");
+    when(cloud.getLastPublished()).thenReturn(Replica.State.ACTIVE);
+
+    // Without the flag, the active peer alone satisfies the request.
+    final var api = new PrepareCoreRecovery(null, null, container, null);
+    final var live = Set.of("actual-node", "receiving-node");
+    observeReplica(live);
+    assertNotNull(api.prepareCoreRecovery("leader", null, body));
+
+    body.onlyIfLeaderActive = true;
+    doAnswer(
+            invocation -> {
+              CollectionStatePredicate predicate = invocation.getArgument(3);
+              assertFalse("Receiver is still down", predicate.matches(live, down));
+              assertFalse("Receiver is absent", predicate.matches(live, absent));
+              when(cloud.getLastPublished()).thenReturn(Replica.State.RECOVERING);
+              assertFalse("Local recovery is ongoing", predicate.matches(live, active));
+              when(cloud.getLastPublished()).thenReturn(Replica.State.ACTIVE);
+              assertTrue(predicate.matches(live, active));
+              return null;
+            })
+        .when(reader)
+        .waitForState(
+            eq("books"), anyLong(), eq(TimeUnit.MILLISECONDS), any(CollectionStatePredicate.class));
+
+    assertNotNull(api.prepareCoreRecovery("leader", null, body));
+  }
+
+  @Test
+  public void testV1OnlyIfLeaderActiveKeepsLocalCheck() throws Exception {
+    observeReplica(Set.of("actual-node"));
+    when(cloud.getCoreNodeName()).thenReturn("receiver");
+    when(cloud.getLastPublished()).thenReturn(Replica.State.ACTIVE);
+    final var params =
+        new ModifiableSolrParams()
+            .set("core", "leader")
+            .set("coreNodeName", "replica1")
+            .set("nodeName", "actual-node")
+            .set("state", "active")
+            .set("onlyIfLeaderActive", true);
+    final var api = new PrepareCoreRecovery(null, null, container, null);
+    assertNotNull(api.prepareFromV1(params));
   }
 
   @Test

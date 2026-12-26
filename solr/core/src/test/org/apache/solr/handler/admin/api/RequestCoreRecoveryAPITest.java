@@ -57,6 +57,18 @@ public class RequestCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
   }
 
   @Test
+  public void testRequestRejectsEmptyAsyncId() throws Exception {
+    final String collection = "v2RequestEmptyAsync";
+    CollectionAdminRequest.createCollection(collection, "conf", 1, 1)
+        .process(cluster.getSolrClient());
+    cluster.waitForActiveCollection(collection, 1, 1);
+    final var replica = getCollectionState(collection).getSlice("shard1").getLeader();
+    final var recovery = new CoresApi.RequestCoreRecovery(replica.getCoreName());
+    recovery.setAsync("");
+    assertEmptyAsyncIdRejected(cluster.getReplicaJetty(replica), recovery);
+  }
+
+  @Test
   public void testRequestRecoveryOnExistingCore() throws Exception {
     final String collection = "v2RequestRecovery";
     CollectionAdminRequest.createCollection(collection, "conf", 1, 1)

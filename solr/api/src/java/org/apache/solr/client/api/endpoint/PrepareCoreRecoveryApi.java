@@ -18,6 +18,7 @@ package org.apache.solr.client.api.endpoint;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
@@ -41,7 +42,8 @@ public interface PrepareCoreRecoveryApi {
       @Parameter(description = "The name of the receiving core.", required = true)
           @PathParam("coreName")
           String coreName,
-      @Parameter(description = "The id to associate with the async task.") @QueryParam("async")
+      @Parameter(description = "A nonempty ID for the async task.", schema = @Schema(minLength = 1))
+          @QueryParam("async")
           String asyncId,
       @RequestBody(description = "Recovery preparation parameters", required = true)
           PrepareCoreRecoveryRequestBody requestBody)

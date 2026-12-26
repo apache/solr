@@ -52,9 +52,7 @@ public class RequestCoreRecovery extends CoreAdminAPIBase implements RequestCore
   @PermissionName(CORE_EDIT_PERM)
   public AsyncJerseyResponse requestCoreRecovery(String coreName, String asyncId) throws Exception {
     ensureRequiredParameterProvided(CORE, coreName);
-    if (!coreContainer.isZooKeeperAware()) {
-      throw new SolrException(ErrorCode.BAD_REQUEST, "Only valid for SolrCloud");
-    }
+    validateRecoveryRequest(coreContainer, asyncId);
     try (SolrCore core = coreContainer.getCore(coreName)) {
       if (core == null) {
         throw new SolrException(ErrorCode.NOT_FOUND, "Unable to locate core " + coreName);
@@ -69,6 +67,16 @@ public class RequestCoreRecovery extends CoreAdminAPIBase implements RequestCore
         asyncId,
         "requestrecovery",
         () -> recover(coreName, ErrorCode.NOT_FOUND));
+  }
+
+  static void validateRecoveryRequest(CoreContainer coreContainer, String asyncId) {
+    if (!coreContainer.isZooKeeperAware()) {
+      throw new SolrException(ErrorCode.BAD_REQUEST, "Only valid for SolrCloud");
+    }
+    // Polling a node command requires a nonempty request ID in the path.
+    if (asyncId != null && asyncId.isEmpty()) {
+      throw new SolrException(ErrorCode.BAD_REQUEST, "async must not be empty");
+    }
   }
 
   public AsyncJerseyResponse recover(String coreName) {

@@ -199,6 +199,20 @@ public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
   }
 
   @Test
+  public void testPrepareRejectsEmptyAsyncId() throws Exception {
+    final String collection = "v2PrepareEmptyAsync";
+    CollectionAdminRequest.createCollection(collection, "conf", 1, 1)
+        .process(cluster.getSolrClient());
+    cluster.waitForActiveCollection(collection, 1, 1);
+    final var replica = getCollectionState(collection).getSlice("shard1").getLeader();
+    final var prepare = new CoresApi.PrepareCoreRecovery(replica.getCoreName());
+    prepare.setCoreNodeName(replica.getName());
+    prepare.setState("active");
+    prepare.setAsync("");
+    assertEmptyAsyncIdRejected(cluster.getReplicaJetty(replica), prepare);
+  }
+
+  @Test
   public void testPreparationOnExistingCore() throws Exception {
     final String collection = "v2RecoverySuccess";
     CollectionAdminRequest.createCollection(collection, "conf", 1, 1)

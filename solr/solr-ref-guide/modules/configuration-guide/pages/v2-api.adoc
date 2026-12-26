@@ -90,7 +90,9 @@ Check the current leader and retry on its node.
 Solr rechecks leadership when the task runs and while it waits.
 An active leader checking its own replica with this option can satisfy a request for `recovering` while remaining active.
 Any liveness check still applies.
-The separate option `onlyIfLeaderActive=true` waits for the receiving core to publish `active`.
+With `onlyIfLeaderActive=true`, the receiving core must be `active` both locally and in the shard's cluster state.
+This check applies to the receiving core even when `coreNodeName` identifies a different replica.
+It does not require the receiving core to be the leader.
 Both options default to false.
 
 If shutdown releases the wait before Solr observes a match, the synchronous request fails with HTTP 503.
@@ -99,7 +101,9 @@ An asynchronous task in the same situation fails.
 === Asynchronous requests
 
 Both commands reject standalone mode (HTTP 400) and a missing core (HTTP 404) before queuing work.
-For asynchronous execution, pass `async` as a query parameter and poll the returned `requestid` at `GET /api/node/commands/\{requestId}` on the same node.
+For asynchronous execution, pass a nonempty ID in the `async` query parameter.
+An empty ID returns HTTP 400 before Solr queues the task.
+Poll the returned `requestid` at `GET /api/node/commands/\{requestId}` on the same node.
 Polling requires `core-admin-read`.
 Task IDs do not survive a restart.
 If a check fails after submission, the task reports `failed`.

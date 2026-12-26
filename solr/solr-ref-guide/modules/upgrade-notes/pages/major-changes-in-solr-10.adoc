@@ -226,10 +226,11 @@ Keep `coreNodeName` (the replica ID) and `state`.
 Solr now derives the node from the replica even when you set `checkLive`.
 If you supply `nodeName`, it must match that replica.
 With `onlyIfLeader=true`, a follower returns HTTP 409 before queuing the request.
+With `onlyIfLeaderActive=true`, Solr now checks that the receiving core is active in shard state as well as locally.
 * *Request recovery.* Use `POST /api/cores/\{coreName}/request-recovery` with no request body.
 
 In SolrJ, replace the removed `PrepareCoreRecoveryPayload` and `RequestCoreRecoveryPayload` classes with `CoresApi.PrepareCoreRecovery` and `CoresApi.RequestCoreRecovery`, respectively.
-Both endpoints accept `async` as a query parameter.
+Both endpoints accept a nonempty `async` query parameter and reject an empty ID with HTTP 400.
 Poll `GET /api/node/commands/\{requestId}` on the same node.
 See xref:configuration-guide:v2-api.adoc#core-recovery[Core recovery commands] for an example, permissions and response behavior.
 

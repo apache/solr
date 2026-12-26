@@ -84,8 +84,7 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
       throw new SolrException(
           ErrorCode.BAD_REQUEST, "Invalid replica state: " + requestBody.state, e);
     }
-    if (!coreContainer.isZooKeeperAware())
-      throw new SolrException(ErrorCode.BAD_REQUEST, "Only valid for SolrCloud");
+    RequestCoreRecovery.validateRecoveryRequest(coreContainer, asyncId);
     try (SolrCore core = coreContainer.getCore(coreName)) {
       checkTarget(core, requestBody.onlyIfLeader).requireSuccess(coreName, false);
     }
@@ -159,6 +158,13 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
       return WaitResult.NOT_LEADER;
     }
     return WaitResult.SUCCESS;
+  }
+
+  private static boolean isActiveInShard(Slice slice, CloudDescriptor receiver) {
+    // The local lastPublished value starts at ACTIVE, even before registration.
+    String id = receiver.getCoreNodeName();
+    Replica replica = id == null ? null : slice.getReplica(id);
+    return replica != null && replica.getState() == Replica.State.ACTIVE;
   }
 
   private void prepare(String cname, PrepareCoreRecoveryRequestBody body, boolean legacy)
@@ -273,9 +279,9 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
                     }
 
                     boolean onlyIfActiveCheckResult =
-                        onlyIfLeaderActive != null
-                            && onlyIfLeaderActive
-                            && localState != Replica.State.ACTIVE;
+                        Boolean.TRUE.equals(onlyIfLeaderActive)
+                            && (localState != Replica.State.ACTIVE
+                                || (!legacy && !isActiveInShard(slice, cloudDescriptor)));
                     if (log.isInfoEnabled()) {
                       log.info(
                           "In WaitForState("
