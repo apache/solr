@@ -416,7 +416,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
                   + " the collection time out:"
                   + timeout / 1000
                   + "s"
-                  + CollectionHandlingUtils.STILL_RUNNING_AFTER_TIMEOUT);
+                  + CollectionHandlingUtils.syncTimeoutAdvice(adminCmdContext.getAction()));
         } else if (event.getWatchedEvent() != null) {
           throw new SolrException(
               ErrorCode.SERVER_ERROR,

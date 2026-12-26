@@ -311,7 +311,7 @@ public class DistributedCollectionConfigSetCommandRunner {
                 + " timed out after "
                 + timeoutMs
                 + "ms"
-                + CollectionHandlingUtils.STILL_RUNNING_AFTER_TIMEOUT);
+                + CollectionHandlingUtils.syncTimeoutAdvice(adminCmdContext.getAction()));
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
         throw new SolrException(
