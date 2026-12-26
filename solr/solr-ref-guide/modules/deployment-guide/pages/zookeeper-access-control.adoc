@@ -48,6 +48,8 @@ Protecting ZooKeeper itself could mean many different things.
 **This section is about protecting Solr content in ZooKeeper**.
 ZooKeeper content basically lives persisted on disk and (partly) in memory of the ZooKeeper processes.
 *This section is not about protecting ZooKeeper data at storage or ZooKeeper process levels* - that's for ZooKeeper to deal with.
+*This section is also not about encrypting the ZooKeeper connection itself* - ACLs control who can read or write content once connected, they do not encrypt the connection.
+For TLS on ZooKeeper connections, see xref:enabling-ssl.adoc#zookeeper-connections-over-tls[ZooKeeper Connections over TLS], and xref:getting-started:tutorial-securing-solr.adoc[] for a walkthrough combining TLS and ACLs.
 
 But this content is also available to "the outside" via the ZooKeeper API.
 Outside processes can connect to ZooKeeper and create/update/delete/read content.
@@ -238,6 +240,9 @@ authenticate with ZooKeeper via Kerberos.
 
 Below examples are for `digest` scheme.
 
+NOTE: These examples build `SOLR_ZK_CREDS_AND_ACLS`, which controls credentials and ACLs only; do not add ZooKeeper TLS settings to it.
+To connect to a ZooKeeper that requires TLS, see xref:enabling-ssl.adoc#zookeeper-connections-over-tls[ZooKeeper Connections over TLS].
+
 * xref:#through-system-properties[System Properties]
 * xref:#through-a-file[Through a File]
 * xref:#through-a-custom-credentials-injector[Custom Credentials Injector]
@@ -424,6 +429,9 @@ Changing the configured `zkACLProvider` in `solr.xml` will ensure that newly cre
 
 To modify all existing ACLs, you can use the `bin/solr zk updateacls` command with Solr's CLI.
 First uncomment the `SOLR_ZK_CREDS_AND_ACLS` environment variable definition in `solr.in.*` and fill in the passwords for the admin-user and the readonly-user as described above in <<ZooKeeper ACLs in Solr CLI>>.
+
+If the target ZooKeeper requires TLS, enable `-Dzookeeper.client.secure=true` in `SOLR_TOOL_OPTS` and configure the matching client SSL settings alongside the credentials above.
+If you bypass the include file (for example with `SOLR_INCLUDE=/dev/null`), supply the TLS switch and truststore explicitly, as the read-only session in xref:getting-started:tutorial-securing-solr.adoc[] does.
 
 Then run the command below appropriate for your operating system:
 

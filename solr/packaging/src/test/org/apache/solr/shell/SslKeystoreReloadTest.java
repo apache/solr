@@ -56,6 +56,10 @@ public class SslKeystoreReloadTest extends SolrCatsTestCase {
     env("SOLR_SSL_NEED_CLIENT_AUTH", "true");
     env("SOLR_SSL_WANT_CLIENT_AUTH", "false");
     env("SOLR_HOST_ADVERTISE", "localhost");
+    // With HTTPS on, the embedded ZooKeeper accepts TLS only, so the joining node (SOLR_OPTS) and
+    // command-line tools (SOLR_TOOL_OPTS) must connect to it over TLS.
+    env("SOLR_OPTS", SslTest.ZK_CLIENT_TLS);
+    env("SOLR_TOOL_OPTS", SslTest.ZK_CLIENT_TLS);
 
     // server1 runs on $SOLR_PORT and uses server1.keystore
     env("SOLR_SSL_KEY_STORE", server1.toString());

@@ -37,6 +37,12 @@ public class SolrIgnoredThreadsFilter implements ThreadFilter {
     if (threadName.startsWith("globalEventExecutor")) {
       return true;
     }
+    // ZooKeeper's Netty transport (used for TLS) shuts its event loops down gracefully, waiting
+    // out a quiet period first. Threads still in an open, unclosed client are not in
+    // confirmShutdown.
+    if (threadName.startsWith("zkNetty-") && isNettyShuttingDown(t)) {
+      return true;
+    }
 
     // HttpClient Connection evictor threads can take a moment to wake and shutdown
     if (threadName.startsWith("Connection evictor")) {
@@ -102,6 +108,16 @@ public class SolrIgnoredThreadsFilter implements ThreadFilter {
       return true;
     }
 
+    return false;
+  }
+
+  private static boolean isNettyShuttingDown(Thread t) {
+    for (StackTraceElement frame : t.getStackTrace()) {
+      if (frame.getMethodName().equals("confirmShutdown")
+          && frame.getClassName().startsWith("io.netty.util.concurrent.")) {
+        return true;
+      }
+    }
     return false;
   }
 }

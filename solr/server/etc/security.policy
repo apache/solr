@@ -168,6 +168,8 @@ grant {
 
   // for Apache HttpClient useSystemProperties
   permission java.net.NetPermission "getProxySelector";
+  // Netty uses network interface information to generate channel identifiers.
+  permission java.net.NetPermission "getNetworkInformation";
   permission java.net.NetPermission "requestPasswordAuthentication";
 };
 
@@ -231,4 +233,15 @@ grant {
 // Permissions for OTEL Runtime Java 17 telemetry and metrics
 grant {
   permission jdk.jfr.FlightRecorderPermission "accessFlightRecorder";
+};
+
+// Netty's buffer allocator declares its own JFR event and registers it with the Flight Recorder
+// the first time it allocates a chunk. ZooKeeper uses the Netty transport whenever its client
+// connection is TLS-secured (e.g. embedded ZooKeeper with Solr's HTTPS enabled), so the first TLS
+// handshake triggers that registration. Granted to all code, since without a privileged block
+// every frame on the stack (Solr and ZooKeeper as well as Netty) needs the permission.
+grant {
+  permission jdk.jfr.FlightRecorderPermission "registerEvent";
+  permission java.lang.RuntimePermission "accessClassInPackage.jdk.jfr.internal.event";
+  permission java.lang.RuntimePermission "accessClassInPackage.jdk.internal.event";
 };

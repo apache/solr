@@ -25,11 +25,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -199,11 +197,9 @@ public class SolrZkClient implements Closeable {
     client.start();
     try {
       if (!client.blockUntilConnected(clientConnectTimeout, TimeUnit.MILLISECONDS)) {
-        throw new TimeoutException(
-            String.format(
-                Locale.ROOT,
-                "Timeout while waiting for Zookeeper Client to connect: %d ms",
-                clientConnectTimeout));
+        throw new ZkConnectTimeoutException(
+            clientConnectTimeout,
+            ZkTlsDiagnosis.explain(zkHost, Math.min(clientConnectTimeout, 2000)));
       }
     } catch (Exception e) {
       if (e instanceof InterruptedException) {

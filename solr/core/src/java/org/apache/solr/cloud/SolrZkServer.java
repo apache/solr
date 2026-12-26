@@ -26,9 +26,13 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.util.EnvUtils;
+import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.servlet.CoreContainerProvider;
 import org.apache.solr.util.AddressUtils;
+import org.apache.solr.util.configuration.ZookeeperSSLConfigurations;
+import org.apache.zookeeper.client.ZKClientConfig;
 import org.apache.zookeeper.server.ServerConfig;
 import org.apache.zookeeper.server.ZooKeeperServerMain;
 import org.apache.zookeeper.server.quorum.QuorumPeer;
@@ -79,7 +83,7 @@ public class SolrZkServer {
       return null;
     }
 
-    InetSocketAddress addr = zkProps.getClientPortAddress();
+    InetSocketAddress addr = getClientAddress();
     String hostName;
     // We cannot advertise 0.0.0.0, so choose the best host to advertise
     // (the same that the Solr Node defaults to)
@@ -89,6 +93,21 @@ public class SolrZkServer {
       hostName = addr.getAddress().getHostAddress();
     }
     return hostName + ":" + addr.getPort();
+  }
+
+  private InetSocketAddress getClientAddress() {
+    return isClientSecure() ? zkProps.getSecureClientPortAddress() : zkProps.getClientPortAddress();
+  }
+
+  /** Whether Solr's client should use the embedded server's secure listener. */
+  private boolean isClientSecure() {
+    return zkProps.getSecureClientPortAddress() != null
+        && (zkProps.getClientPortAddress() == null
+            || EnvUtils.getPropertyAsBool(ZKClientConfig.SECURE_CLIENT, isHttpsEnabled()));
+  }
+
+  private static boolean isHttpsEnabled() {
+    return StrUtils.isNotNullOrEmpty(EnvUtils.getProperty(ZkStateReader.HTTPS_PORT_PROP));
   }
 
   public void parseConfig() {
@@ -117,14 +136,24 @@ public class SolrZkServer {
     try {
       props = SolrZkServerProps.getProperties(zooCfgPath);
       SolrZkServerProps.injectServers(props, zkRun, zkHost);
-      // This is the address that the embedded Zookeeper will bind to. Like Solr, it defaults to
-      // "127.0.0.1".
-      props.setProperty(
-          "clientPortAddress", EnvUtils.getProperty("solr.zookeeper.embedded.host", "127.0.0.1"));
-      if (props.getProperty("clientPort") == null) {
+      if (props.getProperty("clientPort") == null
+          && props.getProperty("secureClientPort") == null) {
         props.setProperty("clientPort", Integer.toString(solrPort + 1000));
       }
+      if (zkRun && isHttpsEnabled()) {
+        ZookeeperSSLConfigurations.configureServer(props);
+      }
+      // This is the address that the embedded Zookeeper will bind to. Like Solr, it defaults to
+      // "127.0.0.1".
+      String bindHost = EnvUtils.getProperty("solr.zookeeper.embedded.host", "127.0.0.1");
+      if (props.containsKey("clientPort")) props.setProperty("clientPortAddress", bindHost);
+      if (props.containsKey("secureClientPort")) {
+        props.setProperty("secureClientPortAddress", bindHost);
+      }
       zkProps.parseProperties(props);
+      if (isClientSecure()) {
+        ZookeeperSSLConfigurations.configureEmbeddedClient();
+      }
     } catch (QuorumPeerConfig.ConfigException | IOException e) {
       if (zkRun) {
         throw new SolrException(SolrException.ErrorCode.SERVER_ERROR, e);
@@ -167,11 +196,12 @@ public class SolrZkServer {
             },
             "embeddedZkServer");
 
+    InetSocketAddress clientAddress = getClientAddress();
     if (log.isInfoEnabled()) {
       log.info(
           "STARTING EMBEDDED ENSEMBLE ZOOKEEPER SERVER at {}:{}",
-          zkProps.getClientPortAddress().getAddress().getHostAddress(),
-          zkProps.getClientPortAddress().getPort());
+          clientAddress.getAddress().getHostAddress(),
+          clientAddress.getPort());
     }
 
     zkThread.setDaemon(true);

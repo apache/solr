@@ -47,6 +47,10 @@ keytool -genkeypair -alias solr-ssl -keyalg RSA -keysize 2048 -keypass secret -s
 
 The above command will create a keystore file named `solr-ssl.keystore.p12` in the current directory.
 
+NOTE: Use PKCS12 key and trust stores, Solr's default store type.
+The JKS format is legacy: Solr still reads JKS stores when `SOLR_SSL_KEY_STORE_TYPE` and `SOLR_SSL_TRUST_STORE_TYPE` are set to `JKS`, but support may be removed in a future release.
+To convert a JKS store, use `keytool -importkeystore -srckeystore <store>.jks -destkeystore <store>.p12 -deststoretype PKCS12`.
+
 === Convert the Certificate and Key to PEM Format for Use with curl
 
 Convert the PKCS12 format keystore, including both the certificate and the key, into PEM format using the http://www.openssl.org[`openssl`] command:
@@ -191,6 +195,64 @@ bin\solr.cmd start --user-managed -p 8984
 ----
 ====
 ======
+
+== ZooKeeper Connections over TLS
+
+=== Embedded ZooKeeper
+
+When a SolrCloud node runs embedded ZooKeeper (started without `-z`) with HTTPS enabled, Solr also secures ZooKeeper's client port with TLS.
+That port accepts only TLS connections; plaintext ZooKeeper clients cannot connect to it.
+
+* ZooKeeper uses the same keystore, truststore, and passwords as Solr's HTTPS listener.
+Solr applies these settings at startup without editing `zoo.cfg`, and replaces any `ssl.*` or `serverCnxnFactory` settings in that file.
+* ZooKeeper clients do not need certificates of their own (`ssl.clientAuth=none`).
+To control who can read or write Solr's data in ZooKeeper, use xref:zookeeper-access-control.adoc[].
+* The port listens on `SOLR_ZOOKEEPER_EMBEDDED_HOST` (default `127.0.0.1`), as described in xref:securing-solr.adoc#network-configuration[Network Configuration].
+* The node running ZooKeeper connects to it over TLS automatically.
+
+Without `-z`, that node connects to its embedded ZooKeeper by IP address, so when peer name checking is on (`SOLR_SSL_CHECK_PEER_NAME`, the default), the certificate must list that IP address as a subject alternative name, as `IP:127.0.0.1` does in the `keytool` example above.
+Alternatively, start the node with `-z` and a host name that the certificate covers and that resolves to that address.
+
+=== Connecting Other Nodes and the CLI
+
+Other nodes that join with `-z`, and `bin/solr` commands that connect to ZooKeeper, such as `bin/solr zk`, must enable ZooKeeper TLS explicitly:
+
+[tabs#zk-tls]
+======
+*nix::
++
+====
+.solr.in.sh
+[source,bash]
+----
+SOLR_OPTS="$SOLR_OPTS -Dzookeeper.client.secure=true"
+SOLR_TOOL_OPTS="$SOLR_TOOL_OPTS -Dzookeeper.client.secure=true"
+----
+====
+
+Windows::
++
+====
+.solr.in.cmd
+[source,powershell]
+----
+set SOLR_OPTS=%SOLR_OPTS% -Dzookeeper.client.secure=true
+set SOLR_TOOL_OPTS=%SOLR_TOOL_OPTS% -Dzookeeper.client.secure=true
+----
+====
+======
+
+These clients use Solr's client SSL settings for ZooKeeper too: `SOLR_SSL_CLIENT_*` if set, otherwise `SOLR_SSL_*`.
+Host name verification follows `SOLR_SSL_CHECK_PEER_NAME`.
+A `bin/solr` command that connects to a TLS-only ZooKeeper without this setting times out, with an error that names the setting to add.
+
+=== External ZooKeeper Ensemble
+
+Enabling HTTPS on Solr does not change an external ZooKeeper ensemble.
+To encrypt connections to it, configure TLS on the ensemble as described in the https://zookeeper.apache.org/doc/r{dep-version-zookeeper}/zookeeperAdmin.html[ZooKeeper Administrator's Guide], then enable `zookeeper.client.secure` on every Solr node and CLI as shown above.
+
+NOTE: Solr's ZooKeeper TLS covers client connections only.
+It does not encrypt traffic between ZooKeeper servers on the quorum and election ports.
 
 == Automatically reloading KeyStore/TrustStore
 === Solr Server

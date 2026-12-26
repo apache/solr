@@ -677,7 +677,8 @@ public class RunExampleTool extends ToolBase {
             + serverDir.getParent().toAbsolutePath().normalize());
     Path tls = home.resolve("tls");
     Path include = tls.resolve(CLIUtils.isWindows() ? "solr.in.cmd" : "solr.in.sh");
-    String zkHost = "localhost:" + (port + 1000);
+    // The /solr chroot gives the example its own ZooKeeper namespace.
+    String zkHost = "localhost:" + (port + 1000) + "/solr";
     Map<String, String> environment = new HashMap<>(EnvironmentUtils.getProcEnvironment());
     environment.put("SOLR_INCLUDE", include.toString());
     environment.put("SOLR_ULIMIT_CHECKS", "false");
@@ -689,15 +690,6 @@ public class RunExampleTool extends ToolBase {
         "Generated password: "
             + password
             + " (used for the keystore and all basic-auth/ZooKeeper demonstration accounts below).");
-    echo("ZooKeeper is protected by digest ACLs; its transport remains plaintext on loopback.");
-    if (!params.noPrompt()) {
-      prompt(
-          userInputScanner(),
-          "Press Enter to delete and recreate "
-              + secureExampleDisplayArgument(home.toString())
-              + ", or Ctrl-C to cancel: ",
-          "");
-    }
     resetSecureExampleHome(home, environment);
     restrictToOwner(home);
     restrictToOwner(Files.createDirectories(tls));
@@ -712,6 +704,7 @@ public class RunExampleTool extends ToolBase {
         includeSet("SOLR_ULIMIT_CHECKS", "false")
             + includeSet("SOLR_HOST_BIND", "127.0.0.1")
             + includeSet("SOLR_HOST_ADVERTISE", "127.0.0.1")
+            + includeSet("ZK_CREATE_CHROOT", "true")
             + includeSet("SOLR_PID_DIR", home.toString())
             + includeSet("SOLR_OPTS", "-Dsolr.security.allow.paths=" + home));
     HttpClient https = null;
@@ -748,7 +741,9 @@ public class RunExampleTool extends ToolBase {
               + includeSet("SOLR_SSL_CLIENT_TRUST_STORE_PASSWORD", password)
               + includeSet("SOLR_SSL_NEED_CLIENT_AUTH", "false")
               + includeSet("SOLR_SSL_WANT_CLIENT_AUTH", "false")
-              + includeSet("SOLR_SSL_CHECK_PEER_NAME", "true"),
+              + includeSet("SOLR_SSL_CHECK_PEER_NAME", "true")
+              + includeAppend("SOLR_OPTS", "-Dzookeeper.client.secure=true")
+              + includeAppend("SOLR_TOOL_OPTS", "-Dzookeeper.client.secure=true"),
           StandardOpenOption.APPEND);
       for (String file : List.of("solr-ssl.keystore.p12", "solr-ssl.truststore.p12")) {
         restrictToOwner(tls.resolve(file));
@@ -842,14 +837,9 @@ public class RunExampleTool extends ToolBase {
       stopSecureNodes(port, environment);
       startSecureNodes(params, home, environment, zkHost);
       waitForSecureNodes(https, "https", port, "admin", password, "/api/node/health");
+      // DigestZkACLProvider gives /security.json admin-only ACLs during this migration; the
+      // zk-readonly account can read the rest of the tree but not Solr's credentials.
       runSecureCommand(environment, script, "zk", "updateacls", "/", "-z", zkHost);
-      Map<String, String> adminEnvironment = new HashMap<>(environment);
-      adminEnvironment.put("SOLR_INCLUDE", noInclude(home));
-      adminEnvironment.put(
-          "SOLR_ZK_CREDS_AND_ACLS",
-          zkOptions + "-DzkDigestUsername=zk-admin -DzkDigestPassword=" + password);
-      runSecureCommand(
-          adminEnvironment, script, "zk", "updateacls", "/security.json", "-z", zkHost);
 
       echo("\n");
       echo("6. Create one shard per node and index the techproducts documents over HTTPS.");
@@ -919,12 +909,10 @@ public class RunExampleTool extends ToolBase {
     echo(
         "HTTP accounts: admin (administration), index (indexing/search), search (search only)."
             + " Password: "
-            + password
-            + ".");
+            + password);
     echo(
         "ZooKeeper accounts: zk-admin (all), zk-readonly (metadata read only). Password: "
-            + password
-            + ".");
+            + password);
     echo("Configuration: " + secureExampleDisplayArgument(include.toString()));
     echo("Check status: " + secureExampleScriptHint(include, "status"));
     echo("\n");
@@ -961,6 +949,9 @@ public class RunExampleTool extends ToolBase {
                   serverDir.toAbsolutePath().toString(),
                   "-p",
                   Integer.toString(params.basePort() + node - 1)));
+      // Node 1 runs the embedded ZooKeeper, so it can't be started with -z (that would mean an
+      // external ensemble); it gets the chrooted connect string as -DzkHost instead.
+      if (node == 1) command.add("-DzkHost=" + zkHost);
       if (node == 2) command.addAll(List.of("-z", zkHost));
       if (params.start().force()) command.add("--force");
       if (params.start().memory() != null) command.addAll(List.of("-m", params.start().memory()));
@@ -1032,10 +1023,15 @@ public class RunExampleTool extends ToolBase {
         : name + "=${" + name + ":-" + secureExampleShellQuote(value) + "}\n";
   }
 
-  private static String includeAppendToSolrOpts(String name) {
+  /** An include-file line appending {@code value} to the variable {@code name}. */
+  private static String includeAppend(String name, String value) {
     return CLIUtils.isWindows()
-        ? "set SOLR_OPTS=%SOLR_OPTS% %" + name + "%\n"
-        : "SOLR_OPTS=\"$SOLR_OPTS $" + name + "\"\n";
+        ? "set " + name + "=%" + name + "% " + value + "\n"
+        : name + "=\"$" + name + " " + value + "\"\n";
+  }
+
+  private static String includeAppendToSolrOpts(String name) {
+    return includeAppend("SOLR_OPTS", CLIUtils.isWindows() ? "%" + name + "%" : "$" + name);
   }
 
   /**

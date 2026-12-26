@@ -181,7 +181,7 @@ For instance, to launch the "techproducts" example, you would do:
 bin/solr start -e techproducts
 ----
 
-Currently, the available examples you can run are: techproducts, schemaless, and cloud.
+Currently, the available examples you can run are: techproducts, schemaless, films, cloud, and secure.
 See the section xref:solr-control-script-reference.adoc#running-with-example-configurations[Running with Example Configurations] for details on each example.
 
 .Going deeper with SolrCloud
