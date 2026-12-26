@@ -25,17 +25,23 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.client.api.model.PrepareCoreRecoveryRequestBody;
 import org.apache.solr.cloud.CloudDescriptor;
 import org.apache.solr.cloud.ZkController;
+import org.apache.solr.cloud.ZkShardTerms;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.CollectionStatePredicate;
 import org.apache.solr.common.cloud.DocCollection;
+import org.apache.solr.common.cloud.DocRouter;
+import org.apache.solr.common.cloud.PerReplicaStates;
 import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.cloud.Slice;
 import org.apache.solr.common.cloud.ZkStateReader;
@@ -58,13 +64,13 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
   private final CoreContainer container = mock(CoreContainer.class);
   private final SolrCore core = mock(SolrCore.class);
   private final CloudDescriptor cloud = mock(CloudDescriptor.class);
+  private final ZkController controller = mock(ZkController.class);
   private final ZkStateReader reader = mock(ZkStateReader.class);
   private final PrepareCoreRecoveryRequestBody body = new PrepareCoreRecoveryRequestBody();
 
   @Before
   public void setupCore() {
     final var descriptor = mock(CoreDescriptor.class);
-    final var controller = mock(ZkController.class);
     when(container.isZooKeeperAware()).thenReturn(true);
     when(container.getCore("leader")).thenReturn(core);
     when(container.getZkController()).thenReturn(controller);
@@ -103,6 +109,159 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
     when(collection.getSlice("shard1"))
         .thenReturn(new Slice("shard1", replicas, Map.of(), "books"));
     return collection;
+  }
+
+  private static PerReplicaStates prs(
+      int version, Replica.State peerState, Replica.State receiverState) {
+    final var states = new ArrayList<String>();
+    if (peerState != null) {
+      states.add(new PerReplicaStates.State("replica1", peerState, false, version).asString);
+    }
+    if (receiverState != null) {
+      states.add(new PerReplicaStates.State("receiver", receiverState, false, version).asString);
+    }
+    return new PerReplicaStates("/collections/books/state.json", version, states);
+  }
+
+  private static DocCollection prsCollection(PerReplicaStates states) {
+    final var peer = replica("replica1", "actual-node", Replica.State.DOWN);
+    final var receiver = replica("receiver", "receiving-node", Replica.State.DOWN);
+    final var slice =
+        new Slice(
+            "shard1",
+            Map.of(peer.getName(), peer, receiver.getName(), receiver),
+            Map.of(),
+            "books");
+    return DocCollection.create(
+        "books",
+        Map.of("shard1", slice),
+        Map.of(DocCollection.CollectionStateProps.PER_REPLICA_STATE, true),
+        DocRouter.DEFAULT,
+        1,
+        Instant.EPOCH,
+        () -> states);
+  }
+
+  @Test
+  public void testPrsChangesDuringReadinessDecision() throws Exception {
+    final var initial = prs(1, Replica.State.RECOVERING, Replica.State.DOWN);
+    final var middle = prs(2, Replica.State.ACTIVE, Replica.State.DOWN);
+    final var end = prs(3, Replica.State.ACTIVE, Replica.State.ACTIVE);
+    final var joint = prs(4, Replica.State.RECOVERING, Replica.State.ACTIVE);
+    final var collection = prsCollection(initial);
+    final var armed = new AtomicBoolean();
+    final var fired = new AtomicBoolean();
+    final var terms = mock(ZkShardTerms.class);
+    when(controller.getShardTerms("books", "shard1"))
+        .thenAnswer(
+            invocation -> {
+              if (armed.compareAndSet(true, false)) {
+                assertSame(initial, collection.getPerReplicaStates());
+                collection.setPerReplicaStates(middle);
+                assertEquals(Replica.State.ACTIVE, collection.getReplica("replica1").getState());
+                assertEquals(Replica.State.DOWN, collection.getReplica("receiver").getState());
+                collection.setPerReplicaStates(end);
+                fired.set(true);
+              }
+              return terms;
+            });
+    when(cloud.getCoreNodeName()).thenReturn("receiver");
+    when(cloud.getLastPublished()).thenReturn(Replica.State.ACTIVE);
+    body.state = "recovering";
+    body.onlyIfLeaderActive = true;
+    doAnswer(
+            invocation -> {
+              CollectionStatePredicate predicate = invocation.getArgument(3);
+              final var live = Set.of("actual-node", "receiving-node");
+              assertFalse(predicate.matches(live, collection));
+              armed.set(true);
+              assertFalse(
+                  "Mixed PRS snapshots must not match", predicate.matches(live, collection));
+              assertTrue("The PRS change must occur during the callback", fired.get());
+              assertSame(end, collection.getPerReplicaStates());
+              assertFalse(predicate.matches(live, collection));
+              collection.setPerReplicaStates(joint);
+              assertTrue("A joint snapshot must match", predicate.matches(live, collection));
+              return null;
+            })
+        .when(reader)
+        .waitForState(
+            eq("books"), anyLong(), eq(TimeUnit.MILLISECONDS), any(CollectionStatePredicate.class));
+    assertNotNull(
+        new PrepareCoreRecovery(null, null, container, null)
+            .prepareCoreRecovery("leader", null, body));
+    assertTrue("The callback must complete", fired.get());
+  }
+
+  @Test
+  public void testMissingPrsEntriesAndLocalRecovery() throws Exception {
+    final var collection = prsCollection(prs(1, null, Replica.State.ACTIVE));
+    when(cloud.getCoreNodeName()).thenReturn("receiver");
+    when(cloud.getLastPublished()).thenReturn(Replica.State.ACTIVE);
+    body.onlyIfLeaderActive = true;
+    doAnswer(
+            invocation -> {
+              CollectionStatePredicate predicate = invocation.getArgument(3);
+              final var live = Set.of("actual-node", "receiving-node");
+              assertFalse("Missing peer state is DOWN", predicate.matches(live, collection));
+              collection.setPerReplicaStates(prs(2, Replica.State.ACTIVE, null));
+              assertFalse("Missing receiver state is DOWN", predicate.matches(live, collection));
+              collection.setPerReplicaStates(prs(3, Replica.State.ACTIVE, Replica.State.ACTIVE));
+              when(cloud.getLastPublished()).thenReturn(Replica.State.RECOVERING);
+              assertFalse("Local recovery is ongoing", predicate.matches(live, collection));
+              when(cloud.getLastPublished()).thenReturn(Replica.State.ACTIVE);
+              assertTrue(predicate.matches(live, collection));
+              return null;
+            })
+        .when(reader)
+        .waitForState(
+            eq("books"), anyLong(), eq(TimeUnit.MILLISECONDS), any(CollectionStatePredicate.class));
+    assertNotNull(
+        new PrepareCoreRecovery(null, null, container, null)
+            .prepareCoreRecovery("leader", null, body));
+  }
+
+  @Test
+  public void testPrsMissingPeerIsDown() throws Exception {
+    final var collection = prsCollection(prs(1, null, Replica.State.ACTIVE));
+    when(cloud.getCoreNodeName()).thenReturn("receiver");
+    when(cloud.getLastPublished()).thenReturn(Replica.State.ACTIVE);
+    body.state = "down";
+    body.onlyIfLeaderActive = true;
+    doAnswer(
+            invocation -> {
+              CollectionStatePredicate predicate = invocation.getArgument(3);
+              assertTrue(predicate.matches(Set.of("actual-node", "receiving-node"), collection));
+              return null;
+            })
+        .when(reader)
+        .waitForState(
+            eq("books"), anyLong(), eq(TimeUnit.MILLISECONDS), any(CollectionStatePredicate.class));
+    assertNotNull(
+        new PrepareCoreRecovery(null, null, container, null)
+            .prepareCoreRecovery("leader", null, body));
+  }
+
+  @Test
+  public void testPrsFlagDisabledAndSameReceiver() throws Exception {
+    final var collection = prsCollection(prs(1, Replica.State.ACTIVE, null));
+    when(cloud.getCoreNodeName()).thenReturn("receiver");
+    when(cloud.getLastPublished()).thenReturn(Replica.State.ACTIVE);
+    doAnswer(
+            invocation -> {
+              CollectionStatePredicate predicate = invocation.getArgument(3);
+              assertTrue(predicate.matches(Set.of("actual-node"), collection));
+              return null;
+            })
+        .when(reader)
+        .waitForState(
+            eq("books"), anyLong(), eq(TimeUnit.MILLISECONDS), any(CollectionStatePredicate.class));
+    final var api = new PrepareCoreRecovery(null, null, container, null);
+    assertNotNull(api.prepareCoreRecovery("leader", null, body));
+
+    body.onlyIfLeaderActive = true;
+    when(cloud.getCoreNodeName()).thenReturn("replica1");
+    assertNotNull(api.prepareCoreRecovery("leader", null, body));
   }
 
   private void observeReplica(Set<String> liveNodes) throws Exception {

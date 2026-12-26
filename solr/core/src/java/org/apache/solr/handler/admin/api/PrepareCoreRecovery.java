@@ -32,6 +32,7 @@ import org.apache.solr.cloud.ZkController.NotInClusterStateException;
 import org.apache.solr.cloud.ZkShardTerms;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrException.ErrorCode;
+import org.apache.solr.common.cloud.PerReplicaStates;
 import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.cloud.Slice;
 import org.apache.solr.common.params.SolrParams;
@@ -160,11 +161,19 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
     return WaitResult.SUCCESS;
   }
 
-  private static boolean isActiveInShard(Slice slice, CloudDescriptor receiver) {
+  private static Replica.State replicaState(
+      Replica replica, boolean usePrs, PerReplicaStates states) {
+    if (!usePrs) return replica.getState();
+    final var state = states == null ? null : states.get(replica.getName());
+    return state == null ? Replica.State.DOWN : state.state;
+  }
+
+  private static boolean isActiveInShard(
+      Slice slice, CloudDescriptor receiver, boolean usePrs, PerReplicaStates states) {
     // The local lastPublished value starts at ACTIVE, even before registration.
     String id = receiver.getCoreNodeName();
     Replica replica = id == null ? null : slice.getReplica(id);
-    return replica != null && replica.getState() == Replica.State.ACTIVE;
+    return replica != null && replicaState(replica, usePrs, states) == Replica.State.ACTIVE;
   }
 
   private void prepare(String cname, PrepareCoreRecoveryRequestBody body, boolean legacy)
@@ -231,7 +240,11 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
                 if (slice != null) {
                   final Replica replica = slice.getReplicasMap().get(coreNodeName);
                   if (replica != null) {
-                    state = replica.getState();
+                    // PRS can be refreshed in place while this predicate is running. Use one
+                    // snapshot for both the requested and receiving replica states.
+                    final boolean usePrs = !legacy && c.isPerReplicaState();
+                    final PerReplicaStates states = usePrs ? c.getPerReplicaStates() : null;
+                    state = replicaState(replica, usePrs, states);
                     if (legacy) {
                       live = n.contains(nodeName);
                     } else {
@@ -281,7 +294,8 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
                     boolean onlyIfActiveCheckResult =
                         Boolean.TRUE.equals(onlyIfLeaderActive)
                             && (localState != Replica.State.ACTIVE
-                                || (!legacy && !isActiveInShard(slice, cloudDescriptor)));
+                                || (!legacy
+                                    && !isActiveInShard(slice, cloudDescriptor, usePrs, states)));
                     if (log.isInfoEnabled()) {
                       log.info(
                           "In WaitForState("
