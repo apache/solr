@@ -52,6 +52,8 @@ The name of the specific enumeration in the `enumsConfig` file to use for this t
 
 Note that `docValues="true"` must be specified either in the field type or field definition.
 
+The Schema API can return the values of the enum with each field that has this type, see xref:fields.adoc#keys-derived-by-solr[Keys Derived by Solr].
+
 == Defining the EnumFieldType Configuration File
 
 The file named with the `enumsConfig` parameter can contain multiple enumeration value lists with different names if there are multiple uses for enumerations in your Solr schema.

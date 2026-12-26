@@ -30,6 +30,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -38,6 +39,7 @@ import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 import java.util.SortedMap;
+import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
@@ -67,6 +69,7 @@ import org.apache.solr.common.cloud.SolrClassLoader;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
+import org.apache.solr.common.schema.SchemaMetadataVocabulary;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.core.ConfigSetService;
@@ -736,7 +739,7 @@ public class IndexSchema {
       }
       SchemaMetadata metadata =
           SchemaMetadata.fromConfigNode(
-              node, "field '" + name + "'", DerivedMetadata.forField(name, uniqueKeyName));
+              node, "field '" + name + "'", DerivedMetadata.acceptedForField(name, uniqueKeyName));
 
       SchemaField f = SchemaField.create(name, ft, args, metadata);
 
@@ -1167,6 +1170,16 @@ public class IndexSchema {
        */
       abstract String subst(String replacement);
 
+      /**
+       * Returns true if a name can match both this pattern and the other, both with an asterisk.
+       */
+      boolean overlaps(DynamicPattern other) {
+        // a prefix and a suffix can always be combined
+        return regex.startsWith("*") != other.regex.startsWith("*")
+            || matches(other.regex)
+            || other.matches(regex);
+      }
+
       /** Returns the length of the original regex, including the asterisk, if any. */
       public int length() {
         return regex.length();
@@ -1341,6 +1354,22 @@ public class IndexSchema {
       String remainder = pattern.remainder(sourceField);
       String targetFieldName = destination.pattern.subst(remainder);
       return destination.makeSchemaField(targetFieldName);
+    }
+
+    /**
+     * The inverse of {@link #getTargetField}: returns the name of the source copied into a field
+     * that the destination matches. With {@code *_t} copied to {@code *_s}, the source of {@code
+     * a_s} is {@code a_t}. A destination without a wildcard has the source pattern as its source.
+     * Returns null if nothing is copied into the field: a source without a wildcard, such as {@code
+     * a_t}, is copied only into {@code _s}.
+     */
+    String getSourceName(String targetField) {
+      if (!getDestFieldName().contains("*")) {
+        return getRegex();
+      }
+      String source = pattern.subst(destination.pattern.remainder(targetField));
+      String target = destination.pattern.subst(pattern.remainder(source));
+      return target.equals(targetField) ? source : null;
     }
 
     @Override
@@ -1543,19 +1572,24 @@ public class IndexSchema {
       return List.of();
     }
     List<String> fieldNames = new ArrayList<>();
-    for (Map.Entry<String, List<CopyField>> cfs : copyFieldsMap.entrySet()) {
-      for (CopyField copyField : cfs.getValue()) {
-        if (copyField.getDestination().getName().equals(destField)) {
-          fieldNames.add(copyField.getSource().getName());
-        }
-      }
-    }
+    addStaticCopySources(destField, fieldNames);
     for (DynamicCopy dynamicCopy : dynamicCopyFields) {
       if (dynamicCopy.getDestFieldName().equals(destField)) {
         fieldNames.add(dynamicCopy.getRegex());
       }
     }
     return fieldNames;
+  }
+
+  /** Adds the sources of the static copy fields that have the given destination. */
+  private void addStaticCopySources(String destField, Collection<String> sources) {
+    for (List<CopyField> copyFields : copyFieldsMap.values()) {
+      for (CopyField copyField : copyFields) {
+        if (copyField.getDestination().getName().equals(destField)) {
+          sources.add(copyField.getSource().getName());
+        }
+      }
+    }
   }
 
   /**
@@ -1594,11 +1628,59 @@ public class IndexSchema {
   }
 
   /**
-   * Returns the {@code solr:} metadata entries Solr derives for a field, empty if Solr doesn't use
-   * the field itself. They are never stored.
+   * Returns the {@code solr:} metadata entries Solr derives for a field, a dynamic field or a field
+   * matched by a dynamic field. They are never stored. Only an explicit field can have a role.
    */
   Map<String, Object> getDerivedMetadata(String fieldName) {
-    return DerivedMetadata.forField(fieldName, uniqueKeyFieldName);
+    Map<String, Object> entries = new LinkedHashMap<>();
+    if (fields.containsKey(fieldName)) {
+      entries.putAll(DerivedMetadata.forField(fieldName, uniqueKeyFieldName));
+    }
+    SortedSet<String> copySources = copySourceNames(fieldName);
+    if (!copySources.isEmpty()) {
+      entries.put(SchemaMetadataVocabulary.SOLR_COPIED_FROM, List.copyOf(copySources));
+    }
+    if (getFieldTypeNoEx(fieldName) instanceof EnumFieldType enumType) {
+      entries.putAll(DerivedMetadata.forEnum(enumType.getEnumMapping()));
+    }
+    return Collections.unmodifiableMap(entries);
+  }
+
+  /**
+   * Returns the sorted sources of the copyField rules that fill a field, given its name, or a
+   * dynamic field, given its pattern. Unlike {@link #getCopySources}, resolves rules with a pattern
+   * as their destination, see {@link DynamicCopy#getSourceName}, and leaves out a source that
+   * {@link #canExist can't exist}.
+   */
+  private SortedSet<String> copySourceNames(String fieldName) {
+    SortedSet<String> sources = new TreeSet<>();
+    addStaticCopySources(fieldName, sources);
+    for (DynamicCopy dynamicCopy : dynamicCopyFields) {
+      if (dynamicCopy.getDestination().matches(fieldName)) {
+        String source = dynamicCopy.getSourceName(fieldName);
+        if (source != null && canExist(source)) {
+          sources.add(source);
+        }
+      }
+    }
+    return sources;
+  }
+
+  /**
+   * Returns true if the name is a field of this schema, or a valid pattern that a field or a name
+   * matched by a dynamic field can match.
+   */
+  private boolean canExist(String nameOrPattern) {
+    if (!nameOrPattern.contains("*")) {
+      return getFieldOrNull(nameOrPattern) != null;
+    }
+    if (!isValidFieldGlob(nameOrPattern)) {
+      return false;
+    }
+    DynamicReplacement.DynamicPattern pattern =
+        DynamicReplacement.DynamicPattern.createPattern(nameOrPattern);
+    return fields.keySet().stream().anyMatch(pattern::matches)
+        || Arrays.stream(dynamicFields).anyMatch(f -> f.pattern.overlaps(pattern));
   }
 
   /**
@@ -1766,12 +1848,13 @@ public class IndexSchema {
 
     SimpleOrderedMap<Object> getProperties(SchemaField sf) {
       boolean dynamic = schema.isDynamicField(sf.name);
-      // Solr derives keys only for explicit fields; a field matched by a dynamic field has none
       SimpleOrderedMap<Object> result =
           sf.getNamedPropertyValues(
               showDefaults,
               includeMetadata,
-              showSolrMetadata && !dynamic ? schema.getDerivedMetadata(sf.getName()) : Map.of());
+              includeMetadata && showSolrMetadata
+                  ? schema.getDerivedMetadata(sf.getName())
+                  : Map.of());
       if (dynamic) {
         String dynamicBase = schema.getDynamicPattern(sf.getName());
         // Add dynamicBase property if it's different from the field name.

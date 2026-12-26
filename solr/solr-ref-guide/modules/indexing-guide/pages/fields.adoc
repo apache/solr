@@ -118,6 +118,23 @@ Keys inside a nested `lst` are not checked against the vocabulary, and need no p
 Prefixes are case-insensitive, so `DC:title` is the same key as `dc:title`, and `Solr:role` is the same key as `solr:role`.
 Names are case-sensitive, including the names of DCMI Terms, for example `accessRights`.
 
+=== Describing What Values Mean
+
+Some facts about the data can't be read from a field's type, but people and programs, such as AI agents, need them to write correct queries.
+Use these DCMI Terms for them:
+
+[%autowidth.stretch,options="header"]
+|===
+|To state |Use |Example
+|The unit or currency of a number |`dc:format`, and `dc:conformsTo` for the standard that defines the unit |`dc:format`: `US dollars, currency code USD`; `dc:conformsTo`: `ISO 4217`
+|What the values of a coded field mean |`dc:conformsTo` with the name of the standard that defines the codes |`ISO 3166-1 alpha-2`
+|That a field holds the key of another document |`dc:relation` with the field it points to, and the collection if it is another one |`id of a manufacturer document in the same collection`
+|The kinds of documents in the collection |`dc:type` on the schema, with one value for each kind |`<arr name="dc:type"><str>product</str><str>manufacturer</str></arr>`
+|Who may see or use the data |`dc:accessRights` |`Personal data, support staff only`
+|===
+
+Solr doesn't act on any of these: `dc:accessRights`, for example, doesn't restrict access to a field.
+
 === Keys Derived by Solr
 
 For some fields with special meaning to Solr the `solr:role` key is added to the metadata of the fields that Solr uses itself, to say what it uses the field for.
@@ -133,7 +150,19 @@ All of them except the `uniqueKey` field also get `solr:internal`, which is alwa
 |`_nest_parent_` |`nestParent` |`true`
 |===
 
-Tools can use these keys, for example, to hide internal fields from a list of fields to edit, or to warn before a field with a predefined role is changed or removed.
+A field or dynamic field that xref:copy-fields.adoc[copyField rules] fill gets `solr:copiedFrom`, a sorted list of the sources they copy from, for example `"solr:copiedFrom": ["author", "title"]`.
+A source with a wildcard is listed as its pattern, such as `*_t`.
+When the destination has a wildcard too, a field gets the name of its own source: with a rule from `*_t` to `*_s`, the field `a_s` is copied from `a_t`.
+
+A field or dynamic field with an xref:enum-fields.adoc[enum type] gets the values of the enum, in their sort order:
+
+* `solr:enumValues` always has all values, for example `"solr:enumValues": ["Low", "Medium", "High"]`.
+* An enum with more than 20 values has `solr:enumValuesPartial` instead, with the `first` 20 values and the `total` number of values, for example `"solr:enumValuesPartial": {"first": ["AD", "AE", ...], "total": 249}`.
+The full list is in the file that the field type names in `enumsConfig`.
+
+A field matched by a dynamic field also gets these keys, but never `solr:role` or `solr:internal`.
+
+Tools can use these keys, for example, to hide internal fields from a list of fields to edit, to warn before a field with a predefined role is changed or removed, to tell a copy made for searching or sorting from the original field, or to filter on values that an enum field can have.
 
 The metadata of the schema itself gets `solr:prefix`, which maps each predefined prefix to the namespace it stands for, so that tools can expand keys to full URIs or to consult online documentation for the full semantics of used terms:
 
@@ -148,7 +177,13 @@ Other reads return exactly the metadata that was stored.
 
 Metadata read with these keys can be sent back unchanged to the same element.
 When Solr receives a derived key with the value Solr derives for the element, in a schema file or through the Schema API, it drops the key.
-Any other `solr:` key is rejected: a key Solr doesn't derive, a derived key with another value, or a derived key on an element Solr doesn't derive it for, such as `solr:role` on a field type, a dynamic field, the schema itself or a field that has no role, `solr:internal` on the `uniqueKey` field, or `solr:prefix` on anything but the schema itself.
+It drops `solr:copiedFrom` and `solr:enumValues` from a field or dynamic field with any list as their value, and `solr:enumValuesPartial` with any object, because the copyField rules or the enum may have changed since the metadata was read.
+Any other `solr:` key is rejected:
+
+* a key Solr doesn't derive
+* another derived key with a different value
+* a derived key on an element Solr doesn't derive it for, such as `solr:role` on a field that has no role, `solr:prefix` on a field or `solr:copiedFrom` on a field type
+
 To reuse metadata on another element, for example to copy a field definition, remove the `solr:` keys first.
 
 === Metadata Limits
@@ -182,8 +217,23 @@ The xref:schema-api.adoc[Schema API] returns metadata as a `meta` object in the 
 The `_default` and `_multilingual` configsets add a `dc:description` to the schema, every field, every dynamic field and every field type.
 `sample_techproducts_configs` describes its schema, all its field types and dynamic fields, and the fields whose purpose its sample data shows.
 Where it helps, they also use other DCMI Terms, such as `dc:format` for the syntax of a value, `dc:temporal` for date types, `dc:spatial` for spatial and geospatial types, `dc:conformsTo` for a standard and `dc:language` for a language.
+`sample_techproducts_configs` also shows `dc:type`, `dc:relation` and units, as in <<Describing What Values Mean>>.
 A key with several values is an `arr`: the `text_cjk` field type analyzes Chinese, Japanese and Korean text, so its metadata has `<arr name="dc:language"><str>zh</str><str>ja</str><str>ko</str></arr>`.
 They show what metadata can say, and you can change or remove them in your own copy.
+
+The title and description of the schema in `_default` and `_multilingual` are placeholders.
+Replace them in each new collection with what its documents are, for example with xref:schema-api.adoc#set-schema-metadata[`set-schema-meta`]:
+
+[source,bash]
+----
+curl 'http://localhost:8983/api/collections/gettingstarted/schema/bulk' -H 'Content-type:application/json' --data-binary '[
+  { "operationType":"set-schema-meta", "meta":{
+      "dc:title":"Support tickets",
+      "dc:description":"Customer support tickets since 2020, one document per ticket." } }
+]'
+----
+
+Fields that xref:schemaless-mode.adoc#metadata-of-added-fields[schemaless mode] adds with the `_default` and `_multilingual` configsets get a `dc:provenance` that says so, and no `dc:description`.
 
 [NOTE]
 ====

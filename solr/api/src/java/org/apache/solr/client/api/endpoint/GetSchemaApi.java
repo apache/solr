@@ -46,7 +46,8 @@ public interface GetSchemaApi {
   String INCLUDE_METADATA_DESCRIPTION = "Whether to include metadata. Defaults to false.";
   String SHOW_SOLR_METADATA_DESCRIPTION =
       "With includeMetadata, whether to include the solr: metadata keys that Solr derives for the"
-          + " schema and for the fields it uses itself. Defaults to false.";
+          + " schema, for the fields it uses itself and for the targets of copyField rules. Defaults"
+          + " to false.";
 
   @Path(INDEX_PATH_PREFIX + "/schema")
   interface Fields {

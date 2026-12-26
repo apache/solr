@@ -59,8 +59,11 @@ public class SchemaResponse extends SolrResponseBase {
    *
    * <p>When the request had {@code showSolrMetadata=true}, a field that Solr uses itself also has
    * the derived key {@link SchemaMetadataVocabulary#SOLR_ROLE} and, unless it is the {@code
-   * uniqueKey} field, {@link SchemaMetadataVocabulary#SOLR_INTERNAL}. Solr never stores them, and
-   * drops them when they are sent back unchanged.
+   * uniqueKey} field, {@link SchemaMetadataVocabulary#SOLR_INTERNAL}, and the target of a copyField
+   * rule has {@link SchemaMetadataVocabulary#SOLR_COPIED_FROM}. A field with an enum type has
+   * {@link SchemaMetadataVocabulary#SOLR_ENUM_VALUES}, or {@link
+   * SchemaMetadataVocabulary#SOLR_ENUM_VALUES_PARTIAL} if the enum is too long to list. Solr never
+   * stores them, and drops them when they are sent back unchanged.
    *
    * @param attributes the attributes of a field or dynamic field
    * @return the metadata, or null if the attributes have none

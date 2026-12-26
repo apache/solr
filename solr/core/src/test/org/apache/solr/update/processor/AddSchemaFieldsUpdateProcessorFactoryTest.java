@@ -23,12 +23,17 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import org.apache.commons.io.file.PathUtils;
 import org.apache.lucene.tests.mockfile.FilterPath;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.schema.SchemaMetadataValidator;
+import org.apache.solr.common.util.NamedList;
 import org.apache.solr.schema.IndexSchema;
 import org.junit.After;
 import org.junit.Before;
@@ -345,6 +350,72 @@ public class AddSchemaFieldsUpdateProcessorFactoryTest extends UpdateProcessorTe
         req(params),
         "*[count(//doc)=1]",
         "//lst[@name='mynewfield_str']/int[@name='This is a '][.='1']");
+  }
+
+  public void testConfiguredMetadata() throws Exception {
+    SolrInputDocument child = doc(f("id", "1-1"), f("childField", "Jane"));
+    SolrInputDocument parent = doc(f("id", "1"), f("textField", "Joe"), f("intField", 7));
+    parent.addChildDocument(child);
+    assertNotNull(processAdd("add-fields-meta", parent));
+
+    Map<String, Object> expected =
+        Map.of(
+            "dc:provenance", "guessed",
+            "dc:language", List.of("en", "pl"),
+            "acme:review", Map.of("done", false));
+    IndexSchema schema = h.getCore().getLatestSchema();
+    assertEquals("pints", schema.getFieldType("intField").getTypeName());
+    for (String fieldName : List.of("textField", "intField", "childField")) {
+      assertEquals(fieldName, expected, schema.getField(fieldName).getMetadata().getEntries());
+    }
+
+    h.reload();
+    schema = h.getCore().getLatestSchema();
+    assertEquals(expected, schema.getField("intField").getMetadata().getEntries());
+  }
+
+  public void testNoMetadataByDefault() throws Exception {
+    assertNotNull(processAdd("add-fields", doc(f("id", "1"), f("plainField", "Joe"))));
+    assertTrue(h.getCore().getLatestSchema().getField("plainField").getMetadata().isEmpty());
+  }
+
+  public void testMetadataOverTotalSizeLimit() throws Exception {
+    System.setProperty(SchemaMetadataValidator.PROP_TOTAL_SIZE_MAX, "10");
+    assertNotNull(
+        processAdd("add-fields-meta", doc(f("id", "1"), f("textField", "Joe"), f("intField", 7))));
+    IndexSchema schema = h.getCore().getLatestSchema();
+    assertTrue(schema.getField("textField").getMetadata().isEmpty());
+    assertTrue(schema.getField("intField").getMetadata().isEmpty());
+    assertEquals("pints", schema.getFieldType("intField").getTypeName());
+    assertU(commit());
+    assertQ(req("id:1"), "//arr[@name='intField']/int[.='7']");
+  }
+
+  public void testInvalidMetadata() {
+    assertInitFails("expected an object", namedList("meta", "text"));
+    assertInitFails("dc:nosuchterm", namedList("meta", namedList("dc:nosuchterm", "text")));
+    assertInitFails("solr:role", namedList("meta", namedList("solr:role", "uniqueKey")));
+    NamedList<Object> duplicate = namedList("dc:title", "one");
+    duplicate.add("dc:title", "two");
+    assertInitFails("duplicate key 'meta/dc:title'", namedList("meta", duplicate));
+
+    NamedList<Object> twice = namedList("meta", namedList("dc:title", "one"));
+    twice.add("meta", namedList("dc:title", "two"));
+    assertInitFails("Only one 'meta'", twice);
+  }
+
+  private static NamedList<Object> namedList(String name, Object value) {
+    NamedList<Object> result = new NamedList<>();
+    result.add(name, value);
+    return result;
+  }
+
+  private static void assertInitFails(String expectedMessage, NamedList<Object> args) {
+    args.add("defaultFieldType", "text");
+    SolrException e =
+        expectThrows(
+            SolrException.class, () -> new AddSchemaFieldsUpdateProcessorFactory().init(args));
+    assertTrue(e.getMessage(), e.getMessage().contains(expectedMessage));
   }
 
   @After

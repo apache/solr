@@ -318,17 +318,11 @@ public final class SchemaField extends FieldProperties implements IndexableField
 
   /**
    * Creates a field from declared properties. A {@value SchemaMetadata#META} property, if present,
-   * holds the field's metadata as a map (e.g. parsed JSON).
-   */
-  static SchemaField create(String name, FieldType ft, Map<String, ?> props) {
-    return create(name, ft, props, Map.of());
-  }
-
-  /**
-   * Like {@link #create(String, FieldType, Map)}, for a field that Solr derives {@code solr:}
-   * metadata for. The metadata may repeat the derived entries; other values for them are rejected.
+   * holds the field's metadata as a map (e.g. parsed JSON). The metadata may repeat the {@code
+   * solr:} entries that Solr derives for the field; other values for them are rejected.
    *
-   * @param derived the field's derived entries, see {@link IndexSchema#getDerivedMetadata(String)}
+   * @param derived the derived entries accepted for the field, see {@link
+   *     DerivedMetadata#acceptedForField(String, String)}
    */
   static SchemaField create(
       String name, FieldType ft, Map<String, ?> props, Map<String, Object> derived) {
@@ -356,7 +350,7 @@ public final class SchemaField extends FieldProperties implements IndexableField
    *     java.util.Map)}
    * @param defValue The default Value for the field
    * @return The SchemaField
-   * @see #create(String, FieldType, java.util.Map)
+   * @see #create(String, FieldType, Map, Map)
    */
   static SchemaField create(String name, FieldType ft, int props, String defValue) {
     return new SchemaField(name, ft, props, defValue);

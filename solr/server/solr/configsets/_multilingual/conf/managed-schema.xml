@@ -40,8 +40,8 @@
 
 <schema name="multilingual-config" version="1.7">
     <meta>
-      <str name="dc:title">Solr multilingual schema</str>
-      <str name="dc:description">Like the default schema, but its general text types don't remove stop words or apply synonyms. It adds text analysis for many languages, in dynamic fields named *_txt_ plus a language code, such as title_txt_fr. Other fields are guessed on first use. It powers the Schema Designer's language support.</str>
+      <str name="dc:title">Multilingual schema template</str>
+      <str name="dc:description">Nobody has described this collection yet: replace this text and the title with what its documents are. Like the default schema, but its general text types don't remove stop words or apply synonyms. It has text analysis for many languages, in dynamic fields named *_txt_ plus a language code, such as title_txt_fr.</str>
     </meta>
 
     <!-- attribute "name" is the name of this schema and is only used for display purposes.
