@@ -107,6 +107,11 @@ public class CollectionHandlingUtils {
 
   static final String SKIP_CREATE_REPLICA_IN_CLUSTER_STATE = "skipCreateReplicaInClusterState";
 
+  /** Ends the error of a synchronous command that outlasted the time its caller waits for it. */
+  public static final String STILL_RUNNING_AFTER_TIMEOUT =
+      ". The command was not cancelled: it may still be running, or waiting to run. To be able to"
+          + " follow a long-running command with REQUESTSTATUS, submit it with the 'async' parameter.";
+
   // Immutable Maps are null-hostile, so build our own
   public static final Map<String, Object> COLLECTION_PROPS_AND_DEFAULTS =
       Collections.unmodifiableMap(makeCollectionPropsAndDefaults());

@@ -412,7 +412,11 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
             >= TimeUnit.NANOSECONDS.convert(timeout, TimeUnit.MILLISECONDS)) {
           throw new SolrException(
               ErrorCode.SERVER_ERROR,
-              operation + " the collection time out:" + timeout / 1000 + "s");
+              operation
+                  + " the collection time out:"
+                  + timeout / 1000
+                  + "s"
+                  + CollectionHandlingUtils.STILL_RUNNING_AFTER_TIMEOUT);
         } else if (event.getWatchedEvent() != null) {
           throw new SolrException(
               ErrorCode.SERVER_ERROR,
