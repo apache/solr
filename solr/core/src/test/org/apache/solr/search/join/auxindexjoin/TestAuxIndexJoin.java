@@ -16,6 +16,8 @@
  */
 package org.apache.solr.search.join.auxindexjoin;
 
+import static org.apache.lucene.search.ScoreMode.COMPLETE_NO_SCORES;
+
 import com.carrotsearch.randomizedtesting.generators.RandomPicks;
 import java.io.Closeable;
 import java.io.IOException;
@@ -40,13 +42,19 @@ import org.apache.lucene.index.NoMergePolicy;
 import org.apache.lucene.index.Term;
 import org.apache.lucene.search.BooleanClause;
 import org.apache.lucene.search.BooleanQuery;
+import org.apache.lucene.search.DocIdSetIterator;
 import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.search.LRUQueryCache;
+import org.apache.lucene.search.MatchAllDocsQuery;
 import org.apache.lucene.search.Query;
 import org.apache.lucene.search.QueryCachingPolicy;
 import org.apache.lucene.search.ScoreDoc;
+import org.apache.lucene.search.Scorer;
+import org.apache.lucene.search.ScorerSupplier;
 import org.apache.lucene.search.TermQuery;
 import org.apache.lucene.search.TopDocs;
+import org.apache.lucene.search.TwoPhaseIterator;
+import org.apache.lucene.search.Weight;
 import org.apache.lucene.search.join.JoinUtil;
 import org.apache.lucene.search.join.ScoreMode;
 import org.apache.lucene.store.Directory;
@@ -496,6 +504,53 @@ public class TestAuxIndexJoin extends SolrTestCase {
           }
         }
         assertEquals(expected, searchParentIds(newSearcher(parentsReader), filteredJoin));
+      }
+    }
+  }
+
+  public void testConvergenceInvalidatesApproximationRun() throws Exception {
+    try (Directory parentsDir = newDirectory();
+        Directory childrenDir = newDirectory();
+        IndexWriter parentsWriter =
+            new IndexWriter(parentsDir, newIndexWriterConfig(new MockAnalyzer(random())));
+        IndexWriter childrenWriter =
+            new IndexWriter(childrenDir, newIndexWriterConfig(new MockAnalyzer(random())))) {
+      for (int i = 0; i < 6; i++) {
+        parentsWriter.addDocument(parentDoc("parent" + i, "red"));
+        if (i == 0 || i == 3 || i == 5) {
+          childrenWriter.addDocument(childDoc("child" + i, "parent" + i));
+        }
+      }
+      try (IndexReader parentsReader = DirectoryReader.open(parentsWriter);
+          IndexReader childrenReader = DirectoryReader.open(childrenWriter)) {
+        IndexSearcher parentsSearcher = new IndexSearcher(parentsReader);
+        Query join =
+            joinIndex.newJoinQuery(
+                PARENT_ID_FK,
+                new MatchAllDocsQuery(),
+                new IndexSearcher(childrenReader),
+                PARENT_ID,
+                null);
+        Weight weight =
+            parentsSearcher.createWeight(parentsSearcher.rewrite(join), COMPLETE_NO_SCORES, 1f);
+        ScorerSupplier supplier = weight.scorerSupplier(parentsReader.leaves().get(0));
+        assertNotNull(supplier);
+        Scorer scorer = supplier.get(1);
+        TwoPhaseIterator twoPhase = scorer.twoPhaseIterator();
+        assertNotNull(twoPhase);
+        DocIdSetIterator approximation = twoPhase.approximation();
+
+        assertEquals(0, approximation.nextDoc());
+        assertEquals(6, approximation.docIDRunEnd());
+        assertTrue(twoPhase.matches());
+        assertEquals(1, approximation.nextDoc());
+        assertFalse(twoPhase.matches());
+        assertEquals(3, approximation.nextDoc());
+        assertEquals(4, approximation.docIDRunEnd());
+        assertTrue(twoPhase.matches());
+        assertEquals(5, approximation.nextDoc());
+        assertTrue(twoPhase.matches());
+        assertEquals(DocIdSetIterator.NO_MORE_DOCS, approximation.nextDoc());
       }
     }
   }
