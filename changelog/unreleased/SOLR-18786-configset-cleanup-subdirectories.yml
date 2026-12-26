@@ -1,0 +1,9 @@
+title: >
+  Uploading a configset with cleanup=true no longer deletes uploaded files in subdirectories when
+  the zip file has no entries for the directories themselves
+type: fixed
+authors:
+  - name: Jan Høydahl
+links:
+  - name: SOLR-18786
+    url: https://issues.apache.org/jira/browse/SOLR-18786

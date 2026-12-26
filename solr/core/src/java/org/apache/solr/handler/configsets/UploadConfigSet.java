@@ -127,6 +127,13 @@ public class UploadConfigSet extends ConfigSetAPIBase
                     + " drive-qualified, or contain '.' or '..' segments.");
           }
           filesToDelete.remove(filePath);
+          // Zip files need not have entries for directories. Keep the parents of every entry,
+          // because deleting a directory also deletes the files in it.
+          for (int slash = filePath.lastIndexOf('/');
+              slash > 0;
+              slash = filePath.lastIndexOf('/', slash - 1)) {
+            filesToDelete.remove(filePath.substring(0, slash + 1));
+          }
         }
         if (!hasEntry) {
           throw new SolrException(
