@@ -60,10 +60,12 @@ import org.apache.solr.handler.admin.CoreAdminHandler.CoreAdminOp;
 import org.apache.solr.handler.admin.api.CoreSnapshot;
 import org.apache.solr.handler.admin.api.CreateCore;
 import org.apache.solr.handler.admin.api.GetNodeCommandStatus;
+import org.apache.solr.handler.admin.api.RejoinLeaderElection;
 import org.apache.solr.handler.admin.api.ReloadCore;
 import org.apache.solr.handler.admin.api.RenameCore;
 import org.apache.solr.handler.admin.api.RequestApplyCoreUpdates;
 import org.apache.solr.handler.admin.api.RequestBufferUpdates;
+import org.apache.solr.handler.admin.api.RequestSyncShard;
 import org.apache.solr.handler.admin.api.SwapCores;
 import org.apache.solr.handler.admin.api.UnloadCore;
 import org.apache.solr.handler.api.V2ApiUtils;
@@ -167,7 +169,11 @@ public enum CoreAdminOperation implements CoreAdminOp {
           }
         }
       }),
-  REQUESTSYNCSHARD_OP(REQUESTSYNCSHARD, new RequestSyncShardOp()),
+  REQUESTSYNCSHARD_OP(
+      REQUESTSYNCSHARD,
+      it ->
+          RequestSyncShard.invokeWithV1Params(
+              it.handler.coreContainer, it.handler.getCoreAdminAsyncTracker(), it.req, it.rsp)),
 
   REQUESTBUFFERUPDATES_OP(
       REQUESTBUFFERUPDATES,
@@ -221,17 +227,7 @@ public enum CoreAdminOperation implements CoreAdminOp {
 
   REJOINLEADERELECTION_OP(
       REJOINLEADERELECTION,
-      it -> {
-        ZkController zkController = it.handler.coreContainer.getZkController();
-
-        if (zkController != null) {
-          zkController.rejoinShardLeaderElection(it.req.getParams());
-        } else {
-          log()
-              .warn(
-                  "zkController is null in CoreAdminHandler.handleRequestInternal:REJOINLEADERELECTION. No action taken.");
-        }
-      }),
+      it -> RejoinLeaderElection.invokeWithV1Params(it.handler.coreContainer, it.req)),
   BACKUPCORE_OP(BACKUPCORE, new BackupCoreOp()),
   RESTORECORE_OP(RESTORECORE, new RestoreCoreOp()),
   INSTALLCOREDATA_OP(INSTALLCOREDATA, new InstallCoreDataOp()),

@@ -55,7 +55,6 @@ public class V2CoreAPIMappingTest extends V2ApiMappingTest<CoreAdminHandler> {
     final CoreAdminHandler handler = getRequestHandler();
     apiBag.registerObject(new RequestCoreRecoveryAPI(handler));
     apiBag.registerObject(new PrepareCoreRecoveryAPI(handler));
-    apiBag.registerObject(new RequestSyncShardAPI(handler));
   }
 
   @Test
@@ -90,14 +89,5 @@ public class V2CoreAPIMappingTest extends V2ApiMappingTest<CoreAdminHandler> {
     assertTrue(v1Params.getPrimitiveBool("checkLive"));
     assertTrue(v1Params.getPrimitiveBool("onlyIfLeader"));
     assertTrue(v1Params.getPrimitiveBool("onlyIfLeaderActive"));
-  }
-
-  @Test
-  public void testSyncShardAllParams() throws Exception {
-    final SolrParams v1Params =
-        captureConvertedV1Params("/cores/coreName", "POST", "{\"request-sync-shard\": {}}");
-
-    assertEquals("requestsyncshard", v1Params.get(ACTION));
-    assertEquals("coreName", v1Params.get(CORE));
   }
 }

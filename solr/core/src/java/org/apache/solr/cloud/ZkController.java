@@ -2617,6 +2617,11 @@ public class ZkController implements Closeable {
     }
   }
 
+  /** Returns whether the given replica has joined its shard leader election on this node. */
+  public boolean isInShardLeaderElection(String collection, String coreNodeName) {
+    return electionContexts.containsKey(new ContextKey(collection, coreNodeName));
+  }
+
   public void rejoinShardLeaderElection(SolrParams params) {
 
     String collectionName = params.get(COLLECTION_PROP);

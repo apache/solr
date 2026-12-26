@@ -1,0 +1,7 @@
+title: Replace the v2 core sync and election rejoin commands with dedicated endpoints and generated SolrJ requests
+type: changed
+authors:
+  - name: Nick Shanin
+links:
+  - name: SOLR-16398
+    url: https://issues.apache.org/jira/browse/SOLR-16398
