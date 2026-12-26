@@ -122,8 +122,14 @@ The affected sections are:
 * `DELETEBACKUP` with `purgeUnused`: the `deleted` summary (`numBackupIds`, `numShardBackupIds`, `numIndexFiles`) is an object.
 * `INSTALLSHARDDATA`: the entry reported for a replica that is recovering from its leader after a failed install (`explanation`, `failure`) is an object.
 * Replication handler `deletebackup` (named snapshot): the command's details (`startTime`, `snapshotName`, `status`, `endTime`) are an object.
+* Core Admin `SPLIT`: the `response` section (`timing`, `failed`) is an object.
+* Luke request handler: a field's `histogram` is an object. (`topTerms` is unchanged: its readable keys can repeat for legacy Trie fields.)
+* MoreLikeThis handler: `interestingTerms` with `mlt.interestingTerms=details` is an object keyed by term.
+* MoreLikeThis component in SolrCloud: `moreLikeThis` is an object keyed by document, as it already was on a single node.
+* The `logit` section of the `{!tlogit}` query parser and the `featuredTerms` section of the `{!igain}` query parser are objects.
+* A `debug` section on an empty result (`explain` is then empty) is an object, as the normal `debug` section already was.
 
-Sections designed around repeated or user-controlled keys, such as the `success` and `failure` lists of Collections API responses, classic facet counts, the terms component, spellcheck, term vectors and `sort_values`, are unchanged and still follow `json.nl`.
+Sections designed around repeated or user-controlled keys, such as the `success` and `failure` lists of Collections API responses, classic facet counts (`facet_fields`, `facet_ranges`, `facet_pivot`), the terms component, spellcheck suggestions and collations, term vectors and `sort_values`, are unchanged and still follow `json.nl`.
 
 == Update Request Processors
 
