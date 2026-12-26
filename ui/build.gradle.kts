@@ -26,6 +26,8 @@ plugins {
   alias(rootLibs.plugins.diffplug.spotless) apply false
 }
 
+apply(from = "gradle/rat.gradle")
+
 group = "org.apache.solr.ui"
 version = "0.1.0"
 
