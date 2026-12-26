@@ -136,6 +136,27 @@ public class TestChildDocTransformer extends SolrTestCaseJ4 {
         "/response/docs/[0]/_childDocuments_==[{'id':'5'}]");
   }
 
+  @Test
+  public void testScoreSortOfAnonymousChildren() throws Exception {
+    createSimpleIndex(); // children 2 to 7 of 1; title foo: 2, 4, 6; bar: 3, 5, 7
+    for (String cache : new String[] {"", "{!cache=false}"}) {
+      String filter = "childFilter=\"" + cache + "title:foo title:bar^10\"";
+      assertJQ(
+          req("q", "id:1", "fl", "id, [child " + filter + " sort=\"score desc\" limit=4 fl=id]"),
+          "/response/docs/[0]/_childDocuments_==[{'id':'3'},{'id':'5'},{'id':'7'},{'id':'2'}]");
+      assertJQ(
+          req("q", "id:1", "fl", "id, [child " + filter + " sort=\"score asc\" limit=2 fl=id]"),
+          "/response/docs/[0]/_childDocuments_==[{'id':'2'},{'id':'4'}]");
+      assertJQ(
+          req(
+              "q",
+              "id:1",
+              "fl",
+              "id, [child " + filter + " sort=\"score desc, id desc\" start=1 limit=3 fl=id]"),
+          "/response/docs/[0]/_childDocuments_==[{'id':'5'},{'id':'3'},{'id':'6'}]");
+    }
+  }
+
   private static SolrQueryRequest childFilterRequest(String transformer) {
     return req(
         "q",

@@ -51,6 +51,7 @@ import org.apache.lucene.search.DocIdSetIterator;
 import org.apache.lucene.search.LeafCollector;
 import org.apache.lucene.search.Scorable;
 import org.apache.lucene.search.ScoreDoc;
+import org.apache.lucene.search.Scorer;
 import org.apache.lucene.search.ScorerSupplier;
 import org.apache.lucene.search.Sort;
 import org.apache.lucene.search.TopFieldCollector;
@@ -87,6 +88,7 @@ class ChildDocTransformer extends DocTransformer {
   private final BitSetProducer parentsFilter; // if null; resolve parent via uniqueKey instead
   private final DocSet childDocSet;
   private final Weight childFilterWeight; // for a childFilter not to be cached; else null
+  private final Weight childScoreWeight; // the childFilter scoring, for a sort by score; else null
   // for such a filter: the docs of the result page, and the matches within their blocks
   private SparseFixedBitSet pageDocs;
   private SparseFixedBitSet pageChildFilterMatches;
@@ -109,6 +111,7 @@ class ChildDocTransformer extends DocTransformer {
       BitSetProducer parentsFilter,
       DocSet childDocSet,
       Weight childFilterWeight,
+      Weight childScoreWeight,
       SolrReturnFields returnFields,
       boolean isNestedSchema,
       int limit,
@@ -119,6 +122,7 @@ class ChildDocTransformer extends DocTransformer {
     this.parentsFilter = parentsFilter;
     this.childDocSet = childDocSet;
     this.childFilterWeight = childFilterWeight;
+    this.childScoreWeight = childScoreWeight;
     this.limit = limit;
     this.sort = sort;
     this.start = start;
@@ -666,7 +670,11 @@ class ChildDocTransformer extends DocTransformer {
                 sort == null ? Sort.INDEXORDER : sort, (int) numHits, null, Integer.MAX_VALUE)
             .newCollector();
     LeafCollector leafCollector = collector.getLeafCollector(leafReaderContext);
-    leafCollector.setScorer(NO_SCORE);
+    final ChildScores scores =
+        childScoreWeight == null
+            ? null
+            : new ChildScores(childScoreWeight, leafReaderContext, rootDocId - firstChildId);
+    leafCollector.setScorer(scores == null ? NO_SCORE : scores);
     final int segBaseId = leafReaderContext.docBase;
     final Bits liveDocs = leafReaderContext.reader().getLiveDocs();
     // every doc of a root's block descends from it
@@ -678,6 +686,9 @@ class ChildDocTransformer extends DocTransformer {
           || !matchesChildFilter(docId, segDocId, childFilterIterator)) {
         continue;
       }
+      if (scores != null) {
+        scores.moveTo(segDocId);
+      }
       leafCollector.collect(segDocId);
     }
     ScoreDoc[] page = collector.topDocs(start, limit).scoreDocs;
@@ -688,7 +699,41 @@ class ChildDocTransformer extends DocTransformer {
     return ranks;
   }
 
-  /** The children are sorted by fields and functions only: a childFilter does not score. */
+  /**
+   * The scores of a block's children by the childFilter, for a sort by score: the children are
+   * matched as for any sort, and each matched one is then scored, in increasing doc order.
+   */
+  private static final class ChildScores extends Scorable {
+    private final Scorer scorer;
+    private float score;
+
+    ChildScores(Weight weight, LeafReaderContext leaf, int blockSize) throws IOException {
+      ScorerSupplier supplier = weight.scorerSupplier(leaf);
+      // the block is what leads: the scorer is asked only for the block's matched children
+      this.scorer = supplier == null ? null : supplier.get(blockSize);
+    }
+
+    /** Scores {@code segDocId}, which the childFilter matched; docs come in increasing order. */
+    void moveTo(int segDocId) throws IOException {
+      if (scorer == null) {
+        score = 0f;
+        return;
+      }
+      DocIdSetIterator iterator = scorer.iterator();
+      int doc = iterator.docID();
+      if (doc < segDocId) {
+        doc = iterator.advance(segDocId);
+      }
+      score = doc == segDocId ? scorer.score() : 0f;
+    }
+
+    @Override
+    public float score() {
+      return score;
+    }
+  }
+
+  /** The children sorted by fields and functions only, which reads no score. */
   private static final Scorable NO_SCORE =
       new Scorable() {
         @Override
