@@ -512,9 +512,13 @@ public class TestAuxIndexJoin extends SolrTestCase {
     try (Directory parentsDir = newDirectory();
         Directory childrenDir = newDirectory();
         IndexWriter parentsWriter =
-            new IndexWriter(parentsDir, newIndexWriterConfig(new MockAnalyzer(random())));
+            new IndexWriter(
+                parentsDir,
+                newIndexWriterConfig(new MockAnalyzer(random())).setMaxBufferedDocs(10));
         IndexWriter childrenWriter =
-            new IndexWriter(childrenDir, newIndexWriterConfig(new MockAnalyzer(random())))) {
+            new IndexWriter(
+                childrenDir,
+                newIndexWriterConfig(new MockAnalyzer(random())).setMaxBufferedDocs(10))) {
       for (int i = 0; i < 6; i++) {
         parentsWriter.addDocument(parentDoc("parent" + i, "red"));
         if (i == 0 || i == 3 || i == 5) {
