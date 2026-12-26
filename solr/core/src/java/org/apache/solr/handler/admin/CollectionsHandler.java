@@ -78,6 +78,7 @@ import static org.apache.solr.common.params.CollectionParams.CollectionAction.RE
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.RESTORE;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.SPLITSHARD;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.SYNCSHARD;
+import static org.apache.solr.common.params.CollectionParams.CollectionAction.UPGRADEINDEX;
 import static org.apache.solr.common.params.CollectionParams.SOURCE_NODE;
 import static org.apache.solr.common.params.CollectionParams.TARGET_NODE;
 import static org.apache.solr.common.params.CommonAdminParams.ASYNC;
@@ -133,6 +134,7 @@ import org.apache.solr.cloud.api.collections.CollApiCmds;
 import org.apache.solr.cloud.api.collections.CollectionHandlingUtils;
 import org.apache.solr.cloud.api.collections.DistributedCollectionConfigSetCommandRunner;
 import org.apache.solr.cloud.api.collections.ReindexCollectionCmd;
+import org.apache.solr.cloud.api.collections.UpgradeCollectionIndexCmd;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrException.ErrorCode;
 import org.apache.solr.common.cloud.DocCollection;
@@ -150,6 +152,7 @@ import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.RequiredSolrParams;
 import org.apache.solr.common.params.SolrParams;
+import org.apache.solr.common.params.UpdateParams;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.StrUtils;
@@ -409,7 +412,11 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
             >= TimeUnit.NANOSECONDS.convert(timeout, TimeUnit.MILLISECONDS)) {
           throw new SolrException(
               ErrorCode.SERVER_ERROR,
-              operation + " the collection time out:" + timeout / 1000 + "s");
+              operation
+                  + " the collection time out:"
+                  + timeout / 1000
+                  + "s"
+                  + CollectionHandlingUtils.syncTimeoutAdvice(adminCmdContext.getAction()));
         } else if (event.getWatchedEvent() != null) {
           throw new SolrException(
               ErrorCode.SERVER_ERROR,
@@ -588,6 +595,19 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
                 req.getParams().get("collection." + ZkStateReader.CONFIGNAME_PROP));
           }
           copyPropertiesWithPrefix(req.getParams(), m, "router.");
+          return m;
+        }),
+
+    UPGRADEINDEX_OP(
+        UPGRADEINDEX,
+        TimeUnit.HOURS.toMillis(1),
+        (req, rsp, h) -> {
+          SolrParams params = req.getParams();
+          Map<String, Object> m = copy(params.required(), null, NAME);
+          copy(params, m, FOLLOW_ALIASES, UpdateParams.UPDATE_CHAIN);
+          copyPositiveInt(params, m, UpgradeCollectionIndexCmd.MAX_PASSES_PARAM);
+          copyPositiveInt(
+              params, m, UpgradeCollectionIndexCmd.REPLICA_CONVERGENCE_TIMEOUT_SECS_PARAM);
           return m;
         }),
 
@@ -1254,5 +1274,17 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
   public static Map<String, Object> copy(
       SolrParams source, Map<String, Object> sink, String... paramNames) {
     return copy(source, sink, paramNames == null ? List.of() : Arrays.asList(paramNames));
+  }
+
+  private static void copyPositiveInt(
+      SolrParams source, Map<String, Object> sink, String paramName) {
+    Integer value = source.getInt(paramName);
+    if (value == null) {
+      return;
+    }
+    if (value < 1) {
+      throw new SolrException(BAD_REQUEST, paramName + " must be at least 1, but was " + value);
+    }
+    sink.put(paramName, value);
   }
 }

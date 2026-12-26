@@ -61,6 +61,7 @@ import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.cloud.ZkNodeProps;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.CollectionAdminParams;
+import org.apache.solr.common.params.CollectionParams;
 import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.NamedList;
@@ -651,6 +652,17 @@ public class CollectionHandlingUtils {
         }
       } while (srsp != null);
     } while (true);
+  }
+
+  /**
+   * @return what to add to the error of a synchronous command that outlasted the time its caller
+   *     waits for it; empty for most commands
+   */
+  public static String syncTimeoutAdvice(CollectionParams.CollectionAction action) {
+    return action == CollectionParams.CollectionAction.UPGRADEINDEX
+        ? ". The command was not cancelled: it may still be running, or waiting to run. To be able"
+            + " to follow it with REQUESTSTATUS, submit it with the 'async' parameter."
+        : "";
   }
 
   public static ShardRequestTracker syncRequestTracker(

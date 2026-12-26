@@ -307,7 +307,11 @@ public class DistributedCollectionConfigSetCommandRunner {
       } catch (TimeoutException te) {
         throw new SolrException(
             SolrException.ErrorCode.SERVER_ERROR,
-            adminCmdContext.getAction() + " timed out after " + timeoutMs + "ms");
+            adminCmdContext.getAction()
+                + " timed out after "
+                + timeoutMs
+                + "ms"
+                + CollectionHandlingUtils.syncTimeoutAdvice(adminCmdContext.getAction()));
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
         throw new SolrException(

@@ -27,6 +27,10 @@
     <mergePolicyFactory class="org.apache.solr.index.NoMergePolicyFactory" />
   </indexConfig>
 
+  <updateHandler class="solr.DirectUpdateHandler2">
+    <updateLog enable="${enable.update.log:false}"/>
+  </updateHandler>
+
   <requestHandler name="/select" class="solr.SearchHandler"></requestHandler>
 
 </config>

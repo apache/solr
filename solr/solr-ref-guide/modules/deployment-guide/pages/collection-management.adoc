@@ -1297,6 +1297,178 @@ The source collection is assumed to be small so a synchronous request was made.
 As a result a new collection `.rx_techproducts_v2_2` has been created, with selected documents reindexed to 3 shards, and with an alias pointing from `techproducts_v2` to this one.
 The status also shows that the source collection was already an alias to `.rx_techproducts_v2_1`, which was likely a result of a previous reindexing.
 
+[[upgradeindex]]
+== UPGRADEINDEX: Upgrade a Collection's Index In-Place
+
+The UPGRADEINDEX command upgrades the index of an existing collection after a Solr major-version upgrade, by reindexing the documents of older-format segments from the index itself.
+This keeps the index compatible with the next Solr major version without having to re-create it from the original source.
+
+[tabs#upgradeindex-request]
+======
+V1 API::
++
+====
+[source,bash]
+----
+http://localhost:8983/solr/admin/collections?action=UPGRADEINDEX&name=techproducts&async=upgrade_1
+----
+====
+
+V2 API::
++
+====
+We do not currently have a V2 equivalent.
+
+====
+======
+
+WARNING: Only stored fields and fields with docValues enabled can be preserved.
+Fields that are neither stored nor docValues-backed will lose their data, unless they are `copyField` targets.
+Test on a copy of the collection and have a backup before running this on production data.
+
+The collection stays available for searches and updates during the upgrade.
+If a document is updated or deleted while it is being reindexed, the update or delete always wins.
+Reindexed documents get new `\_version_` values, which clients using optimistic concurrency should expect.
+
+Shards are upgraded one at a time.
+In each shard, Solr reindexes on the leader and then on every other NRT replica, and waits for the TLOG and PULL replicas to copy the upgraded index from the leader.
+
+=== Requirements for UPGRADEINDEX
+
+* Every node must already run the new Solr version.
+* Every replica of the collection's active shards must be up and active.
+* The collection must not be in <<readonlymode,read-only mode>>.
+* The collection must use an xref:configuration-guide:commits-transaction-logs.adoc#transaction-log[update log], and its documents must have been indexed with it.
+* The index must not contain child/nested documents.
+
+=== Running UPGRADEINDEX
+
+Reindexing can take hours on a large collection, so using the `async` parameter is highly recommended.
+xref:configuration-guide:collections-api.adoc#requeststatus[REQUESTSTATUS] then tells whether the command is still running, and returns its response or error once it is done.
+
+Without `async`, the request waits for the upgrade for up to 1 hour and then returns an error, and your client or a proxy may stop waiting sooner.
+In either case the upgrade is not cancelled: it keeps running, but its outcome can only be found in the logs.
+To check a core yourself, use the xref:configuration-guide:coreadmin-api.adoc#coreadmin-upgradeindex[CoreAdmin UPGRADEINDEX] action with `checkOnly=true`.
+
+While the upgrade is running:
+
+* Do not add or move replicas.
+This includes the REPLACENODE and MIGRATE_REPLICAS commands, which do not wait for the upgrade to finish.
+* Do not change the collection's configuration or schema.
+* Other Collections API commands that modify the collection, such as <<reload,RELOAD>>, wait until the upgrade has finished.
+
+The command stops at the first shard that fails, and the error includes the status of all shards.
+Once the cause is fixed, run the command again: it skips the shards that are done, and in the others it only reindexes the documents that are still in older-format segments.
+
+=== UPGRADEINDEX Parameters
+
+`name`::
++
+[%autowidth,frame=none]
+|===
+s|Required |Default: none
+|===
++
+The name of the collection to upgrade.
+
+`followAliases`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `false`
+|===
++
+If `true`, `name` can also be an alias of a single collection.
+
+`maxPasses`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `5`
+|===
++
+The maximum number of reindexing passes on each core.
+Documents that are updated in-place (docValues only) while they are being reindexed need another pass.
+Raise the value if the upgrade stops at this limit because of a high rate of such updates.
+
+`update.chain`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: none
+|===
++
+The update processor chain to use for reindexing.
+If omitted, Solr uses the chain configured for the `/update` handler, or the default update chain (in that order).
+
+`replicaConvergenceTimeoutSecs`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `1800`
+|===
++
+How many seconds to wait, in each shard, for all replicas to report an upgraded index after the reindexing.
+Raise the value if TLOG or PULL replicas need longer to copy the index from the leader.
+
+`async`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: none
+|===
++
+Request ID to track this action which will be xref:configuration-guide:collections-api.adoc#asynchronous-calls[processed asynchronously].
+Use xref:configuration-guide:collections-api.adoc#requeststatus[REQUESTSTATUS] with this ID to follow the command.
+
+=== UPGRADEINDEX Response
+
+The response contains the status of each active shard under `shards`:
+
+`upgraded`::
+The shard's index was upgraded.
+
+`no_upgrade_needed`::
+The shard had no older-format segments.
+
+If the command fails, the error message lists the status of every shard, which can then also be `failed` or `not_started`.
+
+=== Examples using UPGRADEINDEX
+
+*Input*
+
+[source,text]
+----
+http://localhost:8983/solr/admin/collections?action=UPGRADEINDEX&name=techproducts&async=upgrade_1
+----
+
+Then check the status until it is `completed` or `failed`:
+
+[source,text]
+----
+http://localhost:8983/solr/admin/collections?action=REQUESTSTATUS&requestid=upgrade_1
+----
+
+*Output*
+
+[source,json]
+----
+{
+  "responseHeader":{
+    "status":0,
+    "QTime":12
+  },
+  "status":{
+    "state":"completed",
+    "msg":"found [upgrade_1] in completed tasks"
+  },
+  "shards":{
+    "shard1":"upgraded",
+    "shard2":"upgraded"
+  }
+}
+----
+
 [[colstatus]]
 == COLSTATUS: Detailed Status of a Collection's Indexes
 

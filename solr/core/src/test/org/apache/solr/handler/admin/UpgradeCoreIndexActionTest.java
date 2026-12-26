@@ -24,8 +24,11 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.lucene.index.FilterLeafReader;
+import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.index.LeafReaderContext;
+import org.apache.lucene.index.MergePolicy;
 import org.apache.lucene.index.SegmentInfo;
 import org.apache.lucene.index.SegmentReader;
 import org.apache.lucene.util.Version;
@@ -35,7 +38,10 @@ import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.params.CommonAdminParams;
 import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.util.NamedList;
 import org.apache.solr.core.SolrCore;
+import org.apache.solr.handler.admin.api.UpgradeCoreIndex;
+import org.apache.solr.index.LatestVersionMergePolicy;
 import org.apache.solr.request.SolrQueryRequestBase;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.search.SolrIndexSearcher;
@@ -48,15 +54,21 @@ import org.junit.Test;
 public class UpgradeCoreIndexActionTest extends SolrTestCaseJ4 {
   private static final int DOCS_PER_SEGMENT = 3;
   private static final String DV_FIELD = "dvonly_i_dvo";
+  private static final String UPDATE_LOG_PROP = "enable.update.log";
 
   private static VarHandle segmentInfoMinVersionHandle;
 
   @BeforeClass
   public static void beforeClass() throws Exception {
-    initCore("solrconfig-nomergepolicyfactory.xml", "schema.xml");
+    initCoreWithUpdateLog(true);
     segmentInfoMinVersionHandle =
         MethodHandles.privateLookupIn(SegmentInfo.class, MethodHandles.lookup())
             .findVarHandle(SegmentInfo.class, "minVersion", Version.class);
+  }
+
+  private static void initCoreWithUpdateLog(boolean enabled) throws Exception {
+    System.setProperty(UPDATE_LOG_PROP, Boolean.toString(enabled));
+    initCore("solrconfig-nomergepolicyfactory.xml", "schema.xml");
   }
 
   @Before
@@ -235,6 +247,179 @@ public class UpgradeCoreIndexActionTest extends SolrTestCaseJ4 {
 
     // Verify documents are still queryable
     assertQ(req("q", "*:*"), "//result[@numFound='" + DOCS_PER_SEGMENT + "']");
+  }
+
+  @Test
+  public void testLatestVersionMergePolicyToggle() throws Exception {
+    final SolrCore core = h.getCore();
+    final String coreName = core.getName();
+    final Class<?> configuredPolicy = currentMergePolicy(core).getClass();
+
+    assertEquals(Boolean.TRUE, toggleMergePolicy(coreName, "enable"));
+    assertTrue(currentMergePolicy(core) instanceof LatestVersionMergePolicy);
+    // Enabling twice does not wrap the policy again.
+    assertEquals(Boolean.TRUE, toggleMergePolicy(coreName, "enable"));
+    assertFalse(
+        ((LatestVersionMergePolicy) currentMergePolicy(core)).unwrap()
+            instanceof LatestVersionMergePolicy);
+
+    // An upgrade run while the policy is enabled leaves it enabled for whoever enabled it.
+    final SegmentLayout layout = buildThreeSegments(coreName);
+    setMinVersionForSegments(
+        core, Set.of(layout.seg1), Version.fromBits(Version.LATEST.major - 1, 0, 0));
+    assertEquals("UPGRADE_SUCCESSFUL", upgradeIndex(coreName).get("upgradeStatus"));
+    assertTrue(currentMergePolicy(core) instanceof LatestVersionMergePolicy);
+
+    assertEquals(Boolean.FALSE, toggleMergePolicy(coreName, "disable"));
+    assertEquals(configuredPolicy, currentMergePolicy(core).getClass());
+
+    SolrException e = assertThrows(SolrException.class, () -> toggleMergePolicy(coreName, "on"));
+    assertThat(e.getMessage(), containsString("must be 'enable' or 'disable'"));
+  }
+
+  @Test
+  public void testUpgradeRemovesMergePolicyItInstalled() throws Exception {
+    final SolrCore core = h.getCore();
+    final Class<?> configuredPolicy = currentMergePolicy(core).getClass();
+    final SegmentLayout layout = buildThreeSegments(core.getName());
+    setMinVersionForSegments(
+        core, Set.of(layout.seg1), Version.fromBits(Version.LATEST.major - 1, 0, 0));
+
+    final NamedList<Object> rsp = upgradeIndex(core.getName());
+    assertEquals("UPGRADE_SUCCESSFUL", rsp.get("upgradeStatus"));
+    assertEquals(1, rsp.get("numPasses"));
+    assertEquals(configuredPolicy, currentMergePolicy(core).getClass());
+  }
+
+  /** Tells an upgrade that is still running apart from one that failed. */
+  @Test
+  public void testCheckOnlyReportsRunningUpgrade() throws Exception {
+    final String coreName = h.getCore().getName();
+    final SegmentLayout layout = buildThreeSegments(coreName);
+    setMinVersionForSegments(
+        h.getCore(), Set.of(layout.seg1), Version.fromBits(Version.LATEST.major - 1, 0, 0));
+
+    final AtomicBoolean checkedWhileRunning = new AtomicBoolean();
+    UpgradeCoreIndexOp.UPGRADE_CORE_INDEX_FACTORY =
+        (coreContainer, asyncTracker, req, rsp) ->
+            new UpgradeCoreIndex(coreContainer, asyncTracker, req, rsp) {
+              @Override
+              protected void beforeReindexPass(SolrCore core, int pass) {
+                try {
+                  assertCheckOnly(coreName, false, true);
+                } catch (Exception e) {
+                  throw new RuntimeException(e);
+                }
+                checkedWhileRunning.set(true);
+                throw new IllegalStateException("simulated failure");
+              }
+            };
+    try {
+      final SolrException e = assertThrows(SolrException.class, () -> upgradeIndex(coreName));
+      assertThat(e.getMessage(), containsString("simulated failure"));
+      assertTrue(checkedWhileRunning.get());
+    } finally {
+      UpgradeCoreIndexOp.UPGRADE_CORE_INDEX_FACTORY = UpgradeCoreIndex::new;
+    }
+    assertCheckOnly(coreName, false, false);
+
+    upgradeIndex(coreName);
+    assertCheckOnly(coreName, true, false);
+  }
+
+  private void assertCheckOnly(String coreName, boolean upgraded, boolean running)
+      throws Exception {
+    final NamedList<Object> rsp = upgradeIndex(coreName, "checkOnly", "true");
+    assertEquals(upgraded, rsp.get("indexUpgraded"));
+    assertEquals(running, rsp.get("upgradeRunning"));
+  }
+
+  @Test
+  public void testInvalidMaxPassesRejected() {
+    SolrException e =
+        assertThrows(
+            SolrException.class, () -> upgradeIndex(h.getCore().getName(), "maxPasses", "0"));
+    assertThat(e.getMessage(), containsString("maxPasses must be at least 1"));
+  }
+
+  @Test
+  public void testReadOnlyCoreRejected() throws Exception {
+    final SolrCore core = h.getCore();
+    final SegmentLayout layout = buildThreeSegments(core.getName());
+    setMinVersionForSegments(
+        core, Set.of(layout.seg1), Version.fromBits(Version.LATEST.major - 1, 0, 0));
+
+    core.readOnly = true;
+    try {
+      SolrException e = assertThrows(SolrException.class, () -> upgradeIndex(core.getName()));
+      assertThat(e.getMessage(), containsString("read-only"));
+    } finally {
+      core.readOnly = false;
+    }
+  }
+
+  @Test
+  public void testCoreWithoutUpdateLogRejected() throws Exception {
+    deleteCore();
+    initCoreWithUpdateLog(false);
+    try {
+      final SolrCore core = h.getCore();
+      assertNull(core.getUpdateHandler().getUpdateLog());
+      final SegmentLayout layout = buildThreeSegments(core.getName());
+
+      // Nothing to reindex, so nothing to reject.
+      assertEquals("NO_UPGRADE_NEEDED", upgradeIndex(core.getName()).get("upgradeStatus"));
+
+      setMinVersionForSegments(
+          core, Set.of(layout.seg1), Version.fromBits(Version.LATEST.major - 1, 0, 0));
+      final Set<String> segmentsBefore = listSegmentNames(core);
+      SolrException e = assertThrows(SolrException.class, () -> upgradeIndex(core.getName()));
+      assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, e.code());
+      assertThat(e.getMessage(), containsString("has no update log"));
+      e = assertThrows(SolrException.class, () -> toggleMergePolicy(core.getName(), "enable"));
+      assertThat(e.getMessage(), containsString("has no update log"));
+      assertEquals(segmentsBefore, listSegmentNames(core));
+
+      assertEquals(
+          "UPGRADE_NEEDED", upgradeIndex(core.getName(), "checkOnly", "true").get("upgradeStatus"));
+    } finally {
+      deleteCore();
+      initCoreWithUpdateLog(true);
+    }
+  }
+
+  private NamedList<Object> upgradeIndex(String coreName, String... params) throws Exception {
+    final ModifiableSolrParams requestParams = new ModifiableSolrParams();
+    requestParams.set(
+        CoreAdminParams.ACTION, CoreAdminParams.CoreAdminAction.UPGRADEINDEX.toString());
+    requestParams.set(CoreAdminParams.CORE, coreName);
+    for (int i = 0; i < params.length; i += 2) {
+      requestParams.set(params[i], params[i + 1]);
+    }
+    CoreAdminHandler admin = new CoreAdminHandler(h.getCoreContainer());
+    try {
+      final SolrQueryResponse resp = new SolrQueryResponse();
+      admin.handleRequestBody(req(requestParams), resp);
+      assertNull("Unexpected exception: " + resp.getException(), resp.getException());
+      return resp.getValues();
+    } finally {
+      admin.shutdown();
+      admin.close();
+    }
+  }
+
+  private Object toggleMergePolicy(String coreName, String mode) throws Exception {
+    return upgradeIndex(coreName, "latestVersionMergePolicy", mode)
+        .get("latestVersionMergePolicyEnabled");
+  }
+
+  private MergePolicy currentMergePolicy(SolrCore core) throws Exception {
+    RefCounted<IndexWriter> iwRef = core.getSolrCoreState().getIndexWriter(core);
+    try {
+      return iwRef.get().getConfig().getMergePolicy();
+    } finally {
+      iwRef.decref();
+    }
   }
 
   private SegmentLayout buildThreeSegments(String coreName) throws Exception {
