@@ -46,12 +46,69 @@ Following are some v2 API URL paths and path prefixes, along with some of the op
 |`/api/c/\{collectionName}/shards/\{shardName}` |Delete a shard, force leader election
 |`/api/c/\{collectionName}/shards/\{shardName}/\{replicaName}` |Delete a replica.
 |`/api/cores` |Create a core.
-|`/api/cores/\{coreName}` |Reload, rename, delete, and unload a core.
+|`/api/cores/\{coreName}` |Reload, rename, delete, and unload a core; request or prepare recovery.
 |`/api/node` |Perform overseer operation, rejoin leader election.
 |`/api/cluster/nodes` |List live nodes.
 |`/api/cluster/properties` |List, get, set, and delete cluster properties.
 |`/api/cluster` |`POST` sets the cluster rate limiter.
 |===
+
+[[core-recovery]]
+== Core recovery commands
+
+Send each request to the SolrCloud node hosting the named core.
+With rule-based authorization, submitting a command requires `core-admin-edit`.
+If you used the old v2 commands, see the xref:upgrade-notes:major-changes-in-solr-10.adoc#v2-core-recovery[core recovery migration notes].
+
+=== Request recovery
+
+`POST /api/cores/\{coreName}/request-recovery` asks the named core to start recovery and takes no request body.
+A successful response acknowledges the request.
+For example, recovery may be skipped during shutdown or when another recovery is already queued.
+
+=== Prepare recovery
+
+`POST /api/cores/\{coreName}/prep-recovery` waits for a replica in the receiving core's shard to reach the requested state.
+The receiving core is usually the shard leader.
+The required body fields are `coreNodeName` (the replica ID in that shard) and `state` (`active`, `down`, `recovering` or `recovery_failed`).
+This example asks the leader to wait for a live replica to enter the `recovering` state.
+
+[source,bash]
+----
+curl -X POST 'http://localhost:8983/api/cores/books_shard1_replica_n1/prep-recovery' \
+  -H 'Content-Type: application/json' \
+  -d '{"coreNodeName":"core_node2","state":"recovering","checkLive":true,"onlyIfLeader":true}'
+----
+
+The optional `checkLive` field controls whether the replica's node must be live (`true`), not live (`false`), or is not checked (omitted).
+Solr obtains the replica's node from cluster state.
+If you supply `nodeName`, it must match that node even when `checkLive` is omitted.
+Solr checks the match when it observes the replica.
+
+With `onlyIfLeader=true`, a follower returns HTTP 409 before the command is queued.
+Check the current leader and retry on its node.
+Solr rechecks leadership when the task runs and while it waits.
+An active leader checking its own replica with this option can satisfy a request for `recovering` while remaining active.
+Any liveness check still applies.
+With `onlyIfLeaderActive=true`, the receiving core must be `active` both locally and in the shard's cluster state.
+This check applies to the receiving core even when `coreNodeName` identifies a different replica.
+It does not require the receiving core to be the leader.
+Both options default to false.
+
+If shutdown releases the wait before Solr observes a match, the synchronous request fails with HTTP 503.
+An asynchronous task in the same situation fails.
+
+=== Asynchronous requests
+
+Both commands reject standalone mode (HTTP 400) and a missing core (HTTP 404) before queuing work.
+For asynchronous execution, pass a nonempty ID in the `async` query parameter.
+An empty ID returns HTTP 400 before Solr queues the task.
+Poll the returned `requestid` at `GET /api/node/commands/\{requestId}` on the same node.
+Polling requires `core-admin-read`.
+Task IDs do not survive a restart.
+If a check fails after submission, the task reports `failed`.
+For `request-recovery`, a completed task confirms only that Solr processed the request.
+Check the replica's state separately to track recovery.
 
 == Invocation Examples
 
