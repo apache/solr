@@ -36,7 +36,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -51,6 +50,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.apache.lucene.util.IOSupplier;
+import org.apache.solr.client.api.model.AddCopyFieldOperation;
 import org.apache.solr.client.api.model.SchemaDesignerConfigsResponse.Language;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrResponse;
@@ -72,6 +72,7 @@ import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.cloud.ZkMaintenanceUtils;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.util.CommandOperation;
 import org.apache.solr.common.util.EnvUtils;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.Utils;
@@ -88,6 +89,7 @@ import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.schema.ManagedIndexSchema;
 import org.apache.solr.schema.ManagedIndexSchemaFactory;
 import org.apache.solr.schema.SchemaField;
+import org.apache.solr.schema.SchemaManagerUtils;
 import org.apache.solr.schema.SchemaMetadata;
 import org.apache.solr.schema.TextField;
 import org.apache.solr.servlet.CoreContainerProvider;
@@ -176,18 +178,17 @@ class SchemaDesignerConfigSetHelper implements SchemaDesignerConstants {
       addAction = new SchemaRequest.AddDynamicField(fieldAttrs);
     } else if (addJson.containsKey("add-copy-field")) {
       action = "add-copy-field";
-      Map<String, Object> map = (Map<String, Object>) addJson.get(action);
-      Object dest = map.get("dest");
-      List<String> destFields = null;
-      if (dest instanceof String) {
-        destFields = List.of((String) dest);
-      } else if (dest instanceof List) {
-        destFields = (List<String>) dest;
-      } else if (dest instanceof Collection) {
-        Collection<String> destColl = (Collection<String>) dest;
-        destFields = new ArrayList<>(destColl);
+      AddCopyFieldOperation copyField =
+          (AddCopyFieldOperation)
+              SchemaManagerUtils.convertToSchemaChangeOperations(
+                  new CommandOperation(action, addJson.get(action)));
+      String unknownProperties = SchemaManagerUtils.describeUnknownProperties(copyField);
+      if (unknownProperties != null) {
+        throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, unknownProperties);
       }
-      addAction = new SchemaRequest.AddCopyField((String) map.get("source"), destFields);
+      addAction =
+          new SchemaRequest.AddCopyField(
+              copyField.source, copyField.destinations, copyField.maxChars);
     } else if (addJson.containsKey("add-field-type")) {
       action = "add-field-type";
       Map<String, Object> fieldAttrs = (Map<String, Object>) addJson.get(action);

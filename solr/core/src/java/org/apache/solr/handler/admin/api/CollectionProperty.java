@@ -104,6 +104,7 @@ public class CollectionProperty extends AdminAPIBase implements CollectionProper
     if (requestBody == null) {
       throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "Missing required request body");
     }
+    ensureNoUnknownProperties("collection property", requestBody, "value");
     final SolrJerseyResponse response = instantiateJerseyResponse(SolrJerseyResponse.class);
     recordCollectionForLogAndTracing(collName, solrQueryRequest);
     modifyCollectionProperty(collName, propName, requestBody.value);

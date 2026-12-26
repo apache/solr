@@ -1,0 +1,10 @@
+title: >
+  Schema API commands with a fixed set of properties, such as add-copy-field, reject unknown properties again
+  instead of ignoring them. So do the v2 APIs that scale a collection or set a cluster, collection or alias property,
+  where a misspelled property could delete data or settings. The Schema Designer keeps maxChars of a new copy field.
+type: fixed
+authors:
+  - name: Andrzej Białecki
+links:
+  - name: SOLR-18779
+    url: https://issues.apache.org/jira/browse/SOLR-18779

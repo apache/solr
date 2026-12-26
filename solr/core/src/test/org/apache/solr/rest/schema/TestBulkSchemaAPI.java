@@ -591,6 +591,88 @@ public class TestBulkSchemaAPI extends RestTestBase {
   }
 
   @SuppressWarnings({"rawtypes"})
+  public void testUnknownPropertiesOfFixedPropertyCommandsAreRejected() throws Exception {
+    String setup =
+        """
+        {'add-field-type': {'name': 'unkType', 'class': 'solr.StrField'},
+         'add-field': [{'name': 'unk_src', 'type': 'string'},
+                       {'name': 'unk_dest', 'type': 'string'},
+                       {'name': 'unk_dest2', 'type': 'string'}],
+         'add-dynamic-field': {'name': '*_unkdyn', 'type': 'string'},
+         'add-copy-field': {'source': 'unk_src', 'dest': 'unk_dest'},
+         'set-schema-meta': {'meta': {'dc:description': 'before'}}}
+        """;
+    Map map = (Map) fromJSONString(restTestHarness.post("/schema", json(setup)));
+    assertNull(map.toString(), map.get("error"));
+    Object before = getAsMap("/schema?includeMetadata=true", restTestHarness).get("schema");
+
+    String[][] commands = {
+      {"add-copy-field", "'source': 'unk_src', 'dest': 'unk_dest2'"},
+      {"delete-copy-field", "'source': 'unk_src', 'dest': 'unk_dest'"},
+      {"delete-field", "'name': 'unk_dest2'"},
+      {"delete-dynamic-field", "'name': '*_unkdyn'"},
+      {"delete-field-type", "'name': 'unkType'"},
+      {"set-schema-meta", "'meta': {'dc:description': 'after'}"},
+    };
+    for (String[] c : commands) {
+      String errors = schemaErrors("{'" + c[0] + "': {" + c[1] + ", 'bogus': 'x'}}");
+      assertThat(errors, containsString("Unknown property 'bogus' in '" + c[0] + "'"));
+    }
+
+    // a misspelled required property is named, rather than reported as missing
+    assertThat(
+        schemaErrors("{'add-copy-field': {'src': 'unk_src', 'dest': 'unk_dest2'}}"),
+        containsString("Unknown property 'src' in 'add-copy-field'"));
+
+    String copyFieldErrors =
+        schemaErrors(
+            "{'add-copy-field': {'source': 'title', 'dest': 'text', 'maxchars': 10,"
+                + " 'meta': {'dc:description': 'x'}}}");
+    assertThat(
+        copyFieldErrors,
+        containsString(
+            "Unknown properties 'maxchars', 'meta' in 'add-copy-field':"
+                + " only 'source', 'dest' and 'maxChars' are allowed"));
+    assertThat(copyFieldErrors, containsString("copyField rules have no metadata"));
+
+    // a bad command makes the whole batch fail
+    assertThat(
+        schemaErrors(
+            "{'add-field': {'name': 'unk_new', 'type': 'string'},"
+                + " 'delete-field': {'name': 'unk_dest2', 'bogus': 'x'}}"),
+        containsString("Unknown property 'bogus' in 'delete-field'"));
+
+    assertEquals(before, getAsMap("/schema?includeMetadata=true", restTestHarness).get("schema"));
+  }
+
+  public void testInvalidCopyFieldMaxCharsIsABadRequest() throws Exception {
+    Map<?, ?> map =
+        (Map<?, ?>)
+            fromJSONString(
+                restTestHarness.post(
+                    "/schema",
+                    json(
+                        "{'add-copy-field': {'source': 'title', 'dest': 'text', 'maxChars': 'abc'}}")));
+    Map<?, ?> error = (Map<?, ?>) map.get("error");
+    assertNotNull(map.toString(), error);
+    assertEquals(map.toString(), 400L, ((Number) error.get("code")).longValue());
+    assertThat(error.get("msg").toString(), containsString("maxChars"));
+  }
+
+  /** Posts a request that must fail with 400, and returns the messages without the commands. */
+  private static String schemaErrors(String payload) throws Exception {
+    Map<?, ?> map = (Map<?, ?>) fromJSONString(restTestHarness.post("/schema", json(payload)));
+    Map<?, ?> error = (Map<?, ?>) map.get("error");
+    assertNotNull(payload + " -> " + map, error);
+    assertEquals(payload, 400L, ((Number) error.get("code")).longValue());
+    return ((List<?>) error.get("details"))
+        .stream()
+            .map(d -> String.valueOf(((Map<?, ?>) d).get("errorMessages")))
+            .toList()
+            .toString();
+  }
+
+  @SuppressWarnings({"rawtypes"})
   public void testUnknownCommandIsABadRequest() throws Exception {
     Map map =
         (Map) fromJSONString(restTestHarness.post("/schema", json("{'no-such-command': {}}")));

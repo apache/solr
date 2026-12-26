@@ -121,6 +121,7 @@ public class AliasProperty extends AdminAPIBase implements AliasPropertyApis {
     if (requestBody == null) {
       throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "Missing required request body");
     }
+    ensureNoUnknownProperties("alias property", requestBody, "value");
 
     recordCollectionForLogAndTracing(null, solrQueryRequest);
 

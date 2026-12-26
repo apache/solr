@@ -102,6 +102,18 @@ If a request no longer matches any wildcard permission, Solr falls back to permi
 
 Review any permissions that use a `path` of `+*+` or ending in `+/*+` before upgrading.
 
+=== Unknown properties are rejected by more APIs
+
+The following requests now fail with status 400 if they contain a property that Solr doesn't know, such as a misspelled one.
+Before, Solr ignored the property and returned success.
+
+* Schema API: the `add-copy-field`, `delete-copy-field`, `delete-field`, `delete-dynamic-field`, `delete-field-type` and `set-schema-meta` commands.
+Solr 9 rejected these too; 10.0 and 10.1 did not.
+* `PUT /api/collections/_collection_/scale`.
+A misspelled `deleteDataDir`, `deleteIndex`, `deleteInstanceDir` or `onlyIfDown` could delete data that was meant to be kept.
+* `PUT /api/cluster/properties/_name_`, `PUT /api/collections/_collection_/properties/_name_` and `PUT /api/aliases/_alias_/properties/_name_`.
+A misspelled `value` deleted the property.
+
 === Javadoc URLs Have Changed
 
 The Javadocs for every Solr module are now published as one combined set, rather than one tree per module.

@@ -289,6 +289,7 @@ Unknown properties that don't begin with `ext.` will be rejected.
 +
 The value of the property.
 If the value is empty or null, the property is unset.
+A v2 request with any other property in its body is rejected.
 
 === CLUSTERPROP Response
 

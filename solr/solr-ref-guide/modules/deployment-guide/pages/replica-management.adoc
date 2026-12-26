@@ -512,6 +512,8 @@ curl -X PUT -H "Content-type: application/json" 'http://localhost:8983/api/colle
 
 === DELETEREPLICA Parameters
 
+The v2 `scale` request rejects properties that are not listed here, so a misspelled option can't cause data to be deleted.
+
 `collection`::
 +
 [%autowidth,frame=none]

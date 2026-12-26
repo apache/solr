@@ -18,7 +18,7 @@ package org.apache.solr.client.api.model;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-public class UpdateAliasPropertyRequestBody {
+public class UpdateAliasPropertyRequestBody extends AdditionalPropertiesHolder {
   @JsonProperty(required = true)
   public Object value;
 }

@@ -154,6 +154,16 @@ public class DeleteReplica extends AdminAPIBase implements DeleteReplicaApi {
     if (requestBody == null) {
       throw new SolrException(BAD_REQUEST, "Request body is required but missing");
     }
+    ensureNoUnknownProperties(
+        "scale",
+        requestBody,
+        COUNT_PROP,
+        FOLLOW_ALIASES,
+        DELETE_INSTANCE_DIR,
+        DELETE_DATA_DIR,
+        DELETE_INDEX,
+        ONLY_IF_DOWN,
+        ASYNC);
     ensureRequiredParameterProvided(COLLECTION_PROP, collectionName);
     ensureRequiredParameterProvided(COUNT_PROP, requestBody.numToDelete);
     fetchAndValidateZooKeeperAwareCoreContainer();

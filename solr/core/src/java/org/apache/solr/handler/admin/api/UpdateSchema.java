@@ -49,6 +49,7 @@ import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.schema.IndexSchema;
 import org.apache.solr.schema.SchemaManager;
+import org.apache.solr.schema.SchemaManagerUtils;
 import org.apache.solr.security.PermissionNameProvider;
 
 public class UpdateSchema extends JerseyResource implements UpdateSchemaApi {
@@ -198,6 +199,9 @@ public class UpdateSchema extends JerseyResource implements UpdateSchemaApi {
     }
     final var destinations = new HashSet<String>();
     for (CopyFieldDestination rule : requestBody) {
+      if (rule != null) {
+        ensureNoUnknownCopyFieldProperties(rule);
+      }
       ensureRequiredParameterProvided("dest", rule == null ? null : rule.dest);
       if (!destinations.add(rule.dest)) {
         throw new SolrException(
@@ -211,6 +215,18 @@ public class UpdateSchema extends JerseyResource implements UpdateSchemaApi {
     runWithSchemaManager(operations);
 
     return response;
+  }
+
+  private static void ensureNoUnknownCopyFieldProperties(CopyFieldDestination rule) {
+    final String error =
+        SchemaManagerUtils.describeUnknownCopyFieldProperties(
+            "copy-field destination",
+            rule.getAdditionalProperties(),
+            IndexSchema.DESTINATION,
+            IndexSchema.MAX_CHARS);
+    if (error != null) {
+      throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, error);
+    }
   }
 
   @Override

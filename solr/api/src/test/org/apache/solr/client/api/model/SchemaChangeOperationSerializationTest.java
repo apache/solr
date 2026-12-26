@@ -20,6 +20,8 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.instanceOf;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.apache.solr.SolrTestCase;
 import org.junit.Test;
@@ -361,5 +363,33 @@ public class SchemaChangeOperationSerializationTest extends SolrTestCase {
             OBJECT_MAPPER.readValue(
                 "{\"operationType\": \"set-schema-meta\", \"meta\": {}}", SchemaChange.class);
     assertEquals(Map.of(), empty.meta);
+  }
+
+  @Test
+  public void testFixedPropertyCommandsKeepUnknownProperties() {
+    final var commands =
+        Map.of(
+            "add-copy-field", Map.of("source", "s", "dest", "d", "maxChars", 1),
+            "delete-copy-field", Map.of("source", "s", "dest", "d"),
+            "delete-field", Map.of("name", "n"),
+            "delete-dynamic-field", Map.of("name", "*_n"),
+            "delete-field-type", Map.of("name", "n"),
+            "set-schema-meta", Map.of("meta", Map.of("dc:title", "t")));
+    commands.forEach(
+        (name, properties) -> {
+          final var input = new HashMap<String, Object>(properties);
+          input.put("operationType", name);
+          input.put("bogus", "x");
+
+          final var parsed = OBJECT_MAPPER.convertValue(input, SchemaChange.class);
+          final var written = OBJECT_MAPPER.convertValue(parsed, Map.class);
+
+          // "dest" is an alias, so it must not come back as an unknown property of its own
+          final var expected = new HashMap<String, Object>(input);
+          if (expected.remove("dest") != null) {
+            expected.put("destinations", List.of("d"));
+          }
+          assertEquals(name, expected, written);
+        });
   }
 }

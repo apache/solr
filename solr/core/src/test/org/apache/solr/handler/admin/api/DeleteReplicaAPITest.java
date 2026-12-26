@@ -26,11 +26,15 @@ import static org.apache.solr.common.params.CollectionAdminParams.REPLICA;
 import static org.apache.solr.common.params.CoreAdminParams.DELETE_DATA_DIR;
 import static org.apache.solr.common.params.CoreAdminParams.DELETE_INDEX;
 import static org.apache.solr.common.params.CoreAdminParams.DELETE_INSTANCE_DIR;
+import static org.hamcrest.Matchers.containsString;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.util.List;
 import org.apache.solr.client.api.model.ScaleCollectionRequestBody;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.params.CollectionParams;
+import org.apache.solr.jersey.SolrJacksonMapper;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -174,5 +178,25 @@ public class DeleteReplicaAPITest extends MockV2APITest {
           assertEquals("someShardName", message.get(SHARD_ID_PROP));
           assertEquals("someReplicaName", message.get(REPLICA));
         });
+  }
+
+  @Test
+  public void testScaleRejectsUnknownProperties() throws Exception {
+    for (String misspelled : List.of("deleteDatadir", "onlyifDown")) {
+      final var body =
+          SolrJacksonMapper.getObjectMapper()
+              .readValue(
+                  "{\"count\": 1, \"" + misspelled + "\": false, \"bogus\": null}",
+                  ScaleCollectionRequestBody.class);
+
+      final SolrException thrown =
+          expectThrows(
+              SolrException.class, () -> api.deleteReplicasByCountAllShards("someCollName", body));
+
+      assertEquals(400, thrown.code());
+      assertThat(
+          thrown.getMessage(), containsString("Unknown property '" + misspelled + "' in 'scale'"));
+    }
+    verifyNoInteractions(mockCommandRunner);
   }
 }
