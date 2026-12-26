@@ -21,7 +21,9 @@ import static org.apache.solr.common.SolrException.ErrorCode.BAD_REQUEST;
 import com.google.common.annotations.VisibleForTesting;
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.apache.lucene.document.Document;
 import org.apache.lucene.index.FilterLeafReader;
 import org.apache.lucene.index.IndexReader;
@@ -69,6 +71,7 @@ import org.apache.solr.search.SolrIndexSearcher;
 import org.apache.solr.update.AddUpdateCommand;
 import org.apache.solr.update.CommitUpdateCommand;
 import org.apache.solr.update.DocumentBuilder;
+import org.apache.solr.update.SolrCoreState;
 import org.apache.solr.update.processor.UpdateRequestProcessor;
 import org.apache.solr.update.processor.UpdateRequestProcessorChain;
 import org.apache.solr.util.RefCounted;
@@ -120,6 +123,13 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
   /** Default for {@link UpgradeCoreIndexRequestBody#maxPasses}. */
   public static final int DEFAULT_MAX_PASSES = 5;
 
+  /**
+   * The number of upgrades running on each core, for {@code checkOnly}. The status of an
+   * asynchronous request can expire while it is still running. Keyed by the core state because that
+   * outlives a core reload.
+   */
+  private static final Map<SolrCoreState, Integer> RUNNING_UPGRADES = new ConcurrentHashMap<>();
+
   public UpgradeCoreIndex(
       CoreContainer coreContainer,
       CoreAdminHandler.CoreAdminAsyncTracker coreAdminAsyncTracker,
@@ -152,7 +162,16 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
       String coreName, UpgradeCoreIndexRequestBody requestBody, UpgradeCoreIndexResponse response) {
 
     try (SolrCore core = coreContainer.getCore(coreName)) {
-      return performUpgradeImpl(core, requestBody, response);
+      if (Boolean.TRUE.equals(requestBody.checkOnly)) {
+        return performCheckOnly(core, response);
+      }
+      final SolrCoreState coreState = core.getSolrCoreState();
+      RUNNING_UPGRADES.merge(coreState, 1, Integer::sum);
+      try {
+        return performUpgradeImpl(core, requestBody, response);
+      } finally {
+        RUNNING_UPGRADES.computeIfPresent(coreState, (k, count) -> count == 1 ? null : count - 1);
+      }
     } catch (IOException e) {
       throw new CoreAdminAPIBaseException(e);
     }
@@ -161,10 +180,6 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
   private UpgradeCoreIndexResponse performUpgradeImpl(
       SolrCore core, UpgradeCoreIndexRequestBody requestBody, UpgradeCoreIndexResponse response)
       throws IOException {
-
-    if (Boolean.TRUE.equals(requestBody.checkOnly)) {
-      return performCheckOnly(core, response);
-    }
 
     ensureReplicaCanReindex(core);
 
@@ -521,6 +536,9 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
    */
   private UpgradeCoreIndexResponse performCheckOnly(
       SolrCore core, UpgradeCoreIndexResponse response) throws IOException {
+    // Read before the segments. The other way around, an upgrade that ends in between would look
+    // like one that failed.
+    response.upgradeRunning = RUNNING_UPGRADES.containsKey(core.getSolrCoreState());
     RefCounted<SolrIndexSearcher> searcherRef = core.getSearcher();
     try {
       int segmentsNeedingUpgrade =

@@ -42,6 +42,10 @@ public class UpgradeCoreIndexResponse extends SolrJerseyResponse {
   @JsonProperty
   public Boolean indexUpgraded;
 
+  @Schema(description = "Whether an upgrade is running on the core. Set when checkOnly=true.")
+  @JsonProperty
+  public Boolean upgradeRunning;
+
   @Schema(description = "The number of reindexing passes performed.")
   @JsonProperty
   public Integer numPasses;

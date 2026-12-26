@@ -926,9 +926,14 @@ The name of the core whose index should be upgraded.
 Request ID to track this action which will be processed asynchronously.
 Use <<coreadmin-requeststatus,REQUESTSTATUS>> with the provided `requestid` to poll for completion and retrieve the operation response.
 +
-Poll regularly: a node forgets a running request after 60 minutes without a status request, and then reports `notfound` even though the upgrade continues.
+Poll at least once an hour: a node forgets a request after 60 minutes without a status request, and then reports `notfound` even if the upgrade is still running.
 The `solr.admin.async.timeout.minutes` system property changes this limit.
-If the status is lost, use `checkOnly=true` to find out whether the index is upgraded.
+If the status is lost, send the request again with `checkOnly=true` and without `async`:
++
+* `indexUpgraded` is `true`: the index is upgraded.
+* `indexUpgraded` is `false` and `upgradeRunning` is `true`: the upgrade is still running, so check again later.
+* Both are `false`: the upgrade failed, was interrupted by a restart, or is still queued behind other asynchronous requests on the node.
+Check the logs for the cause, then run it again.
 
 `update.chain`::
 +
@@ -957,7 +962,7 @@ Raise it if the upgrade stops at this limit because documents are being updated 
 |Optional |Default: `false`
 |===
 +
-If `true`, only reports whether the index still contains older-format segments, without changing anything.
+If `true`, only reports whether the index still contains older-format segments and whether an upgrade is running on the core, without changing anything.
 Allowed on any replica type.
 
 === UPGRADEINDEX Response
@@ -982,6 +987,9 @@ On failure, an exception is thrown with error details.
 
 `indexUpgraded`::
 With `checkOnly=true`, whether the index, including its last hard commit, contains no older-format segments.
+
+`upgradeRunning`::
+With `checkOnly=true`, whether an upgrade is currently running on the core.
 
 === UPGRADEINDEX Examples
 

@@ -24,6 +24,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.lucene.index.FilterLeafReader;
 import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.index.LeafReaderContext;
@@ -39,6 +40,7 @@ import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.core.SolrCore;
+import org.apache.solr.handler.admin.api.UpgradeCoreIndex;
 import org.apache.solr.index.LatestVersionMergePolicy;
 import org.apache.solr.request.SolrQueryRequestBase;
 import org.apache.solr.response.SolrQueryResponse;
@@ -287,6 +289,49 @@ public class UpgradeCoreIndexActionTest extends SolrTestCaseJ4 {
     assertEquals("UPGRADE_SUCCESSFUL", rsp.get("upgradeStatus"));
     assertEquals(1, rsp.get("numPasses"));
     assertEquals(configuredPolicy, currentMergePolicy(core).getClass());
+  }
+
+  /** Tells an upgrade that is still running apart from one that failed. */
+  @Test
+  public void testCheckOnlyReportsRunningUpgrade() throws Exception {
+    final String coreName = h.getCore().getName();
+    final SegmentLayout layout = buildThreeSegments(coreName);
+    setMinVersionForSegments(
+        h.getCore(), Set.of(layout.seg1), Version.fromBits(Version.LATEST.major - 1, 0, 0));
+
+    final AtomicBoolean checkedWhileRunning = new AtomicBoolean();
+    UpgradeCoreIndexOp.UPGRADE_CORE_INDEX_FACTORY =
+        (coreContainer, asyncTracker, req, rsp) ->
+            new UpgradeCoreIndex(coreContainer, asyncTracker, req, rsp) {
+              @Override
+              protected void beforeReindexPass(SolrCore core, int pass) {
+                try {
+                  assertCheckOnly(coreName, false, true);
+                } catch (Exception e) {
+                  throw new RuntimeException(e);
+                }
+                checkedWhileRunning.set(true);
+                throw new IllegalStateException("simulated failure");
+              }
+            };
+    try {
+      final SolrException e = assertThrows(SolrException.class, () -> upgradeIndex(coreName));
+      assertThat(e.getMessage(), containsString("simulated failure"));
+      assertTrue(checkedWhileRunning.get());
+    } finally {
+      UpgradeCoreIndexOp.UPGRADE_CORE_INDEX_FACTORY = UpgradeCoreIndex::new;
+    }
+    assertCheckOnly(coreName, false, false);
+
+    upgradeIndex(coreName);
+    assertCheckOnly(coreName, true, false);
+  }
+
+  private void assertCheckOnly(String coreName, boolean upgraded, boolean running)
+      throws Exception {
+    final NamedList<Object> rsp = upgradeIndex(coreName, "checkOnly", "true");
+    assertEquals(upgraded, rsp.get("indexUpgraded"));
+    assertEquals(running, rsp.get("upgradeRunning"));
   }
 
   @Test
