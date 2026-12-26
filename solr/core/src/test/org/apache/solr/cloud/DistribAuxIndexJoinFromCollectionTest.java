@@ -23,6 +23,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.impl.CloudSolrClient;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
@@ -203,7 +204,7 @@ public class DistribAuxIndexJoinFromCollectionTest extends SolrCloudTestCase {
   /** Indexes a "to"-side doc: {@code id} is the join target, unique per doc (required for M:1). */
   private static String indexToDoc(int id, String getField) throws Exception {
     UpdateRequest up = new UpdateRequest();
-    up.setCommitWithin(50);
+    up.commitWithin(50, TimeUnit.MILLISECONDS);
     up.setParam("collection", toColl);
     SolrInputDocument doc = new SolrInputDocument();
     String docId = "" + id;
@@ -218,7 +219,7 @@ public class DistribAuxIndexJoinFromCollectionTest extends SolrCloudTestCase {
   private static void indexFromDoc(int id, String joinFieldValue, String matchField)
       throws Exception {
     UpdateRequest up = new UpdateRequest();
-    up.setCommitWithin(50);
+    up.commitWithin(50, TimeUnit.MILLISECONDS);
     up.setParam("collection", fromColl);
     SolrInputDocument doc = new SolrInputDocument();
     doc.addField("id", "" + id);

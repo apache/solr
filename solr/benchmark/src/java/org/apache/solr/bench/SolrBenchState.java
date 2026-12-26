@@ -375,7 +375,7 @@ public class SolrBenchState {
       log("committing data ...");
       UpdateRequest commitRequest = new UpdateRequest();
       final var url = nodes.get(random.nextInt(cluster.getJettySolrRunners().size()));
-      commitRequest.setAction(UpdateRequest.ACTION.COMMIT, false, true);
+      commitRequest.commit();
       client.requestWithBaseUrl(url, commitRequest, collection);
       log("done committing data");
     } else {
@@ -507,7 +507,7 @@ public class SolrBenchState {
 
       UpdateRequest optimizeRequest = new UpdateRequest();
       final var url = nodes.get(random.nextInt(cluster.getJettySolrRunners().size()));
-      optimizeRequest.setAction(UpdateRequest.ACTION.OPTIMIZE, false, true, maxMergeSegments);
+      optimizeRequest.commitAndOptimize(maxMergeSegments);
       client.requestWithBaseUrl(url, optimizeRequest, collection);
     }
   }

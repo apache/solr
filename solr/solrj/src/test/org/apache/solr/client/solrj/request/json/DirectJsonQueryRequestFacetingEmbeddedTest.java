@@ -23,7 +23,6 @@ import java.util.List;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.SolrTestCaseJ4.SuppressSSL;
 import org.apache.solr.client.solrj.SolrClient;
-import org.apache.solr.client.solrj.request.AbstractUpdateRequest;
 import org.apache.solr.client.solrj.request.ContentWriterUpdateRequest;
 import org.apache.solr.client.solrj.response.QueryResponse;
 import org.apache.solr.client.solrj.response.UpdateResponse;
@@ -63,7 +62,7 @@ public class DirectJsonQueryRequestFacetingEmbeddedTest extends SolrTestCase {
     ContentWriterUpdateRequest up = new ContentWriterUpdateRequest("/update");
     up.setParam("collection", client.getDefaultCollection());
     up.addFile(getFile("solrj/techproducts.xml"), "application/xml");
-    up.setAction(AbstractUpdateRequest.ACTION.COMMIT, true, true);
+    up.commit();
     UpdateResponse updateResponse = up.process(client);
     assertEquals(0, updateResponse.getStatus());
   }

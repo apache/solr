@@ -36,7 +36,6 @@ import org.apache.lucene.store.Directory;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.jetty.HttpJettySolrClient;
-import org.apache.solr.client.solrj.request.AbstractUpdateRequest;
 import org.apache.solr.client.solrj.request.CoreAdminRequest.WaitForState;
 import org.apache.solr.client.solrj.request.HealthCheckRequest;
 import org.apache.solr.client.solrj.request.UpdateRequest;
@@ -319,7 +318,7 @@ public class RecoveryStrategy implements Runnable, Closeable {
       ureq.getParams().set(UpdateParams.OPEN_SEARCHER, false);
       // If the leader is readOnly, do not fail since the core is already committed.
       ureq.getParams().set(UpdateParams.FAIL_ON_READ_ONLY, false);
-      ureq.setAction(AbstractUpdateRequest.ACTION.COMMIT, false, true).process(client);
+      ureq.commit().process(client);
     }
   }
 

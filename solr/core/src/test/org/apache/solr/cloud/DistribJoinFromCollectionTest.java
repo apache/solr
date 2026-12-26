@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.impl.CloudSolrClient;
@@ -233,7 +234,7 @@ public class DistribJoinFromCollectionTest extends SolrCloudTestCase {
       String collection, int id, String joinField, String matchField, String getField)
       throws Exception {
     UpdateRequest up = new UpdateRequest();
-    up.setCommitWithin(50);
+    up.commitWithin(50, TimeUnit.MILLISECONDS);
     up.setParam("collection", collection);
     SolrInputDocument doc = new SolrInputDocument();
     String docId = "" + id;

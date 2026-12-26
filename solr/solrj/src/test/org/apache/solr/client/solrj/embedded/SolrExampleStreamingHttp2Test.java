@@ -18,14 +18,12 @@
 package org.apache.solr.client.solrj.embedded;
 
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.EnumSet;
 import java.util.List;
+import java.util.function.Consumer;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrExampleTests;
 import org.apache.solr.client.solrj.jetty.ConcurrentUpdateJettySolrClient;
 import org.apache.solr.client.solrj.jetty.HttpJettySolrClient;
-import org.apache.solr.client.solrj.request.AbstractUpdateRequest;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.client.solrj.request.XMLRequestWriter;
 import org.apache.solr.client.solrj.response.XMLResponseParser;
@@ -67,17 +65,19 @@ public class SolrExampleStreamingHttp2Test extends SolrExampleTests {
                 .withThreadCount(2)
                 .build()) {
       int docId = 42;
-      for (AbstractUpdateRequest.ACTION action : EnumSet.allOf(UpdateRequest.ACTION.class)) {
-        for (boolean waitSearch : Arrays.asList(true, false)) {
-          for (boolean waitFlush : Arrays.asList(true, false)) {
-            UpdateRequest updateRequest = new UpdateRequest();
-            SolrInputDocument document = new SolrInputDocument();
-            document.addField("id", docId++);
-            updateRequest.add(document);
-            updateRequest.setAction(action, waitSearch, waitFlush);
-            concurrentClient.request(updateRequest);
-          }
-        }
+      List<Consumer<UpdateRequest>> commitOptions =
+          List.of(
+              UpdateRequest::commit,
+              UpdateRequest::commitAsync,
+              UpdateRequest::softCommit,
+              req -> req.commitAndOptimize(1));
+      for (Consumer<UpdateRequest> commitOption : commitOptions) {
+        UpdateRequest updateRequest = new UpdateRequest();
+        SolrInputDocument document = new SolrInputDocument();
+        document.addField("id", docId++);
+        updateRequest.add(document);
+        commitOption.accept(updateRequest);
+        concurrentClient.request(updateRequest);
       }
       concurrentClient.commit();
       concurrentClient.blockUntilFinished();

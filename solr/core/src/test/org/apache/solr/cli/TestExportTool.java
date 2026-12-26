@@ -34,7 +34,6 @@ import org.apache.lucene.tests.util.TestUtil;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.jetty.HttpJettySolrClient;
-import org.apache.solr.client.solrj.request.AbstractUpdateRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.JavaBinUpdateRequestCodec;
 import org.apache.solr.client.solrj.request.SolrQuery;
@@ -90,7 +89,7 @@ public class TestExportTool extends SolrCloudTestCase {
       Path baseDir = cluster.getBaseDir();
 
       UpdateRequest ur = new UpdateRequest();
-      ur.setAction(AbstractUpdateRequest.ACTION.COMMIT, true, true);
+      ur.commit();
       int docCount = 1000;
 
       for (int i = 0; i < docCount; i++) {
@@ -194,7 +193,7 @@ public class TestExportTool extends SolrCloudTestCase {
       for (int j = 0; j < 4; j++) {
         int bsz = 10000;
         UpdateRequest ur = new UpdateRequest();
-        ur.setAction(AbstractUpdateRequest.ACTION.COMMIT, true, true);
+        ur.commit();
         for (int i = 0; i < bsz; i++) {
           ur.add(
               "id",

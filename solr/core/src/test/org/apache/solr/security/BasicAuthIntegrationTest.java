@@ -241,7 +241,7 @@ public class BasicAuthIntegrationTest extends SolrCloudAuthTestCase {
 
     UpdateRequest del = new UpdateRequest().deleteByQuery("*:*");
     del.setBasicAuthCredentials("harry", "HarryIsUberCool");
-    del.setCommitWithin(10);
+    del.commitWithin(10, TimeUnit.MILLISECONDS);
     del.process(cluster.getSolrClient(), COLLECTION);
 
     // Test for SOLR-12514. Create a new jetty . This jetty does not have the collection.
