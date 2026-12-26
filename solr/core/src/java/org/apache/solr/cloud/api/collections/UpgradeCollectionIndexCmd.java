@@ -86,7 +86,11 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
   private static final long REPLICA_CONVERGENCE_POLL_MS = TimeUnit.SECONDS.toMillis(5);
   private static final int LEADER_TIMEOUT_MS = 30000;
 
-  private static final long CORE_STATUS_POLL_MS = TimeUnit.SECONDS.toMillis(1);
+  /** The time between status requests starts at the minimum and doubles up to the maximum. */
+  private static final long CORE_STATUS_MIN_POLL_MS = TimeUnit.SECONDS.toMillis(1);
+
+  private static final long CORE_STATUS_MAX_POLL_MS = TimeUnit.SECONDS.toMillis(30);
+  private static final long CORE_STATUS_RETRY_MS = TimeUnit.SECONDS.toMillis(5);
   private static final int CORE_STATUS_REQUEST_TIMEOUT_SECS = 30;
 
   /**
@@ -239,6 +243,7 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
    */
   private void waitForCoreUpgrade(Replica replica, String requestId) throws InterruptedException {
     final TimeSource timeSource = ccc.getSolrCloudManager().getTimeSource();
+    long pollMs = CORE_STATUS_MIN_POLL_MS;
     TimeOut unanswered = null;
     while (true) {
       if (unanswered == null) {
@@ -267,7 +272,9 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
         }
         log.warn("Status request for core upgrade [{}] failed, will retry", requestId, e);
       }
-      if (response != null) {
+      if (response == null) {
+        timeSource.sleep(CORE_STATUS_RETRY_MS);
+      } else {
         final String status = String.valueOf(response.get("STATUS"));
         switch (status) {
           case CoreAdminAsyncTracker.COMPLETED -> {
@@ -280,7 +287,10 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
                       + replica.getCoreName()
                       + "': "
                       + response.get("response"));
-          case CoreAdminAsyncTracker.RUNNING -> {}
+          case CoreAdminAsyncTracker.RUNNING -> {
+            timeSource.sleep(pollMs);
+            pollMs = Math.min(pollMs * 2, CORE_STATUS_MAX_POLL_MS);
+          }
           default ->
               throw new SolrException(
                   SolrException.ErrorCode.SERVER_ERROR,
@@ -293,7 +303,6 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
                       + "'), probably because it restarted. Re-run UPGRADEINDEX to continue.");
         }
       }
-      timeSource.sleep(CORE_STATUS_POLL_MS);
     }
   }
 
