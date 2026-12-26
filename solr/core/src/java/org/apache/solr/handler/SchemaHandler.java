@@ -35,6 +35,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.solr.api.Api;
 import org.apache.solr.api.JerseyResource;
+import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.common.SolrErrorWrappingException;
 import org.apache.solr.common.SolrException;
@@ -221,10 +222,10 @@ public class SchemaHandler extends RequestHandlerBase
                 case "fields":
                   {
                     if (parts.size() > 2) {
-                      V2ApiUtils.squashIntoSolrResponseWithoutHeader(
+                      squashWithWarnings(
                           rsp,
                           new GetSchemaField(req.getSchema(), req.getParams())
-                              .getFieldInfo(parts.get(2), null, null));
+                              .getFieldInfo(parts.get(2), null, null, null));
                     } else {
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
@@ -242,7 +243,7 @@ public class SchemaHandler extends RequestHandlerBase
                 case "dynamicfields":
                   {
                     if (parts.size() > 2) {
-                      V2ApiUtils.squashIntoSolrResponseWithoutHeader(
+                      squashWithWarnings(
                           rsp,
                           new GetSchemaField(req.getSchema(), req.getParams())
                               .getDynamicFieldInfo(parts.get(2), null, null));
@@ -282,6 +283,14 @@ public class SchemaHandler extends RequestHandlerBase
     } catch (Exception e) {
       rsp.setException(e);
     }
+  }
+
+  /** Copies a v2 response, without its header except for any warnings, into the v1 response. */
+  static void squashWithWarnings(SolrQueryResponse rsp, SolrJerseyResponse response) {
+    V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, response);
+    GetSchemaField.appendWarnings(
+        rsp.getResponseHeader(),
+        response.responseHeader.unknownProperties().get(GetSchemaField.WARNINGS));
   }
 
   private static final Set<String> subPaths =

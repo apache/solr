@@ -53,6 +53,13 @@ public class TestDynamicFieldResource extends SolrRestletTestBase {
   }
 
   @Test
+  public void testNameInPathOverridesFl() {
+    assertQ(
+        "/schema/dynamicfields/*_i?indent=on&wt=xml&fl=*_s",
+        "/response/lst[@name='dynamicField']/str[@name='name'] = '*_i'");
+  }
+
+  @Test
   public void testJsonGetDynamicField() throws Exception {
     final boolean expectedDocValues = Boolean.getBoolean(NUMERIC_DOCVALUES_SYSPROP);
     assertJQ(

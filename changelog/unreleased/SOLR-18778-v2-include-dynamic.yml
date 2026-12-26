@@ -1,0 +1,12 @@
+title: >
+  The v2 Schema API reads of a single field now honour includeDynamic=true, as v1 does, and declare
+  it in the OpenAPI spec. The v2 reads of a single field or dynamic field ignore the fl parameter
+  instead of returning 404 when it doesn't list the name in the path. If that name contains a comma
+  or whitespace, v1 and v2 responses have a warning in the response header, and v1 now finds such
+  explicit fields.
+type: fixed
+authors:
+  - name: Andrzej Białecki
+links:
+  - name: SOLR-18778
+    url: https://issues.apache.org/jira/browse/SOLR-18778
