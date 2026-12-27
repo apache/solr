@@ -81,7 +81,7 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
       throw new SolrException(
           ErrorCode.BAD_REQUEST, "Invalid replica state: " + requestBody.state, e);
     }
-    RequestBufferUpdates.requireSolrCloud(coreContainer);
+    requireSolrCloud(coreContainer);
     try (SolrCore core = coreContainer.getCore(coreName)) {
       checkTarget(core, requestBody.onlyIfLeader).requireSuccess(coreName, false);
     }

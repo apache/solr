@@ -56,7 +56,7 @@ public class RequestCoreRecovery extends CoreAdminAPIBase implements RequestCore
   @PermissionName(CORE_EDIT_PERM)
   public AsyncJerseyResponse requestCoreRecovery(String coreName, String asyncId) throws Exception {
     ensureRequiredParameterProvided(CORE, coreName);
-    RequestBufferUpdates.requireSolrCloud(coreContainer);
+    requireSolrCloud(coreContainer);
     try (SolrCore core = coreContainer.getCore(coreName)) {
       if (core == null) {
         throw new SolrException(ErrorCode.NOT_FOUND, "Unable to locate core " + coreName);

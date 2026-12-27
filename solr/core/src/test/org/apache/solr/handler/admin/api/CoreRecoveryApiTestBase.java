@@ -17,19 +17,15 @@
 
 package org.apache.solr.handler.admin.api;
 
-import java.time.Duration;
 import java.util.Map;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrRequest;
-import org.apache.solr.client.solrj.request.NodeApi;
 import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.cloud.SolrCloudTestCase;
-import org.apache.solr.common.util.TimeSource;
-import org.apache.solr.util.TimeOut;
 import org.junit.BeforeClass;
 
-/** Shared SolrCloud fixture and node-local command polling for recovery requests. */
+/** Shared SolrCloud fixture for the core recovery API tests. */
 public abstract class CoreRecoveryApiTestBase extends SolrCloudTestCase {
   @BeforeClass
   public static void setupCluster() throws Exception {
@@ -44,36 +40,7 @@ public abstract class CoreRecoveryApiTestBase extends SolrCloudTestCase {
             .withPayload(Map.of(command, arguments))
             .build();
     final var error = expectThrows(RemoteSolrException.class, () -> request.process(client));
-    assertEquals(command, 400, error.code());
-  }
-
-  protected static void waitForTask(SolrClient client, String id) throws Exception {
-    waitForTask(client, id, null);
-  }
-
-  protected static void waitForTask(SolrClient client, String id, String expectedFailure)
-      throws Exception {
-    new TimeOut(Duration.ofSeconds(60), TimeSource.NANO_TIME)
-        .waitFor(
-            "Task did not finish: " + id,
-            () -> {
-              try {
-                final var status = new NodeApi.GetCommandStatus(id).process(client);
-                if ("running".equals(status.status)) return false;
-                assertEquals(
-                    "Task " + id + ": " + status.response,
-                    expectedFailure == null ? "completed" : "failed",
-                    status.status);
-                if (expectedFailure != null) {
-                  assertTrue(
-                      "Unexpected task failure: " + status.response,
-                      status.response instanceof String message
-                          && message.contains(expectedFailure));
-                }
-                return true;
-              } catch (Exception e) {
-                throw new AssertionError(e);
-              }
-            });
+    // No command API remains at POST /cores/{coreName}.
+    assertEquals(command, 405, error.code());
   }
 }

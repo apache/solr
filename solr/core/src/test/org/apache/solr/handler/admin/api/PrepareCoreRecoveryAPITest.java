@@ -17,6 +17,9 @@
 
 package org.apache.solr.handler.admin.api;
 
+import static org.apache.solr.handler.admin.api.CoreAdminAsyncTestUtil.assertRejectedSyncAndAsync;
+import static org.apache.solr.handler.admin.api.CoreAdminAsyncTestUtil.waitForTask;
+
 import java.util.Map;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest;
@@ -35,14 +38,7 @@ public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
     final var prepare = new CoresApi.PrepareCoreRecovery("missingCore");
     prepare.setCoreNodeName("core_node1");
     prepare.setState("recovering");
-    final var error = expectThrows(RemoteSolrException.class, () -> prepare.process(client));
-    assertEquals(404, error.code());
-    assertTrue(error.getMessage(), error.getMessage().contains("core not found"));
-    final String id = "missing-prep-" + random().nextLong();
-    prepare.setAsync(id);
-    assertEquals(
-        404, expectThrows(RemoteSolrException.class, () -> prepare.process(client)).code());
-    assertEquals("notfound", new NodeApi.GetCommandStatus(id).process(client).status);
+    assertRejectedSyncAndAsync(client, prepare, prepare::setAsync, 404, "core not found");
   }
 
   @Test
@@ -62,14 +58,7 @@ public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
     prepare.setState("active");
     assertNotNull(prepare.process(client));
     prepare.setOnlyIfLeader(true);
-    final var error = expectThrows(RemoteSolrException.class, () -> prepare.process(client));
-    assertEquals(409, error.code());
-    assertTrue(error.getMessage(), error.getMessage().contains("not the leader"));
-    final String id = "follower-" + random().nextLong();
-    prepare.setAsync(id);
-    assertEquals(
-        409, expectThrows(RemoteSolrException.class, () -> prepare.process(client)).code());
-    assertEquals("notfound", new NodeApi.GetCommandStatus(id).process(client).status);
+    assertRejectedSyncAndAsync(client, prepare, prepare::setAsync, 409, "not the leader");
 
     final var legacy =
         new GenericSolrRequest(

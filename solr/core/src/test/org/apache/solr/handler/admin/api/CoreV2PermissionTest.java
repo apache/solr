@@ -28,8 +28,8 @@ import org.apache.solr.security.Sha256AuthenticationProvider;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
-/** Checks that the v2 core buffer and recovery APIs need core-admin-edit. */
-public class CoreBufferV2PermissionTest extends SolrCloudTestCase {
+/** Checks that the v2 core buffer, recovery and election APIs need core-admin-edit. */
+public class CoreV2PermissionTest extends SolrCloudTestCase {
   private static final String PASSWORD = "pwd";
 
   @BeforeClass
@@ -66,11 +66,13 @@ public class CoreBufferV2PermissionTest extends SolrCloudTestCase {
       final int expected = "reader".equals(user) ? 403 : 404;
       final SolrRequest<?> buffer = new CoresApi.RequestBufferUpdates("missingCore");
       final SolrRequest<?> apply = new CoresApi.RequestApplyCoreUpdates("missingCore");
+      final SolrRequest<?> sync = new CoresApi.RequestSyncShard("missingCore");
+      final SolrRequest<?> rejoin = new CoresApi.RejoinLeaderElection("missingCore");
       final SolrRequest<?> recover = new CoresApi.RequestCoreRecovery("missingCore");
       final var prepare = new CoresApi.PrepareCoreRecovery("missingCore");
       prepare.setCoreNodeName("core_node1");
       prepare.setState("active");
-      for (SolrRequest<?> request : List.of(buffer, apply, recover, prepare)) {
+      for (SolrRequest<?> request : List.of(buffer, apply, sync, rejoin, recover, prepare)) {
         request.setBasicAuthCredentials(user, PASSWORD);
         final var error =
             expectThrows(RemoteSolrException.class, () -> request.process(cluster.getSolrClient()));
