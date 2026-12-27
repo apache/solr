@@ -87,8 +87,11 @@ import org.noggit.CharArr;
 import org.noggit.JSONParser;
 import org.noggit.JSONWriter;
 import org.noggit.ObjectBuilder;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public class Utils {
+  private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
   public static final Random RANDOM;
 
@@ -763,8 +766,8 @@ public class Utils {
    * Return a writable object that will be serialized using the reflection-friendly properties of
    * the class, notably the fields that have the {@link JsonProperty} annotation.
    *
-   * <p>If the class has no reflection-friendly fields, then it will be serialized as a string,
-   * using the class's name and {@code toString()} method.
+   * <p>If the class has no reflection-friendly fields or isn't publicly accessible, then it will be
+   * serialized as a string, using the class's name and {@code toString()} method.
    *
    * @param o the object to get a serializable version of
    * @return a serializable version of the object
@@ -792,7 +795,10 @@ public class Utils {
                 return prop.value().isEmpty() ? field.getName() : prop.value();
               });
     } catch (IllegalAccessException e) {
-      throw new RuntimeException(e);
+      // e.g. a non-public class; it can't have accessible fields, so write it as a string
+      log.warn("Writing {} as a string; it is not accessible for serialization", o.getClass());
+      assert false : "Not serializable: " + o.getClass();
+      fieldWriters = List.of();
     }
     if (!fieldWriters.isEmpty()) {
       return new DelegateReflectWriter(o, fieldWriters);
