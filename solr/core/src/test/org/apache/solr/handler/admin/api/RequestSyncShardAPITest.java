@@ -17,6 +17,9 @@
 
 package org.apache.solr.handler.admin.api;
 
+import static org.apache.solr.handler.admin.api.CoreAdminAsyncTestUtil.assertRejectedSyncAndAsync;
+import static org.apache.solr.handler.admin.api.CoreAdminAsyncTestUtil.waitForTask;
+
 import java.time.Duration;
 import java.util.EnumSet;
 import org.apache.solr.client.solrj.RemoteSolrException;
@@ -25,7 +28,6 @@ import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.CoresApi;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
-import org.apache.solr.client.solrj.request.NodeApi;
 import org.apache.solr.client.solrj.request.ShardsApi;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.client.solrj.request.V2Request;
@@ -52,13 +54,14 @@ public class RequestSyncShardAPITest extends SolrCloudTestCase {
   }
 
   @Test
-  public void testRequestSyncShardRejectsMissingCore() {
-    final var error =
-        expectThrows(
-            RemoteSolrException.class,
-            () -> new CoresApi.RequestSyncShard("missingCore").process(cluster.getSolrClient()));
-    assertEquals(404, error.code());
-    assertTrue(error.getMessage().contains("not found"));
+  public void testRequestSyncShardRejectsMissingCore() throws Exception {
+    final var request = new CoresApi.RequestSyncShard("missingCore");
+    assertRejectedSyncAndAsync(
+        cluster.getJettySolrRunner(0).getSolrClient(),
+        request,
+        request::setAsync,
+        404,
+        "not found");
   }
 
   @Test
@@ -134,33 +137,6 @@ public class RequestSyncShardAPITest extends SolrCloudTestCase {
     }
   }
 
-  private static void waitForTask(SolrClient nodeClient, String id) throws Exception {
-    new TimeOut(Duration.ofSeconds(60), TimeSource.NANO_TIME)
-        .waitFor(
-            "Task did not complete: " + id,
-            () -> {
-              try {
-                final var status = new NodeApi.GetCommandStatus(id).process(nodeClient);
-                assertNotEquals("failed", status.status);
-                return "completed".equals(status.status);
-              } catch (Exception e) {
-                throw new AssertionError(e);
-              }
-            });
-  }
-
-  @Test
-  public void testAsyncMissingCoreRejectedBeforeSubmission() throws Exception {
-    final String id = "missing-sync-" + random().nextLong();
-    final var request = new CoresApi.RequestSyncShard("missingCore");
-    final var nodeClient = cluster.getJettySolrRunner(0).getSolrClient();
-    request.setAsync(id);
-    final var error = expectThrows(RemoteSolrException.class, () -> request.process(nodeClient));
-    assertEquals(404, error.code());
-    assertTrue(error.getMessage(), error.getMessage().contains("not found"));
-    assertEquals("notfound", new NodeApi.GetCommandStatus(id).process(nodeClient).status);
-  }
-
   @Test
   public void testLegacyMissingCoreBehaviorRemains() throws Exception {
     final var v1 =
@@ -176,7 +152,10 @@ public class RequestSyncShardAPITest extends SolrCloudTestCase {
         expectThrows(
             RemoteSolrException.class,
             () ->
-                request("/cores/missingCore", "{\"request-sync-shard\":{}}")
+                new V2Request.Builder("/cores/missingCore")
+                    .withMethod(SolrRequest.METHOD.POST)
+                    .withPayload("{\"request-sync-shard\":{}}")
+                    .build()
                     .process(cluster.getSolrClient()));
     assertEquals(400, oldCommand.code());
   }
@@ -204,44 +183,23 @@ public class RequestSyncShardAPITest extends SolrCloudTestCase {
             .getFirst();
     final var client = cluster.getReplicaJetty(follower).getSolrClient();
     final var request = new CoresApi.RequestSyncShard(follower.getCoreName());
-    final var error = expectThrows(RemoteSolrException.class, () -> request.process(client));
-    assertEquals(409, error.code());
-    assertTrue(error.getMessage(), error.getMessage().contains("is not the leader"));
-
-    final String id = "sync-follower-" + random().nextLong();
-    request.setAsync(id);
-    assertEquals(
-        409, expectThrows(RemoteSolrException.class, () -> request.process(client)).code());
-    assertEquals("notfound", new NodeApi.GetCommandStatus(id).process(client).status);
+    assertRejectedSyncAndAsync(
+        cluster.getReplicaJetty(follower).getSolrClient(),
+        request,
+        request::setAsync,
+        409,
+        "is not the leader");
   }
 
   @Test
   public void testRequestSyncShardRejectsPullReplica() throws Exception {
     final var replica = createPullReplica("v2SyncPull");
-    final var client = cluster.getReplicaJetty(replica).getSolrClient();
     final var request = new CoresApi.RequestSyncShard(replica.getCoreName());
-    final var error = expectThrows(RemoteSolrException.class, () -> request.process(client));
-    assertEquals(400, error.code());
-    assertTrue(error.getMessage(), error.getMessage().contains("has no update log"));
-  }
-
-  @Test
-  public void testAsyncRequestSyncShardRejectsPullReplica() throws Exception {
-    final var replica = createPullReplica("v2AsyncSyncPull");
-    final var client = cluster.getReplicaJetty(replica).getSolrClient();
-    final var request = new CoresApi.RequestSyncShard(replica.getCoreName());
-    final String id = "sync-pull-" + random().nextLong();
-    request.setAsync(id);
-    final var error = expectThrows(RemoteSolrException.class, () -> request.process(client));
-    assertEquals(400, error.code());
-    assertTrue(error.getMessage(), error.getMessage().contains("has no update log"));
-    assertEquals("notfound", new NodeApi.GetCommandStatus(id).process(client).status);
-  }
-
-  private static V2Request request(String path, String payload) {
-    return new V2Request.Builder(path)
-        .withMethod(SolrRequest.METHOD.POST)
-        .withPayload(payload)
-        .build();
+    assertRejectedSyncAndAsync(
+        cluster.getReplicaJetty(replica).getSolrClient(),
+        request,
+        request::setAsync,
+        400,
+        "has no update log");
   }
 }

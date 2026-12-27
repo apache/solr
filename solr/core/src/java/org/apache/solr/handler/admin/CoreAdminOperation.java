@@ -171,9 +171,7 @@ public enum CoreAdminOperation implements CoreAdminOp {
       }),
   REQUESTSYNCSHARD_OP(
       REQUESTSYNCSHARD,
-      it ->
-          RequestSyncShard.invokeWithV1Params(
-              it.handler.coreContainer, it.handler.getCoreAdminAsyncTracker(), it.req, it.rsp)),
+      it -> RequestSyncShard.invokeWithV1Params(it.handler.coreContainer, it.req)),
 
   REQUESTBUFFERUPDATES_OP(
       REQUESTBUFFERUPDATES,

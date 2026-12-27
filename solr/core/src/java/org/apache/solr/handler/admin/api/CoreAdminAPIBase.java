@@ -20,6 +20,7 @@ import java.util.concurrent.Callable;
 import java.util.function.Supplier;
 import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.api.model.SolrJerseyResponse;
+import org.apache.solr.cloud.CloudDescriptor;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.core.CoreContainer;
@@ -70,6 +71,16 @@ public abstract class CoreAdminAPIBase extends JerseyResource {
             SolrException.ErrorCode.BAD_REQUEST, "Core [" + coreName + "] has no update log");
       }
     }
+  }
+
+  /** Returns the core's cloud descriptor, or throws 404 if there is no such SolrCloud core. */
+  static CloudDescriptor requireCloudDescriptor(CoreContainer coreContainer, String coreName) {
+    final var descriptor = coreContainer.getCoreDescriptor(coreName);
+    if (descriptor == null || descriptor.getCloudDescriptor() == null) {
+      throw new SolrException(
+          SolrException.ErrorCode.NOT_FOUND, "Core [" + coreName + "] not found");
+    }
+    return descriptor.getCloudDescriptor();
   }
 
   /** Rejects APIs that only make sense as part of SolrCloud replication and recovery. */

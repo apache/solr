@@ -31,6 +31,7 @@ import org.apache.solr.cloud.CloudDescriptor;
 import org.apache.solr.cloud.ZkController;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.handler.admin.CoreAdminHandler;
 import org.apache.solr.jersey.PermissionName;
@@ -62,9 +63,25 @@ public class RejoinLeaderElection extends CoreAdminAPIBase implements RejoinLead
       String coreName, Boolean rejoinAtHead, String asyncId) throws Exception {
     ensureRequiredParameterProvided(CORE, coreName);
     requireSolrCloud(coreContainer);
-    final ZkController zkController = coreContainer.getZkController();
-    final CloudDescriptor cloud = validateTarget(coreName);
+    final CloudDescriptor cloud = validateTarget(coreContainer, coreName);
 
+    final var response = instantiateJerseyResponse(AsyncJerseyResponse.class);
+    response.requestId = asyncId;
+    final CoreContainer cc = coreContainer;
+    return runCoreTask(
+        response,
+        coreName,
+        asyncId,
+        "rejoinleaderelection",
+        () -> {
+          // The core may have been unloaded while the task was queued.
+          final var target = asyncId == null ? cloud : validateTarget(cc, coreName);
+          cc.getZkController().rejoinShardLeaderElection(params(target, coreName, rejoinAtHead));
+          return new AsyncJerseyResponse();
+        });
+  }
+
+  private static SolrParams params(CloudDescriptor cloud, String coreName, Boolean rejoinAtHead) {
     final var params = new ModifiableSolrParams();
     params.set(COLLECTION_PROP, cloud.getCollectionName());
     params.set(CORE_NAME_PROP, coreName);
@@ -72,35 +89,17 @@ public class RejoinLeaderElection extends CoreAdminAPIBase implements RejoinLead
     if (rejoinAtHead != null) {
       params.set(REJOIN_AT_HEAD_PROP, rejoinAtHead);
     }
-    final var response = instantiateJerseyResponse(AsyncJerseyResponse.class);
-    response.requestId = asyncId;
-    return runCoreTask(
-        response,
-        coreName,
-        asyncId,
-        "rejoinleaderelection",
-        () -> {
-          // Checked again because the core may have been unloaded while the task was queued.
-          validateTarget(coreName);
-          zkController.rejoinShardLeaderElection(params);
-          return new AsyncJerseyResponse();
-        });
+    return params;
   }
 
   /** Returns the core's cloud descriptor, failing unless the core can rejoin an election. */
-  private CloudDescriptor validateTarget(String coreName) {
-    final var descriptor = coreContainer.getCoreDescriptor(coreName);
-    if (descriptor == null || descriptor.getCloudDescriptor() == null) {
-      throw new SolrException(
-          SolrException.ErrorCode.NOT_FOUND, "Core [" + coreName + "] not found");
-    }
-    final var cloud = descriptor.getCloudDescriptor();
+  private static CloudDescriptor validateTarget(CoreContainer coreContainer, String coreName) {
+    final var cloud = requireCloudDescriptor(coreContainer, coreName);
     if (!cloud.getReplicaType().leaderEligible) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST,
           "Replica type " + cloud.getReplicaType() + " does not participate in elections");
     }
-    // ZkController.rejoinShardLeaderElection requires both, e.g. not while the core is starting.
     if (!coreContainer.isLoaded(coreName)
         || !coreContainer
             .getZkController()

@@ -2637,6 +2637,10 @@ public class ZkController implements Closeable {
       ContextKey contextKey = new ContextKey(collectionName, coreNodeName);
 
       ElectionContext prevContext = electionContexts.get(contextKey);
+      if (prevContext == null) {
+        throw new SolrException(
+            ErrorCode.BAD_REQUEST, "Not registered in the shard leader election: " + contextKey);
+      }
 
       String baseUrl = zkStateReader.getBaseUrlForNodeName(getNodeName());
       String ourUrl = ZkCoreNodeProps.getCoreUrl(baseUrl, coreName);
@@ -2646,6 +2650,9 @@ public class ZkController implements Closeable {
       elect.retryElection(prevContext, rejoinAtHead);
 
       try (SolrCore core = cc.getCore(coreName)) {
+        if (core == null) {
+          throw new SolrException(ErrorCode.NOT_FOUND, "Core not loaded: " + coreName);
+        }
         Replica.Type replicaType = core.getCoreDescriptor().getCloudDescriptor().getReplicaType();
         if (replicaType.replicateFromLeader) {
           String leaderUrl =

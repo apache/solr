@@ -64,19 +64,25 @@ public class RequestSyncShard extends CoreAdminAPIBase implements RequestSyncSha
   public AsyncJerseyResponse requestSyncShard(String coreName, String asyncId) throws Exception {
     ensureRequiredParameterProvided(CORE, coreName);
     validateCloudCoreWithUpdateLog(coreContainer, coreName);
-    requireLeader(coreName);
+    requireLeader(coreContainer, coreName);
 
     final var response = instantiateJerseyResponse(AsyncJerseyResponse.class);
     response.requestId = asyncId;
+    final CoreContainer cc = coreContainer;
     return runCoreTask(
         response,
         coreName,
         asyncId,
         "requestsyncshard",
         () -> {
-          // Checked again because leadership may have changed while the task was queued.
-          requireLeader(coreName);
-          doSync(coreName, false);
+          if (asyncId != null) {
+            // Leadership may have changed while the task was queued.
+            requireLeader(cc, coreName);
+          }
+          if (!doSync(cc, coreName)) {
+            throw new SolrException(
+                SolrException.ErrorCode.NOT_FOUND, "Core [" + coreName + "] not found");
+          }
           return new AsyncJerseyResponse();
         });
   }
@@ -85,13 +91,8 @@ public class RequestSyncShard extends CoreAdminAPIBase implements RequestSyncSha
    * Sync treats the core as its shard's leader and asks the other replicas to sync from it, so v2
    * only accepts the current leader.
    */
-  private void requireLeader(String coreName) {
-    final var descriptor = coreContainer.getCoreDescriptor(coreName);
-    if (descriptor == null || descriptor.getCloudDescriptor() == null) {
-      throw new SolrException(
-          SolrException.ErrorCode.NOT_FOUND, "Core [" + coreName + "] not found");
-    }
-    if (!descriptor.getCloudDescriptor().isLeader()) {
+  private static void requireLeader(CoreContainer coreContainer, String coreName) {
+    if (!requireCloudDescriptor(coreContainer, coreName).isLeader()) {
       throw new SolrException(
           SolrException.ErrorCode.CONFLICT,
           "Core [" + coreName + "] is not the leader of its shard");
@@ -103,18 +104,16 @@ public class RequestSyncShard extends CoreAdminAPIBase implements RequestSyncSha
    *
    * <p>v1 keeps its own behavior for a missing core: it logs an error and reports success.
    */
-  public static void invokeWithV1Params(
-      CoreContainer coreContainer,
-      CoreAdminHandler.CoreAdminAsyncTracker coreAdminAsyncTracker,
-      SolrQueryRequest req,
-      SolrQueryResponse rsp)
+  public static void invokeWithV1Params(CoreContainer coreContainer, SolrQueryRequest req)
       throws Exception {
     final String coreName = req.getParams().required().get(CORE);
-    final var api = new RequestSyncShard(req, rsp, coreContainer, coreAdminAsyncTracker);
-    api.doSync(coreName, true);
+    if (!doSync(coreContainer, coreName)) {
+      log.error("Could not find core to call sync: {}", coreName);
+    }
   }
 
-  private void doSync(String cname, boolean allowMissing) throws Exception {
+  /** Syncs the core with its shard, returning false if the core is not loaded. */
+  private static boolean doSync(CoreContainer coreContainer, String cname) throws Exception {
     log.info("I have been requested to sync up my shard");
 
     ZkController zkController = coreContainer.getZkController();
@@ -122,12 +121,12 @@ public class RequestSyncShard extends CoreAdminAPIBase implements RequestSyncSha
       throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "Only valid for SolrCloud");
     }
 
-    SyncStrategy syncStrategy = null;
     try (SolrCore core = coreContainer.getCore(cname)) {
-
-      if (core != null) {
-        syncStrategy = new SyncStrategy(core.getCoreContainer());
-
+      if (core == null) {
+        return false;
+      }
+      final SyncStrategy syncStrategy = new SyncStrategy(core.getCoreContainer());
+      try {
         Map<String, Object> props = new HashMap<>();
         props.put(ZkStateReader.CORE_NAME_PROP, cname);
         props.put(ZkStateReader.NODE_NAME_PROP, zkController.getNodeName());
@@ -141,13 +140,12 @@ public class RequestSyncShard extends CoreAdminAPIBase implements RequestSyncSha
         if (log.isDebugEnabled()) {
           try {
             RefCounted<SolrIndexSearcher> searchHolder = core.getNewestSearcher(false);
-            SolrIndexSearcher searcher = searchHolder.get();
             try {
               if (log.isDebugEnabled()) {
                 log.debug(
                     "{} synced {}",
-                    core.getCoreContainer().getZkController().getNodeName(),
-                    searcher.count(MatchAllDocsQuery.INSTANCE));
+                    zkController.getNodeName(),
+                    searchHolder.get().count(MatchAllDocsQuery.INSTANCE));
               }
             } finally {
               searchHolder.decref();
@@ -159,18 +157,10 @@ public class RequestSyncShard extends CoreAdminAPIBase implements RequestSyncSha
         if (!success) {
           throw new SolrException(SolrException.ErrorCode.SERVER_ERROR, "Sync Failed");
         }
-      } else {
-        if (!allowMissing) {
-          throw new SolrException(
-              SolrException.ErrorCode.NOT_FOUND, "Core [" + cname + "] not found");
-        }
-        log.error("Could not find core to call sync: {}", cname);
-      }
-    } finally {
-      // no recoveryStrat close for now
-      if (syncStrategy != null) {
+      } finally {
         syncStrategy.close();
       }
     }
+    return true;
   }
 }

@@ -21,21 +21,20 @@ import static org.apache.solr.common.cloud.ZkStateReader.COLLECTION_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.CORE_NAME_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.CORE_NODE_NAME_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.REJOIN_AT_HEAD_PROP;
+import static org.apache.solr.handler.admin.api.CoreAdminAsyncTestUtil.assertRejectedSyncAndAsync;
+import static org.apache.solr.handler.admin.api.CoreAdminAsyncTestUtil.waitForTask;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.time.Duration;
 import java.util.EnumSet;
 import java.util.List;
 import org.apache.solr.client.solrj.RemoteSolrException;
-import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.CoresApi;
-import org.apache.solr.client.solrj.request.NodeApi;
 import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.cloud.CloudDescriptor;
 import org.apache.solr.cloud.SolrCloudTestCase;
@@ -44,10 +43,8 @@ import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.SolrParams;
-import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.CoreDescriptor;
-import org.apache.solr.util.TimeOut;
 import org.junit.After;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -156,7 +153,8 @@ public class RejoinLeaderElectionAPITest extends SolrCloudTestCase {
         400, expectThrows(RemoteSolrException.class, () -> oldCommand.process(client)).code());
     assertEquals(before, electionNodes(collection));
 
-    assertRejoinRejected(client, new CoresApi.RejoinLeaderElection("missingCore"), 404);
+    final var missing = new CoresApi.RejoinLeaderElection("missingCore");
+    assertRejectedSyncAndAsync(client, missing, missing::setAsync, 404, "not found");
     assertEquals(before, electionNodes(collection));
 
     final var request = new CoresApi.RejoinLeaderElection(replica.getCoreName());
@@ -192,11 +190,8 @@ public class RejoinLeaderElectionAPITest extends SolrCloudTestCase {
     assertEquals(1, before.size());
 
     final var request = new CoresApi.RejoinLeaderElection(replica.getCoreName());
-    final var error = expectThrows(RemoteSolrException.class, () -> request.process(client));
-    assertEquals(400, error.code());
-    assertTrue(
-        error.getMessage(), error.getMessage().contains("does not participate in elections"));
-    assertRejoinRejected(client, request, 400);
+    assertRejectedSyncAndAsync(
+        client, request, request::setAsync, 400, "does not participate in elections");
     assertEquals(before, electionNodes(collection));
   }
 
@@ -211,33 +206,5 @@ public class RejoinLeaderElectionAPITest extends SolrCloudTestCase {
     return cluster
         .getZkClient()
         .getChildren(ZkStateReader.getShardLeadersElectPath(collection, "shard1"), null);
-  }
-
-  /** Asserts the request fails both synchronously and asynchronously, leaving no task behind. */
-  private static void assertRejoinRejected(
-      SolrClient client, CoresApi.RejoinLeaderElection request, int status) throws Exception {
-    assertEquals(
-        status, expectThrows(RemoteSolrException.class, () -> request.process(client)).code());
-    final String id = "invalid-rejoin-" + random().nextLong();
-    request.setAsync(id);
-    assertEquals(
-        status, expectThrows(RemoteSolrException.class, () -> request.process(client)).code());
-    assertEquals("notfound", new NodeApi.GetCommandStatus(id).process(client).status);
-    request.setAsync(null);
-  }
-
-  private static void waitForTask(SolrClient nodeClient, String id) throws Exception {
-    new TimeOut(Duration.ofSeconds(60), TimeSource.NANO_TIME)
-        .waitFor(
-            "Task did not complete: " + id,
-            () -> {
-              try {
-                final var status = new NodeApi.GetCommandStatus(id).process(nodeClient);
-                assertNotEquals("failed", status.status);
-                return "completed".equals(status.status);
-              } catch (Exception e) {
-                throw new AssertionError(e);
-              }
-            });
   }
 }
