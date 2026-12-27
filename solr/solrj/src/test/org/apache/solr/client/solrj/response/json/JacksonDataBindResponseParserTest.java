@@ -22,6 +22,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.client.api.model.NodeRolesResponse;
@@ -134,14 +135,14 @@ public class JacksonDataBindResponseParserTest extends SolrTestCase {
         {"node-roles":{"data":{"on":["n1","n2"],"off":[]},"future-role":%s}}
         """;
     final var mapper = JacksonContentWriter.DEFAULT_MAPPER;
+    final var expected = mapper.readTree(String.format(Locale.ROOT, json, "{}")).get("node-roles");
     final var data = Map.of("on", List.of("n1", "n2"), "off", List.of());
     for (String emptyRole : List.of("[]", "{}")) {
-      final var result = parser.processResponse(toStream(json.formatted(emptyRole)), null);
+      final String input = String.format(Locale.ROOT, json, emptyRole);
+      final var result = parser.processResponse(toStream(input), null);
       final var response = (NodeRolesResponse) result.get("response");
       assertEquals(Map.of("data", data, "future-role", Map.of()), response.nodeRoles);
-      assertEquals(
-          mapper.readTree(json.formatted("{}")).get("node-roles"),
-          mapper.valueToTree(response).get("node-roles"));
+      assertEquals(expected, mapper.valueToTree(response).get("node-roles"));
     }
   }
 
