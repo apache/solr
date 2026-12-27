@@ -27,6 +27,15 @@ public abstract class AbstractUpdateRequest extends CollectionRequiringSolrReque
   protected ModifiableSolrParams params = new ModifiableSolrParams(); // maybe make final; no setter
   protected int commitWithin = -1;
 
+  /**
+   * @deprecated use methods like {@link #commit()} and {@link #commitAndOptimize(int)}
+   */
+  @Deprecated
+  public enum ACTION {
+    COMMIT,
+    OPTIMIZE
+  }
+
   public AbstractUpdateRequest(METHOD m, String path) {
     super(m, path, SolrRequestType.UPDATE);
   }
@@ -220,6 +229,11 @@ public abstract class AbstractUpdateRequest extends CollectionRequiringSolrReque
     params.set(param, value);
   }
 
+  /** Sets the parameters for this update request, overwriting any previous */
+  public void setParams(ModifiableSolrParams params) {
+    this.params = Objects.requireNonNull(params);
+  }
+
   /** Like {@link #setParam(String, String)} but fluent. */
   public AbstractUpdateRequest withParam(String name, String value) {
     setParam(name, value);
@@ -229,11 +243,6 @@ public abstract class AbstractUpdateRequest extends CollectionRequiringSolrReque
   @Override
   public ModifiableSolrParams getParams() {
     return params;
-  }
-
-  /** Sets the parameters for this update request, overwriting any previous */
-  public void setParams(ModifiableSolrParams params) {
-    this.params = Objects.requireNonNull(params);
   }
 
   @Override
@@ -250,14 +259,6 @@ public abstract class AbstractUpdateRequest extends CollectionRequiringSolrReque
   }
 
   /**
-   * @deprecated use {@link #commitAsync()} to not wait
-   */
-  @Deprecated
-  public void setWaitSearcher(boolean waitSearcher) {
-    setParam(UpdateParams.WAIT_SEARCHER, waitSearcher + "");
-  }
-
-  /**
    * @deprecated use {@link #getParams()}
    */
   @Deprecated
@@ -265,6 +266,14 @@ public abstract class AbstractUpdateRequest extends CollectionRequiringSolrReque
     if (params.getBool(UpdateParams.COMMIT, false)) return ACTION.COMMIT;
     if (params.getBool(UpdateParams.OPTIMIZE, false)) return ACTION.OPTIMIZE;
     return null;
+  }
+
+  /**
+   * @deprecated use {@link #commitAsync()} to not wait
+   */
+  @Deprecated
+  public void setWaitSearcher(boolean waitSearcher) {
+    setParam(UpdateParams.WAIT_SEARCHER, waitSearcher + "");
   }
 
   public int getCommitWithin() {
@@ -278,14 +287,5 @@ public abstract class AbstractUpdateRequest extends CollectionRequiringSolrReque
   public AbstractUpdateRequest setCommitWithin(int commitWithin) {
     this.commitWithin = commitWithin;
     return this;
-  }
-
-  /**
-   * @deprecated use methods like {@link #commit()} and {@link #commitAndOptimize(int)}
-   */
-  @Deprecated
-  public enum ACTION {
-    COMMIT,
-    OPTIMIZE
   }
 }
