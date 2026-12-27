@@ -151,8 +151,7 @@ public enum CoreAdminOperation implements CoreAdminOp {
   SPLIT_OP(SPLIT, new SplitOp()),
 
   PREPRECOVERY_OP(
-      PREPRECOVERY,
-      it -> PrepareCoreRecovery.invokeWithV1Params(it.handler.coreContainer, it.req)),
+      PREPRECOVERY, it -> PrepareCoreRecovery.invokeWithV1Params(it.handler.coreContainer, it.req)),
 
   REQUESTRECOVERY_OP(
       REQUESTRECOVERY,
