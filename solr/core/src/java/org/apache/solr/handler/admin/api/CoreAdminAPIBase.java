@@ -20,9 +20,11 @@ import java.util.concurrent.Callable;
 import java.util.function.Supplier;
 import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.api.model.SolrJerseyResponse;
+import org.apache.solr.cloud.CloudDescriptor;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.core.CoreContainer;
+import org.apache.solr.core.SolrCore;
 import org.apache.solr.handler.admin.CoreAdminHandler;
 import org.apache.solr.handler.api.V2ApiUtils;
 import org.apache.solr.logging.MDCLoggingContext;
@@ -52,6 +54,40 @@ public abstract class CoreAdminAPIBase extends JerseyResource {
     this.coreAdminAsyncTracker = coreAdminAsyncTracker;
     this.req = req;
     this.rsp = rsp;
+  }
+
+  /**
+   * Rejects requests that can never succeed, so that async requests fail before a task is queued.
+   */
+  static void validateCloudCoreWithUpdateLog(CoreContainer coreContainer, String coreName) {
+    requireSolrCloud(coreContainer);
+    try (SolrCore core = coreContainer.getCore(coreName)) {
+      if (core == null) {
+        throw new SolrException(
+            SolrException.ErrorCode.NOT_FOUND, "Core [" + coreName + "] not found");
+      }
+      if (core.getUpdateHandler().getUpdateLog() == null) {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST, "Core [" + coreName + "] has no update log");
+      }
+    }
+  }
+
+  /** Returns the core's cloud descriptor, or throws 404 if there is no such SolrCloud core. */
+  static CloudDescriptor requireCloudDescriptor(CoreContainer coreContainer, String coreName) {
+    final var descriptor = coreContainer.getCoreDescriptor(coreName);
+    if (descriptor == null || descriptor.getCloudDescriptor() == null) {
+      throw new SolrException(
+          SolrException.ErrorCode.NOT_FOUND, "Core [" + coreName + "] not found");
+    }
+    return descriptor.getCloudDescriptor();
+  }
+
+  /** Rejects APIs that only make sense as part of SolrCloud replication and recovery. */
+  static void requireSolrCloud(CoreContainer coreContainer) {
+    if (!coreContainer.isZooKeeperAware()) {
+      throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "Only valid for SolrCloud");
+    }
   }
 
   /**

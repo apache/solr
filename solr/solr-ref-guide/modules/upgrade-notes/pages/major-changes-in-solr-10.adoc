@@ -214,6 +214,38 @@ When polling is disabled, `nextExecutionAt` is omitted rather than set to `Polli
 In SolrJ, these `ReplicationDetailsResponse.FollowerDetails` fields change from `String` to `Date`.
 The v1 `command=details` response is unchanged.
 
+[[v2-core-sync-and-rejoin]]
+==== V2 core sync and shard leader election
+
+The `request-sync-shard` and `rejoin-leader-election` commands are removed from the shared v2 paths.
+The v1 CoreAdmin actions are unchanged.
+Send each replacement request, with no request body, to the SolrCloud node that hosts the target core.
+
+* *Shard sync.* Replace the `request-sync-shard` command at `POST /api/cores/\{coreName}` with `POST /api/cores/\{coreName}/request-sync-shard`.
+The new endpoint accepts only the shard leader's core and returns HTTP 409 for any other replica; the v1 action still accepts any replica.
+SolrJ callers can use `CoresApi.RequestSyncShard`.
+* *Election rejoin.* Replace the `rejoin-leader-election` command at `POST /api/node` with `POST /api/cores/\{coreName}/rejoin-leader-election`, using the old `core` field as `\{coreName}`.
+Pass `rejoinAtHead` as a query parameter; Solr reads the collection and replica name from the core, so `collection` and `coreNodeName` are no longer sent.
+SolrJ callers can use `CoresApi.RejoinLeaderElection`.
+
+The SolrJ classes `RequestSyncShardPayload` and `RejoinLeaderElectionPayload` are removed; use `CoresApi.RequestSyncShard` and `CoresApi.RejoinLeaderElection` instead.
+
+Both endpoints take the optional `async` ID as a query parameter.
+This example requests an asynchronous rejoin at the front of the election queue:
+
+[source,bash]
+----
+curl -X POST "http://localhost:8983/api/cores/books_shard1_replica_n1/rejoin-leader-election?rejoinAtHead=true&async=rejoin-42"
+----
+
+Poll this request with `GET /api/node/commands/rejoin-42` on the same node.
+Both endpoints return HTTP 404 for a missing core before queuing work.
+Sync returns HTTP 400 for a core without an update log, including a PULL replica.
+Rejoin returns HTTP 400 for a replica that cannot participate in elections.
+Rejoin returns HTTP 409 for a replica that has not yet joined its election.
+These errors leave no new task to poll.
+See xref:configuration-guide:v2-api.adoc#core-sync-and-rejoin[Core sync and shard leader election] for target selection and permissions.
+
 === Delete-by-Query Deletes Nested Descendants
 
 When the schema has the `\_nest_path_` field, a delete-by-query now also deletes all nested descendants of the documents it matches, at any depth.
