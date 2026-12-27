@@ -252,7 +252,8 @@ public class CloudLegacySolrClient extends CloudSolrClient {
     }
 
     /**
-     * Sets the cache ttl for DocCollection Objects cached.
+     * Sets the cache ttl for DocCollection Objects cached. If the state can't be refreshed once it
+     * expires, e.g. while ZooKeeper is down, the last known state is used for another ttl.
      *
      * @param seconds ttl value in seconds
      */

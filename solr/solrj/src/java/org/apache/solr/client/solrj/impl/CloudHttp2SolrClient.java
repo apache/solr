@@ -378,7 +378,8 @@ public class CloudHttp2SolrClient extends CloudSolrClient {
     }
 
     /**
-     * Sets the cache ttl for DocCollection Objects cached.
+     * Sets the cache ttl for DocCollection Objects cached. If the state can't be refreshed once it
+     * expires, e.g. while ZooKeeper is down, the last known state is used for another ttl.
      *
      * @param timeToLiveSeconds ttl value in seconds
      * @deprecated Please use {@link #withCollectionCacheTtl(long, TimeUnit)}
@@ -390,7 +391,8 @@ public class CloudHttp2SolrClient extends CloudSolrClient {
     }
 
     /**
-     * Sets the cache ttl for DocCollection Objects cached.
+     * Sets the cache ttl for DocCollection Objects cached. If the state can't be refreshed once it
+     * expires, e.g. while ZooKeeper is down, the last known state is used for another ttl.
      *
      * @param timeToLive ttl value
      */
