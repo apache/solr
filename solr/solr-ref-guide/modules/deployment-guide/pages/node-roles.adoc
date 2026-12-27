@@ -109,6 +109,8 @@ For the two listings below, JSON clients should accept a `responseHeader` even w
 
 Lists the roles and modes supported by the Solr node that receives the request.
 During a rolling upgrade, nodes running different versions of Solr may report different capabilities.
+To check a particular node, send the request directly to that node or use a SolrJ HTTP client pointed at its base URL.
+`CloudSolrClient` can select a different live node for each request.
 This request also works in standalone mode.
 
 [source,bash]
@@ -147,6 +149,8 @@ This request returns HTTP 400 in standalone mode.
 The assignments can include roles or modes that the receiving node does not yet recognize.
 A mode with no assigned nodes has an empty array (`[]`).
 If a role is visible before its first mode is created, its mode map is empty (`{}`).
+Older servers can return `[]` for that role.
+SolrJ's `ListNodeRoles` request reads either form as an empty mode map and preserves the other roles.
 
 [source,bash]
 ----
