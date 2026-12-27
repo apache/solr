@@ -18,10 +18,12 @@ package org.apache.solr.client.api.model;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
+import java.util.List;
+import java.util.Map;
 
 /** Node role assignments grouped by role and mode. */
 public class NodeRolesResponse extends SolrJerseyResponse {
   @JsonProperty("node-roles")
-  @Schema(description = "Node assignments grouped by role and mode.")
-  public Object nodeRoles;
+  @Schema(description = "Node names by role and mode. A mode with no nodes has an empty list.")
+  public Map<String, Map<String, List<String>>> nodeRoles;
 }

@@ -27,14 +27,14 @@ import org.apache.solr.client.api.model.SupportedNodeRolesResponse;
 public interface NodeRolesApi {
   @GET
   @Operation(
-      summary = "List node role assignments.",
+      summary = "List node role assignments in SolrCloud.",
       tags = {"node-roles"})
-  NodeRolesResponse listNodeRoles();
+  NodeRolesResponse listNodeRoles() throws Exception;
 
   @GET
   @Path("/supported")
   @Operation(
-      summary = "List supported node roles and modes.",
+      summary = "List the roles and modes supported by this Solr node.",
       tags = {"node-roles"})
   SupportedNodeRolesResponse listSupportedNodeRoles();
 }

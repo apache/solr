@@ -24,6 +24,13 @@ import java.util.Set;
 /** Supported node roles and their modes. */
 public class SupportedNodeRolesResponse extends SolrJerseyResponse {
   @JsonProperty("supported-roles")
-  @Schema(description = "Supported roles and their modes.")
-  public Map<String, Map<String, Set<String>>> supportedRoles;
+  @Schema(description = "Roles supported by the node serving this request, keyed by role name.")
+  public Map<String, SupportedRole> supportedRoles;
+
+  /** The modes available for a node role. */
+  public static class SupportedRole {
+    @JsonProperty
+    @Schema(description = "Mode names recognized for this role.")
+    public Set<String> modes;
+  }
 }

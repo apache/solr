@@ -47,15 +47,23 @@ public class NodeRolesTest extends SolrCloudTestCase {
     final String node = "future-node";
     final String rolePath = ZkStateReader.NODE_ROLES + "/" + role;
     final var zk = cluster.getZkClient();
-    zk.makePath(rolePath + "/" + mode + "/" + node, true);
+    zk.makePath(rolePath, true);
     try {
       final var client = cluster.getSolrClient();
+      // The role can be visible before the first mode is created.
+      assertEquals(Map.of(), new NodeRolesApi.ListNodeRoles().process(client).nodeRoles.get(role));
+
+      zk.makePath(rolePath + "/" + mode + "/" + node, true);
+      zk.makePath(rolePath + "/empty-mode", true);
       final var assignments = new NodeRolesApi.ListNodeRoles().process(client);
-      assertEquals(Map.of(mode, List.of(node)), ((Map<?, ?>) assignments.nodeRoles).get(role));
+      assertEquals(
+          Map.of(mode, List.of(node), "empty-mode", List.of()), assignments.nodeRoles.get(role));
 
       final var supported = new NodeRolesApi.ListSupportedNodeRoles().process(client);
-      assertEquals(
-          NodeRoles.Role.DATA.supportedModes(), supported.supportedRoles.get("data").get("modes"));
+      assertFalse(supported.supportedRoles.containsKey(role));
+      for (NodeRoles.Role known : NodeRoles.Role.values()) {
+        assertEquals(known.supportedModes(), supported.supportedRoles.get(known.toString()).modes);
+      }
     } finally {
       zk.clean(rolePath);
     }
