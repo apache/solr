@@ -1,0 +1,9 @@
+title: >
+  /export requests no longer hang until the exchange timeout (600 seconds by default) when reading
+  from the index fails. The request now fails immediately and reports the original error.
+type: fixed
+authors:
+  - name: Andrzej Białecki
+links:
+  - name: SOLR-18788
+    url: https://issues.apache.org/jira/browse/SOLR-18788

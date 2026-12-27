@@ -18,7 +18,9 @@ package org.apache.solr.handler.export;
 
 import com.carrotsearch.randomizedtesting.annotations.TimeoutSuite;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -29,16 +31,28 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.lucene.tests.util.TestUtil;
 import org.apache.lucene.tests.util.TimeUnits;
 import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.client.solrj.io.stream.StreamContext;
 import org.apache.solr.common.SolrInputDocument;
+import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.params.StreamParams;
+import org.apache.solr.common.util.ExecutorUtil;
+import org.apache.solr.common.util.SolrNamedThreadFactory;
 import org.apache.solr.common.util.SuppressForbidden;
 import org.apache.solr.common.util.Utils;
+import org.apache.solr.handler.ExportHandler;
 import org.apache.solr.index.LogDocMergePolicyFactory;
 import org.apache.solr.request.SolrQueryRequest;
+import org.apache.solr.request.SolrRequestInfo;
+import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.schema.SchemaField;
+import org.apache.solr.util.ErrorLogMuter;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -1896,5 +1910,82 @@ public class TestExportWriter extends SolrTestCaseJ4 {
     assertJsonEquals(
         resp,
         "{\"responseHeader\":{\"status\":0},\"response\":{\"numFound\":1,\"docs\":[{\"id\":\"1\",\"group_s_dv\":\"A\",\"intdv\":10}]}}");
+  }
+
+  private static final String READER_FAILURE = "simulated read failure";
+
+  // far below the default exchange timeout
+  private static final long READER_FAILURE_DEADLINE_SEC =
+      ExportBuffers.EXCHANGE_TIMEOUT_SECONDS / 10;
+
+  /** A read failure must reach the client at once, not after the buffer exchange times out. */
+  @Test
+  public void testReaderFailureDoesNotHang() throws Exception {
+    assertU(adoc("id", "1", "intdv", "1"));
+    assertU(adoc("id", "2", "intdv", "2"));
+    assertU(commit());
+
+    ExecutorService executor =
+        ExecutorUtil.newMDCAwareSingleThreadExecutor(new SolrNamedThreadFactory("export-test"));
+    try (ErrorLogMuter errors = ErrorLogMuter.substring("filler")) {
+      for (int failingFill = 1; failingFill <= 2; failingFill++) {
+        final int failOn = failingFill;
+
+        Exception e =
+            expectThrows(
+                ExecutionException.class,
+                () ->
+                    executor
+                        .submit(() -> exportWithReaderFailure(failOn, null))
+                        .get(READER_FAILURE_DEADLINE_SEC, TimeUnit.SECONDS));
+        assertEquals(READER_FAILURE, e.getCause().getMessage());
+
+        String resp =
+            executor
+                .submit(() -> exportWithReaderFailure(failOn, "input()"))
+                .get(READER_FAILURE_DEADLINE_SEC, TimeUnit.SECONDS);
+        assertTrue(resp, resp.contains("EXCEPTION") && resp.contains(READER_FAILURE));
+      }
+      // one from the reader thread per export, and one from the writer without expr
+      assertEquals(6, errors.getCount());
+    } finally {
+      ExecutorUtil.shutdownNowAndAwaitTermination(executor);
+    }
+  }
+
+  /** Exports with a reader thread that fails on the given fill. */
+  private String exportWithReaderFailure(int failingFill, String expr) throws Exception {
+    SolrQueryRequest req = req("q", "*:*", "qt", "/export", "fl", "id,intdv", "sort", "intdv asc");
+    if (expr != null) {
+      req.setParams(SolrParams.wrapDefaults(params(StreamParams.EXPR, expr), req.getParams()));
+    }
+    SolrQueryResponse rsp = new SolrQueryResponse();
+    SolrRequestInfo.setRequestInfo(new SolrRequestInfo(req, rsp));
+    try {
+      // runs the query, which puts the matching docs in the request context
+      h.getCore().execute(h.getCore().getRequestHandler("/export"), req, rsp);
+      StreamContext streamContext = new StreamContext();
+      streamContext.setStreamFactory(new ExportHandler.ExportHandlerStreamFactory());
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      AtomicInteger fills = new AtomicInteger();
+      try (ExportWriter writer =
+          new ExportWriter(req, rsp, "json", streamContext, null, null) {
+            @Override
+            void fillOutDocs(MergeIterator mergeIterator, ExportBuffers.Buffer buffer)
+                throws IOException {
+              if (fills.incrementAndGet() == failingFill) {
+                throw new IOException(READER_FAILURE);
+              }
+              super.fillOutDocs(mergeIterator, buffer);
+              buffer.outDocsIndex = 0; // hand over a single doc, so that another fill follows
+            }
+          }) {
+        writer.write(out);
+      }
+      return out.toString(StandardCharsets.UTF_8);
+    } finally {
+      SolrRequestInfo.clearRequestInfo();
+      req.close();
+    }
   }
 }
