@@ -215,6 +215,7 @@ public class CloudHttp2SolrClientTest extends SolrCloudTestCase {
   }
 
   @Test
+  @SuppressWarnings("deprecation")
   public void testOverwriteOption() throws Exception {
 
     CollectionAdminRequest.createCollection("overwrite", "conf", 1, 1)
@@ -231,9 +232,8 @@ public class CloudHttp2SolrClientTest extends SolrCloudTestCase {
         "There should be one document because overwrite=true", 1, resp.getResults().getNumFound());
 
     new UpdateRequest()
-        .withParam(UpdateParams.OVERWRITE, "false")
-        .add(new SolrInputDocument(id, "1", "a_t", "hello1"))
-        .add(new SolrInputDocument(id, "1", "a_t", "hello2"))
+        .add(new SolrInputDocument(id, "1", "a_t", "hello1"), /* overwrite= */ false)
+        .add(new SolrInputDocument(id, "1", "a_t", "hello2"), false)
         .commit(cluster.getSolrClient(), "overwrite");
 
     resp = getRandomClient().query("overwrite", new SolrQuery("*:*"));

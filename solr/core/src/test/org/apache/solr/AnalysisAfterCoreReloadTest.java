@@ -51,10 +51,8 @@ public class AnalysisAfterCoreReloadTest extends SolrTestCaseJ4 {
 
     // default stopwords - stopworda and stopwordb
 
-    UpdateRequest up = new UpdateRequest();
-    up.commit();
-    up.add(doc);
-    up.process(getSolrCore());
+    UpdateRequest up = new UpdateRequest().add(doc);
+    up.commit().process(getSolrCore());
 
     SolrQuery q = new SolrQuery();
     QueryRequest r = new QueryRequest(q);

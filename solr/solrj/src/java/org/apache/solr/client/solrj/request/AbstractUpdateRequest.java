@@ -23,6 +23,9 @@ import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.UpdateParams;
 import org.apache.solr.common.util.NamedList;
 
+/**
+ * Base class of update requests. A request may be sent again, albeit treat it as immutable if so.
+ */
 public abstract class AbstractUpdateRequest extends CollectionRequiringSolrRequest<UpdateResponse> {
   protected ModifiableSolrParams params = new ModifiableSolrParams(); // maybe make final; no setter
   protected int commitWithin = -1;

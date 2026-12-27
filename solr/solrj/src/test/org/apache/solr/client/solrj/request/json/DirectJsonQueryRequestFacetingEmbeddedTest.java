@@ -62,8 +62,7 @@ public class DirectJsonQueryRequestFacetingEmbeddedTest extends SolrTestCase {
     ContentWriterUpdateRequest up = new ContentWriterUpdateRequest("/update");
     up.setParam("collection", client.getDefaultCollection());
     up.addFile(getFile("solrj/techproducts.xml"), "application/xml");
-    up.commit();
-    UpdateResponse updateResponse = up.process(client);
+    UpdateResponse updateResponse = up.commit().process(client);
     assertEquals(0, updateResponse.getStatus());
   }
 

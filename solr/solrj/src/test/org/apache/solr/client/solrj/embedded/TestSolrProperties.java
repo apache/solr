@@ -34,9 +34,8 @@ public class TestSolrProperties extends AbstractEmbeddedSolrServerTestCase {
   @SuppressWarnings("try")
   public void testProperties() throws Exception {
 
-    UpdateRequest up = new UpdateRequest();
+    UpdateRequest up = new UpdateRequest().deleteByQuery("*:*");
     up.commit();
-    up.deleteByQuery("*:*");
     up.process(getSolrCore0());
     up.process(getSolrCore1());
     up.clear();

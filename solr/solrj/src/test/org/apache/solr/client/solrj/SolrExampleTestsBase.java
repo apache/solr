@@ -96,11 +96,8 @@ public abstract class SolrExampleTestsBase extends SolrTestCaseJ4 {
     doc3.addField("id", "id3");
     doc3.addField("name", "doc3");
     doc3.addField("price", 10);
-    UpdateRequest up = new UpdateRequest();
-    up.add(doc3);
-    up.commitWithin(500, TimeUnit.MILLISECONDS); // a smaller commitWithin caused failures on the
-    // following assert
-    up.process(client);
+    // a smaller commitWithin caused failures on the following assert
+    new UpdateRequest().add(doc3).commitWithin(500, TimeUnit.MILLISECONDS).process(client);
 
     rsp = client.query(new SolrQuery("*:*"));
     assertEquals(0, rsp.getResults().getNumFound());
@@ -177,10 +174,7 @@ public abstract class SolrExampleTestsBase extends SolrTestCaseJ4 {
     assertEquals(1, rsp.getResults().getNumFound());
 
     // now test commitWithin on a delete operation
-    UpdateRequest up = new UpdateRequest();
-    up.commitWithin(1000, TimeUnit.MILLISECONDS);
-    up.deleteById("id3");
-    up.process(client);
+    new UpdateRequest().deleteById("id3").commitWithin(1000, TimeUnit.MILLISECONDS).process(client);
 
     // the document should still be there
     rsp = client.query(new SolrQuery("id:id3"));
@@ -257,8 +251,7 @@ public abstract class SolrExampleTestsBase extends SolrTestCaseJ4 {
       doc.addField("cat", "foocat");
       req.add(doc);
     }
-    req.commit();
-    req.process(client);
+    req.commit().process(client);
 
     // Make sure it ran OK
     SolrQuery query = new SolrQuery("*:*");

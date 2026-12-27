@@ -93,9 +93,8 @@ public abstract class MergeIndexesExampleTestBase extends SolrTestCaseJ4 {
   protected abstract String getIndexDirCore1();
 
   private UpdateRequest setupCores() throws SolrServerException, IOException {
-    UpdateRequest up = new UpdateRequest();
+    UpdateRequest up = new UpdateRequest().deleteByQuery("*:*");
     up.commit();
-    up.deleteByQuery("*:*");
     up.process(getSolrCore0());
     up.process(getSolrCore1());
     up.clear();

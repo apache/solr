@@ -97,10 +97,10 @@ public abstract class SolrClient implements Serializable, Closeable {
   public UpdateResponse add(
       String collection, Collection<SolrInputDocument> docs, int commitWithinMs)
       throws SolrServerException, IOException {
-    UpdateRequest req = new UpdateRequest();
-    req.add(docs);
-    req.commitWithin(commitWithinMs, TimeUnit.MILLISECONDS);
-    return req.process(this, collection);
+    return new UpdateRequest()
+        .add(docs)
+        .commitWithin(commitWithinMs, TimeUnit.MILLISECONDS)
+        .process(this, collection);
   }
 
   /**
@@ -161,10 +161,10 @@ public abstract class SolrClient implements Serializable, Closeable {
    */
   public UpdateResponse add(String collection, SolrInputDocument doc, int commitWithinMs)
       throws SolrServerException, IOException {
-    UpdateRequest req = new UpdateRequest();
-    req.add(doc);
-    req.commitWithin(commitWithinMs, TimeUnit.MILLISECONDS);
-    return req.process(this, collection);
+    return new UpdateRequest()
+        .add(doc)
+        .commitWithin(commitWithinMs, TimeUnit.MILLISECONDS)
+        .process(this, collection);
   }
 
   /**
@@ -507,14 +507,10 @@ public abstract class SolrClient implements Serializable, Closeable {
   public UpdateResponse commit(
       String collection, boolean waitFlush, boolean waitSearcher, boolean softCommit)
       throws SolrServerException, IOException {
-    UpdateRequest req = new UpdateRequest();
-    if (softCommit) {
-      req.softCommit();
-    } else {
-      req.commit();
-    }
-    req.setParam(UpdateParams.WAIT_SEARCHER, Boolean.toString(waitSearcher));
-    return req.process(this, collection);
+    var req = softCommit ? new UpdateRequest().softCommit() : new UpdateRequest().commit();
+    // set waitSearcher after the commit method, which sets it to true; TODO remove in Solr 11
+    return req.withParam(UpdateParams.WAIT_SEARCHER, Boolean.toString(waitSearcher))
+        .process(this, collection);
   }
 
   /**
@@ -628,10 +624,11 @@ public abstract class SolrClient implements Serializable, Closeable {
   public UpdateResponse optimize(
       String collection, boolean waitFlush, boolean waitSearcher, int maxSegments)
       throws SolrServerException, IOException {
-    UpdateRequest req = new UpdateRequest();
-    req.commitAndOptimize(maxSegments);
-    req.setParam(UpdateParams.WAIT_SEARCHER, Boolean.toString(waitSearcher));
-    return req.process(this, collection);
+    return new UpdateRequest()
+        .commitAndOptimize(maxSegments)
+        // set waitSearcher after the commit method, which sets it to true; TODO remove in Solr 11
+        .withParam(UpdateParams.WAIT_SEARCHER, Boolean.toString(waitSearcher))
+        .process(this, collection);
   }
 
   /**
@@ -733,10 +730,10 @@ public abstract class SolrClient implements Serializable, Closeable {
    */
   public UpdateResponse deleteById(String collection, String id, int commitWithinMs)
       throws SolrServerException, IOException {
-    UpdateRequest req = new UpdateRequest();
-    req.deleteById(id);
-    req.commitWithin(commitWithinMs, TimeUnit.MILLISECONDS);
-    return req.process(this, collection);
+    return new UpdateRequest()
+        .deleteById(id)
+        .commitWithin(commitWithinMs, TimeUnit.MILLISECONDS)
+        .process(this, collection);
   }
 
   /**
@@ -804,10 +801,10 @@ public abstract class SolrClient implements Serializable, Closeable {
       throw new IllegalArgumentException(
           "'ids' parameter must not be empty; should contain IDs to delete");
 
-    UpdateRequest req = new UpdateRequest();
-    req.deleteById(ids);
-    req.commitWithin(commitWithinMs, TimeUnit.MILLISECONDS);
-    return req.process(this, collection);
+    return new UpdateRequest()
+        .deleteById(ids)
+        .commitWithin(commitWithinMs, TimeUnit.MILLISECONDS)
+        .process(this, collection);
   }
 
   /**
@@ -869,10 +866,10 @@ public abstract class SolrClient implements Serializable, Closeable {
    */
   public UpdateResponse deleteByQuery(String collection, String query, int commitWithinMs)
       throws SolrServerException, IOException {
-    UpdateRequest req = new UpdateRequest();
-    req.deleteByQuery(query);
-    req.commitWithin(commitWithinMs, TimeUnit.MILLISECONDS);
-    return req.process(this, collection);
+    return new UpdateRequest()
+        .deleteByQuery(query)
+        .commitWithin(commitWithinMs, TimeUnit.MILLISECONDS)
+        .process(this, collection);
   }
 
   /**

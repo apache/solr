@@ -273,9 +273,7 @@ public class CollectionHandlingUtils {
   private static UpdateResponse softCommit(
       HttpJettySolrClient solrClient, String baseUrl, String coreName)
       throws SolrServerException, IOException {
-    UpdateRequest ureq = new UpdateRequest();
-    ureq.softCommit();
-    return ureq.processWithBaseUrl(solrClient, baseUrl, coreName);
+    return new UpdateRequest().softCommit().processWithBaseUrl(solrClient, baseUrl, coreName);
   }
 
   public static String waitForCoreNodeName(

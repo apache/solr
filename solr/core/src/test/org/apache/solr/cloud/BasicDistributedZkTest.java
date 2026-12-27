@@ -713,20 +713,20 @@ public class BasicDistributedZkTest extends AbstractFullDistribZkTestBase {
     assertSliceCounts("should have found 2 docs, 300 and 301", before + 2, dColl);
 
     // try deleteById commitWithin
-    UpdateRequest deleteByIdReq = new UpdateRequest();
-    deleteByIdReq.deleteById("300");
-    deleteByIdReq.commitWithin(10, TimeUnit.MILLISECONDS);
-    deleteByIdReq.process(cloudClient);
+    new UpdateRequest()
+        .deleteById("300")
+        .commitWithin(10, TimeUnit.MILLISECONDS)
+        .process(cloudClient);
 
     newSearcherHook.waitForSearcher(DEFAULT_COLLECTION, 2, 20000, false);
 
     assertSliceCounts("deleteById commitWithin did not work", before + 1, dColl);
 
     // try deleteByQuery commitWithin
-    UpdateRequest deleteByQueryReq = new UpdateRequest();
-    deleteByQueryReq.deleteByQuery("id:301");
-    deleteByQueryReq.commitWithin(10, TimeUnit.MILLISECONDS);
-    deleteByQueryReq.process(cloudClient);
+    new UpdateRequest()
+        .deleteByQuery("id:301")
+        .commitWithin(10, TimeUnit.MILLISECONDS)
+        .process(cloudClient);
 
     newSearcherHook.waitForSearcher(DEFAULT_COLLECTION, 2, 20000, false);
 

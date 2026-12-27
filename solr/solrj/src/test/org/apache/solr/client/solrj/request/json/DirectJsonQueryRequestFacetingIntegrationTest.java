@@ -53,8 +53,7 @@ public class DirectJsonQueryRequestFacetingIntegrationTest extends SolrCloudTest
     ContentWriterUpdateRequest up = new ContentWriterUpdateRequest("/update");
     up.setParam("collection", COLLECTION_NAME);
     up.addFile(getFile("solrj/techproducts.xml"), "application/xml");
-    up.commit();
-    UpdateResponse updateResponse = up.process(cluster.getSolrClient());
+    UpdateResponse updateResponse = up.commit().process(cluster.getSolrClient());
     assertEquals(0, updateResponse.getStatus());
   }
 

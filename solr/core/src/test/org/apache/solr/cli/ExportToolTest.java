@@ -42,11 +42,10 @@ public class ExportToolTest extends SolrCloudTestCase {
     cluster.waitForActiveCollection(COLLECTION, 1, 1);
 
     UpdateRequest ur = new UpdateRequest();
-    ur.commit();
     for (int i = 0; i < DOCS; i++) {
       ur.add("id", String.valueOf(i), "desc_s", "doc" + i);
     }
-    ur.process(cluster.getSolrClient(), COLLECTION);
+    ur.commit().process(cluster.getSolrClient(), COLLECTION);
   }
 
   private String solrUrl() {

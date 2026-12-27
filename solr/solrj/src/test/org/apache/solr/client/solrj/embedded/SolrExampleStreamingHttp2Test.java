@@ -72,10 +72,9 @@ public class SolrExampleStreamingHttp2Test extends SolrExampleTests {
               UpdateRequest::softCommit,
               req -> req.commitAndOptimize(1));
       for (Consumer<UpdateRequest> commitOption : commitOptions) {
-        UpdateRequest updateRequest = new UpdateRequest();
         SolrInputDocument document = new SolrInputDocument();
         document.addField("id", docId++);
-        updateRequest.add(document);
+        UpdateRequest updateRequest = new UpdateRequest().add(document);
         commitOption.accept(updateRequest);
         concurrentClient.request(updateRequest);
       }

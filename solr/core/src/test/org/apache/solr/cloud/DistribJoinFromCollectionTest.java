@@ -233,17 +233,19 @@ public class DistribJoinFromCollectionTest extends SolrCloudTestCase {
   protected static String indexDoc(
       String collection, int id, String joinField, String matchField, String getField)
       throws Exception {
-    UpdateRequest up = new UpdateRequest();
-    up.commitWithin(50, TimeUnit.MILLISECONDS);
-    up.setParam("collection", collection);
     SolrInputDocument doc = new SolrInputDocument();
     String docId = "" + id;
     doc.addField("id", docId);
     doc.addField("join_s", joinField);
     if (matchField != null) doc.addField("match_s", matchField);
     if (getField != null) doc.addField("get_s", getField);
-    up.add(doc);
-    cluster.getSolrClient().request(up);
+    cluster
+        .getSolrClient()
+        .request(
+            new UpdateRequest()
+                .withParam("collection", collection)
+                .add(doc)
+                .commitWithin(50, TimeUnit.MILLISECONDS));
     return docId;
   }
 }
