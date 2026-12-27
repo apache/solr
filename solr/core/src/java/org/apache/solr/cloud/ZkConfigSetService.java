@@ -138,10 +138,28 @@ public class ZkConfigSetService extends ConfigSetService {
     Objects.requireNonNull(filesToDelete);
     try {
       for (String fileToDelete : filesToDelete) {
+        String path = CONFIGS_ZKNODE + "/" + configName + "/" + fileToDelete;
         if (fileToDelete.endsWith("/")) {
-          fileToDelete = fileToDelete.substring(0, fileToDelete.length() - 1);
+          zkClient.clean(path.substring(0, path.length() - 1));
+          continue;
         }
-        zkClient.clean(CONFIGS_ZKNODE + "/" + configName + "/" + fileToDelete);
+
+        Stat stat = zkClient.exists(path, null);
+        if (stat == null) {
+          // An earlier directory deletion already removed this file.
+          continue;
+        }
+        try {
+          if (stat.getNumChildren() == 0) {
+            zkClient.delete(path, stat.getVersion());
+          } else if (stat.getDataLength() > 0) {
+            // A leaf in the pre-upload listing is now a parent. Remove only the old file
+            // contents, preserving the children added by the upload.
+            zkClient.setData(path, new byte[0], stat.getVersion());
+          }
+        } catch (KeeperException.NoNodeException e) {
+          // The node disappeared after the stat check.
+        }
       }
     } catch (KeeperException | InterruptedException e) {
       throw new IOException("Error deleting files in config", SolrZkClient.checkInterrupted(e));
@@ -296,7 +314,7 @@ public class ZkConfigSetService extends ConfigSetService {
         currPath = currPath.substring(zkPath.length() + 1);
 
         // if currentPath is a directory, concatenate '/'
-        if (prevPath.startsWith(currPath)) {
+        if (prevPath.startsWith(currPath + "/")) {
           currPath = currPath + "/";
         }
         prevPath = currPath;

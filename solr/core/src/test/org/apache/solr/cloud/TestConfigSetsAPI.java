@@ -540,6 +540,75 @@ public class TestConfigSetsAPI extends SolrCloudTestCase {
   }
 
   @Test
+  public void testCleanupWithEmptyParentV1() throws Exception {
+    checkCleanupWithEmptyParent(false);
+  }
+
+  @Test
+  public void testCleanupWithEmptyParentV2() throws Exception {
+    checkCleanupWithEmptyParent(true);
+  }
+
+  private void checkCleanupWithEmptyParent(boolean v2) throws Exception {
+    ConfigSetService service = getConfigSetService();
+    String child = "lang/new.txt";
+    for (boolean includeDirectory : List.of(false, true)) {
+      String name = "emptyParent-" + v2 + "-" + includeDirectory;
+      Path initial = cleanupZip("lang/", "lang/old.txt");
+      assertEquals(0, uploadGivenConfigSet(initial, name, "", null, false, false, v2));
+      assertNotNull(service.downloadFileFromConfig(name, "lang/old.txt"));
+
+      // Retire the last child but keep the directory entry in the ZIP.
+      Path emptied = cleanupZip("lang/", "stale.txt");
+      assertEquals(0, uploadGivenConfigSet(emptied, name, "", null, true, true, v2));
+      assertTrue(service.getAllConfigFiles(name).contains("lang"));
+      assertNull(service.downloadFileFromConfig(name, "lang/old.txt"));
+      assertNotNull(service.downloadFileFromConfig(name, "stale.txt"));
+
+      Path next = includeDirectory ? cleanupZip("lang/", child) : cleanupZip(child);
+      assertEquals(0, uploadGivenConfigSet(next, name, "", null, true, true, v2));
+      assertArrayEquals(name, child.getBytes(UTF_8), service.downloadFileFromConfig(name, child));
+      assertNull(service.downloadFileFromConfig(name, "stale.txt"));
+    }
+  }
+
+  @Test
+  public void testCleanupReplacesFileWithDirectory() throws Exception {
+    String name = "fileToDirectory";
+    ConfigSetService service = getConfigSetService();
+    Path initial = cleanupZip("lang", "language.txt");
+    assertEquals(0, uploadGivenConfigSet(initial, name, "", null, false, false, true));
+    assertArrayEquals("lang".getBytes(UTF_8), service.downloadFileFromConfig(name, "lang"));
+
+    Path next = cleanupZip("lang/new.txt");
+    assertEquals(0, uploadGivenConfigSet(next, name, "", null, true, true, true));
+    assertArrayEquals(
+        "lang/new.txt".getBytes(UTF_8), service.downloadFileFromConfig(name, "lang/new.txt"));
+    assertArrayEquals(new byte[0], service.downloadFileFromConfig(name, "lang"));
+    assertNull(service.downloadFileFromConfig(name, "language.txt"));
+  }
+
+  private Path cleanupZip(String... entries) throws IOException {
+    Path zip = createTempFile("configset", ".zip");
+    Path config = SolrTestCaseJ4.getFile("solr/configsets/upload/regular");
+    try (var out = new ZipOutputStream(Files.newOutputStream(zip))) {
+      for (String file : List.of("solrconfig.xml", "managed-schema.xml")) {
+        out.putNextEntry(new ZipEntry(file));
+        Files.copy(config.resolve(file), out);
+        out.closeEntry();
+      }
+      for (String entry : entries) {
+        out.putNextEntry(new ZipEntry(entry));
+        if (!entry.endsWith("/")) {
+          out.write(entry.getBytes(UTF_8));
+        }
+        out.closeEntry();
+      }
+    }
+    return zip;
+  }
+
+  @Test
   public void testOverwriteWithCleanupV1() throws Exception {
     testOverwriteWithCleanup(false);
   }
