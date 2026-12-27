@@ -217,7 +217,7 @@ public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
 
   private static String getOtherLiveNode(JettySolrRunner replicaJetty) {
     return cluster.getJettySolrRunners().stream()
-        .filter(jetty -> jetty != replicaJetty)
+        .filter(jetty -> !jetty.getNodeName().equals(replicaJetty.getNodeName()))
         .findFirst()
         .orElseThrow()
         .getNodeName();
