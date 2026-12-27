@@ -151,9 +151,7 @@ public enum CoreAdminOperation implements CoreAdminOp {
 
   REQUESTRECOVERY_OP(
       REQUESTRECOVERY,
-      it ->
-          RequestCoreRecovery.invokeWithV1Params(
-              it.handler.coreContainer, it.handler.getCoreAdminAsyncTracker(), it.req, it.rsp)),
+      it -> RequestCoreRecovery.invokeWithV1Params(it.handler.coreContainer, it.req)),
   REQUESTSYNCSHARD_OP(REQUESTSYNCSHARD, new RequestSyncShardOp()),
 
   REQUESTBUFFERUPDATES_OP(
@@ -216,9 +214,7 @@ public enum CoreAdminOperation implements CoreAdminOp {
         } else {
           log()
               .warn(
-                  "zkController is null in"
-                      + " CoreAdminHandler.handleRequestInternal:REJOINLEADERELECTION. No action"
-                      + " taken.");
+                  "zkController is null in CoreAdminHandler.handleRequestInternal:REJOINLEADERELECTION. No action taken.");
         }
       }),
   BACKUPCORE_OP(BACKUPCORE, new BackupCoreOp()),

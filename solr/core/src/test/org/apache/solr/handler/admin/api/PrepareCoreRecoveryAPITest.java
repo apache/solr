@@ -102,8 +102,6 @@ public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
     observe.setCheckLive(true);
     observe.setState("active");
     assertNotNull(observe.process(leaderClient));
-    observe.setNodeName(follower.getNodeName());
-    assertNotNull(observe.process(leaderClient));
   }
 
   @Test
@@ -136,8 +134,7 @@ public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
           "{}",
           "{\"coreNodeName\":\"" + replica.getName() + "\"}",
           "{\"coreNodeName\":\"" + replica.getName() + "\",\"state\":\"invalid\"}",
-          "{\"coreNodeName\":\" \",\"state\":\"active\"}",
-          "{\"coreNodeName\":\"" + replica.getName() + "\",\"state\":\"active\",\"nodeName\":\"\"}"
+          "{\"coreNodeName\":\" \",\"state\":\"active\"}"
         }) {
       final var error =
           expectThrows(RemoteSolrException.class, () -> request(path, payload).process(client));
@@ -153,8 +150,9 @@ public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
     assertEquals("notfound", new NodeApi.GetCommandStatus(id).process(client).status);
   }
 
+  /** v1 checks liveness of the caller-supplied node, even one that does not host the replica. */
   @Test
-  public void testPrepareRecoveryRejectsNodeThatDoesNotHostReplica() throws Exception {
+  public void testV1ChecksLivenessOfCallerNode() throws Exception {
     final String collection = "v2RecoveryWrongNode";
     CollectionAdminRequest.createCollection(collection, "conf", 1, 1)
         .process(cluster.getSolrClient());
@@ -162,17 +160,6 @@ public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
     final var replica = getCollectionState(collection).getSlice("shard1").getLeader();
     final var replicaJetty = cluster.getReplicaJetty(replica);
     final String otherLiveNode = getOtherLiveNode(replicaJetty);
-    final var prepare = new CoresApi.PrepareCoreRecovery(replica.getCoreName());
-    prepare.setCoreNodeName(replica.getName());
-    prepare.setNodeName(otherLiveNode);
-    prepare.setState("active");
-    prepare.setCheckLive(true);
-    final var error =
-        expectThrows(
-            RemoteSolrException.class, () -> prepare.process(replicaJetty.getSolrClient()));
-    assertEquals(400, error.code());
-    assertTrue(error.getMessage(), error.getMessage().contains("nodeName must identify"));
-
     final var legacy =
         new GenericSolrRequest(
             SolrRequest.METHOD.GET,
@@ -194,47 +181,12 @@ public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
     assertNotNull(legacy.process(replicaJetty.getSolrClient()));
   }
 
-  @Test
-  public void testAsyncPreparationReportsWrongNode() throws Exception {
-    final String collection = "v2RecoveryAsyncWrongNode";
-    CollectionAdminRequest.createCollection(collection, "conf", 1, 1)
-        .process(cluster.getSolrClient());
-    cluster.waitForActiveCollection(collection, 1, 1);
-    final var replica = getCollectionState(collection).getSlice("shard1").getLeader();
-    final var jetty = cluster.getReplicaJetty(replica);
-    final var client = jetty.getSolrClient();
-    final var prepare = new CoresApi.PrepareCoreRecovery(replica.getCoreName());
-    prepare.setCoreNodeName(replica.getName());
-    prepare.setNodeName(getOtherLiveNode(jetty));
-    prepare.setState("active");
-    final String id = "wrong-node-" + random().nextLong();
-    prepare.setAsync(id);
-
-    // Replica identity is checked by the worker even when checkLive is omitted.
-    assertEquals(id, prepare.process(client).requestId);
-    waitForTask(client, id, "nodeName must identify");
-  }
-
   private static String getOtherLiveNode(JettySolrRunner replicaJetty) {
     return cluster.getJettySolrRunners().stream()
         .filter(jetty -> !jetty.getNodeName().equals(replicaJetty.getNodeName()))
         .findFirst()
         .orElseThrow()
         .getNodeName();
-  }
-
-  @Test
-  public void testPrepareRejectsEmptyAsyncId() throws Exception {
-    final String collection = "v2PrepareEmptyAsync";
-    CollectionAdminRequest.createCollection(collection, "conf", 1, 1)
-        .process(cluster.getSolrClient());
-    cluster.waitForActiveCollection(collection, 1, 1);
-    final var replica = getCollectionState(collection).getSlice("shard1").getLeader();
-    final var prepare = new CoresApi.PrepareCoreRecovery(replica.getCoreName());
-    prepare.setCoreNodeName(replica.getName());
-    prepare.setState("active");
-    prepare.setAsync("");
-    assertEmptyAsyncIdRejected(cluster.getReplicaJetty(replica), prepare);
   }
 
   @Test
@@ -250,7 +202,6 @@ public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
     prepare.setState("active");
     prepare.setOnlyIfLeader(true);
     assertNotNull(prepare.process(client));
-    prepare.setNodeName(replica.getNodeName());
     prepare.setCheckLive(true);
     assertNotNull(prepare.process(client));
 

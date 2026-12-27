@@ -82,8 +82,6 @@ curl -X POST 'http://localhost:8983/api/cores/books_shard1_replica_n1/prep-recov
 
 The optional `checkLive` field controls whether the replica's node must be live (`true`), not live (`false`), or is not checked (omitted).
 Solr obtains the replica's node from cluster state.
-If you supply `nodeName`, it must match that node even when `checkLive` is omitted.
-Solr checks the match when it observes the replica.
 
 With `onlyIfLeader=true`, a follower returns HTTP 409 before the command is queued.
 Check the current leader and retry on its node.
@@ -101,8 +99,7 @@ An asynchronous task in the same situation fails.
 === Asynchronous requests
 
 Both commands reject standalone mode (HTTP 400) and a missing core (HTTP 404) before queuing work.
-For asynchronous execution, pass a nonempty ID in the `async` query parameter.
-An empty ID returns HTTP 400 before Solr queues the task.
+For asynchronous execution, pass an ID in the `async` query parameter.
 Poll the returned `requestid` at `GET /api/node/commands/\{requestId}` on the same node.
 Polling requires `core-admin-read`.
 Task IDs do not survive a restart.

@@ -39,7 +39,6 @@ import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.handler.admin.CoreAdminHandler;
-import org.apache.solr.handler.api.V2ApiUtils;
 import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
@@ -76,61 +75,73 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
     if (requestBody.coreNodeName.isBlank()) {
       throw new SolrException(ErrorCode.BAD_REQUEST, "coreNodeName must not be blank");
     }
-    if (requestBody.nodeName != null && requestBody.nodeName.isBlank()) {
-      throw new SolrException(ErrorCode.BAD_REQUEST, "nodeName must not be blank");
-    }
     try {
       Replica.State.getState(requestBody.state);
     } catch (IllegalArgumentException e) {
       throw new SolrException(
           ErrorCode.BAD_REQUEST, "Invalid replica state: " + requestBody.state, e);
     }
-    RequestCoreRecovery.validateRecoveryRequest(coreContainer, asyncId);
+    RequestBufferUpdates.requireSolrCloud(coreContainer);
     try (SolrCore core = coreContainer.getCore(coreName)) {
       checkTarget(core, requestBody.onlyIfLeader).requireSuccess(coreName, false);
     }
+    final var options =
+        new Options(
+            null,
+            requestBody.coreNodeName,
+            requestBody.state,
+            requestBody.checkLive,
+            requestBody.onlyIfLeader,
+            requestBody.onlyIfLeaderActive);
     final var response = instantiateJerseyResponse(AsyncJerseyResponse.class);
     response.requestId = asyncId;
+    final CoreContainer cc = coreContainer;
     return runCoreTask(
         response,
         coreName,
         asyncId,
         "preprecovery",
         () -> {
-          prepare(coreName, requestBody, false);
+          prepare(cc, coreName, options, false);
           return new AsyncJerseyResponse();
         });
   }
 
-  /** Preserve v1's parameter contract; the outer handler owns v1 async execution. */
-  public AsyncJerseyResponse prepareFromV1(SolrParams params) throws Exception {
-    final var body = new PrepareCoreRecoveryRequestBody();
-    body.nodeName = params.get("nodeName");
-    body.coreNodeName = params.get("coreNodeName");
-    body.state = params.get("state");
-    body.checkLive = params.getBool("checkLive");
-    body.onlyIfLeader = params.getBool("onlyIfLeader");
-    body.onlyIfLeaderActive = params.getBool("onlyIfLeaderActive");
-    prepare(params.get(CORE, ""), body, true);
-    return new AsyncJerseyResponse();
-  }
+  /**
+   * Wait parameters. {@code nodeName} is only supplied by v1, which checks liveness against it; v2
+   * uses the replica's node from cluster state.
+   */
+  private record Options(
+      String nodeName,
+      String coreNodeName,
+      String state,
+      Boolean checkLive,
+      Boolean onlyIfLeader,
+      Boolean onlyIfLeaderActive) {}
 
   /** Handles the v1 action after its outer handler has processed async submission. */
-  public static void invokeWithV1Params(
-      CoreContainer coreContainer,
-      CoreAdminHandler.CoreAdminAsyncTracker tracker,
-      SolrQueryRequest req,
-      SolrQueryResponse rsp)
+  public static void invokeWithV1Params(CoreContainer coreContainer, SolrQueryRequest req)
       throws Exception {
-    final var api = new PrepareCoreRecovery(req, rsp, coreContainer, tracker);
-    V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, api.prepareFromV1(req.getParams()));
+    prepareFromV1(coreContainer, req.getParams());
+  }
+
+  /** Preserves v1's parameter contract, including the caller-supplied {@code nodeName}. */
+  static void prepareFromV1(CoreContainer coreContainer, SolrParams params) throws Exception {
+    final var options =
+        new Options(
+            params.get("nodeName"),
+            params.get("coreNodeName"),
+            params.get("state"),
+            params.getBool("checkLive"),
+            params.getBool("onlyIfLeader"),
+            params.getBool("onlyIfLeaderActive"));
+    prepare(coreContainer, params.get(CORE, ""), options, true);
   }
 
   private enum WaitResult {
     SUCCESS,
     MISSING_CORE,
-    NOT_LEADER,
-    WRONG_NODE;
+    NOT_LEADER;
 
     void requireSuccess(String coreName, boolean legacy) {
       switch (this) {
@@ -145,9 +156,6 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
                 legacy
                     ? "We are not the leader"
                     : "Core [" + coreName + "] is not the leader of its shard");
-        case WRONG_NODE ->
-            throw new SolrException(
-                ErrorCode.BAD_REQUEST, "nodeName must identify the specified replica");
       }
     }
   }
@@ -176,15 +184,15 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
     return replica != null && replicaState(replica, usePrs, states) == Replica.State.ACTIVE;
   }
 
-  private void prepare(String cname, PrepareCoreRecoveryRequestBody body, boolean legacy)
-      throws Exception {
+  private static void prepare(
+      CoreContainer coreContainer, String cname, Options options, boolean legacy) throws Exception {
     assert TestInjection.injectPrepRecoveryOpPauseForever();
-    String nodeName = body.nodeName;
-    String coreNodeName = body.coreNodeName;
-    Replica.State waitForState = Replica.State.getState(body.state);
-    Boolean checkLive = body.checkLive;
-    Boolean onlyIfLeader = body.onlyIfLeader;
-    Boolean onlyIfLeaderActive = body.onlyIfLeaderActive;
+    String nodeName = options.nodeName();
+    String coreNodeName = options.coreNodeName();
+    Replica.State waitForState = Replica.State.getState(options.state());
+    Boolean checkLive = options.checkLive();
+    Boolean onlyIfLeader = options.onlyIfLeader();
+    Boolean onlyIfLeaderActive = options.onlyIfLeaderActive();
     // wait long enough for the leader conflict to work itself out plus a little extra
     int conflictWaitMs = coreContainer.getZkController().getLeaderConflictResolveWait();
     log.info(
@@ -245,16 +253,7 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
                     final boolean usePrs = !legacy && c.isPerReplicaState();
                     final PerReplicaStates states = usePrs ? c.getPerReplicaStates() : null;
                     state = replicaState(replica, usePrs, states);
-                    if (legacy) {
-                      live = n.contains(nodeName);
-                    } else {
-                      final String replicaNode = replica.getNodeName();
-                      if (nodeName != null && !nodeName.equals(replicaNode)) {
-                        result.compareAndSet(null, WaitResult.WRONG_NODE);
-                        return true;
-                      }
-                      live = n.contains(replicaNode);
-                    }
+                    live = n.contains(legacy ? nodeName : replica.getNodeName());
 
                     final Replica.State localState = cloudDescriptor.getLastPublished();
 

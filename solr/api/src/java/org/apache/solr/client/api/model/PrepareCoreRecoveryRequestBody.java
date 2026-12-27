@@ -19,11 +19,8 @@ package org.apache.solr.client.api.model;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 
+/** Parameters for waiting until a replica reaches a requested recovery state. */
 public class PrepareCoreRecoveryRequestBody {
-  @JsonProperty
-  @Schema(description = "If supplied, must match the replica's node in cluster state.")
-  public String nodeName;
-
   @JsonProperty
   @Schema(
       description = "Core node name of the replica whose state is checked.",

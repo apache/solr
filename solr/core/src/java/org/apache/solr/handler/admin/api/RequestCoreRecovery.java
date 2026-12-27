@@ -28,7 +28,6 @@ import org.apache.solr.common.SolrException.ErrorCode;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.handler.admin.CoreAdminHandler;
-import org.apache.solr.handler.api.V2ApiUtils;
 import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
@@ -36,6 +35,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /** Requests background recovery for a core. Also handles the v1 REQUESTRECOVERY action. */
+/**
+ * V2 API implementation for asking a SolrCloud core to start recovery.
+ *
+ * <p>This API is equivalent to the v1 /admin/cores?action=REQUESTRECOVERY command.
+ */
 public class RequestCoreRecovery extends CoreAdminAPIBase implements RequestCoreRecoveryApi {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
@@ -52,7 +56,7 @@ public class RequestCoreRecovery extends CoreAdminAPIBase implements RequestCore
   @PermissionName(CORE_EDIT_PERM)
   public AsyncJerseyResponse requestCoreRecovery(String coreName, String asyncId) throws Exception {
     ensureRequiredParameterProvided(CORE, coreName);
-    validateRecoveryRequest(coreContainer, asyncId);
+    RequestBufferUpdates.requireSolrCloud(coreContainer);
     try (SolrCore core = coreContainer.getCore(coreName)) {
       if (core == null) {
         throw new SolrException(ErrorCode.NOT_FOUND, "Unable to locate core " + coreName);
@@ -61,48 +65,39 @@ public class RequestCoreRecovery extends CoreAdminAPIBase implements RequestCore
 
     final var response = instantiateJerseyResponse(AsyncJerseyResponse.class);
     response.requestId = asyncId;
+    final CoreContainer cc = coreContainer;
     return runCoreTask(
         response,
         coreName,
         asyncId,
         "requestrecovery",
-        () -> recover(coreName, ErrorCode.NOT_FOUND));
-  }
-
-  static void validateRecoveryRequest(CoreContainer coreContainer, String asyncId) {
-    if (!coreContainer.isZooKeeperAware()) {
-      throw new SolrException(ErrorCode.BAD_REQUEST, "Only valid for SolrCloud");
-    }
-    // Polling a node command requires a nonempty request ID in the path.
-    if (asyncId != null && asyncId.isEmpty()) {
-      throw new SolrException(ErrorCode.BAD_REQUEST, "async must not be empty");
-    }
-  }
-
-  public AsyncJerseyResponse recover(String coreName) {
-    return recover(coreName, ErrorCode.BAD_REQUEST);
+        () -> {
+          if (!recover(cc, coreName)) {
+            throw new SolrException(ErrorCode.NOT_FOUND, "Unable to locate core " + coreName);
+          }
+          return new AsyncJerseyResponse();
+        });
   }
 
   /** Handles the v1 action after its outer handler has processed async submission. */
-  public static void invokeWithV1Params(
-      CoreContainer coreContainer,
-      CoreAdminHandler.CoreAdminAsyncTracker tracker,
-      SolrQueryRequest req,
-      SolrQueryResponse rsp) {
+  public static void invokeWithV1Params(CoreContainer coreContainer, SolrQueryRequest req) {
     final String coreName = req.getParams().required().get(CORE);
-    final var api = new RequestCoreRecovery(req, rsp, coreContainer, tracker);
-    V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, api.recover(coreName));
+    if (!recover(coreContainer, coreName)) {
+      throw new SolrException(ErrorCode.BAD_REQUEST, "Unable to locate core " + coreName);
+    }
   }
 
-  private AsyncJerseyResponse recover(String coreName, ErrorCode missingCoreCode) {
+  /** Starts recovery in the background, returning false if the core is not loaded. */
+  private static boolean recover(CoreContainer coreContainer, String coreName) {
     log.info("It has been requested that we recover: core={}", coreName);
     try (SolrCore core = coreContainer.getCore(coreName)) {
-      if (core == null)
-        throw new SolrException(missingCoreCode, "Unable to locate core " + coreName);
+      if (core == null) {
+        return false;
+      }
       core.getUpdateHandler()
           .getSolrCoreState()
           .doRecovery(coreContainer, core.getCoreDescriptor());
-      return new AsyncJerseyResponse();
+      return true;
     }
   }
 }

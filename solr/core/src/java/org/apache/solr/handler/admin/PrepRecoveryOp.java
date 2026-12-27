@@ -22,7 +22,6 @@ import org.apache.solr.handler.admin.api.PrepareCoreRecovery;
 class PrepRecoveryOp implements CoreAdminHandler.CoreAdminOp {
   @Override
   public void execute(CoreAdminHandler.CallInfo it) throws Exception {
-    PrepareCoreRecovery.invokeWithV1Params(
-        it.handler.coreContainer, it.handler.getCoreAdminAsyncTracker(), it.req, it.rsp);
+    PrepareCoreRecovery.invokeWithV1Params(it.handler.coreContainer, it.req);
   }
 }

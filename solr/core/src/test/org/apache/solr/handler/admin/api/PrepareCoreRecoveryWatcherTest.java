@@ -327,17 +327,7 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
             .set("nodeName", "actual-node")
             .set("state", "active")
             .set("onlyIfLeaderActive", true);
-    final var api = new PrepareCoreRecovery(null, null, container, null);
-    assertNotNull(api.prepareFromV1(params));
-  }
-
-  @Test
-  public void testNodeMismatchDiscoveredByWatcherReturnsBadRequest() throws Exception {
-    observeReplica(Set.of("actual-node"));
-    body.nodeName = "different-node";
-    final var error = prepareFailure();
-    assertEquals(400, error.code());
-    assertTrue(error.getMessage(), error.getMessage().contains("nodeName must identify"));
+    PrepareCoreRecovery.prepareFromV1(container, params);
   }
 
   @Test
