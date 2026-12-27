@@ -9,7 +9,8 @@ on:
       - '*'
     paths:
       - '.github/workflows/tests-extraction.yml'
-      - 'gradle/libs.versions.toml'
+      - 'versions.lock'
+      - 'versions.props'
       - 'solr/modules/extraction/**'
 
 concurrency:

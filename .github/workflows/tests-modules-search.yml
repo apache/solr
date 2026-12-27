@@ -6,12 +6,13 @@ on:
       - '*'
     paths:
       - '.github/workflows/tests-modules-search.yml'
-      - 'gradle/libs.versions.toml'
+      - 'versions.lock'
+      - 'versions.props'
       - 'solr/modules/analysis-extras/**'
+      - 'solr/modules/analytics/**'
       - 'solr/modules/clustering/**'
-      - 'solr/modules/cuvs/**'
       - 'solr/modules/langid/**'
-      - 'solr/modules/language-models/**'
+      - 'solr/modules/llm/**'
       - 'solr/modules/ltr/**'
       - 'solr/modules/scripting/**'
       - 'solr/modules/sql/**'
@@ -25,7 +26,7 @@ jobs:
     name: Run Search Modules Tests
 
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
 
     steps:
     - name: Checkout code
@@ -37,10 +38,10 @@ jobs:
       run: >
         ./gradlew
         :solr:modules:analysis-extras:test
+        :solr:modules:analytics:test
         :solr:modules:clustering:test
-        :solr:modules:cuvs:test
         :solr:modules:langid:test
-        :solr:modules:language-models:test
+        :solr:modules:llm:test
         :solr:modules:ltr:test
         :solr:modules:scripting:test
         :solr:modules:sql:test
