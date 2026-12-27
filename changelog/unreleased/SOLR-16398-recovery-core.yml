@@ -1,6 +1,6 @@
 title: >
   Replace the v2 prep-recovery and request-recovery commands with dedicated core endpoints
-  and return HTTP 503 if shutdown ends a v2 preparation wait without a match.
+  and generated SolrJ requests.
 type: changed
 authors:
   - name: Nick Shanin

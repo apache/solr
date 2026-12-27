@@ -34,7 +34,6 @@ import org.apache.solr.response.SolrQueryResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Requests background recovery for a core. Also handles the v1 REQUESTRECOVERY action. */
 /**
  * V2 API implementation for asking a SolrCloud core to start recovery.
  *

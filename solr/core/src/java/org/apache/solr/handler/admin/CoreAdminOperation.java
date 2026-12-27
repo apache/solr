@@ -59,6 +59,7 @@ import org.apache.solr.handler.admin.CoreAdminHandler.CoreAdminOp;
 import org.apache.solr.handler.admin.api.CoreSnapshot;
 import org.apache.solr.handler.admin.api.CreateCore;
 import org.apache.solr.handler.admin.api.GetNodeCommandStatus;
+import org.apache.solr.handler.admin.api.PrepareCoreRecovery;
 import org.apache.solr.handler.admin.api.RejoinLeaderElection;
 import org.apache.solr.handler.admin.api.ReloadCore;
 import org.apache.solr.handler.admin.api.RenameCore;
@@ -149,7 +150,9 @@ public enum CoreAdminOperation implements CoreAdminOp {
 
   SPLIT_OP(SPLIT, new SplitOp()),
 
-  PREPRECOVERY_OP(PREPRECOVERY, new PrepRecoveryOp()),
+  PREPRECOVERY_OP(
+      PREPRECOVERY,
+      it -> PrepareCoreRecovery.invokeWithV1Params(it.handler.coreContainer, it.req)),
 
   REQUESTRECOVERY_OP(
       REQUESTRECOVERY,

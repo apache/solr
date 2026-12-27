@@ -124,13 +124,10 @@ Check the current leader and retry on its node.
 Solr rechecks leadership when the task runs and while it waits.
 An active leader checking its own replica with this option can satisfy a request for `recovering` while remaining active.
 Any liveness check still applies.
-With `onlyIfLeaderActive=true`, the receiving core must be `active` both locally and in the shard's cluster state.
+With `onlyIfLeaderActive=true`, Solr waits for the receiving core's local record of its last published state to be `active`.
 This check applies to the receiving core even when `coreNodeName` identifies a different replica.
 It does not require the receiving core to be the leader.
 Both options default to false.
-
-If shutdown releases the wait before Solr observes a match, the synchronous request fails with HTTP 503.
-An asynchronous task in the same situation fails.
 
 === Asynchronous requests
 

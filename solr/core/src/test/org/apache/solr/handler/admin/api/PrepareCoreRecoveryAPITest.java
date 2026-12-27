@@ -26,7 +26,6 @@ import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.CoresApi;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
-import org.apache.solr.client.solrj.request.NodeApi;
 import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.embedded.JettySolrRunner;
 import org.junit.Test;
@@ -129,14 +128,11 @@ public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
           expectThrows(RemoteSolrException.class, () -> request(path, payload).process(client));
       assertEquals(payload, 400, error.code());
     }
-    final String id = "blank-replica-" + random().nextLong();
     final var prepare = new CoresApi.PrepareCoreRecovery(replica.getCoreName());
     prepare.setCoreNodeName(" ");
     prepare.setState("active");
-    prepare.setAsync(id);
-    assertEquals(
-        400, expectThrows(RemoteSolrException.class, () -> prepare.process(client)).code());
-    assertEquals("notfound", new NodeApi.GetCommandStatus(id).process(client).status);
+    assertRejectedSyncAndAsync(
+        client, prepare, prepare::setAsync, 400, "coreNodeName must not be blank");
   }
 
   /** v1 checks liveness of the caller-supplied node, even one that does not host the replica. */
