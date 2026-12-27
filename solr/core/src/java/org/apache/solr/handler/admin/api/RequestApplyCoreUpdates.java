@@ -61,7 +61,7 @@ public class RequestApplyCoreUpdates extends CoreAdminAPIBase
   public CoreUpdateBufferResponse requestApplyCoreUpdates(String coreName, String asyncId)
       throws Exception {
     ensureRequiredParameterProvided(NAME, coreName);
-    RequestBufferUpdates.validateCloudCoreWithUpdateLog(coreContainer, coreName);
+    validateCloudCoreWithUpdateLog(coreContainer, coreName);
 
     final var response = instantiateJerseyResponse(CoreUpdateBufferResponse.class);
     response.requestId = asyncId;
@@ -82,7 +82,7 @@ public class RequestApplyCoreUpdates extends CoreAdminAPIBase
       SolrQueryResponse rsp)
       throws Exception {
     final String coreName = req.getParams().required().get(NAME);
-    RequestBufferUpdates.requireSolrCloud(coreContainer);
+    requireSolrCloud(coreContainer);
     final var api = new RequestApplyCoreUpdates(req, rsp, coreContainer, coreAdminAsyncTracker);
     try {
       V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, api.applyBufferedUpdates(coreName));
