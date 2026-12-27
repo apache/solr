@@ -1360,6 +1360,11 @@ This includes the REPLACENODE and MIGRATE_REPLICAS commands, which do not wait f
 The command stops at the first shard that fails, and the error includes the status of all shards.
 Once the cause is fixed, run the command again: it skips the shards that are done, and in the others it only reindexes the documents that are still in older-format segments.
 
+A core can still be upgrading after the command has failed, if the command lost contact with the core's node.
+The command also fails if the node running the Overseer goes down while a core on another node is being upgraded, because the next Overseer starts the command again and finds that core busy.
+While a core is still being upgraded, a new UPGRADEINDEX command is rejected with an error that lists the core.
+Wait until the xref:configuration-guide:coreadmin-api.adoc#coreadmin-upgradeindex[CoreAdmin UPGRADEINDEX] action with `checkOnly=true` returns `upgradeRunning` as `false` for it, then run the command again.
+
 === UPGRADEINDEX Parameters
 
 `name`::

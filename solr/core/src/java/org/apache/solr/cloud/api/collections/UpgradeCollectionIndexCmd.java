@@ -21,6 +21,7 @@ import static org.apache.solr.common.params.CommonParams.NAME;
 
 import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,6 +46,7 @@ import org.apache.solr.common.params.UpdateParams;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.handler.admin.CoreAdminHandler.CoreAdminAsyncTracker;
+import org.apache.solr.handler.admin.api.UpgradeCoreIndex;
 import org.apache.solr.handler.component.ShardHandler;
 import org.apache.solr.util.IdUtils;
 import org.apache.solr.util.TimeOut;
@@ -137,6 +139,7 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
       ensureReplicasActive(collectionName, slice);
       shardStatuses.put(slice.getName(), STATUS_NOT_STARTED);
     }
+    ensureNoCoreUpgradeRunning(adminCmdContext, collection);
     results.add("shards", shardStatuses);
 
     log.info("Starting UPGRADEINDEX for collection [{}]", collectionName);
@@ -231,6 +234,7 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
         "upgradeindex_" + collectionName + "_" + replica.getCoreName() + "_" + IdUtils.randomId();
     final ModifiableSolrParams params = new ModifiableSolrParams();
     params.set(CommonAdminParams.ASYNC, requestId);
+    params.set(UpgradeCoreIndex.COLLECTION_UPGRADE_PARAM, true);
     params.set(MAX_PASSES_PARAM, message.getStr(MAX_PASSES_PARAM));
     params.set(UpdateParams.UPDATE_CHAIN, message.getStr(UpdateParams.UPDATE_CHAIN));
     throwOnFailure(sendToReplicas(adminCmdContext, List.of(replica), params), "Upgrade");
@@ -413,22 +417,27 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
    * @return the answers by replica name, without the replicas that did not respond
    */
   private Map<String, Boolean> checkReplicas(AdminCmdContext adminCmdContext, Slice slice) {
+    return checkReplicas(adminCmdContext, slice.getReplicas(), "indexUpgraded");
+  }
+
+  private Map<String, Boolean> checkReplicas(
+      AdminCmdContext adminCmdContext, Collection<Replica> replicas, String responseKey) {
     final Map<String, Object> responses =
         CollectionHandlingUtils.successMap(
             sendToReplicas(
                 adminCmdContext,
-                List.copyOf(slice.getReplicas()),
+                List.copyOf(replicas),
                 new ModifiableSolrParams().set("checkOnly", "true")));
-    final Map<String, Boolean> upgraded = new LinkedHashMap<>();
-    for (Replica replica : slice.getReplicas()) {
+    final Map<String, Boolean> answers = new LinkedHashMap<>();
+    for (Replica replica : replicas) {
       final String key =
           CollectionHandlingUtils.requestKey(
               replica, CoreAdminParams.CoreAdminAction.UPGRADEINDEX.toString());
       if (responses.get(key) instanceof NamedList<?> response) {
-        upgraded.put(replica.getName(), Boolean.TRUE.equals(response.get("indexUpgraded")));
+        answers.put(replica.getName(), Boolean.TRUE.equals(response.get(responseKey)));
       }
     }
-    return upgraded;
+    return answers;
   }
 
   private static List<String> replicasNotUpgraded(Slice slice, Map<String, Boolean> upgraded) {
@@ -455,6 +464,34 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
               + (failure.getValue() instanceof Throwable t ? t.getMessage() : failure.getValue()));
     }
     throw new SolrException(code, step + " failed on " + String.join("; ", messages));
+  }
+
+  /**
+   * A core can still be upgrading for an earlier run of this command that lost contact with its
+   * node, or whose Overseer went away.
+   */
+  private void ensureNoCoreUpgradeRunning(
+      AdminCmdContext adminCmdContext, DocCollection collection) {
+    final List<Replica> replicas =
+        collection.getActiveSlices().stream()
+            .flatMap(slice -> slice.getReplicas().stream())
+            .toList();
+    final Map<String, Boolean> running = checkReplicas(adminCmdContext, replicas, "upgradeRunning");
+    final List<String> busyCores =
+        replicas.stream()
+            .filter(replica -> Boolean.TRUE.equals(running.get(replica.getName())))
+            .map(replica -> replica.getCoreName() + " on " + replica.getNodeName())
+            .toList();
+    if (!busyCores.isEmpty()) {
+      throw new SolrException(
+          SolrException.ErrorCode.CONFLICT,
+          "UPGRADEINDEX cannot start on collection '"
+              + collection.getName()
+              + "' because an earlier upgrade is still running on these cores: "
+              + busyCores
+              + ". Wait until the CoreAdmin action=UPGRADEINDEX with checkOnly=true returns"
+              + " upgradeRunning=false for them, then run the command again.");
+    }
   }
 
   private void ensureReplicasActive(String collectionName, Slice slice) {

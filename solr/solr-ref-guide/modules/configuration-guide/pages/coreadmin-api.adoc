@@ -887,12 +887,11 @@ Note:
 
 * Only stored fields and fields with docValues enabled can be preserved during upgrade.
 Fields that are neither stored nor docValues-backed will lose their data, unless they are `copyField` targets. 
-* In SolrCloud mode, the action can only run on an NRT replica or on the shard leader.
-Documents are re-added through the normal distributed update path, so the shard leader assigns new `\_version_` values and forwards them to the other replicas.
-PULL replicas and TLOG replicas other than the leader are rejected; they receive the upgraded index by replication from the leader.
-To upgrade a whole collection, see <<Upgrading an Index in SolrCloud Mode>> below.
+* In SolrCloud mode, only `checkOnly=true` is supported on a core.
+To upgrade a collection, see <<Upgrading an Index in SolrCloud Mode>> below.
 * Indexes containing child/nested documents are not supported.
-* The core (and in SolrCloud, its collection) must not be read-only.
+* The core must not be read-only.
+* Only one upgrade can run on a core at a time; a second one is rejected.
 * The core must have an xref:configuration-guide:commits-transaction-logs.adoc#transaction-log[update log].
 Without one, Solr cannot tell whether a document changed during the upgrade, so the action is rejected if there is anything to upgrade.
 Enabling the update log afterwards does not help documents indexed without it, because they have no `\_version_` value; reindex them from the original source instead.

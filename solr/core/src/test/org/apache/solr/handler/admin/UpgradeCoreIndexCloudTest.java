@@ -42,6 +42,7 @@ import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.embedded.JettySolrRunner;
+import org.apache.solr.handler.admin.api.UpgradeCoreIndex;
 import org.apache.solr.request.SolrQueryRequestBase;
 import org.apache.solr.update.AddUpdateCommand;
 import org.apache.solr.update.CommitUpdateCommand;
@@ -279,6 +280,26 @@ public class UpgradeCoreIndexCloudTest extends UpgradeIndexCloudTestCase {
   }
 
   @Test
+  public void testUserCannotUpgradeSingleCore() throws Exception {
+    final String collection = "single_core";
+    createCollectionWithOldSegments(collection, 1, 0);
+    final String[] notFromCollectionsApi = {UpgradeCoreIndex.COLLECTION_UPGRADE_PARAM, null};
+    SolrException e =
+        expectThrows(
+            SolrException.class, () -> upgradeIndex(leader(collection), notFromCollectionsApi));
+    assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, e.code());
+    assertThat(e.getMessage(), containsString("Use the Collections API"));
+    NamedList<Object> rsp =
+        upgradeIndex(
+            leader(collection),
+            UpgradeCoreIndex.COLLECTION_UPGRADE_PARAM,
+            null,
+            "checkOnly",
+            "true");
+    assertEquals("UPGRADE_NEEDED", rsp.get("upgradeStatus"));
+  }
+
+  @Test
   public void testPullReplicaCannotReindexButCanBeChecked() throws Exception {
     final String collection = "pull_guard";
     createCollectionWithOldSegments(collection, 1, 1);
@@ -469,6 +490,7 @@ public class UpgradeCoreIndexCloudTest extends UpgradeIndexCloudTestCase {
     requestParams.set(
         CoreAdminParams.ACTION, CoreAdminParams.CoreAdminAction.UPGRADEINDEX.toString());
     requestParams.set(CoreAdminParams.CORE, replica.getCoreName());
+    requestParams.set(UpgradeCoreIndex.COLLECTION_UPGRADE_PARAM, true);
     for (int i = 0; i < params.length; i += 2) {
       requestParams.set(params[i], params[i + 1]);
     }

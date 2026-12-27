@@ -104,6 +104,7 @@ import org.slf4j.LoggerFactory;
  * shard leader can be upgraded this way; PULL and non-leader TLOG replicas receive the upgraded
  * index by replication. {@link #setLatestVersionMergePolicy} lets the Collections API protect every
  * replica of a shard with the in-memory merge policy for the duration of a collection upgrade.
+ * Users can only upgrade whole collections; see {@link #COLLECTION_UPGRADE_PARAM}.
  *
  * @see LatestVersionMergePolicy
  * @see UpgradeCoreIndexRequestBody
@@ -124,11 +125,17 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
   public static final int DEFAULT_MAX_PASSES = 5;
 
   /**
-   * The number of upgrades running on each core, for {@code checkOnly}. The status of an
-   * asynchronous request can expire while it is still running. Keyed by the core state because that
-   * outlives a core reload.
+   * Internal parameter that the Collections API UPGRADEINDEX command sets to {@code true} on the
+   * upgrades it requests. In SolrCloud, upgrades without it are rejected.
    */
-  private static final Map<SolrCoreState, Integer> RUNNING_UPGRADES = new ConcurrentHashMap<>();
+  public static final String COLLECTION_UPGRADE_PARAM = "collectionUpgrade";
+
+  /**
+   * The cores being upgraded, keyed by the core state because that outlives a core reload. The
+   * value tells whether the in-memory merge policy must be removed when the upgrade ends, because
+   * it was asked to be disabled in the meantime.
+   */
+  private static final Map<SolrCoreState, Boolean> RUNNING_UPGRADES = new ConcurrentHashMap<>();
 
   public UpgradeCoreIndex(
       CoreContainer coreContainer,
@@ -166,11 +173,24 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
         return performCheckOnly(core, response);
       }
       final SolrCoreState coreState = core.getSolrCoreState();
-      RUNNING_UPGRADES.merge(coreState, 1, Integer::sum);
+      if (RUNNING_UPGRADES.putIfAbsent(coreState, false) != null) {
+        throw new SolrException(
+            SolrException.ErrorCode.CONFLICT,
+            "UPGRADEINDEX is already running on core '"
+                + coreName
+                + "'. Use checkOnly=true to find out when it has ended.");
+      }
       try {
         return performUpgradeImpl(core, requestBody, response);
       } finally {
-        RUNNING_UPGRADES.computeIfPresent(coreState, (k, count) -> count == 1 ? null : count - 1);
+        RUNNING_UPGRADES.computeIfPresent(
+            coreState,
+            (k, removeMergePolicy) -> {
+              if (removeMergePolicy) {
+                removeMergePolicyAfterUpgrade(core);
+              }
+              return null;
+            });
       }
     } catch (IOException e) {
       throw new CoreAdminAPIBaseException(e);
@@ -343,11 +363,7 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
 
     } finally {
       if (installedMergePolicy) {
-        try {
-          removeInstalledLatestVersionMergePolicy(core);
-        } catch (IOException e) {
-          log.warn("Failed to remove LatestVersionMergePolicy from core [{}]", coreName, e);
-        }
+        removeMergePolicyAfterUpgrade(core);
       }
     }
 
@@ -452,6 +468,7 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
    * Internal entry point used by the Collections API UPGRADEINDEX command to enable or disable an
    * in-memory {@link LatestVersionMergePolicy} on a replica, without reindexing, so that the
    * replica's own merges keep older-format segments apart for the duration of a shard upgrade.
+   * While the core itself is being upgraded, disabling only takes effect when that upgrade ends.
    *
    * @return whether a {@link LatestVersionMergePolicy} is active after the call
    */
@@ -461,10 +478,13 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
         throw new SolrException(BAD_REQUEST, "Core '" + coreName + "' not found");
       }
       ensureReplicaCanReindex(core);
+      final boolean upgradeRunning =
+          RUNNING_UPGRADES.computeIfPresent(core.getSolrCoreState(), (k, remove) -> !enable)
+              != null;
       if (enable) {
         ensureUpdateLogEnabled(core);
         installLatestVersionMergePolicy(core);
-      } else {
+      } else if (!upgradeRunning) {
         removeInstalledLatestVersionMergePolicy(core);
       }
       RefCounted<IndexWriter> iwRef = core.getSolrCoreState().getIndexWriter(core);
@@ -516,6 +536,14 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
       }
     } finally {
       iwRef.decref();
+    }
+  }
+
+  private static void removeMergePolicyAfterUpgrade(SolrCore core) {
+    try {
+      removeInstalledLatestVersionMergePolicy(core);
+    } catch (IOException e) {
+      log.warn("Failed to remove LatestVersionMergePolicy from core [{}]", core.getName(), e);
     }
   }
 

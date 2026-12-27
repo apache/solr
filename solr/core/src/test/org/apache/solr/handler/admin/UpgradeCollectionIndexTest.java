@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
@@ -44,10 +45,12 @@ import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.cloud.Slice;
 import org.apache.solr.common.params.CollectionParams;
+import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.embedded.JettySolrRunner;
+import org.apache.solr.handler.admin.api.UpgradeCoreIndex;
 import org.apache.solr.util.IdUtils;
 import org.apache.solr.util.TimeOut;
 import org.junit.After;
@@ -184,6 +187,61 @@ public class UpgradeCollectionIndexTest extends UpgradeIndexCloudTestCase {
       } else {
         chain.doFilter(request, response);
       }
+    }
+  }
+
+  /** A core can still be upgrading for an earlier command that is gone. */
+  @Test
+  public void testRejectedWhileCoreUpgradeIsRunning() throws Exception {
+    createCollectionWithOldSegments(2, 0, 0);
+    Replica busy = getCollectionState(COLLECTION).getSlice("shard2").getLeader();
+    CountDownLatch started = new CountDownLatch(1);
+    CountDownLatch mayContinue = new CountDownLatch(1);
+    beforeEachPass(
+        (core, pass) -> {
+          started.countDown();
+          assertTrue(mayContinue.await(TIMEOUT_SECS, TimeUnit.SECONDS));
+        });
+    coreUpgradeRequest(
+        busy, UpgradeCoreIndex.COLLECTION_UPGRADE_PARAM, "true", "async", IdUtils.randomId());
+    try {
+      assertTrue(started.await(TIMEOUT_SECS, TimeUnit.SECONDS));
+      SolrException e = expectThrows(SolrException.class, () -> upgradeCollection());
+      assertThat(e.getMessage(), containsString("still running on these cores"));
+      assertThat(e.getMessage(), containsString(busy.getCoreName()));
+      assertEquals(SolrException.ErrorCode.CONFLICT.code, e.code());
+    } finally {
+      mayContinue.countDown();
+    }
+    waitFor(
+        "The core upgrade did not end",
+        () ->
+            Boolean.FALSE.equals(
+                coreUpgradeRequest(busy, "checkOnly", "true").get("upgradeRunning")));
+    upgradeCollection();
+    for (Slice slice : getCollectionState(COLLECTION).getSlices()) {
+      for (Replica replica : slice.getReplicas()) {
+        assertEquals(true, coreUpgradeRequest(replica, "checkOnly", "true").get("indexUpgraded"));
+      }
+    }
+  }
+
+  private static NamedList<Object> coreUpgradeRequest(Replica replica, String... extraParams) {
+    ModifiableSolrParams params = ModifiableSolrParams.of(extraParams);
+    params.set("action", CoreAdminParams.CoreAdminAction.UPGRADEINDEX.toString());
+    params.set("core", replica.getCoreName());
+    try {
+      return cluster
+          .getReplicaJetty(replica)
+          .getSolrClient()
+          .request(
+              new GenericSolrRequest(
+                  SolrRequest.METHOD.GET,
+                  "/admin/cores",
+                  SolrRequest.SolrRequestType.ADMIN,
+                  params));
+    } catch (Exception e) {
+      throw new RuntimeException(e);
     }
   }
 

@@ -291,10 +291,15 @@ public class UpgradeCoreIndexActionTest extends SolrTestCaseJ4 {
     assertEquals(configuredPolicy, currentMergePolicy(core).getClass());
   }
 
-  /** Tells an upgrade that is still running apart from one that failed. */
+  /**
+   * While an upgrade runs, {@code checkOnly} reports it, a second one is rejected, and the merge
+   * policy it relies on can't be taken away. None of that may outlast an upgrade that fails.
+   */
   @Test
-  public void testCheckOnlyReportsRunningUpgrade() throws Exception {
+  public void testRunningUpgrade() throws Exception {
     final String coreName = h.getCore().getName();
+    final Class<?> configuredPolicy = currentMergePolicy(h.getCore()).getClass();
+    toggleMergePolicy(coreName, "enable");
     final SegmentLayout layout = buildThreeSegments(coreName);
     setMinVersionForSegments(
         h.getCore(), Set.of(layout.seg1), Version.fromBits(Version.LATEST.major - 1, 0, 0));
@@ -307,6 +312,11 @@ public class UpgradeCoreIndexActionTest extends SolrTestCaseJ4 {
               protected void beforeReindexPass(SolrCore core, int pass) {
                 try {
                   assertCheckOnly(coreName, false, true);
+                  final SolrException e =
+                      assertThrows(SolrException.class, () -> upgradeIndex(coreName));
+                  assertEquals(SolrException.ErrorCode.CONFLICT.code, e.code());
+                  toggleMergePolicy(coreName, "disable");
+                  assertTrue(currentMergePolicy(core) instanceof LatestVersionMergePolicy);
                 } catch (Exception e) {
                   throw new RuntimeException(e);
                 }
@@ -322,6 +332,7 @@ public class UpgradeCoreIndexActionTest extends SolrTestCaseJ4 {
       UpgradeCoreIndexOp.UPGRADE_CORE_INDEX_FACTORY = UpgradeCoreIndex::new;
     }
     assertCheckOnly(coreName, false, false);
+    assertEquals(configuredPolicy, currentMergePolicy(h.getCore()).getClass());
 
     upgradeIndex(coreName);
     assertCheckOnly(coreName, true, false);

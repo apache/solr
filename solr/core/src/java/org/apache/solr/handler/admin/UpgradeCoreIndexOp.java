@@ -87,9 +87,20 @@ class UpgradeCoreIndexOp implements CoreAdminHandler.CoreAdminOp {
       return;
     }
 
+    final boolean checkOnly = params.getBool("checkOnly", false);
+    if (!checkOnly
+        && it.handler.coreContainer.isZooKeeperAware()
+        && !params.getBool(UpgradeCoreIndex.COLLECTION_UPGRADE_PARAM, false)) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST,
+          "In SolrCloud mode, single cores can't be upgraded. Use the Collections API"
+              + " action=UPGRADEINDEX to upgrade the collection. Only checkOnly=true is supported on"
+              + " a core.");
+    }
+
     final var requestBody = new UpgradeCoreIndexRequestBody();
     requestBody.updateChain = params.get(UpdateParams.UPDATE_CHAIN);
-    requestBody.checkOnly = params.getBool("checkOnly", false);
+    requestBody.checkOnly = checkOnly;
     requestBody.maxPasses = params.getInt("maxPasses");
     final UpgradeCoreIndexResponse response =
         upgradeCoreIndexApi.upgradeCoreIndex(cname, requestBody);
