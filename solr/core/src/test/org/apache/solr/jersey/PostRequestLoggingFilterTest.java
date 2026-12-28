@@ -24,6 +24,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.core.JsonParseException;
+import com.fasterxml.jackson.core.exc.StreamReadException;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.exc.InvalidDefinitionException;
@@ -190,9 +191,20 @@ public class PostRequestLoggingFilterTest extends SolrTestCaseJ4 {
   }
 
   @Test
-  public void testJsonReaderPreservesDefinitionFailures() {
-    // An abstract server-side entity type cannot be repaired by changing the request body.
-    expectThrows(InvalidDefinitionException.class, () -> readJsonBody(Runnable.class, "{}", null));
+  public void testJsonReaderRejectsOutOfRangeNumber() {
+    final var exception =
+        expectThrows(
+            SolrException.class,
+            () ->
+                readJsonBody(
+                    CreateCollectionRequestBody.class,
+                    "{\"name\":\"x\",\"replicationFactor\":99999999999}",
+                    null));
+    assertEquals(400, exception.code());
+    // Jackson reports this as a plain JsonMappingException wrapping a stream read failure
+    assertFalse(exception.getCause() instanceof MismatchedInputException);
+    assertTrue(exception.getCause().getCause() instanceof StreamReadException);
+    assertTrue(exception.getMessage().startsWith("Invalid request body:"));
   }
 
   @Test

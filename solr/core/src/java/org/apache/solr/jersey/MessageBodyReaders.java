@@ -17,8 +17,12 @@
 
 package org.apache.solr.jersey;
 
-import com.fasterxml.jackson.core.JsonParseException;
 import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.exc.StreamConstraintsException;
+import com.fasterxml.jackson.core.exc.StreamReadException;
+import com.fasterxml.jackson.databind.JsonMappingException;
+import com.fasterxml.jackson.databind.exc.InvalidDefinitionException;
 import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.WebApplicationException;
@@ -66,13 +70,30 @@ public class MessageBodyReaders {
         throws IOException, WebApplicationException {
       try {
         return super.readFrom(type, genericType, annotations, mediaType, httpHeaders, entityStream);
-      } catch (JsonParseException | MismatchedInputException exception) {
-        // Definition and output failures are server errors, even when Jackson reports them.
-        throw new SolrException(
-            SolrException.ErrorCode.BAD_REQUEST,
-            "Invalid request body: " + exception.getOriginalMessage(),
-            exception);
+      } catch (InvalidDefinitionException exception) {
+        // A server-side entity type Jackson cannot handle: no request body can fix it.
+        throw exception;
+      } catch (StreamReadException
+          | StreamConstraintsException
+          | MismatchedInputException exception) {
+        throw badRequestBody(exception);
+      } catch (JsonMappingException exception) {
+        // e.g. a number too large for its field, wrapped with the path to that field
+        if (exception.getCause() instanceof StreamReadException
+            || exception.getCause() instanceof StreamConstraintsException) {
+          throw badRequestBody(exception);
+        }
+        throw exception;
       }
+    }
+
+    private static SolrException badRequestBody(JsonProcessingException exception) {
+      final String detail =
+          exception.getOriginalMessage() != null
+              ? exception.getOriginalMessage()
+              : exception.getMessage();
+      return new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST, "Invalid request body: " + detail, exception);
     }
   }
 
