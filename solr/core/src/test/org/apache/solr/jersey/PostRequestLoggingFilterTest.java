@@ -32,6 +32,7 @@ import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ResourceContext;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.MultivaluedHashMap;
+import jakarta.ws.rs.core.Request;
 import jakarta.ws.rs.core.UriInfo;
 import java.io.ByteArrayInputStream;
 import java.lang.annotation.Annotation;
@@ -213,6 +214,7 @@ public class PostRequestLoggingFilterTest extends SolrTestCaseJ4 {
         final var catchAll = (CatchAllExceptionMapper) mapper;
         final var context = mock(ContainerRequestContext.class);
         when(context.getProperty(SOLR_QUERY_RESPONSE)).thenReturn(new SolrQueryResponse());
+        when(context.getRequest()).thenReturn(mock(Request.class));
         catchAll.resourceContext = mock(ResourceContext.class);
         when(catchAll.resourceContext.getResource(ContainerRequestContext.class))
             .thenReturn(context);
