@@ -148,7 +148,11 @@ public interface ReplicationApis {
   @CoreApiParameters
   @Path("/fetch-index")
   @Operation(
-      summary = "Fetch the index from the leader, as the v1 command=fetchindex request does.",
+      summary =
+          "Start fetching the index from the leader without waiting for it to finish. Unlike v1"
+              + " command=fetchindex, there is no 'wait' option and only 'leaderUrl' and"
+              + " 'compression' can be passed; other fetch settings come from the follower's"
+              + " configuration.",
       tags = {"replication"})
   SolrJerseyResponse fetchIndex(FetchIndexRequestBody requestBody) throws Exception;
 

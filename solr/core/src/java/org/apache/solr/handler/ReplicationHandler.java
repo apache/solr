@@ -43,6 +43,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.lang.invoke.MethodHandles;
+import java.net.MalformedURLException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -461,20 +462,45 @@ public class ReplicationHandler extends RequestHandlerBase
   /**
    * Starts an index fetch from the given leader without waiting for it to complete, as the v2
    * fetch-index API does. Progress and outcome are observable through the replication details.
+   * Problems that can be detected up front are thrown instead of only being logged by the fetch.
+   *
+   * @param leaderUrl the leader core URL, or null to use the configured leader
+   * @param compression {@value #INTERNAL}, {@value #EXTERNAL}, or null for none
    */
-  public void fetchIndex(String leaderUrl, Boolean compression) {
+  public void fetchIndex(String leaderUrl, String compression) {
     if (!isFollower && leaderUrl == null) {
       throw new SolrException(
           ErrorCode.BAD_REQUEST, "No follower configured or no 'leaderUrl' specified");
     }
-    final var params = new ModifiableSolrParams();
+    final ModifiableSolrParams params = fetchParams(leaderUrl, compression);
     if (leaderUrl != null) {
-      params.set(LEADER_URL, leaderUrl);
+      try {
+        IndexFetcher.checkLeaderUrlAllowed(core, params.get(LEADER_URL));
+      } catch (MalformedURLException e) {
+        throw new SolrException(ErrorCode.BAD_REQUEST, "Malformed 'leaderUrl' " + leaderUrl, e);
+      }
     }
-    if (compression != null) {
-      params.set(COMPRESSION, String.valueOf(compression));
+    if (isReplicating()) {
+      throw new SolrException(ErrorCode.CONFLICT, "An index fetch is already in progress");
     }
     startFetchThread(params, new IndexFetchResult[1]);
+  }
+
+  /** Builds the fetch params for {@link #fetchIndex}, rejecting an unknown compression value. */
+  static ModifiableSolrParams fetchParams(String leaderUrl, String compression) {
+    if (compression != null && !INTERNAL.equals(compression) && !EXTERNAL.equals(compression)) {
+      throw new SolrException(
+          ErrorCode.BAD_REQUEST,
+          "'" + COMPRESSION + "' must be '" + INTERNAL + "' or '" + EXTERNAL + "'");
+    }
+    final var params = new ModifiableSolrParams();
+    if (leaderUrl != null) {
+      params.set(LEADER_URL, leaderUrl.trim());
+    }
+    if (compression != null) {
+      params.set(COMPRESSION, compression);
+    }
+    return params;
   }
 
   private Thread startFetchThread(SolrParams params, IndexFetchResult[] results) {

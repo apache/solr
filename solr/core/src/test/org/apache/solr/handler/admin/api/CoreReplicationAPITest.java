@@ -153,9 +153,9 @@ public class CoreReplicationAPITest extends SolrTestCaseJ4 {
   public void testFetchIndexDelegatesToHandler() {
     final var body = new FetchIndexRequestBody();
     body.leaderUrl = "http://leader:8983/solr/core";
-    body.compression = true;
+    body.compression = "internal";
     assertNotNull(coreReplicationAPI.fetchIndex(body));
-    verify(mockReplicationHandler).fetchIndex("http://leader:8983/solr/core", Boolean.TRUE);
+    verify(mockReplicationHandler).fetchIndex("http://leader:8983/solr/core", "internal");
   }
 
   @Test
@@ -168,6 +168,7 @@ public class CoreReplicationAPITest extends SolrTestCaseJ4 {
   public void testAbortFetch() {
     when(mockReplicationHandler.abortFetch()).thenReturn(true);
     assertNotNull(coreReplicationAPI.abortFetch());
+    verify(mockReplicationHandler).abortFetch();
   }
 
   @Test

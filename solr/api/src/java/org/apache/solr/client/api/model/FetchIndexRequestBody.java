@@ -17,10 +17,22 @@
 package org.apache.solr.client.api.model;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /** Request body for the v2 replication fetch-index API. */
 public class FetchIndexRequestBody {
-  @JsonProperty public String leaderUrl;
+  @Schema(
+      description =
+          "The leader core URL to fetch from. Defaults to the follower's configured leaderUrl.")
+  @JsonProperty
+  public String leaderUrl;
 
-  @JsonProperty public Boolean compression;
+  @Schema(
+      description =
+          "Compress the index files during the transfer: 'internal' (Solr compresses them) or"
+              + " 'external' (the leader's web server must honor Accept-Encoding: gzip)."
+              + " No compression if omitted.",
+      allowableValues = {"internal", "external"})
+  @JsonProperty
+  public String compression;
 }
