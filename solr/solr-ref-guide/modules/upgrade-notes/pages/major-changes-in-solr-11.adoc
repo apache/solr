@@ -27,6 +27,14 @@ For example, if you are currently using Solr 10.1, you should review changes mad
 
 == API Changes
 
+=== Managed Resources path encoding for `+`
+
+Managed stopwords, synonyms, and other managed child resources no longer run the servlet path through `URLDecoder` a second time.
+Encode a plus sign in a term as `%2B`.
+A literal `+` in the path still means a space.
+Terms or list names that were created earlier by sending `%2B` were stored with a space in the name, so after upgrade `%2B` no longer finds them; look them up with a space (or `%20` / `+`) instead.
+See xref:configuration-guide:managed-resources.adoc[].
+
 === V2 alias and collection snapshot responses
 
 `GET /api/aliases` now returns an object for each alias, containing its `name`, a `collections` array, and a `properties` map.

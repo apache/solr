@@ -252,9 +252,50 @@ public class RestManager {
 
     /** Determines the ManagedResource resourceId from the request path. */
     public static String resolveResourceId(final String path) {
-      String resourceId;
-      resourceId = URLDecoder.decode(path, StandardCharsets.UTF_8);
+      return resolveResourceId(path, null);
+    }
 
+    /** Determines the ManagedResource resourceId from the request. */
+    public static String resolveResourceId(SolrQueryRequest solrRequest) {
+      String rawRequestUri = null;
+      if (solrRequest.getHttpSolrCall() != null && solrRequest.getHttpSolrCall().getReq() != null) {
+        rawRequestUri = solrRequest.getHttpSolrCall().getReq().getRequestURI();
+      }
+      return resolveResourceId(solrRequest.getPath(), rawRequestUri);
+    }
+
+    /**
+     * Resolves the resourceId from {@code path} and optional raw request URI.
+     *
+     * <p>With a raw URI (HTTP), decode that once so {@code %2B} stays {@code +} and a literal
+     * {@code +} still means a space. Without one (e.g. EmbeddedSolrServer), decode {@code path}
+     * once like before.
+     */
+    public static String resolveResourceId(final String path, final String rawRequestUri) {
+      final String servletResourceId = extractResourceIdPath(path);
+
+      if (rawRequestUri != null) {
+        final String rawResourceId = extractRawResourceId(rawRequestUri, servletResourceId);
+        try {
+          final String rawForCompare =
+              URLDecoder.decode(rawResourceId.replace("+", "%2B"), StandardCharsets.UTF_8);
+          if (ensureLeadingSlash(rawForCompare).equals(servletResourceId)) {
+            return ensureLeadingSlash(URLDecoder.decode(rawResourceId, StandardCharsets.UTF_8));
+          }
+        } catch (IllegalArgumentException ignored) {
+        }
+        return servletResourceId;
+      }
+
+      try {
+        return ensureLeadingSlash(URLDecoder.decode(servletResourceId, StandardCharsets.UTF_8));
+      } catch (IllegalArgumentException e) {
+        return servletResourceId;
+      }
+    }
+
+    private static String extractResourceIdPath(String path) {
+      String resourceId = path;
       int at = resourceId.indexOf("/schema");
       if (at == -1) {
         at = resourceId.indexOf("/config");
@@ -262,11 +303,48 @@ public class RestManager {
       if (at > 0) {
         resourceId = resourceId.substring(at);
       }
+      return ensureLeadingSlash(resourceId);
+    }
 
-      // all resources are registered with the leading slash
-      if (!resourceId.startsWith("/")) resourceId = "/" + resourceId;
+    /** Last N segments of the raw URI, matching the servlet resource path segment count. */
+    private static String extractRawResourceId(String rawRequestUri, String servletResourceId) {
+      String raw = rawRequestUri;
+      int queryAt = raw.indexOf('?');
+      if (queryAt >= 0) {
+        raw = raw.substring(0, queryAt);
+      }
 
-      return resourceId;
+      final int servletSegments = countPathSegments(servletResourceId);
+      if (servletSegments == 0) {
+        return extractResourceIdPath(raw);
+      }
+
+      String[] rawParts = raw.split("/", -1);
+      List<String> nonEmpty = new ArrayList<>();
+      for (String part : rawParts) {
+        if (!part.isEmpty()) {
+          nonEmpty.add(part);
+        }
+      }
+      if (nonEmpty.size() < servletSegments) {
+        return extractResourceIdPath(raw);
+      }
+      List<String> suffix = nonEmpty.subList(nonEmpty.size() - servletSegments, nonEmpty.size());
+      return "/" + String.join("/", suffix);
+    }
+
+    private static int countPathSegments(String path) {
+      int count = 0;
+      for (String part : path.split("/", -1)) {
+        if (!part.isEmpty()) {
+          count++;
+        }
+      }
+      return count;
+    }
+
+    private static String ensureLeadingSlash(String path) {
+      return path.startsWith("/") ? path : "/" + path;
     }
 
     protected ManagedResource managedResource;
@@ -281,7 +359,7 @@ public class RestManager {
     public void doInit(SolrQueryRequest solrRequest, SolrQueryResponse solrResponse) {
       super.doInit(solrRequest, solrResponse);
 
-      final String resourceId = resolveResourceId(solrRequest.getPath());
+      final String resourceId = resolveResourceId(solrRequest);
       managedResource = restManager.getManagedResourceOrNull(resourceId);
       if (managedResource == null) {
         int lastSlashAt;
@@ -469,7 +547,7 @@ public class RestManager {
     @Override
     public synchronized void doPut(BaseSolrResource endpoint, Object json) {
       if (json instanceof Map) {
-        String resourceId = ManagedEndpoint.resolveResourceId(endpoint.getSolrRequest().getPath());
+        String resourceId = ManagedEndpoint.resolveResourceId(endpoint.getSolrRequest());
         Map<String, String> info = (Map<String, String>) json;
         info.put("resourceId", resourceId);
         storeManagedData(applyUpdatesToManagedData(json));
@@ -523,7 +601,7 @@ public class RestManager {
     public void doGet(BaseSolrResource endpoint, String childId) {
 
       // filter results by /schema or /config
-      String path = ManagedEndpoint.resolveResourceId(endpoint.getSolrRequest().getPath());
+      String path = ManagedEndpoint.resolveResourceId(endpoint.getSolrRequest());
       Matcher resourceIdMatcher = resourceIdRegex.matcher(path);
       if (!resourceIdMatcher.matches()) {
         // extremely unlikely but didn't want to squelch it either
