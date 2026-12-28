@@ -23,11 +23,13 @@ import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
 import java.time.Duration;
+import java.util.Map;
 import java.util.function.Consumer;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.NodeApi;
+import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.util.TimeOut;
 
@@ -74,5 +76,18 @@ final class CoreAdminAsyncTestUtil {
     assertEquals(status, asyncError.code());
     assertEquals("notfound", new NodeApi.GetCommandStatus(id).process(nodeClient).status);
     setAsync.accept(null);
+  }
+
+  /** Asserts that an old command-style v2 request at {@code POST /cores/{coreName}} is gone. */
+  static void assertRemovedCommand(
+      SolrClient client, String coreName, String command, Map<String, String> arguments) {
+    final var request =
+        new V2Request.Builder("/cores/" + coreName)
+            .withMethod(SolrRequest.METHOD.POST)
+            .withPayload(Map.of(command, arguments))
+            .build();
+    final var error = expectThrows(RemoteSolrException.class, () -> request.process(client));
+    // No command API remains at POST /cores/{coreName}.
+    assertEquals(command, 405, error.code());
   }
 }

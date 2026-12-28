@@ -33,7 +33,9 @@ import org.junit.BeforeClass;
 import org.junit.ClassRule;
 import org.junit.Test;
 
-/** Tests how the SolrCloud-only core recovery and election APIs behave in standalone mode. */
+/**
+ * Tests how the SolrCloud-only core buffer, recovery and election APIs behave in standalone mode.
+ */
 public class CoreV2StandaloneTest extends SolrTestCase {
 
   private static final String CORE_NAME = "standaloneCore";
@@ -57,16 +59,29 @@ public class CoreV2StandaloneTest extends SolrTestCase {
     syncAsync.setAsync("standalone-sync");
     final var rejoinAsync = new CoresApi.RejoinLeaderElection(CORE_NAME);
     rejoinAsync.setAsync("standalone-rejoin");
+    final var recoverAsync = new CoresApi.RequestCoreRecovery(CORE_NAME);
+    recoverAsync.setAsync("standalone-recovery");
+    final var prepare = new CoresApi.PrepareCoreRecovery(CORE_NAME);
+    prepare.setCoreNodeName("core_node1");
+    prepare.setState("active");
+    final var prepareAsync = new CoresApi.PrepareCoreRecovery(CORE_NAME);
+    prepareAsync.setCoreNodeName("core_node1");
+    prepareAsync.setState("active");
+    prepareAsync.setAsync("standalone-preparation");
     final List<SolrRequest<?>> requests =
         List.of(
             new CoresApi.RequestBufferUpdates(CORE_NAME),
             new CoresApi.RequestApplyCoreUpdates(CORE_NAME),
             new CoresApi.RequestSyncShard(CORE_NAME),
             new CoresApi.RejoinLeaderElection(CORE_NAME),
+            new CoresApi.RequestCoreRecovery(CORE_NAME),
+            prepare,
             bufferAsync,
             applyAsync,
             syncAsync,
             rejoinAsync,
+            recoverAsync,
+            prepareAsync,
             v1("REQUESTBUFFERUPDATES", "name"),
             v1("REQUESTAPPLYUPDATES", "name"),
             v1("REQUESTSYNCSHARD", "core"));
@@ -79,7 +94,13 @@ public class CoreV2StandaloneTest extends SolrTestCase {
     }
     // Rejected before submission, so no task was queued.
     for (String id :
-        List.of("standalone-buffer", "standalone-apply", "standalone-sync", "standalone-rejoin")) {
+        List.of(
+            "standalone-buffer",
+            "standalone-apply",
+            "standalone-sync",
+            "standalone-rejoin",
+            "standalone-recovery",
+            "standalone-preparation")) {
       assertEquals(
           id,
           "notfound",
