@@ -53,7 +53,6 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -70,6 +69,7 @@ import org.apache.solr.common.cloud.ClusterState;
 import org.apache.solr.common.cloud.DocCollection;
 import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.cloud.Slice;
+import org.apache.solr.common.util.ExecutorUtil;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.embedded.JettySolrRunner;
@@ -296,7 +296,7 @@ public class LeaderReplayReadinessTest extends SolrCloudTestCase {
     boolean realGateHeldAtCompletion = false;
     boolean realReplayFinishedBeforeRequest = false;
     startupExecutor =
-        Executors.newFixedThreadPool(
+        ExecutorUtil.newMDCAwareFixedThreadPool(
             2,
             r -> {
               Thread t = new Thread(r, "leader-replay-diagnostic-startup");
@@ -1178,7 +1178,7 @@ public class LeaderReplayReadinessTest extends SolrCloudTestCase {
     void arriving(HttpServletRequest request, String probeHeader) {
       int seq = sequence.incrementAndGet();
       long now = System.nanoTime();
-      Map<String, String> params = Collections.emptyMap();
+      Map<String, String> params = Map.of();
       boolean probe = probeHeader != null && !probeHeader.isEmpty();
       Map<String, Object> snapshot = snapshot(probe ? "probe-arrival" : "real-arrival");
       PendingEvent pendingEvent =

@@ -22,7 +22,6 @@ import static org.mockito.Mockito.when;
 
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -35,6 +34,8 @@ import org.apache.solr.client.solrj.request.CoreAdminRequest.WaitForState;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.cloud.ZkController;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.common.util.ExecutorUtil;
+import org.apache.solr.common.util.SolrNamedThreadFactory;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.handler.admin.CoreAdminHandler;
 import org.apache.solr.request.SolrQueryRequestBase;
@@ -109,7 +110,8 @@ public class PrepareRecoveryReaderCloseTest extends SolrCloudTestCase {
       final var cancelled = new AtomicBoolean();
       final var checks = new AtomicInteger();
       final var checkedAgain = new CountDownLatch(1);
-      final var executor = Executors.newSingleThreadExecutor();
+      final var executor =
+          ExecutorUtil.newMDCAwareSingleThreadExecutor(new SolrNamedThreadFactory("reader-cancel"));
       try {
         final var future =
             executor.submit(
@@ -149,7 +151,8 @@ public class PrepareRecoveryReaderCloseTest extends SolrCloudTestCase {
       final var match = new AtomicBoolean();
       final var checks = new AtomicInteger();
       final var checkedAgain = new CountDownLatch(1);
-      final var executor = Executors.newSingleThreadExecutor();
+      final var executor =
+          ExecutorUtil.newMDCAwareSingleThreadExecutor(new SolrNamedThreadFactory("reader-match"));
       try {
         final var future =
             executor.submit(
@@ -199,7 +202,8 @@ public class PrepareRecoveryReaderCloseTest extends SolrCloudTestCase {
       final var fail = new AtomicBoolean();
       final var firstFailure = new AtomicBoolean();
       final var checkedAfterFailure = new CountDownLatch(1);
-      final var executor = Executors.newSingleThreadExecutor();
+      final var executor =
+          ExecutorUtil.newMDCAwareSingleThreadExecutor(new SolrNamedThreadFactory("reader-error"));
       try {
         final var future =
             executor.submit(
