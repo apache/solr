@@ -29,6 +29,7 @@ import org.apache.lucene.index.LeafReaderContext;
 import org.apache.lucene.search.Sort;
 import org.apache.solr.common.IteratorWriter;
 import org.apache.solr.common.MapWriter;
+import org.apache.solr.common.PushWriter;
 import org.apache.solr.common.util.ExecutorUtil;
 import org.apache.solr.common.util.SolrNamedThreadFactory;
 import org.apache.solr.request.SolrQueryRequest;
@@ -54,16 +55,24 @@ public class ExportVariantWriter extends ExportWriter {
     DOC_QUEUE_1K,
     /** A blocking queue of single documents, with room for as many as one buffer holds. */
     DOC_QUEUE_30K,
+    /** Reuse one slot per queued document plus one in each thread. */
+    DOC_QUEUE_30K_RECYCLED,
+    /** Same number of reusable document slots as production. */
+    BATCH_QUEUE_TWO,
+    /** Smaller batches with roughly 60,000 reusable slots in total. */
+    BATCH_128,
+    BATCH_1024,
+    BATCH_4096,
     /** A blocking queue with room for one batch, and a second queue that recycles batches. */
     BATCH_QUEUE,
     /**
      * Like {@link #BATCH_QUEUE}, but the writing thread first loads the {@code fl} values of the
      * whole batch in index order, and then writes the batch in sort order.
      */
-    BATCH_QUEUE_INDEX_ORDER
+    BATCH_QUEUE_INDEX_ORDER,
+    /** Skip preloading when the batch already follows index order. */
+    BATCH_QUEUE_ADAPTIVE
   }
-
-  private static final int QUEUED_BATCHES = 1;
 
   private final Variant variant;
 
@@ -80,6 +89,12 @@ public class ExportVariantWriter extends ExportWriter {
         prepared.solrMetricsContext,
         prepared.metricsPath);
     this.variant = variant;
+  }
+
+  @Override
+  protected void writeException(Exception e, PushWriter writer, boolean logException)
+      throws IOException {
+    throw new IOException("Export failed", e);
   }
 
   @Override
@@ -103,10 +118,17 @@ public class ExportVariantWriter extends ExportWriter {
           writeDoc(doc, leaves, out);
         }
       }
-      case DOC_QUEUE_1K -> writeFromDocQueue(1024, docs, proto, leaves, out);
-      case DOC_QUEUE_30K -> writeFromDocQueue(batchSize, docs, proto, leaves, out);
-      case BATCH_QUEUE -> writeFromBatchQueue(false, docs, proto, leaves, out);
-      case BATCH_QUEUE_INDEX_ORDER -> writeFromBatchQueue(true, docs, proto, leaves, out);
+      case DOC_QUEUE_1K, DOC_QUEUE_30K, DOC_QUEUE_30K_RECYCLED ->
+          writeFromDocQueue(
+              variant == Variant.DOC_QUEUE_1K ? 1024 : batchSize, docs, proto, leaves, out);
+      case BATCH_128,
+          BATCH_1024,
+          BATCH_4096,
+          BATCH_QUEUE_TWO,
+          BATCH_QUEUE,
+          BATCH_QUEUE_INDEX_ORDER,
+          BATCH_QUEUE_ADAPTIVE ->
+          writeFromBatchQueue(docs, proto, leaves, out);
       default -> throw new IllegalStateException("Unexpected variant " + variant);
     }
   }
@@ -124,12 +146,19 @@ public class ExportVariantWriter extends ExportWriter {
       IteratorWriter.ItemWriter out)
       throws IOException {
     ArrayBlockingQueue<SortDoc> queue = new ArrayBlockingQueue<>(capacity);
+    ArrayBlockingQueue<SortDoc> free =
+        variant == Variant.DOC_QUEUE_30K_RECYCLED ? new ArrayBlockingQueue<>(capacity + 2) : null;
+    if (free != null) {
+      for (int i = 0; i < capacity + 2; i++) {
+        free.add(proto.copy());
+      }
+    }
     SortDoc end = proto.copy();
     runWithReader(
         () -> {
           for (SortDoc doc = docs.next(); doc != null; doc = docs.next()) {
             // the iterator reuses its documents
-            SortDoc copy = proto.copy();
+            SortDoc copy = free == null ? proto.copy() : free.take();
             copy.setValues(doc);
             queue.put(copy);
           }
@@ -138,40 +167,58 @@ public class ExportVariantWriter extends ExportWriter {
         reader -> {
           for (SortDoc doc = take(queue, reader); doc != end; doc = take(queue, reader)) {
             writeDoc(doc, leaves, out);
+            if (free != null) {
+              free.add(doc);
+            }
           }
         });
   }
 
   private void writeFromBatchQueue(
-      boolean indexOrder,
       MergeIterator docs,
       SortDoc proto,
       List<LeafReaderContext> leaves,
       IteratorWriter.ItemWriter out)
       throws IOException {
-    // each thread also holds one batch
-    int batches = QUEUED_BATCHES + 2;
-    ArrayBlockingQueue<Batch> full = new ArrayBlockingQueue<>(QUEUED_BATCHES);
+    int targetSize =
+        switch (variant) {
+          case BATCH_128 -> 128;
+          case BATCH_1024 -> 1024;
+          case BATCH_4096 -> 4096;
+          default -> batchSize;
+        };
+    int batches =
+        switch (variant) {
+          case BATCH_QUEUE_TWO -> 2;
+          case BATCH_128, BATCH_1024, BATCH_4096 -> Math.round(2f * batchSize / targetSize);
+          default -> 3;
+        };
+    // Two batches can overlap filling and writing, but have no spare batch for read-ahead.
+    ArrayBlockingQueue<Batch> full = new ArrayBlockingQueue<>(Math.max(1, batches - 2));
     ArrayBlockingQueue<Batch> empty = new ArrayBlockingQueue<>(batches);
-    int size = Math.min(batchSize, totalHits);
+    int size = Math.min(targetSize, totalHits);
     for (int i = 0; i < batches; i++) {
       empty.add(new Batch(size, proto));
     }
     runWithReader(
         () -> {
-          Batch batch;
-          do {
-            batch = empty.take();
+          while (true) {
+            Batch batch = empty.take();
             batch.fill(docs);
+            boolean last = batch.isLast();
             full.put(batch);
-          } while (!batch.isLast());
+            if (last) return;
+          }
         },
         reader -> {
-          LoadedDoc[] loaded = indexOrder ? new LoadedDoc[size] : null;
-          Batch batch;
-          do {
-            batch = take(full, reader);
+          LoadedDoc[] loaded = null;
+          while (true) {
+            Batch batch = take(full, reader);
+            boolean indexOrder =
+                variant == Variant.BATCH_QUEUE_INDEX_ORDER
+                    || (variant == Variant.BATCH_QUEUE_ADAPTIVE && !batch.inIndexOrder());
             if (indexOrder) {
+              if (loaded == null) loaded = new LoadedDoc[size];
               load(batch, loaded, leaves);
             }
             for (int i = 0; i < batch.count; i++) {
@@ -181,8 +228,9 @@ public class ExportVariantWriter extends ExportWriter {
                 writeDoc(batch.docs[i], leaves, out);
               }
             }
+            if (batch.isLast()) return;
             empty.add(batch);
-          } while (!batch.isLast());
+          }
         });
   }
 
@@ -253,6 +301,7 @@ public class ExportVariantWriter extends ExportWriter {
     }
   }
 
+  /** Reusable sort documents owned by one thread at a time. */
   private static final class Batch {
     final SortDoc[] docs;
     int count;
@@ -273,6 +322,16 @@ public class ExportVariantWriter extends ExportWriter {
         }
         docs[count++].setValues(doc);
       }
+    }
+
+    boolean inIndexOrder() {
+      int previous = -1;
+      for (int i = 0; i < count; i++) {
+        int current = docs[i].docBase + docs[i].docId;
+        if (current < previous) return false;
+        previous = current;
+      }
+      return true;
     }
 
     boolean isLast() {

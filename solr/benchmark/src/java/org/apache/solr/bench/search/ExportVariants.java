@@ -26,19 +26,23 @@ import static org.apache.solr.bench.generators.SourceDSL.strings;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.lang.management.ManagementFactory;
+import java.lang.management.MemoryMXBean;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
-import org.apache.commons.io.file.PathUtils;
+import java.util.concurrent.locks.LockSupport;
+import java.util.zip.CRC32C;
 import org.apache.solr.bench.Docs;
 import org.apache.solr.bench.SolrBenchState;
 import org.apache.solr.client.solrj.embedded.EmbeddedSolrServer;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.util.EnvUtils;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.NodeConfig;
 import org.apache.solr.core.SolrCore;
@@ -105,6 +109,16 @@ public class ExportVariants {
     }
   }
 
+  /**
+   * Use -p client=RATE_20_MB for backpressure or -p client=HEAP for untimed live-heap diagnostics.
+   */
+  public enum Client {
+    FAST,
+    RATE_20_MB,
+    HEAP
+  }
+
+  /** One shared index per size and a fresh request for each measured export. */
   @State(Scope.Benchmark)
   public static class BenchState {
 
@@ -112,6 +126,9 @@ public class ExportVariants {
     private static final long DATA_SEED = 42;
 
     @Param public Variant variant;
+
+    @Param("FAST")
+    public Client client;
 
     @Param public Workload workload;
 
@@ -122,15 +139,20 @@ public class ExportVariants {
     private SolrCore core;
     private SolrQueryRequest request;
     private ExportVariantWriter writer;
+    private long expectedBytes;
+    private long expectedChecksum;
+    private long firstWriteNanos;
 
     @Setup(Level.Trial)
     public void openCore() throws Exception {
-      Path workDir = Path.of(System.getProperty("workBaseDir", "build/work")).toAbsolutePath();
+      Path workDir = Path.of(EnvUtils.getProperty("workBaseDir", "build/work")).toAbsolutePath();
+      if (numDocs <= 0) throw new IllegalArgumentException("numDocs must be positive");
       Path home = workDir.resolve("export-" + numDocs);
       Path complete = home.resolve("index-complete");
       boolean build = !Files.exists(complete);
       if (build && Files.exists(home)) {
-        PathUtils.deleteDirectory(home);
+        throw new IOException(
+            "Refusing to overwrite an incomplete or unrelated directory: " + home);
       }
       Files.createDirectories(home);
 
@@ -141,6 +163,7 @@ public class ExportVariants {
                   .setConfigSetBaseDirectory(
                       SolrBenchState.getFile("src/resources/configs").toAbsolutePath().toString())
                   .build());
+      container.assertPathAllowed(home);
       container.load();
       if (build) {
         container.create(CORE, Map.of("configSet", "cloud-minimal"));
@@ -156,6 +179,22 @@ public class ExportVariants {
             log("exporting from " + searcher.getTopReaderContext().leaves().size() + " segments");
             return null;
           });
+      if (workload != null) {
+        reference();
+      }
+    }
+
+    /** Establish the expected production response outside the timed operation. */
+    void reference() throws Exception {
+      prepareExport(Variant.DOUBLE_BUFFER);
+      try {
+        CountingOutputStream reference = write(OutputStream.nullOutputStream());
+        expectedBytes = reference.count;
+        expectedChecksum = reference.checksum.getValue();
+        if (expectedBytes == 0) throw new IOException("Empty reference export");
+      } finally {
+        finishExport();
+      }
     }
 
     // Not parallel, so that the documents are always the same and in the same order
@@ -193,6 +232,10 @@ public class ExportVariants {
     /** Runs the query, which is not part of the measurement. */
     @Setup(Level.Invocation)
     public void prepareExport() throws Exception {
+      prepareExport(variant);
+    }
+
+    private void prepareExport(Variant selected) throws Exception {
       ModifiableSolrParams params = new ModifiableSolrParams();
       params.set(CommonParams.Q, "*:*");
       params.set(CommonParams.SORT, workload.sort);
@@ -206,11 +249,15 @@ public class ExportVariants {
         throw response.getException();
       }
       ExportWriter prepared = (ExportWriter) response.getValues().get("filestream");
-      writer = new ExportVariantWriter(prepared, CommonParams.JAVABIN, variant);
+      writer = new ExportVariantWriter(prepared, CommonParams.JAVABIN, selected);
     }
 
     @TearDown(Level.Invocation)
     public void finishExport() {
+      if (firstWriteNanos > 0) {
+        log("firstWriteNanos=" + firstWriteNanos);
+        firstWriteNanos = 0;
+      }
       SolrRequestInfo.clearRequestInfo();
       request.close();
     }
@@ -220,21 +267,34 @@ public class ExportVariants {
       if (core != null) {
         core.close();
       }
-      container.shutdown();
+      if (container != null) container.shutdown();
     }
 
     /** Writes the prepared export and returns the number of bytes. */
     public long export(OutputStream out) throws IOException {
+      CountingOutputStream counting = write(out);
+      if (counting.count != expectedBytes || counting.checksum.getValue() != expectedChecksum) {
+        throw new IOException("Output differs from production for " + workload + " " + variant);
+      }
+      firstWriteNanos = counting.firstWriteNanos;
+      return counting.count;
+    }
+
+    private CountingOutputStream write(OutputStream out) throws IOException {
       CountingOutputStream counting = new CountingOutputStream(out);
       try (ExportVariantWriter w = writer) {
         w.write(counting);
       }
-      return counting.count;
+      return counting;
     }
   }
 
+  /** Validate serialized bytes and time the first write to the client. */
   private static final class CountingOutputStream extends OutputStream {
     private final OutputStream delegate;
+    private final CRC32C checksum = new CRC32C();
+    private final long start = System.nanoTime();
+    private long firstWriteNanos;
     private long count;
 
     CountingOutputStream(OutputStream delegate) {
@@ -243,19 +303,71 @@ public class ExportVariants {
 
     @Override
     public void write(int b) throws IOException {
+      if (count == 0) firstWriteNanos = System.nanoTime() - start;
+      checksum.update(b);
       count++;
       delegate.write(b);
     }
 
     @Override
     public void write(byte[] b, int off, int len) throws IOException {
+      if (count == 0 && len > 0) firstWriteNanos = System.nanoTime() - start;
+      checksum.update(b, off, len);
       count += len;
       delegate.write(b, off, len);
     }
   }
 
+  /** Pace output against a cumulative byte budget, or pause to sample live heap separately. */
+  private static final class DiagnosticClient extends OutputStream {
+    private final Client mode;
+    private final long length;
+    private final long start = System.nanoTime();
+    private long bytes;
+    private int quarter = 1;
+
+    DiagnosticClient(Client mode, long length) {
+      this.mode = mode;
+      this.length = length;
+    }
+
+    @Override
+    public void write(int b) throws IOException {
+      accept(1);
+    }
+
+    @Override
+    public void write(byte[] b, int off, int len) throws IOException {
+      accept(len);
+    }
+
+    private void accept(int len) throws IOException {
+      bytes += len;
+      if (mode == Client.RATE_20_MB) {
+        waitUntil(start + bytes * 50);
+      } else if (quarter <= 3 && bytes >= length * quarter / 4) {
+        // Give the producer time to fill all available buffers while the client is stalled.
+        waitUntil(System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500));
+        MemoryMXBean memory = ManagementFactory.getMemoryMXBean();
+        memory.gc();
+        log("quarter=" + quarter++ + " liveBytes=" + memory.getHeapMemoryUsage().getUsed());
+      }
+    }
+
+    private static void waitUntil(long deadline) throws IOException {
+      long remaining;
+      while ((remaining = deadline - System.nanoTime()) > 0) {
+        if (Thread.currentThread().isInterrupted()) throw new IOException("Client interrupted");
+        LockSupport.parkNanos(remaining);
+      }
+    }
+  }
+
   @Benchmark
   public long export(BenchState state) throws IOException {
-    return state.export(OutputStream.nullOutputStream());
+    return state.export(
+        state.client == Client.FAST
+            ? OutputStream.nullOutputStream()
+            : new DiagnosticClient(state.client, state.expectedBytes));
   }
 }

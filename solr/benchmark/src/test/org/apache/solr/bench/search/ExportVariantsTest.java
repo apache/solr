@@ -31,17 +31,22 @@ public class ExportVariantsTest extends SolrTestCase {
   @Test
   public void testVariantsWriteTheSameBytes() throws Exception {
     System.setProperty("workBaseDir", createTempDir("work").toString());
-    // the second size is exactly one batch
-    for (int numDocs : new int[] {atLeast(100), 30_000}) {
+    // Include a partial batch after recycling all three buffers.
+    for (int numDocs : new int[] {atLeast(100), 30_000, 30_001, 60_000, 90_001}) {
       ExportVariants.BenchState state = new ExportVariants.BenchState();
       state.numDocs = numDocs;
       try {
         state.openCore();
         for (Workload workload : Workload.values()) {
+          if (numDocs >= 30_000 && numDocs < 90_001 && workload != Workload.RANDOM_SORT_4_FIELDS) {
+            continue;
+          }
           state.workload = workload;
+          state.reference();
           byte[] expected = export(state, Variant.DOUBLE_BUFFER);
           assertEquals(numDocs, countDocs(expected));
           for (Variant variant : Variant.values()) {
+            if (variant == Variant.DOUBLE_BUFFER) continue;
             assertArrayEquals(workload + " " + variant, expected, export(state, variant));
           }
         }
