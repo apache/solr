@@ -1,0 +1,9 @@
+title: >
+  SolrCloud configset uploads with cleanup enabled now keep files added under
+  a previously empty ZooKeeper node.
+type: fixed
+authors:
+  - name: Nick Shanin
+links:
+  - name: SOLR-18790
+    url: https://issues.apache.org/jira/browse/SOLR-18790
