@@ -19,6 +19,7 @@ package org.apache.solr.client.api.endpoint;
 import static org.apache.solr.client.api.util.Constants.GENERIC_ENTITY_PROPERTY;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.extensions.Extension;
 import io.swagger.v3.oas.annotations.extensions.ExtensionProperty;
 import io.swagger.v3.oas.annotations.parameters.RequestBody;
@@ -45,7 +46,9 @@ public interface DebugDumpApi {
       summary = "Dump a POST request's parameters, content and context.",
       tags = {"cores"})
   DebugDumpResponse dumpPostRequest(
-      @RequestBody(
+      @Parameter(required = true)
+          @RequestBody(
+              required = true,
               extensions = {
                 @Extension(
                     properties = {
@@ -61,7 +64,9 @@ public interface DebugDumpApi {
       summary = "Dump a PUT request's parameters, content and context.",
       tags = {"cores"})
   DebugDumpResponse dumpPutRequest(
-      @RequestBody(
+      @Parameter(required = true)
+          @RequestBody(
+              required = true,
               extensions = {
                 @Extension(
                     properties = {
