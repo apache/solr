@@ -105,26 +105,24 @@ public class V2ApiIntegrationTest extends SolrCloudTestCase {
 
   @Test
   public void testUnparseableRequestBody() {
-    // A JSON body whose values cannot be converted to the request-body field types (here a
-    // string where an integer is required) is a client error and must be answered with a 400,
-    // not a 500.
-    String unparseablePayload = "{\"name\": \"unparseable-body\", \"replicationFactor\": \"abc\"}";
-    for (ResponseParser parser :
-        List.of(
-            new XMLResponseParser(), new JavaBinResponseParser(), new JsonMapResponseParser())) {
-      final var exception = testException(parser, 400, "/collections", unparseablePayload);
-      assertThat(exception.getMessage(), containsString("Invalid request body:"));
-      assertThat(exception.getMessage(), containsString("abc"));
-    }
+    assertBadRequestBody("{\"name\": \"unparseable-body\", \"replicationFactor\": \"abc\"}", "abc");
   }
 
   @Test
   public void testMalformedJsonRequestBody() {
+    assertBadRequestBody("{\"name\":");
+  }
+
+  /** Posts the body to create-collection with each response parser and expects a 400. */
+  private void assertBadRequestBody(String payload, String... expectedInMessage) {
     for (ResponseParser parser :
         List.of(
             new XMLResponseParser(), new JavaBinResponseParser(), new JsonMapResponseParser())) {
-      final var exception = testException(parser, 400, "/collections", "{\"name\":");
+      final var exception = testException(parser, 400, "/collections", payload);
       assertThat(exception.getMessage(), containsString("Invalid request body:"));
+      for (String expected : expectedInMessage) {
+        assertThat(exception.getMessage(), containsString(expected));
+      }
     }
   }
 

@@ -168,24 +168,13 @@ public class PostRequestLoggingFilterTest extends SolrTestCaseJ4 {
 
   @Test
   public void testJsonReaderRejectsMalformedSyntax() {
-    final var exception =
-        expectThrows(
-            SolrException.class,
-            () -> readJsonBody(CreateCollectionRequestBody.class, "{\"name\":", null));
-    assertEquals(400, exception.code());
+    final var exception = assertBadRequestBody("{\"name\":");
     assertTrue(exception.getCause() instanceof JsonParseException);
-    assertTrue(exception.getMessage().startsWith("Invalid request body:"));
   }
 
   @Test
   public void testJsonReaderRejectsWrongFieldType() {
-    final var exception =
-        expectThrows(
-            SolrException.class,
-            () ->
-                readJsonBody(
-                    CreateCollectionRequestBody.class, "{\"replicationFactor\":\"abc\"}", null));
-    assertEquals(400, exception.code());
+    final var exception = assertBadRequestBody("{\"replicationFactor\":\"abc\"}");
     assertTrue(exception.getCause() instanceof MismatchedInputException);
     assertTrue(exception.getMessage().contains("abc"));
   }
@@ -193,18 +182,20 @@ public class PostRequestLoggingFilterTest extends SolrTestCaseJ4 {
   @Test
   public void testJsonReaderRejectsOutOfRangeNumber() {
     final var exception =
-        expectThrows(
-            SolrException.class,
-            () ->
-                readJsonBody(
-                    CreateCollectionRequestBody.class,
-                    "{\"name\":\"x\",\"replicationFactor\":99999999999}",
-                    null));
-    assertEquals(400, exception.code());
+        assertBadRequestBody("{\"name\":\"x\",\"replicationFactor\":99999999999}");
     // Jackson reports this as a plain JsonMappingException wrapping a stream read failure
     assertFalse(exception.getCause() instanceof MismatchedInputException);
     assertTrue(exception.getCause().getCause() instanceof StreamReadException);
+  }
+
+  /** Reads the JSON as a create-collection body and checks it is rejected as a bad request. */
+  private SolrException assertBadRequestBody(String json) {
+    final var exception =
+        expectThrows(
+            SolrException.class, () -> readJsonBody(CreateCollectionRequestBody.class, json, null));
+    assertEquals(400, exception.code());
     assertTrue(exception.getMessage().startsWith("Invalid request body:"));
+    return exception;
   }
 
   @Test

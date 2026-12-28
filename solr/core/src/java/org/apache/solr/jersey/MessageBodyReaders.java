@@ -70,21 +70,27 @@ public class MessageBodyReaders {
         throws IOException, WebApplicationException {
       try {
         return super.readFrom(type, genericType, annotations, mediaType, httpHeaders, entityStream);
-      } catch (InvalidDefinitionException exception) {
-        // A server-side entity type Jackson cannot handle: no request body can fix it.
-        throw exception;
-      } catch (StreamReadException
-          | StreamConstraintsException
-          | MismatchedInputException exception) {
-        throw badRequestBody(exception);
-      } catch (JsonMappingException exception) {
-        // e.g. a number too large for its field, wrapped with the path to that field
-        if (exception.getCause() instanceof StreamReadException
-            || exception.getCause() instanceof StreamConstraintsException) {
+      } catch (JsonProcessingException exception) {
+        if (isClientError(exception)) {
           throw badRequestBody(exception);
         }
         throw exception;
       }
+    }
+
+    /**
+     * Whether a Jackson failure was caused by the request body rather than the server: unreadable
+     * or oversized input, a value of the wrong type, or a mapping failure wrapping one of these
+     * (e.g. a number too large for its field). {@link InvalidDefinitionException} is never one.
+     */
+    private static boolean isClientError(Throwable t) {
+      if (t instanceof InvalidDefinitionException) {
+        return false;
+      }
+      return t instanceof StreamReadException
+          || t instanceof StreamConstraintsException
+          || t instanceof MismatchedInputException
+          || (t instanceof JsonMappingException && isClientError(t.getCause()));
     }
 
     private static SolrException badRequestBody(JsonProcessingException exception) {
