@@ -1,7 +1,8 @@
 title: >-
-  Add generated clients for the v2 node role listings. A role with no modes
-  now returns an empty object. Listing assignments in standalone mode now
-  returns HTTP 400 instead of 500.
+  Add generated clients for the two v2 node role listings. Both listings
+  ignore echoParams and always include the JSON response header. A role
+  with no modes now returns an empty object. Listing assignments in
+  standalone mode now returns HTTP 400 instead of 500.
 type: changed
 authors:
   - name: Nick Shanin

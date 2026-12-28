@@ -2998,37 +2998,29 @@ public class SolrCore implements SolrInfoBean, Closeable {
       responseHeader.add("handler", handler.getName());
     }
 
-    var echoed = getResponseHeaderParams(req);
-    if (echoed != null) {
-      responseHeader.add("params", echoed);
+    // Values for echoParams... false/true/all or false/explicit/all ???
+    String ep = params.get(CommonParams.HEADER_ECHO_PARAMS, null);
+    if (ep != null) {
+      EchoParamStyle echoParams = EchoParamStyle.get(ep);
+      if (echoParams == null) {
+        throw new SolrException(
+            ErrorCode.BAD_REQUEST,
+            "Invalid value '"
+                + ep
+                + "' for "
+                + CommonParams.HEADER_ECHO_PARAMS
+                + " parameter, use '"
+                + EchoParamStyle.EXPLICIT
+                + "' or '"
+                + EchoParamStyle.ALL
+                + "'");
+      }
+      if (echoParams == EchoParamStyle.EXPLICIT) {
+        responseHeader.add("params", new SimpleOrderedMap<>(req.getOriginalParams()));
+      } else if (echoParams == EchoParamStyle.ALL) {
+        responseHeader.add("params", new SimpleOrderedMap<>(req.getParams()));
+      }
     }
-  }
-
-  /** Select parameters for a response header, or return null when echoing is disabled. */
-  public static SimpleOrderedMap<Object> getResponseHeaderParams(SolrQueryRequest req) {
-    String ep = req.getParams().get(CommonParams.HEADER_ECHO_PARAMS);
-    if (ep == null) {
-      return null;
-    }
-    EchoParamStyle style = EchoParamStyle.get(ep);
-    if (style == null) {
-      throw new SolrException(
-          ErrorCode.BAD_REQUEST,
-          "Invalid value '"
-              + ep
-              + "' for "
-              + CommonParams.HEADER_ECHO_PARAMS
-              + " parameter, use '"
-              + EchoParamStyle.EXPLICIT
-              + "' or '"
-              + EchoParamStyle.ALL
-              + "'");
-    }
-    return switch (style) {
-      case EXPLICIT -> new SimpleOrderedMap<>(req.getOriginalParams());
-      case ALL -> new SimpleOrderedMap<>(req.getParams());
-      case NONE -> null;
-    };
   }
 
   public PluginBag<QueryResponseWriter> getResponseWriters() {

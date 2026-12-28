@@ -122,30 +122,6 @@ task buildPythonClient(type: org.openapitools.generator.gradle.plugin.tasks.Gene
   generateApiTests.set(false)
   generateModelTests.set(false)
   removeOperationIdPrefix.set(true)
-
-  // Older servers used [] for a role with no modes. Keep the OpenAPI output strictly
-  // map-shaped and adapt only that value when the Python client reads a response.
-  def roleModel = file("$pythonClientDir/solr/models/node_roles_response.py")
-  doLast {
-    def model = roleModel.getText('UTF-8')
-    def declaration = 'class NodeRolesResponse(BaseModel):'
-    def rolesType = 'Dict[str, Dict[str, List[StrictStr]]]'
-    if (model.count(declaration) != 1 || model.count(rolesType) != 1) {
-      throw new GradleException('Check the generated NodeRolesResponse legacy array adapter')
-    }
-    def adapter = '''from typing import Annotated
-from pydantic import BeforeValidator
-
-# Only an empty array is a legacy mode map. Preserve ordinary node lists.
-_RoleModes = Annotated[
-    Dict[str, List[StrictStr]],
-    BeforeValidator(lambda value: {} if value == [] else value),
-]
-
-'''
-    roleModel.setText(model.replace(declaration, adapter + declaration)
-        .replace(rolesType, 'Dict[str, _RoleModes]'), 'UTF-8')
-  }
 }
 
 tasks.withType(org.openapitools.generator.gradle.plugin.tasks.GenerateTask) {

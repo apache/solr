@@ -103,8 +103,8 @@ Dedicated *`coordinator`* nodes can be provisioned with enough memory but very l
 == Roles API
 
 The predefined permission for these requests is `collection-admin-read`.
-For both listings, use `echoParams=explicit` to include the supplied parameters in the response header or `echoParams=all` to include the effective parameters.
-Use `omitHeader=true` to leave the header out of the JSON response.
+The JSON responses for `/api/cluster/node-roles` and `/api/cluster/node-roles/supported` include `responseHeader` even when you set `omitHeader=true`.
+These two listings ignore `echoParams`.
 
 === GET /api/cluster/node-roles/supported
 
@@ -126,6 +126,7 @@ For example, `response.supportedRoles.get("data").modes` gives the available dat
 [source,json]
 ----
 {
+  "responseHeader":{"status":0,"QTime":1},
   "supported-roles":{
     "coordinator":{
       "modes":["off","on"]
@@ -148,10 +149,9 @@ For example, `response.supportedRoles.get("data").modes` gives the available dat
 Lists node assignments in SolrCloud, grouped by role and mode.
 This request returns HTTP 400 in standalone mode.
 The assignments can include roles or modes that the receiving node does not yet recognize.
+Each role maps to an object of modes, and each mode maps to an array of node names.
+A role with no modes has an empty object (`{}`).
 A mode with no assigned nodes has an empty array (`[]`).
-If a role is visible before its first mode is created, its mode map is empty (`{}`).
-Older servers can return `[]` for that role.
-SolrJ's `ListNodeRoles` request and the generated Python client read either form as an empty mode map and preserve the other roles.
 
 [source,bash]
 ----
@@ -165,6 +165,7 @@ For example, `response.nodeRoles.get("data").get("on")` lists the nodes with the
 [source,json]
 ----
 {
+  "responseHeader":{"status":0,"QTime":1},
   "node-roles":{
     "coordinator":{
       "off":["solr1:8983_solr","solr2:8983_solr"],
