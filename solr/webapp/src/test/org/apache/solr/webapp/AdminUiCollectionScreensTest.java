@@ -17,6 +17,7 @@
 package org.apache.solr.webapp;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.apache.solr.client.solrj.SolrClient;
@@ -59,6 +60,31 @@ public class AdminUiCollectionScreensTest extends AdminUiTestBase {
     indexText.sendKeys("Running QUICKLY");
     click(By.cssSelector("#field-analysis button[type=submit]"));
     // text_general tokenizes and lowercases
+    waitForPageContains("running");
+    waitForPageContains("quickly");
+    assertNoSevereConsoleErrors();
+  }
+
+  @Test
+  public void testAnalysisScreenListsSchemaFieldsAndTypes() throws Exception {
+    openPage(COLLECTION + "/analysis", By.id("analysis-holder"));
+    waitUntil(
+        "the field/type picker should list the schema's fields, dynamic fields and types",
+        () -> {
+          List<String> options = optionTexts("#type_or_name option");
+          return options.contains("id")
+              && options.contains("*_txt")
+              && options.contains("text_general");
+        });
+    assertNoSevereConsoleErrors();
+  }
+
+  @Test
+  public void testAnalysisScreenAnalyzesDynamicFieldFromUrl() {
+    // analysis.dynamicfield is resolved to its field type from the loaded schema
+    openPage(
+        COLLECTION + "/analysis?analysis.dynamicfield=*_txt&analysis.fieldvalue=Running%20QUICKLY",
+        By.id("analysis-holder"));
     waitForPageContains("running");
     waitForPageContains("quickly");
     assertNoSevereConsoleErrors();
@@ -139,7 +165,10 @@ public class AdminUiCollectionScreensTest extends AdminUiTestBase {
     String coreName = coreNameOnNode0(COLLECTION);
     openPage(coreName + "/core-overview", By.id("dashboard"));
     waitForPageContains("Num Docs");
-    waitForPageContains(Integer.toString(NUM_DOCS));
+    waitForTextContains(By.cssSelector("#statistics dd.index_max-doc"), Integer.toString(NUM_DOCS));
+    waitForTextContains(By.cssSelector("#statistics dd.index_deleted-docs"), "0");
+    assertFalse(driver.findElement(By.cssSelector("#statistics .message-container")).isDisplayed());
+    waitForTextContains(By.cssSelector("#instance .content"), coreName);
     waitForPageContains("Ping request handler is not configured with a healthcheck file.");
     assertNoSevereConsoleErrors();
   }

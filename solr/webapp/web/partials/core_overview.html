@@ -31,25 +31,25 @@ limitations under the License.
         <dl>
 
           <dt>Last Modified:</dt>
-            <dd class="value">{{index.lastModified | timeago}}</dd>
+            <dd class="value">{{coreStatus.index.lastModified | timeago}}</dd>
 
           <dt class="index_num-docs">Num Docs:</dt>
-            <dd class="value">{{index.numDocs}}</dd>
+            <dd class="value">{{coreStatus.index.numDocs}}</dd>
 
           <dt class="index_max-doc">Max Doc:</dt>
-            <dd class="index_max-doc value">{{index.maxDoc}}</dd>
+            <dd class="index_max-doc value">{{coreStatus.index.maxDoc}}</dd>
 
           <dt class="index_deleted-docs">Deleted Docs:</dt>
-            <dd class="index_deleted-docs value">{{index.deletedDocs}}</dd>
+            <dd class="index_deleted-docs value">{{coreStatus.index.deletedDocs}}</dd>
 
           <dt class="index_version">Version:</dt>
-            <dd class="index_version value">{{index.version}}</dd>
+            <dd class="index_version value">{{coreStatus.index.version}}</dd>
 
           <dt class="index_segmentCount">Segment Count:</dt>
-            <dd class="index_segmentCount value">{{index.segmentCount}}</dd>
+            <dd class="index_segmentCount value">{{coreStatus.index.segmentCount}}</dd>
 
           <dt class="index_current">Current:</dt>
-            <dd class="ico" ng-class="index.current ?'ico-1' : 'ico-0'"><span></span></dd>
+            <dd class="ico" ng-class="coreStatus.index.current ?'ico-1' : 'ico-0'"><span></span></dd>
 
         </dl>
 
@@ -60,28 +60,15 @@ limitations under the License.
 
       <h2><span>Instance</span></h2>
 
-      <div class="message-container" ng-show="indexMessage">
-        <div class="message">{{indexMessage}}</div>
-      </div>
-
       <div class="content">
 
         <dl>
 
-          <dt><abbr title="Current Working Directory">CWD</abbr>:</dt>
-            <dd class="value">{{ core.directory.cwd }}</dd>
-
           <dt>Instance:</dt>
-            <dd class="value">{{ core.directory.instance }}</dd>
+            <dd class="value">{{ coreStatus.instanceDir }}</dd>
 
           <dt>Data:</dt>
-            <dd class="value">{{ core.directory.data }}</dd>
-
-          <dt>Index:</dt>
-            <dd class="value">{{ core.directory.index }}</dd>
-
-          <dt>Impl:</dt>
-            <dd class="value">{{ core.directory.dirimpl }}</dd>
+            <dd class="value">{{ coreStatus.dataDir }}</dd>
 
         </dl>
 
