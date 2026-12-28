@@ -371,7 +371,7 @@ When referring to the location of ZooKeeper within Solr, it's best to use the ad
 If one happens to be down, Solr will automatically be able to send its request to another server in the list.
 
 ZooKeeper version 3.5 and later supports dynamic reconfiguration of server addresses and roles.
-But note that Solr will only be able to talk to the servers listed in the static ZooKeeper connect string.
+Solr follows these changes, except when connecting to ZooKeeper over TLS (`zookeeper.client.secure=true`), where it only talks to the servers listed in the static ZooKeeper connect string.
 
 === Using a chroot
 

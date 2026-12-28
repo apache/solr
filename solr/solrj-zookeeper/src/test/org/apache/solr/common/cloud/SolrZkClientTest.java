@@ -40,6 +40,7 @@ import org.apache.zookeeper.KeeperException;
 import org.apache.zookeeper.WatchedEvent;
 import org.apache.zookeeper.Watcher;
 import org.apache.zookeeper.ZooDefs;
+import org.apache.zookeeper.client.ZKClientConfig;
 import org.apache.zookeeper.data.ACL;
 import org.apache.zookeeper.data.Id;
 import org.apache.zookeeper.data.Stat;
@@ -271,6 +272,17 @@ public class SolrZkClientTest extends SolrCloudTestCase {
     assertFalse(Thread.currentThread().isInterrupted());
     SolrZkClient.checkInterrupted(new InterruptedException());
     assertTrue(Thread.currentThread().isInterrupted());
+  }
+
+  @Test
+  public void testEnsembleTrackingEnabledByDefault() {
+    assertTrue(SolrZkClient.isEnsembleTrackingSupported());
+  }
+
+  @Test
+  public void testEnsembleTrackingDisabledForSecureClient() {
+    System.setProperty(ZKClientConfig.SECURE_CLIENT, "true");
+    assertFalse(SolrZkClient.isEnsembleTrackingSupported());
   }
 
   @Test
