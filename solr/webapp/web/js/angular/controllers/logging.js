@@ -158,15 +158,7 @@ solrAdminApp.controller('LoggingController',
           $scope.refresh();
         });
       };
-      if ($scope.isCloudEnabled === undefined) {
-        var unwatchCloudEnabled = $scope.$watch('isCloudEnabled', function(value) {
-          if (value === undefined) return;
-          unwatchCloudEnabled();
-          doSetLevel();
-        });
-      } else {
-        doSetLevel();
-      }
+      $scope.whenModeKnown(doSetLevel);
     };
 
     NodeTarget.whenReady($scope.refresh, $scope);

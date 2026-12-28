@@ -1,0 +1,8 @@
+title: >
+  The filestore metadata API could return HTTP 500 for a file being deleted concurrently.
+type: fixed
+authors:
+  - name: David Smiley
+links:
+  - name: PR#5446
+    url: https://github.com/apache/solr/pull/5446

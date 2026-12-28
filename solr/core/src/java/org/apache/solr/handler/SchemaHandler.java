@@ -38,6 +38,7 @@ import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.common.SolrErrorWrappingException;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.MapSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.CommandOperation;
@@ -54,6 +55,7 @@ import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.rest.RestManager;
 import org.apache.solr.schema.SchemaManager;
 import org.apache.solr.schema.SchemaManagerUtils;
+import org.apache.solr.schema.SchemaMetadata;
 import org.apache.solr.security.AuthorizationContext;
 import org.apache.solr.security.PermissionNameProvider;
 import org.apache.solr.util.plugin.SolrCoreAware;
@@ -104,10 +106,15 @@ public class SchemaHandler extends RequestHandlerBase
               ops.stream()
                   .map(co -> SchemaManagerUtils.convertToSchemaChangeOperations(co))
                   .collect(Collectors.toList());
-          errs = new SchemaManager(req).performOperations(operationList);
+          final var schemaManager = new SchemaManager(req);
+          errs = schemaManager.performOperations(operationList);
           if (!errs.isEmpty()) {
             throw new SolrErrorWrappingException(
                 SolrException.ErrorCode.BAD_REQUEST, "error processing commands", errs);
+          }
+          final var header = rsp.getResponseHeader();
+          if (header != null && schemaManager.getReindexRequired() != null) {
+            header.add("reindexRequired", schemaManager.getReindexRequired());
           }
         } catch (IOException e) {
           throw new SolrException(
@@ -150,8 +157,20 @@ public class SchemaHandler extends RequestHandlerBase
       switch (path) {
         case "/schema":
           {
+            // the schema.xml format is meant to reproduce the schema, so it includes the stored
+            // metadata and never the derived keys, which a schema file must not contain
+            final var params = req.getParams();
+            final boolean schemaXml = "schema.xml".equals(params.get(CommonParams.WT));
+            final boolean includeMetadata =
+                params.getBool(
+                    SchemaMetadata.INCLUDE_METADATA,
+                    schemaXml || SchemaMetadata.INCLUDE_METADATA_DEFAULT);
+            final boolean showSolrMetadata =
+                !schemaXml && params.getBool(SchemaMetadata.SHOW_SOLR_METADATA, false);
             V2ApiUtils.squashIntoSolrResponseWithoutHeader(
-                rsp, new GetSchema(req.getCore(), req.getSchema()).getSchemaInfo());
+                rsp,
+                new GetSchema(req.getCore(), req.getSchema())
+                    .getSchemaInfo(includeMetadata, showSolrMetadata));
             break;
           }
         case "/schema/version":
@@ -205,11 +224,12 @@ public class SchemaHandler extends RequestHandlerBase
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
                           new GetSchemaField(req.getSchema(), req.getParams())
-                              .getFieldInfo(parts.get(2)));
+                              .getFieldInfo(parts.get(2), null, null));
                     } else {
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
-                          new GetSchemaField(req.getSchema(), req.getParams()).listSchemaFields());
+                          new GetSchemaField(req.getSchema(), req.getParams())
+                              .listSchemaFields(null, null));
                     }
                     return;
                   }
@@ -225,11 +245,12 @@ public class SchemaHandler extends RequestHandlerBase
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
                           new GetSchemaField(req.getSchema(), req.getParams())
-                              .getDynamicFieldInfo(parts.get(2)));
+                              .getDynamicFieldInfo(parts.get(2), null, null));
                     } else {
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
-                          new GetSchemaField(req.getSchema(), req.getParams()).listDynamicFields());
+                          new GetSchemaField(req.getSchema(), req.getParams())
+                              .listDynamicFields(null, null));
                     }
                     return;
                   }
@@ -239,12 +260,12 @@ public class SchemaHandler extends RequestHandlerBase
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
                           new GetSchemaField(req.getSchema(), req.getParams())
-                              .getFieldTypeInfo(parts.get(2)));
+                              .getFieldTypeInfo(parts.get(2), null, null));
                     } else {
                       V2ApiUtils.squashIntoSolrResponseWithoutHeader(
                           rsp,
                           new GetSchemaField(req.getSchema(), req.getParams())
-                              .listSchemaFieldTypes());
+                              .listSchemaFieldTypes(null, null));
                     }
                     return;
                   }

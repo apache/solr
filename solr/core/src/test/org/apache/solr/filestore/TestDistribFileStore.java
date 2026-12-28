@@ -17,6 +17,7 @@
 
 package org.apache.solr.filestore;
 
+import static org.apache.solr.client.solrj.response.JavaBinResponseParser.JAVABIN_CONTENT_TYPE_V2;
 import static org.apache.solr.core.TestSolrConfigHandler.getFileContent;
 import static org.hamcrest.CoreMatchers.containsString;
 
@@ -50,6 +51,7 @@ import org.apache.solr.common.util.Utils;
 import org.apache.solr.embedded.JettySolrRunner;
 import org.apache.solr.util.LogLevel;
 import org.apache.zookeeper.server.ByteBufferInputStream;
+import org.eclipse.jetty.http.HttpHeader;
 import org.junit.Before;
 import org.junit.Test;
 import org.slf4j.Logger;
@@ -182,17 +184,43 @@ public class TestDistribFileStore extends SolrCloudTestCase {
         assertThat(expectedExc.getMessage(), containsString("does not appear in live-nodes"));
       }
 
-      // Delete Jars
-      DistribFileStore.deleteZKFileEntry(
-          cluster.getZkClient(), "/package/mypkg/v1.0/runtimelibs.jar");
+      // Delete a file whose ZooKeeper entry has already been removed.
+      cluster
+          .getZkClient()
+          .delete(DistribFileStore.ZK_PACKAGESTORE + "/package/mypkg/v1.0/runtimelibs.jar", -1);
       JettySolrRunner j = cluster.getRandomJetty(random());
-      String path =
-          j.getBaseURLV2() + "/cluster/filestore/files" + "/package/mypkg/v1.0/runtimelibs.jar";
-      var resp = j.getSolrClient().getHttpClient().newRequest(path).method("DELETE").send();
-      assertEquals(200, resp.getStatus());
+      SolrClient nodeClient = j.getSolrClient();
+      new FileStoreApi.DeleteFile("/package/mypkg/v1.0/runtimelibs.jar").process(nodeClient);
 
       expected = Collections.singletonMap(":files:/package/mypkg/v1.0/runtimelibs.jar", null);
       checkAllNodesForFile(cluster, "/package/mypkg/v1.0/runtimelibs.jar", expected, false);
+
+      final String filePath = "/package/mypkg/v1.0/runtimelibs_v2.jar";
+      assertTrue(cluster.getZkClient().exists(DistribFileStore.ZK_PACKAGESTORE + filePath));
+
+      final var localDelete = new FileStoreApi.DeleteFile(filePath);
+      localDelete.setLocalDelete(Boolean.TRUE);
+      var exc = expectThrows(RemoteSolrException.class, () -> localDelete.process(nodeClient));
+      assertEquals(400, exc.code());
+      assertTrue(cluster.getZkClient().exists(DistribFileStore.ZK_PACKAGESTORE + filePath));
+
+      new FileStoreApi.DeleteFile(filePath).process(nodeClient);
+      assertFalse(cluster.getZkClient().exists(DistribFileStore.ZK_PACKAGESTORE + filePath));
+      expected = Collections.singletonMap(":files:" + filePath, null);
+      checkAllNodesForFile(cluster, filePath, expected, false);
+
+      // A registered file that no live node holds can still be deleted, clearing its registration.
+      final String orphanPath = "/package/mypkg/v1.0/orphan.jar";
+      cluster.getZkClient().makePath(DistribFileStore.ZK_PACKAGESTORE + orphanPath, true);
+      new FileStoreApi.DeleteFile(orphanPath).process(nodeClient);
+      assertFalse(cluster.getZkClient().exists(DistribFileStore.ZK_PACKAGESTORE + orphanPath));
+
+      // With neither a registration nor a copy, the file does not exist.
+      exc =
+          expectThrows(
+              RemoteSolrException.class,
+              () -> new FileStoreApi.DeleteFile(orphanPath).process(nodeClient));
+      assertEquals(400, exc.code());
     } finally {
       cluster.shutdown();
     }
@@ -210,6 +238,7 @@ public class TestDistribFileStore extends SolrCloudTestCase {
       assertResponseValues(10, new Fetcher(url, jettySolrRunner), expected);
 
       if (verifyContent) {
+        // No 'Accept' header: the endpoint must still default to the raw file bytes.
         var resp =
             jettySolrRunner
                 .getSolrClient()
@@ -235,7 +264,15 @@ public class TestDistribFileStore extends SolrCloudTestCase {
 
     @Override
     public NavigableObject call() throws Exception {
-      var resp = jetty.getSolrClient().getHttpClient().GET(this.url);
+      // Legacy (non-Jersey) v2 endpoints select javabin via a '?wt=javabin' in the URL; Jersey
+      // ones via 'Accept'.
+      var resp =
+          jetty
+              .getSolrClient()
+              .getHttpClient()
+              .newRequest(url)
+              .headers(h -> h.add(HttpHeader.ACCEPT, JAVABIN_CONTENT_TYPE_V2))
+              .send();
       assertEquals(200, resp.getStatus());
       return NavigableObject.wrap(new JavaBinCodec().unmarshal(resp.getContent()));
     }

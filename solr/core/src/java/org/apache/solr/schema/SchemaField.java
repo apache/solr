@@ -48,6 +48,9 @@ public final class SchemaField extends FieldProperties implements IndexableField
   /** Declared field property overrides */
   Map<String, Object> args = Map.of();
 
+  /** Descriptive metadata, kept out of {@link #args} */
+  SchemaMetadata metadata = SchemaMetadata.EMPTY;
+
   /**
    * Create a new SchemaField with the given name and type, using all the default properties from
    * the type.
@@ -63,6 +66,7 @@ public final class SchemaField extends FieldProperties implements IndexableField
   public SchemaField(SchemaField prototype, String name) {
     this(name, prototype.type, prototype.properties, prototype.defaultValue);
     args = prototype.args;
+    metadata = prototype.metadata;
   }
 
   /**
@@ -149,6 +153,11 @@ public final class SchemaField extends FieldProperties implements IndexableField
     return (properties & USE_DOCVALUES_AS_STORED) != 0;
   }
 
+  /** Returns whether this field can be retrieved with {@code fl=*}. */
+  public boolean isRetrievable() {
+    return type.isRetrievable(this);
+  }
+
   public boolean multiValued() {
     return (properties & MULTIVALUED) != 0;
   }
@@ -169,8 +178,17 @@ public final class SchemaField extends FieldProperties implements IndexableField
     return (properties & LARGE_FIELD) != 0;
   }
 
+  public boolean useRawVectorsAsStored() {
+    return (properties & USE_RAW_VECTORS_AS_STORED) != 0;
+  }
+
   public Map<String, ?> getArgs() {
     return Collections.unmodifiableMap(args);
+  }
+
+  /** Descriptive metadata of this field, never null. */
+  public SchemaMetadata getMetadata() {
+    return metadata;
   }
 
   // things that should be determined by field type, not set as options
@@ -298,14 +316,34 @@ public final class SchemaField extends FieldProperties implements IndexableField
     }
   }
 
+  /**
+   * Creates a field from declared properties. A {@value SchemaMetadata#META} property, if present,
+   * holds the field's metadata as a map (e.g. parsed JSON).
+   */
   static SchemaField create(String name, FieldType ft, Map<String, ?> props) {
+    return create(name, ft, props, Map.of());
+  }
 
-    String defaultValue = null;
-    if (props.containsKey(DEFAULT_VALUE)) {
-      defaultValue = (String) props.get(DEFAULT_VALUE);
-    }
+  /**
+   * Like {@link #create(String, FieldType, Map)}, for a field that Solr derives {@code solr:}
+   * metadata for. The metadata may repeat the derived entries; other values for them are rejected.
+   *
+   * @param derived the field's derived entries, see {@link IndexSchema#getDerivedMetadata(String)}
+   */
+  static SchemaField create(
+      String name, FieldType ft, Map<String, ?> props, Map<String, Object> derived) {
+    Map<String, Object> args = new HashMap<>(props);
+    Object meta = args.remove(SchemaMetadata.META);
+    return create(name, ft, args, SchemaMetadata.fromObject(meta, "field '" + name + "'", derived));
+  }
+
+  /** Creates a field from declared properties and metadata. */
+  static SchemaField create(
+      String name, FieldType ft, Map<String, ?> props, SchemaMetadata metadata) {
+    String defaultValue = (String) props.get(DEFAULT_VALUE);
     SchemaField field = new SchemaField(name, ft, calcProps(name, ft, props), defaultValue);
     field.args = new HashMap<>(props);
+    field.metadata = metadata;
     return field;
   }
 
@@ -437,6 +475,24 @@ public final class SchemaField extends FieldProperties implements IndexableField
    * declaration).
    */
   public SimpleOrderedMap<Object> getNamedPropertyValues(boolean showDefaults) {
+    return getNamedPropertyValues(showDefaults, true);
+  }
+
+  /**
+   * Like {@link #getNamedPropertyValues(boolean)}, and includes the {@link SchemaMetadata#META}
+   * entry only if {@code includeMetadata} is true.
+   */
+  public SimpleOrderedMap<Object> getNamedPropertyValues(
+      boolean showDefaults, boolean includeMetadata) {
+    return getNamedPropertyValues(showDefaults, includeMetadata, Map.of());
+  }
+
+  /**
+   * Like {@link #getNamedPropertyValues(boolean, boolean)}, and with metadata included, adds the
+   * given derived entries after the stored metadata.
+   */
+  SimpleOrderedMap<Object> getNamedPropertyValues(
+      boolean showDefaults, boolean includeMetadata, Map<String, Object> derived) {
     SimpleOrderedMap<Object> properties = new SimpleOrderedMap<>();
     properties.add(FIELD_NAME, getName());
     properties.add(TYPE_NAME, getType().getTypeName());
@@ -466,13 +522,15 @@ public final class SchemaField extends FieldProperties implements IndexableField
       properties.add(getPropertyName(REQUIRED), isRequired());
       properties.add(getPropertyName(TOKENIZED), isTokenized());
       properties.add(getPropertyName(USE_DOCVALUES_AS_STORED), useDocValuesAsStored());
+      properties.add(getPropertyName(USE_RAW_VECTORS_AS_STORED), useRawVectorsAsStored());
       // The BINARY property is always false
       // properties.add(getPropertyName(BINARY), isBinary());
     } else {
       for (Map.Entry<String, ?> arg : args.entrySet()) {
         String key = arg.getKey();
         Object value = arg.getValue();
-        if (key.equals(DEFAULT_VALUE)) {
+        if (!propertyMap.containsKey(key)) {
+          // not a boolean field property, e.g. default, postingsFormat, docValuesFormat
           properties.add(key, value);
         } else {
           boolean boolVal =
@@ -480,6 +538,9 @@ public final class SchemaField extends FieldProperties implements IndexableField
           properties.add(key, boolVal);
         }
       }
+    }
+    if (includeMetadata && !(metadata.isEmpty() && derived.isEmpty())) {
+      properties.add(SchemaMetadata.META, metadata.toMap(derived));
     }
     return properties;
   }

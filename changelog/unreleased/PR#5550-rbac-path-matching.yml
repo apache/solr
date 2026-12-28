@@ -1,0 +1,8 @@
+# See https://github.com/apache/solr/blob/main/dev-docs/changelog.adoc
+title: The Rule-Based Authorization Plugin now matches wildcard `path` values as the ref guide describes. Review permissions that use a `path` of `*` or ending in `/*` before upgrading.
+type: changed
+authors:
+  - name: Eric Pugh
+links:
+  - name: PR#5550
+    url: https://github.com/apache/solr/pull/5550

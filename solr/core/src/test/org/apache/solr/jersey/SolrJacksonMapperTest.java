@@ -19,13 +19,16 @@ package org.apache.solr.jersey;
 
 import static org.hamcrest.Matchers.equalTo;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
+import java.util.Date;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.junit.Test;
 
-/** Unit tests for {@link SolrJacksonMapper}'s NamedList/SimpleOrderedMap serialization. */
+/** Unit tests for {@link SolrJacksonMapper}'s custom serialization. */
 public class SolrJacksonMapperTest extends SolrTestCaseJ4 {
 
   @Test
@@ -76,5 +79,23 @@ public class SolrJacksonMapperTest extends SolrTestCaseJ4 {
     final ObjectMapper mapper = SolrJacksonMapper.getObjectMapper();
     assertThat(mapper.writeValueAsString(namedListWithNull), equalTo("{\"present\":\"val\"}"));
     assertThat(mapper.writeValueAsString(somWithNull), equalTo("{\"present\":\"val\"}"));
+  }
+
+  public static class DateHolder {
+    @JsonProperty public Date startTime;
+  }
+
+  @Test
+  public void testDatesSerializeAsIso8601UtcStrings() throws Exception {
+    final DateHolder holder = new DateHolder();
+    holder.startTime = Date.from(Instant.parse("2026-01-02T03:04:05.678Z"));
+
+    final ObjectMapper mapper = SolrJacksonMapper.getObjectMapper();
+    final String json = mapper.writeValueAsString(holder);
+
+    assertThat(json, equalTo("{\"startTime\":\"2026-01-02T03:04:05.678Z\"}"));
+    assertEquals(
+        holder.startTime.toInstant(),
+        mapper.readValue(json, DateHolder.class).startTime.toInstant());
   }
 }

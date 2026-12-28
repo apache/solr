@@ -23,6 +23,7 @@ IF "%OS%"=="Windows_NT" setlocal enabledelayedexpansion enableextensions
 @REM What version of Java is required to run this version of Solr.
 set REQUIRED_JAVA_VERSION=21
 set "PASS_TO_RUN_EXAMPLE="
+set "EXAMPLE="
 
 REM Determine top-level Solr directory
 set SDIR=%~dp0
@@ -271,10 +272,7 @@ REM Handle all other commands by simply running SolrCLI
   -Dlog4j.configurationFile="file:///%DEFAULT_SERVER_DIR%\resources\log4j2-console.xml" ^
   -classpath "%SOLR_TIP%\lib\*;%DEFAULT_SERVER_DIR%\solr-webapp\webapp\WEB-INF\lib\*;%DEFAULT_SERVER_DIR%\lib\ext\*" ^
   org.apache.solr.cli.SolrCLI %*
-if errorlevel 1 (
-   exit /b 1
-)
-goto done
+exit /b %ERRORLEVEL%
 
 :set_script_cmd
 set SCRIPT_CMD=%1
@@ -521,6 +519,7 @@ IF "%firstChar%"=="-" (
   goto invalid_cmd_line
 )
 set "SOLR_HOME=%~2"
+set "PASS_TO_RUN_EXAMPLE=--solr-home "%~2" !PASS_TO_RUN_EXAMPLE!"
 SHIFT
 SHIFT
 goto parse_args
@@ -803,6 +802,7 @@ IF NOT "%EXAMPLE%"=="" (
     -classpath "%SOLR_TIP%\lib\*;%DEFAULT_SERVER_DIR%\solr-webapp\webapp\WEB-INF\lib\*;%DEFAULT_SERVER_DIR%\lib\ext\*" ^
     org.apache.solr.cli.SolrCLI run_example --script "%SDIR%\solr.cmd" -e %EXAMPLE% --server-dir "%SOLR_SERVER_DIR%" --jvm-opts "%SOLR_ADDL_ARGS%" ^
     --url-scheme !SOLR_URL_SCHEME! !PASS_TO_RUN_EXAMPLE!
+  IF ERRORLEVEL 1 exit /b 1
 
   REM End of run_example
   goto done
@@ -910,10 +910,10 @@ IF NOT EXIST "%SOLR_HOME%\" (
 )
 
 @REM Handle overriding where logs are written to
-IF [%SOLR_LOGS_DIR%] == [] (
+IF NOT DEFINED SOLR_LOGS_DIR (
   set "SOLR_LOGS_DIR=%SOLR_SERVER_DIR%\logs"
 ) ELSE (
-  set SOLR_LOGS_DIR=%SOLR_LOGS_DIR:"=%
+  set "SOLR_LOGS_DIR=!SOLR_LOGS_DIR:"=!"
 )
 
 set "EXAMPLE_DIR=%SOLR_TIP%\example"

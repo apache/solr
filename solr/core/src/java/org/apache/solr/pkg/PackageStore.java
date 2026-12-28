@@ -63,7 +63,7 @@ public class PackageStore {
   final CoreContainer coreContainer;
   final ObjectMapper mapper = SolrJacksonAnnotationInspector.createObjectMapper();
   final SolrPackageLoader packageLoader;
-  Packages pkgs;
+  volatile Packages pkgs;
 
   public PackageStore(CoreContainer coreContainer, SolrPackageLoader loader) {
     this.coreContainer = coreContainer;
@@ -297,19 +297,23 @@ public class PackageStore {
     if (finalState[0] == null) {
       return null;
     }
-    pkgs = finalState[0];
+    publishIfNewer(finalState[0]);
     packageLoader.refreshPackageConf();
-    return pkgs.znodeVersion;
+    return finalState[0].znodeVersion;
   }
 
   /**
-   * Removes a specific version of a package from ZooKeeper.
+   * Removes a specific version of a package from ZooKeeper, then refreshes this node's package
+   * configuration to drop it immediately.
    *
+   * @return the new {@code packages.json} znode version, or {@code null} if the ZooKeeper update
+   *     failed (and so {@code pkgs} was left unchanged)
    * @throws SolrException NOT_FOUND if the package or version doesn't exist
    */
-  void deleteVersion(String packageName, String version) {
+  Integer deleteVersion(String packageName, String version) {
     requireEnabled();
 
+    final Packages[] finalState = new Packages[1];
     try {
       coreContainer
           .getZkController()
@@ -336,27 +340,45 @@ public class PackageStore {
                 }
                 versions.remove(idxToRemove);
                 packages.znodeVersion = stat.getVersion() + 1;
+                finalState[0] = packages;
                 return Utils.toJSON(packages);
               });
     } catch (KeeperException | InterruptedException e) {
+      finalState[0] = null;
       handleZkErr(e);
+    }
+
+    if (finalState[0] == null) {
+      return null;
+    }
+    publishIfNewer(finalState[0]);
+    packageLoader.refreshPackageConf();
+    return finalState[0].znodeVersion;
+  }
+
+  /**
+   * Installs a state this node just wrote to ZooKeeper, unless a concurrent mutation already
+   * installed a newer one.
+   */
+  private synchronized void publishIfNewer(Packages newState) {
+    if (newState.znodeVersion >= pkgs.znodeVersion) {
+      pkgs = newState;
     }
   }
 
   /**
    * Blocks (briefly) until {@code pkgs.znodeVersion} is at least {@code expectedVersion}, polling
-   * ZooKeeper if needed. Refreshes this node's package configuration if the poll found newer data.
+   * ZooKeeper if needed, then ensures this node's package configuration reflects it. A refresh
+   * already in progress (e.g. from the ZK watcher, which sets {@code pkgs} before loading jars and
+   * plugins) is waited for, since {@link SolrPackageLoader#refreshPackageConf()} is synchronized.
    */
   void syncToVersion(int expectedVersion) {
-    int origVersion = pkgs.znodeVersion;
     for (int i = 0; i < SYNC_MAX_RETRIES; i++) {
       if (log.isDebugEnabled()) {
         log.debug("my version is {} , and expected version {}", pkgs.znodeVersion, expectedVersion);
       }
       if (pkgs.znodeVersion >= expectedVersion) {
-        if (origVersion < pkgs.znodeVersion) {
-          packageLoader.refreshPackageConf();
-        }
+        packageLoader.refreshPackageConf();
         return;
       }
       try {
@@ -383,7 +405,7 @@ public class PackageStore {
     }
     for (List<PkgVersion> vers : pkg.packages.values()) {
       for (PkgVersion ver : vers) {
-        if (ver.files.contains(path)) {
+        if (ver.files.contains(path) || path.equals(ver.manifest)) {
           return true;
         }
       }

@@ -26,13 +26,4 @@ public class FileListResponse extends SolrJerseyResponse {
 
   @JsonProperty("confFiles")
   public List<FileMetaData> confFiles;
-
-  @JsonProperty("status")
-  public String status;
-
-  @JsonProperty("message")
-  public String message;
-
-  @JsonProperty("exception")
-  public Exception exception;
 }

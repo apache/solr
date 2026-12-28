@@ -1,0 +1,31 @@
+name: PR Signal
+
+# Notes the PR number for the workflows that act on PRs with a write token or secrets
+# (labeler.yml, pr-triage-llm.yml), which run on completion of this one. This workflow has no
+# secrets or write access and runs the definition from the PR when the PR is from a fork, so it
+# only passes along the number; those workflows treat it as untrusted and re-check it through
+# the API. See https://infra.apache.org/github-actions-workflow-run.html
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+
+permissions: {}
+
+jobs:
+  signal:
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    steps:
+      - name: Record the PR number
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: echo "$PR_NUMBER" > pr_number
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: pr-number
+          path: pr_number
+          retention-days: 1

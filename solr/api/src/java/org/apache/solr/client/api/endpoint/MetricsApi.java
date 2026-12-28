@@ -26,6 +26,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.StreamingOutput;
 
@@ -40,6 +41,7 @@ public interface MetricsApi {
       extensions = {
         @Extension(properties = {@ExtensionProperty(name = RAW_OUTPUT_PROPERTY, value = "true")})
       })
+  @Produces({"text/plain; version=0.0.4", "application/openmetrics-text; version=1.0.0"})
   StreamingOutput getMetrics(
       @HeaderParam("Accept") String acceptHeader,
       @Parameter(

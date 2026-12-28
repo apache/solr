@@ -148,6 +148,8 @@ If the documents involved include a `\_nest_path_` field, then it is used to re-
 +
 A query to filter which child documents should be included.
 This can be particularly useful when you have multiple levels of hierarchical documents.
+The filter is matched over the whole index and kept in the filter cache.
+With `cache=false`, as in `childFilter='{!cache=false}color_s:RED'`, it is matched only within the returned documents' children instead, which is cheaper for a filter that seldom repeats.
 
 `limit`::
 +
@@ -157,6 +159,27 @@ This can be particularly useful when you have multiple levels of hierarchical do
 |===
 +
 The maximum number of child documents to be returned underneath the document being augmented. The default is `-1` which means unlimited.
+
+`sort`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: index order
+|===
++
+The order of the matched child documents, by fields or functions, as the `sort` request parameter takes it, for example `[child childFilter='/skus/*:*' sort='price_i asc' limit=3]`.
+Sorting by `score` is not supported: a `childFilter` does not score.
+In a hierarchy, each list of children is in `sort` order; a parent returned only because a descendant matched takes the place of its best ranked descendant.
+
+`start`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `0`
+|===
++
+The number of matched child documents to skip, in `sort` order, before `limit` takes those returned.
+With `sort` or `start`, `limit` counts the matched child documents only, not the ancestors returned to keep the hierarchy.
 
 `fl`::
 +

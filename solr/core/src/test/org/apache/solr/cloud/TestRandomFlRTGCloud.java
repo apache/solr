@@ -35,11 +35,14 @@ import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 import org.apache.commons.io.FilenameUtils;
 import org.apache.lucene.tests.util.TestUtil;
+import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrClient;
+import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.impl.CloudSolrClient;
 import org.apache.solr.client.solrj.impl.CollectionScopedSolrClient;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
+import org.apache.solr.client.solrj.request.GenericV2SolrRequest;
 import org.apache.solr.client.solrj.request.QueryRequest;
 import org.apache.solr.client.solrj.response.QueryResponse;
 import org.apache.solr.client.solrj.response.XMLResponseParser;
@@ -472,38 +475,49 @@ public class TestRandomFlRTGCloud extends SolrCloudTestCase {
     }
 
     String wt = params.get(CommonParams.WT, "javabin");
-    final SolrClient client = getRandomClient(random());
-
-    // If we have chosen a CloudSolrClient, then override wt parameter back to javabin format,
-    // regardless of what was randomly picked.
-    if (client instanceof CloudSolrClient) {
-      wt = "javabin";
-    }
 
     final Object rsp; // only here for an assertion message
+    final SolrDocumentList docs;
 
-    var qr = new QueryRequest("/get", params);
-    final SolrDocumentList docs =
-        switch (wt) {
-          case "javabin" -> { // the most common case
-            final QueryResponse qRsp = qr.process(client);
-            rsp = qRsp;
-            yield getDocsFromRTGResponse(askForList, qRsp);
-          }
-          case "json" -> {
-            qr.setResponseParser(new JsonMapResponseParser());
-            final NamedList<Object> nlRsp = client.request(qr);
-            rsp = nlRsp;
-            yield getDocsFromJsonResponse(askForList, nlRsp);
-          }
-          case "xml" -> {
-            qr.setResponseParser(new RawCapableXMLResponseParser());
-            final NamedList<Object> nlRsp = client.request(qr);
-            rsp = nlRsp;
-            yield getDocsFromXmlResponse(askForList, nlRsp);
-          }
-          default -> throw new IllegalStateException();
-        };
+    // [xml] raw values are only meaningful in XML responses, which the v2 API doesn't produce
+    if (!"xml".equals(wt) && 0 == random().nextInt(3)) {
+      // v2 responses follow the v1 JSON conventions, so validate them as wt=json
+      wt = "json";
+      final NamedList<Object> nlRsp = requestV2(askForList, idsToRequest, params);
+      rsp = nlRsp;
+      docs = getDocsFromV2Response(askForList, nlRsp);
+    } else {
+      final SolrClient client = getRandomClient(random());
+
+      // If we have chosen a CloudSolrClient, then override wt parameter back to javabin format,
+      // regardless of what was randomly picked.
+      if (client instanceof CloudSolrClient) {
+        wt = "javabin";
+      }
+
+      var qr = new QueryRequest("/get", params);
+      docs =
+          switch (wt) {
+            case "javabin" -> { // the most common case
+              final QueryResponse qRsp = qr.process(client);
+              rsp = qRsp;
+              yield getDocsFromRTGResponse(askForList, qRsp);
+            }
+            case "json" -> {
+              qr.setResponseParser(new JsonMapResponseParser());
+              final NamedList<Object> nlRsp = client.request(qr);
+              rsp = nlRsp;
+              yield getDocsFromJsonResponse(askForList, nlRsp);
+            }
+            case "xml" -> {
+              qr.setResponseParser(new RawCapableXMLResponseParser());
+              final NamedList<Object> nlRsp = client.request(qr);
+              rsp = nlRsp;
+              yield getDocsFromXmlResponse(askForList, nlRsp);
+            }
+            default -> throw new IllegalStateException();
+          };
+    }
 
     assertNotNull(params + " => " + rsp, docs);
 
@@ -582,6 +596,62 @@ public class TestRandomFlRTGCloud extends SolrCloudTestCase {
       }
       return ret;
     }
+  }
+
+  /**
+   * Makes the same RTG request through the v2 API, via a random node so that requests are sometimes
+   * proxied: {@code GET .../documents/{id}} for a single doc, {@code GET .../documents?ids=}
+   * otherwise. The single-document API returns 404 for a missing doc, which is returned here as an
+   * empty response.
+   */
+  private static NamedList<Object> requestV2(
+      final boolean askForList, final List<String> ids, final SolrParams params)
+      throws IOException, SolrServerException {
+    final ModifiableSolrParams v2Params = new ModifiableSolrParams(params);
+    v2Params.remove("id");
+    v2Params.remove("ids");
+    String path = "/collections/" + COLLECTION_NAME + "/documents";
+    if (askForList) {
+      if (random().nextBoolean()) {
+        for (String id : ids) {
+          v2Params.add("ids", id);
+        }
+      } else {
+        v2Params.add(buildCommaSepParams("ids", ids));
+      }
+    } else {
+      path += "/" + ids.get(0);
+    }
+
+    final var request = new GenericV2SolrRequest(SolrRequest.METHOD.GET, path, v2Params);
+    request.setResponseParser(new JsonMapResponseParser());
+    final List<JettySolrRunner> jettys = cluster.getJettySolrRunners();
+    final SolrClient client = jettys.get(random().nextInt(jettys.size())).getSolrClient();
+    try {
+      return client.request(request);
+    } catch (RemoteSolrException e) {
+      if (!askForList && 404 == e.code()) {
+        return new NamedList<>();
+      }
+      throw e;
+    }
+  }
+
+  @SuppressWarnings("unchecked")
+  private static SolrDocumentList getDocsFromV2Response(
+      final boolean expectList, final NamedList<?> rsp) {
+    final SolrDocumentList result = new SolrDocumentList();
+    if (expectList) {
+      for (Map<String, Object> doc : (List<Map<String, Object>>) rsp.get("documents")) {
+        result.add(new SolrDocument(doc));
+      }
+    } else {
+      final Map<String, Object> doc = (Map<String, Object>) rsp.get("document");
+      if (null != doc) {
+        result.add(new SolrDocument(doc));
+      }
+    }
+    return result;
   }
 
   @SuppressWarnings("unchecked")

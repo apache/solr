@@ -98,6 +98,9 @@ dependencies {
   implementation libs.commonscli.commonscli
   implementation libs.picocli
 
+  implementation libs.bouncycastle.bcpkix
+  implementation libs.bouncycastle.bcprov
+
   implementation libs.locationtech.spatial4j
 
   implementation libs.fasterxml.jackson.core.annotations

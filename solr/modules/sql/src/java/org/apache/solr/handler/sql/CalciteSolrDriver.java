@@ -19,6 +19,7 @@ package org.apache.solr.handler.sql;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Properties;
+import java.util.function.BooleanSupplier;
 import org.apache.calcite.jdbc.CalciteConnection;
 import org.apache.calcite.jdbc.Driver;
 import org.apache.calcite.runtime.Hook;
@@ -42,6 +43,7 @@ public class CalciteSolrDriver extends Driver {
   public static CalciteSolrDriver INSTANCE = new CalciteSolrDriver();
 
   private SolrClientCache solrClientCache;
+  private BooleanSupplier authorizationEnabled = () -> true;
 
   private CalciteSolrDriver() {
     super();
@@ -89,7 +91,8 @@ public class CalciteSolrDriver extends Driver {
       throw new SQLException("zk must be set");
     }
     var solrConnection = CloudSolrClient.CloudSolrClientConnection.parse(schemaName);
-    final SolrSchema solrSchema = new SolrSchema(info, solrClientCache, solrConnection);
+    final SolrSchema solrSchema =
+        new SolrSchema(info, solrClientCache, solrConnection, authorizationEnabled);
     rootSchema.add(schemaName, solrSchema);
 
     registerUDFs();
@@ -114,5 +117,10 @@ public class CalciteSolrDriver extends Driver {
 
   public void setSolrClientCache(SolrClientCache solrClientCache) {
     this.solrClientCache = solrClientCache;
+  }
+
+  /** Tells whether an authorization plugin is configured, so tables can be shown without one. */
+  public void setAuthorizationEnabled(BooleanSupplier authorizationEnabled) {
+    this.authorizationEnabled = authorizationEnabled;
   }
 }

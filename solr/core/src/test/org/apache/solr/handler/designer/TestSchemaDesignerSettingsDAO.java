@@ -82,7 +82,7 @@ public class TestSchemaDesignerSettingsDAO extends SolrCloudTestCase
             AUTO_CREATE_FIELDS,
             true,
             DESIGNER_KEY + ENABLE_NESTED_DOCS_PARAM,
-            false,
+            true,
             DESIGNER_KEY + LANGUAGES_PARAM,
             List.of());
 
@@ -107,7 +107,7 @@ public class TestSchemaDesignerSettingsDAO extends SolrCloudTestCase
             AUTO_CREATE_FIELDS,
             true,
             DESIGNER_KEY + ENABLE_NESTED_DOCS_PARAM,
-            false,
+            true,
             DESIGNER_KEY + LANGUAGES_PARAM,
             List.of());
     assertDesignerSettings(expSettings, settings);
