@@ -634,6 +634,11 @@ solrAdminApp.controller('MainController', function($scope, $route, $rootScope, $
     });
   };
 
+  // The v2 index type for the current mode; only meaningful once whenModeKnown has fired.
+  $scope.indexType = function() {
+    return this.isCloudEnabled ? "collections" : "cores";
+  };
+
   $scope.resetMenu = function(page, pageType) {
     var generation = ++menuGeneration;
     var currentCoreName = $route.current.params.core;

@@ -20,7 +20,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.stream.Collectors;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.schema.SchemaRequest;
 import org.apache.solr.common.SolrInputDocument;
@@ -72,10 +71,7 @@ public class AdminUiCollectionScreensTest extends AdminUiTestBase {
     waitUntil(
         "the field/type picker should list the schema's fields, dynamic fields and types",
         () -> {
-          List<String> options =
-              driver.findElements(By.cssSelector("#type_or_name option")).stream()
-                  .map(o -> o.getAttribute("textContent").trim())
-                  .collect(Collectors.toList());
+          List<String> options = optionTexts("#type_or_name option");
           return options.contains("id")
               && options.contains("*_txt")
               && options.contains("text_general");

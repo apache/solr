@@ -109,7 +109,10 @@ solrAdminServices.factory('Metrics',
           }
         });
       }
-      return {handle: handle};
+      function isAuthError(response) {
+        return !!response && (response.status === 401 || response.status === 403);
+      }
+      return {handle: handle, isAuthError: isAuthError};
     }])
 .factory('NodeTarget',
     ['$rootScope', function($rootScope) {

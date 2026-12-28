@@ -17,9 +17,8 @@
 package org.apache.solr.webapp;
 
 import java.nio.file.Path;
-import java.util.List;
+import java.util.ArrayList;
 import java.util.Map;
-import java.util.stream.Collectors;
 import org.apache.solr.client.solrj.request.SolrQuery;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.util.NamedList;
@@ -74,11 +73,13 @@ public class AdminUiCoreAdminStandaloneTest extends AdminUiStandaloneTestBase {
   @Test
   public void testCoreOverviewShowsStats() throws Exception {
     var client = standaloneJetty.getSolrClient();
+    var docs = new ArrayList<SolrInputDocument>();
     for (int i = 1; i <= 3; i++) {
       var doc = new SolrInputDocument();
       doc.addField("id", "overview-" + i);
-      client.add("overviewcore", doc);
+      docs.add(doc);
     }
+    client.add("overviewcore", docs);
     client.commit("overviewcore");
 
     openPage("overviewcore/core-overview", By.id("dashboard"));
@@ -100,12 +101,6 @@ public class AdminUiCoreAdminStandaloneTest extends AdminUiStandaloneTestBase {
         "the analysis picker should list schema field types",
         () -> optionTexts("#type_or_name option").contains("text_general"));
     assertNoSevereConsoleErrors();
-  }
-
-  private List<String> optionTexts(String selector) {
-    return driver.findElements(By.cssSelector(selector)).stream()
-        .map(o -> o.getAttribute("textContent").trim())
-        .collect(Collectors.toList());
   }
 
   @Test

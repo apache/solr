@@ -28,14 +28,15 @@ solrAdminApp.controller('DocumentsController',
         $scope.resetMenu("documents", Constants.IS_COLLECTION_PAGE);
 
         $scope.refresh = function () {
-            var indexType = $scope.isCloudEnabled ? "collections" : "cores";
-            SchemaV2.listSchemaFields(indexType, $routeParams.core, {}, function(error, data, response) {
-                $timeout(function() {
-                    if (error) { ApiErrorHandler.handle(response); return; }
-                    //TODO: handle dynamic fields
-                    $scope.fields = (data.fields || [])
-                        .map(function(field) { return field.name; })
-                        .filter(function(name) { return name !== "_version_"; });
+            $scope.whenModeKnown(function() {
+                SchemaV2.listSchemaFields($scope.indexType(), $routeParams.core, {}, function(error, data, response) {
+                    $timeout(function() {
+                        if (error) { ApiErrorHandler.handle(response); return; }
+                        //TODO: handle dynamic fields
+                        $scope.fields = (data.fields || [])
+                            .map(function(field) { return field.name; })
+                            .filter(function(name) { return name !== "_version_"; });
+                    });
                 });
             });
             $scope.document = "";

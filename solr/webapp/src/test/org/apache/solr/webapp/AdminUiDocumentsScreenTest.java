@@ -54,10 +54,7 @@ public class AdminUiDocumentsScreenTest extends AdminUiTestBase {
     waitUntil(
         "the document builder should list schema fields, without _version_",
         () -> {
-          List<String> fields =
-              driver.findElements(By.cssSelector("#wiz-field-select option")).stream()
-                  .map(o -> o.getAttribute("textContent").trim())
-                  .collect(Collectors.toList());
+          List<String> fields = optionTexts("#wiz-field-select option");
           return fields.contains("id") && !fields.contains("_version_");
         });
     assertNoSevereConsoleErrors();

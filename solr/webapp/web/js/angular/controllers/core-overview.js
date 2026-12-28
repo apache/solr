@@ -29,7 +29,7 @@ function($scope, $rootScope, $routeParams, $timeout, CoresV2, ReplicationV2, Con
     CoresV2.getCoreStatus($routeParams.core, {indexInfo: true}, function(error, data, response) {
       $timeout(function() {
         if (error) {
-          if (response && (response.status === 401 || response.status === 403)) {
+          if (ApiErrorHandler.isAuthError(response)) {
             $scope.statsMessage = null;
             ApiErrorHandler.handle(response);
           } else {
@@ -38,7 +38,6 @@ function($scope, $rootScope, $routeParams, $timeout, CoresV2, ReplicationV2, Con
           return;
         }
         $scope.coreStatus = (data.status || {})[$routeParams.core];
-        $scope.index = $scope.coreStatus && $scope.coreStatus.index;
         delete $scope.statsMessage;
       });
     });
@@ -50,7 +49,7 @@ function($scope, $rootScope, $routeParams, $timeout, CoresV2, ReplicationV2, Con
         if (error) {
           // An auth failure isn't about replication being unconfigured, so route it through the
           // shared login-redirect/permission-banner handling instead of this message.
-          if (response && (response.status === 401 || response.status === 403)) {
+          if (ApiErrorHandler.isAuthError(response)) {
             $scope.replicationMessage = null;
             ApiErrorHandler.handle(response);
           } else {
