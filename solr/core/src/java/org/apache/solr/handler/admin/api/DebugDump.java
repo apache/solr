@@ -20,14 +20,10 @@ import static org.apache.solr.security.PermissionNameProvider.Name.ALL;
 
 import jakarta.inject.Inject;
 import java.io.InputStream;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.api.endpoint.DebugDumpApi;
 import org.apache.solr.client.api.model.DebugDumpResponse;
 import org.apache.solr.common.SolrException;
-import org.apache.solr.common.util.NamedList;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.handler.DumpRequestHandler;
 import org.apache.solr.jersey.PermissionName;
@@ -60,7 +56,7 @@ public class DebugDump extends JerseyResource implements DebugDumpApi {
     final var response = instantiateJerseyResponse(DebugDumpResponse.class);
     dumpHandler
         .dumpRequestValues(solrQueryRequest)
-        .forEach((name, value) -> response.values.put(name, convertValue(value)));
+        .forEach((name, value) -> response.values.put(name, value));
     return response;
   }
 
@@ -75,17 +71,5 @@ public class DebugDump extends JerseyResource implements DebugDumpApi {
   @PermissionName(ALL)
   public DebugDumpResponse dumpPutRequest(InputStream requestBody) throws Exception {
     return dumpRequest();
-  }
-
-  private static Object convertValue(Object value) {
-    if (value instanceof NamedList<?> namedList) {
-      final Map<String, Object> map = new LinkedHashMap<>();
-      namedList.forEach((name, v) -> map.put(name, convertValue(v)));
-      return map;
-    }
-    if (value instanceof List<?> list) {
-      return list.stream().map(DebugDump::convertValue).toList();
-    }
-    return value;
   }
 }

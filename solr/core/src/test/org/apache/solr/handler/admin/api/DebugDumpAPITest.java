@@ -24,11 +24,16 @@ import java.util.List;
 import java.util.Map;
 import org.apache.commons.io.file.PathUtils;
 import org.apache.solr.SolrTestCase;
+import org.apache.solr.client.api.model.IndexType;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest;
+import org.apache.solr.client.solrj.request.CoresApi;
 import org.apache.solr.client.solrj.request.V2Request;
+import org.apache.solr.client.solrj.response.JavaBinResponseParser;
+import org.apache.solr.client.solrj.response.XMLResponseParser;
 import org.apache.solr.client.solrj.response.json.JsonMapResponseParser;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.util.NamedList;
 import org.apache.solr.core.PluginInfo;
 import org.apache.solr.handler.DumpRequestHandler;
 import org.apache.solr.util.ExternalPaths;
@@ -91,6 +96,30 @@ public class DebugDumpAPITest extends SolrTestCase {
     assertTrue(response.get("params") instanceof Map);
     assertEquals(List.of("one", "two"), ((Map<?, ?>) response.get("params")).get("probe"));
     assertNotNull(response.get("context"));
+  }
+
+  @Test
+  public void testXmlAndJavaBinPreserveRepeatedNamedListEntries() throws Exception {
+    for (var parser : List.of(new XMLResponseParser(), new JavaBinResponseParser())) {
+      ModifiableSolrParams params = new ModifiableSolrParams();
+      params.add("probe", "one", "two");
+      params.add("param", "probe");
+      var request =
+          new V2Request.Builder("/cores/" + CORE_NAME + "/debug").withParams(params).GET().build();
+      request.setResponseParser(parser);
+      var response = request.process(solrTestRule.getSolrClient(CORE_NAME)).getResponse();
+      assertTrue(response.get("params") instanceof NamedList<?>);
+      var dumpedParams = (NamedList<?>) response.get("params");
+      assertEquals(2, dumpedParams.getAll("probe").size());
+    }
+  }
+
+  @Test
+  public void testGeneratedSolrJRequestReturnsDumpFields() throws Exception {
+    var request = new CoresApi.DumpRequest(IndexType.CORE, CORE_NAME);
+    var response = request.process(solrTestRule.getSolrClient(CORE_NAME));
+    assertTrue(response.values.get("params") instanceof Map);
+    assertTrue(response.values.get("context") instanceof Map);
   }
 
   @Test
