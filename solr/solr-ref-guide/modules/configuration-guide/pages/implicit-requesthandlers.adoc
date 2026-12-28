@@ -422,7 +422,7 @@ This handler must have a collection name in the path to the endpoint.
 solr/<collection>/debug/dump
 ----
 +
-The v2 API also supports a GET request to `api/cores/<core>/debug/dump`.
+The v2 API also supports GET, POST and PUT requests to `api/cores/<core>/debug/dump`.
 +
 Paramset: `_DEBUG_DUMP`
 

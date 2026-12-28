@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import org.apache.commons.io.file.PathUtils;
 import org.apache.solr.SolrTestCase;
+import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.client.solrj.response.json.JsonMapResponseParser;
 import org.apache.solr.common.params.ModifiableSolrParams;
@@ -63,6 +64,25 @@ public class DebugDumpAPITest extends SolrTestCase {
     assertTrue(response.get("params") instanceof Map);
     assertEquals(List.of("one", "two"), ((Map<?, ?>) response.get("params")).get("probe"));
     assertNotNull(response.get("context"));
+  }
+
+  @Test
+  public void testPostAndPutEchoRequestBody() throws Exception {
+    String payload = "{\"message\":\"debug body\"}";
+    for (SolrRequest.METHOD method : List.of(SolrRequest.METHOD.POST, SolrRequest.METHOD.PUT)) {
+      var request =
+          new V2Request.Builder("/cores/" + CORE_NAME + "/debug/dump")
+              .withMethod(method)
+              .withPayload(payload)
+              .build();
+      request.setResponseParser(new JsonMapResponseParser());
+      var response = request.process(solrTestRule.getSolrClient(CORE_NAME)).getResponse();
+      assertTrue(response.get("streams") instanceof List);
+      var streams = (List<?>) response.get("streams");
+      assertEquals(1, streams.size());
+      assertTrue(streams.getFirst() instanceof Map);
+      assertEquals(payload, ((Map<?, ?>) streams.getFirst()).get("stream"));
+    }
   }
 
   @Test
