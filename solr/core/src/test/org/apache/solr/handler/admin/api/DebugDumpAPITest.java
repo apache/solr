@@ -72,10 +72,7 @@ public class DebugDumpAPITest extends SolrTestCase {
     ModifiableSolrParams params = new ModifiableSolrParams();
     params.add("probe", "one", "two");
     var request =
-        new V2Request.Builder("/cores/" + CORE_NAME + "/debug")
-            .withParams(params)
-            .GET()
-            .build();
+        new V2Request.Builder("/cores/" + CORE_NAME + "/debug").withParams(params).GET().build();
     request.setResponseParser(new JsonMapResponseParser());
     var response = request.process(solrTestRule.getSolrClient(CORE_NAME)).getResponse();
     assertTrue(response.get("params") instanceof Map);
@@ -104,8 +101,7 @@ public class DebugDumpAPITest extends SolrTestCase {
 
   @Test
   public void testDisabledHandlerIsNotReenabledByAnotherInstance() {
-    var request =
-        new V2Request.Builder("/cores/" + DISABLED_CORE_NAME + "/debug").GET().build();
+    var request = new V2Request.Builder("/cores/" + DISABLED_CORE_NAME + "/debug").GET().build();
     RemoteSolrException error =
         expectThrows(
             RemoteSolrException.class,
