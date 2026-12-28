@@ -7,6 +7,9 @@
   form and auth handling are removed; binary bodies and responses use ByteArray; path
   parameters are URL-encoded, keeping "/" in x-solr-path parameters; and every operation
   accepts a per-request HttpRequestBuilder block.
+  The binary-body and path-encoding changes work around upstream bugs
+  https://github.com/OpenAPITools/openapi-generator/issues/26348 and
+  https://github.com/OpenAPITools/openapi-generator/issues/26349.
   Compare with the upstream template when upgrading the generator.
 }}
 
