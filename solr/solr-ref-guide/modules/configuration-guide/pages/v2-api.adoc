@@ -124,7 +124,7 @@ Check the current leader and retry on its node.
 Solr rechecks leadership when the task runs and while it waits.
 An active leader checking its own replica with this option can satisfy a request for `recovering` while remaining active.
 Any liveness check still applies.
-With `onlyIfLeaderActive=true`, Solr waits for the receiving core's local record of its last published state to be `active`.
+With `onlyIfLeaderActive=true`, Solr waits for the receiving core's local last-published state and its replica state in cluster state to both be `active`.
 This check applies to the receiving core even when `coreNodeName` identifies a different replica.
 It does not require the receiving core to be the leader.
 Both options default to false.

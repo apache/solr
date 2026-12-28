@@ -1,5 +1,6 @@
 title: >
-  Return an error when a PREPRECOVERY state wait ends without observing the requested state.
+  Check the receiving replica's cluster state before PREPRECOVERY succeeds, fail waits during
+  shutdown or reader close, and reject a missing v1 nodeName.
 type: fixed
 authors:
   - name: Nick Shanin

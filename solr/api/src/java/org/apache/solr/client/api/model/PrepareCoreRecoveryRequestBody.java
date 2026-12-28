@@ -48,7 +48,8 @@ public class PrepareCoreRecoveryRequestBody {
   @JsonProperty
   @Schema(
       description =
-          "If true, wait for the receiving core's last published state to be active."
+          "If true, wait for the receiving core's last published state and its replica state"
+              + " in cluster state to be active."
               + " This does not require it to be the leader.")
   public Boolean onlyIfLeaderActive;
 }
