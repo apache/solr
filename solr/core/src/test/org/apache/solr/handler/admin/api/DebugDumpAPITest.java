@@ -74,4 +74,17 @@ public class DebugDumpAPITest extends SolrTestCase {
     assertFalse(handler.registerV2());
     assertTrue(handler.getJerseyResources().isEmpty());
   }
+
+  @Test
+  public void testExplicitV2RegistrationRetainsLegacyApi() {
+    var handler = new DumpRequestHandler();
+    handler.setPluginInfo(
+        new PluginInfo(
+            "requestHandler",
+            Map.of(
+                "name", "/debug/dump",
+                "class", "solr.DumpRequestHandler",
+                "registerPath", "/solr,/v2")));
+    assertFalse(handler.getApis().isEmpty());
+  }
 }

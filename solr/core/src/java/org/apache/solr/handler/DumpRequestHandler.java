@@ -55,7 +55,13 @@ public class DumpRequestHandler extends RequestHandlerBase {
 
   @Override
   public Collection<Api> getApis() {
-    return registerV2() ? List.of() : super.getApis();
+    if (registerV2()) {
+      String registerPath = getPluginInfo().attributes.get("registerPath");
+      if (registerPath == null || !StrUtils.splitSmart(registerPath, ',').contains("/v2")) {
+        return List.of();
+      }
+    }
+    return super.getApis();
   }
 
   @Override
