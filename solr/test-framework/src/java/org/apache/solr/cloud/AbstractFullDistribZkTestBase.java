@@ -98,7 +98,6 @@ import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.ConfigSetService;
 import org.apache.solr.core.CoreContainer;
-import org.apache.solr.core.Diagnostics;
 import org.apache.solr.core.MockDirectoryFactory;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.embedded.JettyConfig;
@@ -119,6 +118,7 @@ import org.junit.Before;
 import org.junit.BeforeClass;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.event.Level;
 
 /**
  * TODO: we should still test this works as a custom update chain as well as what we test now - the
@@ -241,16 +241,12 @@ public abstract class AbstractFullDistribZkTestBase extends BaseDistributedSearc
 
   protected static void setErrorHook() {
     SolrCmdDistributor.testing_errorHook =
-        new Diagnostics.Callable() {
-          @Override
-          public void call(Object... data) {
-            Exception e = (Exception) data[0];
-            if (e == null) return;
-            String msg = e.getMessage();
-            if (msg != null && msg.contains("Timeout")) {
-              Diagnostics.logThreadDumps(
-                  "REQUESTING THREAD DUMP DUE TO TIMEOUT: " + e.getMessage());
-            }
+        e -> {
+          if (e == null) return;
+          String msg = e.getMessage();
+          if (msg != null && msg.contains("Timeout")) {
+            ExecutorUtil.logThreadDump(
+                log, Level.ERROR, "REQUESTING THREAD DUMP DUE TO TIMEOUT: " + msg, true);
           }
         };
   }
@@ -1265,7 +1261,8 @@ public abstract class AbstractFullDistribZkTestBase extends BaseDistributedSearc
             }
           });
     } catch (TimeoutException | InterruptedException e) {
-      Diagnostics.logThreadDumps("Gave up waiting for recovery to finish.  THREAD DUMP:");
+      ExecutorUtil.logThreadDump(
+          log, Level.ERROR, "Gave up waiting for recovery to finish.  THREAD DUMP:", true);
       zkStateReader.getZkClient().printLayoutToStream(System.out);
       fail("There are still nodes recovering - waited for " + timeout + unit);
     }
@@ -1319,7 +1316,8 @@ public abstract class AbstractFullDistribZkTestBase extends BaseDistributedSearc
           });
     } catch (TimeoutException e) {
       // If we failed to get a new leader, print some diagnostics before the test fails
-      Diagnostics.logThreadDumps("Could not find new leader in specified timeout");
+      ExecutorUtil.logThreadDump(
+          log, Level.ERROR, "Could not find new leader in specified timeout", true);
       zkStateReader.getZkClient().printLayoutToStream(System.out);
       fail("Could not find new leader even after waiting for 15s");
     }

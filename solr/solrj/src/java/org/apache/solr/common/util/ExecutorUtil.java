@@ -18,6 +18,10 @@ package org.apache.solr.common.util;
 
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
+import java.lang.management.LockInfo;
+import java.lang.management.ManagementFactory;
+import java.lang.management.MonitorInfo;
+import java.lang.management.ThreadInfo;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -39,6 +43,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.slf4j.event.Level;
 
 public class ExecutorUtil {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
@@ -147,6 +152,15 @@ public class ExecutorUtil {
     try {
       // Wait a while for existing tasks to terminate.
       if (!pool.awaitTermination(timeout, unit)) {
+        // Capture what the stuck tasks are doing before the interrupt disturbs them; dump all
+        // threads, since a stuck task may be waiting on another pool.
+        logThreadDump(
+            log,
+            Level.WARN,
+            "Pool did not terminate; interrupting its tasks. "
+                + describeExecutorForLogging(pool)
+                + " THREAD DUMP:",
+            false);
         // We want to force shutdown any remaining threads.
         pool.shutdownNow();
         // Wait again for forced threads to stop.
@@ -163,6 +177,61 @@ public class ExecutorUtil {
       // Preserve interrupt status
       Thread.currentThread().interrupt();
     }
+  }
+
+  /**
+   * Logs a dump of all JVM threads with their full stacks, preceded by {@code message}.
+   *
+   * @param includeLocks whether to also list the monitors and synchronizers each thread holds,
+   *     which is costlier
+   */
+  public static void logThreadDump(
+      Logger logger, Level level, String message, boolean includeLocks) {
+    if (logger.isEnabledForLevel(level)) {
+      logger.atLevel(level).log("{}\n{}", message, threadDump(includeLocks));
+    }
+  }
+
+  private static String threadDump(boolean includeLocks) {
+    StringBuilder sb = new StringBuilder(32768);
+    try {
+      // not ThreadInfo.toString(), which truncates the stack to 8 frames
+      ThreadInfo[] threads =
+          ManagementFactory.getThreadMXBean().dumpAllThreads(includeLocks, includeLocks);
+      for (ThreadInfo info : threads) {
+        sb.append('"').append(info.getThreadName()).append("\" Id=").append(info.getThreadId());
+        sb.append(' ').append(info.getThreadState());
+        if (info.getLockName() != null) {
+          sb.append(" on ").append(info.getLockName());
+        }
+        if (info.getLockOwnerName() != null) {
+          sb.append(" owned by \"").append(info.getLockOwnerName());
+          sb.append("\" Id=").append(info.getLockOwnerId());
+        }
+        sb.append('\n');
+        StackTraceElement[] stack = info.getStackTrace();
+        MonitorInfo[] monitors = info.getLockedMonitors(); // empty unless includeLocks
+        for (int depth = 0; depth < stack.length; depth++) {
+          sb.append("\tat ").append(stack[depth]).append('\n');
+          for (MonitorInfo monitor : monitors) {
+            if (monitor.getLockedStackDepth() == depth) {
+              sb.append("\t- locked ").append(monitor).append('\n');
+            }
+          }
+        }
+        LockInfo[] synchronizers = info.getLockedSynchronizers(); // empty unless includeLocks
+        if (synchronizers.length > 0) {
+          sb.append("\tLocked synchronizers:\n");
+          for (LockInfo synchronizer : synchronizers) {
+            sb.append("\t- ").append(synchronizer).append('\n');
+          }
+        }
+        sb.append('\n');
+      }
+    } catch (RuntimeException e) {
+      sb.append("Unable to dump threads: ").append(e);
+    }
+    return sb.toString();
   }
 
   /** The executor did not terminate within either the graceful or forced shutdown wait. */
