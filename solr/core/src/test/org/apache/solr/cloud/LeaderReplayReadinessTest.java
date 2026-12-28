@@ -385,9 +385,6 @@ public class LeaderReplayReadinessTest extends SolrCloudTestCase {
         assertHeldReplayRequest(realEvent);
         assertTrue("replay must be held when the request arrives", realGateHeldAtArrival);
         assertTrue("replay must be held when the request completes", realGateHeldAtCompletion);
-        assertFalse("guarded request succeeded while leader replay was held", realHandlerSuccess);
-        assertEquals("unready leader must time out", 500, realEvent.status);
-        assertTrue(realEvent.body, realEvent.body.contains("Timeout waiting for collection state"));
         Map<String, Object> afterReal = observer.snapshot("after-real-request");
         logEvent(
             "DIAGNOSTIC_REAL_PREPRECOVERY",
@@ -457,6 +454,12 @@ public class LeaderReplayReadinessTest extends SolrCloudTestCase {
     awaitStartup(leaderStart, "leader", DIAGNOSTIC_TIMEOUT_MS);
     awaitStartup(followerStart, "follower", DIAGNOSTIC_TIMEOUT_MS);
     waitForRecoveryActive(mode);
+    if (holdReplay) {
+      // Let both cores finish starting before asserting, so failure also cleans up their resources.
+      assertFalse("guarded request succeeded while leader replay was held", realHandlerSuccess);
+      assertEquals("unready leader must time out", 500, realEvent.status);
+      assertTrue(realEvent.body, realEvent.body.contains("Timeout waiting for collection state"));
+    }
     logEvent(
         "DIAGNOSTIC_RECOVERY_ACTIVE",
         mapOf(
