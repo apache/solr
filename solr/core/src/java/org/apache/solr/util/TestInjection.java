@@ -35,6 +35,7 @@ import java.util.TimerTask;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -149,6 +150,12 @@ public class TestInjection {
 
   public static volatile String wrongIndexFingerprint = null;
 
+  /**
+   * Number of upcoming shard leader registrations that should fail as if the cluster state never
+   * reflected the leader change. Decremented on each injected failure.
+   */
+  public static volatile AtomicInteger leaderRegistrationTimeouts = null;
+
   private static volatile Set<Timer> timers = Collections.synchronizedSet(new HashSet<>());
 
   private static volatile AtomicInteger countPrepRecoveryOpPauseForever = new AtomicInteger(0);
@@ -218,6 +225,7 @@ public class TestInjection {
     countPrepRecoveryOpPauseForever = new AtomicInteger(0);
     failIndexFingerprintRequests = null;
     wrongIndexFingerprint = null;
+    leaderRegistrationTimeouts = null;
     delayBeforeFollowerCommitRefresh = null;
     delayInExecutePlanAction = null;
     delayBeforeCreatingNewDocSet = null;
@@ -358,6 +366,14 @@ public class TestInjection {
       }
     }
 
+    return true;
+  }
+
+  public static boolean injectLeaderRegistrationTimeout() throws TimeoutException {
+    AtomicInteger remaining = leaderRegistrationTimeouts;
+    if (remaining != null && remaining.getAndDecrement() > 0) {
+      throw new TimeoutException("Injected timeout waiting for leader registration");
+    }
     return true;
   }
 

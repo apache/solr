@@ -1,0 +1,11 @@
+# See https://github.com/apache/solr/blob/main/dev-docs/changelog.adoc
+title: >
+  A TLOG replica that fails to register as shard leader now resumes replicating from the new leader.
+  Previously it could stay active while serving stale data and accumulating a large transaction log.
+type: fixed # added, changed, fixed, deprecated, removed, dependency_update, security, other
+authors:
+  - name: Houston Putman
+    nick: HoustonPutman
+links:
+  - name: SOLR-18690
+    url: https://issues.apache.org/jira/browse/SOLR-18690
