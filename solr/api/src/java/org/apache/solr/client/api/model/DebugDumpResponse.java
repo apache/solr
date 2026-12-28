@@ -23,7 +23,12 @@ import java.util.Map;
 
 /** Response for the v2 debug dump API. */
 public class DebugDumpResponse extends SolrJerseyResponse {
-  @JsonAnyGetter public Map<String, Object> values = new LinkedHashMap<>();
+  private final Map<String, Object> values = new LinkedHashMap<>();
+
+  @JsonAnyGetter
+  public Map<String, Object> unknownProperties() {
+    return values;
+  }
 
   @JsonAnySetter
   public void addValue(String name, Object value) {

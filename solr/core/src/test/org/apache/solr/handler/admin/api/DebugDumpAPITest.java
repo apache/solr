@@ -118,8 +118,8 @@ public class DebugDumpAPITest extends SolrTestCase {
   public void testGeneratedSolrJRequestReturnsDumpFields() throws Exception {
     var request = new CoresApi.DumpRequest(IndexType.CORE, CORE_NAME);
     var response = request.process(solrTestRule.getSolrClient(CORE_NAME));
-    assertTrue(response.values.get("params") instanceof Map);
-    assertTrue(response.values.get("context") instanceof Map);
+    assertTrue(response.unknownProperties().get("params") instanceof Map);
+    assertTrue(response.unknownProperties().get("context") instanceof Map);
   }
 
   @Test

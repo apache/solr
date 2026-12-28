@@ -56,7 +56,7 @@ public class DebugDump extends JerseyResource implements DebugDumpApi {
     final var response = instantiateJerseyResponse(DebugDumpResponse.class);
     dumpHandler
         .dumpRequestValues(solrQueryRequest)
-        .forEach((name, value) -> response.values.put(name, value));
+        .forEach(response::addValue);
     return response;
   }
 
