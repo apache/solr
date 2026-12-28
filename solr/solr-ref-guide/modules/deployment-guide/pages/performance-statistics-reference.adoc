@@ -152,6 +152,7 @@ The following describes the specific statistics you can get:
 |`solr_core_update_log_buffered_ops` |Gauge for current number of buffered operations.
 |`solr_core_update_log_replay_logs_remaining` |Gauge current number of tlogs remaining to be replayed.
 |`solr_core_update_log_size_remaining` |Gauge total size in bytes of all tlogs remaining to be replayed.
+|`solr_core_update_log_current_log_size_bytes` |Gauge size in bytes of the tlog currently being written to.
 |`solr_core_update_log_state` |Gauge The current state of the update log. Replaying (0), buffering (1), applying buffered (2), active (3).
 |`solr_core_update_log_applied_buffered_ops` |Counter number of buffered operations applied.
 |===

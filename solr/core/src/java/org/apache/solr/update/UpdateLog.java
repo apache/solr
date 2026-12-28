@@ -659,6 +659,14 @@ public class UpdateLog implements PluginInfoInitialized, SolrMetricProducer {
         OtelUnit.BYTES);
 
     solrMetricsContext.observableLongGauge(
+        "solr.core.update_log.current_log_size",
+        "The size in bytes of the tlog currently being written to",
+        (observableLongMeasurement -> {
+          observableLongMeasurement.record(getCurrentLogSizeFromStream(), baseAttributes);
+        }),
+        OtelUnit.BYTES);
+
+    solrMetricsContext.observableLongGauge(
         "solr.core.update_log.state",
         "The current state of the update log. Replaying (0), buffering (1), applying buffered (2), active (3)",
         (observableLongMeasurement -> {
