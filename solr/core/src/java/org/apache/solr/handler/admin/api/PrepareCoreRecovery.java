@@ -321,6 +321,11 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
           ErrorCode.SERVER_ERROR, "Timeout waiting for collection state.");
     }
     final var outcome = result.get();
-    return outcome == null ? WaitResult.SUCCESS : outcome;
+    if (outcome == null) {
+      throw new SolrException(
+          ErrorCode.SERVICE_UNAVAILABLE,
+          "State wait ended before recovery preparation completed for core " + cname);
+    }
+    return outcome;
   }
 }

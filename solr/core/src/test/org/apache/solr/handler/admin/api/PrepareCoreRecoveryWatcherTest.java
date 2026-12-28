@@ -148,6 +148,37 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
   }
 
   @Test
+  public void testWaitReleasedWithoutMatchFailsForBothApis() throws Exception {
+    final var collection = withActivePeer();
+    doAnswer(
+            invocation -> {
+              CollectionStatePredicate predicate = invocation.getArgument(3);
+              assertFalse(predicate.matches(Set.of("actual-node"), collection));
+              // A closing reader can release the wait without the predicate matching.
+              return null;
+            })
+        .when(reader)
+        .waitForState(
+            eq("books"), anyLong(), eq(TimeUnit.MILLISECONDS), any(CollectionStatePredicate.class));
+
+    body.state = "down";
+    assertEquals(503, prepareFailure().code());
+
+    final var req = mock(SolrQueryRequest.class);
+    when(req.getParams())
+        .thenReturn(
+            new ModifiableSolrParams()
+                .set("core", "leader")
+                .set("coreNodeName", "replica1")
+                .set("nodeName", "actual-node")
+                .set("state", "down"));
+    final var error =
+        expectThrows(
+            SolrException.class, () -> PrepareCoreRecovery.invokeWithV1Params(container, req));
+    assertEquals(503, error.code());
+  }
+
+  @Test
   public void testLeadershipLostDuringWait() throws Exception {
     observeReplica(Set.of("actual-node"));
     body.onlyIfLeader = true;
