@@ -85,6 +85,23 @@ Solr's OTLP metric exporter reads the standard `OTEL_*` exporter settings whenev
 If you set these for tracing only, set `solr.metrics.otlpExporterEnabled=false` to keep the metrics push off, or give it its own destination with `solr.metrics.otlpHttpExporterEndpoint`.
 See xref:deployment-guide:metrics-reporting.adoc#otlp[Metrics over OTLP].
 
+=== Wildcard paths in authorization rules are enforced more strictly
+
+The Rule-Based Authorization Plugin now applies wildcard `path` values as the guide describes in xref:deployment-guide:rule-based-authorization-plugin.adoc#permission-ordering-and-resolution[Permission Ordering and Resolution].
+Some requests that were allowed before are now rejected with HTTP 403:
+
+* If a permission for an exact path doesn't match a request's `method` or `params`, Solr now checks wildcard permissions such as `/admin/*` next.
+Before, it skipped them and checked only permissions with no `path`.
+* A `path` of `*` now applies to all paths.
+Before, it matched no requests.
+* When several wildcard paths match, the longest is checked first.
+
+One change can allow requests that were rejected before: a wildcard path now matches only whole path segments.
+For example, `+/admin/*+` no longer applies to `/administer`, and `+/admin/collection/*+` no longer applies to `/admin/collections`.
+If a request no longer matches any wildcard permission, Solr falls back to permissions with no `path`, which may allow it.
+
+Review any permissions that use a `path` of `+*+` or ending in `+/*+` before upgrading.
+
 === Javadoc URLs Have Changed
 
 The Javadocs for every Solr module are now published as one combined set, rather than one tree per module.
@@ -191,6 +208,66 @@ Previously they were epoch milliseconds, such as `1767323045678`.
 This affects fields such as `jvm.jmx.startTime` in `GET /api/node/system`, core `startTime` and `index.lastModified`, and collection `creationTimeMillis`.
 Clients that read these fields as numbers need to parse them as dates instead.
 SolrJ's v2 response classes already handle both formats.
+
+`GET /api/cores/{coreName}/replication` likewise returns the follower's `nextExecutionAt`, `currentDate`, `indexReplicatedAt`, `indexReplicatedAtList`, `replicationFailedAt`, `replicationFailedAtList`, `confFilesReplicatedAt` and `replicationStartTime` as ISO-8601 strings instead of text such as `Sat Mar 03 11:00:00 CET 2012`.
+When polling is disabled, `nextExecutionAt` is omitted rather than set to `Polling disabled`; check `isPollingDisabled` instead.
+In SolrJ, these `ReplicationDetailsResponse.FollowerDetails` fields change from `String` to `Date`.
+The v1 `command=details` response is unchanged.
+
+[[v2-core-sync-and-rejoin]]
+==== V2 core sync and shard leader election
+
+The `request-sync-shard` and `rejoin-leader-election` commands are removed from the shared v2 paths.
+The v1 CoreAdmin actions are unchanged.
+Send each replacement request, with no request body, to the SolrCloud node that hosts the target core.
+
+* *Shard sync.* Replace the `request-sync-shard` command at `POST /api/cores/\{coreName}` with `POST /api/cores/\{coreName}/request-sync-shard`.
+The new endpoint accepts only the shard leader's core and returns HTTP 409 for any other replica; the v1 action still accepts any replica.
+SolrJ callers can use `CoresApi.RequestSyncShard`.
+* *Election rejoin.* Replace the `rejoin-leader-election` command at `POST /api/node` with `POST /api/cores/\{coreName}/rejoin-leader-election`, using the old `core` field as `\{coreName}`.
+Pass `rejoinAtHead` as a query parameter; Solr reads the collection and replica name from the core, so `collection` and `coreNodeName` are no longer sent.
+SolrJ callers can use `CoresApi.RejoinLeaderElection`.
+
+The SolrJ classes `RequestSyncShardPayload` and `RejoinLeaderElectionPayload` are removed; use `CoresApi.RequestSyncShard` and `CoresApi.RejoinLeaderElection` instead.
+
+Both endpoints take the optional `async` ID as a query parameter.
+This example requests an asynchronous rejoin at the front of the election queue:
+
+[source,bash]
+----
+curl -X POST "http://localhost:8983/api/cores/books_shard1_replica_n1/rejoin-leader-election?rejoinAtHead=true&async=rejoin-42"
+----
+
+Poll this request with `GET /api/node/commands/rejoin-42` on the same node.
+Both endpoints return HTTP 404 for a missing core before queuing work.
+Sync returns HTTP 400 for a core without an update log, including a PULL replica.
+Rejoin returns HTTP 400 for a replica that cannot participate in elections.
+Rejoin returns HTTP 409 for a replica that has not yet joined its election.
+These errors leave no new task to poll.
+See xref:configuration-guide:v2-api.adoc#core-sync-and-rejoin[Core sync and shard leader election] for target selection and permissions.
+
+[[v2-core-recovery]]
+==== V2 core recovery
+
+The `prep-recovery` and `request-recovery` commands have been removed from `POST /api/cores/\{coreName}`.
+Send the replacement requests to the SolrCloud node hosting the named core.
+The v1 CoreAdmin actions `PREPRECOVERY` and `REQUESTRECOVERY` are unchanged.
+
+During a rolling upgrade, use the v2 request format supported by the node hosting the core.
+If you need one format across all nodes, you can use the v1 actions until every target node supports the new paths.
+For v1 `PREPRECOVERY`, supply the replica's actual `nodeName` along with `coreNodeName` and `state`.
+In both versions, `onlyIfLeaderActive` checks the receiving core's last published state locally.
+
+* *Prepare recovery.* Use `POST /api/cores/\{coreName}/prep-recovery` and send the contents of the old `prep-recovery` object as the request body.
+Keep `coreNodeName` (the replica ID) and `state`.
+Drop `nodeName`. Solr derives the node from the replica in cluster state for `checkLive`.
+With `onlyIfLeader=true`, a follower returns HTTP 409 before queuing the request.
+* *Request recovery.* Use `POST /api/cores/\{coreName}/request-recovery` with no request body.
+
+In SolrJ, replace the removed `PrepareCoreRecoveryPayload` and `RequestCoreRecoveryPayload` classes with `CoresApi.PrepareCoreRecovery` and `CoresApi.RequestCoreRecovery`, respectively.
+Both endpoints take the optional `async` ID as a query parameter.
+Poll `GET /api/node/commands/\{requestId}` on the same node.
+See xref:configuration-guide:v2-api.adoc#core-recovery[Core recovery commands] for an example, permissions and response behavior.
 
 === Delete-by-Query Deletes Nested Descendants
 

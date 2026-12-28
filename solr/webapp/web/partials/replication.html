@@ -26,7 +26,7 @@ limitations under the License.
 
         <div id="start"><div class="info">
 
-          <span>{{progress.replicationStartTime}}</span>
+          <span>{{progress.replicationStartTime | date:'medium'}}</span>
                 
         </div></div>
 
@@ -89,7 +89,7 @@ limitations under the License.
       <div class="label"><span class="">Iterations:</span></div>
       <div class="iterations" ng-show="iterations && showIterations">
         <ul>
-            <li class="{{iteration.status}}" ng-class="{latest:iteration.latest}" ng-repeat="iteration in iterations |limitTo:iterationCount">{{iteration.date}}</li>
+            <li class="{{iteration.status}}" ng-class="{latest:iteration.latest}" ng-repeat="iteration in iterations |limitTo:iterationCount">{{iteration.date | date:'medium'}}</li>
         </ul>
         <span ng-show="iterations.length&gt;1">
           <a ng-show="iterationCount==1" ng-click="showIterations()"><span class="expand">Show all Iterations</span></a>
@@ -216,14 +216,14 @@ limitations under the License.
     <div class="timer" ng-show="isFollower && !settings.isPollingDisabled &&!settings.isReplicating">
 
       <p>Next Run: <span class="approx" ng-show="settings.isApprox">~</span><span class="tick">{{settings.tick | readableSeconds}}</span></p>
-      <small ng-show="settings.nextExecutionAt">{{settings.nextExecutionAt}}</small>
+      <small ng-show="settings.nextExecutionAt">{{settings.nextExecutionAt | date:'medium'}}</small>
     </div>
 
     <button class="refresh-status" ng-click="refresh()"><span>Refresh Status</span></button>
 
     <div class="followerOnly" ng-show="isFollower">
-      <button class="optional replicate-now primary" ng-click="execute('fetchindex')" ng-show="!settings.isReplicating"><span>Replicate now</span></button>
-      <button class="optional abort-replication warn" ng-click="execute('abortfetch')" ng-show="settings.isReplicating"><span>Abort Replication</span></button>
+      <button class="optional replicate-now primary" ng-click="fetchIndex()" ng-show="!settings.isReplicating"><span>Replicate now</span></button>
+      <button class="optional abort-replication warn" ng-click="abortFetch()" ng-show="settings.isReplicating"><span>Abort Replication</span></button>
 
       <button class="optional disable-polling" ng-click="setReplicationPolling(false)" ng-show="!settings.isPollingDisabled"><span>Disable Polling</span></button>
       <button class="optional enable-polling" ng-click="setReplicationPolling(true)" ng-show="settings.isPollingDisabled"><span>Enable Polling</span></button>

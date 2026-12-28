@@ -299,32 +299,42 @@ public class IndexFetcher {
         createSolrClient(solrCore, httpBasicAuthUser, httpBasicAuthPassword, leaderBaseUrl);
   }
 
+  /**
+   * Checks a leader core URL against the node's URL allow-list (and the live nodes, in cloud mode).
+   *
+   * @throws SolrException with {@code FORBIDDEN} if the URL is not allowed
+   * @throws MalformedURLException if the URL is invalid
+   */
+  static void checkLeaderUrlAllowed(SolrCore core, String leaderCoreUrl)
+      throws MalformedURLException {
+    ZkController zkController = core.getCoreContainer().getZkController();
+    ClusterState clusterState = zkController == null ? null : zkController.getClusterState();
+    try {
+      core.getCoreContainer()
+          .getAllowListUrlChecker()
+          .checkAllowList(List.of(leaderCoreUrl), clusterState);
+    } catch (SolrException e) {
+      throw new SolrException(
+          SolrException.ErrorCode.FORBIDDEN,
+          "The '"
+              + LEADER_URL
+              + "' parameter value '"
+              + leaderCoreUrl
+              + "' is not allowed: "
+              + e.getMessage()
+              + ". "
+              + AllowListUrlChecker.SET_SOLR_DISABLE_URL_ALLOW_LIST_CLUE);
+    }
+  }
+
   private void setLeaderCoreUrl(String leaderCoreUrl) {
     if (leaderCoreUrl != null) {
       leaderCoreUrl = leaderCoreUrl.trim();
-      ClusterState clusterState =
-          solrCore.getCoreContainer().getZkController() == null
-              ? null
-              : solrCore.getCoreContainer().getZkController().getClusterState();
       try {
-        solrCore
-            .getCoreContainer()
-            .getAllowListUrlChecker()
-            .checkAllowList(List.of(leaderCoreUrl), clusterState);
+        checkLeaderUrlAllowed(solrCore, leaderCoreUrl);
       } catch (MalformedURLException e) {
         throw new SolrException(
             SolrException.ErrorCode.SERVER_ERROR, "Malformed 'leaderUrl' " + leaderCoreUrl, e);
-      } catch (SolrException e) {
-        throw new SolrException(
-            SolrException.ErrorCode.FORBIDDEN,
-            "The '"
-                + LEADER_URL
-                + "' parameter value '"
-                + leaderCoreUrl
-                + "' is not allowed: "
-                + e.getMessage()
-                + ". "
-                + AllowListUrlChecker.SET_SOLR_DISABLE_URL_ALLOW_LIST_CLUE);
       }
     }
     this.leaderCoreUrl = leaderCoreUrl;

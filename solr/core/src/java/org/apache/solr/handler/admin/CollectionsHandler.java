@@ -760,7 +760,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
     DISTRIBUTEDAPIPROCESSING_OP(
         DISTRIBUTEDAPIPROCESSING,
         (req, rsp, h) -> {
-          NamedList<Object> results = new NamedList<>();
+          NamedList<Object> results = new SimpleOrderedMap<>();
           boolean isDistributedApi =
               h.coreContainer.getZkController().getDistributedCommandRunner().isPresent();
           results.add("isDistributedApi", isDistributedApi);
@@ -989,7 +989,7 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
                       listCollectionSnapshotsAPI.listSnapshots(
                           req.getParams().get(COLLECTION_PROP)));
 
-          NamedList<Object> snapshots = new NamedList<>();
+          NamedList<Object> snapshots = new SimpleOrderedMap<>();
           for (var meta : response.snapshots.values()) {
             final var metaTyped = new CollectionSnapshotMetaData(meta);
             snapshots.add(metaTyped.getName(), metaTyped.toNamedList());

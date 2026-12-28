@@ -43,6 +43,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.lang.invoke.MethodHandles;
+import java.net.MalformedURLException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -329,7 +330,7 @@ public class ReplicationHandler extends RequestHandlerBase
       SnapshotBackupAPI.invokeDeleteBackupWithV1Params(
           core, replicationHandlerConfig, solrParams, rsp);
     } else if (command.equalsIgnoreCase(CMD_FETCH_INDEX)) {
-      fetchIndex(solrParams, rsp);
+      handleFetchIndexCommand(solrParams, rsp);
     } else if (command.equalsIgnoreCase(CMD_DISABLE_POLL)) {
       respondWithPollingEnabled(false, req, rsp);
     } else if (command.equalsIgnoreCase(CMD_ENABLE_POLL)) {
@@ -345,18 +346,29 @@ public class ReplicationHandler extends RequestHandlerBase
       rsp.add(STATUS, OK_STATUS);
     } else if (command.equals(CMD_DETAILS)) {
       final CoreReplication coreReplicationAPI = new CoreReplication(core, req, rsp);
+      final ReplicationDetailsResponse replicationDetails =
+          coreReplicationAPI.fetchReplicationDetails(solrParams.getBool("follower", true));
+      // V2 omits nextExecutionAt when polling is disabled, but V1 reports "Polling disabled" in
+      // its place; fill the slot so squashing keeps the field's position, then replace it below.
+      final FollowerDetails followerDetails = replicationDetails.details.follower;
+      final boolean pollingDisabled =
+          followerDetails != null && Boolean.TRUE.equals(followerDetails.isPollingDisabled);
+      if (pollingDisabled) {
+        followerDetails.nextExecutionAt = new Date(0);
+      }
       rsp.add(STATUS, OK_STATUS);
-      // stringifyBooleans=true: V1's command=details has always rendered isLeader/isFollower/etc.
-      // as Strings, while the v2 API exposes them as proper JSON booleans.
-      V2ApiUtils.squashObjectIntoNamedList(
-          rsp.getValues(),
-          coreReplicationAPI.fetchReplicationDetails(solrParams.getBool("follower", true)),
-          true,
-          true);
+      // legacyV1Strings=true: V1's command=details has always rendered isLeader/isFollower/etc.
+      // and follower dates as Strings, while the v2 API exposes booleans and ISO-8601 dates.
+      V2ApiUtils.squashObjectIntoNamedList(rsp.getValues(), replicationDetails, true, true);
       // V1 has rendered commits as NamedList (flatmap), not a map
       @SuppressWarnings("unchecked")
       final var details = (NamedList<Object>) rsp.getValues().get(CMD_DETAILS);
       details.setVal(details.indexOf(CMD_SHOW_COMMITS, 0), getCommits());
+      if (pollingDisabled) {
+        @SuppressWarnings("unchecked")
+        final var follower = (NamedList<Object>) details.get("follower");
+        follower.setVal(follower.indexOf(NEXT_EXECUTION_AT, 0), "Polling disabled");
+      }
     } else if (CMD_ENABLE_REPL.equalsIgnoreCase(command)) {
       setReplicationEnabled(true);
       rsp.add(STATUS, OK_STATUS);
@@ -424,24 +436,18 @@ public class ReplicationHandler extends RequestHandlerBase
     }
   }
 
-  private void fetchIndex(SolrParams solrParams, SolrQueryResponse rsp)
+  private static final String NO_LEADER_TO_FETCH_FROM =
+      "No follower configured or no 'leaderUrl' specified";
+
+  private void handleFetchIndexCommand(SolrParams solrParams, SolrQueryResponse rsp)
       throws InterruptedException {
     String leaderUrl = solrParams.get(LEADER_URL, null);
     if (!isFollower && leaderUrl == null) {
-      reportErrorOnResponse(rsp, "No follower configured or no 'leaderUrl' specified", null);
+      reportErrorOnResponse(rsp, NO_LEADER_TO_FETCH_FROM, null);
       return;
     }
-    final SolrParams paramsCopy = new ModifiableSolrParams(solrParams);
     final IndexFetchResult[] results = new IndexFetchResult[1];
-    Thread fetchThread =
-        new Thread(
-            () -> {
-              IndexFetchResult result = doFetch(paramsCopy, false);
-              results[0] = result;
-            },
-            "explicit-fetchindex-cmd");
-    fetchThread.setDaemon(false);
-    fetchThread.start();
+    Thread fetchThread = startFetchThread(new ModifiableSolrParams(solrParams), results);
     if (solrParams.getBool(WAIT, false)) {
       fetchThread.join();
       if (results[0] == null) {
@@ -454,6 +460,62 @@ public class ReplicationHandler extends RequestHandlerBase
     } else {
       rsp.add(STATUS, OK_STATUS);
     }
+  }
+
+  /**
+   * Starts an asynchronous index fetch, whose progress shows in the replication details. Throws for
+   * invalid input or a disallowed {@code leaderUrl}, and, on a best-effort basis, when a fetch is
+   * already running.
+   *
+   * @param leaderUrl the leader core URL, or null to use the configured leader
+   * @param compression {@value #INTERNAL}, {@value #EXTERNAL}, or null for none
+   */
+  public void fetchIndex(String leaderUrl, String compression) {
+    if (!isFollower && leaderUrl == null) {
+      throw new SolrException(ErrorCode.BAD_REQUEST, NO_LEADER_TO_FETCH_FROM);
+    }
+    final ModifiableSolrParams params = fetchParams(leaderUrl, compression);
+    if (leaderUrl != null) {
+      try {
+        IndexFetcher.checkLeaderUrlAllowed(core, params.get(LEADER_URL));
+      } catch (MalformedURLException e) {
+        throw new SolrException(ErrorCode.BAD_REQUEST, "Malformed 'leaderUrl' " + leaderUrl, e);
+      }
+    }
+    if (isReplicating()) {
+      throw new SolrException(ErrorCode.CONFLICT, "An index fetch is already in progress");
+    }
+    startFetchThread(params, new IndexFetchResult[1]);
+  }
+
+  /** Builds the fetch params for {@link #fetchIndex}, rejecting an unknown compression value. */
+  static ModifiableSolrParams fetchParams(String leaderUrl, String compression) {
+    if (compression != null && !INTERNAL.equals(compression) && !EXTERNAL.equals(compression)) {
+      throw new SolrException(
+          ErrorCode.BAD_REQUEST,
+          "'" + COMPRESSION + "' must be '" + INTERNAL + "' or '" + EXTERNAL + "'");
+    }
+    final var params = new ModifiableSolrParams();
+    if (leaderUrl != null) {
+      params.set(LEADER_URL, leaderUrl.trim());
+    }
+    if (compression != null) {
+      params.set(COMPRESSION, compression);
+    }
+    return params;
+  }
+
+  private Thread startFetchThread(SolrParams params, IndexFetchResult[] results) {
+    Thread fetchThread =
+        new Thread(
+            () -> {
+              IndexFetchResult result = doFetch(params, false);
+              results[0] = result;
+            },
+            "explicit-fetchindex-cmd");
+    fetchThread.setDaemon(false);
+    fetchThread.start();
+    return fetchThread;
   }
 
   private List<NamedList<Object>> getCommits() {
@@ -1004,16 +1066,14 @@ public class ReplicationHandler extends RequestHandlerBase
       if (getPollInterval() != null) {
         follower.pollInterval = getPollInterval();
       }
-      Date nextScheduled = getNextScheduledExecTime();
-      if (nextScheduled != null && !isPollingDisabled()) {
-        follower.nextExecutionAt = nextScheduled.toString();
-      } else if (isPollingDisabled()) {
-        follower.nextExecutionAt = "Polling disabled";
+      final boolean pollingDisabled = isPollingDisabled();
+      if (!pollingDisabled) {
+        follower.nextExecutionAt = getNextScheduledExecTime();
       }
       addReplicationProperties(follower, props);
 
-      follower.currentDate = new Date().toString();
-      follower.isPollingDisabled = isPollingDisabled();
+      follower.currentDate = new Date();
+      follower.isPollingDisabled = pollingDisabled;
       boolean isReplicating = isReplicating();
       follower.isReplicating = isReplicating;
       if (isReplicating) {
@@ -1067,10 +1127,7 @@ public class ReplicationHandler extends RequestHandlerBase
 
           long estimatedTimeRemaining = 0;
 
-          Date replicationStartTimeStamp = fetcher.getReplicationStartTimeStamp();
-          if (replicationStartTimeStamp != null) {
-            follower.replicationStartTime = replicationStartTimeStamp.toString();
-          }
+          follower.replicationStartTime = fetcher.getReplicationStartTimeStamp();
           long elapsed = fetcher.getReplicationTimeElapsed();
           follower.timeElapsed = elapsed + "s";
 
@@ -1107,17 +1164,17 @@ public class ReplicationHandler extends RequestHandlerBase
   @SuppressWarnings("unchecked")
   private void addReplicationProperties(FollowerDetails followerDetails, Properties props) {
     addVal(
-        v -> followerDetails.indexReplicatedAt = (String) v,
+        v -> followerDetails.indexReplicatedAt = (Date) v,
         IndexFetcher.INDEX_REPLICATED_AT,
         props,
         Date.class);
     addVal(
-        v -> followerDetails.indexReplicatedAtList = (List<String>) v,
+        v -> followerDetails.indexReplicatedAtList = (List<Date>) v,
         IndexFetcher.INDEX_REPLICATED_AT_LIST,
         props,
         List.class);
     addVal(
-        v -> followerDetails.replicationFailedAtList = (List<String>) v,
+        v -> followerDetails.replicationFailedAtList = (List<Date>) v,
         IndexFetcher.REPLICATION_FAILED_AT_LIST,
         props,
         List.class);
@@ -1137,7 +1194,7 @@ public class ReplicationHandler extends RequestHandlerBase
         props,
         Integer.class);
     addVal(
-        v -> followerDetails.confFilesReplicatedAt = (String) v,
+        v -> followerDetails.confFilesReplicatedAt = (Date) v,
         IndexFetcher.CONF_FILES_REPLICATED_AT,
         props,
         Date.class);
@@ -1152,7 +1209,7 @@ public class ReplicationHandler extends RequestHandlerBase
         props,
         Integer.class);
     addVal(
-        v -> followerDetails.replicationFailedAt = (String) v,
+        v -> followerDetails.replicationFailedAt = (Date) v,
         IndexFetcher.REPLICATION_FAILED_AT,
         props,
         Date.class);
@@ -1188,16 +1245,15 @@ public class ReplicationHandler extends RequestHandlerBase
     if (s == null || s.trim().length() == 0) return null;
     if (clzz == Date.class) {
       try {
-        long l = Long.parseLong(s);
-        return new Date(l).toString();
+        return new Date(Long.parseLong(s));
       } catch (NumberFormatException e) {
         return null;
       }
     } else if (clzz == List.class) {
       String[] ss = s.split(",");
-      List<String> l = new ArrayList<>();
+      List<Date> l = new ArrayList<>();
       for (String s1 : ss) {
-        l.add(new Date(Long.parseLong(s1)).toString());
+        l.add(new Date(Long.parseLong(s1)));
       }
       return l;
     } else if (clzz == Long.class) {
@@ -1346,7 +1402,7 @@ public class ReplicationHandler extends RequestHandlerBase
 
     if (!enableFollower && !enableLeader) {
       enableLeader = true;
-      leader = new NamedList<>();
+      leader = new SimpleOrderedMap<>();
     }
 
     if (enableLeader) {

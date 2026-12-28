@@ -43,6 +43,7 @@ import org.apache.lucene.store.IndexInput;
 import org.apache.lucene.store.RateLimiter;
 import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.api.model.CommitsResponse;
+import org.apache.solr.client.api.model.FetchIndexRequestBody;
 import org.apache.solr.client.api.model.FileListResponse;
 import org.apache.solr.client.api.model.FileMetaData;
 import org.apache.solr.client.api.model.IndexVersionResponse;
@@ -95,26 +96,43 @@ public abstract class ReplicationAPIBase extends JerseyResource {
     this.solrQueryResponse = solrQueryResponse;
   }
 
+  protected ReplicationHandler replicationHandler() {
+    return (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
+  }
+
   protected ReplicationDetailsResponse doFetchReplicationDetails(boolean showFollowerDetails) {
-    ReplicationHandler replicationHandler =
-        (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
+    ReplicationHandler replicationHandler = replicationHandler();
     return replicationHandler.getReplicationDetails(showFollowerDetails);
   }
 
   protected SolrJerseyResponse doSetReplicationEnabled(ReplicationEnabledRequestBody requestBody) {
     ensureRequiredRequestBodyProvided(requestBody);
     ensureRequiredParameterProvided("enabled", requestBody.enabled);
-    ReplicationHandler replicationHandler =
-        (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
+    ReplicationHandler replicationHandler = replicationHandler();
     replicationHandler.setReplicationEnabled(requestBody.enabled);
+    return instantiateJerseyResponse(SolrJerseyResponse.class);
+  }
+
+  protected SolrJerseyResponse doFetchIndex(FetchIndexRequestBody requestBody) {
+    if (requestBody == null) {
+      requestBody = new FetchIndexRequestBody();
+    }
+    replicationHandler().fetchIndex(requestBody.leaderUrl, requestBody.compression);
+    return instantiateJerseyResponse(SolrJerseyResponse.class);
+  }
+
+  protected SolrJerseyResponse doAbortFetch() {
+    ReplicationHandler replicationHandler = replicationHandler();
+    if (!replicationHandler.abortFetch()) {
+      throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "No follower configured");
+    }
     return instantiateJerseyResponse(SolrJerseyResponse.class);
   }
 
   protected SolrJerseyResponse doSetReplicationPolling(ReplicationPollingRequestBody requestBody) {
     ensureRequiredRequestBodyProvided(requestBody);
     ensureRequiredParameterProvided("enabled", requestBody.enabled);
-    ReplicationHandler replicationHandler =
-        (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
+    ReplicationHandler replicationHandler = replicationHandler();
     if (!replicationHandler.setPollingEnabled(requestBody.enabled)) {
       throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "No follower configured");
     }
@@ -122,20 +140,17 @@ public abstract class ReplicationAPIBase extends JerseyResource {
   }
 
   protected CommitsResponse doFetchCommits() {
-    ReplicationHandler replicationHandler =
-        (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
+    ReplicationHandler replicationHandler = replicationHandler();
     return replicationHandler.getCommitsResponse();
   }
 
   protected IndexVersionResponse doFetchIndexVersion() throws IOException {
-    ReplicationHandler replicationHandler =
-        (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
+    ReplicationHandler replicationHandler = replicationHandler();
     return replicationHandler.getIndexVersionResponse();
   }
 
   protected FileListResponse doFetchFileList(long generation) {
-    ReplicationHandler replicationHandler =
-        (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
+    ReplicationHandler replicationHandler = replicationHandler();
     return getFileList(generation, replicationHandler);
   }
 
@@ -420,8 +435,7 @@ public abstract class ReplicationAPIBase extends JerseyResource {
     }
 
     protected void extendReserveAndReleaseCommitPoint() {
-      ReplicationHandler replicationHandler =
-          (ReplicationHandler) solrCore.getRequestHandler(ReplicationHandler.PATH);
+      ReplicationHandler replicationHandler = replicationHandler();
 
       if (commitPointSaved) {
         // Reserve the commit point for another 10s for the next file to be to fetched.

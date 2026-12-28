@@ -200,6 +200,10 @@ public class HttpSolrCall {
     return req;
   }
 
+  public HttpServletResponse getResponse() {
+    return response;
+  }
+
   public SolrCore getCore() {
     return core;
   }
@@ -1004,6 +1008,11 @@ public class HttpSolrCall {
 
   protected Object _getHandler() {
     return handler;
+  }
+
+  /** The handler serving this request, or null if not yet resolved. */
+  public Object getHandler() {
+    return _getHandler();
   }
 
   /**

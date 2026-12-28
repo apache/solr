@@ -24,6 +24,7 @@ import static org.apache.solr.handler.admin.api.ReplicationAPIBase.FILE_STREAM;
 import com.fasterxml.jackson.annotation.JsonAnyGetter;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import org.apache.solr.client.api.model.SolrJerseyResponse;
@@ -120,16 +121,17 @@ public class V2ApiUtils {
   }
 
   /**
-   * Like {@link #squashObjectIntoNamedList(NamedList, Object, boolean)}, but renders {@code
-   * Boolean} leaf values as their String form ("true"/"false") instead of a JSON boolean.
+   * Like {@link #squashObjectIntoNamedList(NamedList, Object, boolean)}, but optionally renders
+   * {@code Boolean} and {@code Date} leaf values as their legacy String form ("true"/"false" and
+   * {@link Date#toString()}).
    *
-   * <p>Use only when a V1 API must preserve a legacy String-typed boolean field that the same data
-   * now exposes as a properly-typed {@code Boolean} on its v2 response POJO - see {@code
-   * ReplicationHandler#getReplicationDetails}, whose {@code isLeader}/{@code isFollower}/etc.
-   * fields have always been Strings in the V1 {@code command=details} response.
+   * <p>Use only when a V1 API must preserve legacy String-typed fields that the same data now
+   * exposes as properly-typed values on its v2 response POJO - see {@code
+   * ReplicationHandler#getReplicationDetails}, whose {@code isLeader}/{@code isFollower} and
+   * follower dates have always been Strings in the V1 {@code command=details} response.
    */
   public static void squashObjectIntoNamedList(
-      NamedList<Object> destination, Object o, boolean trimHeader, boolean stringifyBooleans) {
+      NamedList<Object> destination, Object o, boolean trimHeader, boolean legacyV1Strings) {
     final var ew =
         new EntryWriter() {
           @Override
@@ -138,7 +140,7 @@ public class V2ApiUtils {
             if (trimHeader && kStr.equals("responseHeader")) {
               return null;
             }
-            destination.add(kStr, convertReflectWriteableValue(value, stringifyBooleans));
+            destination.add(kStr, convertReflectWriteableValue(value, legacyV1Strings));
             return this; // returning "this" means we can't use a lambda :-(
           }
         };
@@ -154,22 +156,22 @@ public class V2ApiUtils {
         });
   }
 
-  private static Object convertReflectWriteableValue(Object value, boolean stringifyBooleans) {
-    if (stringifyBooleans && value instanceof Boolean bool) {
-      return bool.toString();
+  private static Object convertReflectWriteableValue(Object value, boolean legacyV1Strings) {
+    if (legacyV1Strings && (value instanceof Boolean || value instanceof Date)) {
+      return value.toString();
     }
     if (value instanceof Enum<?> e) {
       return SolrJacksonMapper.getObjectMapper().convertValue(e, Object.class);
     }
     if (value instanceof ReflectWritable) {
       NamedList<Object> result = new SimpleOrderedMap<>();
-      squashObjectIntoNamedList(result, value, true, stringifyBooleans);
+      squashObjectIntoNamedList(result, value, true, legacyV1Strings);
       return result;
     }
     if (value instanceof List<?> list) {
       List<Object> objects = new ArrayList<>(list.size());
       for (Object item : list) {
-        objects.add(convertReflectWriteableValue(item, stringifyBooleans));
+        objects.add(convertReflectWriteableValue(item, legacyV1Strings));
       }
       return objects;
     }

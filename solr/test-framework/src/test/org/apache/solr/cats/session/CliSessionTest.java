@@ -194,6 +194,21 @@ public class CliSessionTest {
   }
 
   @Test
+  public void childStartsWithAnEmptyWorkDir() throws IOException {
+    CliSession first = session.child("retried");
+    Path leftover = Files.writeString(first.workDir().resolve("leftover.txt"), "from a failed run");
+    first.close();
+
+    CliSession second = session.child("retried");
+    try {
+      assertEquals(first.workDir(), second.workDir());
+      assertFalse("a rerun must not see an earlier run's files", Files.exists(leftover));
+    } finally {
+      second.close();
+    }
+  }
+
+  @Test
   public void addPathMakesAHelperToolResolvable() throws IOException {
     // The other stand-in program, installed somewhere the shell does not look.
     Path tools = Files.createDirectories(tmp.resolve("tools"));
