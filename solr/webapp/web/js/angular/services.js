@@ -109,7 +109,10 @@ solrAdminServices.factory('Metrics',
           }
         });
       }
-      return {handle: handle};
+      function isAuthError(response) {
+        return !!response && (response.status === 401 || response.status === 403);
+      }
+      return {handle: handle, isAuthError: isAuthError};
     }])
 .factory('NodeTarget',
     ['$rootScope', function($rootScope) {
@@ -337,10 +340,6 @@ solrAdminServices.factory('Metrics',
     return $resource(':core/replication', {'wt':'json', core: "@core", '_':Date.now()}, {
       "command": {params: {}}
     });
-  }])
-.factory('CoreInfo',
-  ['$resource', function($resource) {
-    return $resource(':core/admin/info', {wt:'json', core: "@core", _:Date.now()});
   }])
 .factory('Update',
   ['$resource', function($resource) {

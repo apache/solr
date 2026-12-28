@@ -634,6 +634,13 @@ solrAdminApp.controller('MainController', function($scope, $route, $rootScope, $
     });
   };
 
+  // The v2 path segment for the current page's core: v2 has no v1-style core-or-collection
+  // routing, so a collection name needs "collections" and a core name "cores". Only meaningful
+  // once whenModeKnown has fired.
+  $scope.indexType = function() {
+    return this.isCloudEnabled ? "collections" : "cores";
+  };
+
   $scope.resetMenu = function(page, pageType) {
     var generation = ++menuGeneration;
     var currentCoreName = $route.current.params.core;

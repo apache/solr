@@ -30,21 +30,10 @@ solrAdminApp.controller('QueryController',
     $scope.val['indent'] = true;
     $scope.useParams = [];
 
-    // isCloudEnabled populates asynchronously via resetMenu(), so calling getParamsets()
-    // synchronously here would race it and fall back to indexType "cores" even in SolrCloud --
-    // wait for isCloudEnabled to settle before the first fetch (see paramsets.js for the same fix).
-    var unwatchCloudEnabled = $scope.$watch('isCloudEnabled', function(value) {
-      if (value === undefined) return;
-      unwatchCloudEnabled();
-      getParamsets();
-    });
+    $scope.whenModeKnown(getParamsets);
 
     function getParamsets() {
-      // The v2 config/paramsets API needs to know up front whether ":core" is a collection name
-      // (SolrCloud) or an actual core name (standalone/user-managed); see paramsets.js for details.
-      var indexType = $scope.isCloudEnabled ? "collections" : "cores";
-
-      ParamSetsV2.listParamSets(indexType, $routeParams.core, function(error, data, response) {
+      ParamSetsV2.listParamSets($scope.indexType(), $routeParams.core, function(error, data, response) {
         $timeout(function() {
           if (error) { ApiErrorHandler.handle(response); $scope.responseStatus = response; return; }
 

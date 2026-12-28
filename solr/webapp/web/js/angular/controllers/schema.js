@@ -56,10 +56,6 @@ solrAdminApp.controller('SchemaController',
     function($scope, $routeParams, $location, $cookies, $timeout, Luke, Constants, SchemaV2, ConfigV2, ApiErrorHandler, SchemaMeta) {
         $scope.resetMenu("schema", Constants.IS_COLLECTION_PAGE);
 
-        var schemaIndexType = function() {
-            return $scope.isCloudEnabled ? "collections" : "cores";
-        };
-
         $scope.refresh = function () {
             Luke.schema({core: $routeParams.core}, function (schema) {
                 Luke.raw({core: $routeParams.core}, function (index) {
@@ -142,7 +138,7 @@ solrAdminApp.controller('SchemaController',
         };
 
         var loadMetadata = function() {
-            SchemaMeta.load(schemaIndexType(), $routeParams.core, function(error, schema, response) {
+            SchemaMeta.load($scope.indexType(), $routeParams.core, function(error, schema, response) {
                 $timeout(function() {
                     if (error) {
                         if (isAuthError(response)) {
@@ -160,7 +156,7 @@ solrAdminApp.controller('SchemaController',
         };
 
         var loadConfig = function() {
-            ConfigV2.getConfig(schemaIndexType(), $routeParams.core, {}, function(error, data, response) {
+            ConfigV2.getConfig($scope.indexType(), $routeParams.core, {}, function(error, data, response) {
                 $timeout(function() {
                     if (error || (data && data.error)) {
                         ApiErrorHandler.handle(response);
@@ -268,7 +264,7 @@ solrAdminApp.controller('SchemaController',
                 editor.errors = parsed.errors;
                 return;
             }
-            var indexType = schemaIndexType();
+            var indexType = $scope.indexType();
             var core = $routeParams.core;
             editor.saving = true;
 
@@ -467,7 +463,7 @@ solrAdminApp.controller('SchemaController',
             delete $scope.addErrors;
             var operation = newFieldOperation();
             if (!operation) return;
-            var indexType = schemaIndexType();
+            var indexType = $scope.indexType();
             SchemaV2.addField(indexType, $routeParams.core, $scope.newField.name,
                 {upsertFieldOperation: operation}, function(error, data, response) {
                 $timeout(function() {
@@ -510,7 +506,7 @@ solrAdminApp.controller('SchemaController',
             delete $scope.addErrors;
             var operation = newFieldOperation();
             if (!operation) return;
-            var indexType = schemaIndexType();
+            var indexType = $scope.indexType();
             SchemaV2.addDynamicField(indexType, $routeParams.core, $scope.newField.name,
                 {upsertDynamicFieldOperation: operation}, function(error, data, response) {
                 $timeout(function() {
@@ -549,7 +545,7 @@ solrAdminApp.controller('SchemaController',
                 $scope.addCopyFieldErrors = ["Both source and destination fields are required."];
                 return;
             }
-            var indexType = schemaIndexType();
+            var indexType = $scope.indexType();
             var rule = {dest: $scope.copyField.dest};
             if ($scope.copyField.maxChars != null) {
                 rule.maxChars = $scope.copyField.maxChars;
@@ -576,7 +572,7 @@ solrAdminApp.controller('SchemaController',
         }
 
         $scope.delete = function() {
-            var indexType = schemaIndexType();
+            var indexType = $scope.indexType();
             function callback(error, data, response) {
                 $timeout(function() {
                     if (error || (data && data.error)) {
@@ -606,7 +602,7 @@ solrAdminApp.controller('SchemaController',
             delete field.errors;
         }
         $scope.deleteCopyField = function(field, source, dest) {
-            var indexType = schemaIndexType();
+            var indexType = $scope.indexType();
             SchemaV2.deleteCopyFieldsByDestination(indexType, $routeParams.core, source, dest,
                 function(error, data, response) {
                 $timeout(function() {
@@ -642,7 +638,7 @@ solrAdminApp.controller('SchemaController',
 
         $scope.manipulateFieldType = function() {
             delete $scope.manipulateFieldTypeErrors;
-            var indexType = schemaIndexType();
+            var indexType = $scope.indexType();
             var parsed = JSON.parse($scope.fieldTypeObj);
             function callback(error, data, response) {
                 $timeout(function() {
