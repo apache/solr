@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -70,8 +71,13 @@ public class ExportVariantWriter extends ExportWriter {
      * whole batch in index order, and then writes the batch in sort order.
      */
     BATCH_QUEUE_INDEX_ORDER,
-    /** Skip preloading when the batch already follows index order. */
-    BATCH_QUEUE_ADAPTIVE
+    /**
+     * Skip preloading when the batch already follows index order, or when the sort values provide
+     * all {@code fl} values.
+     */
+    BATCH_QUEUE_ADAPTIVE,
+    /** Like {@link #BATCH_QUEUE_ADAPTIVE}, but with the batches of {@link #BATCH_4096}. */
+    BATCH_4096_ADAPTIVE
   }
 
   private static final int LARGE_BATCH_SIZE = 30_000;
@@ -130,6 +136,7 @@ public class ExportVariantWriter extends ExportWriter {
       case BATCH_128,
           BATCH_1024,
           BATCH_4096,
+          BATCH_4096_ADAPTIVE,
           BATCH_QUEUE_TWO,
           BATCH_QUEUE,
           BATCH_QUEUE_INDEX_ORDER,
@@ -190,13 +197,14 @@ public class ExportVariantWriter extends ExportWriter {
         switch (variant) {
           case BATCH_128 -> 128;
           case BATCH_1024 -> 1024;
-          case BATCH_4096 -> 4096;
+          case BATCH_4096, BATCH_4096_ADAPTIVE -> 4096;
           default -> LARGE_BATCH_SIZE;
         };
     int batches =
         switch (variant) {
           case BATCH_QUEUE_TWO -> 2;
-          case BATCH_128, BATCH_1024, BATCH_4096 -> Math.round(2f * LARGE_BATCH_SIZE / targetSize);
+          case BATCH_128, BATCH_1024, BATCH_4096, BATCH_4096_ADAPTIVE ->
+              Math.round(2f * LARGE_BATCH_SIZE / targetSize);
           default -> 3;
         };
     // Two batches can overlap filling and writing, but have no spare batch for read-ahead.
@@ -206,6 +214,9 @@ public class ExportVariantWriter extends ExportWriter {
     for (int i = 0; i < batches; i++) {
       empty.add(new Batch(size, proto));
     }
+    boolean adaptive =
+        (variant == Variant.BATCH_QUEUE_ADAPTIVE || variant == Variant.BATCH_4096_ADAPTIVE)
+            && readsIndex(proto);
     runWithReader(
         () -> {
           while (true) {
@@ -221,8 +232,7 @@ public class ExportVariantWriter extends ExportWriter {
           while (true) {
             Batch batch = take(full, reader);
             boolean indexOrder =
-                variant == Variant.BATCH_QUEUE_INDEX_ORDER
-                    || (variant == Variant.BATCH_QUEUE_ADAPTIVE && !batch.inIndexOrder());
+                variant == Variant.BATCH_QUEUE_INDEX_ORDER || (adaptive && !batch.inIndexOrder());
             if (indexOrder) {
               if (loaded == null) loaded = new LoadedDoc[size];
               load(batch, loaded, leaves);
@@ -238,6 +248,20 @@ public class ExportVariantWriter extends ExportWriter {
             empty.add(batch);
           }
         });
+  }
+
+  /**
+   * Whether writing a document reads the index. Numeric and date sort values are written directly,
+   * but string and boolean sort values only hold an ordinal that has to be looked up.
+   */
+  private boolean readsIndex(SortDoc proto) {
+    Set<String> fields = returnFields.getLuceneFieldNames();
+    if (fields == null || transformer != null) return true;
+    for (String field : fields) {
+      SortValue value = proto.getSortValue(field);
+      if (value == null || value instanceof StringValue) return true;
+    }
+    return false;
   }
 
   /** Reads the {@code fl} values of a batch in index order; {@code loaded} is in sort order. */
