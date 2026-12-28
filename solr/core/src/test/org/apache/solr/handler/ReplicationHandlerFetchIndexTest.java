@@ -43,7 +43,11 @@ public class ReplicationHandlerFetchIndexTest extends SolrTestCase {
   @BeforeClass
   public static void beforeClass() throws Exception {
     solrTestRule.startSolr();
-    solrTestRule.newCollection(CORE).withConfigSet(ExternalPaths.DEFAULT_CONFIGSET).create();
+    solrTestRule
+        .newCollection(CORE)
+        .withConfigSet(
+            ExternalPaths.SOURCE_HOME.resolve("core/src/test-files/solr/configsets/minimal"))
+        .create();
   }
 
   @Test

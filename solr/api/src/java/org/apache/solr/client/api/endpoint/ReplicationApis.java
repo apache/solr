@@ -148,11 +148,7 @@ public interface ReplicationApis {
   @CoreApiParameters
   @Path("/fetch-index")
   @Operation(
-      summary =
-          "Start fetching the index from the leader without waiting for it to finish. Unlike v1"
-              + " command=fetchindex, there is no 'wait' option and only 'leaderUrl' and"
-              + " 'compression' can be passed; other fetch settings come from the follower's"
-              + " configuration.",
+      summary = "Start an asynchronous fetch of the index from the leader.",
       tags = {"replication"})
   SolrJerseyResponse fetchIndex(FetchIndexRequestBody requestBody) throws Exception;
 
@@ -160,7 +156,7 @@ public interface ReplicationApis {
   @CoreApiParameters
   @Path("/abort-fetch")
   @Operation(
-      summary = "Abort an in-progress index fetch, as the v1 command=abortfetch request does.",
+      summary = "Abort an in-progress index fetch.",
       tags = {"replication"})
   SolrJerseyResponse abortFetch() throws Exception;
 }
