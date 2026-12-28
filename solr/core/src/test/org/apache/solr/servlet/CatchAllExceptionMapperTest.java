@@ -18,13 +18,21 @@
 package org.apache.solr.servlet;
 
 import static org.apache.solr.core.CoreContainer.ALLOW_PATHS_SYSPROP;
+import static org.apache.solr.jersey.RequestContextKeys.CORE_CONTAINER;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.core.Request;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.SolrTestCaseJ4.SuppressSSL;
+import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.common.util.EnvUtils;
+import org.apache.solr.core.CoreContainer;
+import org.apache.solr.jersey.CatchAllExceptionMapper;
 import org.apache.solr.util.SolrJettyTestRule;
 import org.eclipse.jetty.client.StringRequestContent;
 import org.junit.BeforeClass;
@@ -39,6 +47,7 @@ public class CatchAllExceptionMapperTest extends SolrTestCaseJ4 {
 
   @BeforeClass
   public static void setupSolrHome() throws Exception {
+    assumeWorkingMockito();
     Path solrHome = createTempDir("solrhome");
     Files.writeString(
         solrHome.resolve("solr.xml"),
@@ -51,9 +60,28 @@ public class CatchAllExceptionMapperTest extends SolrTestCaseJ4 {
   }
 
   @Test
-  public void testHideStackTraceIsRespectedForCorelessV2Endpoints() throws Exception {
-    // Sending a single object instead of the required List<LogLevelChange> triggers a
-    // MismatchedInputException through CatchAllExceptionMapper on a coreless node-level endpoint.
+  public void testHideStackTraceIsRespectedForCorelessV2Errors() {
+    // Only 500s carry a stack trace, so the CoreContainer setting must decide whether it is shown.
+    for (boolean hideStackTrace : new boolean[] {true, false}) {
+      final var coreContainer = mock(CoreContainer.class);
+      when(coreContainer.hideStackTrace()).thenReturn(hideStackTrace);
+      final var context = mock(ContainerRequestContext.class);
+      when(context.getProperty(CORE_CONTAINER)).thenReturn(coreContainer);
+      when(context.getRequest()).thenReturn(mock(Request.class));
+
+      final var response =
+          CatchAllExceptionMapper.buildExceptionResponse(
+              new RuntimeException("boom"), null, context);
+
+      assertEquals(500, response.getStatus());
+      final var error = ((SolrJerseyResponse) response.getEntity()).error;
+      assertEquals(hideStackTrace, error.trace == null);
+    }
+  }
+
+  @Test
+  public void testUnparseableBodyOnCorelessV2EndpointIsBadRequest() throws Exception {
+    // A single object instead of the required List<LogLevelChange> is a client error.
     final String url = solrTestRule.getJetty().getBaseURLV2().toString() + "/node/logging/levels";
     var httpClient = solrTestRule.getJetty().getSolrClient().getHttpClient();
     var response =
@@ -68,8 +96,8 @@ public class CatchAllExceptionMapperTest extends SolrTestCaseJ4 {
             .send();
 
     String body = response.getContentAsString();
-    assertEquals(500, response.getStatus());
-    assertTrue(body.contains("MismatchedInputException"));
+    assertEquals(400, response.getStatus());
+    assertTrue(body.contains("Invalid request body"));
     assertFalse(body.contains("\"trace\""));
   }
 }
