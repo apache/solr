@@ -256,6 +256,29 @@ Rejoin returns HTTP 409 for a replica that has not yet joined its election.
 These errors leave no new task to poll.
 See xref:configuration-guide:v2-api.adoc#core-sync-and-rejoin[Core sync and shard leader election] for target selection and permissions.
 
+[[v2-core-recovery]]
+==== V2 core recovery
+
+The `prep-recovery` and `request-recovery` commands have been removed from `POST /api/cores/\{coreName}`.
+Send the replacement requests to the SolrCloud node hosting the named core.
+The v1 CoreAdmin actions `PREPRECOVERY` and `REQUESTRECOVERY` are unchanged.
+
+During a rolling upgrade, use the v2 request format supported by the node hosting the core.
+If you need one format across all nodes, you can use the v1 actions until every target node supports the new paths.
+For v1 `PREPRECOVERY`, supply the replica's actual `nodeName` along with `coreNodeName` and `state`.
+In both versions, `onlyIfLeaderActive` checks the receiving core's last published state locally.
+
+* *Prepare recovery.* Use `POST /api/cores/\{coreName}/prep-recovery` and send the contents of the old `prep-recovery` object as the request body.
+Keep `coreNodeName` (the replica ID) and `state`.
+Drop `nodeName`. Solr derives the node from the replica in cluster state for `checkLive`.
+With `onlyIfLeader=true`, a follower returns HTTP 409 before queuing the request.
+* *Request recovery.* Use `POST /api/cores/\{coreName}/request-recovery` with no request body.
+
+In SolrJ, replace the removed `PrepareCoreRecoveryPayload` and `RequestCoreRecoveryPayload` classes with `CoresApi.PrepareCoreRecovery` and `CoresApi.RequestCoreRecovery`, respectively.
+Both endpoints take the optional `async` ID as a query parameter.
+Poll `GET /api/node/commands/\{requestId}` on the same node.
+See xref:configuration-guide:v2-api.adoc#core-recovery[Core recovery commands] for an example, permissions and response behavior.
+
 === Delete-by-Query Deletes Nested Descendants
 
 When the schema has the `\_nest_path_` field, a delete-by-query now also deletes all nested descendants of the documents it matches, at any depth.

@@ -92,11 +92,7 @@ public class RequestSyncShard extends CoreAdminAPIBase implements RequestSyncSha
    * only accepts the current leader.
    */
   private static void requireLeader(CoreContainer coreContainer, String coreName) {
-    if (!requireCloudDescriptor(coreContainer, coreName).isLeader()) {
-      throw new SolrException(
-          SolrException.ErrorCode.CONFLICT,
-          "Core [" + coreName + "] is not the leader of its shard");
-    }
+    CoreAdminAPIBase.requireLeader(requireCloudDescriptor(coreContainer, coreName), coreName);
   }
 
   /**
