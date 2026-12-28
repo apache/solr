@@ -251,7 +251,7 @@ See xref:configuration-guide:v2-api.adoc#core-sync-and-rejoin[Core sync and shar
 
 The `prep-recovery` and `request-recovery` commands have been removed from `POST /api/cores/\{coreName}`.
 Send the replacement requests to the SolrCloud node hosting the named core.
-The v1 CoreAdmin actions `PREPRECOVERY` and `REQUESTRECOVERY` are unchanged.
+The v1 CoreAdmin actions `PREPRECOVERY` and `REQUESTRECOVERY` remain available.
 
 During a rolling upgrade, use the v2 request format supported by the node hosting the core.
 If you need one format across all nodes, you can use the v1 actions until every target node supports the new paths.
