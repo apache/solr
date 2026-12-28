@@ -1,0 +1,10 @@
+title: >-
+  Add generated clients for the v2 node role listings. A role with no modes
+  now returns an empty object. Listing assignments in standalone mode now
+  returns HTTP 400 instead of 500.
+type: changed
+authors:
+  - name: Nick Shanin
+links:
+  - name: SOLR-16398
+    url: https://issues.apache.org/jira/browse/SOLR-16398
