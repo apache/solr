@@ -78,21 +78,30 @@ public class ThreadCpuTimer {
    *     unavailable.
    */
   public static Optional<Long> readNSAndReset(String context) {
+    return THREAD_MX_BEAN == null ? Optional.empty() : Optional.of(readNSAndResetOrZero(context));
+  }
+
+  /**
+   * Like {@link #readNSAndReset(String)} but without boxing, for callers on a hot path.
+   *
+   * @return the nanoseconds since the last reading for the context, or 0 if CPU time monitoring is
+   *     unavailable.
+   */
+  public static long readNSAndResetOrZero(String context) {
     // simulate heavy query and/or heavy CPU load in tests
     TestInjection.injectCpuUseInSearcherCpuLimitCheck();
     if (THREAD_MX_BEAN == null) {
-      return Optional.empty();
-    } else {
-      AtomicLong threadCpuTime =
-          threadLocalTimer
-              .get()
-              .computeIfAbsent(
-                  context, (ctx) -> new AtomicLong(THREAD_MX_BEAN.getCurrentThreadCpuTime()));
-      long currentThreadCpuTime = THREAD_MX_BEAN.getCurrentThreadCpuTime();
-      long result = currentThreadCpuTime - threadCpuTime.get();
-      threadCpuTime.set(currentThreadCpuTime);
-      return Optional.of(result);
+      return 0L;
     }
+    AtomicLong threadCpuTime =
+        threadLocalTimer
+            .get()
+            .computeIfAbsent(
+                context, (ctx) -> new AtomicLong(THREAD_MX_BEAN.getCurrentThreadCpuTime()));
+    long currentThreadCpuTime = THREAD_MX_BEAN.getCurrentThreadCpuTime();
+    long result = currentThreadCpuTime - threadCpuTime.get();
+    threadCpuTime.set(currentThreadCpuTime);
+    return result;
   }
 
   /**

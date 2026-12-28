@@ -16,7 +16,7 @@
  */
 package org.apache.solr.search;
 
-import static org.apache.solr.util.ThreadCpuTimer.readNSAndReset;
+import static org.apache.solr.util.ThreadCpuTimer.readNSAndResetOrZero;
 
 import com.google.common.annotations.VisibleForTesting;
 import java.lang.invoke.MethodHandles;
@@ -98,7 +98,7 @@ public class CpuAllowedLimit implements QueryLimit {
     }
     // if unsupported, use zero, and thus never exit, expect jvm and/or cpu branch
     // prediction to short circuit things if unsupported.
-    Long delta = readNSAndReset(TIMING_CONTEXT).orElse(0L);
+    long delta = readNSAndResetOrZero(TIMING_CONTEXT);
     try {
       if (accumulatedTime.addAndGet(delta) > requestedTimeoutNs) {
         timedOutAt = accumulatedTime.get();

@@ -44,7 +44,6 @@ public class SolrRequestInfo {
 
   private static final ThreadLocal<Deque<SolrRequestInfo>> threadLocal =
       ThreadLocal.withInitial(ArrayDeque::new);
-  static final Object LIMITS_KEY = new Object();
 
   private int refCount = 1; // prevent closing when still used
 
@@ -57,6 +56,7 @@ public class SolrRequestInfo {
   private HttpSolrCall.Action action;
   private boolean useServerToken = false;
   private Principal principal;
+  private QueryLimits limits;
 
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
@@ -92,7 +92,7 @@ public class SolrRequestInfo {
 
       // protected by !stack.isEmpty()
       // noinspection DataFlowIssue
-      info.req.getContext().put(LIMITS_KEY, stack.peek().getLimits());
+      info.limits = stack.peek().getLimits();
     }
     // this creates both new QueryLimits and new ThreadCpuTime if not already set
     info.initQueryLimits();
@@ -231,31 +231,25 @@ public class SolrRequestInfo {
   /**
    * This call creates the QueryLimits object and any required implementations of {@link
    * org.apache.lucene.index.QueryTimeout}. Any code before this call will not be subject to the
-   * limitations set on the request. Note that calling {@link #getLimits()} has the same effect as
-   * this method.
+   * limitations set on the request.
    *
    * @see #getLimits()
    */
   private void initQueryLimits() {
-    // This method only exists for code clarity reasons.
-    getLimits();
+    if (limits == null) {
+      limits = req == null || rsp == null ? QueryLimits.NONE : new QueryLimits(req, rsp);
+    }
   }
 
   /**
-   * Get the query limits for the current request. This will trigger the creation of the (possibly
-   * empty) {@link QueryLimits} object if it has not been created, and will then return the same
-   * object on every subsequent invocation.
+   * Get the query limits for the current request. They are created (or inherited from the enclosing
+   * request) when this object is pushed with {@link #setRequestInfo(SolrRequestInfo)}.
    *
-   * @return The {@code QueryLimits} object for the current request.
+   * @return The {@code QueryLimits} object for the current request, or {@link QueryLimits#NONE} if
+   *     this object has not been pushed.
    */
   public QueryLimits getLimits() {
-    // make sure the ThreadCpuTime is always initialized
-    return req == null || rsp == null ? QueryLimits.NONE : getQueryLimits(req, rsp);
-  }
-
-  public static QueryLimits getQueryLimits(SolrQueryRequest request, SolrQueryResponse response) {
-    return (QueryLimits)
-        request.getContext().computeIfAbsent(LIMITS_KEY, (k) -> new QueryLimits(request, response));
+    return limits == null ? QueryLimits.NONE : limits;
   }
 
   public HttpSolrCall.Action getAction() {
