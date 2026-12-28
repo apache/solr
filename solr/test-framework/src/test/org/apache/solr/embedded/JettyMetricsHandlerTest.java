@@ -18,7 +18,7 @@ package org.apache.solr.embedded;
 
 import java.net.HttpURLConnection;
 import java.net.Socket;
-import java.net.URL;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -92,7 +92,7 @@ public class JettyMetricsHandlerTest extends SolrTestCaseJ4 {
 
   private int get(String path) throws Exception {
     HttpURLConnection connection =
-        (HttpURLConnection) new URL("http://127.0.0.1:" + port + path).openConnection();
+        (HttpURLConnection) URI.create("http://127.0.0.1:" + port + path).toURL().openConnection();
     connection.setConnectTimeout(5000);
     connection.setReadTimeout(15000);
     try {
