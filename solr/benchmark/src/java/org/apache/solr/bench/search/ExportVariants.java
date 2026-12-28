@@ -148,14 +148,6 @@ public class ExportVariants {
       Path workDir = Path.of(EnvUtils.getProperty("workBaseDir", "build/work")).toAbsolutePath();
       if (numDocs <= 0) throw new IllegalArgumentException("numDocs must be positive");
       Path home = workDir.resolve("export-" + numDocs);
-      Path complete = home.resolve("index-complete");
-      boolean build = !Files.exists(complete);
-      if (build && Files.exists(home)) {
-        throw new IOException(
-            "Refusing to overwrite an incomplete or unrelated directory: " + home);
-      }
-      Files.createDirectories(home);
-
       System.setProperty("solr.index.updatelog.enabled", "false");
       container =
           new CoreContainer(
@@ -164,6 +156,13 @@ public class ExportVariants {
                       SolrBenchState.getFile("src/resources/configs").toAbsolutePath().toString())
                   .build());
       container.assertPathAllowed(home);
+      Path complete = home.resolve("index-complete");
+      boolean build = !Files.exists(complete);
+      if (build && Files.exists(home)) {
+        throw new IOException(
+            "Refusing to overwrite an incomplete or unrelated directory: " + home);
+      }
+      Files.createDirectories(home);
       container.load();
       if (build) {
         container.create(CORE, Map.of("configSet", "cloud-minimal"));

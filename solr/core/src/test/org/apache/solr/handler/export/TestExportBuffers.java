@@ -103,6 +103,7 @@ public class TestExportBuffers extends SolrTestCase {
   public void testCloseStopsProducerWithoutInterrupt() throws Exception {
     int lastRead = ExportBuffers.BATCH_SIZE + 10;
     Thread consumer = Thread.currentThread();
+    CountDownLatch reading = new CountDownLatch(1);
     CountDownLatch closing = new CountDownLatch(1);
     AtomicReference<String> problem = new AtomicReference<>();
     SortDoc doc = prototype();
@@ -112,6 +113,7 @@ public class TestExportBuffers extends SolrTestCase {
             CAPACITY,
             () -> {
               if (++doc.docId == lastRead) {
+                reading.countDown();
                 try {
                   if (!closing.await(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
                     problem.set("Consumer did not close the buffers");
@@ -133,6 +135,9 @@ public class TestExportBuffers extends SolrTestCase {
               return doc;
             })) {
       assertEquals(0, buffers.next().docId);
+      assertTrue(
+          "Producer did not reach the second batch",
+          reading.await(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS));
       // An interrupted request thread must not pass the interrupt on either.
       consumer.interrupt();
       closing.countDown();
@@ -141,6 +146,31 @@ public class TestExportBuffers extends SolrTestCase {
     }
     assertNull(problem.get());
     assertEquals("Producer must stop within the batch", lastRead, doc.docId);
+  }
+
+  @Test
+  public void testCloseAfterFailedThreadStart() {
+    OutOfMemoryError failure = new OutOfMemoryError("unable to create native thread");
+    try (var buffers =
+        new ExportBuffers(
+            prototype(),
+            1,
+            TestExportBuffers::prototype,
+            task -> {
+              throw failure;
+            })) {
+      assertSame(failure, expectThrows(OutOfMemoryError.class, buffers::next));
+    }
+  }
+
+  @Test
+  public void testSingleConsumer() throws Exception {
+    try (var buffers = new ExportBuffers(prototype(), 1, TestExportBuffers::prototype)) {
+      Object consumer = new Object();
+      buffers.claim(consumer);
+      buffers.claim(consumer);
+      expectThrows(IOException.class, () -> buffers.claim(new Object()));
+    }
   }
 
   @Test

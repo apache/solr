@@ -117,6 +117,7 @@ Returning scores is not supported at this time.
 The optional `expr` property defines a xref:streaming-expressions.adoc[stream expression] that allows documents to be processed locally before they are exported in the result set.
 
 Expressions have to use a special `input()` stream that represents original results from the `/export` handler.
+An expression can use `input()` only once.
 Output from the stream expression then becomes the output from the `/export` handler.
 The `&streamLocalOnly=true` flag is always set for this streaming expression.
 

@@ -55,6 +55,7 @@ import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.request.SolrRequestInfo;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.schema.SchemaField;
+import org.apache.solr.util.ErrorLogMuter;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -1926,12 +1927,50 @@ public class TestExportWriter extends SolrTestCaseJ4 {
             Mockito.doReturn(iterator)
                 .when(writer)
                 .getMergeIterator(Mockito.any(), Mockito.any(), Mockito.any());
+    // The first documents are already read when the iterator is created.
+    IOConsumer<ExportWriter> injectAtStart =
+        writer ->
+            Mockito.doThrow(failure)
+                .when(writer)
+                .getMergeIterator(Mockito.any(), Mockito.any(), Mockito.any());
     for (boolean expression : new boolean[] {false, true}) {
-      String response = export(expression, inject);
-      var docs = mapper.readTree(response).get("response").get("docs");
-      assertEquals(response, 1, docs.size());
-      String message = docs.get(0).get(StreamParams.EXCEPTION).asText();
-      assertTrue(response, message.contains(failure.getMessage()));
+      for (IOConsumer<ExportWriter> configure : List.of(inject, injectAtStart)) {
+        String response;
+        try (ErrorLogMuter errors = ErrorLogMuter.substring("Export failed")) {
+          response = export(expression, configure);
+          assertEquals(1, errors.getCount());
+        }
+        var docs = mapper.readTree(response).get("response").get("docs");
+        assertEquals(response, 1, docs.size());
+        String message = docs.get(0).get(StreamParams.EXCEPTION).asText();
+        assertTrue(response, message.contains(failure.getMessage()));
+      }
+    }
+  }
+
+  @Test
+  public void testExpressionWithTwoInputs() throws Exception {
+    assertU(adoc("id", "1", "intdv", "1"));
+    assertU(commit());
+    String sorted = "sort(input(),by=\"id asc\")";
+    for (String function : new String[] {"list", "plist"}) {
+      try (ErrorLogMuter errors = ErrorLogMuter.substring("Export failed");
+          SolrQueryRequest request =
+              req(
+                  "q",
+                  "*:*",
+                  "qt",
+                  "/export",
+                  "fl",
+                  "id",
+                  "sort",
+                  "intdv asc",
+                  "expr",
+                  function + "(" + sorted + "," + sorted + ")")) {
+        String response = h.query(request);
+        assertTrue(response, response.contains("input() can only be used once"));
+        assertEquals(1, errors.getCount());
+      }
     }
   }
 
@@ -1940,8 +1979,11 @@ public class TestExportWriter extends SolrTestCaseJ4 {
     assumeWorkingMockito();
     TupleStream stream = Mockito.mock(TupleStream.class);
     Mockito.when(stream.read()).thenThrow(new IllegalStateException());
-    String response = exportExpression(stream);
-    assertTrue(response, response.contains(IllegalStateException.class.getName()));
+    try (ErrorLogMuter errors = ErrorLogMuter.substring("Export failed")) {
+      String response = exportExpression(stream);
+      assertTrue(response, response.contains(IllegalStateException.class.getName()));
+      assertEquals(1, errors.getCount());
+    }
   }
 
   @Test
@@ -2024,8 +2066,12 @@ public class TestExportWriter extends SolrTestCaseJ4 {
     IOException failure = new IOException("cannot open expression");
     Mockito.doThrow(failure).when(stream).open();
     Mockito.doThrow(new NullPointerException("partially initialized")).when(stream).close();
-    String response = exportExpression(stream);
-    assertTrue(response, response.contains("EXCEPTION") && response.contains(failure.getMessage()));
+    try (ErrorLogMuter errors = ErrorLogMuter.substring("Export failed")) {
+      String response = exportExpression(stream);
+      assertTrue(
+          response, response.contains("EXCEPTION") && response.contains(failure.getMessage()));
+      assertEquals(1, errors.getCount());
+    }
     assertEquals(1, failure.getSuppressed().length);
   }
 

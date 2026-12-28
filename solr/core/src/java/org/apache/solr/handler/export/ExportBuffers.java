@@ -19,7 +19,9 @@ package org.apache.solr.handler.export;
 import java.io.IOException;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.lucene.util.IOSupplier;
 import org.apache.solr.common.util.ExecutorUtil;
 import org.apache.solr.common.util.SolrNamedThreadFactory;
@@ -38,6 +40,8 @@ final class ExportBuffers implements AutoCloseable {
   private final ArrayBlockingQueue<Batch> ready = new ArrayBlockingQueue<>(MAX_BATCHES + 1);
   private final IOSupplier<SortDoc> source;
   private final int totalHits;
+  private final ThreadFactory threadFactory;
+  private final AtomicReference<Object> consumer = new AtomicReference<>();
   private ExecutorService executor;
   private volatile boolean stopped;
   private Throwable failure;
@@ -45,6 +49,12 @@ final class ExportBuffers implements AutoCloseable {
   private int index;
 
   ExportBuffers(SortDoc proto, int totalHits, IOSupplier<SortDoc> source) {
+    this(proto, totalHits, source, new SolrNamedThreadFactory("ExportBuffers"));
+  }
+
+  ExportBuffers(
+      SortDoc proto, int totalHits, IOSupplier<SortDoc> source, ThreadFactory threadFactory) {
+    this.threadFactory = threadFactory;
     this.source = source;
     this.totalHits = totalHits;
     for (int remaining = totalHits;
@@ -55,11 +65,21 @@ final class ExportBuffers implements AutoCloseable {
   }
 
   private void start() {
-    executor =
-        ExecutorUtil.newMDCAwareSingleThreadExecutor(new SolrNamedThreadFactory("ExportBuffers"));
-    executor.execute(this::produce);
-    // No further work is submitted. Release the worker as soon as the last batch is queued.
-    executor.shutdown();
+    executor = ExecutorUtil.newMDCAwareSingleThreadExecutor(threadFactory);
+    try {
+      executor.execute(this::produce);
+    } finally {
+      // No further work is submitted. Release the worker as soon as the last batch is queued. If
+      // the worker failed to start, this lets close() return.
+      executor.shutdown();
+    }
+  }
+
+  /** Fails if another consumer already reads the documents, because they are only sent once. */
+  void claim(Object newConsumer) throws IOException {
+    if (!consumer.compareAndSet(null, newConsumer) && consumer.get() != newConsumer) {
+      throw new IOException("input() can only be used once in an export expression");
+    }
   }
 
   private void produce() {

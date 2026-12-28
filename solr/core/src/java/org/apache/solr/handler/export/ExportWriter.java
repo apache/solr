@@ -423,7 +423,14 @@ public class ExportWriter implements SolrCore.RawWriter, Closeable {
       throws IOException {
     List<LeafReaderContext> leaves = req.getSearcher().getTopReaderContext().leaves();
     SortDoc proto = getSortDoc(req.getSearcher(), sort.getSort());
-    MergeIterator docs = getMergeIterator(leaves, sets, proto);
+    final MergeIterator docs;
+    try {
+      // This already reads and sorts the first documents of each segment.
+      docs = getMergeIterator(leaves, sets, proto);
+    } catch (IOException e) {
+      writeFailure(e, writer);
+      return;
+    }
     try (ExportBuffers buffers = new ExportBuffers(proto, totalHits, docs::next)) {
       if (streamExpression != null) {
         streamContext.put(

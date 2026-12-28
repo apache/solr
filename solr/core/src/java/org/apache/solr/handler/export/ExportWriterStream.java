@@ -111,7 +111,9 @@ public class ExportWriterStream extends TupleStream implements Expressible {
 
   @Override
   public void open() throws IOException {
-    input = (Input) context.get(INPUT_KEY);
+    Input shared = (Input) context.get(INPUT_KEY);
+    shared.buffers().claim(this);
+    input = shared;
   }
 
   @Override
