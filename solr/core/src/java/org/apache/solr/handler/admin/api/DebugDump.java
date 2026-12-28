@@ -36,8 +36,7 @@ import org.apache.solr.request.SolrQueryRequest;
 /**
  * V2 API for dumping a request's parameters and context.
  *
- * <p>This API (GET /v2/cores/{coreName}/debug/dump) reuses {@link DumpRequestHandler} to collect
- * request information.
+ * <p>The v2 debug API reuses {@link DumpRequestHandler} to collect request information.
  */
 public class DebugDump extends JerseyResource implements DebugDumpApi {
 

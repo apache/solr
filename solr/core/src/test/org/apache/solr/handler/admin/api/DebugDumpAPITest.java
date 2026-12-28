@@ -72,7 +72,7 @@ public class DebugDumpAPITest extends SolrTestCase {
     ModifiableSolrParams params = new ModifiableSolrParams();
     params.add("probe", "one", "two");
     var request =
-        new V2Request.Builder("/cores/" + CORE_NAME + "/debug/dump")
+        new V2Request.Builder("/cores/" + CORE_NAME + "/debug")
             .withParams(params)
             .GET()
             .build();
@@ -88,7 +88,7 @@ public class DebugDumpAPITest extends SolrTestCase {
     String payload = "{\"message\":\"debug body\"}";
     for (SolrRequest.METHOD method : List.of(SolrRequest.METHOD.POST, SolrRequest.METHOD.PUT)) {
       var request =
-          new V2Request.Builder("/cores/" + CORE_NAME + "/debug/dump")
+          new V2Request.Builder("/cores/" + CORE_NAME + "/debug")
               .withMethod(method)
               .withPayload(payload)
               .build();
@@ -105,7 +105,7 @@ public class DebugDumpAPITest extends SolrTestCase {
   @Test
   public void testDisabledHandlerIsNotReenabledByAnotherInstance() {
     var request =
-        new V2Request.Builder("/cores/" + DISABLED_CORE_NAME + "/debug/dump").GET().build();
+        new V2Request.Builder("/cores/" + DISABLED_CORE_NAME + "/debug").GET().build();
     RemoteSolrException error =
         expectThrows(
             RemoteSolrException.class,

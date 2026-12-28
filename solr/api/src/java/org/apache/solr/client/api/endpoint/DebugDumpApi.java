@@ -17,6 +17,7 @@
 package org.apache.solr.client.api.endpoint;
 
 import static org.apache.solr.client.api.util.Constants.GENERIC_ENTITY_PROPERTY;
+import static org.apache.solr.client.api.util.Constants.INDEX_PATH_PREFIX;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -29,19 +30,19 @@ import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import java.io.InputStream;
 import org.apache.solr.client.api.model.DebugDumpResponse;
-import org.apache.solr.client.api.util.CoreApiParameters;
+import org.apache.solr.client.api.util.StoreApiParameters;
 
-@Path("/cores/{coreName}/debug/dump")
+@Path(INDEX_PATH_PREFIX + "/debug")
 public interface DebugDumpApi {
   @GET
-  @CoreApiParameters
+  @StoreApiParameters
   @Operation(
       summary = "Dump the request's parameters and context for the specified core (debug aid).",
       tags = {"cores"})
   DebugDumpResponse dumpRequest() throws Exception;
 
   @POST
-  @CoreApiParameters
+  @StoreApiParameters
   @Operation(
       summary = "Dump a POST request's parameters, content and context.",
       tags = {"cores"})
@@ -59,7 +60,7 @@ public interface DebugDumpApi {
       throws Exception;
 
   @PUT
-  @CoreApiParameters
+  @StoreApiParameters
   @Operation(
       summary = "Dump a PUT request's parameters, content and context.",
       tags = {"cores"})

@@ -72,13 +72,19 @@ public class DebugDumpAuthorizationTest extends SolrCloudTestCase {
   }
 
   private static V2Request requestFor(String user) {
-    var request = new V2Request.Builder("/cores/" + coreName() + "/debug/dump").GET().build();
+    var request = new V2Request.Builder("/cores/" + coreName() + "/debug").GET().build();
     request.setBasicAuthCredentials(user, PASSWORD);
     return request;
   }
 
   private static GenericSolrRequest legacyRequestFor(String user) {
     var request = new GenericSolrRequest(SolrRequest.METHOD.GET, "/" + coreName() + "/debug/dump");
+    request.setBasicAuthCredentials(user, PASSWORD);
+    return request;
+  }
+
+  private static V2Request collectionRequestFor(String user) {
+    var request = new V2Request.Builder("/collections/" + COLLECTION + "/debug").GET().build();
     request.setBasicAuthCredentials(user, PASSWORD);
     return request;
   }
@@ -103,5 +109,21 @@ public class DebugDumpAuthorizationTest extends SolrCloudTestCase {
             () ->
                 legacyRequestFor("monitor").process(cluster.getJettySolrRunner(0).getSolrClient()));
     assertEquals(403, legacyDenied.code());
+  }
+
+  @Test
+  public void testCollectionPathUsesSamePermission() throws Exception {
+    assertEquals(
+        0,
+        collectionRequestFor("admin")
+            .process(cluster.getJettySolrRunner(0).getSolrClient())
+            .getStatus());
+    RemoteSolrException denied =
+        expectThrows(
+            RemoteSolrException.class,
+            () ->
+                collectionRequestFor("monitor")
+                    .process(cluster.getJettySolrRunner(0).getSolrClient()));
+    assertEquals(403, denied.code());
   }
 }
