@@ -30,6 +30,7 @@ import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.NodeRoles;
 import org.apache.solr.jersey.PermissionName;
+import org.apache.solr.jersey.PostRequestDecorationFilter;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
 
@@ -44,6 +45,8 @@ public class NodeRolesAPI extends AdminAPIBase implements NodeRolesApi {
   @PermissionName(COLL_READ_PERM)
   public NodeRolesResponse listNodeRoles() throws Exception {
     final var response = instantiateJerseyResponse(NodeRolesResponse.class);
+    PostRequestDecorationFilter.applyHeaderParams(
+        containerRequestContext, solrQueryRequest, response);
     validateZooKeeperAwareCoreContainer(coreContainer);
     final var zk = coreContainer.getZkController().getSolrCloudManager().getDistribStateManager();
 
@@ -65,6 +68,8 @@ public class NodeRolesAPI extends AdminAPIBase implements NodeRolesApi {
   @PermissionName(COLL_READ_PERM)
   public SupportedNodeRolesResponse listSupportedNodeRoles() {
     final var response = instantiateJerseyResponse(SupportedNodeRolesResponse.class);
+    PostRequestDecorationFilter.applyHeaderParams(
+        containerRequestContext, solrQueryRequest, response);
     response.supportedRoles = new HashMap<>();
     for (NodeRoles.Role role : NodeRoles.Role.values()) {
       var supported = new SupportedRole();

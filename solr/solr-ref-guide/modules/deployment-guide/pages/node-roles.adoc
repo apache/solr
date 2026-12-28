@@ -102,8 +102,9 @@ Dedicated *`coordinator`* nodes can be provisioned with enough memory but very l
 
 == Roles API
 
-With rule-based authorization, these requests require the `collection-admin-read` permission.
-For the two listings below, JSON clients should accept a `responseHeader` even when requesting `omitHeader=true`.
+The predefined permission for these requests is `collection-admin-read`.
+For both listings, use `echoParams=explicit` to include the supplied parameters in the response header or `echoParams=all` to include the effective parameters.
+Use `omitHeader=true` to leave the header out of the JSON response.
 
 === GET /api/cluster/node-roles/supported
 
@@ -150,7 +151,7 @@ The assignments can include roles or modes that the receiving node does not yet 
 A mode with no assigned nodes has an empty array (`[]`).
 If a role is visible before its first mode is created, its mode map is empty (`{}`).
 Older servers can return `[]` for that role.
-SolrJ's `ListNodeRoles` request reads either form as an empty mode map and preserves the other roles.
+SolrJ's `ListNodeRoles` request and the generated Python client read either form as an empty mode map and preserve the other roles.
 
 [source,bash]
 ----

@@ -17,6 +17,7 @@
 
 package org.apache.solr.cloud;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.util.Collection;
 import java.util.List;
@@ -27,6 +28,7 @@ import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.NodeRolesApi;
 import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.client.solrj.response.V2Response;
+import org.apache.solr.client.solrj.response.json.JsonMapResponseParser;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.core.NodeRoles;
 import org.apache.solr.embedded.JettySolrRunner;
@@ -41,6 +43,39 @@ public class NodeRolesTest extends SolrCloudTestCase {
   }
 
   @Test
+  public void testListingResponseHeaders() throws Exception {
+    var jetty = cluster.getJettySolrRunner(0);
+    var http = jetty.getSolrClient().getHttpClient();
+    var json = new ObjectMapper();
+    for (var path : List.of("/cluster/node-roles", "/cluster/node-roles/supported")) {
+      var url = jetty.getBaseURLV2() + path + "?wt=json&probe=example";
+      for (var style : List.of("none", "explicit", "all")) {
+        var result = http.GET(url + "&echoParams=" + style);
+        assertEquals(200, result.getStatus());
+        var header = json.readTree(result.getContent()).get("responseHeader");
+        assertNotNull(header);
+        if ("none".equals(style)) {
+          assertFalse(header.has("params"));
+        } else {
+          assertEquals("example", header.path("params").path("probe").asText());
+          assertEquals(style, header.path("params").path("echoParams").asText());
+        }
+      }
+      var omitted = http.GET(url + "&echoParams=all&omitHeader=true");
+      assertEquals(200, omitted.getStatus());
+      assertFalse(json.readTree(omitted.getContent()).has("responseHeader"));
+      var invalid = http.GET(url + "&echoParams=invalid&omitHeader=true");
+      assertEquals(400, invalid.getStatus());
+      assertTrue(
+          json.readTree(invalid.getContent())
+              .path("error")
+              .path("msg")
+              .asText()
+              .contains("echoParams"));
+    }
+  }
+
+  @Test
   public void testGeneratedNodeRoleEndpoints() throws Exception {
     final String role = "future-role";
     final String mode = "future-mode";
@@ -50,7 +85,14 @@ public class NodeRolesTest extends SolrCloudTestCase {
     zk.makePath(rolePath, true);
     try {
       final var client = cluster.getSolrClient();
-      // The role can be visible before the first mode is created.
+      // The typed reader also accepts legacy arrays, so check the actual JSON shape first.
+      var raw =
+          new V2Request.Builder("/cluster/node-roles")
+              .GET()
+              .withResponseParser(new JsonMapResponseParser())
+              .build()
+              .process(client);
+      assertEquals(Map.of(), raw._get("node-roles/" + role));
       assertEquals(Map.of(), new NodeRolesApi.ListNodeRoles().process(client).nodeRoles.get(role));
 
       zk.makePath(rolePath + "/" + mode + "/" + node, true);
