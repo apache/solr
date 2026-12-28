@@ -34,7 +34,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.client.api.model.PrepareCoreRecoveryRequestBody;
 import org.apache.solr.cloud.CloudDescriptor;
@@ -171,7 +171,7 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
             invocation -> {
               CollectionStatePredicate predicate = invocation.getArgument(3);
               try {
-                if (predicate.matches(liveNodes, collection)) return null;
+                if (predicate.matches(liveNodes, collection)) return true;
               } catch (SolrException ignored) {
                 throw new TimeoutException("watcher did not release the wait");
               }
@@ -179,7 +179,11 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
             })
         .when(reader)
         .waitForState(
-            eq("books"), anyLong(), eq(TimeUnit.MILLISECONDS), any(CollectionStatePredicate.class));
+            eq("books"),
+            anyLong(),
+            eq(TimeUnit.MILLISECONDS),
+            any(CollectionStatePredicate.class),
+            any(BooleanSupplier.class));
   }
 
   @Test
@@ -195,11 +199,15 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
               assertFalse(predicate.matches(live, withActivePeer()));
               assertFalse(predicate.matches(live, withReceiver(Replica.State.DOWN)));
               assertTrue(predicate.matches(live, withReceiver(Replica.State.ACTIVE)));
-              return null;
+              return true;
             })
         .when(reader)
         .waitForState(
-            eq("books"), anyLong(), eq(TimeUnit.MILLISECONDS), any(CollectionStatePredicate.class));
+            eq("books"),
+            anyLong(),
+            eq(TimeUnit.MILLISECONDS),
+            any(CollectionStatePredicate.class),
+            any(BooleanSupplier.class));
 
     body.onlyIfLeaderActive = true;
     assertNotNull(api.prepareCoreRecovery("leader", null, body));
@@ -240,11 +248,15 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
               assertFalse("The snapshot must change during the predicate", armed.get());
               collection.setPerReplicaStates(ready);
               assertTrue(predicate.matches(live, collection));
-              return null;
+              return true;
             })
         .when(reader)
         .waitForState(
-            eq("books"), anyLong(), eq(TimeUnit.MILLISECONDS), any(CollectionStatePredicate.class));
+            eq("books"),
+            anyLong(),
+            eq(TimeUnit.MILLISECONDS),
+            any(CollectionStatePredicate.class),
+            any(BooleanSupplier.class));
     assertNotNull(api.prepareCoreRecovery("leader", null, body));
     PrepareCoreRecovery.invokeWithV1Params(container, v1Request());
   }
@@ -260,11 +272,15 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
             invocation -> {
               CollectionStatePredicate predicate = invocation.getArgument(3);
               assertTrue(predicate.matches(Set.of("actual-node"), collection));
-              return null;
+              return true;
             })
         .when(reader)
         .waitForState(
-            eq("books"), anyLong(), eq(TimeUnit.MILLISECONDS), any(CollectionStatePredicate.class));
+            eq("books"),
+            anyLong(),
+            eq(TimeUnit.MILLISECONDS),
+            any(CollectionStatePredicate.class),
+            any(BooleanSupplier.class));
     assertNotNull(api.prepareCoreRecovery("leader", null, body));
     PrepareCoreRecovery.invokeWithV1Params(container, v1Request());
   }
@@ -277,11 +293,15 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
               CollectionStatePredicate predicate = invocation.getArgument(3);
               assertFalse(predicate.matches(Set.of("actual-node"), collection));
               // A closing reader can release the wait without the predicate matching.
-              return null;
+              return true;
             })
         .when(reader)
         .waitForState(
-            eq("books"), anyLong(), eq(TimeUnit.MILLISECONDS), any(CollectionStatePredicate.class));
+            eq("books"),
+            anyLong(),
+            eq(TimeUnit.MILLISECONDS),
+            any(CollectionStatePredicate.class),
+            any(BooleanSupplier.class));
 
     body.state = "down";
     assertEquals(503, prepareFailure().code());
@@ -309,18 +329,18 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
       when(container.isShutDown()).thenAnswer(invocation -> shutdown.get());
       doAnswer(
               invocation -> {
-                long wait = invocation.getArgument(1);
-                assertTrue("Wait must be bounded", wait <= 1000);
+                BooleanSupplier cancelled = invocation.getArgument(4);
                 entered.countDown();
-                Thread.sleep(wait);
-                throw new TimeoutException("no state callback");
+                while (!cancelled.getAsBoolean()) Thread.sleep(10);
+                return false;
               })
           .when(reader)
           .waitForState(
               eq("books"),
               anyLong(),
               eq(TimeUnit.MILLISECONDS),
-              any(CollectionStatePredicate.class));
+              any(CollectionStatePredicate.class),
+              any(BooleanSupplier.class));
       final var executor = Executors.newSingleThreadExecutor();
       try {
         final var future =
@@ -352,11 +372,15 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
               CollectionStatePredicate predicate = invocation.getArgument(3);
               shutdown.set(true);
               assertTrue(predicate.matches(Set.of(), null));
-              return null;
+              return true;
             })
         .when(reader)
         .waitForState(
-            eq("books"), anyLong(), eq(TimeUnit.MILLISECONDS), any(CollectionStatePredicate.class));
+            eq("books"),
+            anyLong(),
+            eq(TimeUnit.MILLISECONDS),
+            any(CollectionStatePredicate.class),
+            any(BooleanSupplier.class));
     assertEquals(503, prepareFailure().code());
     shutdown.set(false);
     assertEquals(
@@ -365,38 +389,6 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
                 SolrException.class,
                 () -> PrepareCoreRecovery.invokeWithV1Params(container, v1Request()))
             .code());
-  }
-
-  @Test
-  public void testPollingKeepsOverallTimeout() throws Exception {
-    when(controller.getLeaderConflictResolveWait()).thenReturn(100);
-    doAnswer(
-            invocation -> {
-              Thread.sleep((long) invocation.getArgument(1));
-              throw new TimeoutException("no state callback");
-            })
-        .when(reader)
-        .waitForState(
-            eq("books"), anyLong(), eq(TimeUnit.MILLISECONDS), any(CollectionStatePredicate.class));
-    assertEquals(500, prepareFailure().code());
-  }
-
-  @Test
-  public void testPollingContinuesAfterAnInterval() throws Exception {
-    when(controller.getLeaderConflictResolveWait()).thenReturn(30000);
-    final var attempts = new AtomicInteger();
-    doAnswer(
-            invocation -> {
-              if (attempts.getAndIncrement() == 0) throw new TimeoutException("interval ended");
-              CollectionStatePredicate predicate = invocation.getArgument(3);
-              assertTrue(predicate.matches(Set.of("actual-node"), withActivePeer()));
-              return null;
-            })
-        .when(reader)
-        .waitForState(
-            eq("books"), anyLong(), eq(TimeUnit.MILLISECONDS), any(CollectionStatePredicate.class));
-    assertNotNull(api.prepareCoreRecovery("leader", null, body));
-    assertEquals(2, attempts.get());
   }
 
   @Test

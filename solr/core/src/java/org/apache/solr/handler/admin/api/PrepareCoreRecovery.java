@@ -32,11 +32,9 @@ import org.apache.solr.cloud.ZkController.NotInClusterStateException;
 import org.apache.solr.cloud.ZkShardTerms;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrException.ErrorCode;
-import org.apache.solr.common.cloud.CollectionStatePredicate;
 import org.apache.solr.common.cloud.PerReplicaStates;
 import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.cloud.Slice;
-import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.handler.admin.CoreAdminHandler;
@@ -210,32 +208,6 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
     return state == null ? Replica.State.DOWN : state.state;
   }
 
-  private static void waitForStateOrShutdown(
-      CoreContainer container,
-      ZkStateReader reader,
-      String collection,
-      long timeoutMs,
-      CollectionStatePredicate predicate)
-      throws InterruptedException, TimeoutException {
-    // The reader has no container-shutdown signal; periodically recheck while keeping one deadline.
-    final long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
-    while (true) {
-      if (container.isShutDown()) throw shutdownError();
-      final long remaining = deadline - System.nanoTime();
-      final long waitMs =
-          remaining <= 0
-              ? 0
-              : Math.max(1, Math.min(1000, TimeUnit.NANOSECONDS.toMillis(remaining)));
-      try {
-        reader.waitForState(collection, waitMs, TimeUnit.MILLISECONDS, predicate);
-        return;
-      } catch (TimeoutException e) {
-        if (container.isShutDown()) throw shutdownError();
-        if (deadline - System.nanoTime() <= 0) throw e;
-      }
-    }
-  }
-
   private static WaitResult prepare(
       CoreContainer coreContainer, String cname, CloudDescriptor cloudDescriptor, Options options)
       throws Exception {
@@ -259,104 +231,114 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
     // Keep the first terminal result and report v2 errors on the waiting thread.
     final var result = new AtomicReference<WaitResult>();
     try {
-      waitForStateOrShutdown(
-          coreContainer,
-          coreContainer.getZkController().getZkStateReader(),
-          collectionName,
-          conflictWaitMs,
-          (n, c) -> {
-            if (result.get() != null) return true;
-            if (coreContainer.isShutDown()) {
-              result.compareAndSet(null, WaitResult.SHUTDOWN);
-              return true;
-            }
-            if (c == null) return false;
+      boolean completed =
+          coreContainer
+              .getZkController()
+              .getZkStateReader()
+              .waitForState(
+                  collectionName,
+                  conflictWaitMs,
+                  TimeUnit.MILLISECONDS,
+                  (n, c) -> {
+                    if (result.get() != null) return true;
+                    if (coreContainer.isShutDown()) {
+                      result.compareAndSet(null, WaitResult.SHUTDOWN);
+                      return true;
+                    }
+                    if (c == null) return false;
 
-            try (SolrCore core = coreContainer.getCore(cname)) {
-              final var target =
-                  options.v1()
-                      ? requireV1Target(core, cname, onlyIfLeader)
-                      : checkTarget(core, onlyIfLeader);
-              if (target != WaitResult.SUCCESS) {
-                result.compareAndSet(null, target);
-                return true;
-              }
-            }
+                    try (SolrCore core = coreContainer.getCore(cname)) {
+                      final var target =
+                          options.v1()
+                              ? requireV1Target(core, cname, onlyIfLeader)
+                              : checkTarget(core, onlyIfLeader);
+                      if (target != WaitResult.SUCCESS) {
+                        result.compareAndSet(null, target);
+                        return true;
+                      }
+                    }
 
-            // Wait until the recovering node is ready to accept updates.
-            Slice slice = c.getSlice(cloudDescriptor.getShardId());
-            if (slice != null) {
-              final Replica replica = slice.getReplicasMap().get(coreNodeName);
-              if (replica != null) {
-                // PRS can change during a callback. Read both replicas from one snapshot.
-                final boolean perReplicaState = c.isPerReplicaState();
-                final PerReplicaStates states = perReplicaState ? c.getPerReplicaStates() : null;
-                final Replica.State state = replicaState(replica, perReplicaState, states);
-                final String nodeName = options.v1() ? options.nodeName() : replica.getNodeName();
-                final boolean live = n.contains(nodeName);
+                    // Wait until the recovering node is ready to accept updates.
+                    Slice slice = c.getSlice(cloudDescriptor.getShardId());
+                    if (slice != null) {
+                      final Replica replica = slice.getReplicasMap().get(coreNodeName);
+                      if (replica != null) {
+                        // PRS can change during a callback. Read both replicas from one snapshot.
+                        final boolean perReplicaState = c.isPerReplicaState();
+                        final PerReplicaStates states =
+                            perReplicaState ? c.getPerReplicaStates() : null;
+                        final Replica.State state = replicaState(replica, perReplicaState, states);
+                        final String nodeName =
+                            options.v1() ? options.nodeName() : replica.getNodeName();
+                        final boolean live = n.contains(nodeName);
 
-                final Replica.State localState = cloudDescriptor.getLastPublished();
+                        final Replica.State localState = cloudDescriptor.getLastPublished();
 
-                // An active leader can observe its own recovery without changing state.
-                boolean leaderDoesNotNeedRecovery =
-                    Boolean.TRUE.equals(onlyIfLeader)
-                        && cname.equals(replica.getStr("core"))
-                        && waitForState == Replica.State.RECOVERING
-                        && localState == Replica.State.ACTIVE
-                        && state == Replica.State.ACTIVE;
+                        // An active leader can observe its own recovery without changing state.
+                        boolean leaderDoesNotNeedRecovery =
+                            Boolean.TRUE.equals(onlyIfLeader)
+                                && cname.equals(replica.getStr("core"))
+                                && waitForState == Replica.State.RECOVERING
+                                && localState == Replica.State.ACTIVE
+                                && state == Replica.State.ACTIVE;
 
-                if (leaderDoesNotNeedRecovery) {
-                  log.warn(
-                      "Leader {} ignoring request to be in the recovering state because it is"
-                          + " live and active.",
-                      cname);
-                }
+                        if (leaderDoesNotNeedRecovery) {
+                          log.warn(
+                              "Leader {} ignoring request to be in the recovering state because it"
+                                  + " is live and active.",
+                              cname);
+                        }
 
-                ZkShardTerms shardTerms =
-                    coreContainer.getZkController().getShardTerms(collectionName, slice.getName());
-                if (waitForState == Replica.State.RECOVERING
-                    && shardTerms.registered(coreNodeName)
-                    && shardTerms.skipSendingUpdatesTo(coreNodeName)) {
-                  // The replica published its new term before publishing RECOVERING.
-                  shardTerms.refreshTerms();
-                }
+                        ZkShardTerms shardTerms =
+                            coreContainer
+                                .getZkController()
+                                .getShardTerms(collectionName, slice.getName());
+                        if (waitForState == Replica.State.RECOVERING
+                            && shardTerms.registered(coreNodeName)
+                            && shardTerms.skipSendingUpdatesTo(coreNodeName)) {
+                          // The replica published its new term before publishing RECOVERING.
+                          shardTerms.refreshTerms();
+                        }
 
-                boolean onlyIfActiveCheckResult =
-                    Boolean.TRUE.equals(onlyIfLeaderActive)
-                        && (localState != Replica.State.ACTIVE
-                            || !receiverIsActive(slice, cloudDescriptor, perReplicaState, states));
-                if (log.isInfoEnabled()) {
-                  log.info(
-                      "In WaitForState({}): collection={}, shard={}, thisCore={},"
-                          + " leaderDoesNotNeedRecovery={}, isLeader={}, live={}, checkLive={},"
-                          + " currentState={}, localState={}, nodeName={}, coreNodeName={},"
-                          + " onlyIfActiveCheckResult={}, nodeProps: {}",
-                      waitForState,
-                      collectionName,
-                      slice.getName(),
-                      cname,
-                      leaderDoesNotNeedRecovery,
-                      cloudDescriptor.isLeader(),
-                      live,
-                      checkLive,
-                      state,
-                      localState,
-                      nodeName,
-                      coreNodeName,
-                      onlyIfActiveCheckResult,
-                      replica);
-                }
-                if (!onlyIfActiveCheckResult
-                    && (state == waitForState || leaderDoesNotNeedRecovery)
-                    && (checkLive == null || checkLive == live)) {
-                  result.compareAndSet(null, WaitResult.SUCCESS);
-                  return true;
-                }
-              }
-            }
+                        boolean onlyIfActiveCheckResult =
+                            Boolean.TRUE.equals(onlyIfLeaderActive)
+                                && (localState != Replica.State.ACTIVE
+                                    || !receiverIsActive(
+                                        slice, cloudDescriptor, perReplicaState, states));
+                        if (log.isInfoEnabled()) {
+                          log.info(
+                              "In WaitForState({}): collection={}, shard={}, thisCore={},"
+                                  + " leaderDoesNotNeedRecovery={}, isLeader={}, live={},"
+                                  + " checkLive={}, currentState={}, localState={}, nodeName={},"
+                                  + " coreNodeName={}, onlyIfActiveCheckResult={}, nodeProps: {}",
+                              waitForState,
+                              collectionName,
+                              slice.getName(),
+                              cname,
+                              leaderDoesNotNeedRecovery,
+                              cloudDescriptor.isLeader(),
+                              live,
+                              checkLive,
+                              state,
+                              localState,
+                              nodeName,
+                              coreNodeName,
+                              onlyIfActiveCheckResult,
+                              replica);
+                        }
+                        if (!onlyIfActiveCheckResult
+                            && (state == waitForState || leaderDoesNotNeedRecovery)
+                            && (checkLive == null || checkLive == live)) {
+                          result.compareAndSet(null, WaitResult.SUCCESS);
+                          return true;
+                        }
+                      }
+                    }
 
-            return false;
-          });
+                    return false;
+                  },
+                  coreContainer::isShutDown);
+      if (!completed) throw shutdownError();
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new NotInClusterStateException(

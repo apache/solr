@@ -20,9 +20,14 @@ package org.apache.solr.common.cloud;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import org.apache.solr.SolrTestCaseJ4.SuppressSSL;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.CoreAdminRequest.WaitForState;
@@ -47,6 +52,9 @@ public class PrepareRecoveryReaderCloseTest extends SolrCloudTestCase {
   private static final class ClosingReader extends ZkStateReader {
     final AtomicInteger matches = new AtomicInteger();
     final AtomicInteger misses = new AtomicInteger();
+    final AtomicInteger registrations = new AtomicInteger();
+    final CountDownLatch registered = new CountDownLatch(1);
+    final AtomicReference<CollectionStateWatcher> watcher = new AtomicReference<>();
     boolean closeAfterRegistration;
 
     ClosingReader(String address) {
@@ -54,10 +62,14 @@ public class PrepareRecoveryReaderCloseTest extends SolrCloudTestCase {
     }
 
     @Override
-    public void waitForState(
-        String collection, long wait, TimeUnit unit, CollectionStatePredicate predicate)
+    public boolean waitForState(
+        String collection,
+        long wait,
+        TimeUnit unit,
+        CollectionStatePredicate predicate,
+        BooleanSupplier cancelled)
         throws InterruptedException, TimeoutException {
-      super.waitForState(
+      return super.waitForState(
           collection,
           wait,
           unit,
@@ -66,17 +78,165 @@ public class PrepareRecoveryReaderCloseTest extends SolrCloudTestCase {
             if (matched) matches.incrementAndGet();
             else if (state != null) misses.incrementAndGet();
             return matched;
-          });
+          },
+          cancelled);
     }
 
     @Override
     public void registerCollectionStateWatcher(String name, CollectionStateWatcher watcher) {
       super.registerCollectionStateWatcher(name, watcher);
+      registrations.incrementAndGet();
+      this.watcher.set(watcher);
+      registered.countDown();
       if (closeAfterRegistration) {
         assertTrue(misses.get() > 0);
         assertEquals(0, matches.get());
         assertFalse(getStateWatchers(name).isEmpty());
         close();
+      }
+    }
+  }
+
+  @Test
+  public void testCancellationKeepsOneWatcherAndCleansUp() throws Exception {
+    String collection = "readerCancellation";
+    CollectionAdminRequest.createCollection(collection, "conf", 1, 1)
+        .process(cluster.getSolrClient());
+    cluster.waitForActiveCollection(collection, 1, 1);
+    try (var reader = new ClosingReader(cluster.getZkServer().getZkAddress())) {
+      reader.createClusterStateWatchersAndUpdate();
+      final var cancelled = new AtomicBoolean();
+      final var checks = new AtomicInteger();
+      final var checkedAgain = new CountDownLatch(1);
+      final var executor = Executors.newSingleThreadExecutor();
+      try {
+        final var future =
+            executor.submit(
+                () ->
+                    reader.waitForState(
+                        collection,
+                        30,
+                        TimeUnit.SECONDS,
+                        (nodes, state) -> false,
+                        () -> {
+                          if (checks.incrementAndGet() >= 3) checkedAgain.countDown();
+                          return cancelled.get();
+                        }));
+        assertTrue(reader.registered.await(10, TimeUnit.SECONDS));
+        assertTrue(
+            "the wait must span a cancellation check", checkedAgain.await(5, TimeUnit.SECONDS));
+        assertEquals(1, reader.registrations.get());
+        cancelled.set(true);
+        assertFalse(future.get(5, TimeUnit.SECONDS));
+        assertEquals(1, reader.registrations.get());
+        assertTrue(reader.getStateWatchers(collection).isEmpty());
+      } finally {
+        executor.shutdownNow();
+        assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
+      }
+    }
+  }
+
+  @Test
+  public void testStateMatchAndTimeoutWithCancellationCheck() throws Exception {
+    String collection = "readerMatchAndTimeout";
+    CollectionAdminRequest.createCollection(collection, "conf", 1, 1)
+        .process(cluster.getSolrClient());
+    cluster.waitForActiveCollection(collection, 1, 1);
+    try (var reader = new ClosingReader(cluster.getZkServer().getZkAddress())) {
+      reader.createClusterStateWatchersAndUpdate();
+      final var match = new AtomicBoolean();
+      final var checks = new AtomicInteger();
+      final var checkedAgain = new CountDownLatch(1);
+      final var executor = Executors.newSingleThreadExecutor();
+      try {
+        final var future =
+            executor.submit(
+                () ->
+                    reader.waitForState(
+                        collection,
+                        30,
+                        TimeUnit.SECONDS,
+                        (nodes, state) -> match.get(),
+                        () -> {
+                          if (checks.incrementAndGet() >= 3) checkedAgain.countDown();
+                          return false;
+                        }));
+        assertTrue(reader.registered.await(10, TimeUnit.SECONDS));
+        assertTrue(checkedAgain.await(5, TimeUnit.SECONDS));
+        match.set(true);
+        assertTrue(
+            reader
+                .watcher
+                .get()
+                .onStateChanged(
+                    java.util.Set.of(), reader.getClusterState().getCollection(collection)));
+        assertTrue(future.get(5, TimeUnit.SECONDS));
+        assertEquals(1, reader.registrations.get());
+        assertTrue(reader.getStateWatchers(collection).isEmpty());
+      } finally {
+        executor.shutdownNow();
+        assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
+      }
+      expectThrows(
+          TimeoutException.class,
+          () ->
+              reader.waitForState(
+                  collection, 20, TimeUnit.MILLISECONDS, (nodes, state) -> false, () -> false));
+      assertEquals(2, reader.registrations.get());
+      assertTrue(reader.getStateWatchers(collection).isEmpty());
+    }
+  }
+
+  @Test
+  public void testWatcherExceptionSurvivesCancellationCheck() throws Exception {
+    String collection = "readerExceptions";
+    CollectionAdminRequest.createCollection(collection, "conf", 1, 1)
+        .process(cluster.getSolrClient());
+    cluster.waitForActiveCollection(collection, 1, 1);
+    try (var reader = new ClosingReader(cluster.getZkServer().getZkAddress())) {
+      reader.createClusterStateWatchersAndUpdate();
+      final var fail = new AtomicBoolean();
+      final var firstFailure = new AtomicBoolean();
+      final var checkedAfterFailure = new CountDownLatch(1);
+      final var executor = Executors.newSingleThreadExecutor();
+      try {
+        final var future =
+            executor.submit(
+                () ->
+                    expectThrows(
+                        SolrException.class,
+                        () ->
+                            reader.waitForState(
+                                collection,
+                                30,
+                                TimeUnit.SECONDS,
+                                (nodes, state) -> {
+                                  if (fail.get())
+                                    throw new SolrException(
+                                        SolrException.ErrorCode.SERVER_ERROR, "probe failure");
+                                  return false;
+                                },
+                                () -> {
+                                  if (firstFailure.get()) checkedAfterFailure.countDown();
+                                  return false;
+                                })));
+        assertTrue(reader.registered.await(10, TimeUnit.SECONDS));
+        fail.set(true);
+        final var state = reader.getClusterState().getCollection(collection);
+        assertFalse(reader.watcher.get().onStateChanged(java.util.Set.of(), state));
+        firstFailure.set(true);
+        assertTrue(checkedAfterFailure.await(5, TimeUnit.SECONDS));
+        assertTrue(reader.watcher.get().onStateChanged(java.util.Set.of(), state));
+        final var error = future.get(5, TimeUnit.SECONDS);
+        assertEquals(500, error.code());
+        assertNotNull(error.getCause());
+        assertTrue(error.getCause().getMessage().contains("probe failure"));
+        assertEquals(1, reader.registrations.get());
+        assertTrue(reader.getStateWatchers(collection).isEmpty());
+      } finally {
+        executor.shutdownNow();
+        assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
       }
     }
   }
