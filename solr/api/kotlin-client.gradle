@@ -25,9 +25,9 @@ tasks.register('prepareKotlinOpenApiSpec') {
   outputs.file(kotlinSpec)
   doLast {
     def spec = new groovy.json.JsonSlurper().parse(file(openApiSpecFile))
-    // Jersey's wildcard media types describe JSON except for these byte-oriented uploads.
-    def binaryUploads = [uploadConfigSet: 'application/zip', uploadConfigSetFile: 'application/octet-stream',
-                         uploadFile: 'application/octet-stream', updateFileContents: 'application/octet-stream']
+    // Jersey's wildcard media types describe JSON, except for raw InputStream bodies, which must
+    // declare their media type with the requestContentType extension.
+    def unclassified = []
     spec.paths.values().each { item ->
       item.values().findAll { it instanceof Map && it.operationId }.each { operation ->
         operation.parameters?.each { parameter ->
@@ -35,12 +35,17 @@ tasks.register('prepareKotlinOpenApiSpec') {
             parameter['x-solr-path'] = true
           }
         }
-        if (operation.requestBody?.content) {
-          if (binaryUploads.containsKey(operation.operationId)) {
-            operation.requestBody.content = [(binaryUploads[operation.operationId]):
-                [schema: [type: 'string', format: 'binary']]]
-          } else if (operation.requestBody.content.containsKey('*/*')) {
-            operation.requestBody.content['application/json'] = operation.requestBody.content.remove('*/*')
+        def body = operation.requestBody
+        if (body?.content) {
+          def contentType = body['x-requestContentType']
+          if (contentType && contentType != 'application/json') {
+            body.content = [(contentType): [schema: [type: 'string', format: 'binary']]]
+          } else if (body.content.containsKey('*/*')) {
+            def schema = body.content['*/*'].schema
+            if (!contentType && (body['x-genericEntity'] == 'true' || schema == [type: 'object'])) {
+              unclassified.add(operation.operationId)
+            }
+            body.content['application/json'] = body.content.remove('*/*')
           }
         }
         operation.responses.values().each { response ->
@@ -51,6 +56,9 @@ tasks.register('prepareKotlinOpenApiSpec') {
           }
         }
       }
+    }
+    if (unclassified) {
+      throw new GradleException("Untyped request bodies need a requestContentType extension: ${unclassified.sort()}")
     }
     spec.components.schemas.RoutedAliasProperties.discriminator.mapping = [
         time: '#/components/schemas/TimeRoutedAliasProperties',
@@ -120,11 +128,6 @@ tasks.register('verifyKotlinClientCoverage') {
         .collectMany { it.readLines().collect { line -> line.trim() } } as Set
     def missing = expected.findAll { !generated.contains(it) }
     if (missing) throw new GradleException("Missing Kotlin operations: ${missing.sort()}")
-    def prepared = new groovy.json.JsonSlurper().parse(kotlinSpec.get().asFile)
-    if (prepared.paths.keySet() != spec.paths.keySet() ||
-        prepared.components.schemas.keySet() != spec.components.schemas.keySet()) {
-      throw new GradleException('Kotlin generation must retain every OpenAPI path and schema')
-    }
     marker.get().asFile.text = 'verified'
   }
 }

@@ -47,6 +47,10 @@ public class Constants {
 
   public static final String GENERIC_ENTITY_PROPERTY = "genericEntity";
 
+  // Request-body extension giving the media type of a GENERIC_ENTITY_PROPERTY body, such as
+  // "application/zip". Required by the Kotlin client build to tell binary uploads from JSON.
+  public static final String REQUEST_CONTENT_TYPE_PROPERTY = "requestContentType";
+
   // Swagger "extension" property name used to indicate that a request/response POJO has dynamic
   // properties (typically handled during serialization/deserialization by Jackson's
   // @JsonAnyGetter and @JsonAnySetter).
