@@ -62,6 +62,7 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
   private final ZkController controller = mock(ZkController.class);
   private final ZkStateReader reader = mock(ZkStateReader.class);
   private final PrepareCoreRecoveryRequestBody body = new PrepareCoreRecoveryRequestBody();
+  private final PrepareCoreRecovery api = new PrepareCoreRecovery(null, null, container, null);
 
   @Before
   public void setupCore() {
@@ -117,7 +118,6 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
   public void testOnlyIfLeaderActiveUsesLocalState() throws Exception {
     final var collection = withActivePeer();
     final var live = Set.of("actual-node");
-    when(cloud.getCoreNodeName()).thenReturn("receiver");
     doAnswer(
             invocation -> {
               CollectionStatePredicate predicate = invocation.getArgument(3);
@@ -133,7 +133,6 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
             eq("books"), anyLong(), eq(TimeUnit.MILLISECONDS), any(CollectionStatePredicate.class));
 
     body.onlyIfLeaderActive = true;
-    final var api = new PrepareCoreRecovery(null, null, container, null);
     assertNotNull(api.prepareCoreRecovery("leader", null, body));
 
     final var req = mock(SolrQueryRequest.class);
@@ -167,7 +166,6 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
   public void testCheckLiveFalseUsesReplicaNode() throws Exception {
     observeReplica(Set.of("other-node"));
     body.checkLive = false;
-    final var api = new PrepareCoreRecovery(null, null, container, null);
     assertNotNull(api.prepareCoreRecovery("leader", null, body));
   }
 
@@ -175,24 +173,19 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
   public void testLeadershipLostBeforeAsyncExecution() throws Exception {
     body.onlyIfLeader = true;
     when(cloud.isLeader()).thenReturn(true, false);
-    assertAsyncFailure("not the leader");
-  }
-
-  private void assertAsyncFailure(String message) throws Exception {
     final var tracker = new CoreAdminAsyncTracker();
     try {
-      final var api = new PrepareCoreRecovery(null, null, container, tracker);
-      assertEquals("queued", api.prepareCoreRecovery("leader", "queued", body).requestId);
+      final var asyncApi = new PrepareCoreRecovery(null, null, container, tracker);
+      assertEquals("queued", asyncApi.prepareCoreRecovery("leader", "queued", body).requestId);
     } finally {
       tracker.shutdown();
     }
     final var task = tracker.getAsyncRequestForStatus("queued");
     assertEquals("failed", task.getStatus());
-    assertTrue(task.getRspObject(), task.getRspObject().contains(message));
+    assertTrue(task.getRspObject(), task.getRspObject().contains("not the leader"));
   }
 
   private SolrException prepareFailure() {
-    final var api = new PrepareCoreRecovery(null, null, container, null);
     return expectThrows(SolrException.class, () -> api.prepareCoreRecovery("leader", null, body));
   }
 }

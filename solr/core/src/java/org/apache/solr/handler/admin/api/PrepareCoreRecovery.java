@@ -24,7 +24,6 @@ import java.lang.invoke.MethodHandles;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Function;
 import org.apache.solr.client.api.endpoint.PrepareCoreRecoveryApi;
 import org.apache.solr.client.api.model.AsyncJerseyResponse;
 import org.apache.solr.client.api.model.PrepareCoreRecoveryRequestBody;
@@ -84,7 +83,8 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
     requireSolrCloud(coreContainer);
     final var options =
         new Options(
-            Replica::getNodeName,
+            false,
+            null,
             requestBody.coreNodeName,
             state,
             requestBody.checkLive,
@@ -106,15 +106,18 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
         () -> {
           assert TestInjection.injectPrepRecoveryOpPauseForever();
           final var receiver = validateTarget(cc, coreName, onlyIfLeader);
-          final var result =
-              prepare(cc, coreName, receiver, options, core -> checkTarget(core, onlyIfLeader));
-          result.requireSuccess(coreName);
+          prepare(cc, coreName, receiver, options).requireSuccess(coreName);
           return new AsyncJerseyResponse();
         });
   }
 
+  /**
+   * Wait parameters. v1 reports errors from inside the watcher with its own codes, and checks
+   * liveness against the caller's {@code nodeName}; v2 uses the replica's node from cluster state.
+   */
   private record Options(
-      Function<Replica, String> nodeName,
+      boolean v1,
+      String nodeName,
       String coreNodeName,
       Replica.State state,
       Boolean checkLive,
@@ -127,10 +130,10 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
     assert TestInjection.injectPrepRecoveryOpPauseForever();
     final var params = req.getParams();
     final String coreName = params.get(CORE, "");
-    final String nodeName = params.get("nodeName");
     final var options =
         new Options(
-            replica -> nodeName,
+            true,
+            params.get("nodeName"),
             params.get("coreNodeName"),
             Replica.State.getState(params.get("state")),
             params.getBool("checkLive"),
@@ -141,12 +144,7 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
       requireV1Target(core, coreName, false);
       descriptor = core.getCoreDescriptor().getCloudDescriptor();
     }
-    prepare(
-        coreContainer,
-        coreName,
-        descriptor,
-        options,
-        core -> requireV1Target(core, coreName, options.onlyIfLeader()));
+    prepare(coreContainer, coreName, descriptor, options);
   }
 
   private static WaitResult requireV1Target(SolrCore core, String coreName, Boolean onlyIfLeader) {
@@ -169,11 +167,8 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
     void requireSuccess(String coreName) {
       switch (this) {
         case SUCCESS -> {}
-        case MISSING_CORE ->
-            throw new SolrException(ErrorCode.NOT_FOUND, "core not found: " + coreName);
-        case NOT_LEADER ->
-            throw new SolrException(
-                ErrorCode.CONFLICT, "Core [" + coreName + "] is not the leader of its shard");
+        case MISSING_CORE -> throw coreNotFound(coreName);
+        case NOT_LEADER -> throw notLeader(coreName);
       }
     }
   }
@@ -196,11 +191,7 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
   }
 
   private static WaitResult prepare(
-      CoreContainer coreContainer,
-      String cname,
-      CloudDescriptor cloudDescriptor,
-      Options options,
-      Function<SolrCore, WaitResult> checkReceiver)
+      CoreContainer coreContainer, String cname, CloudDescriptor cloudDescriptor, Options options)
       throws Exception {
     String coreNodeName = options.coreNodeName();
     Replica.State waitForState = options.state();
@@ -238,7 +229,10 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
                 }
 
                 try (SolrCore core = coreContainer.getCore(cname)) {
-                  final var target = checkReceiver.apply(core);
+                  final var target =
+                      options.v1()
+                          ? requireV1Target(core, cname, onlyIfLeader)
+                          : checkTarget(core, onlyIfLeader);
                   if (target != WaitResult.SUCCESS) {
                     result.compareAndSet(null, target);
                     return true;
@@ -251,7 +245,8 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
                   final Replica replica = slice.getReplicasMap().get(coreNodeName);
                   if (replica != null) {
                     final Replica.State state = replica.getState();
-                    final String nodeName = options.nodeName().apply(replica);
+                    final String nodeName =
+                        options.v1() ? options.nodeName() : replica.getNodeName();
                     final boolean live = n.contains(nodeName);
 
                     final Replica.State localState = cloudDescriptor.getLastPublished();

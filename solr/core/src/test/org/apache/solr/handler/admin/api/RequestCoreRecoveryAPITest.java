@@ -18,6 +18,7 @@
 package org.apache.solr.handler.admin.api;
 
 import static org.apache.solr.handler.admin.api.CoreAdminAsyncTestUtil.assertRejectedSyncAndAsync;
+import static org.apache.solr.handler.admin.api.CoreAdminAsyncTestUtil.assertRemovedCommand;
 import static org.apache.solr.handler.admin.api.CoreAdminAsyncTestUtil.waitForTask;
 
 import java.time.Duration;
@@ -30,16 +31,24 @@ import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.CoresApi;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
+import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.util.TimeOut;
+import org.junit.BeforeClass;
 import org.junit.Test;
 
-public class RequestCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
+/** Tests for the v2 {@link RequestCoreRecovery} API and its v1 REQUESTRECOVERY action. */
+public class RequestCoreRecoveryAPITest extends SolrCloudTestCase {
+  @BeforeClass
+  public static void setupCluster() throws Exception {
+    configureCluster(1).addConfig("conf", configset("cloud-minimal")).configure();
+  }
+
   @Test
   public void testMissingCore() throws Exception {
     final var client = cluster.getJettySolrRunners().getFirst().getSolrClient();
     final var recovery = new CoresApi.RequestCoreRecovery("missingCore");
-    assertRejectedSyncAndAsync(client, recovery, recovery::setAsync, 404, "Unable to locate core");
+    assertRejectedSyncAndAsync(client, recovery, recovery::setAsync, 404, "not found");
 
     final var legacy =
         new GenericSolrRequest(

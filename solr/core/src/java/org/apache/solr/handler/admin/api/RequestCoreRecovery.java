@@ -56,12 +56,10 @@ public class RequestCoreRecovery extends CoreAdminAPIBase implements RequestCore
   public AsyncJerseyResponse requestCoreRecovery(String coreName, String asyncId) throws Exception {
     ensureRequiredParameterProvided(CORE, coreName);
     requireSolrCloud(coreContainer);
-    try (SolrCore core = coreContainer.getCore(coreName)) {
-      if (core == null) {
-        throw new SolrException(ErrorCode.NOT_FOUND, "Unable to locate core " + coreName);
-      }
+    if (asyncId != null) {
+      // Reject a missing core before registering a task.
+      requireCloudDescriptor(coreContainer, coreName);
     }
-
     final var response = instantiateJerseyResponse(AsyncJerseyResponse.class);
     response.requestId = asyncId;
     final CoreContainer cc = coreContainer;
@@ -72,7 +70,7 @@ public class RequestCoreRecovery extends CoreAdminAPIBase implements RequestCore
         "requestrecovery",
         () -> {
           if (!recover(cc, coreName)) {
-            throw new SolrException(ErrorCode.NOT_FOUND, "Unable to locate core " + coreName);
+            throw coreNotFound(coreName);
           }
           return new AsyncJerseyResponse();
         });

@@ -77,10 +77,26 @@ public abstract class CoreAdminAPIBase extends JerseyResource {
   static CloudDescriptor requireCloudDescriptor(CoreContainer coreContainer, String coreName) {
     final var descriptor = coreContainer.getCoreDescriptor(coreName);
     if (descriptor == null || descriptor.getCloudDescriptor() == null) {
-      throw new SolrException(
-          SolrException.ErrorCode.NOT_FOUND, "Core [" + coreName + "] not found");
+      throw coreNotFound(coreName);
     }
     return descriptor.getCloudDescriptor();
+  }
+
+  /** Throws 409 unless the core is currently its shard's leader. */
+  static void requireLeader(CloudDescriptor cloud, String coreName) {
+    if (!cloud.isLeader()) {
+      throw notLeader(coreName);
+    }
+  }
+
+  static SolrException coreNotFound(String coreName) {
+    return new SolrException(
+        SolrException.ErrorCode.NOT_FOUND, "Core [" + coreName + "] not found");
+  }
+
+  static SolrException notLeader(String coreName) {
+    return new SolrException(
+        SolrException.ErrorCode.CONFLICT, "Core [" + coreName + "] is not the leader of its shard");
   }
 
   /** Rejects APIs that only make sense as part of SolrCloud replication and recovery. */

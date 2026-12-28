@@ -18,11 +18,12 @@
 package org.apache.solr.handler.admin.api;
 
 import static org.apache.solr.handler.admin.api.CoreAdminAsyncTestUtil.assertRejectedSyncAndAsync;
+import static org.apache.solr.handler.admin.api.CoreAdminAsyncTestUtil.assertRemovedCommand;
 import static org.apache.solr.handler.admin.api.CoreAdminAsyncTestUtil.waitForTask;
 
 import java.time.Duration;
 import java.util.EnumSet;
-import org.apache.solr.client.solrj.RemoteSolrException;
+import java.util.Map;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
@@ -30,7 +31,6 @@ import org.apache.solr.client.solrj.request.CoresApi;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.ShardsApi;
 import org.apache.solr.client.solrj.request.UpdateRequest;
-import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.util.NamedList;
@@ -148,16 +148,7 @@ public class RequestSyncShardAPITest extends SolrCloudTestCase {
     final var header =
         (NamedList<?>) v1.process(cluster.getSolrClient()).getResponse().get("responseHeader");
     assertEquals(0, header.get("status"));
-    final var oldCommand =
-        expectThrows(
-            RemoteSolrException.class,
-            () ->
-                new V2Request.Builder("/cores/missingCore")
-                    .withMethod(SolrRequest.METHOD.POST)
-                    .withPayload("{\"request-sync-shard\":{}}")
-                    .build()
-                    .process(cluster.getSolrClient()));
-    assertEquals(405, oldCommand.code());
+    assertRemovedCommand(cluster.getSolrClient(), "missingCore", "request-sync-shard", Map.of());
   }
 
   private static Replica createPullReplica(String collection) throws Exception {

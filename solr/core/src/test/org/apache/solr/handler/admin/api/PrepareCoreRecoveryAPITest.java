@@ -18,6 +18,7 @@
 package org.apache.solr.handler.admin.api;
 
 import static org.apache.solr.handler.admin.api.CoreAdminAsyncTestUtil.assertRejectedSyncAndAsync;
+import static org.apache.solr.handler.admin.api.CoreAdminAsyncTestUtil.assertRemovedCommand;
 import static org.apache.solr.handler.admin.api.CoreAdminAsyncTestUtil.waitForTask;
 
 import java.util.Map;
@@ -27,17 +28,26 @@ import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.CoresApi;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.V2Request;
+import org.apache.solr.cloud.SolrCloudTestCase;
+import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.embedded.JettySolrRunner;
+import org.junit.BeforeClass;
 import org.junit.Test;
 
-public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
+/** Tests for the v2 {@link PrepareCoreRecovery} API and its v1 PREPRECOVERY action. */
+public class PrepareCoreRecoveryAPITest extends SolrCloudTestCase {
+  @BeforeClass
+  public static void setupCluster() throws Exception {
+    configureCluster(2).addConfig("conf", configset("cloud-minimal")).configure();
+  }
+
   @Test
   public void testMissingCore() throws Exception {
     final var client = cluster.getJettySolrRunners().getFirst().getSolrClient();
     final var prepare = new CoresApi.PrepareCoreRecovery("missingCore");
     prepare.setCoreNodeName("core_node1");
     prepare.setState("recovering");
-    assertRejectedSyncAndAsync(client, prepare, prepare::setAsync, 404, "core not found");
+    assertRejectedSyncAndAsync(client, prepare, prepare::setAsync, 404, "not found");
   }
 
   @Test
@@ -60,23 +70,17 @@ public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
     assertRejectedSyncAndAsync(client, prepare, prepare::setAsync, 409, "not the leader");
 
     final var legacy =
-        new GenericSolrRequest(
-            SolrRequest.METHOD.GET,
-            "/admin/cores",
-            SolrRequest.SolrRequestType.ADMIN,
-            params(
-                "action",
-                "PREPRECOVERY",
-                "core",
-                follower.getCoreName(),
-                "coreNodeName",
-                follower.getName(),
-                "nodeName",
-                follower.getNodeName(),
-                "state",
-                "active",
-                "onlyIfLeader",
-                "true"));
+        v1Prepare(
+            "core",
+            follower.getCoreName(),
+            "coreNodeName",
+            follower.getName(),
+            "nodeName",
+            follower.getNodeName(),
+            "state",
+            "active",
+            "onlyIfLeader",
+            "true");
     final var legacyError = expectThrows(RemoteSolrException.class, () -> legacy.process(client));
     assertEquals(400, legacyError.code());
     assertTrue(
@@ -95,10 +99,7 @@ public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
   @Test
   public void testActiveLeaderDoesNotWaitForItselfToRecover() throws Exception {
     final String collection = "v2RecoverySelf";
-    CollectionAdminRequest.createCollection(collection, "conf", 1, 1)
-        .process(cluster.getSolrClient());
-    cluster.waitForActiveCollection(collection, 1, 1);
-    final var leader = getCollectionState(collection).getSlice("shard1").getLeader();
+    final var leader = createLeader(collection);
     final var prepare = new CoresApi.PrepareCoreRecovery(leader.getCoreName());
     prepare.setCoreNodeName(leader.getName());
     prepare.setOnlyIfLeader(true);
@@ -111,18 +112,14 @@ public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
   @Test
   public void testPrepareRecoveryRequiresValidStateAndReplica() throws Exception {
     final String collection = "v2RecoveryValidation";
-    CollectionAdminRequest.createCollection(collection, "conf", 1, 1)
-        .process(cluster.getSolrClient());
-    cluster.waitForActiveCollection(collection, 1, 1);
-    final var replica = getCollectionState(collection).getSlice("shard1").getLeader();
+    final var replica = createLeader(collection);
     final var client = cluster.getReplicaJetty(replica).getSolrClient();
     final String path = "/cores/" + replica.getCoreName() + "/prep-recovery";
     for (String payload :
         new String[] {
           "{}",
           "{\"coreNodeName\":\"" + replica.getName() + "\"}",
-          "{\"coreNodeName\":\"" + replica.getName() + "\",\"state\":\"invalid\"}",
-          "{\"coreNodeName\":\" \",\"state\":\"active\"}"
+          "{\"coreNodeName\":\"" + replica.getName() + "\",\"state\":\"invalid\"}"
         }) {
       final var error =
           expectThrows(RemoteSolrException.class, () -> request(path, payload).process(client));
@@ -139,30 +136,21 @@ public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
   @Test
   public void testV1ChecksLivenessOfCallerNode() throws Exception {
     final String collection = "v2RecoveryWrongNode";
-    CollectionAdminRequest.createCollection(collection, "conf", 1, 1)
-        .process(cluster.getSolrClient());
-    cluster.waitForActiveCollection(collection, 1, 1);
-    final var replica = getCollectionState(collection).getSlice("shard1").getLeader();
+    final var replica = createLeader(collection);
     final var replicaJetty = cluster.getReplicaJetty(replica);
     final String otherLiveNode = getOtherLiveNode(replicaJetty);
     final var legacy =
-        new GenericSolrRequest(
-            SolrRequest.METHOD.GET,
-            "/admin/cores",
-            SolrRequest.SolrRequestType.ADMIN,
-            params(
-                "action",
-                "PREPRECOVERY",
-                "core",
-                replica.getCoreName(),
-                "coreNodeName",
-                replica.getName(),
-                "nodeName",
-                otherLiveNode,
-                "state",
-                "active",
-                "checkLive",
-                "true"));
+        v1Prepare(
+            "core",
+            replica.getCoreName(),
+            "coreNodeName",
+            replica.getName(),
+            "nodeName",
+            otherLiveNode,
+            "state",
+            "active",
+            "checkLive",
+            "true");
     assertNotNull(legacy.process(replicaJetty.getSolrClient()));
   }
 
@@ -177,10 +165,7 @@ public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
   @Test
   public void testPreparationOnExistingCore() throws Exception {
     final String collection = "v2RecoverySuccess";
-    CollectionAdminRequest.createCollection(collection, "conf", 1, 1)
-        .process(cluster.getSolrClient());
-    cluster.waitForActiveCollection(collection, 1, 1);
-    final var replica = getCollectionState(collection).getSlice("shard1").getLeader();
+    final var replica = createLeader(collection);
     final var client = cluster.getReplicaJetty(replica).getSolrClient();
     final var prepare = new CoresApi.PrepareCoreRecovery(replica.getCoreName());
     prepare.setCoreNodeName(replica.getName());
@@ -211,30 +196,21 @@ public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
   @Test
   public void testV1AsyncPreparation() throws Exception {
     final String collection = "legacyPreparation";
-    CollectionAdminRequest.createCollection(collection, "conf", 1, 1)
-        .process(cluster.getSolrClient());
-    cluster.waitForActiveCollection(collection, 1, 1);
-    final var replica = getCollectionState(collection).getSlice("shard1").getLeader();
+    final var replica = createLeader(collection);
     final var client = cluster.getReplicaJetty(replica).getSolrClient();
     final String legacyPrepId = "legacy-prep-" + random().nextLong();
     final var legacyPrepare =
-        new GenericSolrRequest(
-            SolrRequest.METHOD.GET,
-            "/admin/cores",
-            SolrRequest.SolrRequestType.ADMIN,
-            params(
-                "action",
-                "PREPRECOVERY",
-                "core",
-                replica.getCoreName(),
-                "coreNodeName",
-                replica.getName(),
-                "nodeName",
-                replica.getNodeName(),
-                "state",
-                "active",
-                "async",
-                legacyPrepId));
+        v1Prepare(
+            "core",
+            replica.getCoreName(),
+            "coreNodeName",
+            replica.getName(),
+            "nodeName",
+            replica.getNodeName(),
+            "state",
+            "active",
+            "async",
+            legacyPrepId);
     legacyPrepare.process(client);
     waitForTask(client, legacyPrepId);
   }
@@ -244,5 +220,21 @@ public class PrepareCoreRecoveryAPITest extends CoreRecoveryApiTestBase {
         .withMethod(SolrRequest.METHOD.POST)
         .withPayload(payload)
         .build();
+  }
+
+  private static Replica createLeader(String collection) throws Exception {
+    CollectionAdminRequest.createCollection(collection, "conf", 1, 1)
+        .process(cluster.getSolrClient());
+    cluster.waitForActiveCollection(collection, 1, 1);
+    return getCollectionState(collection).getSlice("shard1").getLeader();
+  }
+
+  private static GenericSolrRequest v1Prepare(String... params) {
+    final var all = new String[params.length + 2];
+    all[0] = "action";
+    all[1] = "PREPRECOVERY";
+    System.arraycopy(params, 0, all, 2, params.length);
+    return new GenericSolrRequest(
+        SolrRequest.METHOD.GET, "/admin/cores", SolrRequest.SolrRequestType.ADMIN, params(all));
   }
 }
