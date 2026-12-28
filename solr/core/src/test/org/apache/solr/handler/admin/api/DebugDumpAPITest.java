@@ -118,7 +118,10 @@ public class DebugDumpAPITest extends SolrTestCase {
     var request =
         new V2Request.Builder("/cores/" + DISABLED_CORE_NAME + "/another-dump").GET().build();
     assertNotNull(
-        request.process(solrTestRule.getSolrClient(DISABLED_CORE_NAME)).getResponse().get("params"));
+        request
+            .process(solrTestRule.getSolrClient(DISABLED_CORE_NAME))
+            .getResponse()
+            .get("params"));
   }
 
   @Test

@@ -40,9 +40,12 @@ public class DebugDumpAuthorizationTest extends SolrCloudTestCase {
         Map.of(
             "authentication",
             Map.of(
-                "blockUnknown", true,
-                "class", "solr.BasicAuthPlugin",
-                "credentials", Map.of("admin", hash, "monitor", hash)),
+                "blockUnknown",
+                true,
+                "class",
+                "solr.BasicAuthPlugin",
+                "credentials",
+                Map.of("admin", hash, "monitor", hash)),
             "authorization",
             Map.of(
                 "class", "solr.RuleBasedAuthorizationPlugin",
@@ -75,8 +78,7 @@ public class DebugDumpAuthorizationTest extends SolrCloudTestCase {
   }
 
   private static GenericSolrRequest legacyRequestFor(String user) {
-    var request =
-        new GenericSolrRequest(SolrRequest.METHOD.GET, "/" + coreName() + "/debug/dump");
+    var request = new GenericSolrRequest(SolrRequest.METHOD.GET, "/" + coreName() + "/debug/dump");
     request.setBasicAuthCredentials(user, PASSWORD);
     return request;
   }
@@ -99,8 +101,7 @@ public class DebugDumpAuthorizationTest extends SolrCloudTestCase {
         expectThrows(
             RemoteSolrException.class,
             () ->
-                legacyRequestFor("monitor")
-                    .process(cluster.getJettySolrRunner(0).getSolrClient()));
+                legacyRequestFor("monitor").process(cluster.getJettySolrRunner(0).getSolrClient()));
     assertEquals(403, legacyDenied.code());
   }
 }
