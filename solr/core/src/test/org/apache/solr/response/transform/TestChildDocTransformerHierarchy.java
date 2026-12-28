@@ -196,8 +196,7 @@ public class TestChildDocTransformerHierarchy extends SolrTestCaseJ4 {
       }
       for (Node result : results) {
         String color = COLORS[random().nextInt(COLORS.length)];
-        boolean uncached = random().nextBoolean();
-        String filter = (uncached ? "{!cache=false}" : "") + "color_s:" + color;
+        String filter = (random().nextBoolean() ? "{!cache=false}" : "") + "color_s:" + color;
         Comparator<Node> order = null;
         String params = "";
         int start = 0;
@@ -207,15 +206,11 @@ public class TestChildDocTransformerHierarchy extends SolrTestCaseJ4 {
           order = Comparator.comparingInt(node -> descending ? -node.id : node.id);
           start = random().nextInt(4);
           limit = 1 + random().nextInt(5);
-          String sortField = "id_i";
-          if (random().nextBoolean()) {
-            // the same matches, scored in proportion to their id: by score is by id
-            filter = "{!boost b=id_i" + (uncached ? " cache=false" : "") + "}color_s:" + color;
-            sortField = "score";
-          }
+          // the query scores a doc in proportion to its id: by relevancy is by id
+          String sortBy = random().nextBoolean() ? "id_i" : "query($childQuery)";
           params =
               " sort='"
-                  + sortField
+                  + sortBy
                   + " "
                   + (descending ? "desc" : "asc")
                   + "' start="
@@ -228,6 +223,8 @@ public class TestChildDocTransformerHierarchy extends SolrTestCaseJ4 {
                 req(
                     "q",
                     "id:" + result.id,
+                    "childQuery",
+                    "{!boost b=id_i}color_s:" + color,
                     "fl",
                     "id, a, b, c, [child childFilter='" + filter + "'" + params + " fl=id]",
                     "wt",
@@ -416,7 +413,7 @@ public class TestChildDocTransformerHierarchy extends SolrTestCaseJ4 {
   @Test
   public void testSortAndStartRefusals() {
     assertQEx(
-        "without a childFilter there is nothing to score by",
+        "a childFilter does not score",
         sortRequest("sort='score desc'"),
         SolrException.ErrorCode.BAD_REQUEST);
     assertQEx(

@@ -126,12 +126,11 @@ public class ChildDocTransformerFactory extends TransformerFactory {
     String childFilterStr = params.get("childFilter");
     DocSet childDocSet = null;
     Weight childFilterWeight = null;
-    Query childFilter = null;
     if (childFilterStr != null) {
       if (buildHierarchy) {
         childFilterStr = processPathHierarchyQueryString(childFilterStr);
       }
-      childFilter = parseQuery(childFilterStr, req, "childFilter");
+      Query childFilter = parseQuery(childFilterStr, req, "childFilter");
       SolrIndexSearcher searcher = req.getSearcher();
       try {
         if (childFilter instanceof ExtendedQuery extended && !extended.getCache()) {
@@ -165,26 +164,14 @@ public class ChildDocTransformerFactory extends TransformerFactory {
       throw new SolrException(ErrorCode.BAD_REQUEST, "[child] start must be >= 0");
     }
     Sort sort = null;
-    Weight childScoreWeight = null;
     String sortStr = params.get("sort");
     if (sortStr != null && !sortStr.isBlank()) {
-      // null for the default order, score desc
       Sort parsed = SortSpecParsing.parseSortSpec(sortStr, req).getSort();
-      if (parsed == null) {
-        parsed = Sort.RELEVANCE;
+      if (parsed == null || parsed.needsScores()) {
+        throw new SolrException(
+            ErrorCode.BAD_REQUEST, "[child] can not sort by score: a childFilter does not score");
       }
       try {
-        if (parsed.needsScores()) {
-          // the children are scored by the childFilter, the query that chooses them
-          if (childFilter == null) {
-            throw new SolrException(
-                ErrorCode.BAD_REQUEST,
-                "[child] sorts by score only with a childFilter to score by");
-          }
-          SolrIndexSearcher searcher = req.getSearcher();
-          childScoreWeight =
-              searcher.createWeight(searcher.rewrite(childFilter), ScoreMode.COMPLETE, 1f);
-        }
         sort = req.getSearcher().weightSort(parsed);
       } catch (IOException e) {
         throw new SolrException(ErrorCode.SERVER_ERROR, e);
@@ -196,7 +183,6 @@ public class ChildDocTransformerFactory extends TransformerFactory {
         parentsFilter,
         childDocSet,
         childFilterWeight,
-        childScoreWeight,
         childSolrReturnFields,
         buildHierarchy,
         limit,
