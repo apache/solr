@@ -132,7 +132,7 @@ public abstract class AbstractLTRSolrCloudTestBase extends TestRerankBase {
       }
       docCounter++;
     }
-    solrCluster.getSolrClient().commit(collection, true, true);
+    solrCluster.getSolrClient().commit(collection);
   }
 
   private void loadModelsAndFeatures() throws Exception {

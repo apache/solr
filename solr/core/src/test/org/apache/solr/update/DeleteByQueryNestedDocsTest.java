@@ -27,6 +27,7 @@ import org.apache.solr.SolrTestCase;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.SolrQuery;
+import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.util.EmbeddedSolrServerTestRule;
@@ -206,7 +207,7 @@ public class DeleteByQueryNestedDocsTest extends SolrTestCase {
       }
       switch (random().nextInt(3)) {
         case 0 -> client.commit();
-        case 1 -> client.commit(true, true, true); // soft
+        case 1 -> new UpdateRequest().softCommit().process(client);
         default -> {} // DBQ sees uncommitted docs too
       }
 

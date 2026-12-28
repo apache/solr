@@ -118,7 +118,7 @@ public class TestSuggesterResponse extends SolrTestCaseJ4 {
 
   private void addSampleDocs() throws SolrServerException, IOException {
     solrTestRule.getSolrClient().deleteByQuery("*:*");
-    solrTestRule.getSolrClient().commit(true, true);
+    solrTestRule.getSolrClient().commit();
     SolrInputDocument doc = new SolrInputDocument();
     doc.setField("id", "111");
     doc.setField(field, "Computer");
@@ -131,7 +131,7 @@ public class TestSuggesterResponse extends SolrTestCaseJ4 {
     solrTestRule.getSolrClient().add(doc);
     solrTestRule.getSolrClient().add(doc2);
     solrTestRule.getSolrClient().add(doc3);
-    solrTestRule.getSolrClient().commit(true, true);
+    solrTestRule.getSolrClient().commit();
   }
 
   /*

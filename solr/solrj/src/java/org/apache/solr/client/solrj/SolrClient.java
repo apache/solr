@@ -420,7 +420,7 @@ public abstract class SolrClient implements Serializable, Closeable {
    * @throws SolrServerException if there is an error on the server
    */
   public UpdateResponse commit(String collection) throws SolrServerException, IOException {
-    return commit(collection, true, true);
+    return new UpdateRequest().commit().process(this, collection);
   }
 
   /**
@@ -439,7 +439,7 @@ public abstract class SolrClient implements Serializable, Closeable {
    * @throws SolrServerException if there is an error on the server
    */
   public UpdateResponse commit() throws SolrServerException, IOException {
-    return commit(null, true, true);
+    return commit((String) null);
   }
 
   /**
@@ -458,7 +458,9 @@ public abstract class SolrClient implements Serializable, Closeable {
    *     from the server
    * @throws IOException If there is a low-level I/O error.
    * @throws SolrServerException if there is an error on the server
+   * @deprecated use {@link #commit(String)}
    */
+  @Deprecated
   public UpdateResponse commit(String collection, boolean waitFlush, boolean waitSearcher)
       throws SolrServerException, IOException {
     return commit(collection, waitFlush, waitSearcher, false);
@@ -479,7 +481,9 @@ public abstract class SolrClient implements Serializable, Closeable {
    *     from the server
    * @throws IOException If there is a low-level I/O error.
    * @throws SolrServerException if there is an error on the server
+   * @deprecated use {@link #commit()}
    */
+  @Deprecated
   public UpdateResponse commit(boolean waitFlush, boolean waitSearcher)
       throws SolrServerException, IOException {
     return commit(null, waitFlush, waitSearcher);
@@ -503,7 +507,9 @@ public abstract class SolrClient implements Serializable, Closeable {
    *     from the server
    * @throws IOException If there is a low-level I/O error.
    * @throws SolrServerException if there is an error on the server
+   * @deprecated use {@link UpdateRequest#softCommit()} or {@link UpdateRequest#commit()}
    */
+  @Deprecated
   public UpdateResponse commit(
       String collection, boolean waitFlush, boolean waitSearcher, boolean softCommit)
       throws SolrServerException, IOException {
@@ -530,7 +536,9 @@ public abstract class SolrClient implements Serializable, Closeable {
    *     from the server
    * @throws IOException If there is a low-level I/O error.
    * @throws SolrServerException if there is an error on the server
+   * @deprecated use {@link UpdateRequest#softCommit()} or {@link UpdateRequest#commit()}
    */
+  @Deprecated
   public UpdateResponse commit(boolean waitFlush, boolean waitSearcher, boolean softCommit)
       throws SolrServerException, IOException {
     return commit(null, waitFlush, waitSearcher, softCommit);
@@ -550,7 +558,7 @@ public abstract class SolrClient implements Serializable, Closeable {
    * @throws SolrServerException if there is an error on the server
    */
   public UpdateResponse optimize(String collection) throws SolrServerException, IOException {
-    return optimize(collection, true, true, 1);
+    return new UpdateRequest().commitAndOptimize(1).process(this, collection);
   }
 
   /**
@@ -566,7 +574,7 @@ public abstract class SolrClient implements Serializable, Closeable {
    * @throws SolrServerException if there is an error on the server
    */
   public UpdateResponse optimize() throws SolrServerException, IOException {
-    return optimize(null, true, true, 1);
+    return optimize((String) null);
   }
 
   /**
@@ -582,7 +590,9 @@ public abstract class SolrClient implements Serializable, Closeable {
    *     from the server
    * @throws IOException If there is a low-level I/O error.
    * @throws SolrServerException if there is an error on the server
+   * @deprecated use {@link #optimize(String)}
    */
+  @Deprecated
   public UpdateResponse optimize(String collection, boolean waitFlush, boolean waitSearcher)
       throws SolrServerException, IOException {
     return optimize(collection, waitFlush, waitSearcher, 1);
@@ -600,7 +610,9 @@ public abstract class SolrClient implements Serializable, Closeable {
    *     from the server
    * @throws IOException If there is a low-level I/O error.
    * @throws SolrServerException if there is an error on the server
+   * @deprecated use {@link #optimize()}
    */
+  @Deprecated
   public UpdateResponse optimize(boolean waitFlush, boolean waitSearcher)
       throws SolrServerException, IOException {
     return optimize(null, waitFlush, waitSearcher);
@@ -620,7 +632,10 @@ public abstract class SolrClient implements Serializable, Closeable {
    *     from the server
    * @throws IOException If there is a low-level I/O error.
    * @throws SolrServerException if there is an error on the server
+   * @deprecated use {@code new UpdateRequest().commitAndOptimize(maxSegments).process(client,
+   *     collection)}
    */
+  @Deprecated
   public UpdateResponse optimize(
       String collection, boolean waitFlush, boolean waitSearcher, int maxSegments)
       throws SolrServerException, IOException {
@@ -644,7 +659,9 @@ public abstract class SolrClient implements Serializable, Closeable {
    *     from the server
    * @throws IOException If there is a low-level I/O error.
    * @throws SolrServerException if there is an error on the server
+   * @deprecated use {@code new UpdateRequest().commitAndOptimize(maxSegments).process(client)}
    */
+  @Deprecated
   public UpdateResponse optimize(boolean waitFlush, boolean waitSearcher, int maxSegments)
       throws SolrServerException, IOException {
     return optimize(null, waitFlush, waitSearcher, maxSegments);

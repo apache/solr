@@ -33,6 +33,8 @@ import org.apache.solr.client.solrj.io.stream.expr.StreamExplanation;
 import org.apache.solr.client.solrj.io.stream.expr.StreamExpression;
 import org.apache.solr.client.solrj.io.stream.expr.StreamExpressionNamedParameter;
 import org.apache.solr.client.solrj.io.stream.expr.StreamFactory;
+import org.apache.solr.client.solrj.request.UpdateRequest;
+import org.apache.solr.common.params.UpdateParams;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -289,9 +291,10 @@ public class CommitStream extends TupleStream implements Expressible {
   private void sendCommit() throws IOException {
 
     try {
-      clientCache
-          .getCloudSolrClient(solrConnection)
-          .commit(collection, waitFlush, waitSearcher, softCommit);
+      var req = softCommit ? new UpdateRequest().softCommit() : new UpdateRequest().commit();
+      // set waitSearcher after the commit method, which sets it to true
+      req.withParam(UpdateParams.WAIT_SEARCHER, Boolean.toString(waitSearcher))
+          .process(clientCache.getCloudSolrClient(solrConnection), collection);
     } catch (SolrServerException | IOException e) {
       log.warn(
           String.format(

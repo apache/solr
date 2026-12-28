@@ -56,7 +56,7 @@ public class TermsResponseTest extends SolrTestCase {
     doc.setField("id", 1);
     doc.setField("terms_s", "samsung");
     solrTestRule.getSolrClient().add(doc);
-    solrTestRule.getSolrClient().commit(true, true);
+    solrTestRule.getSolrClient().commit();
 
     SolrQuery query = new SolrQuery();
     query.setRequestHandler("/terms");

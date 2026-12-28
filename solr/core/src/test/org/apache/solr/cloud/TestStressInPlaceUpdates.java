@@ -183,7 +183,7 @@ public class TestStressInPlaceUpdates extends AbstractFullDistribZkTestBase {
 
                       if (rand.nextInt(100) < softCommitPercent) {
                         log.info("softCommit start");
-                        clients.get(chosenClientIndex).commit(true, true, true);
+                        new UpdateRequest().softCommit().process(clients.get(chosenClientIndex));
                         log.info("softCommit end");
                       } else {
                         log.info("hardCommit start");
