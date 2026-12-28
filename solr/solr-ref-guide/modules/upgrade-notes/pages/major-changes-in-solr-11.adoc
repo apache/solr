@@ -38,18 +38,6 @@ The v2 snapshot APIs return HTTP 404 for missing collections, and v2 snapshot de
 The v1 response formats and error codes are unchanged.
 See xref:deployment-guide:collection-management.adoc#createsnapshot[collection snapshots] for examples.
 
-=== V2 node role listings
-
-`GET /api/cluster/node-roles` now returns an empty object (`{}`) for a role with no modes.
-Older servers can return an empty array (`[]`) for that role, which the new SolrJ and Python clients cannot read.
-During a rolling upgrade, direct those requests to an upgraded node.
-A mode with no assigned nodes still returns `[]`.
-In standalone mode, listing assignments now returns HTTP 400 instead of 500.
-
-For both this endpoint and `GET /api/cluster/node-roles/supported`, JSON responses include `responseHeader` even with `omitHeader=true`.
-Both endpoints ignore `echoParams`, including invalid values.
-See xref:deployment-guide:node-roles.adoc[Node Roles] for examples.
-
 [[collections-api-success-failure]]
 === Collections API: one `success` and one `failure` entry per response
 

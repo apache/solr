@@ -187,6 +187,16 @@ A request with no other parameters returns every collection.
 
 The v1 `CLUSTERSTATUS` command is unchanged, and `includeAll` still defaults to true.
 
+`GET /api/cluster/node-roles` now returns an empty object (`{}`) for a role with no modes.
+Older servers can return an empty array (`[]`) for that role, which the new SolrJ and Python clients cannot read.
+During a rolling upgrade, direct those requests to an upgraded node.
+A mode with no assigned nodes still returns `[]`.
+In standalone mode, listing assignments now returns HTTP 400 instead of 500.
+
+For both this endpoint and `GET /api/cluster/node-roles/supported`, JSON responses include `responseHeader` even with `omitHeader=true`.
+Both endpoints ignore `echoParams`, including invalid values.
+See xref:deployment-guide:node-roles.adoc[Node Roles] for examples.
+
 The V2 real-time get API has moved from `GET /api/collections/<collection>/get` to two endpoints:
 `GET /api/collections/<collection>/documents/<id>` returns a single document under `document`, or HTTP 404 if it does not exist, and `GET /api/collections/<collection>/documents?ids=...` returns the documents found under `documents`.
 The `/api/cores/<core>/...` forms move the same way.
