@@ -43,6 +43,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.lang.invoke.MethodHandles;
+import java.net.MalformedURLException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -329,7 +330,7 @@ public class ReplicationHandler extends RequestHandlerBase
       SnapshotBackupAPI.invokeDeleteBackupWithV1Params(
           core, replicationHandlerConfig, solrParams, rsp);
     } else if (command.equalsIgnoreCase(CMD_FETCH_INDEX)) {
-      fetchIndex(solrParams, rsp);
+      handleFetchIndexCommand(solrParams, rsp);
     } else if (command.equalsIgnoreCase(CMD_DISABLE_POLL)) {
       respondWithPollingEnabled(false, req, rsp);
     } else if (command.equalsIgnoreCase(CMD_ENABLE_POLL)) {
@@ -435,24 +436,18 @@ public class ReplicationHandler extends RequestHandlerBase
     }
   }
 
-  private void fetchIndex(SolrParams solrParams, SolrQueryResponse rsp)
+  private static final String NO_LEADER_TO_FETCH_FROM =
+      "No follower configured or no 'leaderUrl' specified";
+
+  private void handleFetchIndexCommand(SolrParams solrParams, SolrQueryResponse rsp)
       throws InterruptedException {
     String leaderUrl = solrParams.get(LEADER_URL, null);
     if (!isFollower && leaderUrl == null) {
-      reportErrorOnResponse(rsp, "No follower configured or no 'leaderUrl' specified", null);
+      reportErrorOnResponse(rsp, NO_LEADER_TO_FETCH_FROM, null);
       return;
     }
-    final SolrParams paramsCopy = new ModifiableSolrParams(solrParams);
     final IndexFetchResult[] results = new IndexFetchResult[1];
-    Thread fetchThread =
-        new Thread(
-            () -> {
-              IndexFetchResult result = doFetch(paramsCopy, false);
-              results[0] = result;
-            },
-            "explicit-fetchindex-cmd");
-    fetchThread.setDaemon(false);
-    fetchThread.start();
+    Thread fetchThread = startFetchThread(new ModifiableSolrParams(solrParams), results);
     if (solrParams.getBool(WAIT, false)) {
       fetchThread.join();
       if (results[0] == null) {
@@ -465,6 +460,62 @@ public class ReplicationHandler extends RequestHandlerBase
     } else {
       rsp.add(STATUS, OK_STATUS);
     }
+  }
+
+  /**
+   * Starts an asynchronous index fetch, whose progress shows in the replication details. Throws for
+   * invalid input or a disallowed {@code leaderUrl}, and, on a best-effort basis, when a fetch is
+   * already running.
+   *
+   * @param leaderUrl the leader core URL, or null to use the configured leader
+   * @param compression {@value #INTERNAL}, {@value #EXTERNAL}, or null for none
+   */
+  public void fetchIndex(String leaderUrl, String compression) {
+    if (!isFollower && leaderUrl == null) {
+      throw new SolrException(ErrorCode.BAD_REQUEST, NO_LEADER_TO_FETCH_FROM);
+    }
+    final ModifiableSolrParams params = fetchParams(leaderUrl, compression);
+    if (leaderUrl != null) {
+      try {
+        IndexFetcher.checkLeaderUrlAllowed(core, params.get(LEADER_URL));
+      } catch (MalformedURLException e) {
+        throw new SolrException(ErrorCode.BAD_REQUEST, "Malformed 'leaderUrl' " + leaderUrl, e);
+      }
+    }
+    if (isReplicating()) {
+      throw new SolrException(ErrorCode.CONFLICT, "An index fetch is already in progress");
+    }
+    startFetchThread(params, new IndexFetchResult[1]);
+  }
+
+  /** Builds the fetch params for {@link #fetchIndex}, rejecting an unknown compression value. */
+  static ModifiableSolrParams fetchParams(String leaderUrl, String compression) {
+    if (compression != null && !INTERNAL.equals(compression) && !EXTERNAL.equals(compression)) {
+      throw new SolrException(
+          ErrorCode.BAD_REQUEST,
+          "'" + COMPRESSION + "' must be '" + INTERNAL + "' or '" + EXTERNAL + "'");
+    }
+    final var params = new ModifiableSolrParams();
+    if (leaderUrl != null) {
+      params.set(LEADER_URL, leaderUrl.trim());
+    }
+    if (compression != null) {
+      params.set(COMPRESSION, compression);
+    }
+    return params;
+  }
+
+  private Thread startFetchThread(SolrParams params, IndexFetchResult[] results) {
+    Thread fetchThread =
+        new Thread(
+            () -> {
+              IndexFetchResult result = doFetch(params, false);
+              results[0] = result;
+            },
+            "explicit-fetchindex-cmd");
+    fetchThread.setDaemon(false);
+    fetchThread.start();
+    return fetchThread;
   }
 
   private List<NamedList<Object>> getCommits() {

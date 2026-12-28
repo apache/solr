@@ -335,12 +335,6 @@ solrAdminServices.factory('Metrics',
   }])
 .factory('NodeV2', function() { return newV2Api('NodeApi'); })
 .factory('ReplicationV2', function() { return newV2Api('ReplicationApi'); })
-.factory('Replication',
-  ['$resource', function($resource) {
-    return $resource(':core/replication', {'wt':'json', core: "@core", '_':Date.now()}, {
-      "command": {params: {}}
-    });
-  }])
 .factory('Update',
   ['$resource', function($resource) {
     return $resource(':core/:handler', {core: '@core', wt:'json', _:Date.now(), handler:'update'}, {
