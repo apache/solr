@@ -20,6 +20,7 @@ package org.apache.solr.common.cloud;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -169,8 +170,7 @@ public class PrepareRecoveryReaderCloseTest extends SolrCloudTestCase {
             reader
                 .watcher
                 .get()
-                .onStateChanged(
-                    java.util.Set.of(), reader.getClusterState().getCollection(collection)));
+                .onStateChanged(Set.of(), reader.getClusterState().getCollection(collection)));
         assertTrue(future.get(5, TimeUnit.SECONDS));
         assertEquals(1, reader.registrations.get());
         assertTrue(reader.getStateWatchers(collection).isEmpty());
@@ -224,10 +224,10 @@ public class PrepareRecoveryReaderCloseTest extends SolrCloudTestCase {
         assertTrue(reader.registered.await(10, TimeUnit.SECONDS));
         fail.set(true);
         final var state = reader.getClusterState().getCollection(collection);
-        assertFalse(reader.watcher.get().onStateChanged(java.util.Set.of(), state));
+        assertFalse(reader.watcher.get().onStateChanged(Set.of(), state));
         firstFailure.set(true);
         assertTrue(checkedAfterFailure.await(5, TimeUnit.SECONDS));
-        assertTrue(reader.watcher.get().onStateChanged(java.util.Set.of(), state));
+        assertTrue(reader.watcher.get().onStateChanged(Set.of(), state));
         final var error = future.get(5, TimeUnit.SECONDS);
         assertEquals(500, error.code());
         assertNotNull(error.getCause());
