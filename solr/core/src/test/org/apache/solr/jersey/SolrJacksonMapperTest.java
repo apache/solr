@@ -23,7 +23,9 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.Date;
+import java.util.Map;
 import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.client.api.model.GetSegmentDataResponse;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.junit.Test;
@@ -97,5 +99,17 @@ public class SolrJacksonMapperTest extends SolrTestCaseJ4 {
     assertEquals(
         holder.startTime.toInstant(),
         mapper.readValue(json, DateHolder.class).startTime.toInstant());
+  }
+
+  @Test
+  public void testSegmentAgeRoundTripsThroughConvertValue() {
+    final ObjectMapper mapper = SolrJacksonMapper.getObjectMapper();
+    for (String age : new String[] {"2026-12-25T14:20:06.123Z", "2026-12-25T14:20:06Z"}) {
+      final Instant instant = Instant.parse(age);
+      final var segment =
+          mapper.convertValue(
+              Map.of("age", Date.from(instant)), GetSegmentDataResponse.SingleSegmentData.class);
+      assertEquals(age, instant, segment.age.toInstant());
+    }
   }
 }
