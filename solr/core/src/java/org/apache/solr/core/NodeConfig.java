@@ -239,7 +239,9 @@ public class NodeConfig {
     nodeProperties = SolrXmlConfig.wrapAndSetZkHostFromSysPropIfNeeded(nodeProperties);
 
     String zkHost = nodeProperties.getProperty(SolrXmlConfig.ZK_HOST);
-    if (StrUtils.isNotNullOrEmpty(zkHost)) {
+    // An embedded ZooKeeper isn't running yet: this node starts it later, in ZkContainer.
+    boolean embeddedZk = EnvUtils.getPropertyAsBool("solr.zookeeper.server.enabled", false);
+    if (StrUtils.isNotNullOrEmpty(zkHost) && !embeddedZk) {
       int startUpZkTimeOutMillis =
           EnvUtils.getPropertyAsInteger("solr.zookeeper.client.timeout", 30_000);
 

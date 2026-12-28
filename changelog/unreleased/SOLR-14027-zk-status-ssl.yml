@@ -1,0 +1,11 @@
+title: >
+  The Admin UI's ZooKeeper status page (and the /admin/zookeeper/status and
+  /api/cluster/zookeeper/status endpoints) now works against an SSL/TLS-enabled ZooKeeper.
+  The status check previously always used a plaintext socket for its four-letter-word
+  commands, which failed against a ZooKeeper requiring TLS.
+type: fixed
+authors:
+  - name: Eric Pugh
+links:
+  - name: SOLR-14027
+    url: https://issues.apache.org/jira/browse/SOLR-14027

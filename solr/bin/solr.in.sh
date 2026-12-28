@@ -170,7 +170,8 @@
 # this to false can be useful to disable these checks when re-using a certificate on many hosts.
 # This will also be used for the default value of whether SNI Host checking should be enabled.
 #SOLR_SSL_CHECK_PEER_NAME=true
-# Override Key/Trust Store types if necessary
+# Override Key/Trust Store types if necessary. JKS is a legacy format whose support may be removed;
+# prefer PKCS12.
 #SOLR_SSL_KEY_STORE_TYPE=PKCS12
 #SOLR_SSL_TRUST_STORE_TYPE=PKCS12
 #SOLR_SSL_RELOAD_ENABLED=true

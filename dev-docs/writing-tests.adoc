@@ -61,7 +61,7 @@ The rule: *write the cheapest kind of test that can actually catch the bug.*
 
 Every test that extends `SolrTestCase` runs under randomizedtesting's `RandomizedRunner`, inherited from `LuceneTestCase`. One master seed per run drives every `random()` call, so a failure is reproducible from the seed the runner prints.
 
-The framework already varies Lucene codec and postings format, directory implementation, merge policy, locale, time zone, and the order of test methods — so no test may depend on method order, the default locale, or on the default time zone. SSL is randomized too, but only for `SolrTestCaseJ4` subclasses; opt out with `@SuppressSSL`.
+The framework already varies Lucene codec and postings format, directory implementation, merge policy, locale, time zone, and the order of test methods — so no test may depend on method order, the default locale, or on the default time zone. SSL is randomized too, but only for `SolrTestCaseJ4` subclasses; opt out with `@SuppressSSL`. ZooKeeper TLS is randomized the same way: for `SolrTestCaseJ4` subclasses, `ZkTestServer` and the test's ZooKeeper clients sometimes use TLS. Force it with `-Ptests.zk.tls=true|false`, or opt out with `@ZkTestTls.SuppressZkTls`.
 
 What to use:
 

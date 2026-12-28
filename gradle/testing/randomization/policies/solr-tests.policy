@@ -193,6 +193,9 @@ grant {
 
   // for Apache HttpClient useSystemProperties
   permission java.net.NetPermission "getProxySelector";
+  // Netty uses network interface information to generate channel identifiers (ZooKeeper's TLS
+  // transport). Mirrors solr/server/etc/security.policy.
+  permission java.net.NetPermission "getNetworkInformation";
   permission java.net.NetPermission "requestPasswordAuthentication";
 
   // for java.net.http.HttpClient, which checks the URL rather than the socket. Any path:

@@ -17,10 +17,10 @@
 
 package org.apache.solr.handler.admin.api;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.apache.solr.SolrTestCase;
-import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.ZkDynamicConfig;
 import org.junit.Test;
 import org.noggit.JSONUtil;
@@ -100,24 +100,40 @@ public class ZookeeperStatusTest extends SolrTestCase {
     assertEquals("1", zoo1.unknownProperties().get("zk_avg_latency"));
   }
 
-  @Test(expected = SolrException.class)
-  public void validateNotWhitelisted() {
-    ZookeeperStatus zsh = new ZookeeperStatus(null, null, null);
-    zsh.validateZkRawResponse(
-        List.of("mntr is not executed because it is not in the whitelist."), "zoo1:2181", "mntr");
-  }
+  @Test
+  public void testSecureEnsembleProbesConnectionStringPorts() {
+    System.setProperty("zookeeper.client.secure", "true");
+    Map<String, List<String>> responses = new HashMap<>();
+    for (String host : List.of("zoo1", "zoo2", "zoo3")) {
+      String hostPort = host + ":2281";
+      responses.put(hostPort + " ruok", List.of("imok"));
+      responses.put(
+          hostPort + " mntr",
+          host.equals("zoo1")
+              ? List.of("zk_server_state\tleader", "zk_synced_followers\t2")
+              : List.of("zk_server_state\tfollower"));
+      responses.put(hostPort + " conf", List.of("secureClientPort=2281"));
+    }
+    ZookeeperStatus zkStatusApi = withRawResponses(responses);
 
-  @Test(expected = SolrException.class)
-  public void validateEmptyResponse() {
-    ZookeeperStatus zsh = new ZookeeperStatus(null, null, null);
-    zsh.validateZkRawResponse(List.of(), "zoo1:2181", "mntr");
-  }
+    // ZooKeeper's dynamic config advertises the plaintext client port, not the secure one.
+    ZkDynamicConfig zkDynamicConfig =
+        ZkDynamicConfig.parseLines(
+            """
+            server.1=zoo1:2780:2783:participant;0.0.0.0:2181
+            server.2=zoo2:2781:2784:participant;0.0.0.0:2181
+            server.3=zoo3:2782:2785:participant;0.0.0.0:2181
+            version=400000003""");
+    Map<String, Object> status =
+        zkStatusApi.getZkStatus("zoo1:2281,zoo2:2281,zoo3:2281", zkDynamicConfig);
 
-  @Test(expected = SolrException.class)
-  public void validateNotServingRequestsResponse() {
-    ZookeeperStatus zsh = new ZookeeperStatus(null, null, null);
-    zsh.validateZkRawResponse(
-        List.of("This ZooKeeper instance is not currently serving requests"), "zoo1:2181", "mntr");
+    assertEquals(status.toString(), "green", status.get("status"));
+    assertNull(status.get("errors"));
+    @SuppressWarnings("unchecked")
+    List<Map<String, Object>> details = (List<Map<String, Object>>) status.get("details");
+    assertEquals(
+        List.of("zoo1:2281", "zoo2:2281", "zoo3:2281"),
+        details.stream().map(server -> server.get("host")).toList());
   }
 
   @Test

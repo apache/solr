@@ -82,6 +82,7 @@ import org.apache.solr.client.solrj.response.SolrResponseBase;
 import org.apache.solr.client.solrj.util.ClientUtils;
 import org.apache.solr.cloud.IpTables;
 import org.apache.solr.cloud.MiniSolrCloudCluster;
+import org.apache.solr.cloud.ZkTestTls;
 import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.SolrDocumentList;
 import org.apache.solr.common.SolrException;
@@ -272,6 +273,7 @@ public abstract class SolrTestCaseJ4 extends SolrTestCase {
 
     sslConfig = buildSSLConfig();
     HttpJettySolrClient.setDefaultSSLConfig(sslConfig.buildClientSSLConfig());
+    ZkTestTls.randomize(random(), getTestClass());
     if (isSSLMode()) {
       // SolrCloud tests should usually clear this
       System.setProperty("solr.ssl.enabled", "true");

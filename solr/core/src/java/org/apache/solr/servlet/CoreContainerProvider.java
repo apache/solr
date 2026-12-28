@@ -47,6 +47,7 @@ import org.apache.solr.core.NodeConfig;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.core.SolrXmlConfig;
 import org.apache.solr.util.StartupLoggingUtils;
+import org.apache.solr.util.configuration.ZookeeperSSLConfigurations;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -336,6 +337,7 @@ public class CoreContainerProvider implements ServletContextListener {
    * @return a CoreContainer to hold this server's cores
    */
   protected CoreContainer createCoreContainer(Path solrHome, Properties nodeProps) {
+    ZookeeperSSLConfigurations.initClient();
     NodeConfig nodeConfig = loadNodeConfig(solrHome, nodeProps);
     final CoreContainer coreContainer = new CoreContainer(nodeConfig, true);
     coreContainer.load();

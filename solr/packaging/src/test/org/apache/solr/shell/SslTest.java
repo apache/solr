@@ -52,6 +52,8 @@ public class SslTest extends SolrCatsTestCase {
 
   private static final String SECRET = "secret";
 
+  static final String ZK_CLIENT_TLS = "-Dzookeeper.client.secure=true";
+
   /** The JDK's keytool, which both platforms have, by absolute path rather than via PATH. */
   private static final String KEYTOOL =
       "\"" + Path.of(System.getProperty("java.home"), "bin", "keytool") + "\"";
@@ -60,6 +62,10 @@ public class SslTest extends SolrCatsTestCase {
   public void wipeSolrHomeBeforeEachTest() throws IOException {
     // Every test starts its own Solr, from a clean SOLR_HOME.
     harnessEnv.resetSolrHome();
+    // With HTTPS on, the embedded ZooKeeper accepts TLS only, so joining nodes (SOLR_OPTS) and
+    // command-line tools (SOLR_TOOL_OPTS) must connect to it over TLS.
+    env("SOLR_OPTS", ZK_CLIENT_TLS);
+    env("SOLR_TOOL_OPTS", ZK_CLIENT_TLS);
   }
 
   @Test
@@ -269,8 +275,8 @@ public class SslTest extends SolrCatsTestCase {
     Path testTmpDir = mkdirs("tmp").toRealPath();
 
     env("SOLR_SECURITY_MANAGER_ENABLED", "true");
-    env("SOLR_OPTS", "-Djava.io.tmpdir=" + testTmpDir);
-    env("SOLR_TOOL_OPTS", "-Djava.io.tmpdir=" + testTmpDir);
+    env("SOLR_OPTS", solrOpts() + " -Djava.io.tmpdir=" + testTmpDir);
+    env("SOLR_TOOL_OPTS", env("SOLR_TOOL_OPTS") + " -Djava.io.tmpdir=" + testTmpDir);
 
     // Create a keystore
     Path keystore = createKeystore(this, "solr-ssl", "solr-ssl", "localhost", "127.0.0.1");
@@ -333,10 +339,10 @@ public class SslTest extends SolrCatsTestCase {
     Path testTmpDir = mkdirs("tmp").toRealPath();
 
     env("SOLR_SECURITY_MANAGER_ENABLED", "true");
-    env("SOLR_OPTS", "-Djava.io.tmpdir=" + testTmpDir);
+    env("SOLR_OPTS", solrOpts() + " -Djava.io.tmpdir=" + testTmpDir);
     env("SOLR_LOG_LEVEL", "DEBUG");
     // To debug further use: -Djavax.net.debug=SSL,keymanager,trustmanager,ssl:handshake
-    env("SOLR_TOOL_OPTS", "-Djava.io.tmpdir=" + testTmpDir);
+    env("SOLR_TOOL_OPTS", env("SOLR_TOOL_OPTS") + " -Djava.io.tmpdir=" + testTmpDir);
 
     createCertificateAuthority();
     createSignedStores("server", "localhost", "DNS:localhost,IP:127.0.0.1", "serverAuth");
@@ -458,8 +464,8 @@ public class SslTest extends SolrCatsTestCase {
     Path testTmpDir = mkdirs("tmp").toRealPath();
 
     env("SOLR_SECURITY_MANAGER_ENABLED", "true");
-    env("SOLR_OPTS", "-Djava.io.tmpdir=" + testTmpDir);
-    env("SOLR_TOOL_OPTS", "-Djava.io.tmpdir=" + testTmpDir);
+    env("SOLR_OPTS", solrOpts() + " -Djava.io.tmpdir=" + testTmpDir);
+    env("SOLR_TOOL_OPTS", env("SOLR_TOOL_OPTS") + " -Djava.io.tmpdir=" + testTmpDir);
 
     createCertificateAuthority();
     createSignedStores("server", "localhost", "DNS:localhost,IP:127.0.0.1", "serverAuth");

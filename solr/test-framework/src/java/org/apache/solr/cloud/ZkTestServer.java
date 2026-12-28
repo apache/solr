@@ -30,6 +30,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -108,6 +109,14 @@ public class ZkTestServer {
     private volatile LimitViolationAction violationReportAction = LimitViolationAction.REPORT;
     private volatile WatchLimiter limiter = new WatchLimiter(1, LimitViolationAction.IGNORE);
     private volatile int sessionTrackerServerId = 1;
+
+    /**
+     * Released when {@link #shutdown()} finishes, even if it fails. The run thread waits on this
+     * rather than on {@code cnxnFactory.join()}: when {@code ZooKeeperServer.shutdown()} throws,
+     * NettyServerCnxnFactory (used for TLS) never marks itself stopped, so its join() would never
+     * return (ZOOKEEPER-5170).
+     */
+    private volatile CountDownLatch stopped = new CountDownLatch(1);
 
     private class WatchLimit {
       private long limit;
@@ -265,6 +274,7 @@ public class ZkTestServer {
         // so rather than spawning another thread, we will just call
         // run() in this thread.
         // create a file logger url from the command line args
+        stopped = new CountDownLatch(1);
         FileTxnSnapLog ftxn = new FileTxnSnapLog(config.getDataLogDir(), config.getDataDir());
 
         zooKeeperServer =
@@ -277,10 +287,16 @@ public class ZkTestServer {
                 new TestZKDatabase(ftxn, limiter),
                 "");
         zooKeeperServer.setCreateSessionTrackerServerId(sessionTrackerServerId);
-        cnxnFactory = new NIOServerCnxnFactory();
-        cnxnFactory.configure(config.getClientPortAddress(), config.getMaxClientCnxns());
+        boolean secure = ZkTestTls.isEnabled();
+        // ZkTestTls names the Netty factory, which TLS requires, in zookeeper.serverCnxnFactory.
+        cnxnFactory = secure ? ServerCnxnFactory.createFactory() : new NIOServerCnxnFactory();
+        cnxnFactory.configure(
+            config.getClientPortAddress(),
+            config.getMaxClientCnxns(),
+            config.getClientPortListenBacklog(),
+            secure);
         cnxnFactory.startup(zooKeeperServer);
-        cnxnFactory.join();
+        stopped.await();
 
         if (violationReportAction != LimitViolationAction.IGNORE) {
           String limitViolations = limiter.reportLimitViolations();
@@ -331,13 +347,14 @@ public class ZkTestServer {
             if (port > 0) {
               assertTrue(
                   "ZK Server did not go down when expected",
-                  ClientBase.waitForServerDown(getZkHost(), 30000));
+                  ClientBase.waitForServerDown(getZkHost(), 30000, ZkTestTls.isEnabled()));
             }
           } catch (NullPointerException ignored) {
             // server never successfully started
           }
         }
       } finally {
+        stopped.countDown();
         ObjectReleaseTracker.release(this);
       }
     }
@@ -555,7 +572,8 @@ public class ZkTestServer {
       log.info("start zk server on port: {}", port);
 
       assertTrue(
-          "ZK Server did not go up when expected", ClientBase.waitForServerUp(getZkHost(), 30000));
+          "ZK Server did not go up when expected",
+          ClientBase.waitForServerUp(getZkHost(), 30000, ZkTestTls.isEnabled()));
 
       init(solrFormat);
     } catch (Exception e) {

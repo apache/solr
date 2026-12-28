@@ -160,6 +160,7 @@ REM this to false can be useful to disable these checks when re-using a certific
 REM This will also be used for the default value of whether SNI Host checking should be enabled.
 REM set SOLR_SSL_CHECK_PEER_NAME=true
 REM Override Key/Trust Store types if necessary
+REM JKS is a legacy store type whose support may be removed; prefer PKCS12.
 REM set SOLR_SSL_KEY_STORE_TYPE=PKCS12
 REM set SOLR_SSL_TRUST_STORE_TYPE=PKCS12
 

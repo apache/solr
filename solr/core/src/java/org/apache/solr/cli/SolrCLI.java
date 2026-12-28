@@ -48,7 +48,7 @@ import org.apache.solr.client.solrj.request.ContentWriterUpdateRequest;
 import org.apache.solr.common.util.EnvUtils;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SuppressForbidden;
-import org.apache.solr.util.configuration.SSLConfigurationsFactory;
+import org.apache.solr.util.configuration.ZookeeperSSLConfigurations;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -139,8 +139,8 @@ public class SolrCLI implements CLIO, java.util.concurrent.Callable<Integer> {
 
   /** Runs a tool. */
   public static void main(String[] args) throws Exception {
+    ZookeeperSSLConfigurations.initClient();
     if (EnvUtils.getPropertyAsBool("solr.picocli", true)) {
-      SSLConfigurationsFactory.current().init();
       picocli.CommandLine commandLine = new picocli.CommandLine(new SolrCLI());
       propagateCommandSettings(commandLine);
       exit(commandLine.execute(args));
@@ -277,8 +277,6 @@ public class SolrCLI implements CLIO, java.util.concurrent.Callable<Integer> {
         args = trimmedArgs;
       }
     }
-    SSLConfigurationsFactory.current().init();
-
     Tool tool = null;
     try {
       tool = findTool(args, runtime);

@@ -36,7 +36,7 @@ When planning how to secure Solr, you should consider which of the available fea
 Encrypting traffic to/from Solr and between Solr nodes prevents sensitive data to be leaked out on the network.
 TLS is also normally a requirement to prevent credential sniffing when using Authentication.
 
-See the section xref:enabling-ssl.adoc[] for details.
+See the section xref:enabling-ssl.adoc[] for details, including how HTTPS also secures connections to an embedded ZooKeeper.
 
 == Authentication and Authorization
 
@@ -95,6 +95,9 @@ SOLR_IP_DENYLIST="192.168.0.3, 192.168.0.4"
 ZooKeeper is a central and important part of a SolrCloud cluster and understanding how to secure
 its content is covered in the section xref:zookeeper-access-control.adoc[].
 
+ACLs control access to ZooKeeper data but do not encrypt connections to ZooKeeper.
+When HTTPS is enabled, an embedded ZooKeeper accepts only TLS connections; for this and for TLS with an external ensemble, see xref:enabling-ssl.adoc#zookeeper-connections-over-tls[ZooKeeper Connections over TLS].
+
 == Network Configuration
 
 // tag::security-network-binding-1[]
@@ -125,5 +128,6 @@ The bind host is controlled via the `SOLR_ZOOKEEPER_EMBEDDED_HOST` value in your
  SOLR_ZOOKEEPER_EMBEDDED_HOST="0.0.0.0"
  ----
 
-The same setting is also available as the `-Dsolr.zk.embedded.host` System Property.
+The same setting is also available as the `-Dsolr.zookeeper.embedded.host` System Property.
+When HTTPS is enabled, this is also where the embedded ZooKeeper's TLS-only port listens.
 // end::security-network-binding-1[]

@@ -19,11 +19,11 @@ package org.apache.solr.cli;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import java.util.concurrent.Callable;
-import java.util.concurrent.TimeoutException;
 import org.apache.commons.cli.OptionGroup;
 import org.apache.commons.cli.Options;
 import org.apache.solr.client.solrj.request.json.JacksonContentWriter;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.common.cloud.ZkConnectTimeoutException;
 import org.apache.solr.util.StartupLoggingUtils;
 import picocli.CommandLine;
 
@@ -136,16 +136,15 @@ public abstract class ToolBase implements Tool, Callable<Integer> {
   // SolrZkClient wraps its initial connection timeout in a SolrException. Do not
   // mistake other timeouts (including timeouts after connecting) for this case.
   protected static boolean isZkConnectTimeout(Exception exc) {
-    return exc instanceof SolrException
-        && exc.getCause() instanceof TimeoutException
-        && exc.getCause().getMessage() != null
-        && exc.getCause()
-            .getMessage()
-            .startsWith("Timeout while waiting for Zookeeper Client to connect: ");
+    return exc instanceof SolrException && exc.getCause() instanceof ZkConnectTimeoutException;
   }
 
   static String errorMessage(Exception exc) {
     if (isZkConnectTimeout(exc)) {
+      ZkConnectTimeoutException timeout = (ZkConnectTimeoutException) exc.getCause();
+      if (timeout.getHint() != null) {
+        return timeout.getHint() + " (" + timeout.getTimeout() + ")";
+      }
       return "ZooKeeper did not respond within the connection timeout. "
           + "Check that ZooKeeper is running and reachable; if it is embedded in Solr, "
           + "check that the Solr node hosting it is running. ("
