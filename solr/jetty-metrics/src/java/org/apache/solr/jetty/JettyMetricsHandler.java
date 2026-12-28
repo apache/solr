@@ -36,7 +36,9 @@ public class JettyMetricsHandler extends EventsHandler
   /** Creates the fixed set of method counters. */
   public JettyMetricsHandler() {
     for (String method :
-        new String[] {"GET", "POST", "HEAD", "PUT", "DELETE", "OPTIONS", "TRACE", "CONNECT", "MOVE"}) {
+        new String[] {
+          "GET", "POST", "HEAD", "PUT", "DELETE", "OPTIONS", "TRACE", "CONNECT", "MOVE"
+        }) {
       methods.put(method, new LongAdder());
     }
     methods.put("OTHER", methodOther);
