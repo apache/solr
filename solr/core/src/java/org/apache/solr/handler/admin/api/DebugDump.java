@@ -52,7 +52,7 @@ public class DebugDump extends JerseyResource implements DebugDumpApi {
   @Override
   @PermissionName(ALL)
   public DebugDumpResponse dumpRequest() throws Exception {
-    final var handler = solrCore.getRequestHandler("/debug/dump");
+    final var handler = solrCore.getRequestHandlers().getJaxrsRegistry().get(DebugDump.class);
     if (!(handler instanceof DumpRequestHandler dumpHandler)) {
       throw new SolrException(SolrException.ErrorCode.NOT_FOUND, "Debug dump handler unavailable");
     }
