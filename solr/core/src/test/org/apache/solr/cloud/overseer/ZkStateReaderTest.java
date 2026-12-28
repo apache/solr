@@ -54,6 +54,7 @@ import org.apache.solr.common.cloud.PerReplicaStates;
 import org.apache.solr.common.cloud.PerReplicaStatesOps;
 import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.cloud.Slice;
+import org.apache.solr.common.cloud.SolrZKMetricsListener;
 import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.util.CommonTestInjection;
@@ -267,6 +268,64 @@ public class ZkStateReaderTest extends SolrTestCaseJ4 {
     Stat stat = new Stat();
     fixture.zkClient.getData(DocCollection.getCollectionPath("c1"), null, stat);
     assertEquals(Instant.ofEpochMilli(stat.getCtime()), ref.get().getCreationTime());
+  }
+
+  /**
+   * A collection that is watched, unwatched and watched again should still have a single ZK watch
+   * on its state.json. Otherwise, every change of state.json triggers one full fetch and parse of
+   * the collection state per accumulated watcher.
+   */
+  public void testSingleStateWatcherPerCollection() throws Exception {
+    ZkStateWriter writer = fixture.writer;
+    ZkStateReader reader = fixture.reader;
+
+    fixture.zkClient.makePath(DocCollection.getCollectionPathRoot("c1"), true);
+    DocCollection state =
+        DocCollection.create(
+            "c1",
+            new HashMap<>(),
+            Map.of(ZkStateReader.CONFIGNAME_PROP, ConfigSetsHandler.DEFAULT_CONFIGSET_NAME),
+            null,
+            1,
+            Instant.now(),
+            null);
+    ZkWriteCommand wc = new ZkWriteCommand("c1", state);
+    writer.enqueueUpdate(reader.getClusterState(), List.of(wc), null);
+    writer.writePendingUpdates();
+
+    // Same pattern as waitForState(), used by Collection API commands: temporarily watch the
+    // collection, then stop watching it.
+    DocCollectionWatcher watcher = collection -> false;
+    for (int i = 0; i < 5; i++) {
+      reader.registerDocCollectionWatcher("c1", watcher);
+      reader.removeDocCollectionWatcher("c1", watcher);
+    }
+    reader.registerDocCollectionWatcher("c1", watcher);
+
+    // Change state.json once, and count how many ZK watchers are notified.
+    SolrZKMetricsListener metrics = fixture.zkClient.getMetrics();
+    long watchesFiredBefore = metrics.getWatchesFired();
+    String path = DocCollection.getCollectionPath("c1");
+    byte[] data = fixture.zkClient.getData(path, null, null);
+    fixture.zkClient.setData(path, data);
+    reader.waitForState(
+        "c1",
+        TIMEOUT,
+        TimeUnit.SECONDS,
+        c -> {
+          int aaa = c.getZNodeVersion();
+          System.out.println(aaa);
+          return c != null && c.getZNodeVersion() == 1;
+        });
+
+    // Sleeps 500 ms to let the remaining (unexpected) notifications arrive if any. It is the weak
+    // spot of this test approach. It can't flakily fail, but it can make the test pass wrongly
+    // while the bug is still there.
+    Thread.sleep(500);
+    assertEquals(
+        "Unexpected number of ZK watchers notified",
+        1,
+        metrics.getWatchesFired() - watchesFiredBefore);
   }
 
   /**
