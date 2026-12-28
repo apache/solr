@@ -412,7 +412,7 @@ public class ExportWriter implements SolrCore.RawWriter, Closeable {
       try {
         tupleStream.close();
       } catch (Exception closeFailure) {
-        if (closeFailure != openFailure) openFailure.addSuppressed(closeFailure);
+        if (!closeFailure.equals(openFailure)) openFailure.addSuppressed(closeFailure);
       }
       throw openFailure;
     }
@@ -489,7 +489,7 @@ public class ExportWriter implements SolrCore.RawWriter, Closeable {
           return;
         }
         if (tuple == null || (tuple.EOF && !tuple.EXCEPTION)) return;
-        writer.add((MapWriter) tuple::writeMap);
+        writer.add(tuple);
         if (tuple.EOF) return;
       }
     }

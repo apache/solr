@@ -76,6 +76,7 @@ final class ExportBuffers implements AutoCloseable {
   }
 
   /** Fails if another consumer already reads the documents, because they are only sent once. */
+  @SuppressWarnings("ReferenceEquality") // the same stream instance can be opened again
   void claim(Object newConsumer) throws IOException {
     if (!consumer.compareAndSet(null, newConsumer) && consumer.get() != newConsumer) {
       throw new IOException("input() can only be used once in an export expression");
