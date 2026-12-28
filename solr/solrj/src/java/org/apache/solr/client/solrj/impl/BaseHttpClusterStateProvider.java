@@ -46,6 +46,7 @@ import org.apache.solr.common.cloud.PerReplicaStates;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.CollectionUtil;
 import org.apache.solr.common.util.EnvUtils;
+import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.SolrNamedThreadFactory;
 import org.apache.solr.common.util.URLUtil;
@@ -219,7 +220,14 @@ public abstract class BaseHttpClusterStateProvider implements ClusterStateProvid
     }
     params.set("prs", true);
     var request = new GenericSolrRequest(METHOD.GET, "/admin/collections", params);
-    return (SimpleOrderedMap<?>) client.request(request).get("cluster");
+    NamedList<Object> response = client.request(request);
+    if (Boolean.FALSE.equals(response._get(List.of("responseHeader", "zkConnected"), null))) {
+      // Still usable: it's the node's last known state, as good as what this client would cache.
+      log.warn(
+          "The node answering CLUSTERSTATUS ({}) can't reach ZooKeeper. Using its last known cluster state",
+          requestType);
+    }
+    return (SimpleOrderedMap<?>) response.get("cluster");
   }
 
   @Override

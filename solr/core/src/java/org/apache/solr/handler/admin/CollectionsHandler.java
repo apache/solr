@@ -790,8 +790,15 @@ public class CollectionsHandler extends RequestHandlerBase implements Permission
     CLUSTERSTATUS_OP(
         CLUSTERSTATUS,
         (req, rsp, h) -> {
-          new ClusterStatus(h.coreContainer.getZkController().getZkStateReader(), req.getParams())
-              .getClusterStatus(rsp.getValues(), req.getHttpSolrCall().getUserAgentSolrVersion());
+          ClusterStatus clusterStatus =
+              new ClusterStatus(
+                  h.coreContainer.getZkController().getZkStateReader(), req.getParams());
+          clusterStatus.getClusterStatus(
+              rsp.getValues(), req.getHttpSolrCall().getUserAgentSolrVersion());
+          NamedList<Object> responseHeader = rsp.getResponseHeader();
+          if (responseHeader != null) {
+            responseHeader.add(ClusterStatus.ZK_CONNECTED, clusterStatus.isZkConnected());
+          }
           return null;
         }),
     ADDREPLICAPROP_OP(
