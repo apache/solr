@@ -34,9 +34,18 @@ import java.security.Principal;
 import java.security.PublicKey;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.client.solrj.impl.HttpSolrClient;
+import org.apache.solr.cloud.ZkController;
+import org.apache.solr.common.cloud.ClusterState;
+import org.apache.solr.common.cloud.SolrZkClient;
+import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.Utils;
+import org.apache.solr.core.CoreContainer;
 import org.apache.solr.metrics.SolrMetricsContext;
 import org.apache.solr.request.SolrQueryRequestBase;
 import org.apache.solr.request.SolrRequestInfo;
@@ -222,6 +231,89 @@ public class TestPKIAuthenticationPlugin extends SolrTestCaseJ4 {
 
     assertNull(
         "Should not have proceeded after authentication failure", wrappedRequestByFilter.get());
+  }
+
+  private static final String LIVE_NODE = "127.0.0.1:8983_solr";
+  private static final String LIVE_NODE_PATH = ZkStateReader.LIVE_NODES_ZKNODE + "/" + LIVE_NODE;
+
+  private CoreContainer mockCores(SolrZkClient zkClient, HttpSolrClient httpClient) {
+    CoreContainer cores = mock(CoreContainer.class);
+    ZkController zkController = mock(ZkController.class);
+    ZkStateReader zkStateReader = mock(ZkStateReader.class);
+    ClusterState clusterState = mock(ClusterState.class);
+    when(cores.getZkController()).thenReturn(zkController);
+    when(cores.getDefaultHttpSolrClient()).thenReturn(httpClient);
+    when(zkController.getZkClient()).thenReturn(zkClient);
+    when(zkController.getZkStateReader()).thenReturn(zkStateReader);
+    when(zkStateReader.getClusterState()).thenReturn(clusterState);
+    when(zkStateReader.getBaseUrlForNodeName(LIVE_NODE)).thenReturn("http://127.0.0.1:8983/solr");
+    when(clusterState.getLiveNodes()).thenReturn(Set.of(LIVE_NODE));
+    return cores;
+  }
+
+  @Test
+  public void testFetchPublicKeyFromLiveNode() throws Exception {
+    CryptoKeys.RSAKeyPair remoteKeyPair = new CryptoKeys.RSAKeyPair();
+    SolrZkClient zkClient = mock(SolrZkClient.class);
+    when(zkClient.getData(LIVE_NODE_PATH, null, null))
+        .thenReturn(
+            Utils.toJSON(
+                Map.of(ZkStateReader.LIVE_NODE_PUBLIC_KEY, remoteKeyPair.getPublicKeyStr())));
+    HttpSolrClient httpClient = mock(HttpSolrClient.class);
+
+    try (PKIAuthenticationPlugin plugin =
+        new PKIAuthenticationPlugin(
+            mockCores(zkClient, httpClient), nodeName, new PublicKeyHandler())) {
+      assertEquals(remoteKeyPair.getPublicKey(), plugin.fetchPublicKeyFromRemote(LIVE_NODE));
+    }
+    verify(httpClient, never()).requestWithBaseUrl(any(), any(), any());
+  }
+
+  @Test
+  public void testFetchPublicKeyOverHttpWhenNotPublished() throws Exception {
+    CryptoKeys.RSAKeyPair remoteKeyPair = new CryptoKeys.RSAKeyPair();
+    SolrZkClient zkClient = mock(SolrZkClient.class);
+    when(zkClient.getData(LIVE_NODE_PATH, null, null))
+        .thenReturn(Utils.toJSON(Map.of(ZkStateReader.LIVE_NODE_SOLR_VERSION, "9.10.0")));
+    HttpSolrClient httpClient = mock(HttpSolrClient.class);
+    NamedList<Object> response = new NamedList<>();
+    response.add("key", remoteKeyPair.getPublicKeyStr());
+    when(httpClient.requestWithBaseUrl(any(), any(), any())).thenReturn(response);
+
+    try (PKIAuthenticationPlugin plugin =
+        new PKIAuthenticationPlugin(
+            mockCores(zkClient, httpClient), nodeName, new PublicKeyHandler())) {
+      assertEquals(remoteKeyPair.getPublicKey(), plugin.fetchPublicKeyFromRemote(LIVE_NODE));
+    }
+  }
+
+  @Test
+  public void testInvalidLiveNodeKeyDoesNotFallBackToHttp() throws Exception {
+    SolrZkClient zkClient = mock(SolrZkClient.class);
+    when(zkClient.getData(LIVE_NODE_PATH, null, null))
+        .thenReturn(Utils.toJSON(Map.of(ZkStateReader.LIVE_NODE_PUBLIC_KEY, "not-a-key")));
+    HttpSolrClient httpClient = mock(HttpSolrClient.class);
+
+    try (PKIAuthenticationPlugin plugin =
+        new PKIAuthenticationPlugin(
+            mockCores(zkClient, httpClient), nodeName, new PublicKeyHandler())) {
+      assertNull(plugin.fetchPublicKeyFromRemote(LIVE_NODE));
+    }
+    verify(httpClient, never()).requestWithBaseUrl(any(), any(), any());
+  }
+
+  @Test
+  public void testNoFetchForNodeNotInLiveNodes() throws Exception {
+    SolrZkClient zkClient = mock(SolrZkClient.class);
+    HttpSolrClient httpClient = mock(HttpSolrClient.class);
+
+    try (PKIAuthenticationPlugin plugin =
+        new PKIAuthenticationPlugin(
+            mockCores(zkClient, httpClient), nodeName, new PublicKeyHandler())) {
+      assertNull(plugin.fetchPublicKeyFromRemote("../security.json"));
+    }
+    verify(zkClient, never()).getData(any(), any(), any());
+    verify(httpClient, never()).requestWithBaseUrl(any(), any(), any());
   }
 
   private HttpServletRequest createMockRequest(final AtomicReference<String> headerValue) {

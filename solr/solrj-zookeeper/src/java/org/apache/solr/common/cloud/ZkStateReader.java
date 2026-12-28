@@ -168,6 +168,7 @@ public class ZkStateReader implements SolrCloseable {
 
   public static final String LIVE_NODE_NODE_NAME = "nodeName";
   public static final String LIVE_NODE_ROLES = "roles";
+  public static final String LIVE_NODE_PUBLIC_KEY = "publicKey";
 
   /** "Interesting" but not actively watched Collections. */
   private final ConcurrentHashMap<String, LazyCollectionRef> lazyCollectionStates =

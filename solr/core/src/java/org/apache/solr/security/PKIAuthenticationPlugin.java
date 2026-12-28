@@ -41,13 +41,16 @@ import java.util.function.BiConsumer;
 import org.apache.solr.client.solrj.jetty.HttpListenerFactory;
 import org.apache.solr.client.solrj.jetty.MutableListenerFactory;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
+import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.ExecutorUtil;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SuppressForbidden;
+import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.request.SolrRequestInfo;
 import org.apache.solr.util.CryptoKeys;
+import org.apache.zookeeper.KeeperException;
 import org.eclipse.jetty.client.Request;
 import org.eclipse.jetty.http.HttpHeader;
 import org.slf4j.Logger;
@@ -219,6 +222,8 @@ public class PKIAuthenticationPlugin extends AuthenticationPlugin
     PKIHeaderData rv = validateSignature(data, sig, key, false);
     if (rv == null) {
       log.warn("Failed to verify signature, trying after refreshing the key ");
+      // Each failed verification re-reads the key from ZooKeeper, so forged headers naming a live
+      // node cost one ZK read each. If that becomes a problem, throttle this refresh per node.
       key = fetchPublicKeyFromRemote(nodeName);
       rv = validateSignature(data, sig, key, true);
     }
@@ -271,18 +276,66 @@ public class PKIAuthenticationPlugin extends AuthenticationPlugin
 
   /**
    * Fetch the public key for a remote Solr node and store it in our key cache, replacing any
-   * existing entries.
+   * existing entries. The key is read from the node's entry in live nodes; nodes that don't publish
+   * one there (older versions) are asked for it over HTTP.
    *
    * @param nodename the node to fetch a key from
    * @return the public key
    */
   PublicKey fetchPublicKeyFromRemote(String nodename) {
+    // nodename comes from an untrusted header; this check also confines the ZK read below to an
+    // existing live node.
     if (!isInLiveNodes(nodename)) {
       log.warn(
           "Unable to fetch public key for {} as it does not appear to be a Solr 'live node'",
           nodename);
       return null;
     }
+
+    String key;
+    try {
+      key = readPublicKeyFromLiveNode(nodename);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return null;
+    } catch (Exception e) {
+      log.warn("Exception reading public key of {} from ZooKeeper", nodename, e);
+      return null;
+    }
+
+    if (key == null) {
+      key = fetchPublicKeyOverHttp(nodename);
+      if (key == null) {
+        return null;
+      }
+    }
+
+    try {
+      PublicKey pubKey = CryptoKeys.deserializeX509PublicKey(key);
+      log.info("New key obtained for node={}, key={}", nodename, key);
+      keyCache.put(nodename, pubKey);
+      return pubKey;
+    } catch (Exception e) {
+      log.error("Invalid public key for node={}", nodename, e);
+      return null;
+    }
+  }
+
+  /**
+   * @return the public key published in the node's live node data, or null if it has none
+   */
+  private String readPublicKeyFromLiveNode(String nodename)
+      throws KeeperException, InterruptedException {
+    byte[] data =
+        cores
+            .getZkController()
+            .getZkClient()
+            .getData(ZkStateReader.LIVE_NODES_ZKNODE + "/" + nodename, null, null);
+    Object key = ((Map<?, ?>) Utils.fromJSON(data)).get(ZkStateReader.LIVE_NODE_PUBLIC_KEY);
+    return key instanceof String s ? s : null;
+  }
+
+  private String fetchPublicKeyOverHttp(String nodename) {
     String url = cores.getZkController().getZkStateReader().getBaseUrlForNodeName(nodename);
     try {
       final var solrParams = new ModifiableSolrParams();
@@ -297,14 +350,8 @@ public class PKIAuthenticationPlugin extends AuthenticationPlugin
       String key = (String) resp.get("key");
       if (key == null) {
         log.error("No key available from {}{}", url, PublicKeyHandler.PATH);
-        return null;
-      } else {
-        log.info("New key obtained from node={}, key={}", nodename, key);
       }
-
-      PublicKey pubKey = CryptoKeys.deserializeX509PublicKey(key);
-      keyCache.put(nodename, pubKey);
-      return pubKey;
+      return key;
     } catch (Exception e) {
       log.error("Exception trying to get public key from: {}", url, e);
       return null;
