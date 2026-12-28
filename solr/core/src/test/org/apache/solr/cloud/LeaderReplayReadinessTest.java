@@ -40,6 +40,7 @@ import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.lang.invoke.MethodHandles;
 import java.net.URLDecoder;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -47,6 +48,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -954,10 +956,10 @@ public class LeaderReplayReadinessTest extends SolrCloudTestCase {
         if (stream != null) {
           throw new IllegalStateException("getInputStream() already called");
         }
-        String encoding = getCharacterEncoding();
-        if (encoding == null) {
-          encoding = StandardCharsets.UTF_8.name();
-        }
+        Charset encoding =
+            getCharacterEncoding() == null
+                ? StandardCharsets.UTF_8
+                : Charset.forName(getCharacterEncoding());
         reader = new BufferedReader(new InputStreamReader(getInputStream(), encoding));
       }
       return reader;
@@ -1030,10 +1032,10 @@ public class LeaderReplayReadinessTest extends SolrCloudTestCase {
         if (stream != null) {
           throw new IllegalStateException("getOutputStream() already called");
         }
-        String encoding = getCharacterEncoding();
-        if (encoding == null) {
-          encoding = StandardCharsets.UTF_8.name();
-        }
+        Charset encoding =
+            getCharacterEncoding() == null
+                ? StandardCharsets.UTF_8
+                : Charset.forName(getCharacterEncoding());
         writer = new PrintWriter(new OutputStreamWriter(getOutputStream(), encoding), true);
       }
       return writer;
@@ -1158,8 +1160,7 @@ public class LeaderReplayReadinessTest extends SolrCloudTestCase {
     private final ConcurrentLinkedQueue<PrepRecoveryEvent> events = new ConcurrentLinkedQueue<>();
     private final CompletableFuture<PrepRecoveryEvent> realCompletion = new CompletableFuture<>();
     private final CompletableFuture<PrepRecoveryEvent> probeCompletion = new CompletableFuture<>();
-    private final Map<Integer, PendingEvent> pending =
-        new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<Integer, PendingEvent> pending = new ConcurrentHashMap<>();
 
     PrepRecoveryObserver(
         String mode,
@@ -1429,7 +1430,7 @@ public class LeaderReplayReadinessTest extends SolrCloudTestCase {
       return result;
     }
 
-    private final class PendingEvent {
+    private static final class PendingEvent {
       final int sequence;
       final boolean probe;
       final long arrivalNanos;
