@@ -24,8 +24,11 @@ import java.util.Map;
 import java.util.Objects;
 import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
+import org.apache.solr.client.solrj.request.NodeRolesApi;
 import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.client.solrj.response.V2Response;
+import org.apache.solr.client.solrj.response.json.JsonMapResponseParser;
+import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.core.NodeRoles;
 import org.apache.solr.embedded.JettySolrRunner;
 import org.junit.BeforeClass;
@@ -36,6 +39,42 @@ public class NodeRolesTest extends SolrCloudTestCase {
   @BeforeClass
   public static void setupCluster() throws Exception {
     configureCluster(1).addConfig("conf", configset("cloud-minimal")).configure();
+  }
+
+  @Test
+  public void testGeneratedNodeRoleEndpoints() throws Exception {
+    final String role = "future-role";
+    final String mode = "future-mode";
+    final String node = "future-node";
+    final String rolePath = ZkStateReader.NODE_ROLES + "/" + role;
+    final var zk = cluster.getZkClient();
+    zk.makePath(rolePath, true);
+    try {
+      final var client = cluster.getSolrClient();
+      var raw =
+          new V2Request.Builder("/cluster/node-roles")
+              .GET()
+              .withResponseParser(new JsonMapResponseParser())
+              .build()
+              .process(client);
+      assertEquals(0, ((Number) raw._get("responseHeader/status")).intValue());
+      assertEquals(Map.of(), raw._get("node-roles/" + role));
+      assertEquals(Map.of(), new NodeRolesApi.ListNodeRoles().process(client).nodeRoles.get(role));
+
+      zk.makePath(rolePath + "/" + mode + "/" + node, true);
+      zk.makePath(rolePath + "/empty-mode", true);
+      final var assignments = new NodeRolesApi.ListNodeRoles().process(client);
+      assertEquals(
+          Map.of(mode, List.of(node), "empty-mode", List.of()), assignments.nodeRoles.get(role));
+
+      final var supported = new NodeRolesApi.ListSupportedNodeRoles().process(client);
+      assertFalse(supported.supportedRoles.containsKey(role));
+      for (NodeRoles.Role known : NodeRoles.Role.values()) {
+        assertEquals(known.supportedModes(), supported.supportedRoles.get(known.toString()).modes);
+      }
+    } finally {
+      zk.clean(rolePath);
+    }
   }
 
   @Test
