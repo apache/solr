@@ -338,10 +338,6 @@ solrAdminServices.factory('Metrics',
       "command": {params: {}}
     });
   }])
-.factory('CoreInfo',
-  ['$resource', function($resource) {
-    return $resource(':core/admin/info', {wt:'json', core: "@core", _:Date.now()});
-  }])
 .factory('Update',
   ['$resource', function($resource) {
     return $resource(':core/:handler', {core: '@core', wt:'json', _:Date.now(), handler:'update'}, {

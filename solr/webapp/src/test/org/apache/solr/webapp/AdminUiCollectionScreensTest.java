@@ -139,7 +139,10 @@ public class AdminUiCollectionScreensTest extends AdminUiTestBase {
     String coreName = coreNameOnNode0(COLLECTION);
     openPage(coreName + "/core-overview", By.id("dashboard"));
     waitForPageContains("Num Docs");
-    waitForPageContains(Integer.toString(NUM_DOCS));
+    waitForTextContains(By.cssSelector("#statistics dd.index_max-doc"), Integer.toString(NUM_DOCS));
+    waitForTextContains(By.cssSelector("#statistics dd.index_deleted-docs"), "0");
+    assertFalse(driver.findElement(By.cssSelector("#statistics .message-container")).isDisplayed());
+    waitForTextContains(By.cssSelector("#instance .content"), coreName);
     assertNoSevereConsoleErrors();
   }
 }
