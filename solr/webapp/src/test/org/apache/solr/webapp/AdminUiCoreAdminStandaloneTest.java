@@ -17,7 +17,9 @@
 package org.apache.solr.webapp;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.apache.solr.client.solrj.request.SolrQuery;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.util.NamedList;
@@ -29,7 +31,7 @@ import org.openqa.selenium.By;
 /**
  * Tests the Core Admin screen's write actions - add, rename, swap and unload - which only apply to
  * a standalone (user-managed) Solr node; in cloud mode these operations belong to the Collections
- * API. Also asserts the standalone-mode differences of the UI menus and the core overview page.
+ * API. Also asserts the standalone-mode differences of the UI menus and the core-level pages.
  */
 public class AdminUiCoreAdminStandaloneTest extends AdminUiStandaloneTestBase {
 
@@ -85,6 +87,25 @@ public class AdminUiCoreAdminStandaloneTest extends AdminUiStandaloneTestBase {
     assertFalse(driver.findElement(By.cssSelector("#statistics .message-container")).isDisplayed());
     waitForTextContains(By.cssSelector("#instance .content"), "overviewcore");
     assertNoSevereConsoleErrors();
+  }
+
+  @Test
+  public void testSchemaFieldPickersLoad() throws Exception {
+    openPage("overviewcore/documents", By.id("documents"));
+    waitUntil(
+        "the document builder should list schema fields",
+        () -> optionTexts("#wiz-field-select option").contains("id"));
+    openPage("overviewcore/analysis", By.id("analysis-holder"));
+    waitUntil(
+        "the analysis picker should list schema field types",
+        () -> optionTexts("#type_or_name option").contains("text_general"));
+    assertNoSevereConsoleErrors();
+  }
+
+  private List<String> optionTexts(String selector) {
+    return driver.findElements(By.cssSelector(selector)).stream()
+        .map(o -> o.getAttribute("textContent").trim())
+        .collect(Collectors.toList());
   }
 
   @Test

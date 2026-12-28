@@ -49,6 +49,21 @@ public class AdminUiDocumentsScreenTest extends AdminUiTestBase {
   }
 
   @Test
+  public void testDocumentBuilderListsSchemaFields() throws Exception {
+    openPage(COLLECTION + "/documents", By.id("documents"));
+    waitUntil(
+        "the document builder should list schema fields, without _version_",
+        () -> {
+          List<String> fields =
+              driver.findElements(By.cssSelector("#wiz-field-select option")).stream()
+                  .map(o -> o.getAttribute("textContent").trim())
+                  .collect(Collectors.toList());
+          return fields.contains("id") && !fields.contains("_version_");
+        });
+    assertNoSevereConsoleErrors();
+  }
+
+  @Test
   public void testIndexDocumentViaUi() throws Exception {
     openPage(COLLECTION + "/documents", By.id("documents"));
     WebElement docInput = waitFor(By.id("document"));

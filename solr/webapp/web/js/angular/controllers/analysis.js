@@ -16,16 +16,43 @@
 */
 
 solrAdminApp.controller('AnalysisController',
-  function($scope, $location, $routeParams, Luke, Analysis, Constants) {
+  function($scope, $location, $routeParams, $timeout, SchemaV2, Analysis, Constants, ApiErrorHandler) {
       $scope.resetMenu("analysis", Constants.IS_COLLECTION_PAGE);
 
       $scope.refresh = function() {
-        Luke.schema({core: $routeParams.core}, function(data) {
-          $scope.fieldsAndTypes = getFieldsAndTypes(data.schema);
-          $scope.core = $routeParams.core;
-          $scope.parseQueryString(data.schema);
-          // @todo - set defaultSearchField either to context["analysis.fieldname"] or context["analysis.fieldtype"]
+        var indexType = $scope.isCloudEnabled ? "collections" : "cores";
+        SchemaV2.getSchemaInfo(indexType, $routeParams.core, {}, function(error, data, response) {
+          $timeout(function() {
+            if (error) { ApiErrorHandler.handle(response); return; }
+            var schema = toNameMaps(data.schema || {});
+            $scope.fieldsAndTypes = getFieldsAndTypes(schema);
+            $scope.core = $routeParams.core;
+            $scope.parseQueryString(schema);
+            // @todo - set defaultSearchField either to context["analysis.fieldname"] or context["analysis.fieldtype"]
+          });
         });
+      };
+
+      // Keys the v2 schema's field, dynamic field and field type lists by name, and adds each
+      // field's copy-field destinations as copyDests.
+      var toNameMaps = function(v2Schema) {
+        var byName = function(list) {
+          var map = {};
+          (list || []).forEach(function(item) { map[item.name] = item; });
+          return map;
+        };
+        var fields = byName(v2Schema.fields);
+        (v2Schema.copyFields || []).forEach(function(copyField) {
+          var source = fields[copyField.source];
+          if (source) {
+            (source.copyDests = source.copyDests || []).push(copyField.dest);
+          }
+        });
+        return {
+          fields: fields,
+          dynamicFields: byName(v2Schema.dynamicFields),
+          types: byName(v2Schema.fieldTypes)
+        };
       };
       $scope.verbose = true;
 

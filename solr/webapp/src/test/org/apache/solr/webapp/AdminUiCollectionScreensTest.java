@@ -17,8 +17,10 @@
 package org.apache.solr.webapp;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.schema.SchemaRequest;
 import org.apache.solr.common.SolrInputDocument;
@@ -59,6 +61,34 @@ public class AdminUiCollectionScreensTest extends AdminUiTestBase {
     indexText.sendKeys("Running QUICKLY");
     click(By.cssSelector("#field-analysis button[type=submit]"));
     // text_general tokenizes and lowercases
+    waitForPageContains("running");
+    waitForPageContains("quickly");
+    assertNoSevereConsoleErrors();
+  }
+
+  @Test
+  public void testAnalysisScreenListsSchemaFieldsAndTypes() throws Exception {
+    openPage(COLLECTION + "/analysis", By.id("analysis-holder"));
+    waitUntil(
+        "the field/type picker should list the schema's fields, dynamic fields and types",
+        () -> {
+          List<String> options =
+              driver.findElements(By.cssSelector("#type_or_name option")).stream()
+                  .map(o -> o.getAttribute("textContent").trim())
+                  .collect(Collectors.toList());
+          return options.contains("id")
+              && options.contains("*_txt")
+              && options.contains("text_general");
+        });
+    assertNoSevereConsoleErrors();
+  }
+
+  @Test
+  public void testAnalysisScreenAnalyzesDynamicFieldFromUrl() {
+    // analysis.dynamicfield is resolved to its field type from the loaded schema
+    openPage(
+        COLLECTION + "/analysis?analysis.dynamicfield=*_txt&analysis.fieldvalue=Running%20QUICKLY",
+        By.id("analysis-holder"));
     waitForPageContains("running");
     waitForPageContains("quickly");
     assertNoSevereConsoleErrors();
