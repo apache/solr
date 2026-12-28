@@ -18,11 +18,13 @@ package org.apache.solr.handler.admin.api;
 
 import static org.apache.solr.core.CoreContainer.ALLOW_PATHS_SYSPROP;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.apache.commons.io.file.PathUtils;
 import org.apache.solr.SolrTestCase;
+import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.client.solrj.response.json.JsonMapResponseParser;
@@ -38,16 +40,31 @@ import org.junit.Test;
 /** Exercises the debug dump route and handler registration. */
 public class DebugDumpAPITest extends SolrTestCase {
   private static final String CORE_NAME = "debugDumpCore";
+  private static final String DISABLED_CORE_NAME = "debugDumpDisabledCore";
 
   @ClassRule public static final SolrJettyTestRule solrTestRule = new SolrJettyTestRule();
 
   @BeforeClass
   public static void setupSolr() throws Exception {
-    Path configSet = createTempDir("debugDumpConfig");
-    System.setProperty(ALLOW_PATHS_SYSPROP, configSet.toAbsolutePath().toString());
+    Path configs = createTempDir("debugDumpConfig");
+    Path configSet = configs.resolve("enabled");
+    Path disabledConfigSet = configs.resolve("disabled");
+    System.setProperty(ALLOW_PATHS_SYSPROP, configs.toAbsolutePath().toString());
     solrTestRule.startSolr(createTempDir());
     PathUtils.copyDirectory(ExternalPaths.DEFAULT_CONFIGSET, configSet);
+    PathUtils.copyDirectory(ExternalPaths.DEFAULT_CONFIGSET, disabledConfigSet);
+    Path solrConfig = disabledConfigSet.resolve("solrconfig.xml");
+    String xml = Files.readString(solrConfig);
+    assertTrue(xml.contains("</config>"));
+    Files.writeString(
+        solrConfig,
+        xml.replace(
+            "</config>",
+            "<requestHandler name=\"/debug/dump\" class=\"solr.NoOpRequestHandler\"/>"
+                + "<requestHandler name=\"/another-dump\" class=\"solr.DumpRequestHandler\""
+                + " registerPath=\"/solr,/v2\"/></config>"));
     solrTestRule.newCollection(CORE_NAME).withConfigSet(configSet).create();
+    solrTestRule.newCollection(DISABLED_CORE_NAME).withConfigSet(disabledConfigSet).create();
   }
 
   @Test
@@ -83,6 +100,25 @@ public class DebugDumpAPITest extends SolrTestCase {
       assertTrue(streams.getFirst() instanceof Map);
       assertEquals(payload, ((Map<?, ?>) streams.getFirst()).get("stream"));
     }
+  }
+
+  @Test
+  public void testDisabledHandlerIsNotReenabledByAnotherInstance() {
+    var request =
+        new V2Request.Builder("/cores/" + DISABLED_CORE_NAME + "/debug/dump").GET().build();
+    RemoteSolrException error =
+        expectThrows(
+            RemoteSolrException.class,
+            () -> request.process(solrTestRule.getSolrClient(DISABLED_CORE_NAME)));
+    assertEquals(404, error.code());
+  }
+
+  @Test
+  public void testCustomHandlerKeepsItsLegacyV2Path() throws Exception {
+    var request =
+        new V2Request.Builder("/cores/" + DISABLED_CORE_NAME + "/another-dump").GET().build();
+    assertNotNull(
+        request.process(solrTestRule.getSolrClient(DISABLED_CORE_NAME)).getResponse().get("params"));
   }
 
   @Test
