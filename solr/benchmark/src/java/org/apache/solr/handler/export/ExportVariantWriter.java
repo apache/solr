@@ -36,7 +36,7 @@ import org.apache.solr.request.SolrQueryRequest;
 
 /**
  * An {@link ExportWriter} that can pass documents from the reading to the writing thread in
- * different ways, to compare them with the double buffering in {@link ExportBuffers}. Everything
+ * different ways, to compare them with the production queue in {@link ExportBuffers}. Everything
  * else, such as sorting and the field writers, is the production code. Streaming expressions
  * ({@code expr}) are not supported.
  *
@@ -47,23 +47,23 @@ public class ExportVariantWriter extends ExportWriter {
 
   /** How documents get from the reading to the writing thread. */
   public enum Variant {
-    /** The production code: two buffers, swapped when both threads are done with theirs. */
-    DOUBLE_BUFFER,
+    /** The production export implementation. */
+    PRODUCTION,
     /** No second thread: read a document, write it, repeat. */
     SINGLE_THREAD,
     /** A blocking queue of single documents, with room for 1,024. */
     DOC_QUEUE_1K,
-    /** A blocking queue of single documents, with room for as many as one buffer holds. */
+    /** A blocking queue of single documents, with room for 30,000 documents. */
     DOC_QUEUE_30K,
     /** Reuse one slot per queued document plus one in each thread. */
     DOC_QUEUE_30K_RECYCLED,
-    /** Same number of reusable document slots as production. */
+    /** Two reusable batches of 30,000 documents each. */
     BATCH_QUEUE_TWO,
     /** Smaller batches with roughly 60,000 reusable slots in total. */
     BATCH_128,
     BATCH_1024,
     BATCH_4096,
-    /** A blocking queue with room for one batch, and a second queue that recycles batches. */
+    /** Three reusable batches of 30,000 documents, with room for one queued batch. */
     BATCH_QUEUE,
     /**
      * Like {@link #BATCH_QUEUE}, but the writing thread first loads the {@code fl} values of the
@@ -74,6 +74,7 @@ public class ExportVariantWriter extends ExportWriter {
     BATCH_QUEUE_ADAPTIVE
   }
 
+  private static final int LARGE_BATCH_SIZE = 30_000;
   private final Variant variant;
 
   /**
@@ -98,13 +99,18 @@ public class ExportVariantWriter extends ExportWriter {
   }
 
   @Override
+  void writeFailure(Exception e, IteratorWriter.ItemWriter writer) throws IOException {
+    throw new IOException("Export failed", e);
+  }
+
+  @Override
   protected void writeDocs(
       SolrQueryRequest req, OutputStream os, IteratorWriter.ItemWriter out, Sort sort)
       throws IOException {
     if (streamExpression != null) {
       throw new UnsupportedOperationException("expr is not supported");
     }
-    if (variant == Variant.DOUBLE_BUFFER) {
+    if (variant == Variant.PRODUCTION) {
       super.writeDocs(req, os, out, sort);
       return;
     }
@@ -120,7 +126,7 @@ public class ExportVariantWriter extends ExportWriter {
       }
       case DOC_QUEUE_1K, DOC_QUEUE_30K, DOC_QUEUE_30K_RECYCLED ->
           writeFromDocQueue(
-              variant == Variant.DOC_QUEUE_1K ? 1024 : batchSize, docs, proto, leaves, out);
+              variant == Variant.DOC_QUEUE_1K ? 1024 : LARGE_BATCH_SIZE, docs, proto, leaves, out);
       case BATCH_128,
           BATCH_1024,
           BATCH_4096,
@@ -185,12 +191,12 @@ public class ExportVariantWriter extends ExportWriter {
           case BATCH_128 -> 128;
           case BATCH_1024 -> 1024;
           case BATCH_4096 -> 4096;
-          default -> batchSize;
+          default -> LARGE_BATCH_SIZE;
         };
     int batches =
         switch (variant) {
           case BATCH_QUEUE_TWO -> 2;
-          case BATCH_128, BATCH_1024, BATCH_4096 -> Math.round(2f * batchSize / targetSize);
+          case BATCH_128, BATCH_1024, BATCH_4096 -> Math.round(2f * LARGE_BATCH_SIZE / targetSize);
           default -> 3;
         };
     // Two batches can overlap filling and writing, but have no spare batch for read-ahead.

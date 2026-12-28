@@ -43,10 +43,10 @@ public class ExportVariantsTest extends SolrTestCase {
           }
           state.workload = workload;
           state.reference();
-          byte[] expected = export(state, Variant.DOUBLE_BUFFER);
+          byte[] expected = export(state, Variant.PRODUCTION);
           assertEquals(numDocs, countDocs(expected));
           for (Variant variant : Variant.values()) {
-            if (variant == Variant.DOUBLE_BUFFER) continue;
+            if (variant == Variant.PRODUCTION) continue;
             assertArrayEquals(workload + " " + variant, expected, export(state, variant));
           }
         }

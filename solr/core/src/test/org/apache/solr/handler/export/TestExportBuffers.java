@@ -1,0 +1,210 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.apache.solr.handler.export;
+
+import com.carrotsearch.randomizedtesting.annotations.TimeoutSuite;
+import java.io.IOException;
+import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import org.apache.lucene.tests.util.TimeUnits;
+import org.apache.solr.SolrTestCase;
+import org.junit.Test;
+
+/** Checks bounded read-ahead, document ownership and termination of the export queue. */
+@TimeoutSuite(millis = TestExportBuffers.SUITE_TIMEOUT_MS)
+public class TestExportBuffers extends SolrTestCase {
+  static final int SUITE_TIMEOUT_MS = 2 * TimeUnits.MINUTE;
+  private static final int PRODUCER_TIMEOUT_MS = SUITE_TIMEOUT_MS / 4;
+  private static final int CAPACITY = ExportBuffers.BATCH_SIZE * ExportBuffers.MAX_BATCHES;
+
+  private static SortDoc prototype() {
+    return new SortDoc(new SortValue[0]);
+  }
+
+  @Test
+  public void testBatchBoundaries() throws Exception {
+    for (int hits : new int[] {0, 1, 4095, 4096, 4097, CAPACITY, CAPACITY * 2 + 1}) {
+      SortDoc doc = prototype();
+      try (var buffers =
+          new ExportBuffers(
+              doc,
+              hits,
+              () -> {
+                doc.docId++;
+                return doc;
+              })) {
+        for (int i = 0; i < hits; i++) assertEquals(i, buffers.next().docId);
+        assertNull(buffers.next());
+        assertNull(buffers.next());
+        assertEquals(hits - 1, doc.docId);
+      }
+    }
+  }
+
+  @Test
+  public void testBackpressureAndEarlyClose() throws Exception {
+    CountDownLatch full = new CountDownLatch(1);
+    AtomicInteger reads = new AtomicInteger();
+    SortDoc doc = prototype();
+    try (var buffers =
+        new ExportBuffers(
+            doc,
+            CAPACITY * 2,
+            () -> {
+              doc.docId = reads.getAndIncrement();
+              if (doc.docId == CAPACITY - 1) full.countDown();
+              return doc;
+            })) {
+      SortDoc first = buffers.next();
+      assertTrue(
+          "Producer did not fill the pool", full.await(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+      assertEquals(0, first.docId);
+      assertEquals(CAPACITY, reads.get());
+      // Simulate a downstream expression stopping before it consumes the first batch.
+    }
+    assertEquals(CAPACITY, reads.get());
+  }
+
+  @Test
+  public void testCloseWithoutReading() {
+    AtomicInteger reads = new AtomicInteger();
+    try (var buffers =
+        new ExportBuffers(
+            prototype(),
+            CAPACITY,
+            () -> {
+              reads.incrementAndGet();
+              return prototype();
+            })) {
+      assertNotNull(buffers);
+    }
+    assertEquals(0, reads.get());
+  }
+
+  /** An interrupted read would close index files that are shared with other requests. */
+  @Test
+  public void testCloseStopsProducerWithoutInterrupt() throws Exception {
+    int lastRead = ExportBuffers.BATCH_SIZE + 10;
+    Thread consumer = Thread.currentThread();
+    CountDownLatch closing = new CountDownLatch(1);
+    AtomicReference<String> problem = new AtomicReference<>();
+    SortDoc doc = prototype();
+    try (var buffers =
+        new ExportBuffers(
+            doc,
+            CAPACITY,
+            () -> {
+              if (++doc.docId == lastRead) {
+                try {
+                  if (!closing.await(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+                    problem.set("Consumer did not close the buffers");
+                  }
+                  long deadline =
+                      System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(PRODUCER_TIMEOUT_MS);
+                  while (consumer.getState() != Thread.State.TIMED_WAITING) {
+                    if (System.nanoTime() > deadline) {
+                      problem.set("close() did not wait for the producer");
+                      break;
+                    }
+                    Thread.onSpinWait();
+                  }
+                  if (Thread.currentThread().isInterrupted()) problem.set("Interrupted");
+                } catch (InterruptedException e) {
+                  problem.set("Interrupted");
+                }
+              }
+              return doc;
+            })) {
+      assertEquals(0, buffers.next().docId);
+      // An interrupted request thread must not pass the interrupt on either.
+      consumer.interrupt();
+      closing.countDown();
+    } finally {
+      assertTrue(Thread.interrupted());
+    }
+    assertNull(problem.get());
+    assertEquals("Producer must stop within the batch", lastRead, doc.docId);
+  }
+
+  @Test
+  public void testReaderFailure() throws Exception {
+    IOException failure = new IOException("injected read failure");
+    try (var buffers =
+        new ExportBuffers(
+            prototype(),
+            1,
+            () -> {
+              throw failure;
+            })) {
+      assertSame(failure, expectThrows(IOException.class, buffers::next).getCause());
+    }
+    try (var buffers = new ExportBuffers(prototype(), 1, () -> null)) {
+      assertTrue(
+          expectThrows(IOException.class, buffers::next).getMessage().contains("ended before"));
+    }
+  }
+
+  @Test
+  public void testFailureDiscardsQueuedBatches() throws Exception {
+    CountDownLatch firstInUse = new CountDownLatch(1);
+    AtomicReference<Thread> producer = new AtomicReference<>();
+    IOException failure = new IOException("failure after three batches");
+    SortDoc doc = prototype();
+    try (var buffers =
+        new ExportBuffers(
+            doc,
+            CAPACITY,
+            () -> {
+              if (++doc.docId == 0) producer.set(Thread.currentThread());
+              if (doc.docId == 3 * ExportBuffers.BATCH_SIZE) {
+                try {
+                  if (!firstInUse.await(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+                    throw new IOException("Consumer did not take the first batch");
+                  }
+                } catch (InterruptedException e) {
+                  Thread.currentThread().interrupt();
+                  throw new IOException(e);
+                }
+                throw failure;
+              }
+              return doc;
+            })) {
+      assertEquals(0, buffers.next().docId);
+      firstInUse.countDown();
+      assertTrue(
+          "Producer did not finish", producer.get().join(Duration.ofMillis(PRODUCER_TIMEOUT_MS)));
+      for (int i = 1; i < ExportBuffers.BATCH_SIZE; i++) assertEquals(i, buffers.next().docId);
+      assertSame(failure, expectThrows(IOException.class, buffers::next).getCause());
+    }
+  }
+
+  @Test
+  public void testInterruptedConsumer() throws Exception {
+    try (var buffers = new ExportBuffers(prototype(), CAPACITY + 1, TestExportBuffers::prototype)) {
+      Thread.currentThread().interrupt();
+      try {
+        expectThrows(IOException.class, buffers::next);
+        assertTrue(Thread.currentThread().isInterrupted());
+      } finally {
+        Thread.interrupted();
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+title: >
+  Use smaller, reusable batches for /export so slow clients and streaming expressions
+  can pause without hitting the buffer exchange timeout. The solr.exportbuffers.exchange.timeout.sec
+  system property no longer has any effect. If reading the sorted documents fails, /export now
+  reports the error in an EXCEPTION document instead of truncating the response.
+type: changed
+authors:
+  - name: Andrzej Białecki
+links:
+  - name: SOLR-17430
+    url: https://issues.apache.org/jira/browse/SOLR-17430

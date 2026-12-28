@@ -43,8 +43,13 @@ You can use `/export` to make requests to export the result set of a query.
 All queries must include `sort` and `fl` parameters, or the query will return an error.
 Filter queries are also supported.
 
-An optional parameter `batchSize` determines the size of the internal buffers for partial results.
-The default value is `30000` but users may want to specify smaller values to limit the memory use (at the cost of degraded performance) or higher values to improve export performance (the relationship is not linear and larger values don't bring proportionally larger performance increases).
+The export handler passes sorted documents to the response writer in batches of up to 4,096 documents.
+Each request reuses at most 15 batches.
+When all batches are in use, the reader waits for the writer to release one.
+The `batchSize` request parameter has no effect.
+
+If reading the sorted documents fails, the last entry in `docs` contains an `EXCEPTION` field with the error message.
+The HTTP status can still be 200, so clients must check for this field to detect incomplete results.
 
 An optional parameter `includeStoredFields` (default `false`) enables exporting fields that only have stored values (no docValues).
 When set to `true`, fields without docValues but with stored values can be included in the field list (`fl`).

@@ -18,7 +18,11 @@ package org.apache.solr.handler.export;
 
 import com.carrotsearch.randomizedtesting.annotations.TimeoutSuite;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -29,19 +33,32 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import org.apache.commons.io.function.IOConsumer;
 import org.apache.lucene.tests.util.TestUtil;
 import org.apache.lucene.tests.util.TimeUnits;
 import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.client.solrj.io.Tuple;
+import org.apache.solr.client.solrj.io.stream.StreamContext;
+import org.apache.solr.client.solrj.io.stream.TupleStream;
+import org.apache.solr.client.solrj.io.stream.expr.StreamExpression;
+import org.apache.solr.client.solrj.io.stream.expr.StreamFactory;
+import org.apache.solr.common.MapWriter;
 import org.apache.solr.common.SolrInputDocument;
+import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.StreamParams;
 import org.apache.solr.common.util.SuppressForbidden;
 import org.apache.solr.common.util.Utils;
+import org.apache.solr.handler.ExportHandler;
+import org.apache.solr.handler.export.ExportWriter.MergeIterator;
 import org.apache.solr.index.LogDocMergePolicyFactory;
 import org.apache.solr.request.SolrQueryRequest;
+import org.apache.solr.request.SolrRequestInfo;
+import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.schema.SchemaField;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
+import org.mockito.Mockito;
 
 // Slow in nightly runs.
 @TimeoutSuite(millis = 10 * TimeUnits.MINUTE)
@@ -1896,5 +1913,200 @@ public class TestExportWriter extends SolrTestCaseJ4 {
     assertJsonEquals(
         resp,
         "{\"responseHeader\":{\"status\":0},\"response\":{\"numFound\":1,\"docs\":[{\"id\":\"1\",\"group_s_dv\":\"A\",\"intdv\":10}]}}");
+  }
+
+  @Test
+  public void testReaderFailureReachesClient() throws Exception {
+    assumeWorkingMockito();
+    IOException failure = new IOException("injected export failure");
+    MergeIterator iterator = Mockito.mock(MergeIterator.class);
+    Mockito.when(iterator.next()).thenThrow(failure);
+    IOConsumer<ExportWriter> inject =
+        writer ->
+            Mockito.doReturn(iterator)
+                .when(writer)
+                .getMergeIterator(Mockito.any(), Mockito.any(), Mockito.any());
+    for (boolean expression : new boolean[] {false, true}) {
+      String response = export(expression, inject);
+      var docs = mapper.readTree(response).get("response").get("docs");
+      assertEquals(response, 1, docs.size());
+      String message = docs.get(0).get(StreamParams.EXCEPTION).asText();
+      assertTrue(response, message.contains(failure.getMessage()));
+    }
+  }
+
+  @Test
+  public void testFailureWithoutMessageReachesClient() throws Exception {
+    assumeWorkingMockito();
+    TupleStream stream = Mockito.mock(TupleStream.class);
+    Mockito.when(stream.read()).thenThrow(new IllegalStateException());
+    String response = exportExpression(stream);
+    assertTrue(response, response.contains(IllegalStateException.class.getName()));
+  }
+
+  @Test
+  public void testFieldReadEofIsNotAClientDisconnect() throws Exception {
+    assumeWorkingMockito();
+    EOFException failure = new EOFException("read past end of doc values");
+    FieldWriter field = Mockito.mock(FieldWriter.class);
+    Mockito.doNothing()
+        .doThrow(failure)
+        .when(field)
+        .write(Mockito.any(), Mockito.any(), Mockito.any());
+    IOException thrown =
+        expectThrows(
+            IOException.class,
+            () ->
+                export(
+                    false,
+                    writer ->
+                        Mockito.doReturn(List.of(field))
+                            .when(writer)
+                            .getFieldWriters(Mockito.any(), Mockito.any())));
+    assertSame(failure, thrown.getCause());
+  }
+
+  @Test
+  public void testClientDisconnect() throws Exception {
+    assumeWorkingMockito();
+    OutputStream sink = disconnectedSink();
+    FieldWriter field = Mockito.mock(FieldWriter.class);
+    Mockito.doAnswer(
+            call -> {
+              MapWriter.EntryWriter out = call.getArgument(2);
+              out.put("large", "x".repeat(65536));
+              return null;
+            })
+        .when(field)
+        .write(Mockito.any(), Mockito.any(), Mockito.any());
+    export(
+        false,
+        writer ->
+            Mockito.doReturn(List.of(field))
+                .when(writer)
+                .getFieldWriters(Mockito.any(), Mockito.any()),
+        sink);
+    Mockito.verify(field, Mockito.times(1)).write(Mockito.any(), Mockito.any(), Mockito.any());
+  }
+
+  @Test
+  public void testClientDisconnectDuringExpression() throws Exception {
+    assumeWorkingMockito();
+    OutputStream sink = disconnectedSink();
+    TupleStream stream = Mockito.mock(TupleStream.class);
+    Mockito.when(stream.read()).thenReturn(new Tuple("large", "x".repeat(65536)));
+    export(true, useStream(stream), sink);
+    Mockito.verify(stream, Mockito.times(1)).read();
+    Mockito.verify(stream).close();
+  }
+
+  @Test
+  public void testClientDisconnectDuringErrorResponse() throws Exception {
+    assumeWorkingMockito();
+    OutputStream sink = disconnectedSink();
+    export(false, writer -> writer.res.setException(new IOException("x".repeat(65536))), sink);
+    Mockito.verify(sink, Mockito.atLeastOnce())
+        .write(Mockito.any(byte[].class), Mockito.anyInt(), Mockito.anyInt());
+  }
+
+  private static OutputStream disconnectedSink() throws IOException {
+    OutputStream sink = Mockito.mock(OutputStream.class);
+    Mockito.doThrow(new EOFException("client disconnected"))
+        .when(sink)
+        .write(Mockito.any(byte[].class), Mockito.anyInt(), Mockito.anyInt());
+    return sink;
+  }
+
+  @Test
+  public void testFailedOpenPreservesOriginalError() throws Exception {
+    assumeWorkingMockito();
+    TupleStream stream = Mockito.mock(TupleStream.class);
+    IOException failure = new IOException("cannot open expression");
+    Mockito.doThrow(failure).when(stream).open();
+    Mockito.doThrow(new NullPointerException("partially initialized")).when(stream).close();
+    String response = exportExpression(stream);
+    assertTrue(response, response.contains("EXCEPTION") && response.contains(failure.getMessage()));
+    assertEquals(1, failure.getSuppressed().length);
+  }
+
+  @Test
+  public void testInterruptedExpression() throws Exception {
+    assumeWorkingMockito();
+    TupleStream stream = Mockito.mock(TupleStream.class);
+    Mockito.when(stream.read())
+        .thenAnswer(
+            call -> {
+              Thread.currentThread().interrupt();
+              return new Tuple("id", "1");
+            })
+        .thenReturn(Tuple.EOF());
+    try {
+      String response = exportExpression(stream);
+      assertTrue(
+          response,
+          response.contains("EXCEPTION") && response.contains("Export expression interrupted"));
+      assertTrue(Thread.currentThread().isInterrupted());
+    } finally {
+      Thread.interrupted();
+    }
+    Mockito.verify(stream).close();
+  }
+
+  @Test
+  public void testExpressionStopsBeforeReadingInput() throws Exception {
+    assumeWorkingMockito();
+    createLargeIndex();
+    TupleStream stream = Mockito.mock(TupleStream.class);
+    Mockito.when(stream.read()).thenReturn(Tuple.EOF());
+    String response = exportExpression(stream);
+    var result = mapper.readTree(response).get("response");
+    assertTrue(
+        result.get("numFound").asInt() > ExportBuffers.MAX_BATCHES * ExportBuffers.BATCH_SIZE);
+    assertTrue(result.get("docs").isEmpty());
+    Mockito.verify(stream).close();
+  }
+
+  private String exportExpression(TupleStream stream) throws Exception {
+    return export(true, useStream(stream));
+  }
+
+  private static IOConsumer<ExportWriter> useStream(TupleStream stream) throws IOException {
+    StreamFactory factory = Mockito.mock(StreamFactory.class);
+    Mockito.when(factory.clone()).thenReturn(factory);
+    Mockito.when(factory.constructStream(Mockito.any(StreamExpression.class))).thenReturn(stream);
+    return writer -> writer.initialStreamContext.setStreamFactory(factory);
+  }
+
+  private String export(boolean expression, IOConsumer<ExportWriter> configure) throws Exception {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    export(expression, configure, out);
+    return out.toString(StandardCharsets.UTF_8);
+  }
+
+  private void export(boolean expression, IOConsumer<ExportWriter> configure, OutputStream out)
+      throws Exception {
+    assertU(adoc("id", "1", "intdv", "1"));
+    assertU(adoc("id", "2", "intdv", "2"));
+    assertU(commit());
+    try (SolrQueryRequest request =
+        req("q", "*:*", "qt", "/export", "fl", "id", "sort", "intdv asc")) {
+      if (expression)
+        request.setParams(
+            new ModifiableSolrParams(request.getParams()).set(StreamParams.EXPR, "input()"));
+      SolrQueryResponse response = new SolrQueryResponse();
+      SolrRequestInfo.setRequestInfo(new SolrRequestInfo(request, response));
+      try {
+        h.getCore().execute(h.getCore().getRequestHandler("/export"), request, response);
+        StreamContext context = new StreamContext();
+        context.setStreamFactory(new ExportHandler.ExportHandlerStreamFactory());
+        try (ExportWriter writer =
+            Mockito.spy(new ExportWriter(request, response, "json", context, null, null))) {
+          configure.accept(writer);
+          writer.write(out);
+        }
+      } finally {
+        SolrRequestInfo.clearRequestInfo();
+      }
+    }
   }
 }

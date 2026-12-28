@@ -186,7 +186,7 @@ public class ExportVariants {
 
     /** Establish the expected production response outside the timed operation. */
     void reference() throws Exception {
-      prepareExport(Variant.DOUBLE_BUFFER);
+      prepareExport(Variant.PRODUCTION);
       try {
         CountingOutputStream reference = write(OutputStream.nullOutputStream());
         expectedBytes = reference.count;
@@ -242,14 +242,20 @@ public class ExportVariants {
       params.set(CommonParams.FL, workload.fl);
       params.set(CommonParams.WT, CommonParams.JAVABIN);
       request = new SolrQueryRequestBase(core, params);
-      SolrQueryResponse response = new SolrQueryResponse();
-      SolrRequestInfo.setRequestInfo(new SolrRequestInfo(request, response));
-      core.execute(core.getRequestHandler("/export"), request, response);
-      if (response.getException() != null) {
-        throw response.getException();
+      try {
+        SolrQueryResponse response = new SolrQueryResponse();
+        SolrRequestInfo.setRequestInfo(new SolrRequestInfo(request, response));
+        core.execute(core.getRequestHandler("/export"), request, response);
+        if (response.getException() != null) {
+          throw response.getException();
+        }
+        ExportWriter prepared = (ExportWriter) response.getValues().get("filestream");
+        writer = new ExportVariantWriter(prepared, CommonParams.JAVABIN, selected);
+      } catch (Throwable t) {
+        // JMH and reference() only call finishExport() after a successful preparation.
+        finishExport();
+        throw t;
       }
-      ExportWriter prepared = (ExportWriter) response.getValues().get("filestream");
-      writer = new ExportVariantWriter(prepared, CommonParams.JAVABIN, selected);
     }
 
     @TearDown(Level.Invocation)
