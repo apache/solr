@@ -659,7 +659,9 @@ public class LeaderReplayReadinessTest extends SolrCloudTestCase {
   }
 
   private void stopNode(JettySolrRunner jetty, String nodeName) throws Exception {
-    log.info("Stopping node {} at {}", nodeName, jetty.getBaseUrl());
+    if (log.isInfoEnabled()) {
+      log.info("Stopping node {} at {}", nodeName, jetty.getBaseUrl());
+    }
     jetty.stop();
     cluster.waitForJettyToStop(jetty);
   }
@@ -1621,7 +1623,9 @@ public class LeaderReplayReadinessTest extends SolrCloudTestCase {
     event.put("timeNanos", System.nanoTime());
     event.put("thread", Thread.currentThread().getName());
     event.putAll(fields);
-    log.info("DIAGNOSTIC_EVENT {}", Utils.toJSONString(event));
+    if (log.isInfoEnabled()) {
+      log.info("DIAGNOSTIC_EVENT {}", Utils.toJSONString(event));
+    }
   }
 
   private static Map<String, Object> mapOf(Object... keyValues) {
