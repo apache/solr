@@ -414,16 +414,40 @@ api/collections/<collection>/config
 +
 Paramset: `_CONFIG`
 
-Dump:: Echo the request contents back to the client.
-This handler must have a collection name in the path to the endpoint.
+Dump:: Echo the effective request parameters, content streams and request context.
 +
+[tabs#debug-dump-endpoint]
+======
+V1 API::
++
+====
 [source,bash]
 ----
 solr/<collection>/debug/dump
 ----
+====
+
+V2 API::
 +
-The v2 API also supports GET, POST and PUT requests to `api/collections/<collection>/debug`
-or `api/cores/<core>/debug`.
+====
+Use GET, POST or PUT with either a collection or a core.
+
+[source,bash]
+----
+api/collections/<collection>/debug
+api/cores/<core>/debug
+----
+
+For example, `?probe=one&probe=two&param=probe` returns a single `probe` entry in `params` with both values in order.
+
+The implicit handler provides these routes.
+If you replace it, the routes require the standard `solr.DumpRequestHandler` at `/debug/dump` with eager loading and v2 enabled.
+A handler configured with `startup="lazy"` can still serve its explicitly registered legacy v2 path.
+
+If you use custom authorization rules, review access to `/debug` separately.
+An exact path rule for `/debug/dump` does not cover `/debug`.
+====
+======
 +
 Paramset: `_DEBUG_DUMP`
 

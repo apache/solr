@@ -18,6 +18,8 @@ package org.apache.solr.handler.admin.api;
 
 import static org.apache.solr.core.CoreContainer.ALLOW_PATHS_SYSPROP;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -33,6 +35,7 @@ import org.apache.solr.client.solrj.response.JavaBinResponseParser;
 import org.apache.solr.client.solrj.response.XMLResponseParser;
 import org.apache.solr.client.solrj.response.json.JsonMapResponseParser;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.util.EnvUtils;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.core.PluginInfo;
 import org.apache.solr.handler.DumpRequestHandler;
@@ -47,79 +50,137 @@ public class DebugDumpAPITest extends SolrTestCase {
   private static final String CORE_NAME = "debugDumpCore";
   private static final String DISABLED_CORE_NAME = "debugDumpDisabledCore";
   private static final String V2_ONLY_CORE_NAME = "debugDumpV2OnlyCore";
+  private static final String LAZY_CORE_NAME = "debugDumpLazyCore";
 
   @ClassRule public static final SolrJettyTestRule solrTestRule = new SolrJettyTestRule();
 
   @BeforeClass
   public static void setupSolr() throws Exception {
     Path configs = createTempDir("debugDumpConfig");
-    Path configSet = configs.resolve("enabled");
-    Path disabledConfigSet = configs.resolve("disabled");
-    Path v2OnlyConfigSet = configs.resolve("v2only");
-    System.setProperty(ALLOW_PATHS_SYSPROP, configs.toAbsolutePath().toString());
+    EnvUtils.setProperty(ALLOW_PATHS_SYSPROP, configs.toAbsolutePath().toString());
     solrTestRule.startSolr(createTempDir());
+    createCore(configs, CORE_NAME, "");
+    createCore(
+        configs,
+        DISABLED_CORE_NAME,
+        """
+        <requestHandler name="/debug/dump" class="solr.NoOpRequestHandler"/>
+        <requestHandler name="/another-dump" class="solr.DumpRequestHandler" registerPath="/solr,/v2"/>
+        """);
+    createCore(
+        configs,
+        V2_ONLY_CORE_NAME,
+        """
+        <requestHandler name="/debug/dump" class="solr.DumpRequestHandler" registerPath="/v2">
+          <lst name="defaults">
+            <arr name="source"><str>configured</str><str>default</str></arr>
+          </lst>
+          <lst name="appends"><str name="probe">appended</str></lst>
+          <lst name="invariants"><str name="fixed">invariant</str></lst>
+        </requestHandler>
+        """);
+    createCore(
+        configs,
+        LAZY_CORE_NAME,
+        """
+        <requestHandler name="/debug/dump" class="solr.DumpRequestHandler" registerPath="/v2" startup="lazy"/>
+        """);
+  }
+
+  private static void createCore(Path configs, String name, String handlers) throws Exception {
+    Path configSet = configs.resolve(name);
     PathUtils.copyDirectory(ExternalPaths.DEFAULT_CONFIGSET, configSet);
-    PathUtils.copyDirectory(ExternalPaths.DEFAULT_CONFIGSET, disabledConfigSet);
-    PathUtils.copyDirectory(ExternalPaths.DEFAULT_CONFIGSET, v2OnlyConfigSet);
-    Path solrConfig = disabledConfigSet.resolve("solrconfig.xml");
-    String xml = Files.readString(solrConfig);
-    assertTrue(xml.contains("</config>"));
-    Files.writeString(
-        solrConfig,
-        xml.replace(
-            "</config>",
-            "<requestHandler name=\"/debug/dump\" class=\"solr.NoOpRequestHandler\"/>"
-                + "<requestHandler name=\"/another-dump\" class=\"solr.DumpRequestHandler\""
-                + " registerPath=\"/solr,/v2\"/></config>"));
-    Path v2OnlyConfig = v2OnlyConfigSet.resolve("solrconfig.xml");
-    String v2OnlyXml = Files.readString(v2OnlyConfig);
-    assertTrue(v2OnlyXml.contains("</config>"));
-    Files.writeString(
-        v2OnlyConfig,
-        v2OnlyXml.replace(
-            "</config>",
-            "<requestHandler name=\"/debug/dump\" class=\"solr.DumpRequestHandler\""
-                + " registerPath=\"/v2\"/></config>"));
-    solrTestRule.newCollection(CORE_NAME).withConfigSet(configSet).create();
-    solrTestRule.newCollection(DISABLED_CORE_NAME).withConfigSet(disabledConfigSet).create();
-    solrTestRule.newCollection(V2_ONLY_CORE_NAME).withConfigSet(v2OnlyConfigSet).create();
+    if (CORE_NAME.equals(name)) {
+      Files.writeString(
+          configSet.resolve("params.json"),
+          """
+          {"params":{"_DEBUG_DUMP":{"fromParamSet":"implicit"}}}
+          """);
+    }
+    if (!handlers.isEmpty()) {
+      Path solrConfig = configSet.resolve("solrconfig.xml");
+      String xml = Files.readString(solrConfig);
+      assertTrue(xml.contains("</config>"));
+      Files.writeString(solrConfig, xml.replace("</config>", handlers + "</config>"));
+    }
+    solrTestRule.newCollection(name).withConfigSet(configSet).create();
   }
 
   @Test
   public void testGetEchoesQueryParameters() throws Exception {
-    ModifiableSolrParams params = new ModifiableSolrParams();
+    var params = new ModifiableSolrParams();
     params.add("probe", "one", "two");
+    params.set("getdefaults", true);
     var request =
         new V2Request.Builder("/cores/" + CORE_NAME + "/debug").withParams(params).GET().build();
     request.setResponseParser(new JsonMapResponseParser());
     var response = request.process(solrTestRule.getSolrClient(CORE_NAME)).getResponse();
-    assertTrue(response.get("params") instanceof Map);
     assertEquals(List.of("one", "two"), ((Map<?, ?>) response.get("params")).get("probe"));
+    assertEquals("explicit", ((Map<?, ?>) response.get("getdefaults")).get("echoParams"));
     assertNotNull(response.get("context"));
   }
 
   @Test
-  public void testXmlAndJavaBinPreserveRepeatedNamedListEntries() throws Exception {
-    for (var parser : List.of(new XMLResponseParser(), new JavaBinResponseParser())) {
-      ModifiableSolrParams params = new ModifiableSolrParams();
+  public void testRequestedParameterKeepsAllValuesUnderOneKey() throws Exception {
+    for (var parser :
+        List.of(
+            new JsonMapResponseParser(), new XMLResponseParser(), new JavaBinResponseParser())) {
+      var params = new ModifiableSolrParams();
       params.add("probe", "one", "two");
-      params.add("param", "probe");
+      params.add("param", "probe", "probe", "source");
+      params.set("fixed", "ignored");
       var request =
-          new V2Request.Builder("/cores/" + CORE_NAME + "/debug").withParams(params).GET().build();
-      request.setResponseParser(parser);
-      var response = request.process(solrTestRule.getSolrClient(CORE_NAME)).getResponse();
-      assertTrue(response.get("params") instanceof NamedList<?>);
-      var dumpedParams = (NamedList<?>) response.get("params");
-      assertEquals(2, dumpedParams.getAll("probe").size());
+          new V2Request.Builder("/cores/" + V2_ONLY_CORE_NAME + "/debug")
+              .withParams(params)
+              .withResponseParser(parser)
+              .GET()
+              .build();
+      var response = request.process(solrTestRule.getSolrClient(V2_ONLY_CORE_NAME)).getResponse();
+      Object dumped = response.get("params");
+      if (!(parser instanceof JsonMapResponseParser)) {
+        var named = (NamedList<?>) dumped;
+        assertEquals(1, named.getAll("probe").size());
+        assertEquals(1, named.getAll("source").size());
+        assertEquals(List.of("one", "two", "appended"), named.get("probe"));
+        assertEquals(List.of("configured", "default"), named.get("source"));
+        assertEquals("invariant", named.get("fixed"));
+      } else {
+        var map = (Map<?, ?>) dumped;
+        assertEquals(List.of("one", "two", "appended"), map.get("probe"));
+        assertEquals(List.of("configured", "default"), map.get("source"));
+        assertEquals("invariant", map.get("fixed"));
+      }
     }
   }
 
   @Test
   public void testGeneratedSolrJRequestReturnsDumpFields() throws Exception {
     var request = new CoresApi.DumpRequest(IndexType.CORE, CORE_NAME);
+    request.setInitArgs(true);
     var response = request.process(solrTestRule.getSolrClient(CORE_NAME));
-    assertTrue(response.unknownProperties().get("params") instanceof Map);
+    var params = (Map<?, ?>) response.unknownProperties().get("params");
+    assertEquals("implicit", params.get("fromParamSet"));
+    assertTrue(response.unknownProperties().get("initArgs") instanceof Map);
     assertTrue(response.unknownProperties().get("context") instanceof Map);
+  }
+
+  @Test
+  public void testGeneratedSolrJBodyRequests() throws Exception {
+    String payload = "debug body";
+    byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
+    var client = solrTestRule.getSolrClient(CORE_NAME);
+    var post =
+        new CoresApi.DumpPostRequest(IndexType.CORE, CORE_NAME, new ByteArrayInputStream(bytes));
+    var put =
+        new CoresApi.DumpPutRequest(IndexType.CORE, CORE_NAME, new ByteArrayInputStream(bytes));
+    assertStream(payload, post.process(client).unknownProperties().get("streams"));
+    assertStream(payload, put.process(client).unknownProperties().get("streams"));
+  }
+
+  private static void assertStream(String payload, Object value) {
+    var streams = (List<?>) value;
+    assertEquals(1, streams.size());
+    assertEquals(payload, ((Map<?, ?>) streams.getFirst()).get("stream"));
   }
 
   @Test
@@ -133,21 +194,20 @@ public class DebugDumpAPITest extends SolrTestCase {
               .build();
       request.setResponseParser(new JsonMapResponseParser());
       var response = request.process(solrTestRule.getSolrClient(CORE_NAME)).getResponse();
-      assertTrue(response.get("streams") instanceof List);
-      var streams = (List<?>) response.get("streams");
-      assertEquals(1, streams.size());
-      assertTrue(streams.getFirst() instanceof Map);
-      assertEquals(payload, ((Map<?, ?>) streams.getFirst()).get("stream"));
+      assertStream(payload, response.get("streams"));
     }
   }
 
   @Test
   public void testDisabledHandlerIsNotReenabledByAnotherInstance() {
-    var request = new V2Request.Builder("/cores/" + DISABLED_CORE_NAME + "/debug").GET().build();
+    assertMissingDebugRoute(DISABLED_CORE_NAME);
+  }
+
+  private static void assertMissingDebugRoute(String core) {
+    var request = new V2Request.Builder("/cores/" + core + "/debug").GET().build();
     RemoteSolrException error =
         expectThrows(
-            RemoteSolrException.class,
-            () -> request.process(solrTestRule.getSolrClient(DISABLED_CORE_NAME)));
+            RemoteSolrException.class, () -> request.process(solrTestRule.getSolrClient(core)));
     assertEquals(404, error.code());
   }
 
@@ -188,15 +248,36 @@ public class DebugDumpAPITest extends SolrTestCase {
   }
 
   @Test
-  public void testExplicitV2RegistrationRetainsLegacyApi() {
-    var handler = new DumpRequestHandler();
+  public void testSubclassDoesNotInheritFixedRoute() {
+    var handler = new DumpRequestHandler() {};
     handler.setPluginInfo(
         new PluginInfo(
             "requestHandler",
-            Map.of(
-                "name", "/debug/dump",
-                "class", "solr.DumpRequestHandler",
-                "registerPath", "/solr,/v2")));
-    assertFalse(handler.getApis().isEmpty());
+            Map.of("name", "/debug/dump", "class", handler.getClass().getName())));
+    assertFalse(handler.registerV2());
+    assertTrue(handler.getJerseyResources().isEmpty());
+  }
+
+  @Test
+  public void testExplicitV2RegistrationRetainsLegacyApi() throws Exception {
+    var params = legacyDump(V2_ONLY_CORE_NAME);
+    assertEquals("invariant", params.get("fixed"));
+  }
+
+  @Test
+  public void testLazyRegistrationKeepsOnlyLegacyPath() throws Exception {
+    assertMissingDebugRoute(LAZY_CORE_NAME);
+    assertNotNull(legacyDump(LAZY_CORE_NAME));
+    assertMissingDebugRoute(LAZY_CORE_NAME);
+  }
+
+  private static Map<?, ?> legacyDump(String core) throws Exception {
+    var request =
+        new V2Request.Builder("/cores/" + core + "/debug/dump")
+            .withResponseParser(new JsonMapResponseParser())
+            .GET()
+            .build();
+    return (Map<?, ?>)
+        request.process(solrTestRule.getSolrClient(core)).getResponse().get("params");
   }
 }
