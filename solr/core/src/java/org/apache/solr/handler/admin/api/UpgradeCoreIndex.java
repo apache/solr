@@ -169,6 +169,7 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
       String coreName, UpgradeCoreIndexRequestBody requestBody, UpgradeCoreIndexResponse response) {
 
     try (SolrCore core = coreContainer.getCore(coreName)) {
+      ensureCoreExists(core, coreName);
       if (Boolean.TRUE.equals(requestBody.checkOnly)) {
         return performCheckOnly(core, response);
       }
@@ -194,6 +195,12 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
       }
     } catch (IOException e) {
       throw new CoreAdminAPIBaseException(e);
+    }
+  }
+
+  private static void ensureCoreExists(SolrCore core, String coreName) {
+    if (core == null) {
+      throw new SolrException(BAD_REQUEST, "Core '" + coreName + "' not found");
     }
   }
 
@@ -474,9 +481,7 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
    */
   public boolean setLatestVersionMergePolicy(String coreName, boolean enable) throws IOException {
     try (SolrCore core = coreContainer.getCore(coreName)) {
-      if (core == null) {
-        throw new SolrException(BAD_REQUEST, "Core '" + coreName + "' not found");
-      }
+      ensureCoreExists(core, coreName);
       ensureReplicaCanReindex(core);
       final boolean upgradeRunning =
           RUNNING_UPGRADES.computeIfPresent(core.getSolrCoreState(), (k, remove) -> !enable)
