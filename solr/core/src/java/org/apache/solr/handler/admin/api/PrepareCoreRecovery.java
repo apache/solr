@@ -150,7 +150,7 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
   }
 
   private static WaitResult requireV1Target(SolrCore core, String coreName, Boolean onlyIfLeader) {
-    // V1 throws from the watcher itself, including when it is called with the cached state.
+    // Throws from inside the watcher, including on its first call with the cached state.
     final var target = checkTarget(core, onlyIfLeader);
     if (target == WaitResult.MISSING_CORE) {
       throw new SolrException(ErrorCode.BAD_REQUEST, "core not found: " + coreName);
@@ -207,7 +207,6 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
     Boolean checkLive = options.checkLive();
     Boolean onlyIfLeader = options.onlyIfLeader();
     Boolean onlyIfLeaderActive = options.onlyIfLeaderActive();
-    // Use the same leader conflict timeout for both APIs.
     int conflictWaitMs = coreContainer.getZkController().getLeaderConflictResolveWait();
     log.info(
         "Going to wait for coreNodeName: {}, state: {}, checkLive: {}, onlyIfLeader: {},"
@@ -318,7 +317,11 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
 
                 return false;
               });
-    } catch (TimeoutException | InterruptedException e) {
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new NotInClusterStateException(
+          ErrorCode.SERVER_ERROR, "Timeout waiting for collection state.");
+    } catch (TimeoutException e) {
       throw new NotInClusterStateException(
           ErrorCode.SERVER_ERROR, "Timeout waiting for collection state.");
     }

@@ -26,6 +26,7 @@ import jakarta.ws.rs.QueryParam;
 import org.apache.solr.client.api.model.AsyncJerseyResponse;
 import org.apache.solr.client.api.model.PrepareCoreRecoveryRequestBody;
 
+/** V2 API for waiting until a replica in a core's shard reaches a requested state. */
 @Path("/cores/{coreName}/prep-recovery")
 public interface PrepareCoreRecoveryApi {
   @POST

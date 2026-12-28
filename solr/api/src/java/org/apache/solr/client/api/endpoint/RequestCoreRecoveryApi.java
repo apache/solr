@@ -24,6 +24,7 @@ import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.QueryParam;
 import org.apache.solr.client.api.model.AsyncJerseyResponse;
 
+/** V2 API for asking a SolrCloud core to start recovery. */
 @Path("/cores/{coreName}/request-recovery")
 public interface RequestCoreRecoveryApi {
   @POST
