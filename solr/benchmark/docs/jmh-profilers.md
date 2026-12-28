@@ -193,10 +193,12 @@ you could also do something like settings=default or settings=profile.
 
 `ExportProfiler` records each measured export of `ExportVariants` with JFR. It adds the waiting time of
 the reading and the writing thread, and an estimate of the time each thread spends per stage, to the
-benchmark results. The thread that hardly waits is the one that limits the export.
+benchmark results. The thread that hardly waits is the one that limits the export. Stage times are
+based on samples and are not CPU time, so use several forks, check the number of samples, and compare
+total times without the profiler.
 
 ```Shell
-./jmh.sh ExportVariants -f 1 -prof org.apache.solr.bench.search.ExportProfiler -p variant=PRODUCTION,BATCH_4096_ADAPTIVE -p workload=RANDOM_SORT_7_FIELDS
+./jmh.sh ExportVariants -f 3 -prof org.apache.solr.bench.search.ExportProfiler -p variant=PRODUCTION,BATCH_4096_ADAPTIVE -p workload=RANDOM_SORT_7_FIELDS
 ```
 
 `BATCH_4096_ADAPTIVE` is an experimental variant that reads the `fl` values of a batch in index order.

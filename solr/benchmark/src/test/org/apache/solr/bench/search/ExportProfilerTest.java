@@ -16,11 +16,18 @@
  */
 package org.apache.solr.bench.search;
 
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.apache.solr.SolrTestCase;
+import org.apache.solr.bench.search.ExportProfiler.Activity;
 import org.apache.solr.bench.search.ExportProfiler.Role;
 import org.apache.solr.bench.search.ExportProfiler.Stage;
 import org.junit.Test;
+import org.openjdk.jmh.results.Result;
+import org.openjdk.jmh.results.ScalarResult;
 
 /** Checks how sampled stack traces are assigned to export threads and stages. */
 public class ExportProfilerTest extends SolrTestCase {
@@ -51,6 +58,38 @@ public class ExportProfilerTest extends SolrTestCase {
         Stage.of(List.of("LZ4.decompress", "BaseSortedDocValues.lookupOrd", "X.write")));
     assertEquals(Stage.CREATE_ITERATOR, Stage.of(List.of(numeric, docValues)));
     assertEquals(Stage.ADVANCE_ITERATOR, Stage.of(List.of(docValues, "LongFieldWriter.write")));
-    assertEquals(Stage.OTHER, Stage.of(List.of("JavaBinCodec.writeVal")));
+    String put = "JavaBinCodec$BinEntryWriter.put";
+    String write = "LongFieldWriter.write";
+    String load = "ExportVariantWriter.load";
+    assertEquals(Stage.ENCODE, Stage.of(List.of("FastOutputStream.write", put, write)));
+    assertEquals(Stage.OTHER, Stage.of(List.of(write, "ExportWriter.writeDoc", put)));
+    assertEquals(Stage.LOAD_BATCH, Stage.of(List.of("DualPivotQuicksort.sort", load, put)));
+    assertEquals(Stage.ADVANCE_ITERATOR, Stage.of(List.of(docValues, write, load, put)));
+  }
+
+  @Test
+  public void testReport() {
+    Activity activity = new Activity();
+    activity.addWait(Duration.ofMillis(20), List.of("Unsafe.park", "ArrayBlockingQueue.take"));
+    activity.addWait(Duration.ofMillis(5), List.of("LockSupport.parkNanos", "DiagnosticClient.x"));
+    Map<String, Double> results = report(activity);
+    // The time is reported without samples, but no stage can be estimated.
+    assertEquals(75, results.get("export.writer.running"), 0.001);
+    assertEquals(0, results.get("export.writer.running.encode"), 0.001);
+
+    for (int i = 0; i < 3; i++) activity.addSample(Stage.ENCODE);
+    activity.addSample(Stage.OTHER);
+    results = report(activity);
+    assertEquals(20, results.get("export.writer.waiting.queue"), 0.001);
+    assertEquals(5, results.get("export.writer.waiting.other"), 0.001);
+    assertEquals(4, results.get("export.writer.samples"), 0.001);
+    assertEquals(56.25, results.get("export.writer.running.encode"), 0.001);
+    assertEquals(0, results.get("export.writer.running.sort_heap"), 0.001);
+  }
+
+  private static Map<String, Double> report(Activity activity) {
+    List<ScalarResult> results = new ArrayList<>();
+    activity.report(Role.WRITER, 100, results);
+    return results.stream().collect(Collectors.toMap(Result::getLabel, Result::getScore));
   }
 }
