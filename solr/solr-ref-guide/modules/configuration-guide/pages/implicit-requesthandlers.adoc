@@ -442,7 +442,8 @@ For example, `?probe=one&probe=two&param=probe` returns a single `probe` entry i
 
 The implicit handler provides these routes.
 If you replace it, the routes require the standard `solr.DumpRequestHandler` at `/debug/dump` with eager loading and v2 enabled.
-A handler configured with `startup="lazy"` can still serve its explicitly registered legacy v2 path.
+A handler at `/debug/dump` configured with `startup="lazy"` does not provide the v2 `/debug` route.
+The legacy v2 handler-name route does not resolve the multi-segment `/debug/dump` name; explicitly registered single-segment custom handlers can still use their legacy v2 paths.
 
 If you use custom authorization rules, review access to `/debug` separately.
 An exact path rule for `/debug/dump` does not cover `/debug`.

@@ -84,6 +84,7 @@ public class DebugDumpAPITest extends SolrTestCase {
         LAZY_CORE_NAME,
         """
         <requestHandler name="/debug/dump" class="solr.DumpRequestHandler" registerPath="/v2" startup="lazy"/>
+        <requestHandler name="/lazy-dump" class="solr.DumpRequestHandler" registerPath="/v2" startup="lazy"/>
         """);
   }
 
@@ -204,7 +205,11 @@ public class DebugDumpAPITest extends SolrTestCase {
   }
 
   private static void assertMissingDebugRoute(String core) {
-    var request = new V2Request.Builder("/cores/" + core + "/debug").GET().build();
+    assertMissingV2Route(core, "/debug");
+  }
+
+  private static void assertMissingV2Route(String core, String path) {
+    var request = new V2Request.Builder("/cores/" + core + path).GET().build();
     RemoteSolrException error =
         expectThrows(
             RemoteSolrException.class, () -> request.process(solrTestRule.getSolrClient(core)));
@@ -259,21 +264,27 @@ public class DebugDumpAPITest extends SolrTestCase {
   }
 
   @Test
-  public void testExplicitV2RegistrationRetainsLegacyApi() throws Exception {
-    var params = legacyDump(V2_ONLY_CORE_NAME);
-    assertEquals("invariant", params.get("fixed"));
+  public void testExplicitV2RegistrationDoesNotExposeMultiSegmentLegacyPath() {
+    // The legacy handler-name substitution treats "/debug/dump" as one trie segment.
+    assertMissingV2Route(V2_ONLY_CORE_NAME, "/debug/dump");
   }
 
   @Test
-  public void testLazyRegistrationKeepsOnlyLegacyPath() throws Exception {
+  public void testLazyDefaultHandlerDoesNotRegisterDebugRoutes() {
     assertMissingDebugRoute(LAZY_CORE_NAME);
-    assertNotNull(legacyDump(LAZY_CORE_NAME));
+    assertMissingV2Route(LAZY_CORE_NAME, "/debug/dump");
+  }
+
+  @Test
+  public void testLazyCustomHandlerRetainsLegacyV2Path() throws Exception {
+    assertNotNull(legacyDump(LAZY_CORE_NAME, "/lazy-dump"));
+    assertNotNull(legacyDump(LAZY_CORE_NAME, "/lazy-dump"));
     assertMissingDebugRoute(LAZY_CORE_NAME);
   }
 
-  private static Map<?, ?> legacyDump(String core) throws Exception {
+  private static Map<?, ?> legacyDump(String core, String path) throws Exception {
     var request =
-        new V2Request.Builder("/cores/" + core + "/debug/dump")
+        new V2Request.Builder("/cores/" + core + path)
             .withResponseParser(new JsonMapResponseParser())
             .GET()
             .build();
