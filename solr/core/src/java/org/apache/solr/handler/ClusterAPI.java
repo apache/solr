@@ -85,23 +85,6 @@ public class ClusterAPI {
     }
   }
 
-  @EndPoint(method = GET, path = "/cluster/node-roles/role/{role}", permission = COLL_READ_PERM)
-  public void nodesWithRole(SolrQueryRequest req, SolrQueryResponse rsp) throws Exception {
-    String role = req.getPathTemplateValues().get("role");
-    rsp.add(
-        "node-roles",
-        Map.of(
-            role,
-            readRecursive(
-                ZkStateReader.NODE_ROLES + "/" + role,
-                collectionsHandler
-                    .getCoreContainer()
-                    .getZkController()
-                    .getSolrCloudManager()
-                    .getDistribStateManager(),
-                2)));
-  }
-
   @EndPoint(method = GET, path = "/cluster/node-roles/node/{node}", permission = COLL_READ_PERM)
   @SuppressWarnings("unchecked")
   public void rolesForNode(SolrQueryRequest req, SolrQueryResponse rsp) throws Exception {
@@ -127,26 +110,6 @@ public class ClusterAPI {
     for (String role : ret.keySet()) {
       rsp.add(role, ret.get(role));
     }
-  }
-
-  @EndPoint(
-      method = GET,
-      path = "/cluster/node-roles/role/{role}/{mode}",
-      permission = COLL_READ_PERM)
-  public void nodesWithRoleMode(SolrQueryRequest req, SolrQueryResponse rsp) throws Exception {
-    // Here, deal with raw strings instead of Role & Mode types so as to handle roles and modes
-    // that are not understood by this node (possibly during a rolling upgrade)
-    String roleStr = req.getPathTemplateValues().get("role");
-    String modeStr = req.getPathTemplateValues().get("mode");
-
-    List<String> nodes =
-        collectionsHandler
-            .getCoreContainer()
-            .getZkController()
-            .getSolrCloudManager()
-            .getDistribStateManager()
-            .listData(ZkStateReader.NODE_ROLES + "/" + roleStr + "/" + modeStr);
-    rsp.add("node-roles", Map.of(roleStr, Map.of(modeStr, nodes)));
   }
 
   public static List<String> getNodesByRole(

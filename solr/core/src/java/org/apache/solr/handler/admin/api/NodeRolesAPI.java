@@ -73,4 +73,31 @@ public class NodeRolesAPI extends AdminAPIBase implements NodeRolesApi {
     }
     return response;
   }
+
+  @Override
+  @PermissionName(COLL_READ_PERM)
+  public NodeRolesResponse listNodesForRole(String role) throws Exception {
+    final var response = instantiateJerseyResponse(NodeRolesResponse.class);
+    validateZooKeeperAwareCoreContainer(coreContainer);
+    final var zk = coreContainer.getZkController().getSolrCloudManager().getDistribStateManager();
+    final String rolePath = ZkStateReader.NODE_ROLES + "/" + role;
+    Map<String, List<String>> modes = new HashMap<>();
+    for (String mode : zk.listData(rolePath)) {
+      modes.put(mode, zk.listData(rolePath + "/" + mode));
+    }
+    response.nodeRoles = Map.of(role, modes);
+    return response;
+  }
+
+  @Override
+  @PermissionName(COLL_READ_PERM)
+  public NodeRolesResponse listNodesForRoleMode(String role, String mode) throws Exception {
+    // Other nodes may advertise roles or modes unknown to this node during a rolling upgrade.
+    final var response = instantiateJerseyResponse(NodeRolesResponse.class);
+    validateZooKeeperAwareCoreContainer(coreContainer);
+    final var zk = coreContainer.getZkController().getSolrCloudManager().getDistribStateManager();
+    List<String> nodes = zk.listData(ZkStateReader.NODE_ROLES + "/" + role + "/" + mode);
+    response.nodeRoles = Map.of(role, Map.of(mode, nodes));
+    return response;
+  }
 }

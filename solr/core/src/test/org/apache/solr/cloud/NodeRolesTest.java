@@ -60,12 +60,38 @@ public class NodeRolesTest extends SolrCloudTestCase {
       assertEquals(0, ((Number) raw._get("responseHeader/status")).intValue());
       assertEquals(Map.of(), raw._get("node-roles/" + role));
       assertEquals(Map.of(), new NodeRolesApi.ListNodeRoles().process(client).nodeRoles.get(role));
+      var rawRole =
+          new V2Request.Builder("/cluster/node-roles/role/" + role)
+              .GET()
+              .withResponseParser(new JsonMapResponseParser())
+              .build()
+              .process(client);
+      assertEquals(Map.of(), rawRole._get("node-roles/" + role));
+      assertEquals(
+          Map.of(role, Map.of()), new NodeRolesApi.ListNodesForRole(role).process(client).nodeRoles);
 
       zk.makePath(rolePath + "/" + mode + "/" + node, true);
       zk.makePath(rolePath + "/empty-mode", true);
       final var assignments = new NodeRolesApi.ListNodeRoles().process(client);
       assertEquals(
           Map.of(mode, List.of(node), "empty-mode", List.of()), assignments.nodeRoles.get(role));
+
+      final var byRole = new NodeRolesApi.ListNodesForRole(role).process(client);
+      assertEquals(
+          Map.of(role, Map.of(mode, List.of(node), "empty-mode", List.of())), byRole.nodeRoles);
+      final var byMode = new NodeRolesApi.ListNodesForRoleMode(role, mode).process(client);
+      assertEquals(Map.of(role, Map.of(mode, List.of(node))), byMode.nodeRoles);
+      final var emptyMode =
+          new NodeRolesApi.ListNodesForRoleMode(role, "empty-mode").process(client);
+      assertEquals(Map.of(role, Map.of("empty-mode", List.of())), emptyMode.nodeRoles);
+
+      final var byNode =
+          new V2Request.Builder("/cluster/node-roles/node/" + node)
+              .GET()
+              .withResponseParser(new JsonMapResponseParser())
+              .build()
+              .process(client);
+      assertEquals(mode, byNode._get(role));
 
       final var supported = new NodeRolesApi.ListSupportedNodeRoles().process(client);
       assertFalse(supported.supportedRoles.containsKey(role));

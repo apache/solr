@@ -27,6 +27,14 @@ For example, if you are currently using Solr 10.1, you should review changes mad
 
 == API Changes
 
+=== Filtered node-role lookups
+
+The v2 role lookup `GET /api/cluster/node-roles/role/{role}` returns an empty object for an existing role with no modes.
+Older servers can return an empty array for that role, which the generated clients cannot read.
+During a rolling upgrade, direct these requests to an upgraded node.
+Both the role and role/mode lookups return HTTP 400 in standalone mode instead of HTTP 500.
+See xref:deployment-guide:node-roles.adoc[Node Roles] for examples.
+
 === V2 alias and collection snapshot responses
 
 `GET /api/aliases` now returns an object for each alias, containing its `name`, a `collections` array, and a `properties` map.

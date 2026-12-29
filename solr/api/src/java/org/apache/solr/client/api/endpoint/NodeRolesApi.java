@@ -19,6 +19,7 @@ package org.apache.solr.client.api.endpoint;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
 import org.apache.solr.client.api.model.NodeRolesResponse;
 import org.apache.solr.client.api.model.SupportedNodeRolesResponse;
 
@@ -37,4 +38,19 @@ public interface NodeRolesApi {
       summary = "List the roles and modes supported by this Solr node.",
       tags = {"node-roles"})
   SupportedNodeRolesResponse listSupportedNodeRoles();
+
+  @GET
+  @Path("/role/{role}")
+  @Operation(
+      summary = "List node assignments for a role.",
+      tags = {"node-roles"})
+  NodeRolesResponse listNodesForRole(@PathParam("role") String role) throws Exception;
+
+  @GET
+  @Path("/role/{role}/{mode}")
+  @Operation(
+      summary = "List nodes for a role and mode.",
+      tags = {"node-roles"})
+  NodeRolesResponse listNodesForRoleMode(
+      @PathParam("role") String role, @PathParam("mode") String mode) throws Exception;
 }

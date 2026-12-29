@@ -60,4 +60,20 @@ public class ListClusterNodesStandaloneTest extends SolrTestCase {
         new NodeRolesApi.ListSupportedNodeRoles().process(solrTestRule.getAdminClient());
     assertTrue(supported.supportedRoles.get("data").modes.contains("on"));
   }
+
+  @Test
+  public void testFilteredNodeRolesRequireSolrCloud() {
+    final RemoteSolrException byRole =
+        expectThrows(
+            RemoteSolrException.class,
+            () -> new NodeRolesApi.ListNodesForRole("data").process(solrTestRule.getAdminClient()));
+    assertEquals(400, byRole.code());
+    final RemoteSolrException byMode =
+        expectThrows(
+            RemoteSolrException.class,
+            () ->
+                new NodeRolesApi.ListNodesForRoleMode("data", "on")
+                    .process(solrTestRule.getAdminClient()));
+    assertEquals(400, byMode.code());
+  }
 }
