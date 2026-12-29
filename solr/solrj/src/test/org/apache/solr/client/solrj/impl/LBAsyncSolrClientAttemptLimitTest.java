@@ -156,6 +156,24 @@ public class LBAsyncSolrClientAttemptLimitTest extends SolrTestCase {
   }
 
   @Test
+  public void testAsyncCoresOnSameNodeHaveSeparateAttempts() throws Exception {
+    String base = "http://one.invalid/solr";
+    List<Endpoint> cores = List.of(new Endpoint(base + "/", "a"), new Endpoint(base, "b"));
+    try (var transport = new HttpJdkSolrClient.Builder().build();
+        var client = new RecordingClient(transport)) {
+      client.fail(cores.get(0));
+      Rsp response =
+          client.requestAsync(new Req(new QueryRequest(), cores, 2)).get(1, TimeUnit.MINUTES);
+      assertEquals(base + "/b", response.getServer());
+      assertEquals(List.of(base + "/a", base + "/b"), client.urls);
+
+      client.urls.clear();
+      client.requestAsync(new Req(new QueryRequest(), cores, 1)).get(1, TimeUnit.MINUTES);
+      assertEquals(List.of(base + "/b"), client.urls);
+    }
+  }
+
+  @Test
   public void testAsyncNonPositiveLimitsDispatchNothing() throws Exception {
     try (var transport = new HttpJdkSolrClient.Builder().build();
         var client = new RecordingClient(transport)) {
@@ -213,7 +231,7 @@ public class LBAsyncSolrClientAttemptLimitTest extends SolrTestCase {
               ExecutionException.class,
               () ->
                   client
-                      .requestAsync(new Req(new QueryRequest(), ENDPOINTS, 3))
+                      .requestAsync(new Req(new QueryRequest(), ENDPOINTS, 1))
                       .get(1, TimeUnit.MINUTES));
       assertTrue(failure.getCause() instanceof SolrServerException);
       assertSame(processingLimit, failure.getCause());
@@ -282,6 +300,7 @@ public class LBAsyncSolrClientAttemptLimitTest extends SolrTestCase {
 
   private static class RecordingClient extends LBAsyncSolrClient {
     private final List<Endpoint> attempted = new ArrayList<>();
+    private final List<String> urls = new ArrayList<>();
     private final Map<Endpoint, Exception> failures = new HashMap<>();
     private final List<CompletableFuture<NamedList<Object>>> pending = new ArrayList<>();
     private boolean deferResponses;
@@ -308,6 +327,7 @@ public class LBAsyncSolrClientAttemptLimitTest extends SolrTestCase {
     @Override
     protected CompletableFuture<NamedList<Object>> requestAsyncWithUrl(
         SolrClient client, String baseUrl, SolrRequest<?> request) {
+      urls.add(baseUrl);
       Endpoint endpoint = Endpoint.from(baseUrl);
       attempted.add(endpoint);
       CompletableFuture<NamedList<Object>> response = new CompletableFuture<>();

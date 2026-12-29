@@ -87,6 +87,8 @@ public abstract class LBAsyncSolrClient extends LBSolrClient {
               try {
                 url = it.nextOrError(e);
               } catch (Throwable ex) {
+                // Expose the attempt count and cause on exhaustion. For other iterator failures,
+                // preserve the last endpoint error as the async caller's failure.
                 apiFuture.completeExceptionally(
                     ex instanceof AttemptLimitExceededException ? ex : e);
                 return;

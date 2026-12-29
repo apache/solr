@@ -27,7 +27,6 @@ import java.net.http.HttpConnectTimeoutException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -371,14 +370,10 @@ public abstract class LBSolrClient extends SolrClient {
       this.maxAttempts = maxAttempts;
     }
 
-    private void checkLimit(Exception previousEx) throws AttemptLimitExceededException {
+    private void recordAttempt(Exception previousEx) throws AttemptLimitExceededException {
       if (maxAttempts != null && count >= maxAttempts) {
         throw new AttemptLimitExceededException(count, maxAttempts, previousEx);
       }
-    }
-
-    private void recordAttempt(Exception previousEx) throws AttemptLimitExceededException {
-      checkLimit(previousEx);
       count++;
     }
   }
@@ -450,10 +445,6 @@ public abstract class LBSolrClient extends SolrClient {
     }
 
     public synchronized Endpoint nextOrError(Exception previousEx) throws SolrServerException {
-      String suffix = "";
-      if (previousEx == null) {
-        suffix = ":" + zombieServers.keySet();
-      }
       // Skipping check time exceeded for the first request
       // Ugly string based hack but no live servers message here is VERY misleading :(
       if ((previousEx != null
@@ -465,6 +456,7 @@ public abstract class LBSolrClient extends SolrClient {
             previousEx);
       }
       if (endpoint == null) {
+        String suffix = previousEx == null ? ":" + zombieServers.keySet() : "";
         throw new SolrServerException(
             "No live SolrServers available to handle this request" + suffix, previousEx);
       }
@@ -889,32 +881,33 @@ public abstract class LBSolrClient extends SolrClient {
     Exception ex = null;
     EndpointWrapper[] serverList = aliveServerList;
 
-    final int maxTries = serverList.length;
     final AttemptCounter attempts = new AttemptCounter(numServersToTry);
-    Map<String, EndpointWrapper> justFailed = null;
+    Set<String> failedUrls = null;
     if (ClientUtils.shouldApplyDefaultCollection(collection, request))
       collection = defaultCollection;
 
     boolean timeAllowedExceeded = false;
     long timeAllowedNano = getTimeAllowedInNanos(request);
     long timeOutTime = System.nanoTime() + timeAllowedNano;
-    for (int i = 0; i < maxTries; i++) {
+    // Each failed attempt consumes one distinct endpoint, even if we shrink the picker array.
+    for (int remaining = serverList.length; remaining > 0; remaining--) {
       timeAllowedExceeded = isTimeExceeded(timeAllowedNano, timeOutTime);
       if (timeAllowedExceeded) {
         break;
       }
 
+      attempts.recordAttempt(ex);
       EndpointWrapper wrapper = pickServer(serverList, request);
-      if (justFailed != null && justFailed.containsKey(wrapper.getEndpoint().toString())) {
-        final var failedServers = justFailed;
+      if (failedUrls != null && failedUrls.contains(wrapper.getEndpoint().toString())) {
+        // Preserve round-robin order until a concurrent request or custom picker repeats a choice.
+        final var excluded = failedUrls;
         serverList =
             Arrays.stream(serverList)
-                .filter(server -> !failedServers.containsKey(server.getEndpoint().toString()))
+                .filter(server -> !excluded.contains(server.getEndpoint().toString()))
                 .toArray(EndpointWrapper[]::new);
         wrapper = pickServer(serverList, request);
       }
       final var endpoint = wrapper.getEndpoint();
-      attempts.recordAttempt(ex);
       try {
         // Choose the endpoint's core/collection over any specified by the user
         final var effectiveCollection =
@@ -924,26 +917,20 @@ public abstract class LBSolrClient extends SolrClient {
         // Server is alive but the request was malformed or invalid
         throw e;
       } catch (SolrServerException e) {
-        if (e.getRootCause() instanceof IOException) {
-          ex = e;
-          makeServerAZombie(wrapper);
-          if (justFailed == null) {
-            justFailed = new HashMap<>();
-          }
-          justFailed.put(endpoint.toString(), wrapper);
-        } else {
+        if (!(e.getRootCause() instanceof IOException)) {
           throw e;
         }
+        ex = e;
       } catch (IOException e) {
         ex = e;
-        makeServerAZombie(wrapper);
-        if (justFailed == null) {
-          justFailed = new HashMap<>();
-        }
-        justFailed.put(endpoint.toString(), wrapper);
       } catch (Exception e) {
         throw new SolrServerException(e);
       }
+      makeServerAZombie(wrapper);
+      if (failedUrls == null) {
+        failedUrls = new HashSet<>();
+      }
+      failedUrls.add(endpoint.toString());
     }
 
     // try other standard servers that we didn't try just now
@@ -954,11 +941,11 @@ public abstract class LBSolrClient extends SolrClient {
         break;
       }
 
-      // Do not try this server if it was just tried, or if it is not in this client's list of
-      // servers
-      if (!allServers.containsKey(wrapper.getEndpoint().toString())
-          || (justFailed != null && justFailed.containsKey(wrapper.getEndpoint().toString())))
+      // A configured endpoint that was already dead may still be eligible for fallback.
+      String url = endpoint.toString();
+      if (!allServers.containsKey(url) || (failedUrls != null && failedUrls.contains(url))) {
         continue;
+      }
       attempts.recordAttempt(ex);
       try {
         final String effectiveCollection =
@@ -997,12 +984,12 @@ public abstract class LBSolrClient extends SolrClient {
   }
 
   /**
-   * Pick a server from list to execute request. By default, servers are picked in round-robin
-   * manner, custom classes can override this method for more advance logic
+   * Pick a server from the supplied list, by default in round-robin order. If the chosen endpoint
+   * already failed for this request, the caller picks again with all failed endpoints removed.
    *
    * @param aliveServerList list of currently alive servers; endpoints already failed by this
    *     request may be omitted
-   * @param request the request will be sent to the picked server
+   * @param request the request being routed
    * @return the picked server
    */
   protected EndpointWrapper pickServer(EndpointWrapper[] aliveServerList, SolrRequest<?> request) {

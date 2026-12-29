@@ -16,6 +16,10 @@
  */
 package org.apache.solr.client.solrj.impl;
 
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -31,10 +35,13 @@ import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.impl.LBSolrClient.AttemptLimitExceededException;
 import org.apache.solr.client.solrj.impl.LBSolrClient.Endpoint;
+import org.apache.solr.client.solrj.impl.LBSolrClient.EndpointIterator;
 import org.apache.solr.client.solrj.impl.LBSolrClient.Req;
 import org.apache.solr.client.solrj.request.CoreAdminRequest;
 import org.apache.solr.client.solrj.request.QueryRequest;
 import org.apache.solr.client.solrj.request.UpdateRequest;
+import org.apache.solr.common.params.CommonParams;
+import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.ExecutorUtil;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SolrNamedThreadFactory;
@@ -84,6 +91,7 @@ public class LBSolrClientAttemptLimitTest extends SolrTestCase {
   public void testStandaloneSucceedsOnLastPermittedAttempt() throws Exception {
     try (RecordingClient client = new RecordingClient()) {
       client.fail(ENDPOINTS.get(0));
+      client.fail(ENDPOINTS.get(2));
       assertNotNull(client.request(new QueryRequest(), null, 2));
       assertEquals(ENDPOINTS.subList(0, 2), client.attempted);
     }
@@ -92,6 +100,7 @@ public class LBSolrClientAttemptLimitTest extends SolrTestCase {
   @Test
   public void testStandaloneDoesNotRetryExhaustedLiveSnapshot() {
     try (RecordingClient client = new RecordingClient()) {
+      client.markZombie(new Endpoint("http://other.invalid/solr"));
       for (Endpoint endpoint : ENDPOINTS) {
         client.fail(endpoint);
       }
@@ -208,25 +217,60 @@ public class LBSolrClientAttemptLimitTest extends SolrTestCase {
   }
 
   @Test
-  public void testStandaloneRetryUsesCustomPickerWithUntriedEndpoints() throws Exception {
-    List<Endpoint> selections = new ArrayList<>();
-    try (RecordingClient client =
-        new RecordingClient(ENDPOINTS.subList(0, 2)) {
-          @Override
-          protected EndpointWrapper pickServer(EndpointWrapper[] servers, SolrRequest<?> request) {
-            selections.add(servers[0].getEndpoint());
-            return servers[0];
-          }
-        }) {
-      client.fail(ENDPOINTS.get(0));
-      try {
-        assertNotNull(client.request(new QueryRequest(), null, 3));
-      } catch (SolrServerException failure) {
-        throw new AssertionError("Request failed after " + client.attempted, failure);
-      }
-      assertEquals(ENDPOINTS.subList(0, 2), client.attempted);
-      assertEquals(ENDPOINTS.get(1), selections.get(selections.size() - 1));
+  public void testZeroLimitDoesNotAdvanceRoundRobin() throws Exception {
+    try (RecordingClient client = new RecordingClient()) {
+      expectThrows(
+          AttemptLimitExceededException.class, () -> client.request(new QueryRequest(), null, 0));
+      assertNotNull(client.request(new QueryRequest(), null));
+      assertEquals(List.of(ENDPOINTS.get(0)), client.attempted);
     }
+  }
+
+  @Test
+  public void testStandaloneExhaustionDoesNotPickAgain() {
+    List<Endpoint> selections = new ArrayList<>();
+    try (RecordingClient client = firstEndpointPicker(selections)) {
+      client.fail(ENDPOINTS.get(0));
+      AttemptLimitExceededException failure =
+          expectThrows(
+              AttemptLimitExceededException.class,
+              () -> client.request(new QueryRequest(), null, 1));
+      assertExhausted(failure, client, 1);
+      assertEquals(List.of(ENDPOINTS.get(0)), selections);
+    }
+  }
+
+  @Test
+  public void testStandaloneRetryUsesCustomPickerWithUntriedEndpoints() throws Exception {
+    for (Integer limit : new Integer[] {3, null, 2}) {
+      List<Endpoint> selections = new ArrayList<>();
+      try (RecordingClient client = firstEndpointPicker(selections)) {
+        client.fail(ENDPOINTS.get(0));
+        client.fail(ENDPOINTS.get(1));
+        if (limit != null && limit == 2) {
+          AttemptLimitExceededException failure =
+              expectThrows(
+                  AttemptLimitExceededException.class,
+                  () -> client.request(new QueryRequest(), null, limit));
+          assertExhausted(failure, client, limit);
+          assertEquals(ENDPOINTS.subList(0, 2), client.attempted);
+        } else {
+          assertNotNull(client.request(new QueryRequest(), null, limit));
+          assertEquals(ENDPOINTS, client.attempted);
+          assertEquals(ENDPOINTS.get(2), selections.get(selections.size() - 1));
+        }
+      }
+    }
+  }
+
+  private static RecordingClient firstEndpointPicker(List<Endpoint> selections) {
+    return new RecordingClient() {
+      @Override
+      protected EndpointWrapper pickServer(EndpointWrapper[] servers, SolrRequest<?> request) {
+        selections.add(servers[0].getEndpoint());
+        return servers[0];
+      }
+    };
   }
 
   @Test
@@ -237,7 +281,68 @@ public class LBSolrClientAttemptLimitTest extends SolrTestCase {
       client.fail(ENDPOINTS.get(1));
       assertNotNull(client.request(new QueryRequest(), null));
       assertEquals(ENDPOINTS, client.attempted);
+      assertFalse(client.zombieServers.containsKey(ENDPOINTS.get(2).toString()));
     }
+  }
+
+  @Test
+  public void testStandaloneLastAttemptCanUsePreviouslyDeadEndpoint() throws Exception {
+    List<Endpoint> configured = ENDPOINTS.subList(0, 2);
+    try (RecordingClient client = new RecordingClient(configured)) {
+      client.markZombie(configured.get(1));
+      client.markZombie(ENDPOINTS.get(2));
+      client.fail(configured.get(0));
+      assertNotNull(client.request(new QueryRequest(), null, 2));
+      assertEquals(configured, client.attempted);
+      assertFalse(client.zombieServers.containsKey(configured.get(1).toString()));
+    }
+  }
+
+  @Test
+  public void testCoresOnSameNodeHaveSeparateAttempts() throws Exception {
+    String base = "http://one.invalid/solr";
+    List<Endpoint> cores = List.of(new Endpoint(base + "/", "a"), new Endpoint(base, "b"));
+    for (boolean standalone : new boolean[] {true, false}) {
+      QueryRequest query = new QueryRequest();
+      HttpSolrClient http = mock(HttpSolrClient.class);
+      NamedList<Object> success = new NamedList<>();
+      when(http.requestWithBaseUrl(base, query, "a"))
+          .thenThrow(new SolrServerException(new IOException("Failed core a")));
+      when(http.requestWithBaseUrl(base, query, "b")).thenReturn(success);
+      try (RecordingClient client =
+          new RecordingClient(cores) {
+            @Override
+            protected SolrClient getClient(Endpoint endpoint) {
+              return http;
+            }
+          }) {
+        if (standalone) {
+          assertSame(success, client.request(query, "other", 2));
+        } else {
+          var response = client.request(new Req(query, cores, 2));
+          assertSame(success, response.getResponse());
+          assertEquals(base + "/b", response.getServer());
+          // The failed core is deferred without spending the next request's only attempt.
+          assertSame(success, client.request(new Req(query, cores, 1)).getResponse());
+        }
+        verify(http).requestWithBaseUrl(base, query, "a");
+      }
+    }
+  }
+
+  @Test
+  public void testExpiredDeadlineTakesPrecedenceOverAttemptLimit() throws Exception {
+    var params = new ModifiableSolrParams().set(CommonParams.TIME_ALLOWED, 1);
+    Req req = new Req(new QueryRequest(params), ENDPOINTS, 1);
+    EndpointIterator iterator = new EndpointIterator(req, Map.of());
+    assertEquals(ENDPOINTS.get(0), iterator.nextOrError());
+    iterator.timeOutTime = System.nanoTime() - 1;
+    IOException cause = new IOException("Disconnected");
+    SolrServerException failure =
+        expectThrows(SolrServerException.class, () -> iterator.nextOrError(cause));
+    assertFalse(failure instanceof AttemptLimitExceededException);
+    assertTrue(failure.getMessage().contains("processing limits"));
+    assertSame(cause, failure.getCause());
   }
 
   @Test
@@ -310,20 +415,24 @@ public class LBSolrClientAttemptLimitTest extends SolrTestCase {
   @Test
   public void testNonPositiveLimitsDispatchNothing() {
     for (int limit : new int[] {0, -1}) {
-      try (RecordingClient client = new RecordingClient()) {
+      List<Endpoint> selections = new ArrayList<>();
+      try (RecordingClient client = firstEndpointPicker(selections)) {
         client.markZombie(ENDPOINTS.get(2));
         AttemptLimitExceededException standaloneFailure =
             expectThrows(
                 AttemptLimitExceededException.class,
                 () -> client.request(new QueryRequest(), null, limit));
         assertEquals(0, standaloneFailure.getAttempts());
+        assertEquals(limit, standaloneFailure.getMaxAttempts());
         assertNull(standaloneFailure.getCause());
         AttemptLimitExceededException endpointFailure =
             expectThrows(
                 AttemptLimitExceededException.class,
                 () -> client.request(new Req(new QueryRequest(), ENDPOINTS, limit)));
         assertEquals(0, endpointFailure.getAttempts());
+        assertEquals(limit, endpointFailure.getMaxAttempts());
         assertNull(endpointFailure.getCause());
+        assertTrue(selections.isEmpty());
         assertTrue(client.attempted.isEmpty());
       }
     }
