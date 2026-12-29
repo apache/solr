@@ -327,6 +327,16 @@ public class TestReplicationHandler extends SolrTestCaseJ4 {
         assertTrue(
             "i:" + i + " replicationCount:" + replicatedAtCount.size(),
             replicatedAtCount.size() >= i);
+        // V1 keeps Date.toString() strings while v2 returns dates
+        assertTrue(replicatedAtCount.get(0) instanceof String);
+        List<Date> v2ReplicatedAt =
+            new ReplicationApi.FetchReplicationDetails(DEFAULT_TEST_CORENAME)
+                .process(followerClient)
+                .details
+                .follower
+                .indexReplicatedAtList;
+        assertNotNull(v2ReplicatedAt);
+        assertFalse(v2ReplicatedAt.isEmpty());
       }
 
       assertEquals(i + ": " + "follower isLeader?", "false", details.get("isLeader"));

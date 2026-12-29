@@ -44,8 +44,7 @@ You can force a particular implementation and/or configuration options by specif
 
 [source,xml]
 ----
-<directoryFactory name="DirectoryFactory"
-                  class="solr.MMapDirectoryFactory">
+<directoryFactory class="solr.MMapDirectoryFactory">
   <bool name="preload">true</bool>
   <bool name="adviseByContext">true</bool>
 </directoryFactory>

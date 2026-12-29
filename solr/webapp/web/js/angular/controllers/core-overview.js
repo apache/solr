@@ -23,18 +23,24 @@ var isTruthy = function(value) {
 };
 
 solrAdminApp.controller('CoreOverviewController',
-function($scope, $rootScope, $routeParams, $timeout, Luke, CoreInfo, ReplicationV2, Constants, ApiErrorHandler) {
+function($scope, $rootScope, $routeParams, $timeout, CoresV2, ReplicationV2, Constants, ApiErrorHandler) {
   $scope.resetMenu("overview", Constants.IS_CORE_PAGE);
   $scope.refreshIndex = function() {
-    Luke.index({core: $routeParams.core},
-      function(data) {
-        $scope.index = data.index;
+    CoresV2.getCoreStatus($routeParams.core, {indexInfo: true}, function(error, data, response) {
+      $timeout(function() {
+        if (error) {
+          if (ApiErrorHandler.isAuthError(response)) {
+            $scope.statsMessage = null;
+            ApiErrorHandler.handle(response);
+          } else {
+            $scope.statsMessage = "Index statistics are unavailable";
+          }
+          return;
+        }
+        $scope.coreStatus = (data.status || {})[$routeParams.core];
         delete $scope.statsMessage;
-      },
-      function(error) {
-        $scope.statsMessage = "Luke is not configured";
-      }
-    );
+      });
+    });
   };
 
   $scope.refreshReplication = function() {
@@ -43,7 +49,7 @@ function($scope, $rootScope, $routeParams, $timeout, Luke, CoreInfo, Replication
         if (error) {
           // An auth failure isn't about replication being unconfigured, so route it through the
           // shared login-redirect/permission-banner handling instead of this message.
-          if (response && (response.status === 401 || response.status === 403)) {
+          if (ApiErrorHandler.isAuthError(response)) {
             $scope.replicationMessage = null;
             ApiErrorHandler.handle(response);
           } else {
@@ -58,22 +64,9 @@ function($scope, $rootScope, $routeParams, $timeout, Luke, CoreInfo, Replication
     });
   };
 
-  $scope.refreshInfo = function() {
-    CoreInfo.get({core: $routeParams.core},
-      function(data) {
-        $scope.core = data.core;
-        delete $scope.systemMessage;
-      },
-      function(error) {
-        $scope.systemMessage = "/admin/system Handler is not configured";
-      }
-    );
-  };
-
   $scope.refresh = function() {
     $scope.refreshIndex();
     $scope.refreshReplication();
-    $scope.refreshInfo();
   };
 
   $scope.refresh();

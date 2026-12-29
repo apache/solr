@@ -16,7 +16,12 @@
  */
 package org.apache.solr.webapp;
 
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import org.apache.solr.client.solrj.SolrClient;
+import org.apache.solr.client.solrj.request.schema.SchemaRequest;
 import org.apache.solr.common.SolrInputDocument;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -61,6 +66,31 @@ public class AdminUiCollectionScreensTest extends AdminUiTestBase {
   }
 
   @Test
+  public void testAnalysisScreenListsSchemaFieldsAndTypes() throws Exception {
+    openPage(COLLECTION + "/analysis", By.id("analysis-holder"));
+    waitUntil(
+        "the field/type picker should list the schema's fields, dynamic fields and types",
+        () -> {
+          List<String> options = optionTexts("#type_or_name option");
+          return options.contains("id")
+              && options.contains("*_txt")
+              && options.contains("text_general");
+        });
+    assertNoSevereConsoleErrors();
+  }
+
+  @Test
+  public void testAnalysisScreenAnalyzesDynamicFieldFromUrl() {
+    // analysis.dynamicfield is resolved to its field type from the loaded schema
+    openPage(
+        COLLECTION + "/analysis?analysis.dynamicfield=*_txt&analysis.fieldvalue=Running%20QUICKLY",
+        By.id("analysis-holder"));
+    waitForPageContains("running");
+    waitForPageContains("quickly");
+    assertNoSevereConsoleErrors();
+  }
+
+  @Test
   public void testFilesScreenShowsConfig() {
     openPage(COLLECTION + "/files", By.id("files"));
     waitForPageContains("solrconfig.xml");
@@ -96,11 +126,49 @@ public class AdminUiCollectionScreensTest extends AdminUiTestBase {
   }
 
   @Test
+  public void testCollectionOverviewShowsSchemaMetadata() throws Exception {
+    Map<?, ?> meta = schemaMeta(COLLECTION, params());
+    String title = (String) meta.get("dc:title");
+    String description = (String) meta.get("dc:description");
+    assertNotNull("_default has a schema title", title);
+
+    openPage(COLLECTION + "/collection-overview", By.id("dashboard"));
+    String rows = "#collection .schema-meta .meta-table > tbody > tr:nth-child(%d) > td";
+    waitForTextContains(By.cssSelector(String.format(Locale.ROOT, rows, 1)), title);
+    waitForTextContains(By.cssSelector(String.format(Locale.ROOT, rows, 2)), description);
+    assertNoSevereConsoleErrors();
+  }
+
+  @Test
+  public void testCollectionOverviewHidesEmptySchemaMetadata() throws Exception {
+    @SuppressWarnings("unchecked")
+    Map<String, Object> original =
+        new LinkedHashMap<>((Map<String, Object>) schemaMeta(COLLECTION, params()));
+    try {
+      new SchemaRequest.SetSchemaMeta(Map.of()).process(cluster.getSolrClient(), COLLECTION);
+      assertTrue(schemaMeta(COLLECTION, params()).isEmpty());
+
+      openPage(COLLECTION + "/collection-overview", By.id("dashboard"));
+      // wait for the metadata response, which arrives separately from the collection details
+      waitUntil(
+          "the schema metadata should be loaded",
+          () -> !driver.findElements(By.cssSelector("#collection .schema-meta.loaded")).isEmpty());
+      assertFalse(driver.findElement(By.cssSelector("#collection .schema-meta")).isDisplayed());
+      assertNoSevereConsoleErrors();
+    } finally {
+      new SchemaRequest.SetSchemaMeta(original).process(cluster.getSolrClient(), COLLECTION);
+    }
+  }
+
+  @Test
   public void testCoreOverviewShowsStats() {
     String coreName = coreNameOnNode0(COLLECTION);
     openPage(coreName + "/core-overview", By.id("dashboard"));
     waitForPageContains("Num Docs");
-    waitForPageContains(Integer.toString(NUM_DOCS));
+    waitForTextContains(By.cssSelector("#statistics dd.index_max-doc"), Integer.toString(NUM_DOCS));
+    waitForTextContains(By.cssSelector("#statistics dd.index_deleted-docs"), "0");
+    assertFalse(driver.findElement(By.cssSelector("#statistics .message-container")).isDisplayed());
+    waitForTextContains(By.cssSelector("#instance .content"), coreName);
     assertNoSevereConsoleErrors();
   }
 }

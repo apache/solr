@@ -41,8 +41,8 @@
 
 <schema name="default-config" version="1.7">
     <meta>
-      <str name="dc:title">Solr default schema</str>
-      <str name="dc:description">Data-driven (schemaless) starting point. Declares id, _version_, _root_, _nest_path_ and _text_; the add-unknown-fields-to-the-schema update chain adds other fields on first use, and field name suffixes such as _s or _dt select a type.</str>
+      <str name="dc:title">Default schema template</str>
+      <str name="dc:description">Nobody has described this collection yet: replace this text and the title with what its documents are. The schema starts with id, _version_, _root_, _nest_path_ and _text_. Schemaless mode adds other fields on first use.</str>
     </meta>
 
     <!-- attribute "name" is the name of this schema and is only used for display purposes.

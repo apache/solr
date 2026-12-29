@@ -23,10 +23,10 @@
 
   <xi:include href="solrconfig.snippet.randomindexconfig.xml" xmlns:xi="http://www.w3.org/2001/XInclude"/>
 
-  <directoryFactory name="DirectoryFactory" class="solr.RAMDirectoryFactory"/>
+  <directoryFactory class="solr.RAMDirectoryFactory"/>
 
   <!-- BEGIN: BAD -->
-  <directoryFactory name="DirectoryFactory" class="NRTCachingDirectoryFactory"/>
+  <directoryFactory class="NRTCachingDirectoryFactory"/>
   <!-- END: BAD -->
 
   <schemaFactory class="ClassicIndexSchemaFactory"/>

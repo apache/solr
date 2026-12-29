@@ -1321,6 +1321,38 @@ public class SchemaTest extends RestTestBase {
     assertNull(SchemaResponse.getMetadata(fieldRequest.process(getSolrClient()).getField()));
   }
 
+  @Test
+  public void testDynamicFieldDerivedMetadata() throws Exception {
+    for (String pattern : List.of("*_copysrc", "*_copydest")) {
+      Map<String, Object> dynamicField = Map.of("name", pattern, "type", "string");
+      assertValidSchemaResponse(
+          new SchemaRequest.AddDynamicField(dynamicField).process(getSolrClient()));
+    }
+    assertValidSchemaResponse(
+        new SchemaRequest.AddCopyField("*_copysrc", List.of("*_copydest"))
+            .process(getSolrClient()));
+
+    Map<String, Object> derived =
+        Map.of(SchemaMetadataVocabulary.SOLR_COPIED_FROM, List.of("*_copysrc"));
+    for (boolean showSolrMetadata : List.of(true, false)) {
+      Map<String, Object> expected = showSolrMetadata ? derived : null;
+
+      SchemaRequest.DynamicField request = new SchemaRequest.DynamicField("*_copydest");
+      request.setIncludeMetadata(true);
+      request.setShowSolrMetadata(showSolrMetadata);
+      assertEquals(
+          expected, SchemaResponse.getMetadata(request.process(getSolrClient()).getDynamicField()));
+
+      SchemaRequest.DynamicFields listRequest = new SchemaRequest.DynamicFields();
+      listRequest.setIncludeMetadata(true);
+      listRequest.setShowSolrMetadata(showSolrMetadata);
+      assertEquals(
+          expected,
+          SchemaResponse.getMetadata(
+              byName(listRequest.process(getSolrClient()).getDynamicFields(), "*_copydest")));
+    }
+  }
+
   private static Map<String, Object> byName(List<Map<String, Object>> elements, String name) {
     return elements.stream()
         .filter(element -> name.equals(element.get("name")))

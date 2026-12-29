@@ -1,6 +1,6 @@
 name: PR Merge Ready Trigger
 
-# Notes the PR number when a committer approves a PR, for pr-merge-ready.yml (which runs on
+# Notes the PR number when a PR is approved, for pr-merge-ready.yml (which runs on
 # completion of this workflow). This workflow has no secrets or write access and runs the
 # definition from the PR when the PR is from a fork, so it only passes along the number;
 # pr-merge-ready.yml treats it as untrusted and re-checks everything through the API.
@@ -13,9 +13,7 @@ permissions: {}
 
 jobs:
   approved:
-    if: |
-      github.event.review.state == 'approved' &&
-      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.review.author_association)
+    if: github.event.review.state == 'approved'
     runs-on: ubuntu-slim
     timeout-minutes: 2
     steps:

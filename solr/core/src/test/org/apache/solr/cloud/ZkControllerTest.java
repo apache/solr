@@ -23,6 +23,7 @@ import static org.apache.solr.common.cloud.ZkStateReader.SHARD_ID_PROP;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.ADDREPLICA;
 import static org.mockito.Mockito.mock;
 
+import com.carrotsearch.randomizedtesting.annotations.ThreadLeakLingering;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -75,6 +76,9 @@ import org.junit.Ignore;
 import org.junit.Test;
 
 @SolrTestCaseJ4.SuppressSSL
+// TestingCluster closes its ZooKeeper quorum asynchronously, so its worker threads can outlive
+// the test on a busy machine.
+@ThreadLeakLingering(linger = 30000)
 public class ZkControllerTest extends SolrCloudTestCase {
 
   static final int TIMEOUT = 10000;
@@ -912,9 +916,6 @@ public class ZkControllerTest extends SolrCloudTestCase {
       } finally {
         cc.shutdown();
       }
-    } finally {
-      // TestingCluster closes its quorum asynchronously; allow its worker threads to terminate.
-      Thread.sleep(3000);
     }
   }
 

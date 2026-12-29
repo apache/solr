@@ -21,6 +21,7 @@ import static org.hamcrest.CoreMatchers.instanceOf;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -36,6 +37,7 @@ import org.apache.solr.request.SolrRequestInfo;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.util.ErrorLogMuter;
 import org.apache.solr.util.SolrMetricTestUtils;
+import org.apache.solr.util.TestInjection;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -129,6 +131,46 @@ public class TestReRankQParserPlugin extends SolrTestCaseJ4 {
 
     } finally {
       SolrRequestInfo.clearRequestInfo();
+    }
+  }
+
+  @Test
+  public void testQueryLimitReachedWhileReRanking() throws Exception {
+    assertU(delQ("*:*"));
+    assertU(commit());
+    for (int i = 0; i < 20; i++) {
+      assertU(adoc("id", Integer.toString(i), "term_s", "YYYY", "test_ti", Integer.toString(i)));
+    }
+    assertU(commit());
+
+    // The limit trips only while ReRankCollector rescores, as timeAllowed does when it runs out
+    // during the rerank: the rerank query reads doc values through ExitableDirectoryReader, which
+    // throws ExitingReaderException.
+    CallerSpecificQueryLimit limit =
+        new CallerSpecificQueryLimit(Set.of("ReRankCollector.topDocs"));
+    QueryLimit previous = TestInjection.queryTimeout;
+    TestInjection.queryTimeout = limit;
+    try {
+      ModifiableSolrParams params = new ModifiableSolrParams();
+      params.add(
+          "rq",
+          "{!"
+              + ReRankQParserPlugin.NAME
+              + " "
+              + ReRankQParserPlugin.RERANK_QUERY
+              + "=$rqq "
+              + ReRankQParserPlugin.RERANK_DOCS
+              + "=10}");
+      params.add("rqq", "{!func}field(test_ti)");
+      params.add("q", "term_s:YYYY");
+      params.add("fl", "id");
+      params.add("rows", "5");
+      assertJQ(req(params), "/responseHeader/partialResults==true");
+      assertFalse(
+          "the limit should have tripped while re-ranking",
+          limit.getCallerMatcher().getTrippedBy().isEmpty());
+    } finally {
+      TestInjection.queryTimeout = previous;
     }
   }
 

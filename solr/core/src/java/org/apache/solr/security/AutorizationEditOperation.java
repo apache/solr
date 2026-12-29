@@ -64,17 +64,19 @@ enum AutorizationEditOperation {
     @SuppressWarnings({"unchecked"})
     public Map<String, Object> edit(Map<String, Object> latestConf, CommandOperation op) {
       Integer index = op.getInt(INDEX, null);
-      Integer beforeIdx = op.getInt(BEFORE, null);
+      Object before = op.getVal(BEFORE);
       Map<String, Object> dataMap = op.getDataMap();
       if (op.hasError()) return null;
       dataMap = getDeepCopy(dataMap, 3);
       dataMap.remove(BEFORE);
-      if (beforeIdx != null && index != null) {
+      if (before != null && index != null) {
         op.addError("Cannot use 'index' and 'before together ");
         return null;
       }
       Object clientId = dataMap.remove(ID);
-      if (clientId != null && index == null) {
+      // An id with 'before' and no 'index' moves that permission, keeping its id.
+      boolean moving = clientId != null && index == null && before != null;
+      if (clientId != null && index == null && !moving) {
         op.addError("'id' is assigned by Solr");
         return null;
       }
@@ -92,15 +94,29 @@ enum AutorizationEditOperation {
 
       List<Map<String, Object>> permissions =
           AutorizationEditOperation.ensureIndexOnPermissions(latestConf);
+      Integer beforeIdx =
+          before == null
+              ? null
+              : permissions.stream()
+                  .filter(p -> before.equals(p.get(ID)))
+                  .findFirst()
+                  .map(AutorizationEditOperation::getIndex)
+                  .orElseGet(() -> op.getInt(BEFORE, null));
+      if (op.hasError()) return null;
       List<Map<String, Object>> permissionsCopy = new ArrayList<>();
-      boolean beforeSatisfied = beforeIdx == null;
+      boolean beforeSatisfied = before == null;
       boolean indexSatisfied = index == null;
+      boolean movedFound = !moving;
       for (Map<String, Object> perm : permissions) {
         Integer thisIdx = getIndex(perm);
+        boolean isMoved = moving && clientId.equals(perm.get(ID));
+        movedFound |= isMoved;
         if (thisIdx.equals(beforeIdx)) {
           beforeSatisfied = true;
           permissionsCopy.add(dataMap);
-          permissionsCopy.add(perm);
+          if (!isMoved) permissionsCopy.add(perm);
+        } else if (isMoved) {
+          continue;
         } else if (thisIdx.equals(index)) {
           // overwriting an existing one
           if (clientId != null && !clientId.equals(perm.get(ID))) {
@@ -116,12 +132,19 @@ enum AutorizationEditOperation {
       }
 
       if (!beforeSatisfied) {
-        op.addError("Invalid 'before' :" + beforeIdx);
+        op.addError("Invalid 'before' :" + before);
         return null;
       }
       if (!indexSatisfied) {
         op.addError("Invalid 'index' :" + index);
         return null;
+      }
+      if (!movedFound) {
+        op.addError("No such permission id: " + clientId);
+        return null;
+      }
+      if (moving) {
+        dataMap.put(ID, clientId);
       }
 
       // just add the new permission at the end if not already added via index / before
@@ -129,6 +152,9 @@ enum AutorizationEditOperation {
         permissionsCopy.add(dataMap);
       }
       dataMap.putIfAbsent(ID, UUID.randomUUID().toString());
+      Map<String, Object> applied = new LinkedHashMap<>(op.getDataMap());
+      applied.put(ID, dataMap.get(ID));
+      op.setCommandData(applied);
 
       setIndex(permissionsCopy);
 
@@ -157,7 +183,13 @@ enum AutorizationEditOperation {
           }
           LinkedHashMap<String, Object> copy = new LinkedHashMap<>(permission);
           copy.putAll(op.getDataMap());
-          copy.remove(ID);
+          if (copy.containsKey(BEFORE)) {
+            // moving: set-permission finds the permission by id instead of overwriting at index
+            copy.remove(INDEX);
+            copy.put(ID, permission.get(ID));
+          } else {
+            copy.remove(ID);
+          }
           op.setCommandData(copy);
           latestConf.put(PERMISSIONS, permissions);
           return SET_PERMISSION.edit(latestConf, op);
@@ -217,6 +249,17 @@ enum AutorizationEditOperation {
   static Integer getIndex(final Map<String, Object> permission) {
     final Object idx = permission.get(INDEX);
     return (idx instanceof Number) ? ((Number) idx).intValue() : -1;
+  }
+
+  /** Copies {@code permissions}, filling in the index and id each will have on the next edit. */
+  static List<Map<String, Object>> normalize(List<Map<String, Object>> permissions) {
+    List<Map<String, Object>> copy = new ArrayList<>();
+    for (Map<String, Object> permission : permissions) {
+      copy.add(new LinkedHashMap<>(permission));
+    }
+    Map<String, Object> conf = new LinkedHashMap<>();
+    conf.put(PERMISSIONS, copy);
+    return ensureIndexOnPermissions(conf);
   }
 
   @SuppressWarnings("unchecked")

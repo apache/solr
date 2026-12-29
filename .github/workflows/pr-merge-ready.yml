@@ -2,7 +2,8 @@ name: PR Merge Ready (LLM)
 
 # Posts one comment, edited in place on later runs, with an LLM-proposed squash-merge message
 # (dev-tools/scripts/pr-merge-msg.py) followed by the PR readiness judgements
-# (dev-tools/scripts/pr-triage-llm.py) computed against the PR as it is now. Advisory only.
+# (dev-tools/scripts/pr-triage-llm.py) computed against the PR as it is now, plus a note when the
+# PR has no milestone. Advisory only.
 # The same scripts run stand-alone; see their headers.
 #
 # Two ways to run it:
@@ -74,9 +75,18 @@ jobs:
           if [ "$EVENT" != workflow_dispatch ]; then
             # The number comes from a workflow a fork's PR could have edited: check it ourselves.
             [ "$(gh api "repos/${REPO}/pulls/${n}" --jq .state)" = open ] || { echo "Not open"; exit 0; }
-            approvals=$(gh api --paginate "repos/${REPO}/pulls/${n}/reviews" \
-              --jq '.[] | select(.state == "APPROVED" and (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR"))) | .id' | wc -l)
-            [ "$approvals" -gt 0 ] || { echo "No committer approval"; exit 0; }
+            # A committer is anyone with write access; author_association can't show it reliably
+            reviews=$(gh api --paginate --slurp "repos/${REPO}/pulls/${n}/reviews")
+            # Each reviewer's latest non-comment review decides; API errors fail the step
+            approvers=$(jq -r 'add | group_by(.user.login)
+              | map(map(select(.state != "COMMENTED" and .state != "PENDING")) | last)
+              | .[] | select(.state == "APPROVED") | .user.login' <<< "$reviews")
+            approved=
+            for login in $approvers; do
+              perm=$(gh api "repos/${REPO}/collaborators/${login}/permission" --jq .permission)
+              case "$perm" in admin|maintain|write) approved=1; break ;; *) ;; esac
+            done
+            [ -n "$approved" ] || { echo "No committer approval"; exit 0; }
             existing=$(gh api --paginate "repos/${REPO}/issues/${n}/comments" \
               --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- pr-merge-ready:complete -->"))) | .id' | sed -n 1p)
             [ -z "$existing" ] || { echo "Already commented"; exit 0; }
@@ -142,14 +152,25 @@ jobs:
 
       - name: Compose the comment
         id: compose
+        env:
+          # Added when the PR has no milestone; backport automation needs it.
+          MILESTONE_NOTE: |
+            ❓ There is no Milestone. Please set one so that backport automation knows what to do with it.
+            If you wish to manually backport, then defer setting this till later; it will notice backports were already taken care of.
         run: |
           set -euo pipefail
           touch "$RUNNER_TEMP/merge-msg.md"
+          # Advisory: if the lookup fails, say nothing.
+          milestone=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.milestone.title // ""') || milestone=unknown
           {
             cat "$RUNNER_TEMP/merge-msg.md"
             if [ -f "$RUNNER_TEMP/result.json" ]; then
               echo
               jq -r '.comment' "$RUNNER_TEMP/result.json"
+            fi
+            if [ -z "$milestone" ]; then
+              echo
+              printf '%s' "$MILESTONE_NOTE"
             fi
             # Only a comment with both parts stops later approvals from retrying.
             if [ -s "$RUNNER_TEMP/merge-msg.md" ] && [ -f "$RUNNER_TEMP/result.json" ]; then

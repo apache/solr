@@ -39,7 +39,7 @@ public class AuthTest extends SolrCatsTestCase {
     // 'solr auth enable' appends to the include file, which by default belongs to the distribution
     // every test class shares, so each test gets a private copy in its own work directory. The
     // name has to keep its extension: bin\solr.cmd CALLs the include file.
-    String includeFile = "bash".equals(cli.shell().id()) ? "solr.in.sh" : "solr.in.cmd";
+    String includeFile = includeFileName();
     env(
         "SOLR_INCLUDE",
         copy(harnessEnv.solrTip().resolve("bin").resolve(includeFile).toString(), includeFile)
