@@ -68,7 +68,8 @@ public class NodeRolesTest extends SolrCloudTestCase {
               .process(client);
       assertEquals(Map.of(), rawRole._get("node-roles/" + role));
       assertEquals(
-          Map.of(role, Map.of()), new NodeRolesApi.ListNodesForRole(role).process(client).nodeRoles);
+          Map.of(role, Map.of()),
+          new NodeRolesApi.ListNodesForRole(role).process(client).nodeRoles);
 
       zk.makePath(rolePath + "/" + mode + "/" + node, true);
       zk.makePath(rolePath + "/empty-mode", true);
