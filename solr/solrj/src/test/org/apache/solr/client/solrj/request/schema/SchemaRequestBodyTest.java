@@ -235,7 +235,11 @@ public class SchemaRequestBodyTest extends SolrTestCase {
     fields.setShowSolrMetadata(true);
     SchemaRequest.Field field = new SchemaRequest.Field("f1");
     field.setShowSolrMetadata(true);
-    for (AbstractSchemaRequest<?> request : List.of(fields, field)) {
+    SchemaRequest.DynamicFields dynamicFields = new SchemaRequest.DynamicFields();
+    dynamicFields.setShowSolrMetadata(true);
+    SchemaRequest.DynamicField dynamicField = new SchemaRequest.DynamicField("*_s");
+    dynamicField.setShowSolrMetadata(true);
+    for (AbstractSchemaRequest<?> request : List.of(fields, field, dynamicFields, dynamicField)) {
       assertEquals(request.getPath(), "true", request.getParams().get("showSolrMetadata"));
       assertNull(request.getPath(), request.getParams().get("includeMetadata"));
     }

@@ -296,6 +296,15 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
       includeMetadata(includeMetadata);
     }
 
+    /**
+     * Whether the metadata of the dynamic fields includes the {@code solr:} keys that Solr derives,
+     * such as {@link SchemaMetadataVocabulary#SOLR_COPIED_FROM}. Takes effect only with {@code
+     * setIncludeMetadata(true)}. Solr leaves them out by default.
+     */
+    public void setShowSolrMetadata(boolean showSolrMetadata) {
+      showSolrMetadata(showSolrMetadata);
+    }
+
     @Override
     protected SchemaResponse.DynamicFieldsResponse createResponse(NamedList<Object> namedList) {
       return new SchemaResponse.DynamicFieldsResponse();
@@ -330,6 +339,15 @@ public class SchemaRequest extends AbstractSchemaRequest<SchemaResponse> {
      */
     public void setIncludeMetadata(boolean includeMetadata) {
       includeMetadata(includeMetadata);
+    }
+
+    /**
+     * Whether the metadata of the dynamic field includes the {@code solr:} keys that Solr derives,
+     * such as {@link SchemaMetadataVocabulary#SOLR_COPIED_FROM}. Takes effect only with {@code
+     * setIncludeMetadata(true)}. Solr leaves them out by default.
+     */
+    public void setShowSolrMetadata(boolean showSolrMetadata) {
+      showSolrMetadata(showSolrMetadata);
     }
 
     @Override
