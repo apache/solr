@@ -158,7 +158,8 @@ public class DebugDumpAuthorizationTest extends SolrCloudTestCase {
               .build();
       request.setBasicAuthCredentials("admin", PASSWORD);
       request.setResponseParser(new JsonMapResponseParser());
-      var response = request.process(cluster.getJettySolrRunner(node).getSolrClient()).getResponse();
+      var response =
+          request.process(cluster.getJettySolrRunner(node).getSolrClient()).getResponse();
       var values = (Map<?, ?>) response.get("urlTemplateValues");
       assertTrue(List.of("collections", "c").contains(values.get("indexType")));
       assertEquals(COLLECTION, values.get("indexName"));
