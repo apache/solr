@@ -91,4 +91,19 @@ public class JaxRsRemoteProxyAuthzTest extends SolrCloudTestCase {
   public void testProxiedSelectForbiddenWithoutReadPermission() throws Exception {
     assertEquals(403, selectViaNodeWithoutReplica("monitor"));
   }
+
+  @Test
+  public void testProxiedConfigReadRequiresConfigReadPermission() throws Exception {
+    JettySolrRunner node = cluster.getJettySolrRunner(1);
+    assertTrue(node.getCoreContainer().getAllCoreNames().isEmpty());
+    String path = "/collections/" + COLLECTION + "/config/overlay";
+    GenericV2SolrRequest allowed = new GenericV2SolrRequest(SolrRequest.METHOD.GET, path);
+    allowed.setBasicAuthCredentials("monitor", PASSWORD);
+    assertNotNull(allowed.process(node.getSolrClient()));
+    GenericV2SolrRequest denied = new GenericV2SolrRequest(SolrRequest.METHOD.GET, path);
+    denied.setBasicAuthCredentials("reader", PASSWORD);
+    assertEquals(
+        403,
+        expectThrows(RemoteSolrException.class, () -> denied.process(node.getSolrClient())).code());
+  }
 }
