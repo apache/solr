@@ -30,6 +30,10 @@ import org.apache.solr.common.util.NamedList;
  * sections -- so that {@code QueryResponse} and its siblings can read a JSON response. It also asks
  * for {@code json.nl=map}, without which a {@code NamedList} cannot be reconstructed.
  *
+ * <p>A named nested document is recognized by its {@code _nest_path_} (or {@code _nest_parent_})
+ * field; without either, it's a {@code SimpleOrderedMap}. {@code fl=*} doesn't return {@code
+ * _nest_path_} by default, so request it: {@code fl=*,_nest_path_,[child]}.
+ *
  * <p>Callers that re-serialise the response or read its raw structure want {@link
  * JsonMapResponseParser} instead; this conversion would change what they see.
  */

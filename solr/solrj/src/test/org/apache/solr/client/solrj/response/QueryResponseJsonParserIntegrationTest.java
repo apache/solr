@@ -24,6 +24,7 @@ import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.impl.HttpJdkSolrClient;
 import org.apache.solr.client.solrj.request.SolrQuery;
 import org.apache.solr.client.solrj.response.json.CanonicalJsonResponseParser;
+import org.apache.solr.common.SolrDocument;
 import org.apache.solr.util.ExternalPaths;
 import org.apache.solr.util.SolrJettyTestRule;
 import org.junit.BeforeClass;
@@ -74,6 +75,27 @@ public class QueryResponseJsonParserIntegrationTest extends SolrTestCase {
             .withResponseParser(new CanonicalJsonResponseParser())
             .build()) {
       assertTypedResponse(client);
+    }
+  }
+
+  /** The default schema has no {@code _nest_parent_}, so {@code _nest_path_} must be requested. */
+  @Test
+  public void testNamedNestedDocumentWithDefaultSchema() throws Exception {
+    solrTestRule.newCollection("nested").withConfigSet(ExternalPaths.DEFAULT_CONFIGSET).create();
+    try (SolrClient client =
+        solrTestRule
+            .newSolrClientBuilder()
+            .withResponseParser(new CanonicalJsonResponseParser())
+            .build()) {
+      client.add("nested", sdoc("id", "10", "comment", sdoc("id", "20")));
+      client.commit("nested");
+
+      SolrQuery q = new SolrQuery("id:10");
+      q.setFields("*", "_nest_path_", "[child]");
+      Object comment = client.query("nested", q).getResults().get(0).getFieldValue("comment");
+
+      assertTrue("must be a SolrDocument: " + comment, comment instanceof SolrDocument);
+      assertEquals("/comment#", ((SolrDocument) comment).getFieldValue("_nest_path_"));
     }
   }
 
