@@ -170,11 +170,15 @@ public class JaxRsCoreAuthorizationTest extends SolrCloudTestCase {
           events.stream().map(e -> e.getEventType() + ":" + e.getStatus()).toList());
       assertEquals(403, response.getStatus());
       assertTrue(
-          events.stream().anyMatch(event -> event.getEventType() == AuditEvent.EventType.UNAUTHORIZED));
+          events.stream()
+              .anyMatch(
+                  event ->
+                      event.getEventType() == AuditEvent.EventType.UNAUTHORIZED
+                          && event.getStatus() == 403));
     }
     assertTrue(
-        "Denied responses must not inherit a positive cache policy: " + cacheControls,
-        cacheControls.stream().allMatch(value -> value == null || value.contains("no-store")));
+        "Denied responses must carry no-store cache headers: " + cacheControls,
+        cacheControls.stream().allMatch("no-cache, no-store"::equals));
     assertFalse(
         "Denied requests must not be audited as completed: " + deniedEvents,
         deniedEvents.stream()

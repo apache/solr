@@ -523,10 +523,29 @@ public class HttpSolrCall {
             mustClearSolrRequestInfo = true;
             executeCoreRequest(solrRsp);
             Exception exception = solrRsp.getException();
-            EventType eventType = exception == null ? COMPLETED : ERROR;
+            int status = resp.getStatus();
+            if (status >= HttpServletResponse.SC_BAD_REQUEST) {
+              solrRsp.setHttpCaching(false);
+            }
             double time = solrReq.getRequestTimer().getTime();
-            cores.audit(
-                () -> new AuditEvent(eventType, req, getAuthCtx(), time, exception), eventType);
+            if (exception == null
+                && (status == HttpServletResponse.SC_UNAUTHORIZED
+                    || status == HttpServletResponse.SC_FORBIDDEN)) {
+              // AuthorizationUtils already emits the corresponding rejection/denial audit event.
+            } else {
+              EventType eventType =
+                  exception == null && status < HttpServletResponse.SC_BAD_REQUEST
+                      ? COMPLETED
+                      : ERROR;
+              cores.audit(
+                  () -> {
+                    AuditEvent event =
+                        new AuditEvent(eventType, req, getAuthCtx(), time, exception);
+                    if (exception == null) event.setStatus(status);
+                    return event;
+                  },
+                  eventType);
+            }
             HttpCacheHeaderUtil.checkHttpCachingVeto(solrRsp, resp, reqMethod);
             Iterator<Map.Entry<String, String>> headers = solrRsp.httpHeaders();
             while (headers.hasNext()) {

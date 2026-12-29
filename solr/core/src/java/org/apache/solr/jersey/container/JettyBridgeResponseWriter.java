@@ -24,6 +24,8 @@ import java.io.OutputStream;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import org.apache.solr.servlet.cache.HttpCacheHeaderUtil;
+import org.apache.solr.servlet.cache.Method;
 import org.glassfish.jersey.server.ContainerException;
 import org.glassfish.jersey.server.ContainerResponse;
 import org.glassfish.jersey.server.spi.ContainerResponseWriter;
@@ -42,9 +44,12 @@ import org.glassfish.jersey.server.spi.ContainerResponseWriter;
 public class JettyBridgeResponseWriter implements ContainerResponseWriter {
 
   private final HttpServletResponse httpServletResponse;
+  private final Method requestMethod;
 
-  public JettyBridgeResponseWriter(HttpServletResponse httpServletResponse) {
+  public JettyBridgeResponseWriter(
+      HttpServletResponse httpServletResponse, Method requestMethod) {
     this.httpServletResponse = httpServletResponse;
+    this.requestMethod = requestMethod;
   }
 
   @Override
@@ -61,6 +66,9 @@ public class JettyBridgeResponseWriter implements ContainerResponseWriter {
       for (final String value : e.getValue()) {
         httpServletResponse.addHeader(e.getKey(), value);
       }
+    }
+    if (statusInfo.getStatusCode() >= HttpServletResponse.SC_BAD_REQUEST) {
+      HttpCacheHeaderUtil.setNoCacheHeaders(httpServletResponse, requestMethod);
     }
 
     try {
