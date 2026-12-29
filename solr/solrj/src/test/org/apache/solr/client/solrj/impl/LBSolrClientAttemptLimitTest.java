@@ -172,6 +172,8 @@ public class LBSolrClientAttemptLimitTest extends SolrTestCase {
       try (RecordingClient client =
           new RecordingClient(ENDPOINTS.subList(0, 2)) {
             @Override
+            // Distinguish the primary request by identity from the concurrent request.
+            @SuppressWarnings("ReferenceEquality")
             protected void beforeResponse(Endpoint endpoint, SolrRequest<?> request)
                 throws SolrServerException {
               if (request == primaryRequest) {
