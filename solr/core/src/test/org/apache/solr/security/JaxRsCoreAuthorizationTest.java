@@ -19,9 +19,11 @@ package org.apache.solr.security;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import org.apache.commons.io.file.PathUtils;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.cloud.SolrCloudTestCase;
@@ -35,13 +37,26 @@ import org.junit.Test;
 public class JaxRsCoreAuthorizationTest extends SolrCloudTestCase {
   private static final String PASSWORD = "pwd";
 
+  public static class AuditRecorder extends AuditLoggerPlugin {
+    static final ConcurrentLinkedQueue<AuditEvent> EVENTS = new ConcurrentLinkedQueue<>();
+
+    @Override
+    public void audit(AuditEvent event) {
+      EVENTS.add(event);
+    }
+  }
+
   @BeforeClass
   public static void setupCluster() throws Exception {
     Path normal = cacheConfig(false);
     Path never304 = cacheConfig(true);
+    Path positive = createTempDir("jersey-public-cache");
+    PathUtils.copyDirectory(configset("cache-control"), positive);
     String hash = Sha256AuthenticationProvider.getSaltedHashedValue(PASSWORD);
     Map<String, Object> security =
         Map.of(
+            "auditlogging",
+                Map.of("class", AuditRecorder.class.getName(), "async", false),
             "authentication",
                 Map.of(
                     "class",
@@ -78,11 +93,13 @@ public class JaxRsCoreAuthorizationTest extends SolrCloudTestCase {
     configureCluster(1)
         .addConfig("cache", normal)
         .addConfig("never304", never304)
+        .addConfig("positive", positive)
         .withSecurityJson(Utils.toJSONString(security))
         .configure();
     createCollection("allowed", "cache");
     createCollection("locked", "cache");
     createCollection("never", "never304");
+    createCollection("publiccache", "positive");
   }
 
   private static Path cacheConfig(boolean never304) throws Exception {
@@ -123,6 +140,45 @@ public class JaxRsCoreAuthorizationTest extends SolrCloudTestCase {
           if (condition != null) headers.put(condition, value);
         });
     return req.send();
+  }
+
+  @Test
+  public void testDeniedRequestAuditAndCache() throws Exception {
+    List<String> cacheControls = new ArrayList<>();
+    List<AuditEvent> deniedEvents = new ArrayList<>();
+    for (String collection : List.of("publiccache", "allowed")) {
+      AuditRecorder.EVENTS.clear();
+      ContentResponse response =
+          request(
+              "/api/collections/" + collection + "/config/overlay",
+              "reader",
+              "GET",
+              null,
+              null);
+      String cacheControl = response.getHeaders().get(HttpHeader.CACHE_CONTROL);
+      List<AuditEvent> events =
+          AuditRecorder.EVENTS.stream()
+              .filter(event -> "reader".equals(event.getUsername()))
+              .toList();
+      cacheControls.add(cacheControl);
+      deniedEvents.addAll(events);
+      System.out.printf(
+          "DENIAL_CONTROL %s status=%d cache=%s events=%s%n",
+          collection,
+          response.getStatus(),
+          cacheControl,
+          events.stream().map(e -> e.getEventType() + ":" + e.getStatus()).toList());
+      assertEquals(403, response.getStatus());
+      assertTrue(
+          events.stream().anyMatch(event -> event.getEventType() == AuditEvent.EventType.UNAUTHORIZED));
+    }
+    assertTrue(
+        "Denied responses must not inherit a positive cache policy: " + cacheControls,
+        cacheControls.stream().allMatch(value -> value == null || value.contains("no-store")));
+    assertFalse(
+        "Denied requests must not be audited as completed: " + deniedEvents,
+        deniedEvents.stream()
+            .anyMatch(event -> event.getEventType() == AuditEvent.EventType.COMPLETED));
   }
 
   @Test
