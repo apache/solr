@@ -247,6 +247,7 @@ Preferably, you will also define `\_nest_path_` which adds features and ease-of-
 ----
 
 * Solr automatically populates this field for any child document but not root documents.
+* This field is not returned by `fl=*`; to get its value, request it by name, such as `fl=*,\_nest_path_`.
 * This field enables Solr to properly record & reconstruct the named and nested relationship of documents
 when using the xref:query-guide:searching-nested-documents.adoc#child-doc-transformer[`[child]`] doc transformer.
 ** If this field does not exist, the `[child]` transformer will return all descendent child documents as a flattened list -- just as if they had been <<indexing-anonymous-children,indexed as anonymous children>>.

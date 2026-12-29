@@ -190,6 +190,33 @@ public class TestNestedUpdateProcessor extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void testNestPathOnlyReturnedWhenRequested() throws Exception {
+    indexSampleData(jDoc);
+    assertQ(
+        req("q", "id:2", "fl", "*"),
+        "//result[@numFound='1']",
+        "count(//str[@name='" + IndexSchema.NEST_PATH_FIELD_NAME + "'])=0");
+    assertJQ(
+        req("q", "id:2", "fl", "id,_nest_path_"),
+        "/response/docs==[{'id':'2','_nest_path_':'/children#0'}]");
+  }
+
+  @Test
+  public void testNestPathStoredKeepsOrdinals() throws Exception {
+    final String path = "/children#0/grandChild#1";
+    assertU(
+        adoc("id", "1", "path_stored", path, "path_stored_only", path, "path_stored_no_dv", path));
+    assertU(commit());
+
+    // the term lacks the ordinals
+    final String query = "{!field f=path_stored_no_dv}/children/grandChild";
+    assertQ(
+        req("q", query, "fl", "*"),
+        "//result[@numFound='1']",
+        "count(//str[starts-with(@name,'path_stored')][.='" + path + "'])=3");
+  }
+
+  @Test
   public void testDeeplyNestedURPChildren() throws Exception {
     final String[] childrenTests = {
       "/response/docs/[0]/id=='2'",

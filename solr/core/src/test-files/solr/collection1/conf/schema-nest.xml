@@ -32,6 +32,10 @@
   <!-- populated by for NestedUpdateProcessor -->
   <field name="_nest_parent_" type="string" indexed="true" stored="true"/>
   <field name="_nest_path_" type="_nest_path_" />
+  <!-- NestPathField variations, for testing the field type -->
+  <field name="path_stored" type="_nest_path_" stored="true"/>
+  <field name="path_stored_only" type="_nest_path_" stored="true" indexed="false" docValues="false"/>
+  <field name="path_stored_no_dv" type="_nest_path_" stored="true" docValues="false"/>
 
   <dynamicField name="*_s" type="string" indexed="true" stored="true"/>
   <dynamicField name="*_ss" type="string" indexed="true" stored="true" multiValued="true"/>

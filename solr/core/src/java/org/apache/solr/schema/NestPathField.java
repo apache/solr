@@ -17,10 +17,13 @@
 
 package org.apache.solr.schema;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import org.apache.lucene.document.FieldType;
 import org.apache.lucene.document.SortedDocValuesField;
+import org.apache.lucene.document.StoredField;
 import org.apache.lucene.index.IndexableField;
 import org.apache.lucene.search.BooleanClause;
 import org.apache.lucene.search.BooleanQuery;
@@ -49,18 +52,32 @@ public class NestPathField extends StrField {
     args.putIfAbsent("docValues", "true"); // flip a default; necessary for old schemas
     args.putIfAbsent("multiValued", "false"); // flip a default; necessary for old schemas
     args.putIfAbsent("uninvertible", "false"); // flip a default; necessary for old schemas
+    args.putIfAbsent("useDocValuesAsStored", "false"); // internal; return only when requested
     // Schema API persisted this when NestPathField extended SortableTextField (Solr <= 9.10)
     args.remove("maxCharsForDocValues");
     super.setArgs(schema, args);
+  }
+
+  @Override
+  public void checkSchemaField(SchemaField field) {
+    super.checkSchemaField(field);
     // Doesn't support these flags; perhaps others too.
-    // note: we could support STORED if truly useful but why bother given docValues.
-    restrictProps(STORED | MULTIVALUED | UNINVERTIBLE | TOKENIZED);
+    final int unsupported = field.properties & (MULTIVALUED | UNINVERTIBLE | TOKENIZED);
+    if (unsupported != 0) {
+      throw new SolrException(
+          SolrException.ErrorCode.SERVER_ERROR,
+          getClass().getSimpleName()
+              + " field "
+              + field.getName()
+              + " has unsupported properties: "
+              + propertiesToString(unsupported));
+    }
   }
 
   /**
-   * {@inheritDoc} Overridden to manipulate the indexed form (AKA terms), but not the DV form. The
-   * value may look something like {@code /childA#0/childB#23} and we want to strip out the
-   * pound-digits aspects.
+   * {@inheritDoc} Overridden to manipulate the indexed form (AKA terms), but not the DV or stored
+   * forms. The value may look something like {@code /childA#0/childB#23} and we want to strip out
+   * the pound-digits aspects.
    *
    * <p>The terms index is used for block-join and docValues is used for returning nested docs in
    * the same structure as given.
@@ -69,18 +86,22 @@ public class NestPathField extends StrField {
    */
   @Override
   public List<IndexableField> createFields(SchemaField field, Object value) {
-    // indexed or docValues or both may be false... albeit we strongly recommend both enabled and
-    // the testing of disabling either may be non-existent.
-    final IndexableField termField = createField(field, value); // calls toInternal
+    // Indexed & docValues are strongly recommended; stored is redundant with docValues.
+    final List<IndexableField> fields = new ArrayList<>(3);
+    final String path = value.toString();
 
-    if (!field.hasDocValues()) { // note: strongly recommended, however
-      return termField == null ? List.of() : List.of(termField);
+    if (field.indexed()) {
+      final FieldType termType = new FieldType(field);
+      termType.setStored(false); // the stored value is added separately, unmodified
+      fields.add(createField(field.getName(), toInternal(path), termType));
     }
-
-    final BytesRef bytes = getBytesRef(value); // unmodified, unlike the indexed term
-    final IndexableField dvField = new SortedDocValuesField(field.getName(), bytes);
-
-    return termField == null ? List.of(dvField) : List.of(termField, dvField);
+    if (field.hasDocValues()) {
+      fields.add(new SortedDocValuesField(field.getName(), new BytesRef(path)));
+    }
+    if (field.stored()) {
+      fields.add(new StoredField(field.getName(), path));
+    }
+    return fields;
   }
 
   @Override
