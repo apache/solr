@@ -16,7 +16,7 @@
 */
 
 solrAdminApp.controller('CloudController',
-    function($scope, $location, $timeout, $q, Zookeeper, ZookeeperReadV2, Constants, ClusterV2, CollectionsV2, SystemV2, Metrics, MetricsExtractor, ZookeeperStatusV2, ApiErrorHandler, NodeTarget) {
+    function($scope, $location, $timeout, $q, Zookeeper, ZookeeperReadV2, Constants, ClusterV2, NodeRolesV2, CollectionsV2, SystemV2, Metrics, MetricsExtractor, ZookeeperStatusV2, ApiErrorHandler, NodeTarget) {
 
         $scope.showDebug = false;
 
@@ -37,7 +37,7 @@ solrAdminApp.controller('CloudController',
             graphSubController($scope, $timeout, Zookeeper, ClusterV2, ApiErrorHandler);
         } else if (view === "nodes") {
             $scope.resetMenu("cloud-nodes", Constants.IS_ROOT_PAGE);
-            nodesSubController($scope, $location, $timeout, $q, ClusterV2, CollectionsV2, SystemV2, Metrics, MetricsExtractor, ApiErrorHandler, NodeTarget);
+            nodesSubController($scope, $location, $timeout, $q, ClusterV2, NodeRolesV2, CollectionsV2, SystemV2, Metrics, MetricsExtractor, ApiErrorHandler, NodeTarget);
         } else if (view === "zkstatus") {
             $scope.resetMenu("cloud-zkstatus", Constants.IS_ROOT_PAGE);
             zkStatusSubController($scope, $timeout, ZookeeperStatusV2, ApiErrorHandler);
@@ -115,7 +115,7 @@ function isNumeric(n) {
   return !isNaN(parseFloat(n)) && isFinite(n);
 }
 
-var nodesSubController = function($scope, $location, $timeout, $q, ClusterV2, CollectionsV2, SystemV2, Metrics, MetricsExtractor, ApiErrorHandler, NodeTarget) {
+var nodesSubController = function($scope, $location, $timeout, $q, ClusterV2, NodeRolesV2, CollectionsV2, SystemV2, Metrics, MetricsExtractor, ApiErrorHandler, NodeTarget) {
   $scope.pageSize = 10;
   $scope.showNodes = true;
   $scope.showTree = false;
@@ -196,6 +196,43 @@ var nodesSubController = function($scope, $location, $timeout, $q, ClusterV2, Co
     return liveNodesInHost.length > 0 ? liveNodesInHost[0] : key;
   };
 
+  // Modes a node gets when started without solr.node.roles; only other modes get a badge
+  var DEFAULT_ROLE_MODES = {data: "on", overseer: "allowed", coordinator: "off"};
+
+  $scope.isDefaultRole = function(role, mode) {
+    return DEFAULT_ROLE_MODES[role] === mode;
+  };
+
+  $scope.hasNonDefaultRoles = function(node) {
+    for (var role in (node.roles || {})) {
+      if (!$scope.isDefaultRole(role, node.roles[role])) return true;
+    }
+    return false;
+  };
+
+  // Roles are set at node startup, so they are read once per cluster state load.
+  // Failure (e.g. missing collection-admin-read) leaves the rest of the screen usable.
+  var loadNodeRoles = function(nodes) {
+    NodeRolesV2.listNodeRoles(function (error, data) {
+      $timeout(function() {
+        if (error) {
+          console.warn('Failed to fetch node roles:', error);
+          return;
+        }
+        var assignments = data['node-roles'] || {};
+        for (var role in assignments) {
+          for (var mode in assignments[role]) {
+            (assignments[role][mode] || []).forEach(function(nodeName) {
+              if (nodeName in nodes) {
+                getOrCreateObj("roles", nodes[nodeName])[role] = mode;
+              }
+            });
+          }
+        }
+      });
+    });
+  };
+
   // Initializes the cluster state, list of nodes, collections etc
   $scope.initClusterState = function() {
     var nodes = {};
@@ -273,6 +310,7 @@ var nodesSubController = function($scope, $location, $timeout, $q, ClusterV2, Co
 
             $scope.Math = window.Math;
             $scope.reload();
+            loadNodeRoles(nodes);
           });
         });
       });
