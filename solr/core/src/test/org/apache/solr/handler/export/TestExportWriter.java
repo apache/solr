@@ -1848,25 +1848,23 @@ public class TestExportWriter extends SolrTestCaseJ4 {
             "sorted_i_stored", "0"));
     assertU(commit());
 
-    IOException ex =
-        expectThrows(
-            IOException.class,
-            () ->
-                h.query(
-                    reqWithPath(
-                        "/export",
-                        "q",
-                        "*:*",
-                        "fl",
-                        "id",
-                        "sort",
-                        "sorted_i_stored asc",
-                        "includeStoredFields",
-                        "true")));
-
-    assertTrue(
-        "Error message should mention DocValues requirement",
-        ex.getMessage().contains("DocValues"));
+    String error = "must have DocValues to use this feature";
+    try (ErrorLogMuter errors = ErrorLogMuter.substring(error)) {
+      String resp =
+          h.query(
+              reqWithPath(
+                  "/export",
+                  "q",
+                  "*:*",
+                  "fl",
+                  "id",
+                  "sort",
+                  "sorted_i_stored asc",
+                  "includeStoredFields",
+                  "true"));
+      assertExportError(resp, error);
+      assertEquals(1, errors.getCount());
+    }
   }
 
   /**
@@ -1910,6 +1908,73 @@ public class TestExportWriter extends SolrTestCaseJ4 {
     assertJsonEquals(
         resp,
         "{\"responseHeader\":{\"status\":0},\"response\":{\"numFound\":1,\"docs\":[{\"id\":\"1\",\"group_s_dv\":\"A\",\"intdv\":10}]}}");
+  }
+
+  @Test
+  public void testUnsupportedSortField() throws Exception {
+    assertU(adoc("id", "1", "sortabledv", "some text", "field_i_stored", "1"));
+    assertU(commit());
+    Map<String, String> expectedErrors =
+        Map.of(
+            "sortabledv", "Must have useDocValuesAsStored='true'",
+            "field_i_stored", "must have DocValues to use this feature");
+    for (var expected : expectedErrors.entrySet()) {
+      SolrParams plain = params("q", "*:*", "fl", "id", "sort", expected.getKey() + " asc");
+      SolrParams withExpr = SolrParams.wrapDefaults(params(StreamParams.EXPR, "input()"), plain);
+      for (SolrParams params : List.of(plain, withExpr)) {
+        try (ErrorLogMuter errors = ErrorLogMuter.substring(expected.getValue())) {
+          String resp = h.query(reqWithPath("/export", params));
+          assertExportError(resp, expected.getValue());
+          assertEquals(1, errors.getCount());
+        }
+      }
+    }
+  }
+
+  /** The rows parameter is ignored, also if it is 0 and the core has no queryResultCache. */
+  @Test
+  public void testZeroRows() throws Exception {
+    assertNull(h.getCore().getSolrConfig().queryResultCacheConfig);
+    assertU(adoc("id", "1", "intdv", "1"));
+    assertU(adoc("id", "2", "intdv", "2"));
+    assertU(commit());
+    for (String rows : new String[] {"0", "1"}) {
+      assertJsonEquals(
+          h.query(
+              reqWithPath("/export", "q", "*:*", "fl", "id", "sort", "intdv desc", "rows", rows)),
+          "{\"responseHeader\":{\"status\":0},\"response\":{\"numFound\":2,\"docs\":[{\"id\":\"2\"},{\"id\":\"1\"}]}}");
+    }
+  }
+
+  /** For example, if the handler is configured without {@code rq={!xport}}. */
+  @Test
+  public void testMissingExportQuery() throws Exception {
+    assertU(adoc("id", "1", "intdv", "1"));
+    assertU(commit());
+    SolrQueryRequest req = req("q", "*:*", "qt", "/export", "fl", "id", "sort", "intdv asc");
+    SolrQueryResponse rsp = new SolrQueryResponse();
+    SolrRequestInfo.setRequestInfo(new SolrRequestInfo(req, rsp));
+    try (ErrorLogMuter errors = ErrorLogMuter.substring("xport RankQuery is required")) {
+      h.getCore().execute(h.getCore().getRequestHandler("/export"), req, rsp);
+      req.getContext().remove("export");
+      req.getContext().remove("totalHits");
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      try (ExportWriter writer = new ExportWriter(req, rsp, "json", null, null, null)) {
+        writer.write(out);
+      }
+      assertExportError(out.toString(StandardCharsets.UTF_8), "xport RankQuery is required");
+      assertEquals(1, errors.getCount());
+    } finally {
+      SolrRequestInfo.clearRequestInfo();
+      req.close();
+    }
+  }
+
+  private void assertExportError(String resp, String message) throws Exception {
+    var json = mapper.readTree(resp);
+    assertEquals(resp, 400, json.at("/responseHeader/status").asInt());
+    assertEquals(resp, 1, json.at("/response/docs").size());
+    assertTrue(resp, json.at("/response/docs/0/EXCEPTION").asText().contains(message));
   }
 
   private static final String READER_FAILURE = "simulated read failure";

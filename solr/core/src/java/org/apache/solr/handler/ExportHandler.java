@@ -124,6 +124,12 @@ public class ExportHandler extends SearchHandler {
   @Override
   public void handleRequestBody(SolrQueryRequest req, SolrQueryResponse rsp) throws Exception {
     try {
+      if (req.getParams().getInt(CommonParams.ROWS, 1) == 0) {
+        // All documents are exported regardless of rows, but 0 can skip the xport collector.
+        req.setParams(
+            SolrParams.wrapDefaults(
+                new MapSolrParams(Map.of(CommonParams.ROWS, "1")), req.getParams()));
+      }
       super.handleRequestBody(req, rsp);
     } catch (Exception e) {
       rsp.setException(e);

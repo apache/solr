@@ -1,6 +1,8 @@
 title: >
   /export requests no longer hang until the exchange timeout (600 seconds by default) when reading
   from the index fails. The request now fails immediately and reports the original error.
+  /export also returns an error message for unsupported sort fields, and no longer fails with
+  rows=0 on cores without a queryResultCache.
 type: fixed
 authors:
   - name: Andrzej Białecki
