@@ -62,6 +62,7 @@ This element controls caching of HTTP responses as defined by the W3C HTTP speci
 
 This element allows for three attributes and one sub-element.
 The attributes of the `<httpCaching>` element control whether a 304 response to a GET request is allowed, and if so, what sort of response it should be.
+Core-scoped v2 Jersey resources do not use these index-based conditional validators; the configured `cacheControl` header still applies.
 When an HTTP client application issues a GET, it may optionally specify that a 304 response is acceptable if the resource has not been modified since the last time it was fetched.
 
 `never304`::
