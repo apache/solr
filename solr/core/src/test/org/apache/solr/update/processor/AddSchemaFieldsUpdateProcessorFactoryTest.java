@@ -362,7 +362,8 @@ public class AddSchemaFieldsUpdateProcessorFactoryTest extends UpdateProcessorTe
         Map.of(
             "dc:provenance", "guessed",
             "dc:language", List.of("en", "pl"),
-            "acme:review", Map.of("done", false));
+            "acme:review", Map.of("done", false),
+            "acme:matrix", List.of(List.of(1, 2), List.of(3)));
     IndexSchema schema = h.getCore().getLatestSchema();
     assertEquals("pints", schema.getFieldType("intField").getTypeName());
     for (String fieldName : List.of("textField", "intField", "childField")) {

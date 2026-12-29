@@ -1320,6 +1320,15 @@ If `true`, the `meta` object of each dynamic field that has metadata is included
 If `false`, metadata is left out.
 See xref:fields.adoc#field-metadata[Field Metadata].
 
+`showSolrMetadata`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `false`
+|===
++
+If `true` and `includeMetadata=true`, the dynamic fields that copyField rules fill also get the `solr:copiedFrom` key that Solr derives, and the dynamic fields with an enum type get `solr:enumValues` or `solr:enumValuesPartial`; see xref:fields.adoc#keys-derived-by-solr[Keys Derived by Solr].
+
 ==== List Dynamic Field Response
 
 The output will include each dynamic field rule and the defined configuration for each rule.

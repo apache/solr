@@ -116,6 +116,15 @@
         <lst name="acme:review">
           <bool name="done">false</bool>
         </lst>
+        <arr name="acme:matrix">
+          <arr>
+            <int>1</int>
+            <int>2</int>
+          </arr>
+          <arr>
+            <int>3</int>
+          </arr>
+        </arr>
       </lst>
       <lst name="typeMapping">
         <str name="valueClass">java.lang.Integer</str>

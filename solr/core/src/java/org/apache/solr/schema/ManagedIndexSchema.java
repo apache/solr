@@ -431,6 +431,7 @@ public final class ManagedIndexSchema extends IndexSchema {
         copyFieldNames = Map.of();
       }
       newSchema = shallowCopy(true);
+      newSchema.cloneCopyFieldRules();
 
       for (SchemaField newField : newFields) {
         if (null != newSchema.fields.get(newField.getName())) {
@@ -636,6 +637,7 @@ public final class ManagedIndexSchema extends IndexSchema {
         copyFieldNames = Map.of();
       }
       newSchema = shallowCopy(true);
+      newSchema.cloneCopyFieldRules();
 
       for (SchemaField newDynamicField : newDynamicFields) {
         List<DynamicField> dFields = new ArrayList<>(Arrays.asList(newSchema.dynamicFields));
@@ -863,6 +865,7 @@ public final class ManagedIndexSchema extends IndexSchema {
     if (isMutable) {
       boolean success = false;
       newSchema = shallowCopy(true);
+      newSchema.cloneCopyFieldRules();
       for (Map.Entry<String, Collection<String>> entry : copyFields.entrySet()) {
         // Key is the name of the field, values are the destinations
 
@@ -897,6 +900,7 @@ public final class ManagedIndexSchema extends IndexSchema {
     ManagedIndexSchema newSchema;
     if (isMutable) {
       newSchema = shallowCopy(true);
+      newSchema.cloneCopyFieldRules();
       for (String destination : destinations) {
         newSchema.registerCopyField(source, destination, maxChars);
       }
@@ -1161,6 +1165,15 @@ public final class ManagedIndexSchema extends IndexSchema {
       throw new SolrException(ErrorCode.SERVER_ERROR, msg);
     }
     return newSchema;
+  }
+
+  /**
+   * Gives this schema its own copyField rules and target counts, which {@link #shallowCopy} shares
+   * with the schema it copies, so that registering a rule here doesn't change that schema.
+   */
+  private void cloneCopyFieldRules() {
+    copyFieldsMap = cloneCopyFieldsMap(copyFieldsMap);
+    copyFieldTargetCounts = new HashMap<>(copyFieldTargetCounts);
   }
 
   private Map<String, List<CopyField>> cloneCopyFieldsMap(Map<String, List<CopyField>> original) {
@@ -1497,7 +1510,7 @@ public final class ManagedIndexSchema extends IndexSchema {
       newSchema.requiredFields.addAll(requiredFields);
     }
 
-    // These don't need new collections - addFields() won't add members to them
+    // These are shared; a method that changes one of them replaces it in the copy first
     newSchema.fieldTypes = fieldTypes;
     newSchema.dynamicFields = dynamicFields;
     newSchema.dynamicCopyFields = dynamicCopyFields;
