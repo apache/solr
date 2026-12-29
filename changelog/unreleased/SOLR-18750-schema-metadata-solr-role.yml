@@ -1,7 +1,8 @@
 title: >
   Schema API reads with includeMetadata=true and showSolrMetadata=true add a solr:role metadata key
-  to the fields Solr uses itself, solr:internal=true to all of them except the uniqueKey field, and
-  a solr:prefix map of prefixes to namespaces to the schema's metadata. The v2 field, dynamic field
+  to the fields Solr uses itself, solr:internal=true to all of them except the uniqueKey field,
+  solr:copiedFrom with the sources of the copyField rules to the fields they fill, and a solr:prefix
+  map of prefixes to namespaces to the schema's metadata. The v2 field, dynamic field
   and field type reads now declare both parameters in the OpenAPI spec, so the generated clients can
   set them.
 type: added

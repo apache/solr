@@ -58,6 +58,10 @@
     -->
   <updateProcessor class="solr.UUIDUpdateProcessorFactory" name="uuid"/>
   <updateProcessor class="solr.AddSchemaFieldsUpdateProcessorFactory" name="add-schema-fields">
+    <!-- Metadata for every field added. Change it, or remove it to add fields without metadata. -->
+    <lst name="meta">
+      <str name="dc:provenance">Added by schemaless mode. Its type was guessed from the first values indexed.</str>
+    </lst>
     <lst name="typeMapping">
       <str name="valueClass">java.lang.String</str>
       <str name="fieldType">text_general</str>
