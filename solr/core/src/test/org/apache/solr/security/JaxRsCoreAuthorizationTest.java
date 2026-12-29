@@ -22,6 +22,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import org.apache.commons.io.file.PathUtils;
@@ -163,6 +164,7 @@ public class JaxRsCoreAuthorizationTest extends SolrCloudTestCase {
       cacheControls.add(cacheControl);
       deniedEvents.addAll(events);
       System.out.printf(
+          Locale.ROOT,
           "DENIAL_CONTROL %s status=%d cache=%s events=%s%n",
           collection,
           response.getStatus(),
