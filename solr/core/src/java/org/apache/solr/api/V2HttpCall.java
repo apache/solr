@@ -70,6 +70,7 @@ import org.slf4j.LoggerFactory;
 public class V2HttpCall extends HttpSolrCall {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
   private Api api;
+  private AuthorizationContext coreAuthorizationContext;
   private List<String> pathSegments;
   private String prefix;
   private boolean servedByJaxRs =
@@ -329,6 +330,13 @@ public class V2HttpCall extends HttpSolrCall {
     containerRequest.setProperty(
         RequestContextKeys.RESOURCE_TO_RH_MAPPING, requestHandlers.getJaxrsRegistry());
     containerRequest.setProperty(RequestContextKeys.HTTP_SERVLET_REQ, req);
+    if (api == null && action == PROCESS && super.shouldAuthorize()) {
+      if (coreAuthorizationContext == null) {
+        coreAuthorizationContext = getAuthCtx();
+      }
+      containerRequest.setProperty(
+          RequestContextKeys.CORE_AUTHORIZATION_CONTEXT, coreAuthorizationContext);
+    }
     containerRequest.setProperty(RequestContextKeys.REQUEST_TYPE, requestType);
     containerRequest.setProperty(RequestContextKeys.SOLR_PARAMS, queryParams);
     containerRequest.setProperty(
@@ -530,9 +538,14 @@ public class V2HttpCall extends HttpSolrCall {
 
   @Override
   protected boolean shouldAuthorize() {
-    // Container-level JAX-RS resources are authorized by SolrRequestAuthorizer, which knows their
-    // permission
-    return (api != null || action == PROCESS) && super.shouldAuthorize();
+    // Jersey resources are authorized after matching their resource method.
+    return api != null && super.shouldAuthorize();
+  }
+
+  @Override
+  protected boolean shouldValidateHttpCache() {
+    // Jersey authorization must run before any conditional response can be returned.
+    return api != null;
   }
 
   public Map<String, String> getUrlParts() {
