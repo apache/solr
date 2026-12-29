@@ -1,11 +1,7 @@
 title: >
-  The v2 Schema API reads of a single field now honour includeDynamic=true, as v1 does, and declare
-  it in the OpenAPI spec. The v2 reads of a single field or dynamic field ignore the fl parameter
-  instead of returning 404 when it doesn't list the name in the path. For includeDynamic these v2
-  reads accept only true or false, and return 400 for any other value. If the name in the path
-  contains a comma or whitespace, includeDynamic can't match it: a successful v1 or v2 response has
-  a warning in the response header, a 404 gives the reason in its error message, and v1 now finds
-  explicit fields and dynamic fields with such names.
+  The v2 Schema API now honours `includeDynamic=true` when reading a single field and ignores `fl`
+  when a field or dynamic field name is supplied in the path. Both v1 and v2 warn when the name
+  contains a comma or whitespace.
 type: fixed
 authors:
   - name: Andrzej Białecki
