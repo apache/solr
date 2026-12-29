@@ -46,8 +46,7 @@ public class JettyBridgeResponseWriter implements ContainerResponseWriter {
   private final HttpServletResponse httpServletResponse;
   private final Method requestMethod;
 
-  public JettyBridgeResponseWriter(
-      HttpServletResponse httpServletResponse, Method requestMethod) {
+  public JettyBridgeResponseWriter(HttpServletResponse httpServletResponse, Method requestMethod) {
     this.httpServletResponse = httpServletResponse;
     this.requestMethod = requestMethod;
   }
