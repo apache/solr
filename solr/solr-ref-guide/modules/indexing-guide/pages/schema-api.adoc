@@ -940,7 +940,7 @@ See xref:fields.adoc#field-metadata[Field Metadata].
 |Optional |Default: `false`
 |===
 +
-If `true` and `includeMetadata=true`, the metadata of the schema includes the `solr:prefix` key, and the fields that Solr uses itself get the `solr:role` and `solr:internal` keys that Solr derives; see xref:fields.adoc#keys-derived-by-solr[Keys Derived by Solr].
+If `true` and `includeMetadata=true`, the metadata of the schema includes the `solr:prefix` key, the fields that Solr uses itself get the `solr:role` and `solr:internal` keys that Solr derives, the fields that copyField rules fill get `solr:copiedFrom`, and the fields with an enum type get `solr:enumValues` or `solr:enumValuesPartial`; see xref:fields.adoc#keys-derived-by-solr[Keys Derived by Solr].
 With `wt=schema.xml` this parameter is ignored, so that the output can be loaded as a schema file.
 
 ==== Retrieve Schema Response
@@ -1193,7 +1193,7 @@ See xref:fields.adoc#field-metadata[Field Metadata].
 |Optional |Default: `false`
 |===
 +
-If `true` and `includeMetadata=true`, the fields that Solr uses itself also get the `solr:role` and `solr:internal` keys that Solr derives; see xref:fields.adoc#keys-derived-by-solr[Keys Derived by Solr].
+If `true` and `includeMetadata=true`, the fields that Solr uses itself also get the `solr:role` and `solr:internal` keys that Solr derives, the fields that copyField rules fill get `solr:copiedFrom`, and the fields with an enum type get `solr:enumValues` or `solr:enumValuesPartial`; see xref:fields.adoc#keys-derived-by-solr[Keys Derived by Solr].
 
 ==== List Fields Response
 
@@ -1323,6 +1323,15 @@ If `false`, only explicitly specified field properties will be included.
 If `true`, the `meta` object of each dynamic field that has metadata is included in the response.
 If `false`, metadata is left out.
 See xref:fields.adoc#field-metadata[Field Metadata].
+
+`showSolrMetadata`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `false`
+|===
++
+If `true` and `includeMetadata=true`, the dynamic fields that copyField rules fill also get the `solr:copiedFrom` key that Solr derives, and the dynamic fields with an enum type get `solr:enumValues` or `solr:enumValuesPartial`; see xref:fields.adoc#keys-derived-by-solr[Keys Derived by Solr].
 
 ==== List Dynamic Field Response
 

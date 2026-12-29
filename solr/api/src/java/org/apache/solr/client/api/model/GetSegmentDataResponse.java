@@ -66,9 +66,7 @@ public class GetSegmentDataResponse extends SolrJerseyResponse {
     @JsonProperty public Integer size;
 
     // TODO - consider 'Instant' once SOLR-17608 is finished
-    @JsonProperty
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "YYYY-MM-DD'T'hh:mm:ss.S'Z'")
-    public Date age;
+    @JsonProperty public Date age;
 
     @JsonProperty public String source;
     @JsonProperty public String version;

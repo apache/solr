@@ -33,13 +33,6 @@ solrAdminApp.controller('ParamSetsController',
       }
     }
 
-    // The v2 config/paramsets API needs to know up front whether ":core" is a collection name
-    // (SolrCloud) or an actual core name (standalone/user-managed) -- there's no equivalent of
-    // v1's flexible core-or-collection routing.
-    $scope.paramSetIndexType = function() {
-      return $scope.isCloudEnabled ? "collections" : "cores";
-    }
-
     $scope.selectParamset = function() {
       $location.search("paramset", $scope.name);
       $scope.getParamset($scope.name);
@@ -54,7 +47,7 @@ solrAdminApp.controller('ParamSetsController',
         return;
       }
 
-      ParamSetsV2.getParamSet($scope.paramSetIndexType(), $routeParams.core, paramset, function(error, data, response) {
+      ParamSetsV2.getParamSet($scope.indexType(), $routeParams.core, paramset, function(error, data, response) {
         $timeout(function() {
           if (error) { ApiErrorHandler.handle(response); $scope.responseStatus = response; return; }
 
@@ -76,7 +69,7 @@ solrAdminApp.controller('ParamSetsController',
     $scope.getParamsets = function () {
       $scope.refresh();
 
-      ParamSetsV2.listParamSets($scope.paramSetIndexType(), $routeParams.core, function(error, data, response) {
+      ParamSetsV2.listParamSets($scope.indexType(), $routeParams.core, function(error, data, response) {
         $timeout(function() {
           if (error) { ApiErrorHandler.handle(response); $scope.responseStatus = response; return; }
 
@@ -87,12 +80,7 @@ solrAdminApp.controller('ParamSetsController',
       });
     }
 
-    // resetMenu() above populates $scope.isCloudEnabled asynchronously, so calling
-    // getParamsets() synchronously here would race it and fall back to indexType "cores"
-    // even in SolrCloud -- wait for isCloudEnabled to settle before the first fetch.
-    var unwatchCloudEnabled = $scope.$watch('isCloudEnabled', function(value) {
-      if (value === undefined) return;
-      unwatchCloudEnabled();
+    $scope.whenModeKnown(function() {
       $scope.getParamsets();
       if ($routeParams.paramset){
         $scope.name = $routeParams.paramset;
@@ -117,7 +105,7 @@ solrAdminApp.controller('ParamSetsController',
       var params = {};
 
       params.core = $routeParams.core;
-      params.indexType = $scope.paramSetIndexType();
+      params.indexType = $scope.indexType();
       params.wt = "json";
 
       ParamSet.submit(params, $scope.paramsetContent, callback, failure);
@@ -140,7 +128,7 @@ solrAdminApp.controller('ParamSetsController',
       var params = {};
 
       params.core = $routeParams.core;
-      params.indexType = $scope.paramSetIndexType();
+      params.indexType = $scope.indexType();
       params.wt = "json";
 
       var apiPayload = {

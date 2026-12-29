@@ -210,7 +210,9 @@ Just for simplification we use the example of joining `from` "many" `to` "one". 
 |===
 
 Notice how shardN corresponds to its' counterpart from other side collection.
-Use xref:configuration-guide:replica-placement-plugins.adoc[AffinityPlacementPlugin.withCollectionShards] to align collection shards.
+Use xref:configuration-guide:replica-placement-plugins.adoc#with-collection-shards[AffinityPlacementPlugin.withCollectionShards] to align collection shards.
+To warm joins to-side after commit in from-side, see xref:configuration-guide:caches-warming.adoc#warming-other-local-cores[Warming Other Local Cores].
+eg. for this example register `solr.OtherCoreQuerySenderListener` to `sku` collection with `targetCollection=products` and `sameShard=true`.
 
 Here are the supported options for collection routing:
 

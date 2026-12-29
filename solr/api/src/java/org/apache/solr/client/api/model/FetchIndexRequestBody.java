@@ -14,9 +14,25 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+package org.apache.solr.client.api.model;
 
-package org.apache.solr.client.solrj.request.beans;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 
-import org.apache.solr.common.util.ReflectMapWriter;
+/** Request body for the v2 replication fetch-index API. */
+public class FetchIndexRequestBody {
+  @Schema(
+      description =
+          "The leader core URL to fetch from. Defaults to the follower's configured leaderUrl.")
+  @JsonProperty
+  public String leaderUrl;
 
-public class RequestSyncShardPayload implements ReflectMapWriter {}
+  @Schema(
+      description =
+          "Compress the index files during the transfer: 'internal' (Solr compresses them) or"
+              + " 'external' (the leader's web server must honor Accept-Encoding: gzip)."
+              + " No compression if omitted.",
+      allowableValues = {"internal", "external"})
+  @JsonProperty
+  public String compression;
+}

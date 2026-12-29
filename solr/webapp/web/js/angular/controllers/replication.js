@@ -16,7 +16,7 @@
 */
 
 solrAdminApp.controller('ReplicationController',
-    function($scope, $rootScope, $routeParams, $interval, $timeout, Replication, ReplicationV2, Constants, ApiErrorHandler) {
+    function($scope, $rootScope, $routeParams, $interval, $timeout, ReplicationV2, Constants, ApiErrorHandler) {
         $scope.resetMenu("replication", Constants.IS_CORE_PAGE);
 
         $scope.iterationCount = 1;
@@ -58,27 +58,28 @@ solrAdminApp.controller('ReplicationController',
 
         };
 
-        $scope.execute = function(command) {
-            Replication.command({core:$routeParams.core, command:command}, function(data){$scope.refresh()});
-        }
+        var refreshUnlessError = function(error, data, response) {
+            $timeout(function() {
+                if (error) { ApiErrorHandler.handle(response); return; }
+                $scope.refresh();
+            });
+        };
+
+        $scope.fetchIndex = function() {
+            ReplicationV2.fetchIndex($routeParams.core, {}, refreshUnlessError);
+        };
+
+        $scope.abortFetch = function() {
+            ReplicationV2.abortFetch($routeParams.core, refreshUnlessError);
+        };
 
         $scope.setReplicationEnabled = function(enabled) {
-            ReplicationV2.setReplicationEnabled($routeParams.core, {enabled: enabled}, function(error, data, response) {
-                $timeout(function() {
-                    if (error) { ApiErrorHandler.handle(response); return; }
-                    $scope.refresh();
-                });
-            });
-        }
+            ReplicationV2.setReplicationEnabled($routeParams.core, {enabled: enabled}, refreshUnlessError);
+        };
 
         $scope.setReplicationPolling = function(enabled) {
-            ReplicationV2.setReplicationPolling($routeParams.core, {enabled: enabled}, function(error, data, response) {
-                $timeout(function() {
-                    if (error) { ApiErrorHandler.handle(response); return; }
-                    $scope.refresh();
-                });
-            });
-        }
+            ReplicationV2.setReplicationPolling($routeParams.core, {enabled: enabled}, refreshUnlessError);
+        };
 
         $scope.showIterations = function() { $scope.iterationCount = 100000}; // limitTo should accept undefined, but doesn't work.
         $scope.hideIterations = function() { $scope.iterationCount = 1};

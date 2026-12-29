@@ -431,6 +431,7 @@ public final class ManagedIndexSchema extends IndexSchema {
         copyFieldNames = Map.of();
       }
       newSchema = shallowCopy(true);
+      newSchema.cloneCopyFieldRules();
 
       for (SchemaField newField : newFields) {
         if (null != newSchema.fields.get(newField.getName())) {
@@ -636,6 +637,7 @@ public final class ManagedIndexSchema extends IndexSchema {
         copyFieldNames = Map.of();
       }
       newSchema = shallowCopy(true);
+      newSchema.cloneCopyFieldRules();
 
       for (SchemaField newDynamicField : newDynamicFields) {
         List<DynamicField> dFields = new ArrayList<>(Arrays.asList(newSchema.dynamicFields));
@@ -863,6 +865,7 @@ public final class ManagedIndexSchema extends IndexSchema {
     if (isMutable) {
       boolean success = false;
       newSchema = shallowCopy(true);
+      newSchema.cloneCopyFieldRules();
       for (Map.Entry<String, Collection<String>> entry : copyFields.entrySet()) {
         // Key is the name of the field, values are the destinations
 
@@ -897,6 +900,7 @@ public final class ManagedIndexSchema extends IndexSchema {
     ManagedIndexSchema newSchema;
     if (isMutable) {
       newSchema = shallowCopy(true);
+      newSchema.cloneCopyFieldRules();
       for (String destination : destinations) {
         newSchema.registerCopyField(source, destination, maxChars);
       }
@@ -1163,6 +1167,15 @@ public final class ManagedIndexSchema extends IndexSchema {
     return newSchema;
   }
 
+  /**
+   * Gives this schema its own copyField rules and target counts, which {@link #shallowCopy} shares
+   * with the schema it copies, so that registering a rule here doesn't change that schema.
+   */
+  private void cloneCopyFieldRules() {
+    copyFieldsMap = cloneCopyFieldsMap(copyFieldsMap);
+    copyFieldTargetCounts = new HashMap<>(copyFieldTargetCounts);
+  }
+
   private Map<String, List<CopyField>> cloneCopyFieldsMap(Map<String, List<CopyField>> original) {
     Map<String, List<CopyField>> clone = CollectionUtil.newHashMap(original.size());
     Iterator<Map.Entry<String, List<CopyField>>> iterator = original.entrySet().iterator();
@@ -1343,7 +1356,7 @@ public final class ManagedIndexSchema extends IndexSchema {
           log.error(msg);
           throw new SolrException(ErrorCode.BAD_REQUEST, msg);
         }
-        sf = SchemaField.create(fieldName, type, options, getDerivedMetadata(fieldName));
+        sf = createField(fieldName, type, options);
       } catch (SolrException e) {
         throw e;
       } catch (Exception e) {
@@ -1374,7 +1387,7 @@ public final class ManagedIndexSchema extends IndexSchema {
           log.error(msg);
           throw new SolrException(ErrorCode.BAD_REQUEST, msg);
         }
-        sf = SchemaField.create(fieldNamePattern, type, options);
+        sf = createField(fieldNamePattern, type, options);
         if (!isValidDynamicField(Arrays.asList(dynamicFields), sf)) {
           String msg = "Invalid dynamic field '" + fieldNamePattern + "'";
           log.error(msg);
@@ -1421,6 +1434,12 @@ public final class ManagedIndexSchema extends IndexSchema {
     return ft;
   }
 
+  /** Creates a field or dynamic field, whose metadata may repeat the entries Solr derives. */
+  private SchemaField createField(String name, FieldType type, Map<String, ?> args) {
+    return SchemaField.create(
+        name, type, args, DerivedMetadata.acceptedForField(name, uniqueKeyFieldName));
+  }
+
   /**
    * Creates the replacement of a field or dynamic field. A replacement that has no {@value
    * SchemaMetadata#META} property, or a null one, keeps the metadata of the element it replaces; an
@@ -1429,7 +1448,7 @@ public final class ManagedIndexSchema extends IndexSchema {
   private SchemaField createReplacement(
       String name, FieldType type, Map<String, ?> args, SchemaMetadata existingMetadata) {
     if (args.get(SchemaMetadata.META) != null) {
-      return SchemaField.create(name, type, args, getDerivedMetadata(name));
+      return createField(name, type, args);
     }
     Map<String, Object> declared = new HashMap<>(args);
     declared.remove(SchemaMetadata.META);
@@ -1491,7 +1510,7 @@ public final class ManagedIndexSchema extends IndexSchema {
       newSchema.requiredFields.addAll(requiredFields);
     }
 
-    // These don't need new collections - addFields() won't add members to them
+    // These are shared; a method that changes one of them replaces it in the copy first
     newSchema.fieldTypes = fieldTypes;
     newSchema.dynamicFields = dynamicFields;
     newSchema.dynamicCopyFields = dynamicCopyFields;

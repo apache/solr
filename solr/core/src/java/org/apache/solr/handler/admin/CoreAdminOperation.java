@@ -55,15 +55,18 @@ import org.apache.solr.common.SolrException.ErrorCode;
 import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.core.CoreContainer;
-import org.apache.solr.core.SolrCore;
 import org.apache.solr.handler.admin.CoreAdminHandler.CoreAdminOp;
 import org.apache.solr.handler.admin.api.CoreSnapshot;
 import org.apache.solr.handler.admin.api.CreateCore;
 import org.apache.solr.handler.admin.api.GetNodeCommandStatus;
+import org.apache.solr.handler.admin.api.PrepareCoreRecovery;
+import org.apache.solr.handler.admin.api.RejoinLeaderElection;
 import org.apache.solr.handler.admin.api.ReloadCore;
 import org.apache.solr.handler.admin.api.RenameCore;
 import org.apache.solr.handler.admin.api.RequestApplyCoreUpdates;
 import org.apache.solr.handler.admin.api.RequestBufferUpdates;
+import org.apache.solr.handler.admin.api.RequestCoreRecovery;
+import org.apache.solr.handler.admin.api.RequestSyncShard;
 import org.apache.solr.handler.admin.api.SwapCores;
 import org.apache.solr.handler.admin.api.UnloadCore;
 import org.apache.solr.handler.api.V2ApiUtils;
@@ -147,27 +150,15 @@ public enum CoreAdminOperation implements CoreAdminOp {
 
   SPLIT_OP(SPLIT, new SplitOp()),
 
-  PREPRECOVERY_OP(PREPRECOVERY, new PrepRecoveryOp()),
+  PREPRECOVERY_OP(
+      PREPRECOVERY, it -> PrepareCoreRecovery.invokeWithV1Params(it.handler.coreContainer, it.req)),
 
   REQUESTRECOVERY_OP(
       REQUESTRECOVERY,
-      it -> {
-        final SolrParams params = it.req.getParams();
-        final String cname = params.required().get(CoreAdminParams.CORE);
-        log().info("It has been requested that we recover: core=" + cname);
-
-        try (SolrCore core = it.handler.coreContainer.getCore(cname)) {
-          if (core != null) {
-            // This can take a while, but doRecovery is already async so don't worry about it here
-            core.getUpdateHandler()
-                .getSolrCoreState()
-                .doRecovery(it.handler.coreContainer, core.getCoreDescriptor());
-          } else {
-            throw new SolrException(ErrorCode.BAD_REQUEST, "Unable to locate core " + cname);
-          }
-        }
-      }),
-  REQUESTSYNCSHARD_OP(REQUESTSYNCSHARD, new RequestSyncShardOp()),
+      it -> RequestCoreRecovery.invokeWithV1Params(it.handler.coreContainer, it.req)),
+  REQUESTSYNCSHARD_OP(
+      REQUESTSYNCSHARD,
+      it -> RequestSyncShard.invokeWithV1Params(it.handler.coreContainer, it.req)),
 
   REQUESTBUFFERUPDATES_OP(
       REQUESTBUFFERUPDATES,
@@ -221,17 +212,7 @@ public enum CoreAdminOperation implements CoreAdminOp {
 
   REJOINLEADERELECTION_OP(
       REJOINLEADERELECTION,
-      it -> {
-        ZkController zkController = it.handler.coreContainer.getZkController();
-
-        if (zkController != null) {
-          zkController.rejoinShardLeaderElection(it.req.getParams());
-        } else {
-          log()
-              .warn(
-                  "zkController is null in CoreAdminHandler.handleRequestInternal:REJOINLEADERELECTION. No action taken.");
-        }
-      }),
+      it -> RejoinLeaderElection.invokeWithV1Params(it.handler.coreContainer, it.req)),
   BACKUPCORE_OP(BACKUPCORE, new BackupCoreOp()),
   RESTORECORE_OP(RESTORECORE, new RestoreCoreOp()),
   INSTALLCOREDATA_OP(INSTALLCOREDATA, new InstallCoreDataOp()),

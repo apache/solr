@@ -19,12 +19,13 @@ package org.apache.solr.handler.admin.api;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.request.ClusterApi;
+import org.apache.solr.client.solrj.request.NodeRolesApi;
 import org.apache.solr.util.SolrJettyTestRule;
 import org.junit.BeforeClass;
 import org.junit.ClassRule;
 import org.junit.Test;
 
-/** Standalone coverage for {@code GET /api/cluster/nodes}. */
+/** Standalone coverage for the cluster node and node role listings. */
 public class ListClusterNodesStandaloneTest extends SolrTestCase {
 
   @ClassRule public static final SolrJettyTestRule solrTestRule = new SolrJettyTestRule();
@@ -41,5 +42,22 @@ public class ListClusterNodesStandaloneTest extends SolrTestCase {
             RemoteSolrException.class,
             () -> new ClusterApi.ListClusterNodes().process(solrTestRule.getAdminClient()));
     assertEquals(400, ex.code());
+  }
+
+  @Test
+  public void testNodeRoleAssignmentsRequireSolrCloud() {
+    final RemoteSolrException ex =
+        expectThrows(
+            RemoteSolrException.class,
+            () -> new NodeRolesApi.ListNodeRoles().process(solrTestRule.getAdminClient()));
+    assertEquals(400, ex.code());
+    assertTrue(ex.getMessage(), ex.getMessage().contains("not running in SolrCloud mode"));
+  }
+
+  @Test
+  public void testSupportedNodeRoles() throws Exception {
+    final var supported =
+        new NodeRolesApi.ListSupportedNodeRoles().process(solrTestRule.getAdminClient());
+    assertTrue(supported.supportedRoles.get("data").modes.contains("on"));
   }
 }

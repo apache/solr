@@ -61,14 +61,14 @@ import org.apache.solr.handler.admin.api.GetNodeCommandStatus;
 import org.apache.solr.handler.admin.api.InstallCoreData;
 import org.apache.solr.handler.admin.api.MergeIndexes;
 import org.apache.solr.handler.admin.api.OverseerOperationAPI;
-import org.apache.solr.handler.admin.api.PrepareCoreRecoveryAPI;
-import org.apache.solr.handler.admin.api.RejoinLeaderElectionAPI;
+import org.apache.solr.handler.admin.api.PrepareCoreRecovery;
+import org.apache.solr.handler.admin.api.RejoinLeaderElection;
 import org.apache.solr.handler.admin.api.ReloadCore;
 import org.apache.solr.handler.admin.api.RenameCore;
 import org.apache.solr.handler.admin.api.RequestApplyCoreUpdates;
 import org.apache.solr.handler.admin.api.RequestBufferUpdates;
-import org.apache.solr.handler.admin.api.RequestCoreRecoveryAPI;
-import org.apache.solr.handler.admin.api.RequestSyncShardAPI;
+import org.apache.solr.handler.admin.api.RequestCoreRecovery;
+import org.apache.solr.handler.admin.api.RequestSyncShard;
 import org.apache.solr.handler.admin.api.RestoreCore;
 import org.apache.solr.handler.admin.api.SplitCoreAPI;
 import org.apache.solr.handler.admin.api.SwapCores;
@@ -308,13 +308,7 @@ public class CoreAdminHandler extends RequestHandlerBase implements PermissionNa
   @Override
   public Collection<Api> getApis() {
     final List<Api> apis = new ArrayList<>();
-    apis.addAll(AnnotatedApi.getApis(new RejoinLeaderElectionAPI(this)));
     apis.addAll(AnnotatedApi.getApis(new OverseerOperationAPI(this)));
-    // Internal APIs
-    apis.addAll(AnnotatedApi.getApis(new RequestCoreRecoveryAPI(this)));
-    apis.addAll(AnnotatedApi.getApis(new PrepareCoreRecoveryAPI(this)));
-    apis.addAll(AnnotatedApi.getApis(new RequestSyncShardAPI(this)));
-
     return apis;
   }
 
@@ -334,6 +328,10 @@ public class CoreAdminHandler extends RequestHandlerBase implements PermissionNa
         MergeIndexes.class,
         SplitCoreAPI.class,
         GetNodeCommandStatus.class,
+        PrepareCoreRecovery.class,
+        RequestCoreRecovery.class,
+        RequestSyncShard.class,
+        RejoinLeaderElection.class,
         RequestBufferUpdates.class,
         RequestApplyCoreUpdates.class);
   }
