@@ -16,6 +16,7 @@
  */
 package org.apache.solr.client.solrj.impl;
 
+import static org.apache.solr.SolrTestCaseJ4.assumeWorkingMockito;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -302,6 +303,7 @@ public class LBSolrClientAttemptLimitTest extends SolrTestCase {
 
   @Test
   public void testCoresOnSameNodeHaveSeparateAttempts() throws Exception {
+    assumeWorkingMockito();
     String base = "http://one.invalid/solr";
     List<Endpoint> cores = List.of(new Endpoint(base + "/", "a"), new Endpoint(base, "b"));
     for (boolean standalone : new boolean[] {true, false}) {
