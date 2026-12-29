@@ -89,12 +89,14 @@ public class HttpJdkSolrClient extends HttpSolrClient {
 
   private final boolean shutdownExecutor;
 
+  private final boolean shutdownRequestBodyExecutor;
+
   /** The JDK's {@link HttpRequest#timeout} only bounds the wait for the response headers. */
   private final Duration responseHeadersTimeout;
 
   /**
-   * {@link ExecutorService} on {@link HttpJdkSolrClient.Builder} is used for {@link HttpClient}
-   * only.
+   * {@link Builder#withExecutor} is used for {@link HttpClient} only; request bodies are written on
+   * {@link Builder#withRequestBodyExecutor}.
    */
   protected HttpJdkSolrClient(String serverBaseUrl, HttpJdkSolrClient.Builder builder) {
     super(serverBaseUrl, builder);
@@ -128,9 +130,15 @@ public class HttpJdkSolrClient extends HttpSolrClient {
     }
     httpClientBuilder.executor(this.executor);
 
-    this.requestBodyExecutor =
-        ExecutorUtil.newMDCAwareCachedThreadPool(
-            new SolrNamedThreadFactory(this.getClass().getSimpleName() + "-reqBody"));
+    if (builder.requestBodyExecutor != null) {
+      this.requestBodyExecutor = builder.requestBodyExecutor;
+      this.shutdownRequestBodyExecutor = false;
+    } else {
+      this.requestBodyExecutor =
+          ExecutorUtil.newMDCAwareCachedThreadPool(
+              new SolrNamedThreadFactory(this.getClass().getSimpleName() + "-reqBody"));
+      this.shutdownRequestBodyExecutor = true;
+    }
 
     if (builder.shouldUseHttp1_1()) {
       this.forceHttp11 = true;
@@ -556,10 +564,10 @@ public class HttpJdkSolrClient extends HttpSolrClient {
     }
     executor = null;
 
-    if (requestBodyExecutor != null) {
+    if (shutdownRequestBodyExecutor) {
       ExecutorUtil.shutdownAndAwaitTermination(requestBodyExecutor);
-      requestBodyExecutor = null;
     }
+    requestBodyExecutor = null;
 
     assert ObjectReleaseTracker.release(this);
   }
@@ -591,6 +599,8 @@ public class HttpJdkSolrClient extends HttpSolrClient {
 
     private CookieHandler cookieHandler;
 
+    private ExecutorService requestBodyExecutor;
+
     public Builder() {
       super();
     }
@@ -611,9 +621,30 @@ public class HttpJdkSolrClient extends HttpSolrClient {
       if (this.getExecutor() == null) {
         this.executor = httpSolrClient.executor;
       }
+      if (this.requestBodyExecutor == null && !httpSolrClient.shutdownRequestBodyExecutor) {
+        this.requestBodyExecutor = httpSolrClient.requestBodyExecutor;
+      }
       if (this.sslContext == null) {
         this.sslContext = httpSolrClient.httpClient.sslContext();
       }
+      return this;
+    }
+
+    /**
+     * Use the provided executor to write streamed request bodies, such as documents in an update.
+     * {@link #withExecutor(ExecutorService)} doesn't cover this work. If not set, the client
+     * creates a pool and shuts it down on {@link HttpJdkSolrClient#close()}; a provided executor is
+     * left for the caller to shut down.
+     *
+     * <p>Each body occupies a thread until the {@link HttpClient} has read it, so avoid sharing a
+     * bounded pool with {@link #withExecutor(ExecutorService)}: the writers could starve the
+     * reader.
+     *
+     * @param requestBodyExecutor the executor to use; it must not run tasks on the calling thread
+     * @return this Builder
+     */
+    public HttpJdkSolrClient.Builder withRequestBodyExecutor(ExecutorService requestBodyExecutor) {
+      this.requestBodyExecutor = requestBodyExecutor;
       return this;
     }
 

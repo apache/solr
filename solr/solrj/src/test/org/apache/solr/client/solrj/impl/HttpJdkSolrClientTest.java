@@ -35,6 +35,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
@@ -597,6 +598,66 @@ public class HttpJdkSolrClientTest extends HttpSolrClientTestBase {
       } catch (Exception e1) {
         // ignore
       }
+    }
+  }
+
+  @Test
+  public void testPassedInRequestBodyExecutorIsUsedAndNotShutdown() throws Exception {
+    DebugServlet.clear();
+    DebugServlet.addResponseHeader("Content-Type", "application/octet-stream");
+    DebugServlet.responseBodyByQueryFragment.put("", javabinResponse());
+    var bodyExecutor =
+        (ThreadPoolExecutor)
+            ExecutorUtil.newMDCAwareCachedThreadPool(new NamedThreadFactory("tpirbe"));
+    try {
+      try (HttpJdkSolrClient client =
+          builder(solrTestRule.getBaseUrl() + DEBUG_SERVLET_PATH)
+              .withRequestBodyExecutor(bodyExecutor)
+              .build()) {
+        client.deleteById("id");
+        assertEquals("body not written on the given executor", 1, bodyExecutor.getTaskCount());
+      }
+      assertFalse(bodyExecutor.isShutdown());
+    } finally {
+      ExecutorUtil.shutdownAndAwaitTermination(bodyExecutor);
+    }
+  }
+
+  @Test
+  public void testDefaultRequestBodyExecutorIsShutdown() throws Exception {
+    ExecutorService bodyExecutor;
+    try (HttpJdkSolrClient client = builder(solrTestRule.getBaseUrl()).build()) {
+      bodyExecutor = client.requestBodyExecutor;
+      assertFalse(bodyExecutor.isShutdown());
+      queryToHelpJdkReleaseThreads(client);
+    }
+    assertTrue(bodyExecutor.isShutdown());
+  }
+
+  @Test
+  public void testWithHttpClientCarriesOverPassedInRequestBodyExecutor() throws Exception {
+    String url = solrTestRule.getBaseUrl();
+    ExecutorService bodyExecutor =
+        ExecutorUtil.newMDCAwareCachedThreadPool(new NamedThreadFactory("tpirbe"));
+    try (HttpJdkSolrClient original = builder(url).withRequestBodyExecutor(bodyExecutor).build();
+        HttpJdkSolrClient derived = builder(url).withHttpClient(original).build()) {
+      assertSame(bodyExecutor, derived.requestBodyExecutor);
+      queryToHelpJdkReleaseThreads(original);
+      queryToHelpJdkReleaseThreads(derived);
+    } finally {
+      ExecutorUtil.shutdownAndAwaitTermination(bodyExecutor);
+    }
+  }
+
+  /** The original client shuts its default pool down, so a derived client must not depend on it. */
+  @Test
+  public void testWithHttpClientDoesNotShareDefaultRequestBodyExecutor() throws Exception {
+    String url = solrTestRule.getBaseUrl();
+    try (HttpJdkSolrClient original = builder(url).build();
+        HttpJdkSolrClient derived = builder(url).withHttpClient(original).build()) {
+      assertNotSame(original.requestBodyExecutor, derived.requestBodyExecutor);
+      queryToHelpJdkReleaseThreads(original);
+      queryToHelpJdkReleaseThreads(derived);
     }
   }
 

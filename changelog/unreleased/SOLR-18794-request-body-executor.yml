@@ -1,0 +1,10 @@
+title: >
+  HttpJdkSolrClient.Builder has a new withRequestBodyExecutor option for supplying the executor that
+  writes streamed request bodies, such as documents in an update.
+type: added
+authors:
+  - name: Aditya Parikh
+    nick: adityamparikh
+links:
+  - name: SOLR-18794
+    url: https://issues.apache.org/jira/browse/SOLR-18794
