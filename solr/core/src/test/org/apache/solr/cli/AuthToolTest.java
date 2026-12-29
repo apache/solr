@@ -352,12 +352,38 @@ public class AuthToolTest extends SolrCloudTestCase {
     byte[] unversioned = Utils.toJSON(versionedPolicy);
     var unchanged = zk.setData(SOLR_SECURITY_CONF_PATH, unversioned);
     String message = AuthTool.convertBasicAuth(zk, false);
-    assertTrue(message, message.contains("auth rollback is unavailable"));
-    assertTrue(message, message.contains("version 2 single-Basic"));
-    expectThrows(IllegalArgumentException.class, () -> AuthTool.convertBasicAuth(zk, true));
+    assertTrue(message, message.contains("eligible for auth rollback"));
     var observed = new Stat();
     assertArrayEquals(unversioned, zk.getData(SOLR_SECURITY_CONF_PATH, null, observed));
     assertEquals(unchanged.getVersion(), observed.getVersion());
+  }
+
+  @Test
+  public void testRollbackAcceptsUnversionedSingleBasicMultiAuth() {
+    var unversioned =
+        AuthTool.migrateBasicSecurityConfig(
+            LEGACY_BASIC_POLICY.getBytes(StandardCharsets.UTF_8), 1);
+    unversioned.remove("formatVersion");
+    var rolledBack = AuthTool.rollbackBasicSecurityConfig(Utils.toJSON(unversioned), 2);
+    assertNotNull(rolledBack);
+    assertEquals(
+        "solr.BasicAuthPlugin", ((Map<?, ?>) rolledBack.get("authentication")).get("class"));
+    assertFalse(rolledBack.containsKey("formatVersion"));
+  }
+
+  @Test
+  public void testMigrationWarnsWhenUnknownRequestsWereAllowed() throws Exception {
+    String legacy =
+        """
+        {
+          "authentication": {"class": "solr.BasicAuthPlugin", "blockUnknown": false, "credentials": {}},
+          "authorization": {"class": "solr.RuleBasedAuthorizationPlugin", "user-role": {}}
+        }
+        """;
+    var zk = cluster.getZkClient();
+    zk.makePath(SOLR_SECURITY_CONF_PATH, legacy.getBytes(StandardCharsets.UTF_8), false);
+    String message = AuthTool.convertBasicAuth(zk, false);
+    assertTrue(message, message.contains("WARNING: blockUnknown is false"));
   }
 
   @Test
@@ -499,6 +525,27 @@ public class AuthToolTest extends SolrCloudTestCase {
             .getBytes(StandardCharsets.UTF_8);
     expectThrows(
         IllegalArgumentException.class, () -> AuthTool.migrateBasicSecurityConfig(config, 2));
+  }
+
+  @Test
+  public void testUnrecognisedFormatVersionIsNamed() {
+    byte[] config =
+        """
+        {
+          "formatVersion": "2",
+          "authentication": {"class": "solr.MultiAuthPlugin", "schemes": []},
+          "authorization": {"class": "solr.MultiAuthRuleBasedAuthorizationPlugin", "schemes": []}
+        }
+        """
+            .getBytes(StandardCharsets.UTF_8);
+    var migrate =
+        expectThrows(
+            IllegalArgumentException.class, () -> AuthTool.migrateBasicSecurityConfig(config, 2));
+    assertTrue(migrate.getMessage(), migrate.getMessage().contains("formatVersion \"2\""));
+    var rollback =
+        expectThrows(
+            IllegalArgumentException.class, () -> AuthTool.rollbackBasicSecurityConfig(config, 2));
+    assertTrue(rollback.getMessage(), rollback.getMessage().contains("formatVersion \"2\""));
   }
 
   @Test

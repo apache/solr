@@ -505,6 +505,11 @@ public class AuthTool extends ToolBase {
       return "Converted the current security configuration to legacy Basic.";
     }
     String migrated = "Migrated security.json to MultiAuth format version 2.";
+    if (allowsAnonymousRequests(existing)) {
+      migrated +=
+          " WARNING: blockUnknown is false. Requests with a non-Basic Authorization header were"
+              + " treated as anonymous and are now rejected with 401.";
+    }
     var unconfirmed = nodesWithoutMultiAuthSupport(zkClient, checkedNodes);
     if (!unconfirmed.isEmpty()) {
       migrated +=
@@ -514,6 +519,15 @@ public class AuthTool extends ToolBase {
               + ". Stop them, or run 'bin/solr auth rollback'.";
     }
     return migrated;
+  }
+
+  /** Whether the legacy Basic configuration lets unauthenticated requests through. */
+  private static boolean allowsAnonymousRequests(byte[] legacy) {
+    Object blockUnknown =
+        SecuritySections.parse(legacy, "Migration")
+            .authn()
+            .get(BasicAuthPlugin.PROPERTY_BLOCK_UNKNOWN);
+    return blockUnknown != null && !Boolean.parseBoolean(blockUnknown.toString());
   }
 
   /** Live nodes not in {@code checked} whose registration lacks MultiAuth support. */
@@ -558,6 +572,18 @@ public class AuthTool extends ToolBase {
           || !(config.get("authorization") instanceof Map<?, ?> authz)) {
         throw new IllegalArgumentException(
             operation + " requires both authentication and authorization.");
+      }
+      Object formatVersion = config.get(MultiAuthPlugin.PROPERTY_FORMAT_VERSION);
+      if (formatVersion != null
+          && !isConfigFormat(formatVersion, 1)
+          && !isConfigFormat(formatVersion, MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION)) {
+        throw new IllegalArgumentException(
+            operation
+                + " does not support "
+                + MultiAuthPlugin.PROPERTY_FORMAT_VERSION
+                + " "
+                + Utils.toJSONString(formatVersion)
+                + "; expected 1 or 2.");
       }
       return new SecuritySections(config, authn, authz);
     }
@@ -626,10 +652,9 @@ public class AuthTool extends ToolBase {
     if (sections.isLegacyBasic()) {
       return null;
     }
-    if (!isConfigFormat(sections.formatVersion(), MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION)
-        || !sections.hasMultiAuthPlugins()) {
+    if (!sections.hasMultiAuthPlugins()) {
       throw new IllegalArgumentException(
-          "Rollback requires a version 2 single-Basic MultiAuth configuration.");
+          "Rollback requires a single-Basic MultiAuth configuration.");
     }
 
     var authn = unwrapBasicScheme(sections.authn(), BasicAuthPlugin.class, false, nextVersion);

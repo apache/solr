@@ -49,11 +49,20 @@ public class SecuritySchemesTest extends SolrTestCase {
     assertEquals("bearer", resolve("bearer", plugins("basic,bearer", "basic")));
   }
 
-  public void testMissingSchemeIsRequiredWhenAmbiguousOrAbsent() {
-    for (var plugins : List.of(plugins("basic,svc", "basic", "svc"), plugins("bearer"))) {
-      var e = expectThrows(SolrException.class, () -> resolve(null, plugins));
-      assertEquals(400, e.code());
-    }
+  public void testMissingSchemeIsRequiredWhenAmbiguous() {
+    var e =
+        expectThrows(
+            SolrException.class, () -> resolve(null, plugins("basic,svc", "basic", "svc")));
+    assertEquals(400, e.code());
+    assertTrue(e.getMessage(), e.getMessage().contains("Missing required parameter 'scheme'"));
+  }
+
+  public void testNoStoringSchemeIsReported() {
+    var e = expectThrows(SolrException.class, () -> resolve(null, plugins("bearer")));
+    assertEquals(400, e.code());
+    assertTrue(
+        e.getMessage(),
+        e.getMessage().contains("No configured MultiAuth scheme uses BasicAuthPlugin"));
   }
 
   public void testSchemeIsRejectedForOtherPlugins() {

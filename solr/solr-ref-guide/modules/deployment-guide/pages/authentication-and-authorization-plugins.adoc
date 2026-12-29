@@ -117,7 +117,6 @@ Information about how to enable this is available in the section xref:zookeeper-
 Once `security.json` has been uploaded to ZooKeeper, you should use the appropriate APIs for the plugins you're using to update it.
 If you edit it manually, remove the ZooKeeper revision metadata so Solr reloads the edited configuration.
 The ZooKeeper revision appears as `v` in a section's metadata, for example `{"v":138}`.
-Keep the top-level `formatVersion` marker on a migrated Basic configuration so that `auth rollback` can identify the format.
 
 === Migrating an Existing Basic Configuration
 
@@ -143,6 +142,10 @@ If the error persists, check whether ZooKeeper still has an entry for an abandon
 ZooKeeper verifies the sampled live-node registrations when the command writes the configuration.
 Use `--confirm-upgraded` only after the deployment controls above are in place.
 Those controls prevent older binaries from joining after the command reads membership.
+
+If the legacy configuration sets `blockUnknown: false`, the command prints a warning.
+Legacy Basic treats a request with a non-Basic `Authorization` header, such as `Bearer`, as anonymous; MultiAuth rejects it with HTTP 401.
+Check that clients of anonymous endpoints, such as load-balancer health checks, send no `Authorization` header before migrating.
 Solr continues to read unversioned configurations.
 If the configuration already uses MultiAuth, migration leaves it intact and reports whether `auth rollback` can convert it.
 
@@ -167,7 +170,7 @@ Run this command with the upgraded CLI before starting any older nodes:
 bin/solr auth rollback --zk-host localhost:2181
 ----
 
-The command converts the current version 2 single-Basic policy to the legacy layout in one version-checked ZooKeeper write.
+The command converts the current single-Basic MultiAuth policy to the legacy layout in one version-checked ZooKeeper write.
 It carries forward changes made since migration, including password rotations, user-role removals, and changes to permissions.
 If a concurrent security edit changes the file, the command fails and you can retry against the latest policy.
 For configurations with additional schemes or wrapper settings, the command refuses conversion so that you can plan a policy change separately.

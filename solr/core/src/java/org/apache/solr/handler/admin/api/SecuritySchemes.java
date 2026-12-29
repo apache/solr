@@ -30,7 +30,8 @@ import org.apache.solr.security.MultiAuthPlugin;
  * Resolves the optional {@code scheme} parameter of the user and role APIs.
  *
  * <p>With MultiAuth, a missing scheme defaults to the only configured scheme whose users or role
- * mappings Solr stores, and is required when several do. Omit it for other plugins.
+ * mappings Solr stores, and is required when several do; it is an error if none does. Omit it for
+ * other plugins.
  */
 final class SecuritySchemes {
   private SecuritySchemes() {}
@@ -49,6 +50,11 @@ final class SecuritySchemes {
               .toList();
       if (candidates.size() == 1) {
         return candidates.getFirst();
+      }
+      if (candidates.isEmpty()) {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST,
+            "No configured MultiAuth scheme uses " + storeType.getSimpleName());
       }
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST, "Missing required parameter 'scheme' for MultiAuth");
