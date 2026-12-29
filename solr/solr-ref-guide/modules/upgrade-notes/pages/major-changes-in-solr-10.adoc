@@ -197,10 +197,11 @@ For both this endpoint and `GET /api/cluster/node-roles/supported`, JSON respons
 Both endpoints ignore `echoParams`, including invalid values.
 See xref:deployment-guide:node-roles.adoc[Node Roles] for examples.
 
-The filtered `GET /api/cluster/node-roles/role/{role}` response likewise returns an empty object for an existing role with no modes; older servers can return an empty array that the generated clients cannot read.
-During a rolling upgrade, direct these requests to an upgraded node.
-Both the role and role/mode lookups return HTTP 400 in standalone mode instead of HTTP 500.
-Their JSON responses include `responseHeader` even with `omitHeader=true` and ignore `echoParams`.
+The filtered `GET /api/cluster/node-roles/role/{role}` response likewise returns an empty object for an existing role with no modes.
+Older servers can return an empty array for that role, which the generated SolrJ role lookup cannot read.
+During a rolling upgrade, send the role lookup to an upgraded node.
+The role and role/mode lookups now return HTTP 404 for a missing role or mode in SolrCloud and HTTP 400 in standalone mode. Both cases previously returned HTTP 500.
+JSON responses include `responseHeader` even with `omitHeader=true`. These lookups ignore `echoParams`, including invalid values.
 
 The V2 real-time get API has moved from `GET /api/collections/<collection>/get` to two endpoints:
 `GET /api/collections/<collection>/documents/<id>` returns a single document under `document`, or HTTP 404 if it does not exist, and `GET /api/collections/<collection>/documents?ids=...` returns the documents found under `documents`.

@@ -22,6 +22,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.apache.solr.client.solrj.RemoteSolrException;
+import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.NodeRolesApi;
@@ -39,6 +41,22 @@ public class NodeRolesTest extends SolrCloudTestCase {
   @BeforeClass
   public static void setupCluster() throws Exception {
     configureCluster(1).addConfig("conf", configset("cloud-minimal")).configure();
+  }
+
+  @Test
+  public void testMissingRoleAndMode() {
+    assertNotFound(new NodeRolesApi.ListNodesForRole("missing-role"), "[missing-role]");
+    assertNotFound(
+        new NodeRolesApi.ListNodesForRoleMode("data", "missing-mode"), "[data/missing-mode]");
+    assertNotFound(
+        new NodeRolesApi.ListNodesForRoleMode("missing-role", "on"), "[missing-role/on]");
+  }
+
+  private void assertNotFound(SolrRequest<?> request, String expectedName) {
+    var error =
+        expectThrows(RemoteSolrException.class, () -> request.process(cluster.getSolrClient()));
+    assertEquals(404, error.code());
+    assertTrue(error.getMessage(), error.getMessage().contains(expectedName));
   }
 
   @Test

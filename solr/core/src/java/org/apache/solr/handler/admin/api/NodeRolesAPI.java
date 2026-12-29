@@ -16,16 +16,19 @@
  */
 package org.apache.solr.handler.admin.api;
 
+import static org.apache.solr.common.SolrException.ErrorCode.NOT_FOUND;
 import static org.apache.solr.security.PermissionNameProvider.Name.COLL_READ_PERM;
 
 import jakarta.inject.Inject;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import org.apache.solr.client.api.endpoint.NodeRolesApi;
 import org.apache.solr.client.api.model.NodeRolesResponse;
 import org.apache.solr.client.api.model.SupportedNodeRolesResponse;
 import org.apache.solr.client.api.model.SupportedNodeRolesResponse.SupportedRole;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.NodeRoles;
@@ -81,8 +84,14 @@ public class NodeRolesAPI extends AdminAPIBase implements NodeRolesApi {
     validateZooKeeperAwareCoreContainer(coreContainer);
     final var zk = coreContainer.getZkController().getSolrCloudManager().getDistribStateManager();
     final String rolePath = ZkStateReader.NODE_ROLES + "/" + role;
+    final List<String> modeNames;
+    try {
+      modeNames = zk.listData(rolePath);
+    } catch (NoSuchElementException e) {
+      throw new SolrException(NOT_FOUND, "No such node role [" + role + "]", e);
+    }
     Map<String, List<String>> modes = new HashMap<>();
-    for (String mode : zk.listData(rolePath)) {
+    for (String mode : modeNames) {
       modes.put(mode, zk.listData(rolePath + "/" + mode));
     }
     response.nodeRoles = Map.of(role, modes);
@@ -96,7 +105,12 @@ public class NodeRolesAPI extends AdminAPIBase implements NodeRolesApi {
     final var response = instantiateJerseyResponse(NodeRolesResponse.class);
     validateZooKeeperAwareCoreContainer(coreContainer);
     final var zk = coreContainer.getZkController().getSolrCloudManager().getDistribStateManager();
-    List<String> nodes = zk.listData(ZkStateReader.NODE_ROLES + "/" + role + "/" + mode);
+    final List<String> nodes;
+    try {
+      nodes = zk.listData(ZkStateReader.NODE_ROLES + "/" + role + "/" + mode);
+    } catch (NoSuchElementException e) {
+      throw new SolrException(NOT_FOUND, "No such node role/mode [" + role + "/" + mode + "]", e);
+    }
     response.nodeRoles = Map.of(role, Map.of(mode, nodes));
     return response;
   }
