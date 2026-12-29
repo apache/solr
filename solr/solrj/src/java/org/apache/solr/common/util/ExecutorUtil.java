@@ -187,49 +187,53 @@ public class ExecutorUtil {
    */
   public static void logThreadDump(
       Logger logger, Level level, String message, boolean includeLocks) {
-    if (logger.isEnabledForLevel(level)) {
-      logger.atLevel(level).log("{}\n{}", message, threadDump(includeLocks));
+    if (!logger.isEnabledForLevel(level)) {
+      return;
+    }
+    final ThreadInfo[] threads;
+    try {
+      threads = ManagementFactory.getThreadMXBean().dumpAllThreads(includeLocks, includeLocks);
+    } catch (RuntimeException e) {
+      logger.atLevel(level).log("{} Unable to dump threads: {}", message, e.toString());
+      return;
+    }
+    logger.atLevel(level).log("{} ({} threads follow)", message, threads.length);
+    // One event per thread, since log layouts may cap a message's length (Solr's use %maxLen).
+    // Logging each stack as a synthetic exception would avoid the cap too, but has no place for
+    // the "locked" lines between frames.
+    for (ThreadInfo info : threads) {
+      logger.atLevel(level).log(describeThread(info));
     }
   }
 
-  private static String threadDump(boolean includeLocks) {
-    StringBuilder sb = new StringBuilder(32768);
-    try {
-      // not ThreadInfo.toString(), which truncates the stack to 8 frames
-      ThreadInfo[] threads =
-          ManagementFactory.getThreadMXBean().dumpAllThreads(includeLocks, includeLocks);
-      for (ThreadInfo info : threads) {
-        sb.append('"').append(info.getThreadName()).append("\" Id=").append(info.getThreadId());
-        sb.append(' ').append(info.getThreadState());
-        if (info.getLockName() != null) {
-          sb.append(" on ").append(info.getLockName());
+  // not ThreadInfo.toString(), which truncates the stack to 8 frames
+  private static String describeThread(ThreadInfo info) {
+    StringBuilder sb = new StringBuilder(4096);
+    sb.append('"').append(info.getThreadName()).append("\" Id=").append(info.getThreadId());
+    sb.append(' ').append(info.getThreadState());
+    if (info.getLockName() != null) {
+      sb.append(" on ").append(info.getLockName());
+    }
+    if (info.getLockOwnerName() != null) {
+      sb.append(" owned by \"").append(info.getLockOwnerName());
+      sb.append("\" Id=").append(info.getLockOwnerId());
+    }
+    StackTraceElement[] stack = info.getStackTrace();
+    MonitorInfo[] monitors = info.getLockedMonitors(); // empty unless includeLocks
+    for (int depth = 0; depth < stack.length; depth++) {
+      sb.append("\n\tat ").append(stack[depth]);
+      for (MonitorInfo monitor : monitors) {
+        if (monitor.getLockedStackDepth() == depth) {
+          sb.append("\n\t- locked ").append(monitor);
         }
-        if (info.getLockOwnerName() != null) {
-          sb.append(" owned by \"").append(info.getLockOwnerName());
-          sb.append("\" Id=").append(info.getLockOwnerId());
-        }
-        sb.append('\n');
-        StackTraceElement[] stack = info.getStackTrace();
-        MonitorInfo[] monitors = info.getLockedMonitors(); // empty unless includeLocks
-        for (int depth = 0; depth < stack.length; depth++) {
-          sb.append("\tat ").append(stack[depth]).append('\n');
-          for (MonitorInfo monitor : monitors) {
-            if (monitor.getLockedStackDepth() == depth) {
-              sb.append("\t- locked ").append(monitor).append('\n');
-            }
-          }
-        }
-        LockInfo[] synchronizers = info.getLockedSynchronizers(); // empty unless includeLocks
-        if (synchronizers.length > 0) {
-          sb.append("\tLocked synchronizers:\n");
-          for (LockInfo synchronizer : synchronizers) {
-            sb.append("\t- ").append(synchronizer).append('\n');
-          }
-        }
-        sb.append('\n');
       }
-    } catch (RuntimeException e) {
-      sb.append("Unable to dump threads: ").append(e);
+    }
+    LockInfo[] synchronizers = info.getLockedSynchronizers(); // empty unless includeLocks
+    if (synchronizers.length > 0) {
+      sb.append("\n\tLocked synchronizers:");
+      for (LockInfo synchronizer : synchronizers) {
+        sb.append("\n\t- ").append(synchronizer);
+      }
     }
     return sb.toString();
   }

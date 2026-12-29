@@ -66,15 +66,16 @@ public class ExecutorUtilTest extends SolrTestCase {
           "Worker not interupted by shutdown in a sane amount of time",
           w.awaitWorkerInteruptedAtLeastOnce());
       RuntimeException timeout;
-      try (LogListener warnLog = LogListener.warn(ExecutorUtil.class).substring("THREAD DUMP")) {
+      // the stuck worker's thread is logged with its stack, as its own event
+      final String workerFrame = Worker.class.getName() + ".call(";
+      try (LogListener warnLog = LogListener.warn(ExecutorUtil.class).substring(workerFrame)) {
         timeout =
             assertThrows(
                 ExecutorTerminationTimeoutException.class,
                 () ->
                     ExecutorUtil.awaitTermination(
                         executorService, MAX_AWAIT_TERMINATION_ARG_MS, TimeUnit.MILLISECONDS));
-        String dump = warnLog.pollMessage();
-        assertTrue(dump, dump != null && dump.contains(Worker.class.getName() + ".call("));
+        assertNotNull("worker thread's stack should be logged", warnLog.pollMessage());
       }
       assertTrue(
           timeout.getMessage(),
