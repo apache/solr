@@ -1123,6 +1123,9 @@ The collection (or core) name.
 |===
 +
 The specific fieldname (if limiting the request to a single field).
++
+If the name contains a comma or whitespace, the response header has a `warnings` list, because `includeDynamic` can't match such a name: only a field defined with exactly that name is returned.
+If there is no such field, the error message of the 404 response says so.
 
 *Query Parameters*
 
@@ -1161,6 +1164,9 @@ If `true`, and if the `fl` query parameter is specified or the `fieldname` path 
 If neither the `fl` query parameter nor the `fieldname` path parameter is specified, the `includeDynamic` query parameter is ignored.
 +
 If `false`, matching dynamic fields will not be returned.
++
+With the `fieldname` path parameter, the v2 API accepts only `true` or `false` and returns a 400 error for any other value.
+The v1 API also accepts `on`, `yes`, `off` and `no`.
 
 `showDefaults`::
 +
@@ -1285,6 +1291,9 @@ The collection (or core) name.
 |===
 +
 The name of the dynamic field rule (if limiting request to a single dynamic field rule).
++
+If the name contains a comma or whitespace, the response header has a `warnings` list.
+If there is no such dynamic field, the error message of the 404 response says so.
 
 *Query Parameters*
 

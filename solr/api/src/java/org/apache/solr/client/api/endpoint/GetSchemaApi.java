@@ -44,7 +44,7 @@ import org.apache.solr.client.api.util.StoreApiParameters;
 public interface GetSchemaApi {
 
   String INCLUDE_DYNAMIC_DESCRIPTION =
-      "Whether the name can also match a dynamic field. Defaults to false.";
+      "Whether the name can also match a dynamic field. Must be true or false. Defaults to false.";
   String INCLUDE_METADATA_DESCRIPTION = "Whether to include metadata. Defaults to false.";
   String SHOW_SOLR_METADATA_DESCRIPTION =
       "With includeMetadata, whether to include the solr: metadata keys that Solr derives for the"

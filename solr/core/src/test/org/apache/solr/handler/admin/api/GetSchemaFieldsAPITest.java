@@ -128,6 +128,15 @@ public class GetSchemaFieldsAPITest extends SolrTestCaseJ4 {
     assertCorrectField(
         (SimpleOrderedMap<?>) withParam.getFieldInfo("id", null, null, null).fieldInfo);
     expectThrows(SolrException.class, () -> withParam.getFieldInfo("id", false, null, null));
+
+    // v1 passes no argument and reads the parameter itself; a typed v2 argument needs true or false
+    final var lenientParam =
+        new GetSchemaField(mockSchema, ModifiableSolrParams.of("includeDynamic", "on"));
+    assertCorrectField(
+        (SimpleOrderedMap<?>) lenientParam.getFieldInfo("id", null, null, null).fieldInfo);
+    final var e =
+        expectThrows(SolrException.class, () -> lenientParam.getFieldInfo("id", false, null, null));
+    assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, e.code());
   }
 
   @Test

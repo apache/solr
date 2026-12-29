@@ -140,4 +140,37 @@ public class V2SchemaSingleFieldApiTest extends SolrTestCase {
     final var e = assertNotFound("/fields/other%20x_s", "includeDynamic", "true");
     assertTrue(e.getMessage(), e.getMessage().contains("comma or whitespace"));
   }
+
+  @Test
+  public void testIncludeDynamicMustBeTrueOrFalse() throws Exception {
+    assertEquals(
+        "x_s", ((Map<?, ?>) get("/fields/x_s", "includeDynamic", "TRUE").get("field")).get("name"));
+    for (String value : List.of("on", "yes", "bogus", "")) {
+      for (String name : List.of("x_s", "id")) {
+        final var e =
+            expectThrows(
+                RemoteSolrException.class, () -> get("/fields/" + name, "includeDynamic", value));
+        assertEquals(value, ErrorCode.BAD_REQUEST.code, e.code());
+      }
+    }
+  }
+
+  @Test
+  public void testDynamicFieldWithCommaInName() throws Exception {
+    new SchemaRequest.AddDynamicField(Map.of("name", "*_a,b", "type", "string"))
+        .process(solrTestRule.getSolrClient(COLLECTION));
+
+    final var response = get("/dynamicfields/*_a,b");
+    assertEquals("*_a,b", ((Map<?, ?>) response.get("dynamicField")).get("name"));
+    final var warnings = (List<?>) response._get(List.of("responseHeader", "warnings"), null);
+    assertEquals(1, warnings.size());
+
+    // a dynamic field is not a field, and includeDynamic can't match a name with a comma
+    for (String name : List.of("*_a,b", "x_a,b")) {
+      final var e = assertNotFound("/fields/" + name, "includeDynamic", "true");
+      assertTrue(e.getMessage(), e.getMessage().contains("comma or whitespace"));
+    }
+    final var missing = assertNotFound("/dynamicfields/*_missing,b");
+    assertTrue(missing.getMessage(), missing.getMessage().contains("comma or whitespace"));
+  }
 }

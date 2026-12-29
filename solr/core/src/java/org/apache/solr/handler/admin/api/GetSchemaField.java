@@ -67,6 +67,8 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
   /** Response header key for the list of warnings about a request. */
   public static final String WARNINGS = "warnings";
 
+  private static final String INCLUDE_DYNAMIC = "includeDynamic";
+
   private static final Pattern FIELD_LIST_SEPARATOR = Pattern.compile("[,\\s]");
 
   private final IndexSchema indexSchema;
@@ -107,15 +109,19 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
     final var fieldParams =
         withNameAsFieldList(fieldName, withMetadataArgs(includeMetadata, showSolrMetadata));
     if (includeDynamic != null) {
-      fieldParams.set("includeDynamic", includeDynamic);
+      requireTrueOrFalse(INCLUDE_DYNAMIC);
+      fieldParams.set(INCLUDE_DYNAMIC, includeDynamic);
     }
-    final String warning =
-        isSplitAsFieldList(fieldName)
-            ? "Field name ["
-                + fieldName
-                + "] contains a comma or whitespace, so 'fl' was dropped and 'includeDynamic'"
-                + " can't match it"
-            : null;
+    String warning = null;
+    if (isSplitAsFieldList(fieldName)) {
+      // without 'fl', includeDynamic would add every dynamic field instead of matching the name
+      fieldParams.set(INCLUDE_DYNAMIC, false);
+      warning =
+          "Field name ["
+              + fieldName
+              + "] contains a comma or whitespace, so 'fl' was dropped and 'includeDynamic'"
+              + " can't match it";
+    }
 
     SimpleOrderedMap<Object> fieldInfo = retrieveFieldInfoOfType(realName, fieldName, fieldParams);
     if (fieldInfo != null) {
@@ -251,6 +257,20 @@ public class GetSchemaField extends JerseyResource implements GetSchemaApi.Field
       overrides.set(SchemaMetadata.SHOW_SOLR_METADATA, showSolrMetadata);
     }
     return SolrParams.wrapDefaults(overrides, params);
+  }
+
+  /**
+   * Rejects a request parameter that has a value other than {@code true} or {@code false}. A typed
+   * v2 parameter would otherwise read any other value as {@code false}, including the {@code on}
+   * and {@code yes} that v1 reads as {@code true}.
+   */
+  private void requireTrueOrFalse(String name) {
+    final String value = params.get(name);
+    if (value != null && !"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value)) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST,
+          "Invalid value [" + value + "] for '" + name + "', expected 'true' or 'false'");
+    }
   }
 
   /**
