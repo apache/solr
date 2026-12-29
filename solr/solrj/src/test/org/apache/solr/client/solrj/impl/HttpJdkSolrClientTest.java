@@ -18,6 +18,7 @@
 package org.apache.solr.client.solrj.impl;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.CookieHandler;
 import java.net.CookieManager;
 import java.net.ServerSocket;
@@ -35,6 +36,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -44,8 +46,10 @@ import org.apache.solr.client.api.util.SolrVersion;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrServerException;
+import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.JavaBinRequestWriter;
 import org.apache.solr.client.solrj.request.QueryRequest;
+import org.apache.solr.client.solrj.request.RequestWriter;
 import org.apache.solr.client.solrj.request.SolrQuery;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.client.solrj.request.XMLRequestWriter;
@@ -621,6 +625,46 @@ public class HttpJdkSolrClientTest extends HttpSolrClientTestBase {
     } finally {
       ExecutorUtil.shutdownAndAwaitTermination(bodyExecutor);
     }
+  }
+
+  /**
+   * A per-task virtual thread ends as soon as it has written the body, and the pipe that carries
+   * the body checks whether the thread at its other end is alive.
+   */
+  @Test
+  public void testRequestBodyWrittenOnVirtualThread() throws Exception {
+    DebugServlet.clear();
+    DebugServlet.addResponseHeader("Content-Type", "application/octet-stream");
+    DebugServlet.responseBodyByQueryFragment.put("", javabinResponse());
+    byte[] body = new byte[1024 * 1024]; // far larger than the pipe's buffer
+    random().nextBytes(body);
+    var writtenOnVirtualThread = new AtomicBoolean();
+    // not an UpdateRequest: writing one reads system properties, and virtual threads have no
+    // permissions under the tests' security manager
+    var req =
+        new GenericSolrRequest(SolrRequest.METHOD.POST, "/update")
+            .setContentWriter(
+                new RequestWriter.ContentWriter() {
+                  @Override
+                  public void write(OutputStream os) throws IOException {
+                    writtenOnVirtualThread.set(Thread.currentThread().isVirtual());
+                    os.write(body);
+                  }
+
+                  @Override
+                  public String getContentType() {
+                    return "application/octet-stream";
+                  }
+                });
+    try (ExecutorService bodyExecutor = Executors.newVirtualThreadPerTaskExecutor();
+        HttpJdkSolrClient client =
+            builder(solrTestRule.getBaseUrl() + DEBUG_SERVLET_PATH)
+                .withRequestBodyExecutor(bodyExecutor)
+                .build()) {
+      req.process(client);
+    }
+    assertTrue("body not written on a virtual thread", writtenOnVirtualThread.get());
+    assertArrayEquals(body, DebugServlet.requestBody);
   }
 
   @Test
