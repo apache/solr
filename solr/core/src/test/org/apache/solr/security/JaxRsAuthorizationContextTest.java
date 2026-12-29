@@ -36,8 +36,13 @@ public class JaxRsAuthorizationContextTest extends SolrCloudTestCase {
   private static final List<Check> CHECKS = new CopyOnWriteArrayList<>();
   private static volatile int denyCheck;
 
-  private record Check(String path, String method, String user, List<String> collections,
-                       String parameter, PermissionNameProvider.Name permission) {}
+  private record Check(
+      String path,
+      String method,
+      String user,
+      List<String> collections,
+      String parameter,
+      PermissionNameProvider.Name permission) {}
 
   /** Records only explicitly marked test requests, leaving cluster maintenance alone. */
   public static class RecordingAuthorizationPlugin implements AuthorizationPlugin {
@@ -45,12 +50,18 @@ public class JaxRsAuthorizationContextTest extends SolrCloudTestCase {
     public AuthorizationResponse authorize(AuthorizationContext context) {
       if (context.getParams() != null && "yes".equals(context.getParams().get("authProbe"))) {
         Object handler = context.getHandler();
-        PermissionNameProvider.Name name = handler instanceof PermissionNameProvider provider
-            ? provider.getPermissionName(context) : null;
-        CHECKS.add(new Check(context.getResource(), context.getHttpMethod(),
-            context.getUserPrincipal() == null ? null : context.getUserPrincipal().getName(),
-            context.getCollectionRequests().stream().map(c -> c.collectionName).toList(),
-            context.getParams().get("authProbe"), name));
+        PermissionNameProvider.Name name =
+            handler instanceof PermissionNameProvider provider
+                ? provider.getPermissionName(context)
+                : null;
+        CHECKS.add(
+            new Check(
+                context.getResource(),
+                context.getHttpMethod(),
+                context.getUserPrincipal() == null ? null : context.getUserPrincipal().getName(),
+                context.getCollectionRequests().stream().map(c -> c.collectionName).toList(),
+                context.getParams().get("authProbe"),
+                name));
         if (CHECKS.size() == denyCheck) return new AuthorizationResponse(403);
       }
       return new AuthorizationResponse(200);
@@ -66,12 +77,21 @@ public class JaxRsAuthorizationContextTest extends SolrCloudTestCase {
   @BeforeClass
   public static void setupCluster() throws Exception {
     String hash = Sha256AuthenticationProvider.getSaltedHashedValue(PASSWORD);
-    Map<String, Object> security = Map.of(
-        "authentication", Map.of("class", "solr.BasicAuthPlugin", "blockUnknown", true,
-            "credentials", Map.of("alice", hash)),
-        "authorization", Map.of("class", RecordingAuthorizationPlugin.class.getName()));
-    configureCluster(1).addConfig("conf", configset("cloud-minimal"))
-        .withSecurityJson(Utils.toJSONString(security)).configure();
+    Map<String, Object> security =
+        Map.of(
+            "authentication",
+                Map.of(
+                    "class",
+                    "solr.BasicAuthPlugin",
+                    "blockUnknown",
+                    true,
+                    "credentials",
+                    Map.of("alice", hash)),
+            "authorization", Map.of("class", RecordingAuthorizationPlugin.class.getName()));
+    configureCluster(1)
+        .addConfig("conf", configset("cloud-minimal"))
+        .withSecurityJson(Utils.toJSONString(security))
+        .configure();
     var create = CollectionAdminRequest.createCollection("recorded", "conf", 1, 1);
     create.setBasicAuthCredentials("alice", PASSWORD);
     create.process(cluster.getSolrClient());
@@ -85,13 +105,26 @@ public class JaxRsAuthorizationContextTest extends SolrCloudTestCase {
   }
 
   private ContentResponse get(String path) throws Exception {
-    String credentials = Base64.getEncoder().encodeToString(("alice:" + PASSWORD).getBytes(StandardCharsets.UTF_8));
-    String url = cluster.getJettySolrRunner(0).getBaseUrl().toURI().resolve(path + "?authProbe=yes").toString();
-    return cluster.getJettySolrRunner(0).getSolrClient().getHttpClient().newRequest(url)
-        .headers(headers -> headers.put(HttpHeader.AUTHORIZATION, "Basic " + credentials)).send();
+    String credentials =
+        Base64.getEncoder().encodeToString(("alice:" + PASSWORD).getBytes(StandardCharsets.UTF_8));
+    String url =
+        cluster
+            .getJettySolrRunner(0)
+            .getBaseUrl()
+            .toURI()
+            .resolve(path + "?authProbe=yes")
+            .toString();
+    return cluster
+        .getJettySolrRunner(0)
+        .getSolrClient()
+        .getHttpClient()
+        .newRequest(url)
+        .headers(headers -> headers.put(HttpHeader.AUTHORIZATION, "Basic " + credentials))
+        .send();
   }
 
-  private void assertChecks(String normalized, String suffix, PermissionNameProvider.Name permission) {
+  private void assertChecks(
+      String normalized, String suffix, PermissionNameProvider.Name permission) {
     assertEquals(2, CHECKS.size());
     assertEquals(normalized, CHECKS.get(0).path());
     assertTrue(CHECKS.get(1).path(), CHECKS.get(1).path().endsWith(suffix));
