@@ -116,6 +116,26 @@ public class JerseyResource {
     }
   }
 
+  /**
+   * Rejects a request body that has properties other than {@code value}. Without a value the
+   * request deletes something, so then even an unknown property that is null is rejected: it may be
+   * a misspelled {@code value}.
+   */
+  protected void ensureOnlyValueProvided(
+      String where, AdditionalPropertiesHolder requestBody, Object value) {
+    ensureNoUnknownProperties(where, requestBody, "value");
+    final var additional = requestBody.getAdditionalProperties();
+    if (value == null && !additional.isEmpty()) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST,
+          "Unknown properties "
+              + additional.keySet()
+              + " in '"
+              + where
+              + "': they must be left out if there is no 'value'");
+    }
+  }
+
   protected void ensureRequiredRequestBodyProvided(Object requestBody) {
     if (requestBody == null) {
       throw new SolrException(

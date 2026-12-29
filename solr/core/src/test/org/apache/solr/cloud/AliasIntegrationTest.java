@@ -266,19 +266,21 @@ public class AliasIntegrationTest extends SolrCloudTestCase {
     checkFooAndBarMeta(aliasName, zkStateReader, "zab", "bam");
 
     // a misspelled property is an error, not a removal
-    ContentResponse misspelled =
-        httpClient
-            .newRequest(baseUrl + aliasPropertyApi)
-            .method(HttpMethod.PUT)
-            .body(
-                new StringRequestContent(
-                    "application/json", "{ \"val\": \"new\" }", StandardCharsets.UTF_8))
-            .send();
-    assertEquals(400, misspelled.getStatus());
-    assertTrue(
-        misspelled.getContentAsString(),
-        misspelled.getContentAsString().contains("Unknown property 'val'"));
-    checkFooAndBarMeta(aliasName, zkStateReader, "zab", "bam");
+    for (String misspelledBody : List.of("{ \"val\": \"new\" }", "{ \"val\": null }")) {
+      ContentResponse misspelled =
+          httpClient
+              .newRequest(baseUrl + aliasPropertyApi)
+              .method(HttpMethod.PUT)
+              .body(
+                  new StringRequestContent(
+                      "application/json", misspelledBody, StandardCharsets.UTF_8))
+              .send();
+      assertEquals(misspelledBody, 400, misspelled.getStatus());
+      assertTrue(
+          misspelled.getContentAsString(),
+          misspelled.getContentAsString().contains("Unknown propert"));
+      checkFooAndBarMeta(aliasName, zkStateReader, "zab", "bam");
+    }
 
     assertSuccess(
         httpClient.newRequest(baseUrl + aliasPropertyApi).method(HttpMethod.DELETE).send());

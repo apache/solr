@@ -641,6 +641,12 @@ public class TestBulkSchemaAPI extends RestTestBase {
             "{'add-field': {'name': 'unk_new', 'type': 'string'},"
                 + " 'delete-field': {'name': 'unk_dest2', 'bogus': 'x'}}"),
         containsString("Unknown property 'bogus' in 'delete-field'"));
+    String copy = "'add-copy-field': {'source': 'title', 'dest': 'unk_dest2'}";
+    String badDelete = "'delete-field': {'name': 'unk_dest2', 'bogus': 'x'}";
+    for (String batch :
+        List.of("{" + copy + ", " + badDelete + "}", "{" + badDelete + ", " + copy + "}")) {
+      assertThat(schemaErrors(batch), containsString("Unknown property 'bogus'"));
+    }
 
     assertEquals(before, getAsMap("/schema?includeMetadata=true", restTestHarness).get("schema"));
   }

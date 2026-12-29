@@ -209,6 +209,12 @@ public class ClusterPropsAPITest extends SolrCloudTestCase {
     var response = put(path, "{\"val\": \"new\"}");
     assertEquals(400, response.getStatus());
     assertThat(response.getContentAsString(), containsString("Unknown property 'val'"));
+    // without a value, a null is no reason to ignore an unknown property
+    for (String json : List.of("{\"val\": null}", "{\"value\": null, \"bogus\": null}")) {
+      response = put(path, json);
+      assertEquals(json, 400, response.getStatus());
+      assertThat(response.getContentAsString(), containsString("Unknown properties"));
+    }
     var o = (Map<?, ?>) Utils.fromJSONString(get(path).getContentAsString());
     assertEquals("old", getObjectByPath(o, true, "clusterProperty/value"));
 

@@ -157,6 +157,12 @@ public class CollectionPropsTest extends SolrCloudTestCase {
     assertTrue(e.getMessage(), e.getMessage().contains("Unknown property 'val'"));
     checkValue("property1", "old");
 
+    Map<String, Object> misspelledNull = new HashMap<>();
+    misspelledNull.put("val", null);
+    e = expectThrows(RemoteSolrException.class, () -> v2Put("property1", misspelledNull));
+    assertEquals(400, e.code());
+    checkValue("property1", "old");
+
     // an explicit null still removes the property
     Map<String, Object> nullValue = new HashMap<>();
     nullValue.put("value", null);
