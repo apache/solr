@@ -18,8 +18,9 @@
 """
 Proposes the squash-merge commit message for a pull request. An LLM writes the title and
 body following .github/pr-triage/merge-message.md; code adds the " (#N)" title suffix and the
-footers (trailers from every commit, plus commit authors other than the PR author, which a
-squash would drop).
+footers: one Generated-by line merging the AI disclosures of every commit, and a
+Co-authored-by line per human co-author, including commit authors other than the PR author,
+which a squash would drop.
 
 Run by .github/workflows/pr-merge-ready.yml, or stand-alone (needs `gh` authenticated, and
 LLM_API_KEY or ASF_LLM_API_KEY plus LLM_MODEL in the environment):
@@ -52,12 +53,10 @@ DEFAULT_CONFIG = os.path.join(ROOT, ".github/pr-triage/judgements.json")
 DEFAULT_PROMPT = os.path.join(ROOT, ".github/pr-triage/merge-message.md")
 MARKER = "<!-- pr-merge-ready -->"
 
-TRAILER_KEYS = {
-    "co-authored-by": "Co-authored-by",
-    "generated-by": "Generated-by",
-    "assisted-by": "Assisted-by",
-}
-FOOTER_ORDER = {"Generated-by": 0, "Assisted-by": 1, "Co-authored-by": 2}
+TRAILER_KEYS = {"co-authored-by", "generated-by", "assisted-by"}
+AI_CO_AUTHOR_RE = re.compile(r"noreply@(anthropic|openai)\.com|cursoragent@|\bcopilot\b", re.I)
+# "(1M context)", or a version number such as the " 5.5" of "Claude Opus 5.5" or the "-5" of "GPT-5"
+AI_VERSION_RE = re.compile(r"\s*\([^()]*context\)|[\s-]v?\d+(\.\d+)*(?![\w.])", re.I)
 JIRA_RE = re.compile(r"\b([A-Z][A-Z0-9]+-\d+)\b")
 NOT_JIRA_PREFIXES = {"UTF", "ISO", "SHA", "HTTP", "PR", "CVE", "GHSA", "RFC"}
 CHANGELOG_GLOBS = ["changelog/unreleased/**"]
@@ -88,9 +87,9 @@ def parse_trailers(message):
     result = []
     for line in out.splitlines():
         key, sep, value = line.partition(":")
-        canon = TRAILER_KEYS.get(key.strip().lower())
-        if sep and canon:
-            result.append((canon, value.strip()))
+        key = key.strip().lower()
+        if sep and key in TRAILER_KEYS:
+            result.append((key, value.strip()))
     return result
 
 
@@ -99,13 +98,14 @@ def is_bot(name, email, login):
 
 
 def compute_footers(pr, commits):
-    footers, seen = [], set()
+    tools, people = {}, {}  # both keyed by lowercase, to deduplicate
 
     def add(key, value):
-        ident = (key.lower(), value.lower())
-        if ident not in seen:
-            seen.add(ident)
-            footers.append((key, value))
+        if key == "co-authored-by" and not AI_CO_AUTHOR_RE.search(value):
+            people.setdefault(value.lower(), value)
+        else:
+            tool = AI_VERSION_RE.sub("", re.sub(r"<[^>]*>", "", value)).strip()
+            tools.setdefault(tool.lower(), tool)
 
     primary = ((pr.get("user") or {}).get("login") or "").lower()
     for c in commits:
@@ -117,9 +117,11 @@ def compute_footers(pr, commits):
         login = ((c.get("author") or {}).get("login")) or ""
         if not email or is_bot(name, email, login) or (primary and primary in (login.lower(), email.lower())):
             continue
-        add("Co-authored-by", f"{name} <{email}>")
-    footers.sort(key=lambda f: FOOTER_ORDER.get(f[0], 9))
-    return [f"{k}: {v}" for k, v in footers]
+        add("co-authored-by", f"{name} <{email}>")
+    # A name contained in another, like "Claude Opus" in "Claude Code (Claude Opus)", adds nothing
+    merged = [tool for k, tool in tools.items() if k and not any(k != other and k in other for other in tools)]
+    footers = [f"Generated-by: {', '.join(merged)}"] if merged else []
+    return footers + [f"Co-authored-by: {person}" for person in people.values()]
 
 
 def changelog_text(files):
