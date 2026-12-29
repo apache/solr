@@ -122,6 +122,20 @@ public class DebugDumpAPITest extends SolrTestCase {
   }
 
   @Test
+  public void testJerseyPathTemplateValues() throws Exception {
+    var params = new ModifiableSolrParams();
+    params.add("urlTemplateValues", "indexType", "indexName", "collection");
+    var request =
+        new V2Request.Builder("/cores/" + CORE_NAME + "/debug").withParams(params).GET().build();
+    request.setResponseParser(new JsonMapResponseParser());
+    var response = request.process(solrTestRule.getSolrClient(CORE_NAME)).getResponse();
+    var values = (Map<?, ?>) response.get("urlTemplateValues");
+    assertEquals("cores", values.get("indexType"));
+    assertEquals(CORE_NAME, values.get("indexName"));
+    assertEquals(CORE_NAME, values.get("collection"));
+  }
+
+  @Test
   public void testRequestedParameterKeepsAllValuesUnderOneKey() throws Exception {
     for (var parser :
         List.of(

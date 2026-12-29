@@ -62,8 +62,17 @@ public class DebugDump extends JerseyResource implements DebugDumpApi {
     }
     dumpHandler.applyConfiguredParams(solrQueryRequest);
     final var response = instantiateJerseyResponse(FlexibleSolrJerseyResponse.class);
+    final var pathTemplateValues = new LinkedHashMap<>(solrQueryRequest.getPathTemplateValues());
+    containerRequestContext
+        .getUriInfo()
+        .getPathParameters()
+        .forEach((name, values) -> pathTemplateValues.put(name, values.getFirst()));
     collectRequestValues(
-        solrQueryRequest, dumpHandler.getInitArgs(), response::setUnknownProperty, false);
+        solrQueryRequest,
+        dumpHandler.getInitArgs(),
+        response::setUnknownProperty,
+        false,
+        pathTemplateValues);
     return response;
   }
 
@@ -83,14 +92,15 @@ public class DebugDump extends JerseyResource implements DebugDumpApi {
   /** Legacy dump handlers append entries named by {@code param} even when already present. */
   public static void invokeWithV1Params(
       SolrQueryRequest req, SolrQueryResponse rsp, NamedList<?> initArgs) throws IOException {
-    collectRequestValues(req, initArgs, rsp::add, true);
+    collectRequestValues(req, initArgs, rsp::add, true, req.getPathTemplateValues());
   }
 
   private static void collectRequestValues(
       SolrQueryRequest req,
       NamedList<?> initArgs,
       BiConsumer<String, Object> add,
-      boolean includeDuplicateParams)
+      boolean includeDuplicateParams,
+      Map<String, String> pathTemplateValues)
       throws IOException {
     final var params = new SimpleOrderedMap<Object>(req.getParams());
     add.accept("params", params);
@@ -99,7 +109,7 @@ public class DebugDump extends JerseyResource implements DebugDumpApi {
       Map<String, String> map = new LinkedHashMap<>();
       add.accept("urlTemplateValues", map);
       for (String part : parts) {
-        map.put(part, req.getPathTemplateValues().get(part));
+        map.put(part, pathTemplateValues.get(part));
       }
     }
 

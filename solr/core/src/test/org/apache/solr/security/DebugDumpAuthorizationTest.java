@@ -25,6 +25,7 @@ import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.V2Request;
+import org.apache.solr.client.solrj.response.json.JsonMapResponseParser;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.Utils;
@@ -143,6 +144,26 @@ public class DebugDumpAuthorizationTest extends SolrCloudTestCase {
     var forwarder = cluster.getJettySolrRunner(1);
     assertTrue(forwarder.getCoreContainer().getAllCoreNames().isEmpty());
     assertAccess(forwarder.getSolrClient(), path, SolrRequest.METHOD.GET);
+  }
+
+  @Test
+  public void testCollectionPathTemplateValuesOnHostingAndForwardingNodes() throws Exception {
+    var params = new ModifiableSolrParams();
+    params.add("urlTemplateValues", "indexType", "indexName", "collection");
+    for (int node : List.of(0, 1)) {
+      var request =
+          new V2Request.Builder("/collections/" + COLLECTION + "/debug")
+              .withParams(params)
+              .GET()
+              .build();
+      request.setBasicAuthCredentials("admin", PASSWORD);
+      request.setResponseParser(new JsonMapResponseParser());
+      var response = request.process(cluster.getJettySolrRunner(node).getSolrClient()).getResponse();
+      var values = (Map<?, ?>) response.get("urlTemplateValues");
+      assertTrue(List.of("collections", "c").contains(values.get("indexType")));
+      assertEquals(COLLECTION, values.get("indexName"));
+      assertEquals(COLLECTION, values.get("collection"));
+    }
   }
 
   @Test
