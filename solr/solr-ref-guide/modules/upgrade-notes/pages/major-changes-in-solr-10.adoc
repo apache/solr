@@ -200,6 +200,7 @@ See xref:deployment-guide:node-roles.adoc[Node Roles] for examples.
 The filtered `GET /api/cluster/node-roles/role/{role}` response likewise returns an empty object for an existing role with no modes; older servers can return an empty array that the generated clients cannot read.
 During a rolling upgrade, direct these requests to an upgraded node.
 Both the role and role/mode lookups return HTTP 400 in standalone mode instead of HTTP 500.
+Their JSON responses include `responseHeader` even with `omitHeader=true` and ignore `echoParams`.
 
 The V2 real-time get API has moved from `GET /api/collections/<collection>/get` to two endpoints:
 `GET /api/collections/<collection>/documents/<id>` returns a single document under `document`, or HTTP 404 if it does not exist, and `GET /api/collections/<collection>/documents?ids=...` returns the documents found under `documents`.

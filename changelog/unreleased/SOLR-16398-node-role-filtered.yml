@@ -1,7 +1,8 @@
 title: >-
   Add generated clients for the v2 node role and role-mode lookups. An
   existing role with no modes now returns an empty object, and these lookups
-  return HTTP 400 in standalone mode.
+  return HTTP 400 in standalone mode. JSON responses include the response
+  header even with omitHeader=true and ignore echoParams.
 type: changed
 authors:
   - name: Nick Shanin

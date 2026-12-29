@@ -33,6 +33,7 @@ The v2 role lookup `GET /api/cluster/node-roles/role/{role}` returns an empty ob
 Older servers can return an empty array for that role, which the generated clients cannot read.
 During a rolling upgrade, direct these requests to an upgraded node.
 Both the role and role/mode lookups return HTTP 400 in standalone mode instead of HTTP 500.
+Their JSON responses include `responseHeader` even with `omitHeader=true` and ignore `echoParams`.
 See xref:deployment-guide:node-roles.adoc[Node Roles] for examples.
 
 === V2 alias and collection snapshot responses

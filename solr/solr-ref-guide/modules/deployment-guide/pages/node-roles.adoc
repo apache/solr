@@ -189,6 +189,7 @@ For example, `response.nodeRoles.get("data").get("on")` lists the nodes with the
 Fetches the current node roles assignment for a specified role.
 The optional `/{mode}` segment limits the result to one mode of that role.
 These requests require SolrCloud and return HTTP 400 in standalone mode.
+Their JSON responses include `responseHeader` even when `omitHeader=true`, and they ignore `echoParams`.
 The result may include role or mode names unknown to the receiving node during a rolling upgrade.
 An existing role with no modes has an empty object (`{}`), and a mode with no assigned nodes has an empty array (`[]`).
 
