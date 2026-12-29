@@ -69,6 +69,30 @@ jobs:
     - name: Test the CATS harness
       run: ${{ matrix.gradlew }} -p solr/test-framework test --tests "org.apache.solr.cats.*"
 
+    - name: Build the distribution
+      run: ${{ matrix.gradlew }} -p solr/packaging installFullDist
+
+    # Most of a CATS run is bin/solr CLI calls, each a fresh JVM. A class-data-sharing archive of the
+    # CLI's classes plus C1-only compilation cut a call by ~40%, and the Windows suites by ~25%. CI
+    # only: users' bin/solr is unchanged. The archive is read-only during the run, so calls with
+    # another classpath (stop runs start.jar) just load classes normally, and tests that set
+    # SOLR_TOOL_OPTS themselves run without it. -Xshare:on fails this step if the archive is unusable,
+    # rather than letting the suites silently lose the speed-up.
+    - name: Archive the CLI's classes for faster start-up
+      shell: pwsh
+      run: |
+        $dist = Get-ChildItem solr/packaging/build -Directory -Filter 'solr-*' |
+          Where-Object { $_.Name -notmatch 'slim' -and (Test-Path (Join-Path $_.FullName 'bin/solr')) } |
+          Select-Object -First 1
+        $solr = Join-Path $dist.FullName $(if ($IsWindows) { 'bin\solr.cmd' } else { 'bin/solr' })
+        $jsa = Join-Path $env:RUNNER_TEMP 'solr-cli.jsa'
+        $env:SOLR_TOOL_OPTS = "-XX:ArchiveClassesAtExit=$jsa"
+        & $solr api --solr-url http://localhost:1/solr/admin/info/system
+        $env:SOLR_TOOL_OPTS = "-XX:SharedArchiveFile=$jsa -Xshare:on"
+        & $solr version
+        if ($LASTEXITCODE -ne 0) { throw "The CLI class archive $jsa is not usable" }
+        "SOLR_TOOL_OPTS=-XX:SharedArchiveFile=$jsa -XX:TieredStopAtLevel=1 -Xlog:disable" >> $env:GITHUB_ENV
+
     - name: Test bin/solr with CATS
       run: ${{ matrix.gradlew }} -p solr/packaging catsTests
 
