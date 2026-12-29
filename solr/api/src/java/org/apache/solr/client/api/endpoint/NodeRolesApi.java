@@ -17,6 +17,7 @@
 package org.apache.solr.client.api.endpoint;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
@@ -43,14 +44,23 @@ public interface NodeRolesApi {
   @Path("/role/{role}")
   @Operation(
       summary = "List node assignments for a role.",
+      description = "Requires SolrCloud. Returns 404 if the role does not exist.",
       tags = {"node-roles"})
-  NodeRolesResponse listNodesForRole(@PathParam("role") String role) throws Exception;
+  NodeRolesResponse listNodesForRole(
+      @Parameter(description = "The name of the node role.", required = true) @PathParam("role")
+          String role)
+      throws Exception;
 
   @GET
   @Path("/role/{role}/{mode}")
   @Operation(
       summary = "List nodes for a role and mode.",
+      description = "Requires SolrCloud. Returns 404 if the role or mode does not exist.",
       tags = {"node-roles"})
   NodeRolesResponse listNodesForRoleMode(
-      @PathParam("role") String role, @PathParam("mode") String mode) throws Exception;
+      @Parameter(description = "The name of the node role.", required = true) @PathParam("role")
+          String role,
+      @Parameter(description = "The mode of the node role.", required = true) @PathParam("mode")
+          String mode)
+      throws Exception;
 }
