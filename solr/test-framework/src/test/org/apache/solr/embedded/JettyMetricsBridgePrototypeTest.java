@@ -23,19 +23,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.LongAdder;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.common.util.TimeSource;
-import org.apache.solr.metrics.SolrMetricsContext;
+import org.apache.solr.core.CoreContainer;
+import org.apache.solr.core.SolrXmlConfig;
+import org.apache.solr.jetty.JettyMetricsHandler;
+import org.apache.solr.metrics.JettyMetricsHandlerBridge;
+import org.apache.solr.metrics.otel.FilterablePrometheusMetricReader;
 import org.apache.solr.util.TimeOut;
-import org.eclipse.jetty.http.HttpFields;
 import org.eclipse.jetty.server.Handler;
-import org.eclipse.jetty.server.Request;
-import org.eclipse.jetty.server.handler.EventsHandler;
-import org.eclipse.jetty.util.thread.QueuedThreadPool;
 import org.junit.Test;
 
-/** Experimental proof of a Jetty-owned source registered after Solr starts. */
+/** Tests the Jetty metrics bridge in an embedded server. */
 public class JettyMetricsBridgePrototypeTest extends SolrTestCaseJ4 {
   @Test
   public void testServerMetricsBridge() throws Exception {
@@ -108,7 +107,7 @@ public class JettyMetricsBridgePrototypeTest extends SolrTestCaseJ4 {
   public void testLateBridgeIncludesUnroutableRequest() throws Exception {
     Path solrHome = createTempDir();
     Files.writeString(solrHome.resolve("solr.xml"), "<solr/>", StandardCharsets.UTF_8);
-    var handler = new RequestCounts();
+    var handler = new JettyMetricsHandler();
     var jetty =
         new JettySolrRunner(solrHome.toString(), new Properties(), JettyConfig.builder().build()) {
           @Override
@@ -121,50 +120,61 @@ public class JettyMetricsBridgePrototypeTest extends SolrTestCaseJ4 {
       jetty.start();
       assertEquals(404, request(jetty, "PUT", "/missing-jetty-path"));
       new TimeOut(10, TimeUnit.SECONDS, TimeSource.NANO_TIME)
-          .waitFor("request completion", () -> handler.puts.sum() == 1);
+          .waitFor("request completion", () -> handler.apply("responses").get("4xx") == 1L);
 
-      var manager = jetty.getCoreContainer().getMetricManager();
-      try (var context = new SolrMetricsContext(manager, "solr.jetty.prototype")) {
-        context.observableLongCounter(
-            "solr.jetty.prototype.put",
-            "Completed PUT requests",
-            m -> m.record(handler.puts.sum()));
-        context.observableLongCounter(
-            "solr.jetty.prototype.4xx",
-            "Completed 4xx responses",
-            m -> m.record(handler.errors.sum()));
-        var pool = (QueuedThreadPool) handler.getServer().getThreadPool();
-        context.observableLongGauge(
-            "solr.jetty.prototype.threads.max",
-            "Maximum pool threads",
-            m -> m.record(pool.getMaxThreads()));
+      // Use a separate registry: JettySolrRunner already registered its own handler.
+      var container = new CoreContainer(SolrXmlConfig.fromString(createTempDir(), "<solr/>"));
+      try {
+        container.load();
+        var manager = container.getMetricManager();
+        assertNull(manager.getPrometheusMetricReader("solr.jetty"));
+        try (var context = JettyMetricsHandlerBridge.initContext(handler, container)) {
+          assertNotNull(context);
+          var reader = manager.getPrometheusMetricReader("solr.jetty");
+          assertNotNull(reader);
+          assertCounter(reader, "solr_jetty_requests", "method", "PUT", 1);
+          assertCounter(reader, "solr_jetty_responses", "status", "4xx", 1);
+          assertTrue(
+              "thread pool maximum missing",
+              reader.collect().stream()
+                  .filter(s -> s.getMetadata().getPrometheusName().equals("solr_jetty_threads"))
+                  .map(s -> (GaugeSnapshot) s)
+                  .flatMap(s -> s.getDataPoints().stream())
+                  .anyMatch(
+                      p ->
+                          "threads.max".equals(p.getLabels().get("state")) && p.getValue() > 0));
 
-        var snapshots = manager.getPrometheusMetricReader("solr.jetty.prototype").collect();
-        boolean putFound = false;
-        boolean errorFound = false;
-        boolean poolFound = false;
-        for (var snapshot : snapshots) {
-          switch (snapshot.getMetadata().getPrometheusName()) {
-            case "solr_jetty_prototype_put" -> {
-              putFound = true;
-              assertEquals(
-                  1.0, ((CounterSnapshot) snapshot).getDataPoints().get(0).getValue(), 0.0);
-            }
-            case "solr_jetty_prototype_4xx" -> {
-              errorFound = true;
-              assertEquals(
-                  1.0, ((CounterSnapshot) snapshot).getDataPoints().get(0).getValue(), 0.0);
-            }
-            case "solr_jetty_prototype_threads_max" -> poolFound = true;
-          }
+          assertEquals(404, request(jetty, "PUT", "/missing-jetty-path"));
+          new TimeOut(10, TimeUnit.SECONDS, TimeSource.NANO_TIME)
+              .waitFor(
+                  "second request completion", () -> handler.apply("responses").get("4xx") == 2L);
+          assertCounter(reader, "solr_jetty_requests", "method", "PUT", 2);
+          assertCounter(reader, "solr_jetty_responses", "status", "4xx", 2);
         }
-        assertTrue("PUT counter missing", putFound);
-        assertTrue("4xx counter missing", errorFound);
-        assertTrue("thread pool gauge missing", poolFound);
+      } finally {
+        container.shutdown();
       }
     } finally {
       jetty.stop();
     }
+  }
+
+  private static void assertCounter(
+      FilterablePrometheusMetricReader reader,
+      String metric,
+      String label,
+      String expectedLabel,
+      double expectedValue) {
+    assertTrue(
+        "missing counter " + metric + " " + label + "=" + expectedLabel,
+        reader.collect().stream()
+            .filter(s -> s.getMetadata().getPrometheusName().equals(metric))
+            .map(s -> (CounterSnapshot) s)
+            .flatMap(s -> s.getDataPoints().stream())
+            .anyMatch(
+                p ->
+                    expectedLabel.equals(p.getLabels().get(label))
+                        && p.getValue() == expectedValue));
   }
 
   private static int request(JettySolrRunner jetty, String method, String path) throws Exception {
@@ -176,16 +186,5 @@ public class JettyMetricsBridgePrototypeTest extends SolrTestCaseJ4 {
         .timeout(10, TimeUnit.SECONDS)
         .send()
         .getStatus();
-  }
-
-  private static class RequestCounts extends EventsHandler {
-    private final LongAdder puts = new LongAdder();
-    private final LongAdder errors = new LongAdder();
-
-    @Override
-    protected void onComplete(Request request, int status, HttpFields headers, Throwable failure) {
-      if (status / 100 == 4) errors.increment();
-      if ("PUT".equals(request.getMethod())) puts.increment();
-    }
   }
 }
