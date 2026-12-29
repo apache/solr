@@ -18,7 +18,6 @@ package org.apache.solr.embedded;
 
 import io.prometheus.metrics.model.snapshots.CounterSnapshot;
 import io.prometheus.metrics.model.snapshots.GaugeSnapshot;
-import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -45,28 +44,8 @@ public class JettyMetricsBridgePrototypeTest extends SolrTestCaseJ4 {
     var jetty = new JettySolrRunner(solrHome.toString(), JettyConfig.builder().build());
     try {
       jetty.start();
-      var connection =
-          (HttpURLConnection)
-              jetty.getBaseUrl().toURI().resolve("/missing-path").toURL().openConnection();
-      connection.setRequestMethod("PUT");
-      try {
-        assertEquals(404, connection.getResponseCode());
-      } finally {
-        connection.disconnect();
-      }
-      var valid =
-          (HttpURLConnection)
-              jetty
-                  .getBaseUrl()
-                  .toURI()
-                  .resolve("/solr/admin/info/system")
-                  .toURL()
-                  .openConnection();
-      try {
-        assertEquals(200, valid.getResponseCode());
-      } finally {
-        valid.disconnect();
-      }
+      assertEquals(404, request(jetty, "PUT", "/missing-path"));
+      assertEquals(200, request(jetty, "GET", "/solr/admin/info/system"));
       var reader =
           jetty.getCoreContainer().getMetricManager().getPrometheusMetricReader("solr.jetty");
       assertNotNull(reader);
@@ -140,14 +119,7 @@ public class JettyMetricsBridgePrototypeTest extends SolrTestCaseJ4 {
         };
     try {
       jetty.start();
-      var url = jetty.getBaseUrl().toURI().resolve("/missing-jetty-path").toURL();
-      var connection = (HttpURLConnection) url.openConnection();
-      connection.setRequestMethod("PUT");
-      try {
-        assertEquals(404, connection.getResponseCode());
-      } finally {
-        connection.disconnect();
-      }
+      assertEquals(404, request(jetty, "PUT", "/missing-jetty-path"));
       new TimeOut(10, TimeUnit.SECONDS, TimeSource.NANO_TIME)
           .waitFor("request completion", () -> handler.puts.sum() == 1);
 
@@ -193,6 +165,17 @@ public class JettyMetricsBridgePrototypeTest extends SolrTestCaseJ4 {
     } finally {
       jetty.stop();
     }
+  }
+
+  private static int request(JettySolrRunner jetty, String method, String path) throws Exception {
+    return jetty
+        .getSolrClient()
+        .getHttpClient()
+        .newRequest(jetty.getBaseUrl().toURI().resolve(path))
+        .method(method)
+        .timeout(10, TimeUnit.SECONDS)
+        .send()
+        .getStatus();
   }
 
   private static class RequestCounts extends EventsHandler {
