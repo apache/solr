@@ -19,6 +19,7 @@ package org.apache.solr.docker;
 
 import com.carrotsearch.randomizedtesting.ThreadFilter;
 import com.carrotsearch.randomizedtesting.annotations.ThreadLeakFilters;
+import com.carrotsearch.randomizedtesting.annotations.TimeoutSuite;
 import com.github.dockerjava.api.model.Bind;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -33,9 +34,11 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.lucene.tests.util.QuickPatchThreadsFilter;
+import org.apache.lucene.tests.util.TimeUnits;
 import org.apache.solr.SolrIgnoredThreadsFilter;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.common.util.TimeSource;
@@ -87,6 +90,8 @@ import org.testcontainers.utility.DockerImageName;
       QuickPatchThreadsFilter.class,
       RollingUpgradeTest.TestcontainersThreadsFilter.class
     })
+// Each method runs a full three-node rolling upgrade, which together exceeds the default.
+@TimeoutSuite(millis = 10 * TimeUnits.MINUTE)
 public class RollingUpgradeTest extends SolrTestCase {
 
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
@@ -139,6 +144,132 @@ public class RollingUpgradeTest extends SolrTestCase {
   public void dockerSecuredSolrCloudRollingUpgrade()
       throws IOException, InterruptedException, TimeoutException {
     rollingUpgrade(true);
+  }
+
+  /**
+   * Secures a Solr 9 cluster with the legacy Basic {@code security.json} that Solr 9's own {@code
+   * bin/solr auth enable} writes, rolls every node onto the image under test, and then converts the
+   * file to MultiAuth format version 2. The Solr 9 image can be overridden with {@code
+   * SOLR_9_IMAGE}.
+   */
+  @Test
+  public void dockerSecuredRollingUpgradeFromSolr9()
+      throws IOException, InterruptedException, TimeoutException {
+    assumeTrue("Docker is not available", DockerClientFactory.instance().isDockerAvailable());
+    resolveImages();
+    String solr9Image = imageOverride("SOLR_9_IMAGE", "solr:9-slim");
+
+    boolean failed = true;
+    try (Network network = Network.newNetwork()) {
+      String runId = UUID.randomUUID().toString().substring(0, 8);
+      Node node1 = new Node(1, network, runId);
+      Node node2 = new Node(2, network, runId);
+      Node node3 = new Node(3, network, runId);
+      List<Node> nodes = List.of(node1, node2, node3);
+      try {
+        nodes.forEach(Node::removeVolume);
+        for (Node node : nodes) {
+          node.create(
+              solr9Image, node == node1 ? null : node1.zkAddress(), PullPolicy.alwaysPull());
+          // Solr 10.1 and later accept only the v2 inter-node PKI header, which Solr 9 sends only
+          // when asked to.
+          node.container.withEnv("SOLR_OPTS", "-Dsolr.pki.sendVersion=v2");
+        }
+        node1.start();
+        node1.assertStarted(10_000);
+        Startables.deepStart(node2.container, node3.container).join();
+        node2.assertStarted(30_000);
+        node3.assertStarted(30_000);
+
+        // Solr 9's CLI takes no credentials, so the collection and data come before security.
+        assertExec(
+            node1.execAsSolr(
+                "solr", "create", "-c", "test-collection", "-n", "techproducts", "--shards", "3"));
+        awaitHealthy(node1, false);
+        assertExec(
+            curl(
+                node1,
+                "/solr/test-collection/update?commit=true",
+                null,
+                "-fsS",
+                "-H",
+                "Content-Type: application/json",
+                "--data-binary",
+                "[{\"id\":\"rolling-upgrade-smoke\"}]"));
+
+        assertExec(
+            node1.execAsSolr(
+                "solr",
+                "auth",
+                "enable",
+                "--credentials",
+                ADMIN,
+                "--block-unknown",
+                "true",
+                "--zk-host",
+                node1.zkAddress()));
+        awaitActiveSecurityPlugins(node1, false);
+        assertExec(
+            securityEdit(
+                node1,
+                "authentication",
+                ADMIN,
+                "{\"set-user\":{\"rolling-reader\":\"rolling-reader-password\"}}"));
+        assertExec(
+            securityEdit(
+                node1,
+                "authorization",
+                ADMIN,
+                "{\"set-user-role\":{\"rolling-reader\":\"search\"}}"));
+        assertStoredSecurityFormat(node1, false);
+        assertSecurity(nodes, false, READER);
+        assertIndexedDocument(node1, READER);
+
+        for (Node node : List.of(node3, node2, node1)) {
+          node.upgradeTo(
+              endImage, node == node1 ? null : node1.zkAddress(), pullPolicyFor(endImage));
+          node.assertStarted(30_000, true);
+          assertSecurity(nodes, false, READER);
+          awaitHealthy(node, true);
+          assertIndexedDocument(node, READER);
+          if (node == node3) {
+            assertCutoverRefused(node3, node1, "does not advertise support", "--confirm-upgraded");
+          }
+        }
+
+        // The Solr 9 file is still in force after every node is upgraded.
+        assertStoredSecurityFormat(node1, false);
+
+        assertExec(
+            node1.execAsSolr(
+                "solr", "auth", "migrate", "--confirm-upgraded", "--zk-host", node1.zkAddress()));
+        assertStoredSecurityFormat(node1, true);
+        assertSecurity(nodes, true, READER);
+        for (Node node : nodes) {
+          awaitReadResponse(node, READER, "200");
+        }
+        new TimeOut(30, TimeUnit.SECONDS, TimeSource.NANO_TIME)
+            .waitFor(
+                "the migrated authentication plugin to accept edits",
+                () ->
+                    securityEdit(
+                                node1,
+                                "authentication",
+                                ADMIN,
+                                "{\"set-user\":{\"rolling-reader\":\"rotated-reader-password\"}}")
+                            .getExitCode()
+                        == 0);
+        for (Node node : nodes) {
+          awaitReadResponse(node, ROTATED_READER, "200");
+          awaitReadResponse(node, READER, "401");
+        }
+        assertIndexedDocument(node1, ROTATED_READER);
+
+        failed = false;
+      } finally {
+        teardown(nodes, failed);
+      }
+    }
   }
 
   private void rollingUpgrade(boolean secured)
@@ -448,18 +579,34 @@ public class RollingUpgradeTest extends SolrTestCase {
   /** Waits for {@code solr healthcheck} inside the container to report the collection healthy. */
   private void awaitHealthy(Node node, boolean secured) {
     TimeOut timeout = new TimeOut(30, TimeUnit.SECONDS, TimeSource.NANO_TIME);
+    var last = new AtomicReference<ExecResult>();
     try {
       timeout.waitFor(
           "test-collection to report healthy on " + node.name,
-          () ->
-              node.exec(withCredentials(secured, "solr", "healthcheck", "-c", "test-collection"))
-                      .getExitCode()
-                  == 0);
+          () -> {
+            last.set(
+                node.exec(
+                    withCredentials(
+                        secured,
+                        "solr",
+                        "healthcheck",
+                        "-c",
+                        "test-collection",
+                        "--solr-url",
+                        node.httpAddress())));
+            return last.get().getExitCode() == 0;
+          });
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new IllegalStateException("Interrupted waiting for " + node.name, e);
     } catch (TimeoutException e) {
-      throw new AssertionError(e.getMessage(), e);
+      ExecResult result = last.get();
+      throw new AssertionError(
+          e.getMessage()
+              + (result == null
+                  ? ""
+                  : "\nstdout: " + result.getStdout() + "\nstderr: " + result.getStderr()),
+          e);
     }
   }
 
