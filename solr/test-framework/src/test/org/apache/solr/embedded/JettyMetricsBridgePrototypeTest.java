@@ -141,8 +141,7 @@ public class JettyMetricsBridgePrototypeTest extends SolrTestCaseJ4 {
                   .map(s -> (GaugeSnapshot) s)
                   .flatMap(s -> s.getDataPoints().stream())
                   .anyMatch(
-                      p ->
-                          "threads.max".equals(p.getLabels().get("state")) && p.getValue() > 0));
+                      p -> "threads.max".equals(p.getLabels().get("state")) && p.getValue() > 0));
 
           assertEquals(404, request(jetty, "PUT", "/missing-jetty-path"));
           new TimeOut(10, TimeUnit.SECONDS, TimeSource.NANO_TIME)
