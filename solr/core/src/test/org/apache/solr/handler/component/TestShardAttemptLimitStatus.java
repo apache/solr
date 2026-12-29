@@ -126,8 +126,10 @@ public class TestShardAttemptLimitStatus extends BaseDistributedSearchTestCase {
     var events = new CopyOnWriteArrayList<String>();
     jettys.get(0).getFilter(ReplicaFilter.class).observe("A", events);
     jettys.get(1).getFilter(ReplicaFilter.class).observe("B", events);
-    var urls = scenario.equals("single") ? List.of(shardsArr[0]) : List.of(shardsArr[0], shardsArr[1]);
-    var factory = (HttpShardHandlerFactory) controlJetty.getCoreContainer().getShardHandlerFactory();
+    var urls =
+        scenario.equals("single") ? List.of(shardsArr[0]) : List.of(shardsArr[0], shardsArr[1]);
+    var factory =
+        (HttpShardHandlerFactory) controlJetty.getCoreContainer().getShardHandlerFactory();
     float fraction = scenario.equals("zero") ? 0.0f : scenario.equals("capped") ? 0.5f : 1.0f;
     assertEquals(fraction, factory.permittedLoadBalancerRequestsMaximumFraction, 0.0f);
     assertEquals(0, factory.permittedLoadBalancerRequestsMinimumAbsolute);
@@ -152,13 +154,31 @@ public class TestShardAttemptLimitStatus extends BaseDistributedSearchTestCase {
     int code = error == null ? 0 : ((Number) error.get("code")).intValue();
     boolean typed = json.contains("AttemptLimitExceededException");
     boolean remote = json.contains("RemoteSolrException");
-    String row = "SHARD_STATUS case=" + scenario + " urls=" + urls.size()
-        + " fraction=" + fraction + " cap=" + cap + " calls=" + String.join(",", events)
-        + " http=" + status + " error=" + code + " typed=" + typed + " remote=" + remote;
+    String row =
+        "SHARD_STATUS case="
+            + scenario
+            + " urls="
+            + urls.size()
+            + " fraction="
+            + fraction
+            + " cap="
+            + cap
+            + " calls="
+            + String.join(",", events)
+            + " http="
+            + status
+            + " error="
+            + code
+            + " typed="
+            + typed
+            + " remote="
+            + remote;
     System.out.println(row);
     assertEquals(
         row,
-        scenario.equals("zero") ? List.of() : scenario.equals("full") ? List.of("A", "B") : List.of("A"),
+        scenario.equals("zero")
+            ? List.of()
+            : scenario.equals("full") ? List.of("A", "B") : List.of("A"),
         events);
     if (scenario.equals("full")) {
       assertEquals(row, 200, status);

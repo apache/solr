@@ -59,7 +59,8 @@ public class HttpShardHandlerFailureTest extends SolrTestCaseJ4 {
     assertSame(other, recordedFailure(other));
   }
 
-  private LBSolrClient.AttemptLimitExceededException attemptLimit(Exception cause) throws Exception {
+  private LBSolrClient.AttemptLimitExceededException attemptLimit(Exception cause)
+      throws Exception {
     var params = new ModifiableSolrParams();
     var endpoints =
         List.of(
