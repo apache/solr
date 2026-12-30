@@ -29,7 +29,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /** Request body used by {@link org.apache.solr.client.api.endpoint.DeleteReplicaApi} */
-public class ScaleCollectionRequestBody {
+public class ScaleCollectionRequestBody extends AdditionalPropertiesHolder {
   public @JsonProperty(value = COUNT_PROP, required = true) @Schema(name = "numToDelete") Integer
       numToDelete;
   public @JsonProperty(FOLLOW_ALIASES) Boolean followAliases;

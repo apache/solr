@@ -1471,6 +1471,45 @@ public class TestSchemaDesigner extends SolrCloudTestCase implements SchemaDesig
   }
 
   @Test
+  public void testAddCopyFieldKeepsMaxCharsAndRejectsUnknownProperties() throws Exception {
+    String configSet = "addCopyFieldProps";
+    int schemaVersion = schemaDesigner.prepNewSchema(configSet, null).schemaVersion;
+    schemaVersion =
+        schemaDesigner.addSchemaObject(
+                configSet, schemaVersion, loadAddBody("schema-designer/add-new-field.json"))
+            .schemaVersion;
+
+    SchemaDesignerAddRequestBody addCopy = new SchemaDesignerAddRequestBody();
+    addCopy.addCopyField = Map.of("source", "keywords", "dest", "_text_", "maxChars", 20);
+    schemaVersion = schemaDesigner.addSchemaObject(configSet, schemaVersion, addCopy).schemaVersion;
+    assertEquals(Map.of("_text_", 20), copyFieldLimits(configSet, "keywords"));
+
+    addCopy.addCopyField = Map.of("source", "id", "dest", List.of("_text_", "keywords"));
+    schemaVersion = schemaDesigner.addSchemaObject(configSet, schemaVersion, addCopy).schemaVersion;
+    assertEquals(Set.of("_text_", "keywords"), copyFieldLimits(configSet, "id").keySet());
+
+    addCopy.addCopyField = Map.of("source", "keywords", "dest", "id", "maxchars", 20);
+    final int finalVersion = schemaVersion;
+    SolrException exc =
+        expectThrows(
+            SolrException.class,
+            () -> schemaDesigner.addSchemaObject(configSet, finalVersion, addCopy));
+    assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, exc.code());
+    assertTrue(
+        exc.getMessage(),
+        exc.getMessage().contains("Unknown property 'maxchars' in 'add-copy-field'"));
+    assertEquals(Set.of("_text_"), copyFieldLimits(configSet, "keywords").keySet());
+  }
+
+  private Map<String, Integer> copyFieldLimits(String configSet, String source) {
+    return schemaDesigner
+        .loadLatestSchema(getMutableId(configSet))
+        .getCopyFieldsList(source)
+        .stream()
+        .collect(Collectors.toMap(cf -> cf.getDestination().getName(), cf -> cf.getMaxChars()));
+  }
+
+  @Test
   public void testUpdateDynamicFieldMatchKeepsPatternCopyFields() throws Exception {
     String configSet = "dynamicFieldCopyFields";
     String json =
