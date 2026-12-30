@@ -17,13 +17,17 @@
 
 package org.apache.solr.security;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.apache.solr.SolrTestCase;
+import org.apache.solr.common.util.Utils;
 import org.junit.Test;
 
-/** Converting a legacy Basic security configuration to MultiAuth format version 2. */
+/** Converting a legacy Basic security.json file in SOLR_HOME to MultiAuth format version 2. */
 public class BasicSecurityConfigMigrationTest extends SolrTestCase {
 
   private static final String LEGACY =
@@ -38,11 +42,14 @@ public class BasicSecurityConfigMigrationTest extends SolrTestCase {
       """;
 
   @Test
-  public void testConvertsLegacyConfiguration() {
-    Map<String, Object> migrated =
-        BasicSecurityConfigMigration.migrateBasicSecurityConfig(
-            LEGACY.getBytes(StandardCharsets.UTF_8), 0);
-    assertEquals(2, ((Number) migrated.get("formatVersion")).intValue());
+  public void testMigratesLegacyFileInPlace() throws Exception {
+    Path file = createTempDir().resolve("security.json");
+    Files.writeString(file, LEGACY);
+
+    assertTrue(BasicSecurityConfigMigration.migrateFile(file));
+
+    Map<?, ?> migrated = (Map<?, ?>) Utils.fromJSON(Files.readAllBytes(file));
+    assertEquals(2L, ((Number) migrated.get("formatVersion")).longValue());
     Map<?, ?> authn = (Map<?, ?>) migrated.get("authentication");
     assertEquals("solr.MultiAuthPlugin", authn.get("class"));
     Map<?, ?> scheme = (Map<?, ?>) ((List<?>) authn.get("schemes")).getFirst();
@@ -52,5 +59,52 @@ public class BasicSecurityConfigMigrationTest extends SolrTestCase {
     assertEquals("solr.MultiAuthRuleBasedAuthorizationPlugin", authz.get("class"));
     assertEquals(
         List.of(Map.of("name", "security-edit", "role", "admin")), authz.get("permissions"));
+    assertFalse(Files.exists(file.resolveSibling("security.json.migrating")));
+    assertEquals(LEGACY, Files.readString(file.resolveSibling("security.json.legacy")));
+
+    byte[] once = Files.readAllBytes(file);
+    assertFalse(BasicSecurityConfigMigration.migrateFile(file));
+    assertArrayEquals(once, Files.readAllBytes(file));
+  }
+
+  @Test
+  public void testWritesThroughSymlink() throws Exception {
+    Path dir = createTempDir();
+    Path managed = Files.writeString(dir.resolve("managed.json"), LEGACY);
+    Path link = dir.resolve("security.json");
+    try {
+      Files.createSymbolicLink(link, managed);
+    } catch (UnsupportedOperationException | IOException | SecurityException e) {
+      // The test security policy does not allow symbolic links.
+      assumeNoException("Cannot create a symbolic link here", e);
+    }
+
+    assertTrue(BasicSecurityConfigMigration.migrateFile(link));
+
+    assertTrue(Files.isSymbolicLink(link));
+    assertTrue(Files.readString(managed).contains("MultiAuthPlugin"));
+    assertEquals(LEGACY, Files.readString(dir.resolve("managed.json.legacy")));
+  }
+
+  @Test
+  public void testRollbackMarkerStopsMigration() throws Exception {
+    Path file = createTempDir().resolve("security.json");
+    String marked = LEGACY.replaceFirst("\\{", "{\"skipFormatMigration\": true,");
+    Files.writeString(file, marked);
+    assertFalse(BasicSecurityConfigMigration.migrateFile(file));
+    assertEquals(marked, Files.readString(file));
+  }
+
+  @Test
+  public void testLeavesOtherFilesAlone() throws Exception {
+    Path dir = createTempDir();
+    assertFalse(BasicSecurityConfigMigration.migrateFile(dir.resolve("missing.json")));
+
+    for (String content : new String[] {"{}", "not json", "{\"authentication\":{}}"}) {
+      Path file = dir.resolve("security.json");
+      Files.writeString(file, content);
+      assertFalse(content, BasicSecurityConfigMigration.migrateFile(file));
+      assertEquals(content, Files.readString(file, StandardCharsets.UTF_8));
+    }
   }
 }

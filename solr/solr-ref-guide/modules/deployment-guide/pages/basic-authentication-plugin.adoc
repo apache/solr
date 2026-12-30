@@ -164,7 +164,8 @@ With a single `basic` scheme that sets `blockUnknown` to `false`, such a request
 For browser scripts, Solr announces `basic` as `xBasic` when the request includes `X-Requested-With: XMLHttpRequest` or `Sec-Fetch-Dest: empty`.
 Without either header, a `Basic` challenge can still trigger the browser's credentials prompt; for example, the fetch metadata header may be absent on non-loopback HTTP connections.
 Clients can send `X-Requested-With: XMLHttpRequest` where their environment permits it, or configure a MultiAuth scheme named `xBasic` without a separate `basic` scheme to suppress the `Basic` challenge.
-The single-Basic migration and rollback commands apply to a scheme named `basic`, not `xBasic`.
+Automatic migration creates a scheme named `basic`.
+The rollback command requires that name and does not convert `xBasic`.
 
 == Editing Basic Authentication Plugin Configuration
 

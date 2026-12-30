@@ -93,18 +93,15 @@ public class AuthTest extends SolrCatsTestCase {
   }
 
   @Test
-  public void migrateAcceptsFlagAndZkHostInEitherOrder() {
+  public void rollbackAcceptsVerboseAndZkHostInEitherOrder() {
     run("solr start");
     run(
         "solr auth enable --type basicAuth --credentials name:password"
             + " --block-unknown true -z localhost:${ZK_PORT}");
-    run("solr auth rollback --zk-host localhost:${ZK_PORT}")
+    run("solr auth rollback --verbose --zk-host localhost:${ZK_PORT}")
         .assertContains("Converted the current security configuration to legacy Basic");
-    run("solr auth migrate --confirm-upgraded --zk-host localhost:${ZK_PORT}")
-        .assertContains("Migrated security.json to MultiAuth format version 2");
-    run("solr auth rollback --zk-host localhost:${ZK_PORT}");
-    run("solr auth migrate --zk-host localhost:${ZK_PORT} --confirm-upgraded")
-        .assertContains("Migrated security.json to MultiAuth format version 2");
+    run("solr auth rollback --zk-host localhost:${ZK_PORT} --verbose")
+        .assertContains("Older Solr versions can already read the security configuration");
     run("solr auth disable -z localhost:${ZK_PORT}");
     run("solr stop --all");
   }

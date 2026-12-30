@@ -945,10 +945,9 @@ Defines the location of `solr.solr.home`, which by default is `server/solr`.
 If you have multiple instances of Solr on the same host, or if you have customized the `$SOLR_HOME` directory path, you likely need to define this.
 This is where any credentials or authentication configuration files (e.g. basicAuth.conf) would be placed.
 
-=== Migrating a Basic Authentication Configuration
+=== Rolling Back a Basic Authentication Configuration
 
-Run `bin/solr auth migrate --confirm-upgraded --zk-host <HOST>` after upgrading all SolrCloud nodes and preventing older nodes from joining.
-See xref:authentication-and-authorization-plugins.adoc#migrating-an-existing-basic-configuration[the migration procedure].
+SolrCloud migrates a Basic authentication configuration automatically at the end of a rolling upgrade; see xref:authentication-and-authorization-plugins.adoc#migrating-an-existing-basic-configuration[Migrating an Existing Basic Configuration].
 Use `bin/solr auth rollback --zk-host <HOST>` to convert the current policy back to legacy Basic before starting older nodes.
 See xref:authentication-and-authorization-plugins.adoc#converting-the-security-configuration-before-a-solrcloud-downgrade[the security configuration downgrade procedure].
 

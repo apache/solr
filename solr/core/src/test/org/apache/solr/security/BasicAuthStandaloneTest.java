@@ -133,9 +133,9 @@ public class BasicAuthStandaloneTest extends SolrTestCaseJ4 {
     }
   }
 
-  /** A standalone node leaves a legacy Basic security.json unchanged when it starts. */
+  /** A standalone node converts a legacy Basic security.json in SOLR_HOME when it starts. */
   @Test
-  public void testStartupPreservesLegacyConfig() throws Exception {
+  public void testStartupMigratesLegacyConfig() throws Exception {
     String legacy =
         """
         {
@@ -156,9 +156,10 @@ public class BasicAuthStandaloneTest extends SolrTestCaseJ4 {
         jetty.getSolrClient().getHttpClient(),
         url,
         "authentication/class",
-        "solr.BasicAuthPlugin",
+        "solr.MultiAuthPlugin",
         20);
-    assertEquals(legacy, Files.readString(securityJson));
+    Map<?, ?> stored = (Map<?, ?>) Utils.fromJSON(Files.readAllBytes(securityJson));
+    assertEquals(2L, ((Number) stored.get("formatVersion")).longValue());
   }
 
   @Test

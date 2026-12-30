@@ -25,7 +25,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -35,8 +34,8 @@ import org.apache.curator.framework.AuthInfo;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.cloud.DefaultZkCredentialsProvider;
 import org.apache.solr.common.cloud.SolrZkClient;
-import org.apache.solr.common.cloud.SolrZkClient.CuratorOpBuilder;
 import org.apache.solr.common.util.Utils;
+import org.apache.solr.security.BasicSecurityConfigMigration;
 import org.apache.solr.security.Sha256AuthenticationProvider;
 import org.apache.zookeeper.KeeperException;
 import org.apache.zookeeper.ZooDefs;
@@ -94,33 +93,6 @@ public class AuthToolTest extends SolrCloudTestCase {
   }
 
   @Test
-  public void testNodeStartLeavesLegacyConfigurationUntilExplicitMigration() throws Exception {
-    var zk = cluster.getZkClient();
-    String legacy =
-        String.format(
-            Locale.ROOT,
-            """
-            {
-              "authentication": {"class": "solr.BasicAuthPlugin", "blockUnknown": false,
-                "credentials": {"operator": "%s"}},
-              "authorization": {"class": "solr.RuleBasedAuthorizationPlugin",
-                "user-role": {"operator": "admin"}}
-            }
-            """,
-            Sha256AuthenticationProvider.getSaltedHashedValue("operator-password"));
-    byte[] original = legacy.getBytes(StandardCharsets.UTF_8);
-    zk.makePath(SOLR_SECURITY_CONF_PATH, original, false);
-    var jetty = cluster.stopJettySolrRunner(0);
-    cluster.waitForJettyToStop(jetty);
-    cluster.startJettySolrRunner(jetty, true);
-    cluster.waitForAllNodes(30);
-    assertArrayEquals(original, zk.getData(SOLR_SECURITY_CONF_PATH, null, null));
-    AuthTool.convertBasicAuth(zk, false);
-    var migrated = new ObjectMapper().readTree(zk.getData(SOLR_SECURITY_CONF_PATH, null, null));
-    assertEquals(2, migrated.path("formatVersion").asInt());
-  }
-
-  @Test
   public void testEnableAuthWritesFormatVersion2OnUpgradedCluster() throws Exception {
     Path solrIncludeFile = Files.createFile(dir.resolve("solrIncludeFile.txt"));
     String[] args = {
@@ -152,7 +124,7 @@ public class AuthToolTest extends SolrCloudTestCase {
     assertTrue(config.at("/authorization/permissions").isArray());
     assertNotNull(
         "The rollback must accept what enable writes",
-        AuthTool.rollbackBasicSecurityConfig(
+        BasicSecurityConfigMigration.rollbackBasicSecurityConfig(
             cluster.getZkClient().getData("/security.json", null, null), 1));
   }
 
@@ -185,7 +157,7 @@ public class AuthToolTest extends SolrCloudTestCase {
         node -> {
           byte[] policy =
               Utils.toJSON(
-                  AuthTool.migrateBasicSecurityConfig(
+                  BasicSecurityConfigMigration.migrateBasicSecurityConfig(
                       LEGACY_BASIC_POLICY.getBytes(StandardCharsets.UTF_8), 1));
           var e =
               expectThrows(
@@ -200,41 +172,60 @@ public class AuthToolTest extends SolrCloudTestCase {
   }
 
   @Test
-  public void testMigrationWriteRejectsChangedRegistration() throws Exception {
+  public void testMigrationWaitsUntilEveryNodeSupportsIt() throws Exception {
     var zk = cluster.getZkClient();
-    var liveNodes = zk.getChildren("/live_nodes", null);
-    assertEquals(1, liveNodes.size());
-    String livePath = "/live_nodes/" + liveNodes.getFirst();
-    byte[] original = zk.getData(livePath, null, null);
-    var mapper = new ObjectMapper();
-    var registration = (ObjectNode) mapper.readTree(original);
-    assertTrue(registration.has(LIVE_NODE_SECURITY_CONFIG_VERSIONS));
-    byte[] unchanged = "{}".getBytes(StandardCharsets.UTF_8);
-    zk.makePath("/security.json", unchanged, false);
-    var stat = new Stat();
-    zk.getData("/security.json", null, stat);
+    byte[] legacy = LEGACY_BASIC_POLICY.getBytes(StandardCharsets.UTF_8);
+    zk.makePath(SOLR_SECURITY_CONF_PATH, legacy, false);
+    withoutMultiAuthSupport(
+        node -> {
+          assertFalse(BasicSecurityConfigMigration.migrateIfClusterReady(zk));
+          assertArrayEquals(legacy, zk.getData(SOLR_SECURITY_CONF_PATH, null, null));
+        });
+  }
 
-    var operations = new ArrayList<CuratorOpBuilder>();
-    AuthTool.addMultiAuthReadinessChecks(zk, operations);
-    operations.add(
-        op ->
-            op.setData()
-                .withVersion(stat.getVersion())
-                .forPath(
-                    "/security.json", "{\"formatVersion\":2}".getBytes(StandardCharsets.UTF_8)));
+  /** A node that starts into a cluster where every node supports format version 2 migrates. */
+  @Test
+  public void testNodeStartMigratesLegacyConfig() throws Exception {
+    var zk = cluster.getZkClient();
+    // A node will not start with a Basic policy that has no users.
+    String legacy =
+        String.format(
+            Locale.ROOT,
+            """
+            {
+              "authentication": {"class": "solr.BasicAuthPlugin", "blockUnknown": false,
+                "credentials": {"operator": "%s"}},
+              "authorization": {"class": "solr.RuleBasedAuthorizationPlugin",
+                "user-role": {"operator": "admin"}}
+            }
+            """,
+            Sha256AuthenticationProvider.getSaltedHashedValue("operator-password"));
+    zk.makePath(SOLR_SECURITY_CONF_PATH, legacy.getBytes(StandardCharsets.UTF_8), false);
+    var jetty = cluster.stopJettySolrRunner(0);
+    cluster.waitForJettyToStop(jetty);
+    cluster.startJettySolrRunner(jetty, true);
+    cluster.waitForAllNodes(30);
+    var migrated = new ObjectMapper().readTree(zk.getData(SOLR_SECURITY_CONF_PATH, null, null));
+    assertEquals(2, migrated.path("formatVersion").asInt());
+    assertEquals("solr.MultiAuthPlugin", migrated.at("/authentication/class").asText());
+  }
 
-    registration.remove(LIVE_NODE_SECURITY_CONFIG_VERSIONS);
-    zk.setData(livePath, mapper.writeValueAsBytes(registration));
+  @Test
+  public void testMigrationSkippedWhenDowngradesAreEnabled() throws Exception {
+    var zk = cluster.getZkClient();
+    byte[] legacy = LEGACY_BASIC_POLICY.getBytes(StandardCharsets.UTF_8);
+    zk.makePath(SOLR_SECURITY_CONF_PATH, legacy, false);
+    System.setProperty("solr.cloud.downgrade.enabled", "true");
     try {
-      expectThrows(KeeperException.BadVersionException.class, () -> zk.multi(operations));
-      assertArrayEquals(unchanged, zk.getData("/security.json", null, null));
+      assertFalse(BasicSecurityConfigMigration.migrateIfClusterReady(zk));
+      assertArrayEquals(legacy, zk.getData(SOLR_SECURITY_CONF_PATH, null, null));
     } finally {
-      zk.setData(livePath, original);
+      System.clearProperty("solr.cloud.downgrade.enabled");
     }
   }
 
   @Test
-  public void testMigrateAuthPreservesConfigurationAndCanBeRetried() throws Exception {
+  public void testMigrationPreservesConfigurationAndRunsOnce() throws Exception {
     String hash = Sha256AuthenticationProvider.getSaltedHashedValue("legacy-password");
     String legacyTemplate =
         """
@@ -260,26 +251,7 @@ public class AuthToolTest extends SolrCloudTestCase {
     String legacy = String.format(Locale.ROOT, legacyTemplate, hash);
     var zk = cluster.getZkClient();
     zk.makePath("/security.json", legacy.getBytes(StandardCharsets.UTF_8), false);
-    Path includeFile = Files.createFile(dir.resolve("migrateInclude.txt"));
-    String[] args = {
-      "auth",
-      "migrate",
-      "--confirm-upgraded",
-      "--zk-host",
-      zk.getZkServerAddress(),
-      "--auth-conf-dir",
-      dir.toString(),
-      "--solr-include-file",
-      includeFile.toString()
-    };
-
-    ArrayList<String> unconfirmed = new ArrayList<>(List.of(args));
-    assertTrue(unconfirmed.remove("--confirm-upgraded"));
-    assertNotEquals(0, runTool(unconfirmed.toArray(String[]::new), AuthTool.class));
-    assertArrayEquals(
-        legacy.getBytes(StandardCharsets.UTF_8), zk.getData("/security.json", null, null));
-
-    assertEquals(0, runTool(args, AuthTool.class));
+    assertTrue(BasicSecurityConfigMigration.migrateIfClusterReady(zk));
     var version = new Stat();
     byte[] migrated = zk.getData("/security.json", null, version);
     var mapper = new ObjectMapper();
@@ -297,7 +269,7 @@ public class AuthToolTest extends SolrCloudTestCase {
     assertEquals(version.getVersion(), config.at("/authentication//v").asInt());
     assertEquals(version.getVersion(), config.at("/authorization//v").asInt());
 
-    assertEquals(0, runTool(args, AuthTool.class));
+    assertFalse(BasicSecurityConfigMigration.migrateIfClusterReady(zk));
     var retried = new Stat();
     assertArrayEquals(migrated, zk.getData("/security.json", null, retried));
     assertEquals(version.getVersion(), retried.getVersion());
@@ -346,10 +318,8 @@ public class AuthToolTest extends SolrCloudTestCase {
     var before = mapper.readTree(current);
     var after = mapper.readTree(rolledBack);
     assertFalse(after.has("formatVersion"));
-    assertTrue(after.path("skipFormatMigration").asBoolean());
-    var migratedAgain = AuthTool.migrateBasicSecurityConfig(rolledBack, version.getVersion() + 1);
-    assertNotNull(migratedAgain);
-    assertFalse(migratedAgain.containsKey("skipFormatMigration"));
+    assertTrue(after.path(BasicSecurityConfigMigration.PROPERTY_SKIP_MIGRATION).asBoolean());
+    assertFalse(BasicSecurityConfigMigration.migrateIfClusterReady(zk));
     assertEquals("solr.BasicAuthPlugin", after.at("/authentication/class").asText());
     assertEquals("solr.RuleBasedAuthorizationPlugin", after.at("/authorization/class").asText());
     for (String key : new String[] {"blockUnknown", "forwardCredentials", "realm", "credentials"}) {
@@ -369,21 +339,20 @@ public class AuthToolTest extends SolrCloudTestCase {
   }
 
   @Test
-  public void testExistingMultiAuthReportsRollbackEligibility() throws Exception {
+  public void testMigrationLeavesExistingMultiAuthUnchanged() throws Exception {
     var zk = cluster.getZkClient();
     var versionedPolicy =
-        AuthTool.migrateBasicSecurityConfig(
+        BasicSecurityConfigMigration.migrateBasicSecurityConfig(
             LEGACY_BASIC_POLICY.getBytes(StandardCharsets.UTF_8), 1);
     byte[] versioned = Utils.toJSON(versionedPolicy);
     zk.makePath(SOLR_SECURITY_CONF_PATH, versioned, false);
-    assertTrue(AuthTool.convertBasicAuth(zk, false).contains("eligible for auth rollback"));
+    assertFalse(BasicSecurityConfigMigration.migrateIfClusterReady(zk));
     assertArrayEquals(versioned, zk.getData(SOLR_SECURITY_CONF_PATH, null, null));
 
     versionedPolicy.remove("formatVersion");
     byte[] unversioned = Utils.toJSON(versionedPolicy);
     var unchanged = zk.setData(SOLR_SECURITY_CONF_PATH, unversioned);
-    String message = AuthTool.convertBasicAuth(zk, false);
-    assertTrue(message, message.contains("eligible for auth rollback"));
+    assertFalse(BasicSecurityConfigMigration.migrateIfClusterReady(zk));
     var observed = new Stat();
     assertArrayEquals(unversioned, zk.getData(SOLR_SECURITY_CONF_PATH, null, observed));
     assertEquals(unchanged.getVersion(), observed.getVersion());
@@ -403,16 +372,17 @@ public class AuthToolTest extends SolrCloudTestCase {
         }
         """
             .getBytes(StandardCharsets.UTF_8);
-    assertNull(AuthTool.rollbackBasicSecurityConfig(config, 2));
+    assertNull(BasicSecurityConfigMigration.rollbackBasicSecurityConfig(config, 2));
   }
 
   @Test
   public void testRollbackAcceptsUnversionedSingleBasicMultiAuth() {
     var unversioned =
-        AuthTool.migrateBasicSecurityConfig(
+        BasicSecurityConfigMigration.migrateBasicSecurityConfig(
             LEGACY_BASIC_POLICY.getBytes(StandardCharsets.UTF_8), 1);
     unversioned.remove("formatVersion");
-    var rolledBack = AuthTool.rollbackBasicSecurityConfig(Utils.toJSON(unversioned), 2);
+    var rolledBack =
+        BasicSecurityConfigMigration.rollbackBasicSecurityConfig(Utils.toJSON(unversioned), 2);
     assertNotNull(rolledBack);
     assertEquals(
         "solr.BasicAuthPlugin", ((Map<?, ?>) rolledBack.get("authentication")).get("class"));
@@ -447,18 +417,19 @@ public class AuthToolTest extends SolrCloudTestCase {
       writer.setACL(SOLR_SECURITY_CONF_PATH, policyAcl);
       try {
         expectThrows(
-            KeeperException.NoAuthException.class, () -> AuthTool.convertBasicAuth(reader, false));
+            KeeperException.NoAuthException.class,
+            () -> BasicSecurityConfigMigration.migrateIfClusterReady(reader));
         assertArrayEquals(legacy, reader.getData(SOLR_SECURITY_CONF_PATH, null, null));
-        AuthTool.convertBasicAuth(writer, false);
+        assertTrue(BasicSecurityConfigMigration.migrateIfClusterReady(writer));
         byte[] migrated = reader.getData(SOLR_SECURITY_CONF_PATH, null, null);
         var mapper = new ObjectMapper();
         assertEquals(2, mapper.readTree(migrated).path("formatVersion").asInt());
         assertEquals(policyAcl, writer.getACL(SOLR_SECURITY_CONF_PATH, new Stat()));
 
         expectThrows(
-            KeeperException.NoAuthException.class, () -> AuthTool.convertBasicAuth(reader, true));
+            KeeperException.NoAuthException.class, () -> AuthTool.rollbackBasicAuth(reader));
         assertArrayEquals(migrated, reader.getData(SOLR_SECURITY_CONF_PATH, null, null));
-        AuthTool.convertBasicAuth(writer, true);
+        AuthTool.rollbackBasicAuth(writer);
         var rolledBack = mapper.readTree(reader.getData(SOLR_SECURITY_CONF_PATH, null, null));
         assertFalse(rolledBack.has("formatVersion"));
         assertEquals("solr.BasicAuthPlugin", rolledBack.at("/authentication/class").asText());
@@ -472,17 +443,14 @@ public class AuthToolTest extends SolrCloudTestCase {
   }
 
   @Test
-  public void testConvertWithoutSecurityJsonExplainsMissingConfig() throws Exception {
+  public void testWithoutSecurityJson() throws Exception {
     var zk = cluster.getZkClient();
     if (zk.exists(SOLR_SECURITY_CONF_PATH)) {
       zk.delete(SOLR_SECURITY_CONF_PATH, -1);
     }
-    for (boolean rollback : new boolean[] {false, true}) {
-      var e =
-          expectThrows(
-              IllegalArgumentException.class, () -> AuthTool.convertBasicAuth(zk, rollback));
-      assertTrue(e.getMessage(), e.getMessage().contains("No security.json exists"));
-    }
+    assertFalse(BasicSecurityConfigMigration.migrateIfClusterReady(zk));
+    var e = expectThrows(IllegalArgumentException.class, () -> AuthTool.rollbackBasicAuth(zk));
+    assertTrue(e.getMessage(), e.getMessage().contains("No security.json exists"));
   }
 
   @Test
@@ -512,13 +480,17 @@ public class AuthToolTest extends SolrCloudTestCase {
   }
 
   @Test
-  public void testMigrationReportsNodesWithoutSupportAfterCheck() throws Exception {
+  public void testNodesWithoutSupportAreReported() throws Exception {
     var zk = cluster.getZkClient();
-    assertTrue(AuthTool.nodesWithoutMultiAuthSupport(zk, Set.of()).isEmpty());
+    assertTrue(BasicSecurityConfigMigration.nodesWithoutMultiAuthSupport(zk, Set.of()).isEmpty());
     withoutMultiAuthSupport(
         node -> {
-          assertEquals(Set.of(node), AuthTool.nodesWithoutMultiAuthSupport(zk, Set.of()));
-          assertTrue(AuthTool.nodesWithoutMultiAuthSupport(zk, Set.of(node)).isEmpty());
+          assertEquals(
+              Set.of(node),
+              BasicSecurityConfigMigration.nodesWithoutMultiAuthSupport(zk, Set.of()));
+          assertTrue(
+              BasicSecurityConfigMigration.nodesWithoutMultiAuthSupport(zk, Set.of(node))
+                  .isEmpty());
         });
   }
 
@@ -539,7 +511,7 @@ public class AuthToolTest extends SolrCloudTestCase {
         }
         """
             .getBytes(StandardCharsets.UTF_8);
-    var rolledBack = AuthTool.rollbackBasicSecurityConfig(config, 2);
+    var rolledBack = BasicSecurityConfigMigration.rollbackBasicSecurityConfig(config, 2);
     assertNotNull(rolledBack);
     assertEquals(
         "solr.BasicAuthPlugin", ((Map<?, ?>) rolledBack.get("authentication")).get("class"));
@@ -557,7 +529,8 @@ public class AuthToolTest extends SolrCloudTestCase {
         """
             .getBytes(StandardCharsets.UTF_8);
     expectThrows(
-        IllegalArgumentException.class, () -> AuthTool.migrateBasicSecurityConfig(config, 2));
+        IllegalArgumentException.class,
+        () -> BasicSecurityConfigMigration.migrateBasicSecurityConfig(config, 2));
   }
 
   @Test
@@ -573,11 +546,13 @@ public class AuthToolTest extends SolrCloudTestCase {
             .getBytes(StandardCharsets.UTF_8);
     var migrate =
         expectThrows(
-            IllegalArgumentException.class, () -> AuthTool.migrateBasicSecurityConfig(config, 2));
+            IllegalArgumentException.class,
+            () -> BasicSecurityConfigMigration.migrateBasicSecurityConfig(config, 2));
     assertTrue(migrate.getMessage(), migrate.getMessage().contains("formatVersion \"2\""));
     var rollback =
         expectThrows(
-            IllegalArgumentException.class, () -> AuthTool.rollbackBasicSecurityConfig(config, 2));
+            IllegalArgumentException.class,
+            () -> BasicSecurityConfigMigration.rollbackBasicSecurityConfig(config, 2));
     assertTrue(rollback.getMessage(), rollback.getMessage().contains("formatVersion \"2\""));
   }
 

@@ -120,35 +120,31 @@ The ZooKeeper revision appears as `v` in a section's metadata, for example `{"v"
 
 === Migrating an Existing Basic Configuration
 
-For SolrCloud, keep the existing `security.json` in ZooKeeper while nodes are on different Solr versions.
-Upgrading the nodes does not automatically convert the configuration; migration is a separate operator action after the rolling upgrade.
-Before migrating, upgrade every node, including nodes without replicas.
-Use your deployment controls to prevent older binaries from starting or joining.
-Keep node membership and replica placement stable until you verify that every node has loaded the migrated configuration.
-Use a ZooKeeper identity that can read cluster state and write to `/security.json`.
-See xref:zookeeper-access-control.adoc[] for ZooKeeper credentials and access control.
-Then run:
+In SolrCloud, Solr migrates an existing Basic configuration automatically on node startup.
+Keep the existing `security.json` in ZooKeeper while nodes are on different Solr versions.
 
-[source,bash]
-----
-bin/solr auth migrate --confirm-upgraded --zk-host localhost:2181
-----
-
-The command converts existing `BasicAuthPlugin` and `RuleBasedAuthorizationPlugin` configurations to one named `basic` scheme.
-It preserves credentials, role mappings, and permission order.
+When a node starts and every live node supports the new format, it converts the `BasicAuthPlugin` and `RuleBasedAuthorizationPlugin` configuration to one named `basic` scheme.
+In practice, the last node you upgrade performs the migration.
+A legacy Basic `security.json` uploaded later is converted the same way, the next time a node starts.
+The conversion preserves credentials, role mappings, and permission order.
 It writes `formatVersion: 2` and updates both sections in one version-checked ZooKeeper write.
-The format marker identifies the configuration for these commands; it does not make older nodes capable of loading it.
-It checks that every live node advertises support for the new format and that every replica host is online.
-If state is unavailable for a named collection, wait for any create or delete operation to finish and retry.
-If the error persists, check whether ZooKeeper still has an entry for an abandoned collection and reconcile the entry through normal collection administration before retrying.
-ZooKeeper verifies the sampled live-node registrations when the command writes the configuration.
-These checks do not prevent a new node from joining during the write, and a node joining after the post-write check is not reported by that check.
-Use `--confirm-upgraded` only after the deployment controls above are in place.
-Those controls prevent older binaries from joining after the command reads membership.
+Verify that every node has loaded the converted configuration.
 
-With a single Basic scheme and `blockUnknown: false`, requests with another authorization scheme remain anonymous as they were with legacy Basic.
-Solr continues to read unversioned configurations.
-If the configuration already uses MultiAuth, migration leaves it intact and reports whether `auth rollback` can convert it.
+Solr checks live nodes only.
+Upgrade nodes that are offline before they rejoin, even if they host no replicas.
+The xref:upgrade-notes:major-changes-in-solr-10.adoc#solr-10-upgrade-planning[version check] compares a node with the lowest version currently running.
+After a full shutdown, make sure the first node to start can read the new format.
+If you set `SOLR_CLOUD_DOWNGRADE_ENABLED`, which turns that check off, Solr does not migrate the configuration.
+
+Migration happens only when a node starts.
+If the last step of your upgrade removes an old node instead of upgrading it, restart any node afterwards to migrate.
+
+In a user-managed cluster or standalone installation, each node converts the `security.json` in its `$SOLR_HOME` when it starts, and writes the converted file in place, following a symbolic link to its target.
+Solr saves the original next to the target with a `.legacy` suffix, for example `security.json.legacy`.
+Solr leaves an existing backup in place.
+Before you restore a backup for a downgrade, check its date and carry over any later changes to credentials, roles and permissions.
+
+Solr continues to read unversioned configurations, and leaves a configuration that already uses MultiAuth intact.
 
 With a single `basic` scheme, the security command APIs accept both legacy Basic payloads and commands wrapped with the scheme name.
 Security reads expose the current MultiAuth layout, and permission commands operate on the shared permission list.
@@ -172,11 +168,12 @@ bin/solr auth rollback --zk-host localhost:2181
 ----
 
 The command converts the current single-Basic MultiAuth policy to the legacy layout in one version-checked ZooKeeper write.
-It marks the policy with `skipFormatMigration` for compatibility with nodes that automatically migrate the format.
-A subsequent explicit migration removes this marker.
 It carries forward changes made since migration, including password rotations, user-role removals, and changes to permissions.
+It also sets `"skipFormatMigration": true`, so that an upgraded node restarting during the downgrade does not migrate the configuration again.
+Remove that property to migrate once you upgrade again.
+If the configuration is already one older versions read, such as MultiAuth with several schemes and no `formatVersion`, the command leaves it unchanged.
 If a concurrent security edit changes the file, the command fails and you can retry against the latest policy.
-For configurations with additional schemes or wrapper settings, the command refuses conversion so that you can plan a policy change separately.
+The command refuses to convert a format 2 policy with multiple schemes or a single scheme with additional wrapper settings.
 Verify the legacy plugins are active and the current access policy is enforced before starting older nodes.
 This operation only changes the security configuration.
 Follow the downgrade guidance for other parts of the cluster, including index compatibility.
@@ -186,6 +183,7 @@ Follow the downgrade guidance for other parts of the cluster, including index co
 When running Solr in either a user-managed cluster or standalone installation, you create the `security.json` file and put it in the `$SOLR_HOME` directory for your installation (this is the same place you have located `solr.xml` and is usually `server/solr`).
 
 With a user-managed cluster, you will need to place `security.json` on each node of the cluster.
+A node converts a legacy Basic `security.json` to the format shown above when it starts; see <<Migrating an Existing Basic Configuration>>.
 
 You can use the authentication and authorization APIs, but with a user-managed cluster you will need to make the same API requests on each node separately.
 You can also edit `security.json` by hand if you prefer.
