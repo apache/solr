@@ -90,7 +90,7 @@ public class LBSolrClientAttemptLimitTest extends SolrTestCase {
 
   @Test
   public void testStandaloneSucceedsOnLastPermittedAttempt() throws Exception {
-    try (RecordingClient client = new RecordingClient()) {
+    try (RecordingClient client = firstEndpointPicker(new ArrayList<>())) {
       client.fail(ENDPOINTS.get(0));
       client.fail(ENDPOINTS.get(2));
       assertNotNull(client.request(new QueryRequest(), null, 2));
@@ -100,7 +100,7 @@ public class LBSolrClientAttemptLimitTest extends SolrTestCase {
 
   @Test
   public void testStandaloneDoesNotRetryExhaustedLiveSnapshot() {
-    try (RecordingClient client = new RecordingClient()) {
+    try (RecordingClient client = firstEndpointPicker(new ArrayList<>())) {
       client.markZombie(new Endpoint("http://other.invalid/solr"));
       for (Endpoint endpoint : ENDPOINTS) {
         client.fail(endpoint);
@@ -117,7 +117,7 @@ public class LBSolrClientAttemptLimitTest extends SolrTestCase {
   @Test
   public void testStandaloneLimitRequiresAnotherEligibleEndpoint() {
     for (int limit : new int[] {1, 3}) {
-      try (RecordingClient client = new RecordingClient()) {
+      try (RecordingClient client = firstEndpointPicker(new ArrayList<>())) {
         for (Endpoint endpoint : ENDPOINTS) {
           client.fail(endpoint);
         }
@@ -260,9 +260,30 @@ public class LBSolrClientAttemptLimitTest extends SolrTestCase {
         } else {
           assertNotNull(client.request(new QueryRequest(), null, limit));
           assertEquals(ENDPOINTS, client.attempted);
-          assertEquals(ENDPOINTS.get(2), selections.get(selections.size() - 1));
+          assertEquals(client.attempted, selections);
         }
       }
+    }
+  }
+
+  @Test
+  public void testStandaloneDuplicateEndpointsAreTriedOnce() {
+    List<Endpoint> configured = List.of(ENDPOINTS.get(0), ENDPOINTS.get(0));
+    try (RecordingClient client = new RecordingClient(configured)) {
+      client.fail(ENDPOINTS.get(0));
+      SolrServerException failure =
+          expectThrows(SolrServerException.class, () -> client.request(new QueryRequest(), null));
+      assertEquals(List.of(ENDPOINTS.get(0)), client.attempted);
+      assertSame(client.failures.get(ENDPOINTS.get(0)), failure.getCause());
+    }
+  }
+
+  @Test
+  public void testStandaloneDefaultPickerRemovesFailedEndpoint() throws Exception {
+    try (RecordingClient client = new RecordingClient()) {
+      client.fail(ENDPOINTS.get(0));
+      assertNotNull(client.request(new QueryRequest(), null, 2));
+      assertEquals(List.of(ENDPOINTS.get(0), ENDPOINTS.get(2)), client.attempted);
     }
   }
 

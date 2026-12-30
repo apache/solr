@@ -363,15 +363,15 @@ public abstract class LBSolrClient extends SolrClient {
   }
 
   private static class AttemptCounter {
-    private final Integer maxAttempts;
+    private final int maxAttempts;
     private int count;
 
     private AttemptCounter(Integer maxAttempts) {
-      this.maxAttempts = maxAttempts;
+      this.maxAttempts = maxAttempts == null ? Integer.MAX_VALUE : maxAttempts;
     }
 
     private void recordAttempt(Exception previousEx) throws AttemptLimitExceededException {
-      if (maxAttempts != null && count >= maxAttempts) {
+      if (count >= maxAttempts) {
         throw new AttemptLimitExceededException(count, maxAttempts, previousEx);
       }
       count++;
@@ -889,8 +889,7 @@ public abstract class LBSolrClient extends SolrClient {
     boolean timeAllowedExceeded = false;
     long timeAllowedNano = getTimeAllowedInNanos(request);
     long timeOutTime = System.nanoTime() + timeAllowedNano;
-    // Each failed attempt consumes one distinct endpoint, even if we shrink the picker array.
-    for (int remaining = serverList.length; remaining > 0; remaining--) {
+    while (serverList.length > 0) {
       timeAllowedExceeded = isTimeExceeded(timeAllowedNano, timeOutTime);
       if (timeAllowedExceeded) {
         break;
@@ -898,15 +897,6 @@ public abstract class LBSolrClient extends SolrClient {
 
       attempts.recordAttempt(ex);
       EndpointWrapper wrapper = pickServer(serverList, request);
-      if (failedUrls != null && failedUrls.contains(wrapper.getEndpoint().toString())) {
-        // Preserve round-robin order until a concurrent request or custom picker repeats a choice.
-        final var excluded = failedUrls;
-        serverList =
-            Arrays.stream(serverList)
-                .filter(server -> !excluded.contains(server.getEndpoint().toString()))
-                .toArray(EndpointWrapper[]::new);
-        wrapper = pickServer(serverList, request);
-      }
       final var endpoint = wrapper.getEndpoint();
       try {
         // Choose the endpoint's core/collection over any specified by the user
@@ -930,7 +920,12 @@ public abstract class LBSolrClient extends SolrClient {
       if (failedUrls == null) {
         failedUrls = new HashSet<>();
       }
-      failedUrls.add(endpoint.toString());
+      String failedUrl = endpoint.toString();
+      failedUrls.add(failedUrl);
+      serverList =
+          Arrays.stream(serverList)
+              .filter(server -> !failedUrl.equals(server.getEndpoint().toString()))
+              .toArray(EndpointWrapper[]::new);
     }
 
     // try other standard servers that we didn't try just now
@@ -984,8 +979,8 @@ public abstract class LBSolrClient extends SolrClient {
   }
 
   /**
-   * Pick a server from the supplied list, by default in round-robin order. If the chosen endpoint
-   * already failed for this request, the caller picks again with all failed endpoints removed.
+   * Pick a server from the supplied list, by default in round-robin order. Endpoints already failed
+   * by this request are removed before selecting the next endpoint.
    *
    * @param aliveServerList list of currently alive servers; endpoints already failed by this
    *     request may be omitted
