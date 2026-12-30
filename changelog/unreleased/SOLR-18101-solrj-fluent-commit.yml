@@ -1,6 +1,6 @@
 title: >
   SolrJ: UpdateRequest has new fluent methods for commit options: commit(), softCommit(), commitWithin(int, TimeUnit), commitAndOptimize(int), and more.
-  Deprecated: the setAction() methods, setCommitWithin(), and the SolrClient commit and optimize methods taking waitFlush or waitSearcher.
+  Deprecated: the setAction() methods, setCommitWithin(), and the SolrClient commit and optimize methods taking waitFlush or waitSearcher, plus optimize() and optimize(String).
 type: added
 authors:
   - name: David Smiley

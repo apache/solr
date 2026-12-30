@@ -37,6 +37,7 @@ import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.CoreAdminRequest.CreateSnapshot;
 import org.apache.solr.client.solrj.request.CoreAdminRequest.DeleteSnapshot;
 import org.apache.solr.client.solrj.request.CoreAdminRequest.ListSnapshots;
+import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.cloud.DocCollection;
@@ -225,7 +226,7 @@ public class TestSolrCoreSnapshots extends SolrCloudTestCase {
     }
 
     // Optimize the index.
-    leaderClient.optimize();
+    new UpdateRequest().commitAndOptimize(1).process(leaderClient);
 
     // After invoking optimize command, verify that the index directory contains multiple commits
     // (including the one we snapshotted earlier).
@@ -257,7 +258,7 @@ public class TestSolrCoreSnapshots extends SolrCloudTestCase {
     }
 
     // Optimize the index.
-    leaderClient.optimize();
+    new UpdateRequest().commitAndOptimize(1).process(leaderClient);
 
     // Verify that the index directory contains only 1 index commit (which is not the same as the
     // snapshotted commit).

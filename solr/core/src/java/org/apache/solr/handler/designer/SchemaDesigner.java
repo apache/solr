@@ -1427,7 +1427,7 @@ public class SchemaDesigner extends JerseyResource
     // load sample docs from blob store
     CloudSolrClient cloudSolrClient = cloudClient();
     cloudSolrClient.deleteByQuery(collectionName, "*:*", 1);
-    cloudSolrClient.optimize(collectionName);
+    new UpdateRequest().commitAndOptimize(1).process(cloudSolrClient, collectionName);
 
     final int commitWithin = 100;
     final int numDocs = docs.size();

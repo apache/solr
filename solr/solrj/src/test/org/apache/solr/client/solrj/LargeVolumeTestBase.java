@@ -23,6 +23,7 @@ import java.util.List;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.client.solrj.embedded.EmbeddedSolrServer;
 import org.apache.solr.client.solrj.request.SolrQuery;
+import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.client.solrj.response.QueryResponse;
 import org.apache.solr.client.solrj.response.UpdateResponse;
 import org.apache.solr.common.SolrInputDocument;
@@ -117,7 +118,7 @@ public abstract class LargeVolumeTestBase extends SolrTestCase {
         try {
           resp = client.commit();
           assertEquals(0, resp.getStatus());
-          resp = client.optimize();
+          resp = new UpdateRequest().commitAndOptimize(1).process(client);
           assertEquals(0, resp.getStatus());
         } catch (Exception e) {
           // a commit/optimize can fail with a too many warming searchers exception

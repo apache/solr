@@ -22,6 +22,7 @@ import java.util.Map;
 import org.apache.lucene.tests.util.TestUtil;
 import org.apache.solr.client.solrj.impl.CloudSolrClient;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
+import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.client.solrj.request.schema.SchemaRequest.Field;
 import org.apache.solr.client.solrj.response.RequestStatusState;
 import org.apache.solr.common.SolrDocumentList;
@@ -110,7 +111,7 @@ public class TestSegmentSorting extends SolrCloudTestCase {
               sdocs(sdoc("id", 10100 + i, "timestamp_i_dvo", childTs))));
     }
     cloudSolrClient.commit(collectionName);
-    cloudSolrClient.optimize(collectionName);
+    new UpdateRequest().commitAndOptimize(1).process(cloudSolrClient, collectionName);
     // verify block integrity: each child still belongs to its parent after merge-sorting
     for (int i = 0; i < 5; i++) {
       assertEquals(

@@ -262,7 +262,7 @@ public class SolrCmdDistributorTest extends BaseDistributedSearchTestCase {
     assertEquals(results.toString(), 2, numFound);
 
     for (SolrClient c : clients) {
-      c.optimize();
+      new UpdateRequest().commitAndOptimize(1).process(c);
       // System.out.println(clients.get(0).request(new LukeRequest()));
     }
 

@@ -53,6 +53,7 @@ import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.CollectionPropertiesApi;
 import org.apache.solr.client.solrj.request.CollectionsApi;
 import org.apache.solr.client.solrj.request.CoreAdminRequest;
+import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.client.solrj.response.CollectionAdminResponse;
 import org.apache.solr.client.solrj.response.CoreAdminResponse;
@@ -982,7 +983,7 @@ public class CollectionsAPISolrJTest extends SolrCloudTestCase {
       // expected - ignore
     }
     try {
-      solrClient.optimize();
+      new UpdateRequest().commitAndOptimize(1).process(solrClient);
       fail("optimize() should fail in read-only mode");
     } catch (Exception e) {
       // expected - ignore

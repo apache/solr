@@ -328,7 +328,7 @@ public abstract class SolrExampleTests extends SolrExampleTestsBase {
     // System.out.println( "COMMIT:"+upres.getResponse() );
     assertEquals(0, upres.getStatus());
 
-    upres = client.optimize();
+    upres = new UpdateRequest().commitAndOptimize(1).process(client);
     // System.out.println( "OPTIMIZE:"+upres.getResponse() );
     assertEquals(0, upres.getStatus());
 
@@ -373,7 +373,7 @@ public abstract class SolrExampleTests extends SolrExampleTestsBase {
     // System.out.println( "COMMIT:"+upres.getResponse() );
     assertEquals(0, upres.getStatus());
 
-    upres = client.optimize();
+    upres = new UpdateRequest().commitAndOptimize(1).process(client);
     // System.out.println( "OPTIMIZE:"+upres.getResponse() );
     assertEquals(0, upres.getStatus());
 
@@ -582,7 +582,7 @@ public abstract class SolrExampleTests extends SolrExampleTestsBase {
     if (random().nextBoolean()) {
       client.commit();
     } else {
-      client.optimize();
+      new UpdateRequest().commitAndOptimize(1).process(client);
     }
     final List<String> sorts = Arrays.asList("_docid_", "id", "name", "price", null);
     Collections.shuffle(sorts, random());

@@ -556,7 +556,9 @@ public abstract class SolrClient implements Serializable, Closeable {
    *     from the server
    * @throws IOException If there is a low-level I/O error.
    * @throws SolrServerException if there is an error on the server
+   * @deprecated use {@code new UpdateRequest().commitAndOptimize(1).process(client, collection)}
    */
+  @Deprecated
   public UpdateResponse optimize(String collection) throws SolrServerException, IOException {
     return new UpdateRequest().commitAndOptimize(1).process(this, collection);
   }
@@ -572,7 +574,9 @@ public abstract class SolrClient implements Serializable, Closeable {
    *     from the server
    * @throws IOException If there is a low-level I/O error.
    * @throws SolrServerException if there is an error on the server
+   * @deprecated use {@code new UpdateRequest().commitAndOptimize(1).process(client)}
    */
+  @Deprecated
   public UpdateResponse optimize() throws SolrServerException, IOException {
     return optimize((String) null);
   }
