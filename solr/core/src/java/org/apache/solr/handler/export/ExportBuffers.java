@@ -110,6 +110,11 @@ class ExportBuffers {
             for (int count = 0; count < totalHits; ) {
               // log.debug("--- filler fillOutDocs in {}", fillBuffer);
               exportWriter.fillOutDocs(mergeIterator, buffer);
+              if (buffer.outDocsIndex == Buffer.EMPTY) {
+                // would never reach totalHits
+                throw new IOException(
+                    "Export ended after " + count + " of " + totalHits + " documents");
+              }
               count += (buffer.outDocsIndex + 1);
               // log.debug("--- filler count={}, exchange buffer from {}", count, buffer);
               try {

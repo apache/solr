@@ -2043,6 +2043,48 @@ public class TestExportWriter extends SolrTestCaseJ4 {
     }
   }
 
+  /** The export must fail instead of waiting forever for documents that don't exist. */
+  @Test
+  public void testFewerDocsThanTotalHits() throws Exception {
+    assertU(adoc("id", "1", "intdv", "1"));
+    assertU(adoc("id", "2", "intdv", "2"));
+    assertU(commit());
+
+    ExecutorService executor =
+        ExecutorUtil.newMDCAwareSingleThreadExecutor(new SolrNamedThreadFactory("export-test"));
+    try (ErrorLogMuter errors = ErrorLogMuter.substring("filler")) {
+      Exception e =
+          expectThrows(
+              ExecutionException.class,
+              () ->
+                  executor
+                      .submit(this::exportWithTooHighTotalHits)
+                      .get(READER_FAILURE_DEADLINE_SEC, TimeUnit.SECONDS));
+      assertEquals("Export ended after 2 of 3 documents", e.getCause().getMessage());
+      // one from the reader thread, and one from the writer
+      assertEquals(2, errors.getCount());
+    } finally {
+      ExecutorUtil.shutdownNowAndAwaitTermination(executor);
+    }
+  }
+
+  private Void exportWithTooHighTotalHits() throws Exception {
+    SolrQueryRequest req = req("q", "*:*", "qt", "/export", "fl", "id", "sort", "intdv asc");
+    SolrQueryResponse rsp = new SolrQueryResponse();
+    SolrRequestInfo.setRequestInfo(new SolrRequestInfo(req, rsp));
+    try {
+      h.getCore().execute(h.getCore().getRequestHandler("/export"), req, rsp);
+      req.getContext().put("totalHits", 3);
+      try (ExportWriter writer = new ExportWriter(req, rsp, "json", null, null, null)) {
+        writer.write(new ByteArrayOutputStream());
+      }
+      return null;
+    } finally {
+      SolrRequestInfo.clearRequestInfo();
+      req.close();
+    }
+  }
+
   /** Exports with a reader thread that fails on the given fill. */
   private String exportWithReaderFailure(int failingFill, String expr) throws Exception {
     SolrQueryRequest req = req("q", "*:*", "qt", "/export", "fl", "id,intdv", "sort", "intdv asc");
