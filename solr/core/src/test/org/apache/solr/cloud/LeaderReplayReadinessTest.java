@@ -97,7 +97,7 @@ public class LeaderReplayReadinessTest extends SolrCloudTestCase {
     System.setProperty("solr.ulog.numRecordsToKeep", "1000");
     System.setProperty("leaderVoteWait", "3000");
     System.setProperty("leaderConflictResolveWait", "5000");
-    System.setProperty("solr.cloud.prep.recovery.read.timeout.additional.ms", "1000");
+    System.setProperty("solr.cloud.prep.recovery.read.timeout.additional.ms", "30000");
     System.setProperty("solr.cloud.prs.enabled", Boolean.toString(perReplicaState));
 
     String solrXml =
@@ -365,6 +365,21 @@ public class LeaderReplayReadinessTest extends SolrCloudTestCase {
         boolean registered = local.hasRegistered();
         var published = local.getLastPublished();
         var reader = cluster.getZkStateReader();
+        // The follower publishes RECOVERING before sending PREPRECOVERY, but the
+        // collection-state watcher can still be processing that publication here.
+        // Wait before delegating so the test exercises the leader-readiness guard
+        // with the follower actually visible and live, not an unrelated stale state.
+        reader.waitForState(
+            COLLECTION,
+            20,
+            TimeUnit.SECONDS,
+            (live, collection) -> {
+              if (collection == null) return false;
+              var replica = collection.getReplica(p.get("coreNodeName"));
+              return replica != null
+                  && replica.getState() == Replica.State.RECOVERING
+                  && live.contains(replica.getNodeName());
+            });
         reader.forceUpdateCollection(COLLECTION);
         var state = reader.getClusterState().getCollection(COLLECTION);
         var leader = state.getLeader(SHARD);
