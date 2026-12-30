@@ -14,21 +14,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+package org.apache.solr.client.api.model;
 
-package org.apache.solr.client.solrj.request.beans;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
+import io.swagger.v3.oas.annotations.media.Schema;
+import java.util.List;
+import java.util.Map;
 
-import org.apache.solr.common.annotation.JsonProperty;
-import org.apache.solr.common.util.ReflectMapWriter;
-
-public class RejoinLeaderElectionPayload implements ReflectMapWriter {
-
-  // TODO It seems like most of these properties should be required, but it's hard to tell which
-  // ones are meant to be required without that being specified on the v1 API or elsewhere
-  @JsonProperty public String collection;
-
-  @JsonProperty public String coreNodeName;
-
-  @JsonProperty public String core;
-
-  @JsonProperty public Boolean rejoinAtHead;
+/** Node role assignments grouped by role and mode. */
+public class NodeRolesResponse extends SolrJerseyResponse {
+  @JsonProperty("node-roles")
+  @JsonSetter(nulls = Nulls.FAIL, contentNulls = Nulls.FAIL)
+  @Schema(description = "Node names by role and mode. A mode with no nodes has an empty list.")
+  public Map<String, Map<String, List<String>>> nodeRoles;
 }

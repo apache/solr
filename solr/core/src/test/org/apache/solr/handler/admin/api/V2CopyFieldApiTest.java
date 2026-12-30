@@ -19,6 +19,7 @@ package org.apache.solr.handler.admin.api;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -571,5 +572,34 @@ public class V2CopyFieldApiTest extends SolrCloudTestCase {
 
     assertEquals(400, thrown.code());
     assertTrue("unexpected message: " + thrown.getMessage(), thrown.getMessage().contains("dest"));
+  }
+
+  @Test
+  public void testUnknownPropertiesAreRejected() throws Exception {
+    putCopyFields(SOURCE, rules(DEST_ONE));
+    var payload =
+        List.of(
+            Map.of("dest", DEST_ONE),
+            Map.of("dest", DEST_TWO, "maxchars", 20, "meta", Map.of("dc:description", "x")));
+
+    for (var thrown :
+        List.of(
+            expectThrows(RemoteSolrException.class, () -> putCopyFields(SOURCE, payload)),
+            expectThrows(RemoteSolrException.class, () -> postCopyFields(SOURCE, payload)))) {
+      assertEquals(400, thrown.code());
+      assertTrue(
+          thrown.getMessage(),
+          thrown.getMessage().contains("Unknown properties 'maxchars', 'meta'"));
+      assertTrue(
+          thrown.getMessage(), thrown.getMessage().contains("copyField rules have no metadata"));
+    }
+    assertEquals(List.of(DEST_ONE), destinationsOf(SOURCE));
+
+    // a newer SolrJ sends properties that this version doesn't know as null, if they are unset
+    var nullProperty = new HashMap<String, Object>();
+    nullProperty.put("dest", DEST_TWO);
+    nullProperty.put("bogus", null);
+    putCopyFields(SOURCE, List.of(nullProperty));
+    assertEquals(List.of(DEST_TWO), destinationsOf(SOURCE));
   }
 }

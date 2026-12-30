@@ -24,9 +24,11 @@ import static org.apache.solr.handler.admin.api.ReplicationAPIBase.FILE_STREAM;
 import com.fasterxml.jackson.annotation.JsonAnyGetter;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.client.api.util.ReflectWritable;
 import org.apache.solr.common.MapWriter.EntryWriter;
@@ -44,6 +46,43 @@ import org.apache.solr.response.SolrQueryResponse;
 public class V2ApiUtils {
   private V2ApiUtils() {
     /* Private ctor prevents instantiation */
+  }
+
+  /**
+   * Describes the properties of a request that it should not have. Those with a null value are
+   * ignored.
+   *
+   * @param where what the properties belong to, e.g. the name of a command
+   * @param additional the properties that the request does not declare
+   * @return the error message, or null if there are no unknown properties
+   */
+  public static String describeUnknownProperties(
+      String where, Map<String, Object> additional, String... allowed) {
+    // SolrJ sends unset fields as null, so a newer client may send properties unknown here
+    final List<String> unknown =
+        additional.entrySet().stream()
+            .filter(e -> e.getValue() != null)
+            .map(Map.Entry::getKey)
+            .toList();
+    if (unknown.isEmpty()) {
+      return null;
+    }
+    final int last = allowed.length - 1;
+    final String allowedNames =
+        last == 0
+            ? quoteAndJoin(List.of(allowed)) + " is"
+            : quoteAndJoin(List.of(allowed).subList(0, last)) + " and '" + allowed[last] + "' are";
+    return (unknown.size() == 1 ? "Unknown property " : "Unknown properties ")
+        + quoteAndJoin(unknown)
+        + " in '"
+        + where
+        + "': only "
+        + allowedNames
+        + " allowed";
+  }
+
+  private static String quoteAndJoin(Collection<String> names) {
+    return names.stream().collect(Collectors.joining("', '", "'", "'"));
   }
 
   public static void flattenMapWithPrefix(

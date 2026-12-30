@@ -214,7 +214,7 @@ Newer v2 API tests favor exercising the real HTTP stack over mocking it:
 3. Give each API its own dedicated test class under `handler.admin.api` (e.g. `RenameCoreAPITest`, `SplitCoreAPITest`, `SplitShardAPITest`), rather than adding cases to a large shared mapping test.
 4. Assert error responses via `expectThrows(RemoteSolrException.class, () -> request.process(client))`, then check `.code()` and `.getMessage()` - a non-2xx v2 response surfaces as a thrown exception on the client side, not as a populated `.error` field on a normally-returned response object.
 
-This has superseded the older `V2ApiMappingTest`-based style (e.g. `V2CoreAPIMappingTest`), which mocks the v1 handler and asserts on the `SolrParams` the v2-to-v1 conversion produces.
+This has superseded the older `V2ApiMappingTest`-based style (e.g. `V2CollectionAPIMappingTest`), which mocks the v1 handler and asserts on the `SolrParams` the v2-to-v1 conversion produces.
 That style still exists for APIs that haven't been migrated to the "logic lives in v2" pattern yet, but shouldn't be extended for newly-migrated APIs - once an API's logic moves into v2, its mapping test loses its reason to exist and should be removed (see "Relationship Between V1 and V2 Implementations" in link:apis.adoc[apis.adoc]) in favor of a real-client test.
 
 One exception: white-box tests that need access to package-private helper methods (e.g. `SplitHandlerTest`, which tests `SplitCoreAPI`'s histogram/range-recommendation internals) should live in the *same package* as the class under test, and move with it if that class's package ever changes.

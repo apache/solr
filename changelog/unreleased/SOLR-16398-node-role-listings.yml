@@ -1,0 +1,11 @@
+title: >-
+  Add generated clients for the two v2 node role listings. Both listings
+  ignore echoParams and always include the JSON response header. A role
+  with no modes now returns an empty object. Listing assignments in
+  standalone mode now returns HTTP 400 instead of 500.
+type: changed
+authors:
+  - name: Nick Shanin
+links:
+  - name: SOLR-16398
+    url: https://issues.apache.org/jira/browse/SOLR-16398

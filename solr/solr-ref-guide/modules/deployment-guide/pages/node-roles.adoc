@@ -102,20 +102,35 @@ Dedicated *`coordinator`* nodes can be provisioned with enough memory but very l
 
 == Roles API
 
+The predefined permission for these requests is `collection-admin-read`.
+The JSON responses for `/api/cluster/node-roles` and `/api/cluster/node-roles/supported` include `responseHeader` even when you set `omitHeader=true`.
+These two listings ignore `echoParams`.
+
 === GET /api/cluster/node-roles/supported
 
-Fetches the list of supported roles and their supported modes for this cluster.
+Lists the roles and modes supported by the Solr node that receives the request.
+During a rolling upgrade, nodes running different versions of Solr may report different capabilities.
+To check a particular node, send the request directly to that node or use a SolrJ HTTP client pointed at its base URL.
+`CloudSolrClient` can select a different live node for each request.
+This request also works in standalone mode.
 
 [source,bash]
 ----
 curl 'http://localhost:8983/api/cluster/node-roles/supported'
 ----
 
+With SolrJ, use `new NodeRolesApi.ListSupportedNodeRoles().process(client)`.
+For example, `response.supportedRoles.get("data").modes` gives the available data modes.
+
 *Output*
-[source,text]
+[source,json]
 ----
 {
+  "responseHeader":{"status":0,"QTime":1},
   "supported-roles":{
+    "coordinator":{
+      "modes":["off","on"]
+    },
     "data":{
       "modes":["off",
         "on"]
@@ -131,18 +146,31 @@ curl 'http://localhost:8983/api/cluster/node-roles/supported'
 
 === GET /api/cluster/node-roles
 
-Fetches the current node roles assignment for all the nodes in the cluster.
+Lists node assignments in SolrCloud, grouped by role and mode.
+This request returns HTTP 400 in standalone mode.
+The assignments can include roles or modes that the receiving node does not yet recognize.
+Each role maps to an object of modes, and each mode maps to an array of node names.
+A role with no modes has an empty object (`{}`).
+A mode with no assigned nodes has an empty array (`[]`).
 
 [source,bash]
 ----
 curl 'http://localhost:8983/api/cluster/node-roles'
 ----
 
+With SolrJ, use `new NodeRolesApi.ListNodeRoles().process(client)`.
+For example, `response.nodeRoles.get("data").get("on")` lists the nodes with the data role enabled.
+
 *Output*
-[source,text]
+[source,json]
 ----
 {
+  "responseHeader":{"status":0,"QTime":1},
   "node-roles":{
+    "coordinator":{
+      "off":["solr1:8983_solr","solr2:8983_solr"],
+      "on":[]
+    },
     "data":{
       "off":["solr2:8983_solr"],
       "on":["solr1:8983_solr"]

@@ -14,9 +14,23 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+package org.apache.solr.client.api.model;
 
-package org.apache.solr.client.solrj.request.beans;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
+import java.util.Map;
+import java.util.Set;
 
-import org.apache.solr.common.util.ReflectMapWriter;
+/** Supported node roles and their modes. */
+public class SupportedNodeRolesResponse extends SolrJerseyResponse {
+  @JsonProperty("supported-roles")
+  @Schema(description = "Roles supported by the node serving this request, keyed by role name.")
+  public Map<String, SupportedRole> supportedRoles;
 
-public class RequestCoreRecoveryPayload implements ReflectMapWriter {}
+  /** The modes available for a node role. */
+  public static class SupportedRole {
+    @JsonProperty
+    @Schema(description = "Mode names recognized for this role.")
+    public Set<String> modes;
+  }
+}
