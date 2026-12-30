@@ -117,6 +117,14 @@ When a test needs a real instance of something Solr talks to, start it with Test
 * `.waitingFor(Wait.forListeningPort())`, so there is no polling loop and no sleep.
 * `getMappedPort(n)` for the address. Never publish a fixed host port: it collides with whatever else the machine is running, and with another test class in a parallel build.
 
+== Security configuration
+
+Write a test's `security.json` as a Java text block of JSON in MultiAuth format version 2, the layout `bin/solr auth enable` writes (see `solr/core/src/resources/security.json`), rather than building it from nested `Map.of` calls.
+A text block reads like the real file, keeps its key order, and has no `Map.of` size limit.
+Substitute computed values such as password hashes with a placeholder and `.replace(..)`.
+For one admin user, reuse `SecurityJson.SIMPLE`.
+Only tests of converting the legacy Basic layout should write it.
+
 == Waiting, not sleeping
 
 A fixed `Thread.sleep` is paid on every run and still flakes under load, because the thing you are waiting for is slower on a busy machine, not faster. Wait for the condition instead:

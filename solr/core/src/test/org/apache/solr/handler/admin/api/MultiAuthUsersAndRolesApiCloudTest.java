@@ -25,9 +25,6 @@ import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.AuthenticationApi;
 import org.apache.solr.client.solrj.request.AuthorizationApi;
 import org.apache.solr.cloud.SolrCloudTestCase;
-import org.apache.solr.common.util.Utils;
-import org.apache.solr.security.MultiAuthPlugin;
-import org.apache.solr.security.MultiAuthRuleBasedAuthorizationPlugin;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -41,56 +38,45 @@ public class MultiAuthUsersAndRolesApiCloudTest extends SolrCloudTestCase {
   private static final String SEED_PASS = "SeedPass123";
 
   private static final String SECURITY_JSON =
-      Utils.toJSONString(
-          Map.of(
-              "formatVersion",
-              MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION,
-              "authentication",
-              Map.of(
-                  "class",
-                  MultiAuthPlugin.class.getName(),
-                  "schemes",
-                  List.of(
-                      Map.of(
-                          "scheme",
-                          "basic",
-                          "class",
-                          "solr.BasicAuthPlugin",
-                          "blockUnknown",
-                          true,
-                          "credentials",
-                          Map.of(ADMIN_USER, getSaltedHashedValue(ADMIN_PASS))),
-                      Map.of(
-                          "scheme",
-                          "other",
-                          "class",
-                          "solr.BasicAuthPlugin",
-                          "blockUnknown",
-                          true,
-                          "credentials",
-                          Map.of(SEED_USER, getSaltedHashedValue(SEED_PASS))))),
-              "authorization",
-              Map.of(
-                  "class",
-                  MultiAuthRuleBasedAuthorizationPlugin.class.getName(),
-                  "schemes",
-                  List.of(
-                      Map.of(
-                          "scheme",
-                          "basic",
-                          "class",
-                          "solr.RuleBasedAuthorizationPlugin",
-                          "user-role",
-                          Map.of(ADMIN_USER, List.of("admin"))),
-                      Map.of(
-                          "scheme",
-                          "other",
-                          "class",
-                          "solr.RuleBasedAuthorizationPlugin",
-                          "user-role",
-                          Map.of())),
-                  "permissions",
-                  List.of(Map.of("name", "all", "role", "admin")))));
+      """
+      {
+        "formatVersion": 2,
+        "authentication": {
+          "class": "solr.MultiAuthPlugin",
+          "schemes": [
+            {
+              "scheme": "basic",
+              "class": "solr.BasicAuthPlugin",
+              "blockUnknown": true,
+              "credentials": {"solr": "ADMIN_HASH"}
+            },
+            {
+              "scheme": "other",
+              "class": "solr.BasicAuthPlugin",
+              "blockUnknown": true,
+              "credentials": {"seed": "SEED_HASH"}
+            }
+          ]
+        },
+        "authorization": {
+          "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+          "schemes": [
+            {
+              "scheme": "basic",
+              "class": "solr.RuleBasedAuthorizationPlugin",
+              "user-role": {"solr": ["admin"]}
+            },
+            {
+              "scheme": "other",
+              "class": "solr.RuleBasedAuthorizationPlugin",
+              "user-role": {}
+            }
+          ],
+          "permissions": [{"name": "all", "role": "admin"}]
+        }
+      }"""
+          .replace("ADMIN_HASH", getSaltedHashedValue(ADMIN_PASS))
+          .replace("SEED_HASH", getSaltedHashedValue(SEED_PASS));
 
   @Before
   public void setupCluster() throws Exception {

@@ -30,7 +30,6 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
 import java.util.Random;
 import org.apache.solr.JSONTestUtil;
 import org.apache.solr.SolrTestCaseJ4.SuppressSSL;
@@ -48,11 +47,6 @@ import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.SolrDocumentList;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.ModifiableSolrParams;
-import org.apache.solr.common.util.Utils;
-import org.apache.solr.security.BasicAuthPlugin;
-import org.apache.solr.security.MultiAuthPlugin;
-import org.apache.solr.security.MultiAuthRuleBasedAuthorizationPlugin;
-import org.apache.solr.security.RuleBasedAuthorizationPlugin;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -77,49 +71,40 @@ public class TestSubQueryTransformerDistrib extends SolrCloudTestCase {
     String configName = "solrCloudCollectionConfig";
     int nodeCount = 5;
 
+    // forwardCredentials: forward basic auth credentials during internode requests instead of
+    // relying on PKI authentication; the test should pass regardless of the setting here, but
+    // "true" is the more interesting case that demonstrates that basic auth credentials are
+    // being properly handled in the context of a distributed subquery
     final String SECURITY_JSON =
-        Utils.toJSONString(
-            Map.of(
-                "formatVersion",
-                MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION,
-                "authorization",
-                Map.of(
-                    "class",
-                    MultiAuthRuleBasedAuthorizationPlugin.class.getName(),
-                    "schemes",
-                    List.of(
-                        Map.of(
-                            "scheme",
-                            MultiAuthPlugin.BASIC_SCHEME,
-                            "class",
-                            RuleBasedAuthorizationPlugin.class.getName(),
-                            "user-role",
-                            Map.of(USER, "admin"))),
-                    "permissions",
-                    List.of(Map.of("name", "all", "role", "admin"))),
-                "authentication",
-                Map.of(
-                    "class",
-                    MultiAuthPlugin.class.getName(),
-                    "schemes",
-                    List.of(
-                        Map.of(
-                            "scheme",
-                            MultiAuthPlugin.BASIC_SCHEME,
-                            "class",
-                            BasicAuthPlugin.class.getName(),
-                            "blockUnknown",
-                            true,
-                            "realm",
-                            "solr",
-                            "credentials",
-                            Map.of(USER, getSaltedHashedValue(PASS)),
-                            "forwardCredentials", // forward basic auth credentials during internode
-                            // requests instead of relying on PKI authentication; the test should
-                            // pass regardless of the setting here, but "true" is the more
-                            // interesting case that demonstrates that basic auth credentials are
-                            // being properly handled in the context of a distributed subquery
-                            true)))));
+        """
+        {
+          "formatVersion": 2,
+          "authentication": {
+            "class": "solr.MultiAuthPlugin",
+            "schemes": [
+              {
+                "scheme": "basic",
+                "class": "solr.BasicAuthPlugin",
+                "blockUnknown": true,
+                "realm": "solr",
+                "credentials": {"solr": "ADMIN_HASH"},
+                "forwardCredentials": true
+              }
+            ]
+          },
+          "authorization": {
+            "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+            "schemes": [
+              {
+                "scheme": "basic",
+                "class": "solr.RuleBasedAuthorizationPlugin",
+                "user-role": {"solr": "admin"}
+              }
+            ],
+            "permissions": [{"name": "all", "role": "admin"}]
+          }
+        }"""
+            .replace("ADMIN_HASH", getSaltedHashedValue(PASS));
 
     configureCluster(nodeCount)
         .addConfig(configName, configDir)

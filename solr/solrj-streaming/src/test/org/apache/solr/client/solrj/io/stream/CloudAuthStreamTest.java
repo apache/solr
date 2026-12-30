@@ -24,9 +24,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.io.Tuple;
@@ -37,11 +35,6 @@ import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.util.TimeSource;
-import org.apache.solr.common.util.Utils;
-import org.apache.solr.security.BasicAuthPlugin;
-import org.apache.solr.security.MultiAuthPlugin;
-import org.apache.solr.security.MultiAuthRuleBasedAuthorizationPlugin;
-import org.apache.solr.security.RuleBasedAuthorizationPlugin;
 import org.apache.solr.util.TimeOut;
 import org.junit.After;
 import org.junit.AfterClass;
@@ -90,62 +83,56 @@ public class CloudAuthStreamTest extends SolrCloudTestCase {
 
   @BeforeClass
   public static void setupCluster() throws Exception {
-    final List<String> users =
-        Arrays.asList(READ_ONLY_USER, WRITE_X_USER, WRITE_Y_USER, ADMIN_USER);
-    // For simplicity: every user's password is derived from their name via passwordFor()...
-    final Map<String, String> credentials =
-        users.stream()
-            .collect(
-                Collectors.toMap(Function.identity(), s -> getSaltedHashedValue(passwordFor(s))));
-
-    // For simplicity: Every user is their own role...
-    final Map<String, String> roles =
-        users.stream().collect(Collectors.toMap(Function.identity(), Function.identity()));
-
+    // For simplicity: every user's password is derived from their name via passwordFor(), and
+    // every user is their own role. NOTE: permissions order matters!
     final String SECURITY_JSON =
-        Utils.toJSONString(
-            Map.of(
-                "formatVersion",
-                MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION,
-                "authorization",
-                Map.of(
-                    "class",
-                    MultiAuthRuleBasedAuthorizationPlugin.class.getName(),
-                    "schemes",
-                    List.of(
-                        Map.of(
-                            "scheme",
-                            MultiAuthPlugin.BASIC_SCHEME,
-                            "class",
-                            RuleBasedAuthorizationPlugin.class.getName(),
-                            "user-role",
-                            roles)),
-                    // NOTE: permissions order matters!
-                    "permissions",
-                    Arrays.asList( // any authn user can 'read' or hit /stream
-                        Map.of("name", "read", "role", "*"),
-                        Map.of("name", "stream", "collection", "*", "path", "/stream", "role", "*"),
-                        // per collection write perms
-                        Map.of("name", "update", "collection", COLLECTION_X, "role", WRITE_X_USER),
-                        Map.of("name", "update", "collection", COLLECTION_Y, "role", WRITE_Y_USER),
-                        Map.of("name", "all", "role", ADMIN_USER))),
-                "authentication",
-                Map.of(
-                    "class",
-                    MultiAuthPlugin.class.getName(),
-                    "schemes",
-                    List.of(
-                        Map.of(
-                            "scheme",
-                            MultiAuthPlugin.BASIC_SCHEME,
-                            "class",
-                            BasicAuthPlugin.class.getName(),
-                            "blockUnknown",
-                            true,
-                            "realm",
-                            "solr",
-                            "credentials",
-                            credentials)))));
+        """
+        {
+          "formatVersion": 2,
+          "authentication": {
+            "class": "solr.MultiAuthPlugin",
+            "schemes": [
+              {
+                "scheme": "basic",
+                "class": "solr.BasicAuthPlugin",
+                "blockUnknown": true,
+                "realm": "solr",
+                "credentials": {
+                  "read_only_user": "READ_ONLY_HASH",
+                  "write_x_user": "WRITE_X_HASH",
+                  "write_y_user": "WRITE_Y_HASH",
+                  "admin_user": "ADMIN_HASH"
+                }
+              }
+            ]
+          },
+          "authorization": {
+            "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+            "schemes": [
+              {
+                "scheme": "basic",
+                "class": "solr.RuleBasedAuthorizationPlugin",
+                "user-role": {
+                  "read_only_user": "read_only_user",
+                  "write_x_user": "write_x_user",
+                  "write_y_user": "write_y_user",
+                  "admin_user": "admin_user"
+                }
+              }
+            ],
+            "permissions": [
+              {"name": "read", "role": "*"},
+              {"name": "stream", "collection": "*", "path": "/stream", "role": "*"},
+              {"name": "update", "collection": "collection_x", "role": "write_x_user"},
+              {"name": "update", "collection": "collection_y", "role": "write_y_user"},
+              {"name": "all", "role": "admin_user"}
+            ]
+          }
+        }"""
+            .replace("READ_ONLY_HASH", getSaltedHashedValue(passwordFor(READ_ONLY_USER)))
+            .replace("WRITE_X_HASH", getSaltedHashedValue(passwordFor(WRITE_X_USER)))
+            .replace("WRITE_Y_HASH", getSaltedHashedValue(passwordFor(WRITE_Y_USER)))
+            .replace("ADMIN_HASH", getSaltedHashedValue(passwordFor(ADMIN_USER)));
 
     // we want at most one core per node to force lots of network traffic to try and tickle
     // distributed bugs

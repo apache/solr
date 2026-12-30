@@ -21,9 +21,7 @@ import static org.apache.solr.security.Sha256AuthenticationProvider.getSaltedHas
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrResponse;
 import org.apache.solr.client.solrj.io.Tuple;
@@ -33,11 +31,6 @@ import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.params.ModifiableSolrParams;
-import org.apache.solr.common.util.Utils;
-import org.apache.solr.security.BasicAuthPlugin;
-import org.apache.solr.security.MultiAuthPlugin;
-import org.apache.solr.security.MultiAuthRuleBasedAuthorizationPlugin;
-import org.apache.solr.security.RuleBasedAuthorizationPlugin;
 import org.junit.After;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -56,76 +49,55 @@ public class SQLWithAuthzEnabledTest extends SolrCloudTestCase {
   @BeforeClass
   public static void setupClusterWithSecurityEnabled() throws Exception {
     final String SECURITY_JSON =
-        Utils.toJSONString(
-            Map.of(
-                "formatVersion",
-                MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION,
-                "authorization",
-                Map.of(
-                    "class",
-                    MultiAuthRuleBasedAuthorizationPlugin.class.getName(),
-                    "schemes",
-                    List.of(
-                        Map.of(
-                            "scheme",
-                            MultiAuthPlugin.BASIC_SCHEME,
-                            "class",
-                            RuleBasedAuthorizationPlugin.class.getName(),
-                            "user-role",
-                            Map.of(
-                                SQL_USER,
-                                "sql",
-                                ADMIN_USER,
-                                "admin",
-                                SAD_USER,
-                                "sad",
-                                LIMITED_USER,
-                                "limited"))),
-                    "permissions",
-                    Arrays.asList(
-                        Map.of("name", "sql", "role", "sql", "path", "/sql", "collection", "*"),
-                        Map.of(
-                            "name", "export", "role", "sql", "path", "/export", "collection", "*"),
-                        Map.of(
-                            "name",
-                            "sql-limited",
-                            "role",
-                            "limited",
-                            "path",
-                            "/sql",
-                            "collection",
-                            permittedCollectionName),
-                        Map.of(
-                            "name",
-                            "export-limited",
-                            "role",
-                            "limited",
-                            "path",
-                            "/export",
-                            "collection",
-                            permittedCollectionName),
-                        Map.of("name", "all", "role", "admin"))),
-                "authentication",
-                Map.of(
-                    "class",
-                    MultiAuthPlugin.class.getName(),
-                    "schemes",
-                    List.of(
-                        Map.of(
-                            "scheme",
-                            MultiAuthPlugin.BASIC_SCHEME,
-                            "class",
-                            BasicAuthPlugin.class.getName(),
-                            "blockUnknown",
-                            true,
-                            "realm",
-                            "solr",
-                            "credentials",
-                            Map.of(
-                                SAD_USER, getSaltedHashedValue(PASS),
-                                SQL_USER, getSaltedHashedValue(PASS),
-                                LIMITED_USER, getSaltedHashedValue(PASS),
-                                ADMIN_USER, getSaltedHashedValue(PASS)))))));
+        """
+        {
+          "formatVersion": 2,
+          "authentication": {
+            "class": "solr.MultiAuthPlugin",
+            "schemes": [
+              {
+                "scheme": "basic",
+                "class": "solr.BasicAuthPlugin",
+                "blockUnknown": true,
+                "realm": "solr",
+                "credentials": {
+                  "sad": "PASS_HASH",
+                  "sql": "PASS_HASH",
+                  "limited": "PASS_HASH",
+                  "solr": "PASS_HASH"
+                }
+              }
+            ]
+          },
+          "authorization": {
+            "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+            "schemes": [
+              {
+                "scheme": "basic",
+                "class": "solr.RuleBasedAuthorizationPlugin",
+                "user-role": {"sql": "sql", "solr": "admin", "sad": "sad", "limited": "limited"}
+              }
+            ],
+            "permissions": [
+              {"name": "sql", "role": "sql", "path": "/sql", "collection": "*"},
+              {"name": "export", "role": "sql", "path": "/export", "collection": "*"},
+              {
+                "name": "sql-limited",
+                "role": "limited",
+                "path": "/sql",
+                "collection": "testSQLWithAuthzPermitted"
+              },
+              {
+                "name": "export-limited",
+                "role": "limited",
+                "path": "/export",
+                "collection": "testSQLWithAuthzPermitted"
+              },
+              {"name": "all", "role": "admin"}
+            ]
+          }
+        }"""
+            .replace("PASS_HASH", getSaltedHashedValue(PASS));
 
     configureCluster(2)
         .addConfig("conf", configset("sql"))

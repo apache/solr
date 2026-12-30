@@ -18,14 +18,6 @@ package org.apache.solr.util;
 
 import static org.apache.solr.security.Sha256AuthenticationProvider.getSaltedHashedValue;
 
-import java.util.List;
-import java.util.Map;
-import org.apache.solr.common.util.Utils;
-import org.apache.solr.security.BasicAuthPlugin;
-import org.apache.solr.security.MultiAuthPlugin;
-import org.apache.solr.security.MultiAuthRuleBasedAuthorizationPlugin;
-import org.apache.solr.security.RuleBasedAuthorizationPlugin;
-
 /**
  * Provides security.json constants for use in tests that enable security.
  *
@@ -43,40 +35,32 @@ public final class SecurityJson {
   public static final String USER_PASS = USER + ":" + PASS;
 
   public static final String SIMPLE =
-      Utils.toJSONString(
-          Map.of(
-              "formatVersion",
-              MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION,
-              "authorization",
-              Map.of(
-                  "class",
-                  MultiAuthRuleBasedAuthorizationPlugin.class.getName(),
-                  "schemes",
-                  List.of(
-                      Map.of(
-                          "scheme",
-                          MultiAuthPlugin.BASIC_SCHEME,
-                          "class",
-                          RuleBasedAuthorizationPlugin.class.getName(),
-                          "user-role",
-                          Map.of(USER, "admin"))),
-                  "permissions",
-                  List.of(Map.of("name", "all", "role", "admin"))),
-              "authentication",
-              Map.of(
-                  "class",
-                  MultiAuthPlugin.class.getName(),
-                  "schemes",
-                  List.of(
-                      Map.of(
-                          "scheme",
-                          MultiAuthPlugin.BASIC_SCHEME,
-                          "class",
-                          BasicAuthPlugin.class.getName(),
-                          "blockUnknown",
-                          true,
-                          "realm",
-                          "solr",
-                          "credentials",
-                          Map.of(USER, getSaltedHashedValue(PASS)))))));
+      """
+      {
+        "formatVersion": 2,
+        "authentication": {
+          "class": "solr.MultiAuthPlugin",
+          "schemes": [
+            {
+              "scheme": "basic",
+              "class": "solr.BasicAuthPlugin",
+              "blockUnknown": true,
+              "realm": "solr",
+              "credentials": {"solr": "ADMIN_HASH"}
+            }
+          ]
+        },
+        "authorization": {
+          "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+          "schemes": [
+            {
+              "scheme": "basic",
+              "class": "solr.RuleBasedAuthorizationPlugin",
+              "user-role": {"solr": "admin"}
+            }
+          ],
+          "permissions": [{"name": "all", "role": "admin"}]
+        }
+      }"""
+          .replace("ADMIN_HASH", getSaltedHashedValue(PASS));
 }

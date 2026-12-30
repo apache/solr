@@ -19,9 +19,7 @@ package org.apache.solr.security;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
-import java.util.Map;
 import org.apache.solr.cloud.SolrCloudTestCase;
-import org.apache.solr.common.util.Utils;
 import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.http.HttpHeader;
 import org.junit.BeforeClass;
@@ -40,46 +38,40 @@ public class ZkSecurityJsonReadPermissionTest extends SolrCloudTestCase {
   @BeforeClass
   public static void setupCluster() throws Exception {
     String hash = Sha256AuthenticationProvider.getSaltedHashedValue(PASSWORD);
-    Map<String, Object> security =
-        Map.of(
-            "formatVersion",
-            2,
-            "authentication",
-            Map.of(
-                "class",
-                "solr.MultiAuthPlugin",
-                "schemes",
-                List.of(
-                    Map.of(
-                        "scheme",
-                        "basic",
-                        "class",
-                        "solr.BasicAuthPlugin",
-                        "blockUnknown",
-                        true,
-                        "realm",
-                        "solr",
-                        "credentials",
-                        Map.of("admin", hash, "zkreader", hash)))),
-            "authorization",
-            Map.of(
-                "class",
-                "solr.MultiAuthRuleBasedAuthorizationPlugin",
-                "schemes",
-                List.of(
-                    Map.of(
-                        "scheme",
-                        "basic",
-                        "class",
-                        "solr.RuleBasedAuthorizationPlugin",
-                        "user-role",
-                        Map.of("admin", "admin", "zkreader", "zkreader"))),
-                "permissions",
-                List.of(
-                    Map.of("name", "zk-read", "role", "zkreader"),
-                    Map.of("name", "security-read", "role", "admin"),
-                    Map.of("name", "all", "role", "admin"))));
-    configureCluster(1).withSecurityJson(Utils.toJSONString(security)).configure();
+    String security =
+        """
+        {
+          "formatVersion": 2,
+          "authentication": {
+            "class": "solr.MultiAuthPlugin",
+            "schemes": [
+              {
+                "scheme": "basic",
+                "class": "solr.BasicAuthPlugin",
+                "blockUnknown": true,
+                "realm": "solr",
+                "credentials": {"admin": "PASSWORD_HASH", "zkreader": "PASSWORD_HASH"}
+              }
+            ]
+          },
+          "authorization": {
+            "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+            "schemes": [
+              {
+                "scheme": "basic",
+                "class": "solr.RuleBasedAuthorizationPlugin",
+                "user-role": {"admin": "admin", "zkreader": "zkreader"}
+              }
+            ],
+            "permissions": [
+              {"name": "zk-read", "role": "zkreader"},
+              {"name": "security-read", "role": "admin"},
+              {"name": "all", "role": "admin"}
+            ]
+          }
+        }"""
+            .replace("PASSWORD_HASH", hash);
+    configureCluster(1).withSecurityJson(security).configure();
   }
 
   @Test

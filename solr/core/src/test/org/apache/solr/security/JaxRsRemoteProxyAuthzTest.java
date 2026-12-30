@@ -16,14 +16,11 @@
  */
 package org.apache.solr.security;
 
-import java.util.List;
-import java.util.Map;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.GenericV2SolrRequest;
 import org.apache.solr.cloud.SolrCloudTestCase;
-import org.apache.solr.common.util.Utils;
 import org.apache.solr.embedded.JettySolrRunner;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -35,48 +32,46 @@ public class JaxRsRemoteProxyAuthzTest extends SolrCloudTestCase {
   @BeforeClass
   public static void setupCluster() throws Exception {
     String hash = Sha256AuthenticationProvider.getSaltedHashedValue(PASSWORD);
-    Map<String, Object> security =
-        Map.of(
-            "formatVersion",
-            2,
-            "authentication",
-            Map.of(
-                "class",
-                "solr.MultiAuthPlugin",
-                "schemes",
-                List.of(
-                    Map.of(
-                        "scheme",
-                        "basic",
-                        "class",
-                        "solr.BasicAuthPlugin",
-                        "blockUnknown",
-                        true,
-                        "realm",
-                        "solr",
-                        "credentials",
-                        Map.of("admin", hash, "monitor", hash, "reader", hash)))),
-            "authorization",
-            Map.of(
-                "class",
-                "solr.MultiAuthRuleBasedAuthorizationPlugin",
-                "schemes",
-                List.of(
-                    Map.of(
-                        "scheme",
-                        "basic",
-                        "class",
-                        "solr.RuleBasedAuthorizationPlugin",
-                        "user-role",
-                        Map.of("admin", "admin", "monitor", "monitor", "reader", "reader"))),
-                "permissions",
-                List.of(
-                    Map.of("name", "config-read", "role", "monitor"),
-                    Map.of("name", "read", "role", "reader"),
-                    Map.of("name", "all", "role", "admin"))));
+    String security =
+        """
+        {
+          "formatVersion": 2,
+          "authentication": {
+            "class": "solr.MultiAuthPlugin",
+            "schemes": [
+              {
+                "scheme": "basic",
+                "class": "solr.BasicAuthPlugin",
+                "blockUnknown": true,
+                "realm": "solr",
+                "credentials": {
+                  "admin": "PASSWORD_HASH",
+                  "monitor": "PASSWORD_HASH",
+                  "reader": "PASSWORD_HASH"
+                }
+              }
+            ]
+          },
+          "authorization": {
+            "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+            "schemes": [
+              {
+                "scheme": "basic",
+                "class": "solr.RuleBasedAuthorizationPlugin",
+                "user-role": {"admin": "admin", "monitor": "monitor", "reader": "reader"}
+              }
+            ],
+            "permissions": [
+              {"name": "config-read", "role": "monitor"},
+              {"name": "read", "role": "reader"},
+              {"name": "all", "role": "admin"}
+            ]
+          }
+        }"""
+            .replace("PASSWORD_HASH", hash);
     configureCluster(2)
         .addConfig("conf", configset("cloud-minimal"))
-        .withSecurityJson(Utils.toJSONString(security))
+        .withSecurityJson(security)
         .configure();
     CollectionAdminRequest.Create create =
         CollectionAdminRequest.createCollection(COLLECTION, "conf", 1, 1)
