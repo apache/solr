@@ -72,12 +72,8 @@ jobs:
     - name: Build the distribution
       run: ${{ matrix.gradlew }} -p solr/packaging installFullDist
 
-    # Most of a CATS run is bin/solr CLI calls, each a fresh JVM. A class-data-sharing archive of the
-    # CLI's classes plus C1-only compilation cut a call by ~40%, and the Windows suites by ~25%. CI
-    # only: users' bin/solr is unchanged. The archive is read-only during the run, so calls with
-    # another classpath (stop runs start.jar) just load classes normally, and tests that set
-    # SOLR_TOOL_OPTS themselves run without it. -Xshare:on fails this step if the archive is unusable,
-    # rather than letting the suites silently lose the speed-up.
+    # Speeds up each bin/solr CLI JVM (~40%) with a class-data-sharing archive and C1-only JIT.
+    # -Xshare:on fails the step if the archive is unusable.
     - name: Archive the CLI's classes for faster start-up
       shell: pwsh
       run: |
