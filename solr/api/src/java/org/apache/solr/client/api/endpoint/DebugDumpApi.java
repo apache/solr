@@ -36,7 +36,7 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
-import org.apache.solr.client.api.model.FlexibleSolrJerseyResponse;
+import org.apache.solr.client.api.model.DebugDumpResponse;
 import org.apache.solr.client.api.util.StoreApiParameters;
 
 /** Echoes the request's effective parameters, content streams and context. */
@@ -48,7 +48,7 @@ public interface DebugDumpApi {
   @Operation(
       summary = "Dump the request's parameters and context for a core or collection.",
       tags = {"cores"})
-  FlexibleSolrJerseyResponse dumpRequest() throws Exception;
+  DebugDumpResponse dumpRequest() throws Exception;
 
   @POST
   @StoreApiParameters
@@ -56,7 +56,7 @@ public interface DebugDumpApi {
   @Operation(
       summary = "Dump a POST request's parameters, content and context.",
       tags = {"cores"})
-  FlexibleSolrJerseyResponse dumpPostRequest(
+  DebugDumpResponse dumpPostRequest(
       @Parameter(required = true)
           @RequestBody(
               required = true,
@@ -75,7 +75,7 @@ public interface DebugDumpApi {
   @Operation(
       summary = "Dump a PUT request's parameters, content and context.",
       tags = {"cores"})
-  FlexibleSolrJerseyResponse dumpPutRequest(
+  DebugDumpResponse dumpPutRequest(
       @Parameter(required = true)
           @RequestBody(
               required = true,

@@ -25,10 +25,9 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.function.BiConsumer;
 import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.api.endpoint.DebugDumpApi;
-import org.apache.solr.client.api.model.FlexibleSolrJerseyResponse;
+import org.apache.solr.client.api.model.DebugDumpResponse;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
@@ -55,61 +54,69 @@ public class DebugDump extends JerseyResource implements DebugDumpApi {
 
   @Override
   @PermissionName(ALL)
-  public FlexibleSolrJerseyResponse dumpRequest() throws IOException {
+  public DebugDumpResponse dumpRequest() throws IOException {
     final var handler = solrCore.getRequestHandlers().getJaxrsRegistry().get(DebugDump.class);
     if (!(handler instanceof DumpRequestHandler dumpHandler)) {
       throw new SolrException(SolrException.ErrorCode.NOT_FOUND, "Debug dump handler unavailable");
     }
     dumpHandler.applyConfiguredParams(solrQueryRequest);
-    final var response = instantiateJerseyResponse(FlexibleSolrJerseyResponse.class);
+    final var response = instantiateJerseyResponse(DebugDumpResponse.class);
     final var pathTemplateValues = new LinkedHashMap<>(solrQueryRequest.getPathTemplateValues());
     containerRequestContext
         .getUriInfo()
         .getPathParameters()
         .forEach((name, values) -> pathTemplateValues.put(name, values.getFirst()));
     collectRequestValues(
-        solrQueryRequest,
-        dumpHandler.getInitArgs(),
-        response::setUnknownProperty,
-        false,
-        pathTemplateValues);
+        solrQueryRequest, dumpHandler.getInitArgs(), response, false, pathTemplateValues);
     return response;
   }
 
   @Override
   @PermissionName(ALL)
-  public FlexibleSolrJerseyResponse dumpPostRequest(InputStream requestBody) throws IOException {
+  public DebugDumpResponse dumpPostRequest(InputStream requestBody) throws IOException {
     // The request handler reads the content stream attached to solrQueryRequest.
     return dumpRequest();
   }
 
   @Override
   @PermissionName(ALL)
-  public FlexibleSolrJerseyResponse dumpPutRequest(InputStream requestBody) throws IOException {
+  public DebugDumpResponse dumpPutRequest(InputStream requestBody) throws IOException {
     return dumpRequest();
   }
 
   /** Legacy dump handlers append entries named by {@code param} even when already present. */
   public static void invokeWithV1Params(
       SolrQueryRequest req, SolrQueryResponse rsp, NamedList<?> initArgs) throws IOException {
-    collectRequestValues(req, initArgs, rsp::add, true, req.getPathTemplateValues());
+    var response = new DebugDumpResponse();
+    collectRequestValues(req, initArgs, response, true, req.getPathTemplateValues());
+
+    // Keep the legacy order and include requested entries even when their value is null.
+    rsp.add("params", response.params);
+    if (response.urlTemplateValues != null) {
+      rsp.add("urlTemplateValues", response.urlTemplateValues);
+    }
+    if (req.getParams().getBool("getdefaults", false)) {
+      rsp.add("getdefaults", response.getdefaults);
+    }
+    if (req.getParams().getBool("initArgs", false)) rsp.add("initArgs", response.initArgs);
+    if (response.streams != null) rsp.add("streams", response.streams);
+    rsp.add("context", response.context);
   }
 
   private static void collectRequestValues(
       SolrQueryRequest req,
       NamedList<?> initArgs,
-      BiConsumer<String, Object> add,
+      DebugDumpResponse response,
       boolean includeDuplicateParams,
       Map<String, String> pathTemplateValues)
       throws IOException {
     final var params = new SimpleOrderedMap<Object>(req.getParams());
-    add.accept("params", params);
+    response.params = params;
     String[] parts = req.getParams().getParams("urlTemplateValues");
     if (parts != null && parts.length > 0) {
-      Map<String, String> map = new LinkedHashMap<>();
-      add.accept("urlTemplateValues", map);
+      response.urlTemplateValues = new LinkedHashMap<>();
       for (String part : parts) {
-        map.put(part, pathTemplateValues.get(part));
+        response.urlTemplateValues.put(part, pathTemplateValues.get(part));
       }
     }
 
@@ -125,27 +132,27 @@ public class DebugDump extends JerseyResource implements DebugDumpApi {
     }
 
     if (req.getParams().getBool("getdefaults", false)) {
-      add.accept("getdefaults", initArgs.get(PluginInfo.DEFAULTS));
+      response.getdefaults = initArgs.get(PluginInfo.DEFAULTS);
     }
 
     if (req.getParams().getBool("initArgs", false)) {
-      add.accept("initArgs", initArgs);
+      response.initArgs = initArgs;
     }
 
     if (req.getContentStreams() != null) {
-      ArrayList<NamedList<Object>> streams = new ArrayList<>();
+      response.streams = new ArrayList<>();
       for (ContentStream content : req.getContentStreams()) {
-        NamedList<Object> stream = new SimpleOrderedMap<>();
+        // Preserve the native ordered entries, including null metadata, for the response writers.
+        var stream = new SimpleOrderedMap<Object>();
         stream.add(NAME, content.getName());
         stream.add("sourceInfo", content.getSourceInfo());
         stream.add("size", content.getSize());
         stream.add("contentType", content.getContentType());
         stream.add("stream", StrUtils.stringFromReader(content.getReader()));
-        streams.add(stream);
+        response.streams.add(stream);
       }
-      add.accept("streams", streams);
     }
 
-    add.accept("context", req.getContext());
+    response.context = req.getContext();
   }
 }

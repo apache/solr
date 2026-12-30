@@ -149,6 +149,8 @@ public class DebugDumpAPITest extends SolrTestCase {
       params.add("probe", "one", "two");
       params.add("param", "probe", "probe", "source");
       params.set("fixed", "ignored");
+      params.set("getdefaults", true);
+      params.set("initArgs", true);
       var request =
           new V2Request.Builder("/cores/" + V2_ONLY_CORE_NAME + "/debug")
               .withParams(params)
@@ -156,8 +158,11 @@ public class DebugDumpAPITest extends SolrTestCase {
               .GET()
               .build();
       var response = request.process(solrTestRule.getSolrClient(V2_ONLY_CORE_NAME)).getResponse();
+      var defaults = response.get("getdefaults");
       Object dumped = response.get("params");
       if (!(parser instanceof JsonMapResponseParser)) {
+        assertEquals(List.of("configured", "default"), ((NamedList<?>) defaults).get("source"));
+        assertEquals(defaults, ((NamedList<?>) response.get("initArgs")).get("defaults"));
         var named = (NamedList<?>) dumped;
         assertEquals(1, named.getAll("probe").size());
         assertEquals(1, named.getAll("source").size());
@@ -165,6 +170,8 @@ public class DebugDumpAPITest extends SolrTestCase {
         assertEquals(List.of("configured", "default"), named.get("source"));
         assertEquals("invariant", named.get("fixed"));
       } else {
+        assertEquals(List.of("configured", "default"), ((Map<?, ?>) defaults).get("source"));
+        assertEquals(defaults, ((Map<?, ?>) response.get("initArgs")).get("defaults"));
         var map = (Map<?, ?>) dumped;
         assertEquals(List.of("one", "two", "appended"), map.get("probe"));
         assertEquals(List.of("configured", "default"), map.get("source"));
@@ -177,11 +184,14 @@ public class DebugDumpAPITest extends SolrTestCase {
   public void testGeneratedSolrJRequestReturnsDumpFields() throws Exception {
     var request = new CoresApi.DumpRequest(IndexType.CORE, CORE_NAME);
     request.setInitArgs(true);
+    request.setGetdefaults(true);
     var response = request.process(solrTestRule.getSolrClient(CORE_NAME));
-    var params = (Map<?, ?>) response.unknownProperties().get("params");
-    assertEquals("implicit", params.get("fromParamSet"));
-    assertTrue(response.unknownProperties().get("initArgs") instanceof Map);
-    assertTrue(response.unknownProperties().get("context") instanceof Map);
+    assertEquals("implicit", response.params.get("fromParamSet"));
+    assertEquals("explicit", ((Map<?, ?>) response.getdefaults).get("echoParams"));
+    assertTrue(response.initArgs instanceof Map);
+    assertNotNull(response.context);
+    assertNull(response.streams);
+    assertNull(response.urlTemplateValues);
   }
 
   @Test
@@ -193,28 +203,37 @@ public class DebugDumpAPITest extends SolrTestCase {
         new CoresApi.DumpPostRequest(IndexType.CORE, CORE_NAME, new ByteArrayInputStream(bytes));
     var put =
         new CoresApi.DumpPutRequest(IndexType.CORE, CORE_NAME, new ByteArrayInputStream(bytes));
-    assertStream(payload, post.process(client).unknownProperties().get("streams"));
-    assertStream(payload, put.process(client).unknownProperties().get("streams"));
-  }
-
-  private static void assertStream(String payload, Object value) {
-    var streams = (List<?>) value;
-    assertEquals(1, streams.size());
-    assertEquals(payload, ((Map<?, ?>) streams.getFirst()).get("stream"));
+    var postResponse = post.process(client);
+    assertEquals(1, postResponse.streams.size());
+    assertEquals(payload, postResponse.streams.getFirst().get("stream"));
+    var putResponse = put.process(client);
+    assertEquals(1, putResponse.streams.size());
+    assertEquals(payload, putResponse.streams.getFirst().get("stream"));
   }
 
   @Test
   public void testPostAndPutEchoRequestBody() throws Exception {
     String payload = "{\"message\":\"debug body\"}";
-    for (SolrRequest.METHOD method : List.of(SolrRequest.METHOD.POST, SolrRequest.METHOD.PUT)) {
-      var request =
-          new V2Request.Builder("/cores/" + CORE_NAME + "/debug")
-              .withMethod(method)
-              .withPayload(payload)
-              .build();
-      request.setResponseParser(new JsonMapResponseParser());
-      var response = request.process(solrTestRule.getSolrClient(CORE_NAME)).getResponse();
-      assertStream(payload, response.get("streams"));
+    for (var parser :
+        List.of(
+            new JsonMapResponseParser(), new XMLResponseParser(), new JavaBinResponseParser())) {
+      for (var method : List.of(SolrRequest.METHOD.POST, SolrRequest.METHOD.PUT)) {
+        var request =
+            new V2Request.Builder("/cores/" + CORE_NAME + "/debug")
+                .withMethod(method)
+                .withPayload(payload)
+                .withResponseParser(parser)
+                .build();
+        var response = request.process(solrTestRule.getSolrClient(CORE_NAME)).getResponse();
+        var streams = (List<?>) response.get("streams");
+        assertEquals(1, streams.size());
+        var stream = streams.getFirst();
+        if (stream instanceof NamedList<?> named) {
+          assertEquals(payload, named.get("stream"));
+        } else {
+          assertEquals(payload, ((Map<?, ?>) stream).get("stream"));
+        }
+      }
     }
   }
 
