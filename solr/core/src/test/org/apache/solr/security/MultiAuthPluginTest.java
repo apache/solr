@@ -417,8 +417,12 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
               "schemes",
               List.of(
                   Map.of(
-                      "scheme", "Basic", "class", "solr.BasicAuthPlugin",
-                      "credentials", Map.of("bob", "hash salt"))));
+                      "scheme",
+                      "Basic",
+                      "class",
+                      "solr.BasicAuthPlugin",
+                      "credentials",
+                      Map.of("bob", "hash salt"))));
       var edited = plugin.edit(Utils.getDeepCopy(changedCredentials, 5), List.of(command));
       assertNotNull(edited);
     }

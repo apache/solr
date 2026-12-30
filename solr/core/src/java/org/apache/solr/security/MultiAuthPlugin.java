@@ -131,7 +131,8 @@ public class MultiAuthPlugin extends AuthenticationPlugin
         if (!(entry instanceof Map<?, ?> scheme)
             || !(scheme.get(PROPERTY_SCHEME) instanceof String name)
             || !(scheme.get("class") instanceof String className)) {
-          throw new SolrException(ErrorCode.CONFLICT, "Security schemes changed. Retry the request.");
+          throw new SolrException(
+              ErrorCode.CONFLICT, "Security schemes changed. Retry the request.");
         }
         current.put(name.toLowerCase(Locale.ROOT), className);
       }

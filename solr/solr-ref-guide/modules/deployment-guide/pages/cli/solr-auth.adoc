@@ -26,11 +26,12 @@
 == Synopsis
 
 ....
-bin/solr auth [-hv] [--confirm-upgraded] --auth-conf-dir=DIR
-              [--block-unknown=true|false] [--prompt=true|false]
-              [-s=<solrConnection>] [--solr-url=<solrUrl>] [--type=TYPE]
-              [-u=<credentials>] [--update-include-file-only=true|false]
-              [-z=<zkHost>] enable|disable|migrate|rollback
+bin/solr auth [-hv] [--accept-non-basic-rejection] [--confirm-upgraded]
+              --auth-conf-dir=DIR [--block-unknown=true|false]
+              [--prompt=true|false] [-s=<solrConnection>] [--solr-url=<solrUrl>]
+              [--type=TYPE] [-u=<credentials>]
+              [--update-include-file-only=true|false] [-z=<zkHost>]
+              enable|disable|migrate|rollback
 ....
 
 // end::picocli-generated-man-section-synopsis[]
@@ -44,6 +45,9 @@ Enables or disables authentication, or converts a SolrCloud Basic configuration 
 
 // tag::picocli-generated-man-section-options[]
 == Options
+
+*--accept-non-basic-rejection*::
+  Accept that non-Basic Authorization headers are rejected after migration when blockUnknown is false.
 
 *--auth-conf-dir*=_DIR_::
   *(required)* This is where any authentication related configuration files, if any, would be placed. Defaults to $SOLR_HOME.
