@@ -396,6 +396,7 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
   }
 
   @Test
+  @SuppressWarnings("unchecked")
   public void testAuthenticationEditRejectsReplacedSchemePlugin() throws Exception {
     var scheme =
         Map.<String, Object>of(
@@ -429,6 +430,7 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
   }
 
   @Test
+  @SuppressWarnings("unchecked")
   public void testAuthorizationEditRejectsChangedSchemeList() throws Exception {
     var scheme =
         Map.<String, Object>of(
