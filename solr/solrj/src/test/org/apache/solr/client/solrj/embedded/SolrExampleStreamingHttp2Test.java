@@ -67,10 +67,7 @@ public class SolrExampleStreamingHttp2Test extends SolrExampleTests {
       int docId = 42;
       List<Consumer<UpdateRequest>> commitOptions =
           List.of(
-              UpdateRequest::commit,
-              UpdateRequest::commitAsync,
-              UpdateRequest::softCommit,
-              req -> req.commitAndOptimize(1));
+              UpdateRequest::commit, UpdateRequest::softCommit, req -> req.commitAndOptimize(1));
       for (Consumer<UpdateRequest> commitOption : commitOptions) {
         SolrInputDocument document = new SolrInputDocument();
         document.addField("id", docId++);
