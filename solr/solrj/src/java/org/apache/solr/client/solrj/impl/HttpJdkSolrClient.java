@@ -19,9 +19,6 @@ package org.apache.solr.client.solrj.impl;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.PipedInputStream;
-import java.io.PipedOutputStream;
-import java.io.UncheckedIOException;
 import java.lang.invoke.MethodHandles;
 import java.net.CookieHandler;
 import java.net.InetSocketAddress;
@@ -64,10 +61,10 @@ import org.slf4j.LoggerFactory;
  * A SolrClient implementation that communicates to a Solr server using the built-in Java 11+ Http
  * Client. This client is targeted for those users who wish to minimize application dependencies.
  * This client will connect to solr using Http/2 but can seamlessly downgrade to Http/1.1 when
- * connecting to Solr hosts running on older versions. Uses two {@link
- * java.util.concurrent.ThreadPoolExecutor}, one for {@link HttpClient} (consumer) and one for
- * writing request bodies (producer). Both are unbounded cached thread pools (maximumPoolSize =
- * Integer.MAX_VALUE).
+ * connecting to Solr hosts running on older versions. Uses two executors, one for {@link
+ * HttpClient} (consumer) and one for writing request bodies (producer). By default, both are
+ * unbounded cached thread pools; see {@link Builder#withExecutor} and {@link
+ * Builder#withRequestBodyExecutor}.
  */
 public class HttpJdkSolrClient extends HttpSolrClient {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
@@ -93,6 +90,12 @@ public class HttpJdkSolrClient extends HttpSolrClient {
 
   /** The JDK's {@link HttpRequest#timeout} only bounds the wait for the response headers. */
   private final Duration responseHeadersTimeout;
+
+  /**
+   * How much longer than {@link #responseHeadersTimeout} to wait for a body, so that a request that
+   * times out is reported by the JDK. It can't do so while a read of the body is blocked.
+   */
+  private static final Duration BODY_TIMEOUT_MARGIN = Duration.ofMillis(100);
 
   /**
    * {@link Builder#withExecutor} is used for {@link HttpClient} only; request bodies are written on
@@ -326,7 +329,11 @@ public class HttpJdkSolrClient extends HttpSolrClient {
 
       bodyPublisher =
           HttpRequest.BodyPublishers.ofInputStream(
-              () -> pReq.beginContentWriting(contentWriter, this.requestBodyExecutor));
+              () ->
+                  pReq.beginContentWriting(
+                      contentWriter,
+                      this.requestBodyExecutor,
+                      responseHeadersTimeout.plus(BODY_TIMEOUT_MARGIN)));
     } else {
       // move any params specified in urlParamNames or solrRequest from queryParams into urlParams
       ModifiableSolrParams urlParams = calculateQueryParams(urlParamNames, queryParams);
@@ -362,33 +369,34 @@ public class HttpJdkSolrClient extends HttpSolrClient {
     // Both remain null if the request has no streamed content, or if the body is never requested
     // (e.g. the connection failed before sending it). Filled in lazily by
     // beginContentWriting once the JDK HttpClient actually requests the body.
-    private PipedInputStream contentWritingSink;
+    private InputStream contentWritingSource;
     private Future<?> contentWritingFuture;
 
     PreparedRequest(HttpRequest.Builder reqb) {
       this.reqb = reqb;
     }
 
-    synchronized PipedInputStream beginContentWriting(
-        RequestWriter.ContentWriter contentWriter, ExecutorService bodyExecutor) {
-      final PipedOutputStream source = new PipedOutputStream();
-      try {
-        contentWritingSink = new PipedInputStream(source);
-      } catch (IOException e) {
-        throw new UncheckedIOException(e);
-      }
+    synchronized InputStream beginContentWriting(
+        RequestWriter.ContentWriter contentWriter, ExecutorService bodyExecutor, Duration timeout) {
+      final var pipe = new RequestBodyPipe(timeout);
+      contentWritingSource = pipe.source();
 
       contentWritingFuture =
           bodyExecutor.submit(
               () -> {
                 // note: doesn't need to synchronize with PreparedRequest.this
-                try (source) {
-                  contentWriter.write(source);
-                } catch (Exception e) {
+                try {
+                  contentWriter.write(pipe.sink());
+                  pipe.complete();
+                } catch (Throwable e) {
+                  pipe.fail(e);
                   log.error("Cannot write Content Stream", e);
+                  if (e instanceof Error error) {
+                    throw error;
+                  }
                 }
               });
-      return contentWritingSink;
+      return contentWritingSource;
     }
 
     synchronized void releaseContentWriting() {
@@ -396,11 +404,10 @@ public class HttpJdkSolrClient extends HttpSolrClient {
         contentWritingFuture.cancel(true);
       }
 
-      // Closing the sink is what unblocks a writer already stuck in the pipe; cancel() alone does
-      // not.
-      if (contentWritingSink != null) {
+      // Unblocks a writer that waits for its output to be read, even if it ignores interruption.
+      if (contentWritingSource != null) {
         try {
-          contentWritingSink.close();
+          contentWritingSource.close();
         } catch (IOException e) {
           log.warn("Could not close content-writing pipe", e);
         }
@@ -636,9 +643,10 @@ public class HttpJdkSolrClient extends HttpSolrClient {
      * creates a pool and shuts it down on {@link HttpJdkSolrClient#close()}; a provided executor is
      * left for the caller to shut down.
      *
-     * <p>Each body occupies a thread until the {@link HttpClient} has read it, so avoid sharing a
-     * bounded pool with {@link #withExecutor(ExecutorService)}: the writers could starve the
-     * reader.
+     * <p>Each body occupies a thread until the {@link HttpClient} has read it. With a bounded pool,
+     * requests wait for a thread, and time out if none becomes free. Avoid sharing such a pool with
+     * {@link #withExecutor(ExecutorService)}: the writers could starve the reader. Requests fail if
+     * the executor is stopped before their body has been written.
      *
      * @param requestBodyExecutor the executor to use; it must not run tasks on the calling thread
      * @return this Builder
