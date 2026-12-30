@@ -50,6 +50,8 @@ import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.security.BasicAuthPlugin;
+import org.apache.solr.security.MultiAuthPlugin;
+import org.apache.solr.security.MultiAuthRuleBasedAuthorizationPlugin;
 import org.apache.solr.security.RuleBasedAuthorizationPlugin;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -78,28 +80,46 @@ public class TestSubQueryTransformerDistrib extends SolrCloudTestCase {
     final String SECURITY_JSON =
         Utils.toJSONString(
             Map.of(
+                "formatVersion",
+                MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION,
                 "authorization",
                 Map.of(
                     "class",
-                    RuleBasedAuthorizationPlugin.class.getName(),
-                    "user-role",
-                    Map.of(USER, "admin"),
+                    MultiAuthRuleBasedAuthorizationPlugin.class.getName(),
+                    "schemes",
+                    List.of(
+                        Map.of(
+                            "scheme",
+                            MultiAuthPlugin.BASIC_SCHEME,
+                            "class",
+                            RuleBasedAuthorizationPlugin.class.getName(),
+                            "user-role",
+                            Map.of(USER, "admin"))),
                     "permissions",
                     List.of(Map.of("name", "all", "role", "admin"))),
                 "authentication",
                 Map.of(
                     "class",
-                    BasicAuthPlugin.class.getName(),
-                    "blockUnknown",
-                    true,
-                    "credentials",
-                    Map.of(USER, getSaltedHashedValue(PASS)),
-                    "forwardCredentials", // forward basic auth credentials during internode
-                    // requests instead of relying on PKI authentication; the test should pass
-                    // regardless of the setting here, but "true" is the more interesting case that
-                    // demonstrates that basic auth credentials are being properly handled in the
-                    // context of a distributed subquery
-                    true)));
+                    MultiAuthPlugin.class.getName(),
+                    "schemes",
+                    List.of(
+                        Map.of(
+                            "scheme",
+                            MultiAuthPlugin.BASIC_SCHEME,
+                            "class",
+                            BasicAuthPlugin.class.getName(),
+                            "blockUnknown",
+                            true,
+                            "realm",
+                            "solr",
+                            "credentials",
+                            Map.of(USER, getSaltedHashedValue(PASS)),
+                            "forwardCredentials", // forward basic auth credentials during internode
+                            // requests instead of relying on PKI authentication; the test should
+                            // pass regardless of the setting here, but "true" is the more
+                            // interesting case that demonstrates that basic auth credentials are
+                            // being properly handled in the context of a distributed subquery
+                            true)))));
 
     configureCluster(nodeCount)
         .addConfig(configName, configDir)

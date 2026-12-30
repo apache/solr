@@ -39,6 +39,8 @@ import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.security.BasicAuthPlugin;
+import org.apache.solr.security.MultiAuthPlugin;
+import org.apache.solr.security.MultiAuthRuleBasedAuthorizationPlugin;
 import org.apache.solr.security.RuleBasedAuthorizationPlugin;
 import org.apache.solr.util.TimeOut;
 import org.junit.After;
@@ -103,12 +105,21 @@ public class CloudAuthStreamTest extends SolrCloudTestCase {
     final String SECURITY_JSON =
         Utils.toJSONString(
             Map.of(
+                "formatVersion",
+                MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION,
                 "authorization",
                 Map.of(
                     "class",
-                    RuleBasedAuthorizationPlugin.class.getName(),
-                    "user-role",
-                    roles,
+                    MultiAuthRuleBasedAuthorizationPlugin.class.getName(),
+                    "schemes",
+                    List.of(
+                        Map.of(
+                            "scheme",
+                            MultiAuthPlugin.BASIC_SCHEME,
+                            "class",
+                            RuleBasedAuthorizationPlugin.class.getName(),
+                            "user-role",
+                            roles)),
                     // NOTE: permissions order matters!
                     "permissions",
                     Arrays.asList( // any authn user can 'read' or hit /stream
@@ -121,11 +132,20 @@ public class CloudAuthStreamTest extends SolrCloudTestCase {
                 "authentication",
                 Map.of(
                     "class",
-                    BasicAuthPlugin.class.getName(),
-                    "blockUnknown",
-                    true,
-                    "credentials",
-                    credentials)));
+                    MultiAuthPlugin.class.getName(),
+                    "schemes",
+                    List.of(
+                        Map.of(
+                            "scheme",
+                            MultiAuthPlugin.BASIC_SCHEME,
+                            "class",
+                            BasicAuthPlugin.class.getName(),
+                            "blockUnknown",
+                            true,
+                            "realm",
+                            "solr",
+                            "credentials",
+                            credentials)))));
 
     // we want at most one core per node to force lots of network traffic to try and tickle
     // distributed bugs

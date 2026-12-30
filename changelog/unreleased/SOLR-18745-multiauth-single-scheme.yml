@@ -1,8 +1,9 @@
 title: >
   MultiAuth now supports a single Basic scheme for authentication and authorization, and
   `bin/solr auth enable` writes that format.
-  In SolrCloud, a legacy Basic configuration is migrated automatically when the last node is
-  upgraded, and `bin/solr auth rollback` converts it back before a downgrade. A single Basic scheme accepts legacy
+  A legacy Basic configuration is migrated automatically: in SolrCloud when the last node is
+  upgraded (`bin/solr auth rollback` converts it back before a downgrade), and in user-managed
+  and standalone installations when a node starts. A single Basic scheme accepts legacy
   edit payloads.
 type: added
 authors:

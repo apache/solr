@@ -34,33 +34,52 @@ public class JaxRsPredefinedPermissionTest extends SolrCloudTestCase {
     String hash = Sha256AuthenticationProvider.getSaltedHashedValue(PASSWORD);
     Map<String, Object> security =
         Map.of(
+            "formatVersion",
+            2,
             "authentication",
             Map.of(
-                "blockUnknown",
-                true,
                 "class",
-                "solr.BasicAuthPlugin",
-                "credentials",
-                Map.of("admin", hash, "monitor", hash, "reader", hash, "collreader", hash)),
+                "solr.MultiAuthPlugin",
+                "schemes",
+                List.of(
+                    Map.of(
+                        "scheme",
+                        "basic",
+                        "class",
+                        "solr.BasicAuthPlugin",
+                        "blockUnknown",
+                        true,
+                        "realm",
+                        "solr",
+                        "credentials",
+                        Map.of(
+                            "admin", hash, "monitor", hash, "reader", hash, "collreader", hash)))),
             "authorization",
             Map.of(
                 "class",
-                "solr.RuleBasedAuthorizationPlugin",
+                "solr.MultiAuthRuleBasedAuthorizationPlugin",
+                "schemes",
+                List.of(
+                    Map.of(
+                        "scheme",
+                        "basic",
+                        "class",
+                        "solr.RuleBasedAuthorizationPlugin",
+                        "user-role",
+                        Map.of(
+                            "admin",
+                            "admin",
+                            "monitor",
+                            "monitor",
+                            "reader",
+                            "reader",
+                            "collreader",
+                            "collreader"))),
                 "permissions",
                 List.of(
                     Map.of("name", "config-read", "role", "monitor"),
                     Map.of("name", "collection-admin-read", "role", "collreader"),
-                    Map.of("name", "all", "role", "admin")),
-                "user-role",
-                Map.of(
-                    "admin",
-                    "admin",
-                    "monitor",
-                    "monitor",
-                    "reader",
-                    "reader",
-                    "collreader",
-                    "collreader")));
+                    Map.of("name", "all", "role", "admin"))));
     configureCluster(1).withSecurityJson(Utils.toJSONString(security)).configure();
   }
 

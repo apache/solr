@@ -43,6 +43,8 @@ public class MultiAuthUsersAndRolesApiCloudTest extends SolrCloudTestCase {
   private static final String SECURITY_JSON =
       Utils.toJSONString(
           Map.of(
+              "formatVersion",
+              MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION,
               "authentication",
               Map.of(
                   "class",

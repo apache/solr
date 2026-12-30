@@ -534,6 +534,8 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
         new SecurityConfHandler.SecurityConfig()
             .setData(
                 Map.of(
+                    "formatVersion",
+                    2,
                     "authentication",
                     Map.of(
                         "class",

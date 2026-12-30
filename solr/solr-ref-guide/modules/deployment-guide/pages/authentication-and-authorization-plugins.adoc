@@ -131,6 +131,9 @@ It writes `formatVersion: 2` and updates both sections in one version-checked Zo
 Afterwards, a node running an older version refuses to start, as described in xref:upgrade-notes:major-changes-in-solr-10.adoc#solr-10-upgrade-planning[Solr 10 Upgrade Planning].
 If you set `SOLR_CLOUD_DOWNGRADE_ENABLED`, which turns that check off, Solr does not migrate the configuration.
 
+In a user-managed cluster or standalone installation, each node converts the `security.json` in its `$SOLR_HOME` when it starts, and writes the converted file in place.
+To downgrade such a node, restore a copy of the legacy file taken before the upgrade.
+
 If the legacy configuration sets `blockUnknown: false`, the migrating node logs a warning.
 Legacy Basic treats a request with a non-Basic `Authorization` header, such as `Bearer`, as anonymous; MultiAuth rejects it with HTTP 401.
 Before upgrading, check that clients of anonymous endpoints, such as load-balancer health checks, send no `Authorization` header.
@@ -171,6 +174,7 @@ Follow the downgrade guidance for other parts of the cluster, including index co
 When running Solr in either a user-managed cluster or standalone installation, you create the `security.json` file and put it in the `$SOLR_HOME` directory for your installation (this is the same place you have located `solr.xml` and is usually `server/solr`).
 
 With a user-managed cluster, you will need to place `security.json` on each node of the cluster.
+A node converts a legacy Basic `security.json` to the format shown above when it starts; see <<Migrating an Existing Basic Configuration>>.
 
 You can use the authentication and authorization APIs, but with a user-managed cluster you will need to make the same API requests on each node separately.
 You can also edit `security.json` by hand if you prefer.

@@ -109,7 +109,9 @@ Credentials and role mappings move from `authentication.credentials` and `author
 Update any scripts that read the generated file.
 
 The command refuses to run until every live node is upgraded, because older nodes cannot load this format.
-In SolrCloud, an existing legacy Basic configuration is migrated automatically when the last node is upgraded; convert it back with `bin/solr auth rollback` before a downgrade.
+Existing legacy Basic configurations are migrated automatically.
+In SolrCloud, the last node to be upgraded converts `security.json` in ZooKeeper; convert it back with `bin/solr auth rollback` before a downgrade.
+In a user-managed cluster or standalone installation, each node converts the `security.json` in its `$SOLR_HOME` when it starts; keep a copy of the legacy file if you may need to downgrade.
 After migration, authentication metrics are reported for both plugins.
 `solr_authentication_requests`, the request times and `solr_authentication_failures/missing_credentials` for requests without credentials carry `plugin_name="MultiAuthPlugin"`.
 The other outcome counters keep `plugin_name="BasicAuthPlugin"`.

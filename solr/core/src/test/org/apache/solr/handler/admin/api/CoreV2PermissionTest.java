@@ -37,25 +37,43 @@ public class CoreV2PermissionTest extends SolrCloudTestCase {
     String hash = Sha256AuthenticationProvider.getSaltedHashedValue(PASSWORD);
     Map<String, Object> security =
         Map.of(
+            "formatVersion",
+            2,
             "authentication",
-                Map.of(
-                    "blockUnknown",
-                    true,
-                    "class",
-                    "solr.BasicAuthPlugin",
-                    "credentials",
-                    Map.of("reader", hash, "editor", hash, "admin", hash)),
+            Map.of(
+                "class",
+                "solr.MultiAuthPlugin",
+                "schemes",
+                List.of(
+                    Map.of(
+                        "scheme",
+                        "basic",
+                        "class",
+                        "solr.BasicAuthPlugin",
+                        "blockUnknown",
+                        true,
+                        "realm",
+                        "solr",
+                        "credentials",
+                        Map.of("reader", hash, "editor", hash, "admin", hash)))),
             "authorization",
-                Map.of(
-                    "class",
-                    "solr.RuleBasedAuthorizationPlugin",
-                    "permissions",
-                    List.of(
-                        Map.of("name", "core-admin-read", "role", "reader"),
-                        Map.of("name", "core-admin-edit", "role", "editor"),
-                        Map.of("name", "all", "role", "admin")),
-                    "user-role",
-                    Map.of("reader", "reader", "editor", "editor", "admin", "admin")));
+            Map.of(
+                "class",
+                "solr.MultiAuthRuleBasedAuthorizationPlugin",
+                "schemes",
+                List.of(
+                    Map.of(
+                        "scheme",
+                        "basic",
+                        "class",
+                        "solr.RuleBasedAuthorizationPlugin",
+                        "user-role",
+                        Map.of("reader", "reader", "editor", "editor", "admin", "admin"))),
+                "permissions",
+                List.of(
+                    Map.of("name", "core-admin-read", "role", "reader"),
+                    Map.of("name", "core-admin-edit", "role", "editor"),
+                    Map.of("name", "all", "role", "admin"))));
     configureCluster(1).withSecurityJson(Utils.toJSONString(security)).configure();
   }
 

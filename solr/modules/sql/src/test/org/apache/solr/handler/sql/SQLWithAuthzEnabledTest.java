@@ -35,6 +35,8 @@ import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.security.BasicAuthPlugin;
+import org.apache.solr.security.MultiAuthPlugin;
+import org.apache.solr.security.MultiAuthRuleBasedAuthorizationPlugin;
 import org.apache.solr.security.RuleBasedAuthorizationPlugin;
 import org.junit.After;
 import org.junit.BeforeClass;
@@ -56,20 +58,29 @@ public class SQLWithAuthzEnabledTest extends SolrCloudTestCase {
     final String SECURITY_JSON =
         Utils.toJSONString(
             Map.of(
+                "formatVersion",
+                MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION,
                 "authorization",
                 Map.of(
                     "class",
-                    RuleBasedAuthorizationPlugin.class.getName(),
-                    "user-role",
-                    Map.of(
-                        SQL_USER,
-                        "sql",
-                        ADMIN_USER,
-                        "admin",
-                        SAD_USER,
-                        "sad",
-                        LIMITED_USER,
-                        "limited"),
+                    MultiAuthRuleBasedAuthorizationPlugin.class.getName(),
+                    "schemes",
+                    List.of(
+                        Map.of(
+                            "scheme",
+                            MultiAuthPlugin.BASIC_SCHEME,
+                            "class",
+                            RuleBasedAuthorizationPlugin.class.getName(),
+                            "user-role",
+                            Map.of(
+                                SQL_USER,
+                                "sql",
+                                ADMIN_USER,
+                                "admin",
+                                SAD_USER,
+                                "sad",
+                                LIMITED_USER,
+                                "limited"))),
                     "permissions",
                     Arrays.asList(
                         Map.of("name", "sql", "role", "sql", "path", "/sql", "collection", "*"),
@@ -97,15 +108,24 @@ public class SQLWithAuthzEnabledTest extends SolrCloudTestCase {
                 "authentication",
                 Map.of(
                     "class",
-                    BasicAuthPlugin.class.getName(),
-                    "blockUnknown",
-                    true,
-                    "credentials",
-                    Map.of(
-                        SAD_USER, getSaltedHashedValue(PASS),
-                        SQL_USER, getSaltedHashedValue(PASS),
-                        LIMITED_USER, getSaltedHashedValue(PASS),
-                        ADMIN_USER, getSaltedHashedValue(PASS)))));
+                    MultiAuthPlugin.class.getName(),
+                    "schemes",
+                    List.of(
+                        Map.of(
+                            "scheme",
+                            MultiAuthPlugin.BASIC_SCHEME,
+                            "class",
+                            BasicAuthPlugin.class.getName(),
+                            "blockUnknown",
+                            true,
+                            "realm",
+                            "solr",
+                            "credentials",
+                            Map.of(
+                                SAD_USER, getSaltedHashedValue(PASS),
+                                SQL_USER, getSaltedHashedValue(PASS),
+                                LIMITED_USER, getSaltedHashedValue(PASS),
+                                ADMIN_USER, getSaltedHashedValue(PASS)))))));
 
     configureCluster(2)
         .addConfig("conf", configset("sql"))
