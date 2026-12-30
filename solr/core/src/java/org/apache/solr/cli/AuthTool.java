@@ -299,9 +299,9 @@ public class AuthTool extends ToolBase {
         runtime.exit(1);
       }
 
+      // Check before prompting for credentials; installBasicSecurityConfig checks again.
       try (SolrZkClient zkClient = zkClient(zkHost)) {
-        requireEmptySecurityConfig(zkClient);
-        requireMultiAuthSupport(zkClient);
+        requireCanEnable(zkClient);
       } catch (IllegalStateException e) {
         CLIO.out(e.getMessage());
         runtime.exit(1);
@@ -493,8 +493,7 @@ public class AuthTool extends ToolBase {
   /** Writes the MultiAuth format version 2 policy once every live node supports it. */
   static void installBasicSecurityConfig(SolrZkClient zkClient, byte[] policy)
       throws KeeperException, InterruptedException {
-    Stat original = requireEmptySecurityConfig(zkClient);
-    requireMultiAuthSupport(zkClient);
+    Stat original = requireCanEnable(zkClient);
     try {
       if (original == null) {
         zkClient.create(SOLR_SECURITY_CONF_PATH, policy, CreateMode.PERSISTENT);
@@ -506,6 +505,17 @@ public class AuthTool extends ToolBase {
       requireEmptySecurityConfig(zkClient);
       throw new IllegalStateException("security.json changed concurrently. Retry.", e);
     }
+  }
+
+  /**
+   * Refuses to enable authentication when security is already configured or a rolling upgrade is
+   * still in progress, and returns the version of an empty security.json, or null if there is none.
+   */
+  private static Stat requireCanEnable(SolrZkClient zkClient)
+      throws KeeperException, InterruptedException {
+    Stat existing = requireEmptySecurityConfig(zkClient);
+    requireMultiAuthSupport(zkClient);
+    return existing;
   }
 
   /** Refuses to enable authentication while a rolling upgrade is still in progress. */

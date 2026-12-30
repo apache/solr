@@ -16,8 +16,8 @@
  */
 package org.apache.solr.security;
 
+import static org.apache.solr.security.MultiAuthPlugin.acceptsLegacyBasicEdits;
 import static org.apache.solr.security.MultiAuthPlugin.applyEditCommandToSchemePlugin;
-import static org.apache.solr.security.MultiAuthPlugin.hasSingleBasicScheme;
 import static org.apache.solr.security.MultiAuthPlugin.requireCurrentSchemePlugins;
 import static org.apache.solr.security.MultiAuthPlugin.schemeEditData;
 
@@ -133,11 +133,10 @@ public class MultiAuthRuleBasedAuthorizationPlugin extends RuleBasedAuthorizatio
 
   @Override
   public Map<String, Object> edit(Map<String, Object> latestConf, List<CommandOperation> commands) {
-    requireCurrentSchemePlugins(schemePluginClasses, latestConf);
     boolean madeChanges = false;
+    requireCurrentSchemePlugins(schemePluginClasses, latestConf);
     boolean legacyBasic =
-        pluginMap.get(MultiAuthPlugin.BASIC_SCHEME) instanceof RuleBasedAuthorizationPlugin
-            && hasSingleBasicScheme(latestConf);
+        acceptsLegacyBasicEdits(pluginMap, RuleBasedAuthorizationPlugin.class, latestConf);
     for (CommandOperation c : commands) {
 
       // just let the base class handle permission commands

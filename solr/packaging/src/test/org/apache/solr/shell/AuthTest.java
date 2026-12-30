@@ -93,7 +93,7 @@ public class AuthTest extends SolrCatsTestCase {
   }
 
   @Test
-  public void rollbackAcceptsVerboseAndZkHostInEitherOrder() {
+  public void rollbackAcceptsFlagAndZkHostInEitherOrder() {
     run("solr start");
     run(
         "solr auth enable --type basicAuth --credentials name:password"

@@ -394,12 +394,16 @@ public class BasicAuthIntegrationTest extends SolrCloudAuthTestCase {
       int failMissingCredentials,
       int errors)
       throws InterruptedException {
-    // MultiAuth counts requests and requests it rejects for lacking credentials; its Basic scheme
-    // counts the rest.
+    // MultiAuth counts requests; its lone Basic scheme counts the outcomes.
+    super.assertAuthMetricsMinimums(MultiAuthPlugin.class, requests, 0, 0, 0, 0, 0);
     super.assertAuthMetricsMinimums(
-        MultiAuthPlugin.class, requests, 0, 0, 0, failMissingCredentials, 0);
-    super.assertAuthMetricsMinimums(
-        BasicAuthPlugin.class, 0, authenticated, passThrough, failWrongCredentials, 0, errors);
+        BasicAuthPlugin.class,
+        0,
+        authenticated,
+        passThrough,
+        failWrongCredentials,
+        failMissingCredentials,
+        errors);
   }
 
   private QueryResponse executeQuery(ModifiableSolrParams params, String user, String pass)

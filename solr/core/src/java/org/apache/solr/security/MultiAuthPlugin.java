@@ -142,6 +142,15 @@ public class MultiAuthPlugin extends AuthenticationPlugin
     }
   }
 
+  /**
+   * Whether {@code config} wraps only a {@value #BASIC_SCHEME} scheme whose loaded plugin is a
+   * {@code type}, so that edits may use the unwrapped legacy Basic payloads.
+   */
+  static boolean acceptsLegacyBasicEdits(
+      Map<String, ?> pluginMap, Class<?> type, Map<?, ?> config) {
+    return type.isInstance(pluginMap.get(BASIC_SCHEME)) && hasSingleBasicScheme(config);
+  }
+
   static Map<String, Object> schemeEditData(CommandOperation command, boolean legacyBasic) {
     if (legacyBasic) {
       Object payload = command.getCommandData();
@@ -288,6 +297,14 @@ public class MultiAuthPlugin extends AuthenticationPlugin
   public boolean doAuthenticate(
       HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
       throws Exception {
+    if (pluginMap.size() == 1 && pluginMap.containsKey(BASIC_SCHEME)) {
+      // A lone basic scheme is transparent: its plugin handles every request as it would on its
+      // own, exactly like legacy Basic. A lone xBasic scheme keeps MultiAuth's xBasic challenge.
+      final AuthenticationPlugin plugin = pluginMap.get(BASIC_SCHEME);
+      pluginInRequest.set(plugin);
+      return plugin.doAuthenticate(request, response, filterChain);
+    }
+
     final String authHeader = request.getHeader(AUTHORIZATION_HEADER);
     if (authHeader == null) {
       // no Authorization header but if it's an AJAX request, forward to the default scheme so it
@@ -316,11 +333,6 @@ public class MultiAuthPlugin extends AuthenticationPlugin
       // In case no plugin found try looking up custom scheme xBasic when scheme is Basic, so that
       // clients that use "Basic ..." are resolved with plugin "xBasic ..." if configured
       plugin = pluginMap.get("x" + scheme);
-    }
-
-    if (plugin == null && pluginMap.size() == 1 && allowsUnknown instanceof BasicAuthPlugin) {
-      // A lone Basic scheme treats other schemes as anonymous, as legacy BasicAuthPlugin did.
-      plugin = allowsUnknown;
     }
 
     if (plugin == null) {
@@ -380,10 +392,9 @@ public class MultiAuthPlugin extends AuthenticationPlugin
 
   @Override
   public Map<String, Object> edit(Map<String, Object> latestConf, List<CommandOperation> commands) {
-    requireCurrentSchemePlugins(schemePluginClasses, latestConf);
     boolean madeChanges = false;
-    boolean legacyBasic =
-        pluginMap.get(BASIC_SCHEME) instanceof BasicAuthPlugin && hasSingleBasicScheme(latestConf);
+    requireCurrentSchemePlugins(schemePluginClasses, latestConf);
+    boolean legacyBasic = acceptsLegacyBasicEdits(pluginMap, BasicAuthPlugin.class, latestConf);
 
     for (CommandOperation c : commands) {
       Map<String, Object> dataMap = schemeEditData(c, legacyBasic);
