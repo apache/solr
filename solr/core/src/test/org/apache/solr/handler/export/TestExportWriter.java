@@ -1949,27 +1949,53 @@ public class TestExportWriter extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void testStoppedSegmentScan() throws Exception {
+    assumeWorkingMockito();
+    createLargeIndex();
+    String response;
+    try (ErrorLogMuter errors = ErrorLogMuter.substring("Export failed")) {
+      response =
+          export(
+              false,
+              writer ->
+                  Mockito.doAnswer(
+                          call -> {
+                            MergeIterator iterator = (MergeIterator) call.callRealMethod();
+                            iterator.stop();
+                            return iterator;
+                          })
+                      .when(writer)
+                      .getMergeIterator(Mockito.any(), Mockito.any(), Mockito.any()));
+      assertEquals(1, errors.getCount());
+    }
+    // Later scans end early, except for segments with only a few documents left.
+    var result = mapper.readTree(response).get("response");
+    var docs = result.get("docs");
+    assertTrue("Exported " + docs.size(), docs.size() < result.get("numFound").asInt() / 2);
+    String message = docs.get(docs.size() - 1).get(StreamParams.EXCEPTION).asText();
+    assertTrue(message, message.contains("ended before all matching documents were read"));
+  }
+
+  @Test
   public void testExpressionWithTwoInputs() throws Exception {
     assertU(adoc("id", "1", "intdv", "1"));
     assertU(commit());
     String sorted = "sort(input(),by=\"id asc\")";
     for (String function : new String[] {"list", "plist"}) {
-      try (ErrorLogMuter errors = ErrorLogMuter.substring("Export failed");
-          SolrQueryRequest request =
-              req(
-                  "q",
-                  "*:*",
-                  "qt",
-                  "/export",
-                  "fl",
-                  "id",
-                  "sort",
-                  "intdv asc",
-                  "expr",
-                  function + "(" + sorted + "," + sorted + ")")) {
+      try (SolrQueryRequest request =
+          req(
+              "q",
+              "*:*",
+              "qt",
+              "/export",
+              "fl",
+              "id",
+              "sort",
+              "intdv asc",
+              "expr",
+              function + "(" + sorted + "," + sorted + ")")) {
         String response = h.query(request);
         assertTrue(response, response.contains("input() can only be used once"));
-        assertEquals(1, errors.getCount());
       }
     }
   }
@@ -1979,11 +2005,8 @@ public class TestExportWriter extends SolrTestCaseJ4 {
     assumeWorkingMockito();
     TupleStream stream = Mockito.mock(TupleStream.class);
     Mockito.when(stream.read()).thenThrow(new IllegalStateException());
-    try (ErrorLogMuter errors = ErrorLogMuter.substring("Export failed")) {
-      String response = exportExpression(stream);
-      assertTrue(response, response.contains(IllegalStateException.class.getName()));
-      assertEquals(1, errors.getCount());
-    }
+    String response = exportExpression(stream);
+    assertTrue(response, response.contains(IllegalStateException.class.getName()));
   }
 
   @Test
@@ -2063,15 +2086,13 @@ public class TestExportWriter extends SolrTestCaseJ4 {
   public void testFailedOpenPreservesOriginalError() throws Exception {
     assumeWorkingMockito();
     TupleStream stream = Mockito.mock(TupleStream.class);
-    IOException failure = new IOException("cannot open expression");
+    IOException failure =
+        new IOException("cannot open expression", new IllegalStateException("root cause"));
     Mockito.doThrow(failure).when(stream).open();
     Mockito.doThrow(new NullPointerException("partially initialized")).when(stream).close();
-    try (ErrorLogMuter errors = ErrorLogMuter.substring("Export failed")) {
-      String response = exportExpression(stream);
-      assertTrue(
-          response, response.contains("EXCEPTION") && response.contains(failure.getMessage()));
-      assertEquals(1, errors.getCount());
-    }
+    String response = exportExpression(stream);
+    assertTrue(response, response.contains("EXCEPTION") && response.contains(failure.getMessage()));
+    assertTrue(response, response.contains("root cause"));
     assertEquals(1, failure.getSuppressed().length);
   }
 
@@ -2135,7 +2156,7 @@ public class TestExportWriter extends SolrTestCaseJ4 {
     assertU(adoc("id", "2", "intdv", "2"));
     assertU(commit());
     try (SolrQueryRequest request =
-        req("q", "*:*", "qt", "/export", "fl", "id", "sort", "intdv asc")) {
+        req("q", "*:*", "qt", "/export", "fl", "id", "sort", "intdv asc", "queueSize", "100")) {
       if (expression)
         request.setParams(
             new ModifiableSolrParams(request.getParams()).set(StreamParams.EXPR, "input()"));

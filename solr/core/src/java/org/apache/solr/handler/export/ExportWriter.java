@@ -428,10 +428,11 @@ public class ExportWriter implements SolrCore.RawWriter, Closeable {
       // This already reads and sorts the first documents of each segment.
       docs = getMergeIterator(leaves, sets, proto);
     } catch (IOException e) {
-      writeFailure(e, writer);
+      log.error("Export failed", e);
+      writeFailure(Tuple.EXCEPTION(e.toString(), true), writer);
       return;
     }
-    try (ExportBuffers buffers = new ExportBuffers(proto, totalHits, docs::next)) {
+    try (ExportBuffers buffers = new ExportBuffers(proto, totalHits, docs)) {
       if (streamExpression != null) {
         streamContext.put(
             ExportWriterStream.INPUT_KEY, new ExportWriterStream.Input(buffers, this, leaves));
@@ -450,7 +451,7 @@ public class ExportWriter implements SolrCore.RawWriter, Closeable {
       try {
         doc = buffers.next();
       } catch (IOException e) {
-        writeFailure(e, writer);
+        writeFailure(Tuple.EXCEPTION(e.toString(), true), writer);
         return;
       }
       if (doc == null) return;
@@ -459,13 +460,17 @@ public class ExportWriter implements SolrCore.RawWriter, Closeable {
   }
 
   /** Ends the documents with an EXCEPTION tuple, as the response status may already be sent. */
-  void writeFailure(Exception e, IteratorWriter.ItemWriter writer) throws IOException {
-    if (!Thread.currentThread().isInterrupted()) {
-      log.error("Export failed", e);
+  void writeFailure(Tuple exception, IteratorWriter.ItemWriter writer) throws IOException {
+    writer.add(exception);
+  }
+
+  /** Not logged as an error, because an invalid expression is a mistake of the client. */
+  private void writeExpressionFailure(Exception e, IteratorWriter.ItemWriter writer)
+      throws IOException {
+    if (log.isDebugEnabled()) {
+      log.debug("Export expression failed", e);
     }
-    // Clients only recognize the tuple as a failure if it has a message.
-    String message = e.getMessage() != null ? e.getMessage() : e.toString();
-    writer.add((MapWriter) ew -> Tuple.EXCEPTION(message, true).writeMap(ew));
+    writeFailure(Tuple.EXCEPTION(e, true), writer);
   }
 
   private void writeExpression(IteratorWriter.ItemWriter writer) throws IOException {
@@ -473,7 +478,7 @@ public class ExportWriter implements SolrCore.RawWriter, Closeable {
     try {
       stream = openTupleStream();
     } catch (Exception e) {
-      writeFailure(e, writer);
+      writeExpressionFailure(e, writer);
       return;
     }
     try (stream) {
@@ -485,7 +490,7 @@ public class ExportWriter implements SolrCore.RawWriter, Closeable {
           }
           tuple = stream.read();
         } catch (Exception e) {
-          writeFailure(e, writer);
+          writeExpressionFailure(e, writer);
           return;
         }
         if (tuple == null || (tuple.EOF && !tuple.EXCEPTION)) return;
@@ -794,7 +799,7 @@ public class ExportWriter implements SolrCore.RawWriter, Closeable {
     return new SortDoc(sortValues);
   }
 
-  static class MergeIterator {
+  static class MergeIterator implements ExportBuffers.Source {
     private TreeSet<SortDoc> set = new TreeSet<>();
     private SegmentIterator[] segmentIterators;
     private SortDoc outDoc;
@@ -803,14 +808,9 @@ public class ExportWriter implements SolrCore.RawWriter, Closeable {
       outDoc = proto.copy();
       this.segmentIterators = segmentIterators;
       for (int i = 0; i < segmentIterators.length; i++) {
-        try {
-          SortDoc sortDoc = segmentIterators[i].next();
-          if (sortDoc != null) {
-            set.add(sortDoc);
-          }
-        } catch (IOException e) {
-          log.error("Error in MergeIterator: ", e);
-          throw e;
+        SortDoc sortDoc = segmentIterators[i].next();
+        if (sortDoc != null) {
+          set.add(sortDoc);
         }
       }
     }
@@ -820,6 +820,7 @@ public class ExportWriter implements SolrCore.RawWriter, Closeable {
      * Returns null when all docs are iterated.
      */
 
+    @Override
     public SortDoc next() throws IOException {
       SortDoc sortDoc = set.pollLast();
       // We've exhausted all documents
@@ -835,6 +836,14 @@ public class ExportWriter implements SolrCore.RawWriter, Closeable {
         set.add(nextDoc);
       }
       return outDoc;
+    }
+
+    /** Ends a running segment scan. No more documents may be read afterwards. */
+    @Override
+    public void stop() {
+      for (SegmentIterator segmentIterator : segmentIterators) {
+        segmentIterator.stopped = true;
+      }
     }
   }
 
@@ -893,6 +902,7 @@ public class ExportWriter implements SolrCore.RawWriter, Closeable {
   }
 
   private static class SegmentIterator {
+    private static final int STOP_CHECK_INTERVAL = 1024;
 
     private final FixedBitSet bits;
     private final SortQueue queue;
@@ -902,6 +912,7 @@ public class ExportWriter implements SolrCore.RawWriter, Closeable {
 
     private SortDoc nextDoc;
     private int index;
+    private volatile boolean stopped;
 
     public SegmentIterator(
         FixedBitSet bits, LeafReaderContext context, SortQueue sortQueue, SortDoc sortDoc)
@@ -954,7 +965,12 @@ public class ExportWriter implements SolrCore.RawWriter, Closeable {
         this.sortDoc.setNextReader(context);
         DocIdSetIterator it = new BitSetIterator(bits, 0); // cost is not useful here
         int docId;
+        int scanned = 0;
         while ((docId = it.nextDoc()) != DocIdSetIterator.NO_MORE_DOCS) {
+          if (++scanned % STOP_CHECK_INTERVAL == 0 && stopped) {
+            index = -1;
+            return;
+          }
           this.sortDoc.setValues(docId);
           // Always set the top doc if previously not set, otherwise
           // set the top if the sortDoc is greater than current
@@ -974,7 +990,6 @@ public class ExportWriter implements SolrCore.RawWriter, Closeable {
           }
         }
       } catch (Exception e) {
-        log.error("Segment Iterator Error:", e);
         throw new IOException(e);
       }
     }

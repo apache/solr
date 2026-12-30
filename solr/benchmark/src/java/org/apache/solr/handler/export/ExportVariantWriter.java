@@ -28,6 +28,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.apache.lucene.index.LeafReaderContext;
 import org.apache.lucene.search.Sort;
+import org.apache.solr.client.solrj.io.Tuple;
 import org.apache.solr.common.IteratorWriter;
 import org.apache.solr.common.MapWriter;
 import org.apache.solr.common.PushWriter;
@@ -105,8 +106,8 @@ public class ExportVariantWriter extends ExportWriter {
   }
 
   @Override
-  void writeFailure(Exception e, IteratorWriter.ItemWriter writer) throws IOException {
-    throw new IOException("Export failed", e);
+  void writeFailure(Tuple exception, IteratorWriter.ItemWriter writer) throws IOException {
+    throw new IOException("Export failed: " + exception.getException());
   }
 
   @Override

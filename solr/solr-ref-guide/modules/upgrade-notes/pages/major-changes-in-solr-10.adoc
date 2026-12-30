@@ -43,6 +43,7 @@ Solr 10.0 requires at least Java 21, while SolrJ 10.0 requires at least Java 17.
 If reading the sorted documents fails, `/export` now ends the `docs` array with an entry that contains an `EXCEPTION` field, as it already did for requests with `expr`.
 The response can then have status 200 and be well-formed, although documents are missing.
 Clients must check for the `EXCEPTION` field; SolrJ's `SolrStream` already does.
+They must also still treat a malformed or truncated response as a failure, because other failures can cut the response off.
 Previously the response was an HTTP error without a message, or was cut off.
 
 An `expr` can use `input()` only once.

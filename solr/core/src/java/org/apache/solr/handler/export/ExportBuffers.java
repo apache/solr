@@ -17,20 +17,33 @@
 package org.apache.solr.handler.export;
 
 import java.io.IOException;
+import java.lang.invoke.MethodHandles;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import org.apache.lucene.util.IOSupplier;
 import org.apache.solr.common.util.ExecutorUtil;
 import org.apache.solr.common.util.SolrNamedThreadFactory;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Single producer and single consumer sharing a bounded pool of reusable sort documents. The
  * producer thread starts with the first call to {@link #next()}.
  */
 final class ExportBuffers implements AutoCloseable {
+  private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
+
+  /** The sorted documents, read by the producer thread. */
+  interface Source {
+    /** Returns a document that is valid until the next call, or null at the end. */
+    SortDoc next() throws IOException;
+
+    /** Called by another thread to make a running {@link #next()} return early. */
+    default void stop() {}
+  }
+
   static final int BATCH_SIZE = 4096;
   static final int MAX_BATCHES = 15;
   private static final Batch END = new Batch(0, null);
@@ -38,7 +51,7 @@ final class ExportBuffers implements AutoCloseable {
   private final ArrayBlockingQueue<Batch> free = new ArrayBlockingQueue<>(MAX_BATCHES);
   // Reserve one slot so the producer can always signal completion, even after an interrupt.
   private final ArrayBlockingQueue<Batch> ready = new ArrayBlockingQueue<>(MAX_BATCHES + 1);
-  private final IOSupplier<SortDoc> source;
+  private final Source source;
   private final int totalHits;
   private final ThreadFactory threadFactory;
   private final AtomicReference<Object> consumer = new AtomicReference<>();
@@ -48,12 +61,11 @@ final class ExportBuffers implements AutoCloseable {
   private Batch current;
   private int index;
 
-  ExportBuffers(SortDoc proto, int totalHits, IOSupplier<SortDoc> source) {
+  ExportBuffers(SortDoc proto, int totalHits, Source source) {
     this(proto, totalHits, source, new SolrNamedThreadFactory("ExportBuffers"));
   }
 
-  ExportBuffers(
-      SortDoc proto, int totalHits, IOSupplier<SortDoc> source, ThreadFactory threadFactory) {
+  ExportBuffers(SortDoc proto, int totalHits, Source source, ThreadFactory threadFactory) {
     this.threadFactory = threadFactory;
     this.source = source;
     this.totalHits = totalHits;
@@ -91,8 +103,8 @@ final class ExportBuffers implements AutoCloseable {
         if (stopped) return;
         batch.count = Math.min(remaining, batch.docs.length);
         for (int i = 0; i < batch.count; i++) {
+          SortDoc doc = source.next();
           if (stopped) return;
-          SortDoc doc = source.get();
           if (doc == null) {
             throw new IOException("Export ended before all matching documents were read");
           }
@@ -104,7 +116,11 @@ final class ExportBuffers implements AutoCloseable {
     } catch (Throwable t) {
       failure = t;
       ready.clear();
-      if (t instanceof InterruptedException) Thread.currentThread().interrupt();
+      if (t instanceof InterruptedException) {
+        Thread.currentThread().interrupt();
+      } else {
+        log.error("Export failed", t);
+      }
     } finally {
       // Publishing END also publishes any failure to the consumer.
       ready.add(END);
@@ -140,6 +156,7 @@ final class ExportBuffers implements AutoCloseable {
   public void close() {
     if (executor == null) return;
     stopped = true;
+    source.stop();
     // Wake the producer if it is waiting for space. If the queue is full, it is not waiting.
     free.offer(END);
     boolean interrupted = false;

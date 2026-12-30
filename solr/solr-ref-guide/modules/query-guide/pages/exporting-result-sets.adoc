@@ -50,6 +50,8 @@ The `batchSize` request parameter has no effect.
 
 If reading the sorted documents fails, the last entry in `docs` contains an `EXCEPTION` field with the error message.
 The HTTP status can still be 200, so clients must check for this field to detect incomplete results.
+Other failures, for example when reading the values of the `fl` fields, can still cut the response off.
+Clients must therefore also treat a malformed or truncated response as a failure.
 
 An optional parameter `includeStoredFields` (default `false`) enables exporting fields that only have stored values (no docValues).
 When set to `true`, fields without docValues but with stored values can be included in the field list (`fl`).
