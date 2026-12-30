@@ -25,11 +25,14 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.apache.lucene.util.NamedThreadFactory;
 import org.apache.solr.SolrTestCase;
@@ -227,14 +230,14 @@ public class HttpJdkRequestBodyContractTest extends SolrTestCase {
   }
 
   private static Map<String, String> readHeaders(InputStream in) throws IOException {
-    Map<String, String> headers = new java.util.HashMap<>();
+    Map<String, String> headers = new HashMap<>();
     readLine(in); // request line
     String line;
     while (!(line = readLine(in)).isEmpty()) {
       int colon = line.indexOf(':');
       if (colon > 0) {
         headers.put(
-            line.substring(0, colon).toLowerCase(java.util.Locale.ROOT),
+            line.substring(0, colon).toLowerCase(Locale.ROOT),
             line.substring(colon + 1).trim());
       }
     }
@@ -246,7 +249,7 @@ public class HttpJdkRequestBodyContractTest extends SolrTestCase {
     ByteArrayOutputStream body = new ByteArrayOutputStream();
     if (headers
         .getOrDefault("transfer-encoding", "")
-        .toLowerCase(java.util.Locale.ROOT)
+        .toLowerCase(Locale.ROOT)
         .contains("chunked")) {
       while (true) {
         String line = readLine(in);
@@ -313,7 +316,7 @@ public class HttpJdkRequestBodyContractTest extends SolrTestCase {
   private static class OneShotServer implements AutoCloseable {
     private final ServerSocket server;
     private final ExecutorService executor;
-    private final java.util.concurrent.Future<byte[]> result;
+    private final Future<byte[]> result;
 
     OneShotServer(int status) throws IOException {
       server = new ServerSocket(0);
@@ -329,7 +332,8 @@ public class HttpJdkRequestBodyContractTest extends SolrTestCase {
                   Map<String, String> headers = readHeaders(socket.getInputStream());
                   byte[] requestBody = readRequestBody(socket.getInputStream(), headers);
                   String responseBody =
-                      status == 200 ? "{\"responseHeader\":{\"status\":0}}"
+                      status == 200
+                          ? "{\"responseHeader\":{\"status\":0}}"
                           : "{\"error\":{\"code\":503,\"msg\":\"" + SERVER_ERROR + "\"}}";
                   writeResponse(socket, status, responseBody);
                   return requestBody;
