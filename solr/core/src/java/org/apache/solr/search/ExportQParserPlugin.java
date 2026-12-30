@@ -196,7 +196,7 @@ public class ExportQParserPlugin extends QParserPlugin {
 
     /** Adds the matches of this collector to those of the other slices, if there are any. */
     private void addToContext(Map<Object, Object> context) {
-      if (context.put("exportQueryId", queryId) != queryId) {
+      if (!queryId.equals(context.put("exportQueryId", queryId))) {
         // the first slice of this search, drop the results of an earlier one
         context.put("export", new FixedBitSet[sets.length]);
         context.put("totalHits", 0);
