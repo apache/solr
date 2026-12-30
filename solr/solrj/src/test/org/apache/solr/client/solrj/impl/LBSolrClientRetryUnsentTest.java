@@ -65,6 +65,9 @@ public class LBSolrClientRetryUnsentTest extends SolrTestCase {
           if (failure instanceof SolrServerException sse) {
             throw sse;
           }
+          if (failure instanceof RuntimeException re) {
+            throw re;
+          }
           throw (IOException) failure;
         }
 
@@ -118,5 +121,20 @@ public class LBSolrClientRetryUnsentTest extends SolrTestCase {
     assertEquals(
         List.of(DEAD_HOST_1.getBaseUrl(), DEAD_HOST_2.getBaseUrl()),
         requestReturningAttemptedUrls(maybeSentException(), new QueryRequest()));
+  }
+
+  @Test
+  public void testBodyWriterFailureIsNotRetriedEvenWithAnUnsentCause() throws Exception {
+    RequestBodyWriteException failure =
+        new RequestBodyWriteException(
+            "writer failed", new RequestNotSentException("from writer", new IOException("cause")));
+    for (SolrRequest<?> request : List.of(new UpdateRequest().add("id", "1"), new QueryRequest())) {
+      LBSolrClient.Req req = new LBSolrClient.Req(request, List.of(DEAD_HOST_1, DEAD_HOST_2));
+      try (FailFirstEndpoint client = new FailFirstEndpoint(failure)) {
+        assertSame(
+            failure, expectThrows(RequestBodyWriteException.class, () -> client.request(req)));
+        assertEquals(List.of(DEAD_HOST_1.getBaseUrl()), client.attempted);
+      }
+    }
   }
 }

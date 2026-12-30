@@ -40,8 +40,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.net.ssl.SSLContext;
@@ -160,9 +162,9 @@ public class HttpJdkSolrClient extends HttpSolrClient {
       String baseUrl, final SolrRequest<?> solrRequest, String collection) {
     try {
       PreparedRequest pReq = prepareRequest(baseUrl, solrRequest, collection);
-      return httpClient
-          .sendAsync(pReq.reqb.build(), HttpResponse.BodyHandlers.ofInputStream())
-          .whenComplete((httpResponse, throwable) -> pReq.finishContentWriting(httpResponse));
+      var exchange =
+          httpClient.sendAsync(pReq.reqb.build(), HttpResponse.BodyHandlers.ofInputStream());
+      return propagateCancellation(exchange, exchange.handle(pReq::finishContentWriting), pReq);
     } catch (Exception e) {
       CompletableFuture<HttpResponse<InputStream>> cf = new CompletableFuture<>();
       cf.completeExceptionally(e);
@@ -175,22 +177,55 @@ public class HttpJdkSolrClient extends HttpSolrClient {
       final SolrRequest<?> solrRequest, String collection) {
     try {
       PreparedRequest pReq = prepareRequest(null, solrRequest, collection);
-      return httpClient
-          .sendAsync(pReq.reqb.build(), HttpResponse.BodyHandlers.ofInputStream())
-          .whenComplete((httpResponse, throwable) -> pReq.finishContentWriting(httpResponse))
-          .thenApply(
-              httpResponse -> {
-                try {
-                  return processErrorsAndResponse(
-                      solrRequest, pReq.parserToUse, httpResponse, pReq.url);
-                } catch (SolrServerException e) {
-                  throw new RuntimeException(e);
-                }
-              });
+      var exchange =
+          httpClient.sendAsync(pReq.reqb.build(), HttpResponse.BodyHandlers.ofInputStream());
+      var result =
+          exchange
+              .handle(pReq::finishContentWriting)
+              .thenApply(
+                  httpResponse -> {
+                    try {
+                      return processErrorsAndResponse(
+                          solrRequest, pReq.parserToUse, httpResponse, pReq.url);
+                    } catch (SolrServerException e) {
+                      throw new RuntimeException(e);
+                    }
+                  });
+      return propagateCancellation(exchange, result, pReq);
     } catch (Exception e) {
       CompletableFuture<NamedList<Object>> cf = new CompletableFuture<>();
       cf.completeExceptionally(e);
       return cf;
+    }
+  }
+
+  private static <T> CompletableFuture<T> propagateCancellation(
+      CompletableFuture<HttpResponse<InputStream>> exchange,
+      CompletableFuture<T> result,
+      PreparedRequest request) {
+    AtomicReference<HttpResponse<InputStream>> received = new AtomicReference<>();
+    exchange.thenAccept(
+        response -> {
+          received.set(response);
+          if (result.isCancelled()) closeCancelledResponse(response);
+        });
+    result.whenComplete(
+        (value, failure) -> {
+          if (result.isCancelled()) {
+            request.releaseContentWriting();
+            exchange.cancel(true);
+            HttpResponse<InputStream> response = received.get();
+            if (response != null) closeCancelledResponse(response);
+          }
+        });
+    return result;
+  }
+
+  private static void closeCancelledResponse(HttpResponse<InputStream> response) {
+    try {
+      response.body().close();
+    } catch (IOException e) {
+      log.warn("Could not close cancelled response", e);
     }
   }
 
@@ -208,8 +243,14 @@ public class HttpJdkSolrClient extends HttpSolrClient {
       Thread.currentThread().interrupt();
       throw new RuntimeException(e);
     } catch (HttpTimeoutException e) {
+      RequestBodyWriteException bodyFailure = pReq.writerFailure(e);
+      if (bodyFailure != null) throw bodyFailure;
       throw new SolrServerException(
           "Timeout occurred while waiting response from server at: " + pReq.url, e);
+    } catch (IOException e) {
+      RequestBodyWriteException bodyFailure = pReq.writerFailure(e);
+      if (bodyFailure != null) throw bodyFailure;
+      throw e;
     } catch (SolrException se) {
       throw se;
     } catch (RuntimeException e) {
@@ -391,27 +432,27 @@ public class HttpJdkSolrClient extends HttpSolrClient {
       try {
         attempt.future =
             bodyExecutor.submit(
-              () -> {
-                try {
-                  contentWriter.write(source);
-                } catch (Throwable e) {
-                  synchronized (PreparedRequest.this) {
-                    attempt.failure = e;
-                  }
-                  if (e instanceof Error error) throw error;
-                } finally {
-                  // Publish the result before closing the pipe: closing it makes EOF visible
-                  // to HttpClient and can allow the server's response to arrive immediately.
-                  synchronized (PreparedRequest.this) {
-                    attempt.completed = true;
-                  }
+                () -> {
                   try {
-                    source.close();
-                  } catch (IOException e) {
-                    log.warn("Could not close content-writing pipe", e);
+                    contentWriter.write(source);
+                  } catch (Throwable e) {
+                    synchronized (PreparedRequest.this) {
+                      attempt.failure = e;
+                    }
+                    if (e instanceof Error error) throw error;
+                  } finally {
+                    // Publish the result before closing the pipe: closing it makes EOF visible
+                    // to HttpClient and can allow the server's response to arrive immediately.
+                    synchronized (PreparedRequest.this) {
+                      attempt.completed = true;
+                    }
+                    try {
+                      source.close();
+                    } catch (IOException e) {
+                      log.warn("Could not close content-writing pipe", e);
+                    }
                   }
-                }
-              });
+                });
       } catch (RuntimeException e) {
         attempt.failure = e;
         attempt.completed = true;
@@ -426,25 +467,30 @@ public class HttpJdkSolrClient extends HttpSolrClient {
       return sink;
     }
 
-    synchronized void checkContentWriting(HttpResponse<InputStream> response) {
-      if (response == null || response.statusCode() < 200 || response.statusCode() >= 300
-          || !hasContentWriter) return;
-      RequestBodyWriteException failure = null;
+    private synchronized RequestBodyWriteException contentWritingFailure() {
+      if (!hasContentWriter) return null;
       if (attempts.isEmpty()) {
-        failure = new RequestBodyWriteException("Server responded before the request body started", null);
-      } else {
-        for (ContentWritingAttempt attempt : attempts) {
-          if (attempt.failure != null) {
-            failure = new RequestBodyWriteException("Failed to write request body", attempt.failure);
-            break;
-          }
-          if (!attempt.completed) {
-            failure = new RequestBodyWriteException("Server responded before the request body finished", null);
-            break;
-          }
+        return new RequestBodyWriteException(
+            "Server responded before the request body started", null);
+      }
+      for (ContentWritingAttempt attempt : attempts) {
+        if (attempt.failure != null) {
+          return new RequestBodyWriteException("Failed to write request body", attempt.failure);
+        }
+        if (!attempt.completed) {
+          return new RequestBodyWriteException(
+              "Server responded before the request body finished", null);
         }
       }
+      return null;
+    }
+
+    void checkContentWriting(HttpResponse<InputStream> response) {
+      if (response == null || response.statusCode() < 200 || response.statusCode() >= 300) return;
+      RequestBodyWriteException failure = contentWritingFailure();
       if (failure != null) {
+        // Stop an incomplete producer before closing an unreturned response body.
+        releaseContentWriting();
         try {
           response.body().close();
         } catch (IOException e) {
@@ -454,9 +500,31 @@ public class HttpJdkSolrClient extends HttpSolrClient {
       }
     }
 
-    void finishContentWriting(HttpResponse<InputStream> response) {
+    synchronized RequestBodyWriteException writerFailure(Throwable transportFailure) {
+      for (ContentWritingAttempt attempt : attempts) {
+        if (attempt.failure != null) {
+          RequestBodyWriteException failure =
+              new RequestBodyWriteException("Failed to write request body", attempt.failure);
+          if (transportFailure != null && transportFailure != attempt.failure) {
+            failure.addSuppressed(transportFailure);
+          }
+          return failure;
+        }
+      }
+      return null;
+    }
+
+    HttpResponse<InputStream> finishContentWriting(
+        HttpResponse<InputStream> response, Throwable transportFailure) {
       try {
+        if (transportFailure != null) {
+          RequestBodyWriteException failure = writerFailure(transportFailure);
+          if (failure != null) throw failure;
+          if (transportFailure instanceof CompletionException completion) throw completion;
+          throw new CompletionException(transportFailure);
+        }
         checkContentWriting(response);
+        return response;
       } finally {
         releaseContentWriting();
       }

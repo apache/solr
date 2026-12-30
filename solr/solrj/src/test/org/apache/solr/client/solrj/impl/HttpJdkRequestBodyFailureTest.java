@@ -19,12 +19,15 @@ package org.apache.solr.client.solrj.impl;
 import static org.apache.solr.core.CoreContainer.ALLOW_PATHS_SYSPROP;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.client.solrj.SolrRequest;
@@ -32,8 +35,10 @@ import org.apache.solr.client.solrj.request.JavaBinUpdateRequestCodec;
 import org.apache.solr.client.solrj.request.RequestWriter;
 import org.apache.solr.client.solrj.request.SolrQuery;
 import org.apache.solr.client.solrj.request.UpdateRequest;
+import org.apache.solr.client.solrj.response.ResponseParser;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.util.EnvUtils;
+import org.apache.solr.common.util.NamedList;
 import org.apache.solr.util.ExternalPaths;
 import org.apache.solr.util.SolrJettyTestRule;
 import org.junit.BeforeClass;
@@ -44,27 +49,39 @@ import org.junit.Test;
 public class HttpJdkRequestBodyFailureTest extends SolrTestCaseJ4 {
   private static final String COLLECTION = DEFAULT_TEST_COLLECTION_NAME;
   private static final String FAILURE = "injected failure after complete JavaBin prefix";
+  private static final Set<String> NO_CONTENT_TYPES = Set.of();
 
   @ClassRule public static final SolrJettyTestRule solrTestRule = new SolrJettyTestRule();
 
   @BeforeClass
   public static void startSolr() throws Exception {
-    EnvUtils.setProperty(ALLOW_PATHS_SYSPROP, ExternalPaths.SERVER_HOME.toAbsolutePath().toString());
+    EnvUtils.setProperty(
+        ALLOW_PATHS_SYSPROP, ExternalPaths.SERVER_HOME.toAbsolutePath().toString());
     solrTestRule.startSolr();
     solrTestRule.newCollection().withConfigSet(ExternalPaths.TECHPRODUCTS_CONFIGSET).create();
   }
 
   @Test
   public void testSynchronousWriterFailureAfterValidPrefix() throws Exception {
-    checkFailure("sync", false);
+    checkFailure("sync", false, false);
   }
 
   @Test
   public void testAsynchronousWriterFailureAfterValidPrefix() throws Exception {
-    checkFailure("async", true);
+    checkFailure("async", true, false);
   }
 
-  private void checkFailure(String tag, boolean async) throws Exception {
+  @Test
+  public void testSynchronousWriterFailureWithVirtualHttpExecutor() throws Exception {
+    checkFailure("syncvirtual", false, true);
+  }
+
+  @Test
+  public void testAsynchronousWriterFailureWithVirtualHttpExecutor() throws Exception {
+    checkFailure("asyncvirtual", true, true);
+  }
+
+  private void checkFailure(String tag, boolean async, boolean virtual) throws Exception {
     List<SolrInputDocument> expected = documents(tag, 20);
     List<SolrInputDocument> prefix = expected.subList(0, 7);
     RequestWriter failingWriter =
@@ -99,25 +116,49 @@ public class HttpJdkRequestBodyFailureTest extends SolrTestCaseJ4 {
         };
     UpdateRequest request = new UpdateRequest();
     request.setDocIterator(expected.iterator());
-    try (HttpJdkSolrClient client =
-        new HttpJdkSolrClient.Builder(solrTestRule.getBaseUrl())
-            .withDefaultCollection(COLLECTION)
-            .withRequestWriter(failingWriter)
-            .build()) {
-      Exception failure =
-          expectThrows(
-              Exception.class,
-              () -> {
-                if (async) {
-                  client.requestAsync(request, COLLECTION).get(30, TimeUnit.SECONDS);
-                } else {
-                  request.process(client);
-                }
-              });
-      Throwable cause = failure;
-      if (cause instanceof ExecutionException) cause = cause.getCause();
-      while (cause.getCause() != null) cause = cause.getCause();
-      assertEquals(FAILURE, cause.getMessage());
+    try (ExecutorService executor = virtual ? Executors.newVirtualThreadPerTaskExecutor() : null) {
+      var builder =
+          new HttpJdkSolrClient.Builder(solrTestRule.getBaseUrl())
+              .withDefaultCollection(COLLECTION)
+              .withRequestWriter(failingWriter)
+              // The async HTTP thread has restricted property permissions in this test harness.
+              // The response body is irrelevant to the writer-failure contract.
+              .withResponseParser(
+                  new ResponseParser() {
+                    @Override
+                    public String getWriterType() {
+                      return "javabin";
+                    }
+
+                    @Override
+                    public NamedList<Object> processResponse(InputStream body, String encoding)
+                        throws IOException {
+                      body.transferTo(OutputStream.nullOutputStream());
+                      return new NamedList<>();
+                    }
+
+                    @Override
+                    public Set<String> getContentTypes() {
+                      return NO_CONTENT_TYPES;
+                    }
+                  });
+      if (executor != null) builder.withExecutor(executor);
+      try (HttpJdkSolrClient client = builder.build()) {
+        Exception failure =
+            expectThrows(
+                Exception.class,
+                () -> {
+                  if (async) {
+                    client.requestAsync(request, COLLECTION).get(30, TimeUnit.SECONDS);
+                  } else {
+                    request.process(client);
+                  }
+                });
+        Throwable cause = failure;
+        if (cause instanceof ExecutionException) cause = cause.getCause();
+        while (cause.getCause() != null) cause = cause.getCause();
+        assertEquals(FAILURE, cause.getMessage());
+      }
     }
     solrTestRule.getAdminClient().commit(COLLECTION);
     assertEquals(ids(prefix), queryIds(tag));

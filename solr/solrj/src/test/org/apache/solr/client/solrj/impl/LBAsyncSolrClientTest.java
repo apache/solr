@@ -17,6 +17,7 @@
 package org.apache.solr.client.solrj.impl;
 
 import java.io.IOException;
+import java.net.ConnectException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +38,33 @@ import org.junit.Test;
 
 /** Test the LBAsyncSolrClient. */
 public class LBAsyncSolrClientTest extends SolrTestCase {
+
+  @Test
+  public void testAsyncBodyWriterFailureIsNotRetried() throws Exception {
+    LBSolrClient.Endpoint ep1 = new LBSolrClient.Endpoint("http://endpoint.one");
+    LBSolrClient.Endpoint ep2 = new LBSolrClient.Endpoint("http://endpoint.two");
+    var builder = new HttpJettySolrClient.Builder("http://base.url");
+    RequestBodyWriteException failure =
+        new RequestBodyWriteException("writer failure", new ConnectException("writer"));
+    try (MockHttpSolrClient client =
+            new MockHttpSolrClient("http://base.url", builder) {
+              @Override
+              public CompletableFuture<NamedList<Object>> requestAsync(
+                  SolrRequest<?> request, String collection) {
+                lastBasePaths.add(tmpBaseUrl);
+                return CompletableFuture.failedFuture(failure);
+              }
+            };
+        var testClient = new LBJettySolrClient.Builder(client, ep1, ep2).build()) {
+      var req = new LBSolrClient.Req(new QueryRequest(), List.of(ep1, ep2));
+      ExecutionException error =
+          expectThrows(
+              ExecutionException.class,
+              () -> testClient.requestAsync(req).get(30, TimeUnit.SECONDS));
+      assertSame(failure, error.getCause());
+      assertEquals(1, client.lastBasePaths.size());
+    }
+  }
 
   @Test
   public void testSynchronous() throws Exception {

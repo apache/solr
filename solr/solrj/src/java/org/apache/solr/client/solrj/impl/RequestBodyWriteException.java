@@ -16,10 +16,13 @@
  */
 package org.apache.solr.client.solrj.impl;
 
+import java.io.Serial;
 import org.apache.solr.common.SolrException;
 
 /** A streamed request body failed or was not fully produced; partial effects may have occurred. */
 public class RequestBodyWriteException extends SolrException {
+  @Serial private static final long serialVersionUID = 1L;
+
   RequestBodyWriteException(String message, Throwable cause) {
     super(ErrorCode.SERVER_ERROR, message, cause);
   }

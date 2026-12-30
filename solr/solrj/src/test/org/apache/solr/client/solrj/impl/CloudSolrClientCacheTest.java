@@ -161,6 +161,28 @@ public class CloudSolrClientCacheTest extends SolrTestCaseJ4 {
     }
   }
 
+  public void testBodyWriterFailureDoesNotTriggerCloudRetry() throws Exception {
+    String collection = "gettingstarted";
+    Set<String> liveNodes = new HashSet<>(Set.of("192.168.1.108:8983_solr"));
+    Map<String, ClusterState.CollectionRef> refs =
+        Map.of(collection, new ClusterState.CollectionRef(loadCollection(collection, 1)));
+    try (ClusterStateProvider provider = getStateProvider(liveNodes, refs);
+        RecordingCloudSolrClient client = new RecordingCloudSolrClient(provider, 2)) {
+      RequestBodyWriteException failure =
+          new RequestBodyWriteException("writer failed", new ConnectException("writer failure"));
+      client.enqueue(
+          (req, cols) -> {
+            throw failure;
+          });
+      assertSame(
+          failure,
+          expectThrows(
+              RequestBodyWriteException.class,
+              () -> client.request(new DummyUpdateRequest(collection), collection)));
+      assertEquals(1, client.getStateVersionHistory().size());
+    }
+  }
+
   public void testStaleStateRetrySkipsStateVersionBeforeWait() throws Exception {
     String collName = "gettingstarted";
     Set<String> liveNodes = new HashSet<>(Set.of("192.168.1.108:8983_solr"));
