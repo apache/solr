@@ -326,48 +326,68 @@ public class TestSolrCLIRunExample extends SolrTestCaseJ4 {
     Path solrServerDir = defaultSolrHomeDir.getParent();
 
     for (int pass = 0; pass < 2; pass++) {
-      // need a port to start the example server on
-      int bindPort = pickFreePort();
+      int bindPort;
+      CLITestHelper.TestingRuntime runtime;
+      RunExampleExecutor executor;
+      // retry once with a new port; another process may take the picked port before Solr binds it
+      for (int attempt = 1; ; attempt++) {
+        // need a port to start the example server on
+        bindPort = pickFreePort();
 
-      log.info("Selected port {} to start {} example Solr instance on ...", bindPort, exampleName);
+        log.info(
+            "Selected port {} to start {} example Solr instance on ...", bindPort, exampleName);
 
-      String[] toolArgs =
-          new String[] {
-            "-e",
-            exampleName,
-            "--server-dir",
-            solrServerDir.toString(),
-            "--solr-home",
-            testSolrHomeDir.toString(),
-            "-p",
-            String.valueOf(bindPort),
-            testStandaloneMode
-          };
+        String[] toolArgs =
+            new String[] {
+              "-e",
+              exampleName,
+              "--server-dir",
+              solrServerDir.toString(),
+              "--solr-home",
+              testSolrHomeDir.toString(),
+              "-p",
+              String.valueOf(bindPort),
+              testStandaloneMode
+            };
 
-      // capture tool output to stdout
-      CLITestHelper.TestingRuntime runtime = new CLITestHelper.TestingRuntime(true);
+        // capture tool output to stdout
+        runtime = new CLITestHelper.TestingRuntime(true);
 
-      RunExampleExecutor executor = new RunExampleExecutor();
-      closeables.add(executor);
+        executor = new RunExampleExecutor();
+        closeables.add(executor);
 
-      RunExampleTool tool = new RunExampleTool(executor, System.in, runtime);
-      try {
-        int status = runTool(tool, toolArgs);
-
-        if (status == -1) {
-          // maybe it's the port, try again
-          bindPort = pickFreePort();
-          Thread.sleep(100);
+        RunExampleTool tool = new RunExampleTool(executor, System.in, runtime);
+        int status;
+        try {
           status = runTool(tool, toolArgs);
+        } catch (Exception e) {
+          if (attempt < 2) {
+            log.warn("RunExampleTool failed on port {}; retrying with a new port", bindPort, e);
+            continue;
+          }
+          log.error(
+              "RunExampleTool failed due to: {}; stdout from tool prior to failure: {}",
+              e,
+              runtime.getOutput()); // nowarn
+          throw e;
         }
-
-        assertEquals("it should be ok " + tool + " " + Arrays.toString(toolArgs), 0, status);
-      } catch (Exception e) {
-        log.error(
-            "RunExampleTool failed due to: {}; stdout from tool prior to failure: {}",
-            e,
-            runtime.getOutput()); // nowarn
-        throw e;
+        if (status == 0) {
+          break;
+        }
+        if (attempt < 2) {
+          log.warn(
+              "RunExampleTool exited with {} on port {}; retrying with a new port",
+              status,
+              bindPort);
+          continue;
+        }
+        fail(
+            "it should be ok "
+                + Arrays.toString(toolArgs)
+                + "; exit status "
+                + status
+                + ", output: "
+                + runtime.getOutput());
       }
 
       String toolOutput = runtime.getOutput();
@@ -644,10 +664,10 @@ public class TestSolrCLIRunExample extends SolrTestCaseJ4 {
             "--script-inputs",
             "1," + busy.getLocalPort() + ",\"coll\",2,2,_default"
           };
-      RunExampleTool tool =
-          new RunExampleTool(
-              new RunExampleExecutor(), System.in, new CLITestHelper.TestingRuntime(true));
-      assertEquals(1, runTool(tool, toolArgs));
+      CLITestHelper.TestingRuntime runtime = new CLITestHelper.TestingRuntime(true);
+      RunExampleTool tool = new RunExampleTool(new RunExampleExecutor(), System.in, runtime);
+      int status = runTool(tool, toolArgs);
+      assertEquals("tool output: " + runtime.getOutput(), 1, status);
     }
   }
 
