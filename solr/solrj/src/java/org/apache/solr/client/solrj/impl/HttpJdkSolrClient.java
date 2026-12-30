@@ -34,7 +34,9 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -160,7 +162,7 @@ public class HttpJdkSolrClient extends HttpSolrClient {
       PreparedRequest pReq = prepareRequest(baseUrl, solrRequest, collection);
       return httpClient
           .sendAsync(pReq.reqb.build(), HttpResponse.BodyHandlers.ofInputStream())
-          .whenComplete((httpResponse, throwable) -> pReq.releaseContentWriting());
+          .whenComplete((httpResponse, throwable) -> pReq.finishContentWriting(httpResponse));
     } catch (Exception e) {
       CompletableFuture<HttpResponse<InputStream>> cf = new CompletableFuture<>();
       cf.completeExceptionally(e);
@@ -175,7 +177,7 @@ public class HttpJdkSolrClient extends HttpSolrClient {
       PreparedRequest pReq = prepareRequest(null, solrRequest, collection);
       return httpClient
           .sendAsync(pReq.reqb.build(), HttpResponse.BodyHandlers.ofInputStream())
-          .whenComplete((httpResponse, throwable) -> pReq.releaseContentWriting())
+          .whenComplete((httpResponse, throwable) -> pReq.finishContentWriting(httpResponse))
           .thenApply(
               httpResponse -> {
                 try {
@@ -200,6 +202,7 @@ public class HttpJdkSolrClient extends HttpSolrClient {
     HttpResponse<InputStream> response = null;
     try {
       response = httpClient.send(pReq.reqb.build(), HttpResponse.BodyHandlers.ofInputStream());
+      pReq.checkContentWriting(response);
       return processErrorsAndResponse(solrRequest, pReq.parserToUse, response, pReq.url);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
@@ -311,6 +314,7 @@ public class HttpJdkSolrClient extends HttpSolrClient {
     HttpRequest.BodyPublisher bodyPublisher;
     PreparedRequest pReq = new PreparedRequest(reqb);
     if (contentWriter != null) {
+      pReq.hasContentWriter = true;
       boolean success = maybeTryHeadRequest(url);
       if (!success) {
         reqb.version(HttpClient.Version.HTTP_1_1);
@@ -351,11 +355,20 @@ public class HttpJdkSolrClient extends HttpSolrClient {
 
     String url;
 
-    // Both remain null if the request has no streamed content, or if the body is never requested
-    // (e.g. the connection failed before sending it). Filled in lazily by
-    // beginContentWriting once the JDK HttpClient actually requests the body.
-    private PipedInputStream contentWritingSink;
-    private Future<?> contentWritingFuture;
+    private boolean hasContentWriter;
+    private boolean released;
+    private final List<ContentWritingAttempt> attempts = new ArrayList<>();
+
+    private static class ContentWritingAttempt {
+      final PipedInputStream sink;
+      Future<?> future;
+      boolean completed;
+      Throwable failure;
+
+      ContentWritingAttempt(PipedInputStream sink) {
+        this.sink = sink;
+      }
+    }
 
     PreparedRequest(HttpRequest.Builder reqb) {
       this.reqb = reqb;
@@ -363,36 +376,99 @@ public class HttpJdkSolrClient extends HttpSolrClient {
 
     synchronized PipedInputStream beginContentWriting(
         RequestWriter.ContentWriter contentWriter, ExecutorService bodyExecutor) {
+      if (released) {
+        throw new IllegalStateException("Request body has already been released");
+      }
       final PipedOutputStream source = new PipedOutputStream();
+      final PipedInputStream sink;
       try {
-        contentWritingSink = new PipedInputStream(source);
+        sink = new PipedInputStream(source);
       } catch (IOException e) {
         throw new UncheckedIOException(e);
       }
-
-      contentWritingFuture =
-          bodyExecutor.submit(
+      ContentWritingAttempt attempt = new ContentWritingAttempt(sink);
+      attempts.add(attempt);
+      try {
+        attempt.future =
+            bodyExecutor.submit(
               () -> {
-                // note: doesn't need to synchronize with PreparedRequest.this
-                try (source) {
+                try {
                   contentWriter.write(source);
-                } catch (Exception e) {
-                  log.error("Cannot write Content Stream", e);
+                } catch (Throwable e) {
+                  synchronized (PreparedRequest.this) {
+                    attempt.failure = e;
+                  }
+                  if (e instanceof Error error) throw error;
+                } finally {
+                  // Publish the result before closing the pipe: closing it makes EOF visible
+                  // to HttpClient and can allow the server's response to arrive immediately.
+                  synchronized (PreparedRequest.this) {
+                    attempt.completed = true;
+                  }
+                  try {
+                    source.close();
+                  } catch (IOException e) {
+                    log.warn("Could not close content-writing pipe", e);
+                  }
                 }
               });
-      return contentWritingSink;
+      } catch (RuntimeException e) {
+        attempt.failure = e;
+        attempt.completed = true;
+        try {
+          source.close();
+          sink.close();
+        } catch (IOException closeError) {
+          e.addSuppressed(closeError);
+        }
+        throw e;
+      }
+      return sink;
+    }
+
+    synchronized void checkContentWriting(HttpResponse<InputStream> response) {
+      if (response == null || response.statusCode() < 200 || response.statusCode() >= 300
+          || !hasContentWriter) return;
+      RequestBodyWriteException failure = null;
+      if (attempts.isEmpty()) {
+        failure = new RequestBodyWriteException("Server responded before the request body started", null);
+      } else {
+        for (ContentWritingAttempt attempt : attempts) {
+          if (attempt.failure != null) {
+            failure = new RequestBodyWriteException("Failed to write request body", attempt.failure);
+            break;
+          }
+          if (!attempt.completed) {
+            failure = new RequestBodyWriteException("Server responded before the request body finished", null);
+            break;
+          }
+        }
+      }
+      if (failure != null) {
+        try {
+          response.body().close();
+        } catch (IOException e) {
+          failure.addSuppressed(e);
+        }
+        throw failure;
+      }
+    }
+
+    void finishContentWriting(HttpResponse<InputStream> response) {
+      try {
+        checkContentWriting(response);
+      } finally {
+        releaseContentWriting();
+      }
     }
 
     synchronized void releaseContentWriting() {
-      if (contentWritingFuture != null) {
-        contentWritingFuture.cancel(true);
-      }
-
-      // Closing the sink is what unblocks a writer already stuck in the pipe; cancel() alone does
-      // not.
-      if (contentWritingSink != null) {
+      released = true;
+      for (ContentWritingAttempt attempt : attempts) {
+        if (attempt.future != null) attempt.future.cancel(true);
+        // Closing the sink unblocks a writer stuck in the pipe; cancel alone does not.
         try {
-          contentWritingSink.close();
+          attempt.sink.close();
         } catch (IOException e) {
           log.warn("Could not close content-writing pipe", e);
         }

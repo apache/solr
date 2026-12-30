@@ -705,6 +705,13 @@ public abstract class CloudSolrClient extends SolrClient {
       }
     } catch (Exception exc) {
 
+      // A request-body failure can happen after partial update effects. Its underlying cause
+      // must not be treated as proof that the request was never sent.
+      if (SolrException.hasCause(exc, RequestBodyWriteException.class)) {
+        if (exc instanceof RuntimeException re) throw re;
+        throw new SolrServerException(exc);
+      }
+
       Throwable rootCause = SolrException.getRootCause(exc);
       // don't do retry support for admin requests
       // or if the request doesn't have a collection specified
