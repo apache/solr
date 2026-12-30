@@ -38,11 +38,13 @@ import org.glassfish.jersey.jackson.internal.jackson.jaxrs.json.JacksonJsonProvi
 /** A collection point for various {@link MessageBodyReader} implementations. */
 public class MessageBodyReaders {
 
+  /** Reads JSON request bodies. Unlike {@link SolrJacksonMapper}, it rejects unknown properties. */
+  static final ObjectMapper REQUEST_MAPPER =
+      SolrJacksonMapper.getObjectMapper().copy().addHandler(new UnknownPropertyHandler());
+
   /**
    * A JSON {@link MessageBodyReader} that caches request bodies for use later in the request
    * lifecycle.
-   *
-   * <p>Unlike {@link SolrJacksonMapper}, it rejects unknown properties.
    *
    * @see CachingDelegatingMessageBodyReader
    * @see UnknownPropertyHandler
@@ -51,9 +53,6 @@ public class MessageBodyReaders {
   @Consumes(MediaType.APPLICATION_JSON)
   public static class CachingJsonMessageBodyReader extends CachingDelegatingMessageBodyReader
       implements MessageBodyReader<Object> {
-    private static final ObjectMapper REQUEST_MAPPER =
-        SolrJacksonMapper.getObjectMapper().copy().addHandler(new UnknownPropertyHandler());
-
     @Override
     public MessageBodyReader<Object> getDelegate() {
       return new JacksonJsonProvider(REQUEST_MAPPER)

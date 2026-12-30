@@ -17,8 +17,9 @@
 
 package org.apache.solr.jersey;
 
+import static org.apache.solr.jersey.MessageBodyReaders.REQUEST_MAPPER;
+
 import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException;
 import java.util.List;
 import org.apache.solr.SolrTestCase;
@@ -30,12 +31,10 @@ import org.junit.Test;
 
 public class UnknownPropertyHandlerTest extends SolrTestCase {
 
-  private static final ObjectMapper MAPPER =
-      SolrJacksonMapper.getObjectMapper().copy().addHandler(new UnknownPropertyHandler());
-
   private static String errorFor(String json, TypeReference<?> type) {
     final var e =
-        expectThrows(UnrecognizedPropertyException.class, () -> MAPPER.readValue(json, type));
+        expectThrows(
+            UnrecognizedPropertyException.class, () -> REQUEST_MAPPER.readValue(json, type));
     final SolrException converted = UnknownPropertyHandler.toBadRequest(e, "the request body");
     assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, converted.code());
     return converted.getMessage();
@@ -62,7 +61,7 @@ public class UnknownPropertyHandlerTest extends SolrTestCase {
   @Test
   public void testNullIsIgnored() throws Exception {
     final var body =
-        MAPPER.readValue(
+        REQUEST_MAPPER.readValue(
             "{\"future\":null, \"router\":{\"future\":null, \"field\":\"f\"}, \"name\":\"c\"}",
             CreateCollectionRequestBody.class);
     assertEquals("c", body.name);
@@ -72,7 +71,7 @@ public class UnknownPropertyHandlerTest extends SolrTestCase {
   @Test
   public void testClassThatCollectsAdditionalPropertiesIsNotAffected() throws Exception {
     final var body =
-        MAPPER.readValue(
+        REQUEST_MAPPER.readValue(
             "{\"operationType\":\"add-field\", \"name\":\"f\", \"stored\":true}",
             UpsertFieldOperation.class);
     assertEquals(true, body.getAdditionalProperties().get("stored"));
