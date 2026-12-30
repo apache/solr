@@ -35,6 +35,7 @@ import org.apache.solr.client.api.model.IndexType;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.CoresApi;
+import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.client.solrj.response.JavaBinResponseParser;
 import org.apache.solr.client.solrj.response.XMLResponseParser;
@@ -56,6 +57,8 @@ public class DebugDumpAPITest extends SolrTestCase {
   private static final String DISABLED_CORE_NAME = "debugDumpDisabledCore";
   private static final String V2_ONLY_CORE_NAME = "debugDumpV2OnlyCore";
   private static final String LAZY_CORE_NAME = "debugDumpLazyCore";
+  private static final String EXACT_CORE_NAME = "debugDumpExactCore";
+  private static final String SLASH_CORE_NAME = "debugDumpSlashCore";
 
   @ClassRule public static final SolrJettyTestRule solrTestRule = new SolrJettyTestRule();
 
@@ -65,6 +68,14 @@ public class DebugDumpAPITest extends SolrTestCase {
     EnvUtils.setProperty(ALLOW_PATHS_SYSPROP, configs.toAbsolutePath().toString());
     solrTestRule.startSolr(createTempDir());
     createCore(configs, CORE_NAME, "");
+    String configuredHandler =
+        """
+        <requestHandler name="/debug/dump" class="solr.DumpRequestHandler">
+          <lst name="defaults"><str name="source">configured</str></lst>
+        </requestHandler>
+        """;
+    createCore(configs, EXACT_CORE_NAME, configuredHandler);
+    createCore(configs, SLASH_CORE_NAME, configuredHandler.replace("/debug/dump", "/debug/dump/"));
     createCore(
         configs,
         DISABLED_CORE_NAME,
@@ -274,6 +285,29 @@ public class DebugDumpAPITest extends SolrTestCase {
       var response = client.send(request, HttpResponse.BodyHandlers.ofString());
       assertEquals(response.body(), 200, response.statusCode());
       return new ObjectMapper().readValue(response.body(), Map.class);
+    }
+  }
+
+  @Test
+  public void testTrailingSlashDoesNotExposeDisplacedHandler() throws Exception {
+    // Only the configured handler name differs. Both v1 requests use the canonical path.
+    for (String core : List.of(EXACT_CORE_NAME, SLASH_CORE_NAME)) {
+      var request = new GenericSolrRequest(SolrRequest.METHOD.GET, "/" + core + "/debug/dump");
+      request.setResponseParser(new JsonMapResponseParser());
+      var v1 = request.process(solrTestRule.getAdminClient()).getResponse();
+      assertEquals(core, "configured", ((Map<?, ?>) v1.get("params")).get("source"));
+    }
+
+    var exact = new CoresApi.DumpRequest(IndexType.CORE, EXACT_CORE_NAME);
+    var response = exact.process(solrTestRule.getSolrClient(EXACT_CORE_NAME));
+    assertEquals("configured", response.params.get("source"));
+
+    var slash = new CoresApi.DumpRequest(IndexType.CORE, SLASH_CORE_NAME);
+    try {
+      var unexpected = slash.process(solrTestRule.getSolrClient(SLASH_CORE_NAME));
+      fail("Displaced handler answered v2 with source=" + unexpected.params.get("source"));
+    } catch (RemoteSolrException e) {
+      assertEquals(404, e.code());
     }
   }
 

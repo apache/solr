@@ -55,8 +55,13 @@ public class DebugDump extends JerseyResource implements DebugDumpApi {
   @Override
   @PermissionName(ALL)
   public DebugDumpResponse dumpRequest() throws IOException {
-    final var handler = solrCore.getRequestHandlers().getJaxrsRegistry().get(DebugDump.class);
-    if (!(handler instanceof DumpRequestHandler dumpHandler)) {
+    final var handlers = solrCore.getRequestHandlers();
+    final var handler = handlers.getJaxrsRegistry().get(DebugDump.class);
+    // A normalized v1 name can displace the implicit handler after Jersey registration.
+    // Inspect the holder without loading a lazy replacement. A v2-only handler has no v1 entry.
+    final var v1 = handlers.getRegistry().get("/debug/dump");
+    if (!(handler instanceof DumpRequestHandler dumpHandler)
+        || (v1 != null && v1.getInstance().orElse(null) != dumpHandler)) {
       throw new SolrException(SolrException.ErrorCode.NOT_FOUND, "Debug dump handler unavailable");
     }
     dumpHandler.applyConfiguredParams(solrQueryRequest);
