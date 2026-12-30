@@ -1,6 +1,6 @@
 title: >
   /export no longer loses documents when multiThreaded=true and the node has indexSearcherExecutorThreads
-  configured. The export query now always searches with a single thread.
+  configured.
 type: fixed
 authors:
   - name: Andrzej Białecki

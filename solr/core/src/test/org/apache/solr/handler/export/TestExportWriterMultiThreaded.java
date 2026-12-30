@@ -18,6 +18,7 @@ package org.apache.solr.handler.export;
 
 import java.util.List;
 import java.util.stream.IntStream;
+import org.apache.lucene.tests.util.TestUtil;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.client.solrj.SolrClient;
@@ -40,6 +41,8 @@ public class TestExportWriterMultiThreaded extends SolrTestCase {
 
   // Lucene puts at most 5 segments in a slice
   private static final int NUM_SEGMENTS = 7;
+  private static final int DOCS_PER_SEGMENT = 3;
+  private static final int NUM_DOCS = NUM_SEGMENTS * DOCS_PER_SEGMENT;
 
   @ClassRule
   public static final EmbeddedSolrServerTestRule solrTestRule = new EmbeddedSolrServerTestRule();
@@ -61,14 +64,15 @@ public class TestExportWriterMultiThreaded extends SolrTestCase {
         .withSchemaFile("schema-sortingresponse.xml")
         .create();
 
-    // one document per segment
     SolrClient client = solrTestRule.getSolrClient();
-    for (int i = 0; i < NUM_SEGMENTS; i++) {
+    for (int i = 0; i < NUM_DOCS; i++) {
       SolrInputDocument doc = new SolrInputDocument();
       doc.addField("id", String.valueOf(i));
       doc.addField("intdv", i);
       client.add(doc);
-      client.commit();
+      if ((i + 1) % DOCS_PER_SEGMENT == 0) {
+        client.commit();
+      }
     }
     try (SolrCore core = solrTestRule.getCoreContainer().getCore("collection1")) {
       core.withSearcher(
@@ -93,14 +97,14 @@ public class TestExportWriterMultiThreaded extends SolrTestCase {
   /** The other slices, which match nothing, must not hide the only match. */
   @Test
   public void testMultiThreadedMatchInOneSlice() throws Exception {
-    for (int i = 0; i < NUM_SEGMENTS; i++) {
+    for (int i = 0; i < NUM_DOCS; i++) {
       assertExports("id:" + i, true, List.of(String.valueOf(i)));
     }
   }
 
   private static void assertExportsAll(boolean multiThreaded) throws Exception {
     assertExports(
-        "*:*", multiThreaded, IntStream.range(0, NUM_SEGMENTS).mapToObj(String::valueOf).toList());
+        "*:*", multiThreaded, IntStream.range(0, NUM_DOCS).mapToObj(String::valueOf).toList());
   }
 
   private static void assertExports(String q, boolean multiThreaded, List<String> expectedIds)
@@ -110,6 +114,8 @@ public class TestExportWriterMultiThreaded extends SolrTestCase {
     query.setFields("id");
     query.setSort("intdv", SolrQuery.ORDER.asc);
     query.set(CommonParams.MULTI_THREADED, multiThreaded);
+    // ignored by the export, but not by the search
+    query.setRows(TestUtil.nextInt(random(), 1, 2 * NUM_DOCS));
     QueryRequest request = new QueryRequest(query);
     request.setResponseParser(new CanonicalJsonResponseParser());
     SolrDocumentList docs = request.process(solrTestRule.getSolrClient()).getResults();
