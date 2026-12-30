@@ -266,8 +266,10 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
       // Each pass re-adds the live documents of the older-format segments as seen by a fresh
       // searcher. A re-add is dropped when the document changed after the pass read it; if the
       // change left the document in its older segment (an in-place docValues update), the next
-      // pass picks up the new version. The number of live documents left in older segments can
-      // only go down, since new writes always land in current-format segments.
+      // pass picks up the new version. New writes always land in current-format segments, but a
+      // merge that was already running when the merge policy was installed can still combine
+      // them with an older segment. The merged segment counts as older, so the next pass
+      // reindexes it.
       int numPasses = 0;
       while (remainingDocs > 0) {
         if (numPasses == maxPasses) {
@@ -305,7 +307,9 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
             numPasses,
             docsAfterPass,
             remainingDocs);
-        if (docsAfterPass >= remainingDocs) {
+        // Rejected re-adds leave the count unchanged. If it went up, older segments came in some
+        // other way, such as the merge described above, and another pass can upgrade them.
+        if (docsAfterPass == remainingDocs) {
           log.error(
               "UPGRADEINDEX on core [{}]: pass {} made no progress; {} live documents remain in"
                   + " older-format segments. The remaining re-adds were rejected, either because"
@@ -334,7 +338,9 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
       final int segmentsLeftInCommit = countSegmentsNeedingUpgradeInLastCommit(core);
       if (segmentsLeftInCommit > 0) {
         log.error(
-            "Validation failed for core '{}'. {} segments are still in the older (<{}.x) Lucene index format.",
+            "Validation failed for core '{}'. {} segments are still in the older (<{}.x) Lucene index"
+                + " format, possibly because a merge that started before the upgrade is still using"
+                + " them.",
             coreName,
             segmentsLeftInCommit,
             Version.LATEST.major);
@@ -345,7 +351,9 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
                     + coreName
                     + "'. Some data is still present in the older (<"
                     + Version.LATEST.major
-                    + ".x) Lucene index format."));
+                    + ".x) Lucene index format. This can happen when a merge that started before the"
+                    + " upgrade is still running. Retry UPGRADEINDEX later; it only processes what is"
+                    + " left, not the whole index again."));
       }
 
       response.core = coreName;

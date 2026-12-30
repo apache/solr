@@ -20,17 +20,27 @@ import static org.hamcrest.CoreMatchers.containsString;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.apache.lucene.index.CodecReader;
 import org.apache.lucene.index.FilterLeafReader;
+import org.apache.lucene.index.FilterMergePolicy;
+import org.apache.lucene.index.IndexFileNames;
 import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.index.LeafReaderContext;
 import org.apache.lucene.index.MergePolicy;
+import org.apache.lucene.index.MergeTrigger;
+import org.apache.lucene.index.SegmentCommitInfo;
 import org.apache.lucene.index.SegmentInfo;
+import org.apache.lucene.index.SegmentInfos;
 import org.apache.lucene.index.SegmentReader;
+import org.apache.lucene.store.IOContext;
 import org.apache.lucene.util.Version;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.common.SolrException;
@@ -336,6 +346,127 @@ public class UpgradeCoreIndexActionTest extends SolrTestCaseJ4 {
 
     upgradeIndex(coreName);
     assertCheckOnly(coreName, true, false);
+  }
+
+  /**
+   * A merge that was already running when the upgrade starts can move documents of current segments
+   * into an older-format one, so that a pass leaves more documents to upgrade than it started with.
+   */
+  @Test
+  public void testMergeAlreadyRunningWhenUpgradeStarts() throws Exception {
+    final SegmentLayout layout = buildThreeSegments(h.getCore().getName());
+    setMinVersionForSegments(
+        h.getCore(), Set.of(layout.seg1), Version.fromBits(Version.LATEST.major - 1, 0, 0));
+    persistSegmentInfo(h.getCore(), layout.seg1);
+    // Merges take the version from the segment readers, which only read it when they are opened.
+    h.reload();
+
+    final SolrCore core = h.getCore();
+    final MergePolicy configuredPolicy = currentMergePolicy(core);
+    final BlockedMergePolicy blockedMerge = new BlockedMergePolicy(configuredPolicy);
+    final RefCounted<IndexWriter> iwRef = core.getSolrCoreState().getIndexWriter(core);
+    try {
+      iwRef.get().getConfig().setMergePolicy(blockedMerge);
+      iwRef.get().maybeMerge();
+    } finally {
+      iwRef.decref();
+    }
+
+    UpgradeCoreIndexOp.UPGRADE_CORE_INDEX_FACTORY =
+        (coreContainer, asyncTracker, req, rsp) ->
+            new UpgradeCoreIndex(coreContainer, asyncTracker, req, rsp) {
+              @Override
+              protected void beforeReindexPass(SolrCore core, int pass) {
+                blockedMerge.finish();
+              }
+            };
+    try {
+      assertTrue(blockedMerge.started.await(30, TimeUnit.SECONDS));
+      final NamedList<Object> rsp = upgradeIndex(core.getName());
+      assertEquals("UPGRADE_SUCCESSFUL", rsp.get("upgradeStatus"));
+      assertEquals(2, rsp.get("numPasses"));
+    } finally {
+      UpgradeCoreIndexOp.UPGRADE_CORE_INDEX_FACTORY = UpgradeCoreIndex::new;
+      blockedMerge.mayFinish.countDown();
+      final RefCounted<IndexWriter> ref = core.getSolrCoreState().getIndexWriter(core);
+      try {
+        ref.get().getConfig().setMergePolicy(configuredPolicy);
+      } finally {
+        ref.decref();
+      }
+    }
+
+    assertCheckOnly(core.getName(), true, false);
+    assertQ(req("q", "*:*"), "//result[@numFound='" + (3 * DOCS_PER_SEGMENT) + "']");
+    assertDocValuesOnlyFieldPreserved();
+    assertPolyFieldsPreserved();
+  }
+
+  /** Merges all segments once, and keeps that merge running until {@link #finish} is called. */
+  private static class BlockedMergePolicy extends FilterMergePolicy {
+    final CountDownLatch started = new CountDownLatch(1);
+    final CountDownLatch mayFinish = new CountDownLatch(1);
+    final CountDownLatch finished = new CountDownLatch(1);
+    private boolean selected;
+
+    BlockedMergePolicy(MergePolicy in) {
+      super(in);
+    }
+
+    void finish() {
+      mayFinish.countDown();
+      awaitUnchecked(finished);
+    }
+
+    @Override
+    public MergeSpecification findMerges(
+        MergeTrigger trigger, SegmentInfos infos, MergeContext context) {
+      if (selected) {
+        return null;
+      }
+      selected = true;
+      final List<SegmentCommitInfo> segments = new ArrayList<>(infos.asList());
+      final MergeSpecification spec = new MergeSpecification();
+      spec.add(
+          new OneMerge(segments) {
+            @Override
+            public CodecReader wrapForMerge(CodecReader reader) {
+              started.countDown();
+              awaitUnchecked(mayFinish);
+              return reader;
+            }
+
+            @Override
+            public void mergeFinished(boolean success, boolean segmentDropped) {
+              finished.countDown();
+            }
+          });
+      return spec;
+    }
+
+    private static void awaitUnchecked(CountDownLatch latch) {
+      try {
+        assertTrue(latch.await(30, TimeUnit.SECONDS));
+      } catch (InterruptedException e) {
+        throw new RuntimeException(e);
+      }
+    }
+  }
+
+  /** Rewrites the info file of a segment, so that its minVersion survives a core reload. */
+  private void persistSegmentInfo(SolrCore core, String segment) throws Exception {
+    core.withSearcher(
+        searcher -> {
+          for (LeafReaderContext ctx : searcher.getTopReaderContext().leaves()) {
+            final SegmentReader reader = (SegmentReader) FilterLeafReader.unwrap(ctx.reader());
+            if (reader.getSegmentName().equals(segment)) {
+              final SegmentInfo info = reader.getSegmentInfo().info;
+              info.dir.deleteFile(IndexFileNames.segmentFileName(info.name, "", "si"));
+              info.getCodec().segmentInfoFormat().write(info.dir, info, IOContext.DEFAULT);
+            }
+          }
+          return null;
+        });
   }
 
   private void assertCheckOnly(String coreName, boolean upgraded, boolean running)
