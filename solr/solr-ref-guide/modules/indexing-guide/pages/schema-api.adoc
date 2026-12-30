@@ -91,6 +91,11 @@ The following commands are supported:
 These commands can be issued in separate POST requests or in the same POST request.
 Commands are executed in the order in which they are specified.
 
+The `add-copy-field`, `set-schema-meta` and all `delete-` commands reject properties they don't know, such as a misspelled `maxChars`.
+The request then fails with status 400, and none of its commands take effect.
+Unknown properties that are null are ignored.
+The copy field commands also accept `destinations` as another name for `dest`.
+
 In each case, the response will include the status and the time to process the request, but will not include the entire schema.
 
 Requests containing only `add-field`, `add-dynamic-field`, and `add-copy-field` commands do not reload the core; other schema commands do.
@@ -552,6 +557,7 @@ is the final path segment, and the body carries the destinations.
 The body is an array of objects, each with a required `dest` and an optional `maxChars`.
 Each destination can have a different limit; omitting `maxChars` or setting it to `0` copies all characters.
 Each destination must appear only once in the array.
+Any other property is an error unless it is null, including the `source` that `GET` returns with each rule.
 +
 [IMPORTANT]
 ====
@@ -1123,6 +1129,9 @@ The collection (or core) name.
 |===
 +
 The specific fieldname (if limiting the request to a single field).
++
+If the name contains a comma or whitespace, the response header has a `warnings` list, because `includeDynamic` can't match such a name: only a field defined with exactly that name is returned.
+If there is no such field, the error message of the 404 response says so.
 
 *Query Parameters*
 
@@ -1147,6 +1156,7 @@ The options are `json` or `xml`.
 +
 Comma- or space-separated list of one or more fields to return.
 If not specified, all fields will be returned by default.
+Ignored if the `fieldname` path parameter is used.
 
 `includeDynamic`::
 +
@@ -1160,6 +1170,9 @@ If `true`, and if the `fl` query parameter is specified or the `fieldname` path 
 If neither the `fl` query parameter nor the `fieldname` path parameter is specified, the `includeDynamic` query parameter is ignored.
 +
 If `false`, matching dynamic fields will not be returned.
++
+With the `fieldname` path parameter, the v2 API accepts only `true` or `false` and returns a 400 error for any other value.
+The v1 API also accepts `on`, `yes`, `off` and `no`.
 
 `showDefaults`::
 +
@@ -1284,6 +1297,9 @@ The collection (or core) name.
 |===
 +
 The name of the dynamic field rule (if limiting request to a single dynamic field rule).
++
+If the name contains a comma or whitespace, the response header has a `warnings` list.
+If there is no such dynamic field, the error message of the 404 response says so.
 
 *Query Parameters*
 

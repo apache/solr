@@ -18,7 +18,7 @@ package org.apache.solr.client.api.model;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-public class UpdateCollectionPropertyRequestBody {
+public class UpdateCollectionPropertyRequestBody extends AdditionalPropertiesHolder {
   public UpdateCollectionPropertyRequestBody() {}
 
   public UpdateCollectionPropertyRequestBody(String value) {

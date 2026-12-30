@@ -169,6 +169,9 @@ The maximum number of child documents to be returned underneath the document bei
 +
 The order of the matched child documents, by fields or functions, as the `sort` request parameter takes it, for example `[child childFilter='/skus/*:*' sort='price_i asc' limit=3]`.
 Sorting by `score` is not supported: a `childFilter` does not score.
+To sort the children by relevancy, use the xref:function-queries.adoc#query-function[`query` function], which scores them by any query.
+For example, `[child childFilter='/skus/*:*' sort='query($childQuery) desc' limit=1]` with the request parameter `childQuery=name_t:red` returns the child of each document that best matches `name_t:red`.
+A child that the query does not match is still returned, with a score of `0`, unless the `childFilter` excludes it.
 In a hierarchy, each list of children is in `sort` order; a parent returned only because a descendant matched takes the place of its best ranked descendant.
 
 `start`::

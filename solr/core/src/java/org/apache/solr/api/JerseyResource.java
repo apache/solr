@@ -22,8 +22,10 @@ import static org.apache.solr.jersey.RequestContextKeys.SOLR_JERSEY_RESPONSE;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.core.Context;
 import java.util.function.Supplier;
+import org.apache.solr.client.api.model.AdditionalPropertiesHolder;
 import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.common.SolrException;
+import org.apache.solr.handler.api.V2ApiUtils;
 import org.apache.solr.jersey.CatchAllExceptionMapper;
 import org.apache.solr.servlet.HttpSolrCall;
 
@@ -101,6 +103,36 @@ public class JerseyResource {
     if (parameterValue == null) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST, "Missing required parameter: " + parameterName);
+    }
+  }
+
+  /** Rejects a request body that has properties other than the allowed ones. */
+  protected void ensureNoUnknownProperties(
+      String where, AdditionalPropertiesHolder requestBody, String... allowed) {
+    final String error =
+        V2ApiUtils.describeUnknownProperties(where, requestBody.getAdditionalProperties(), allowed);
+    if (error != null) {
+      throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, error);
+    }
+  }
+
+  /**
+   * Rejects a request body that has properties other than {@code value}. Without a value the
+   * request deletes something, so then even an unknown property that is null is rejected: it may be
+   * a misspelled {@code value}.
+   */
+  protected void ensureOnlyValueProvided(
+      String where, AdditionalPropertiesHolder requestBody, Object value) {
+    ensureNoUnknownProperties(where, requestBody, "value");
+    final var additional = requestBody.getAdditionalProperties();
+    if (value == null && !additional.isEmpty()) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST,
+          "Unknown properties "
+              + additional.keySet()
+              + " in '"
+              + where
+              + "': they must be left out if there is no 'value'");
     }
   }
 
