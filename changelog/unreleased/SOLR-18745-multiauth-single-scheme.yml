@@ -4,7 +4,8 @@ title: >
   A legacy Basic configuration is migrated automatically: in SolrCloud when the last node is
   upgraded (`bin/solr auth rollback` converts it back before a downgrade), and in user-managed
   and standalone installations when a node starts. A single Basic scheme accepts legacy
-  edit payloads.
+  edit payloads. Basic authentication now answers browser fetch() and XHR requests with an
+  xBasic challenge, with or without MultiAuth, so the browser shows no credentials prompt.
 type: added
 authors:
   - name: Nick Shanin

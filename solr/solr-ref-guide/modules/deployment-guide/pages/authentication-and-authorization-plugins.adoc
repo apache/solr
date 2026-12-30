@@ -131,12 +131,12 @@ It writes `formatVersion: 2` and updates both sections in one version-checked Zo
 Afterwards, a node running an older version refuses to start, as described in xref:upgrade-notes:major-changes-in-solr-10.adoc#solr-10-upgrade-planning[Solr 10 Upgrade Planning].
 If you set `SOLR_CLOUD_DOWNGRADE_ENABLED`, which turns that check off, Solr does not migrate the configuration.
 
-In a user-managed cluster or standalone installation, each node converts the `security.json` in its `$SOLR_HOME` when it starts, and writes the converted file in place.
-To downgrade such a node, restore a copy of the legacy file taken before the upgrade.
+Migration happens only when a node starts.
+If the last step of your upgrade removes an old node instead of upgrading it, restart any node afterwards to migrate.
 
-If the legacy configuration sets `blockUnknown: false`, the migrating node logs a warning.
-Legacy Basic treats a request with a non-Basic `Authorization` header, such as `Bearer`, as anonymous; MultiAuth rejects it with HTTP 401.
-Before upgrading, check that clients of anonymous endpoints, such as load-balancer health checks, send no `Authorization` header.
+In a user-managed cluster or standalone installation, each node converts the `security.json` in its `$SOLR_HOME` when it starts, and writes the converted file in place, following a symbolic link to its target.
+It first copies the original to `security.json.legacy` next to it; to downgrade such a node, restore that copy.
+
 Solr continues to read unversioned configurations, and leaves a configuration that already uses MultiAuth intact.
 
 With a single `basic` scheme, the security command APIs accept both legacy Basic payloads and commands wrapped with the scheme name.
@@ -152,7 +152,6 @@ The Permissions API always uses the shared permission list and takes no `scheme`
 === Converting the Security Configuration Before a SolrCloud Downgrade
 
 Pause security edits while changing the shared format.
-Set `SOLR_CLOUD_DOWNGRADE_ENABLED=true` on the upgraded nodes first, which a downgrade needs anyway; otherwise an upgraded node that restarts migrates the configuration again.
 Use a ZooKeeper identity that can write to `/security.json`.
 Run this command with the upgraded CLI before starting any older nodes:
 
@@ -163,6 +162,9 @@ bin/solr auth rollback --zk-host localhost:2181
 
 The command converts the current single-Basic MultiAuth policy to the legacy layout in one version-checked ZooKeeper write.
 It carries forward changes made since migration, including password rotations, user-role removals, and changes to permissions.
+It also sets `"skipFormatMigration": true`, so that an upgraded node restarting during the downgrade does not migrate the configuration again.
+Remove that property to migrate once you upgrade again.
+If the configuration is already one older versions read, such as MultiAuth with several schemes and no `formatVersion`, the command leaves it unchanged.
 If a concurrent security edit changes the file, the command fails and you can retry against the latest policy.
 For configurations with additional schemes or wrapper settings, the command refuses conversion so that you can plan a policy change separately.
 Verify the legacy plugins are active and the current access policy is enforced before starting older nodes.

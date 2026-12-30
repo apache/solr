@@ -41,9 +41,9 @@ solrAdminApp.controller('LoginController',
           }
           var realm = authParams['realm'];
           sessionStorage.setItem("auth.realm", realm);
-          if (authScheme === 'Basic' || authScheme === 'xBasic') {
-            authScheme = 'Basic';
-          }
+          // Scheme names are case-insensitive; MultiAuth sends them in lower case.
+          var canonicalSchemes = {basic: 'Basic', xbasic: 'Basic', bearer: 'Bearer', certificate: 'Certificate'};
+          authScheme = canonicalSchemes[authScheme.toLowerCase()] || authScheme;
           sessionStorage.setItem("auth.scheme", authScheme);
         }
 

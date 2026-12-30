@@ -57,6 +57,12 @@ public final class BasicSecurityConfigMigration {
 
   private static final int MAX_ATTEMPTS = 3;
 
+  /**
+   * Root property {@code bin/solr auth rollback} sets so that upgraded nodes restarting during a
+   * downgrade do not migrate the configuration again. Remove it to migrate after upgrading again.
+   */
+  public static final String PROPERTY_SKIP_MIGRATION = "skipFormatMigration";
+
   private BasicSecurityConfigMigration() {}
 
   /**
@@ -94,7 +100,8 @@ public final class BasicSecurityConfigMigration {
 
   /**
    * Converts a legacy Basic {@code security.json} file, as a standalone or user-managed node reads
-   * from {@code SOLR_HOME}, to MultiAuth format version 2 in place.
+   * from {@code SOLR_HOME}, to MultiAuth format version 2 in place, first copying the original to
+   * {@code security.json.legacy}.
    *
    * @return whether the file was converted
    */
@@ -114,21 +121,29 @@ public final class BasicSecurityConfigMigration {
     if (migrated == null) {
       return false;
     }
-    Path temp = securityJson.resolveSibling(securityJson.getFileName() + ".migrating");
-    Files.write(temp, Utils.toJSON(migrated));
-    Files.move(
-        temp, securityJson, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-    log.info("Migrated {} to MultiAuth format version 2", securityJson);
-    warnIfAnonymousRequestsWereAllowed(existing);
-    return true;
-  }
-
-  private static void warnIfAnonymousRequestsWereAllowed(byte[] legacy) {
-    if (allowsAnonymousRequests(legacy)) {
-      log.warn(
-          "blockUnknown is false. Requests with a non-Basic Authorization header were treated as"
-              + " anonymous and are now rejected with 401.");
+    // Write through a symlink, so a file managed elsewhere stays linked.
+    Path target = securityJson.toRealPath();
+    Path backup = target.resolveSibling(target.getFileName() + ".legacy");
+    if (!Files.exists(backup)) {
+      Files.copy(target, backup);
     }
+    byte[] bytes = Utils.toJSON(migrated);
+    Path temp = target.resolveSibling(target.getFileName() + ".migrating");
+    try {
+      Files.write(temp, bytes);
+      try {
+        Files.move(
+            temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+      } catch (IOException e) {
+        // A file bind-mounted into a container cannot be replaced, only rewritten.
+        Files.write(target, bytes);
+      }
+    } finally {
+      Files.deleteIfExists(temp);
+    }
+    log.info(
+        "Migrated {} to MultiAuth format version 2, keeping the original as {}", target, backup);
+    return true;
   }
 
   private static boolean tryMigrate(SolrZkClient zkClient)
@@ -167,7 +182,6 @@ public final class BasicSecurityConfigMigration {
     zkClient.multi(operations);
 
     log.info("Migrated security.json to MultiAuth format version 2");
-    warnIfAnonymousRequestsWereAllowed(existing);
     var unconfirmed = nodesWithoutMultiAuthSupport(zkClient, Set.copyOf(liveNodes));
     if (!unconfirmed.isEmpty()) {
       log.warn(
@@ -176,15 +190,6 @@ public final class BasicSecurityConfigMigration {
           unconfirmed);
     }
     return true;
-  }
-
-  /** Whether the legacy Basic configuration lets unauthenticated requests through. */
-  static boolean allowsAnonymousRequests(byte[] legacy) {
-    Object blockUnknown =
-        SecuritySections.parse(legacy, "Migration")
-            .authn()
-            .get(BasicAuthPlugin.PROPERTY_BLOCK_UNKNOWN);
-    return blockUnknown != null && !Boolean.parseBoolean(blockUnknown.toString());
   }
 
   /** Live nodes not in {@code checked} whose registration lacks MultiAuth support. */
@@ -267,11 +272,15 @@ public final class BasicSecurityConfigMigration {
 
   /**
    * Converts the supported legacy plugin pair and preserves other root properties. Returns {@code
-   * null} for a configuration that already uses MultiAuth.
+   * null} for a configuration that already uses MultiAuth, or that {@code bin/solr auth rollback}
+   * marked with {@link #PROPERTY_SKIP_MIGRATION}.
    */
   @SuppressWarnings("unchecked")
   public static Map<String, Object> migrateBasicSecurityConfig(byte[] existing, int nextVersion) {
     var sections = SecuritySections.parse(existing, "Migration");
+    if (Boolean.parseBoolean(String.valueOf(sections.config().get(PROPERTY_SKIP_MIGRATION)))) {
+      return null;
+    }
     boolean current =
         isConfigFormat(sections.formatVersion(), MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION);
     if ((sections.isLegacyFormat() || current) && sections.hasMultiAuthPlugins()) {
@@ -302,11 +311,19 @@ public final class BasicSecurityConfigMigration {
     return migrated;
   }
 
-  /** Converts the current policy to legacy Basic before older nodes are restarted. */
+  /**
+   * Converts the current policy to legacy Basic before older nodes are restarted, marking it with
+   * {@link #PROPERTY_SKIP_MIGRATION}. Returns {@code null} when older versions can already read the
+   * configuration: legacy Basic, or unversioned MultiAuth with several schemes.
+   */
   @SuppressWarnings("unchecked")
   public static Map<String, Object> rollbackBasicSecurityConfig(byte[] existing, int nextVersion) {
     var sections = SecuritySections.parse(existing, "Rollback");
-    if (sections.isLegacyBasic()) {
+    if (sections.isLegacyBasic()
+        || (sections.isLegacyFormat()
+            && sections.hasMultiAuthPlugins()
+            && schemeCount(sections.authn()) > 1
+            && schemeCount(sections.authz()) > 1)) {
       return null;
     }
     if (!sections.hasMultiAuthPlugins()) {
@@ -322,6 +339,7 @@ public final class BasicSecurityConfigMigration {
     }
     var rolledBack = new LinkedHashMap<String, Object>((Map<String, Object>) sections.config());
     rolledBack.remove(MultiAuthPlugin.PROPERTY_FORMAT_VERSION);
+    rolledBack.put(PROPERTY_SKIP_MIGRATION, true);
     rolledBack.put("authentication", authn);
     rolledBack.put("authorization", authz);
     return rolledBack;
@@ -351,6 +369,12 @@ public final class BasicSecurityConfigMigration {
     result.remove(MultiAuthPlugin.PROPERTY_SCHEME);
     result.put("", securitySectionRevision(wrapper.get(""), nextVersion));
     return result;
+  }
+
+  private static int schemeCount(Map<?, ?> section) {
+    return section.get(MultiAuthPlugin.PROPERTY_SCHEMES) instanceof List<?> schemes
+        ? schemes.size()
+        : 0;
   }
 
   private static boolean isConfigFormat(Object version, int expected) {

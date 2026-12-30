@@ -297,6 +297,11 @@ public class MultiAuthPlugin extends AuthenticationPlugin
       plugin = pluginMap.get("x" + scheme);
     }
 
+    if (plugin == null && pluginMap.size() == 1 && allowsUnknown instanceof BasicAuthPlugin) {
+      // A lone Basic scheme treats other schemes as anonymous, as legacy BasicAuthPlugin did.
+      plugin = allowsUnknown;
+    }
+
     if (plugin == null) {
       addWWWAuthenticateHeaders(request, response);
       response.sendError(

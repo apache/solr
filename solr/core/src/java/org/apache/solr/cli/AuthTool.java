@@ -425,6 +425,9 @@ public class AuthTool extends ToolBase {
     }
     try (SolrZkClient zkClient = zkClient(params.zkHost())) {
       echo(rollbackBasicAuth(zkClient));
+    } catch (IllegalArgumentException | IllegalStateException e) {
+      CLIO.out(e.getMessage());
+      runtime.exit(1);
     }
   }
 
@@ -441,14 +444,17 @@ public class AuthTool extends ToolBase {
     Map<String, Object> converted =
         BasicSecurityConfigMigration.rollbackBasicSecurityConfig(existing, stat.getVersion() + 1);
     if (converted == null) {
-      return "The security configuration already uses legacy Basic.";
+      return "Older Solr versions can already read the security configuration.";
     }
     try {
       zkClient.setData(SOLR_SECURITY_CONF_PATH, Utils.toJSON(converted), stat.getVersion());
     } catch (KeeperException.BadVersionException e) {
       throw new IllegalStateException("The security configuration changed. Retry the rollback.", e);
     }
-    return "Converted the current security configuration to legacy Basic.";
+    return "Converted the current security configuration to legacy Basic. Upgraded nodes will not"
+        + " migrate it again while it has \""
+        + BasicSecurityConfigMigration.PROPERTY_SKIP_MIGRATION
+        + "\": true; remove that property to migrate after upgrading again.";
   }
 
   private void disableBasicAuth(AuthParams params) throws Exception {

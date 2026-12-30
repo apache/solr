@@ -17,6 +17,7 @@
 
 package org.apache.solr.security;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -59,10 +60,39 @@ public class BasicSecurityConfigMigrationTest extends SolrTestCase {
     assertEquals(
         List.of(Map.of("name", "security-edit", "role", "admin")), authz.get("permissions"));
     assertFalse(Files.exists(file.resolveSibling("security.json.migrating")));
+    assertEquals(LEGACY, Files.readString(file.resolveSibling("security.json.legacy")));
 
     byte[] once = Files.readAllBytes(file);
     assertFalse(BasicSecurityConfigMigration.migrateFile(file));
     assertArrayEquals(once, Files.readAllBytes(file));
+  }
+
+  @Test
+  public void testWritesThroughSymlink() throws Exception {
+    Path dir = createTempDir();
+    Path managed = Files.writeString(dir.resolve("managed.json"), LEGACY);
+    Path link = dir.resolve("security.json");
+    try {
+      Files.createSymbolicLink(link, managed);
+    } catch (UnsupportedOperationException | IOException | SecurityException e) {
+      // The test security policy does not allow symbolic links.
+      assumeNoException("Cannot create a symbolic link here", e);
+    }
+
+    assertTrue(BasicSecurityConfigMigration.migrateFile(link));
+
+    assertTrue(Files.isSymbolicLink(link));
+    assertTrue(Files.readString(managed).contains("MultiAuthPlugin"));
+    assertEquals(LEGACY, Files.readString(dir.resolve("managed.json.legacy")));
+  }
+
+  @Test
+  public void testRollbackMarkerStopsMigration() throws Exception {
+    Path file = createTempDir().resolve("security.json");
+    String marked = LEGACY.replaceFirst("\\{", "{\"skipFormatMigration\": true,");
+    Files.writeString(file, marked);
+    assertFalse(BasicSecurityConfigMigration.migrateFile(file));
+    assertEquals(marked, Files.readString(file));
   }
 
   @Test

@@ -492,7 +492,7 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
   }
 
   @Test
-  public void testSingleBasicMultiAuthRejectsOtherSchemesWhenAnonymousAllowed() throws Exception {
+  public void testSingleBasicMultiAuthTreatsOtherSchemesAsAnonymousWhenAllowed() throws Exception {
     securityConfHandler.persistConf(
         new SecurityConfHandler.SecurityConfig()
             .setData(
@@ -561,12 +561,13 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
     securityConfHandler.securityConfEdited();
 
     assertEquals(200, httpClient.GET(publicUrl).getStatus());
-    var unsupported =
-        httpClient.newRequest(publicUrl).headers(h -> h.add("Authorization", "Bearer test")).send();
-    assertEquals(401, unsupported.getStatus());
     assertEquals(
-        List.of("basic realm=\"BasicRealm\""),
-        unsupported.getHeaders().getValuesList("WWW-Authenticate"));
+        200,
+        httpClient
+            .newRequest(publicUrl)
+            .headers(h -> h.add("Authorization", "Bearer test"))
+            .send()
+            .getStatus());
     assertEquals(401, httpClient.GET(baseUrl + authcPrefix).getStatus());
   }
 

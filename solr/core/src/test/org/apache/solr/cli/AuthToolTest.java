@@ -37,7 +37,6 @@ import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.security.BasicSecurityConfigMigration;
 import org.apache.solr.security.Sha256AuthenticationProvider;
-import org.apache.solr.util.LogListener;
 import org.apache.zookeeper.KeeperException;
 import org.apache.zookeeper.ZooDefs;
 import org.apache.zookeeper.data.ACL;
@@ -319,6 +318,8 @@ public class AuthToolTest extends SolrCloudTestCase {
     var before = mapper.readTree(current);
     var after = mapper.readTree(rolledBack);
     assertFalse(after.has("formatVersion"));
+    assertTrue(after.path(BasicSecurityConfigMigration.PROPERTY_SKIP_MIGRATION).asBoolean());
+    assertFalse(BasicSecurityConfigMigration.migrateIfClusterReady(zk));
     assertEquals("solr.BasicAuthPlugin", after.at("/authentication/class").asText());
     assertEquals("solr.RuleBasedAuthorizationPlugin", after.at("/authorization/class").asText());
     for (String key : new String[] {"blockUnknown", "forwardCredentials", "realm", "credentials"}) {
@@ -358,6 +359,23 @@ public class AuthToolTest extends SolrCloudTestCase {
   }
 
   @Test
+  public void testRollbackLeavesUnversionedMultiSchemeMultiAuthAlone() {
+    byte[] config =
+        """
+        {
+          "authentication": {"class": "solr.MultiAuthPlugin", "schemes": [
+            {"scheme": "basic", "class": "solr.BasicAuthPlugin", "credentials": {}},
+            {"scheme": "other", "class": "solr.BasicAuthPlugin", "credentials": {}}]},
+          "authorization": {"class": "solr.MultiAuthRuleBasedAuthorizationPlugin", "schemes": [
+            {"scheme": "basic", "class": "solr.RuleBasedAuthorizationPlugin"},
+            {"scheme": "other", "class": "solr.RuleBasedAuthorizationPlugin"}]}
+        }
+        """
+            .getBytes(StandardCharsets.UTF_8);
+    assertNull(BasicSecurityConfigMigration.rollbackBasicSecurityConfig(config, 2));
+  }
+
+  @Test
   public void testRollbackAcceptsUnversionedSingleBasicMultiAuth() {
     var unversioned =
         BasicSecurityConfigMigration.migrateBasicSecurityConfig(
@@ -369,25 +387,6 @@ public class AuthToolTest extends SolrCloudTestCase {
     assertEquals(
         "solr.BasicAuthPlugin", ((Map<?, ?>) rolledBack.get("authentication")).get("class"));
     assertFalse(rolledBack.containsKey("formatVersion"));
-  }
-
-  @Test
-  public void testMigrationWarnsWhenUnknownRequestsWereAllowed() throws Exception {
-    String legacy =
-        """
-        {
-          "authentication": {"class": "solr.BasicAuthPlugin", "blockUnknown": false, "credentials": {}},
-          "authorization": {"class": "solr.RuleBasedAuthorizationPlugin", "user-role": {}}
-        }
-        """;
-    var zk = cluster.getZkClient();
-    zk.makePath(SOLR_SECURITY_CONF_PATH, legacy.getBytes(StandardCharsets.UTF_8), false);
-    try (var warnings =
-        LogListener.warn(BasicSecurityConfigMigration.class).substring("blockUnknown is false")) {
-      assertTrue(BasicSecurityConfigMigration.migrateIfClusterReady(zk));
-      assertEquals(1, warnings.getCount());
-      warnings.clearQueue();
-    }
   }
 
   @Test
