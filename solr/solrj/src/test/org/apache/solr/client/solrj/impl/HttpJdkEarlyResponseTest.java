@@ -24,6 +24,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import org.apache.lucene.util.NamedThreadFactory;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.RequestWriter;
@@ -45,7 +46,9 @@ public class HttpJdkEarlyResponseTest extends SolrTestCase {
     CountDownLatch started = new CountDownLatch(1);
     CountDownLatch stopped = new CountDownLatch(1);
     try (ServerSocket server = new ServerSocket(0);
-        ExecutorService serverExecutor = Executors.newSingleThreadExecutor()) {
+        ExecutorService serverExecutor =
+            Executors.newSingleThreadExecutor(
+                new NamedThreadFactory("httpJdkCancellationServer"))) {
       server.setSoTimeout(30000);
       var serverResult =
           serverExecutor.submit(
