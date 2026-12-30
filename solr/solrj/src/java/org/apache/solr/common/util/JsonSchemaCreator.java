@@ -17,7 +17,10 @@
 
 package org.apache.solr.common.util;
 
+import com.fasterxml.jackson.annotation.JsonAnySetter;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
@@ -32,6 +35,10 @@ import org.apache.solr.common.annotation.JsonProperty;
 /**
  * Creates a json schema from an annotated Java Object. This, by no means, is an exhaustive impl of
  * schema generation. We will expand the scope as we use more types
+ *
+ * <p>The schema of a class allows additional properties only if the class accepts them: it has a
+ * Jackson {@link JsonAnySetter}, or {@link JsonIgnoreProperties} with {@code ignoreUnknown}.
+ * Properties that {@link JsonIgnoreProperties} names are allowed too.
  */
 public class JsonSchemaCreator {
   public static final Map<Class<?>, String> natives = new HashMap<>();
@@ -79,14 +86,41 @@ public class JsonSchemaCreator {
     Map<String, Object> props = new HashMap<>();
     map.put("properties", props);
     Set<String> required = new HashSet<>();
-    for (Field fld : klas.getDeclaredFields()) {
-      JsonProperty p = fld.getAnnotation(JsonProperty.class);
-      if (p == null) continue;
-      String name = p.value().isEmpty() ? fld.getName() : p.value();
-      props.put(name, getSchema(fld.getGenericType()));
-      if (p.required()) required.add(name);
+    boolean acceptsAny = false;
+    JsonIgnoreProperties ignored = null;
+    for (Class<?> c = klas; c != null && c != Object.class; c = c.getSuperclass()) {
+      for (Field fld : c.getDeclaredFields()) {
+        acceptsAny |= fld.isAnnotationPresent(JsonAnySetter.class);
+        JsonProperty p = fld.getAnnotation(JsonProperty.class);
+        if (p == null) continue;
+        String name = p.value().isEmpty() ? fld.getName() : p.value();
+        if (props.containsKey(name)) continue; // declared by a subclass
+        props.put(name, getSchema(fld.getGenericType()));
+        if (p.required()) required.add(name);
+      }
+      for (Method method : c.getDeclaredMethods()) {
+        acceptsAny |= method.isAnnotationPresent(JsonAnySetter.class);
+        JsonProperty p = method.getAnnotation(JsonProperty.class);
+        if (p == null) continue;
+        if (p.value().isEmpty()) {
+          acceptsAny = true; // the name is derived by Jackson, so it can't be listed here
+        } else {
+          props.putIfAbsent(p.value(), new LinkedHashMap<>());
+        }
+      }
+      if (ignored == null) {
+        ignored = c.getAnnotation(JsonIgnoreProperties.class);
+      }
+    }
+    if (ignored != null) {
+      acceptsAny |= ignored.ignoreUnknown();
+      // Ignored properties are valid, but not described: the class reads them by other means
+      for (String name : ignored.value()) {
+        props.putIfAbsent(name, new LinkedHashMap<>());
+      }
     }
     if (!required.isEmpty()) map.put("required", new ArrayList<>(required));
-    map.put("additionalProperties", true);
+    // A class that declares no properties isn't read property by property, e.g. Object or a Map
+    map.put("additionalProperties", acceptsAny || props.isEmpty());
   }
 }

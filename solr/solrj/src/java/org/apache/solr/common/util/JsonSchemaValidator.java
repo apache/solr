@@ -312,7 +312,8 @@ class PropertiesValidator extends Validator<Map<String, Map<?, ?>>> {
       for (Map.Entry<?, ?> entry : map.entrySet()) {
         Object key = entry.getKey();
         JsonSchemaValidator jsonSchema = jsonSchemas.get(key.toString());
-        if (jsonSchema == null && !additionalProperties) {
+        // An unknown property that is null is accepted: clients may send unset fields as null
+        if (jsonSchema == null && !additionalProperties && entry.getValue() != null) {
           errs.add("Unknown field '" + key + "' in object : " + Utils.toJSONString(o));
           return false;
         }

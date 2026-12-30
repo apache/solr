@@ -1,6 +1,7 @@
 title: >
   V2 APIs reject unknown properties in JSON request bodies with status 400 instead of ignoring them.
-  Unknown properties that are null are still ignored.
+  Unknown properties that are null are still ignored. Request bodies that are not valid JSON,
+  or have a value of the wrong type, also return status 400 instead of 500.
 type: fixed
 authors:
   - name: Andrzej Białecki

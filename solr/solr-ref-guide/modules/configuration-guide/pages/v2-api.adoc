@@ -33,7 +33,7 @@ The v2 API also supports HTTP methods GET and DELETE where appropriate.
 == Unknown Properties
 
 Most v2 requests fail with status 400 if their JSON body has a property that the API doesn't know, such as a misspelled one.
-The error message names the property and lists the known ones.
+The error message names the property.
 Unknown properties that are null are ignored, except where the documentation of an API says otherwise.
 APIs that accept arbitrary names, such as those that set several properties at once, are not affected.
 Neither are update and query requests, and the commands that change the configuration or security settings of Solr.

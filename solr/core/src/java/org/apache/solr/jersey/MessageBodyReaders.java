@@ -17,9 +17,8 @@
 
 package org.apache.solr.jersey;
 
-import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.container.ContainerRequestContext;
@@ -50,13 +49,14 @@ public class MessageBodyReaders {
    * @see UnknownPropertyHandler
    */
   @Provider
-  @Consumes(MediaType.APPLICATION_JSON)
+  // All types: the reader that this one delegates to decides which of them are JSON, e.g.
+  // "text/json". No other reader is registered for JSON request bodies.
+  @Consumes(MediaType.WILDCARD)
   public static class CachingJsonMessageBodyReader extends CachingDelegatingMessageBodyReader
       implements MessageBodyReader<Object> {
     @Override
     public MessageBodyReader<Object> getDelegate() {
-      return new JacksonJsonProvider(REQUEST_MAPPER)
-          .configure(JsonParser.Feature.ALLOW_COMMENTS, true);
+      return new JacksonJsonProvider(REQUEST_MAPPER);
     }
 
     @Override
@@ -70,8 +70,8 @@ public class MessageBodyReaders {
         throws IOException, WebApplicationException {
       try {
         return super.readFrom(type, genericType, annotations, mediaType, httpHeaders, entityStream);
-      } catch (UnrecognizedPropertyException e) {
-        throw UnknownPropertyHandler.toBadRequest(e, "the request body");
+      } catch (JsonProcessingException e) {
+        throw UnknownPropertyHandler.toSolrException(e, "the request body");
       }
     }
   }

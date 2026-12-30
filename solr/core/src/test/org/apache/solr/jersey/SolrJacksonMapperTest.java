@@ -102,6 +102,12 @@ public class SolrJacksonMapperTest extends SolrTestCaseJ4 {
   }
 
   @Test
+  public void testCommentsAreAccepted() throws Exception {
+    assertEquals(
+        1, SolrJacksonMapper.getObjectMapper().readTree("{/* note */ \"a\":1}").get("a").asInt());
+  }
+
+  @Test
   public void testSegmentAgeRoundTripsThroughConvertValue() {
     final ObjectMapper mapper = SolrJacksonMapper.getObjectMapper();
     for (String age : new String[] {"2026-12-25T14:20:06.123Z", "2026-12-25T14:20:06Z"}) {

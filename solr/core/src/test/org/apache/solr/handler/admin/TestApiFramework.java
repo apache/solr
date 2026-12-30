@@ -23,12 +23,16 @@ import static org.apache.solr.common.params.CommonParams.COLLECTIONS_HANDLER_PAT
 import static org.apache.solr.common.params.CommonParams.CONFIGSETS_HANDLER_PATH;
 import static org.apache.solr.common.params.CommonParams.CORES_HANDLER_PATH;
 import static org.apache.solr.common.util.ValidatingJsonMap.NOT_NULL;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.annotation.JsonAnySetter;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.file.Path;
@@ -39,6 +43,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.api.AnnotatedApi;
 import org.apache.solr.api.Api;
 import org.apache.solr.api.ApiBag;
 import org.apache.solr.api.Command;
@@ -176,57 +181,74 @@ public class TestApiFramework extends SolrTestCaseJ4 {
                     "/count",
                     "{\"one\":{" + foo + "}, \"two\":{" + foo + ", \"fils\":1}}"));
     assertEquals(400, e.code());
-    assertEquals(
-        "Unknown property 'fils' in 'two': known properties are 'files', 'name', 'version'",
-        e.getMessage());
+    assertThat(e.getMessage(), containsString("Unknown field 'fils'"));
     assertEquals(0, api.calls);
 
-    post(apiBag, "/count", "{\"one\":{" + foo + "}, \"two\":{" + foo + ", \"fils\":null}}");
-    assertEquals(2, api.calls);
-
-    // the request body is the payload
+    // the schema accepts this value, but it's too large for the Integer that it is read into
     e =
-        expectThrows(
-            SolrException.class, () -> post(apiBag, "/path1", "{" + foo + ", \"fils\":1}"));
-    assertEquals(400, e.code());
-    assertTrue(
-        e.getMessage(), e.getMessage().startsWith("Unknown property 'fils' in the request body"));
-  }
-
-  public void testPluginConfigIsKnown() {
-    final ApiBag apiBag = new ApiBag(false);
-    apiBag.registerObject(new PluginApi());
-    post(apiBag, "/plugin", "{\"add\":{\"name\":\"p\", \"class\":\"c\", \"config\":{\"a\":1}}}");
-    final SolrException e =
         expectThrows(
             SolrException.class,
             () ->
                 post(
                     apiBag,
-                    "/plugin",
-                    "{\"add\":{\"name\":\"p\", \"class\":\"c\", \"confg\":{\"a\":1}}}"));
-    assertEquals(
-        "Unknown property 'confg' in 'add': known properties are"
-            + " 'class', 'config', 'name', 'path-prefix', 'version'",
-        e.getMessage());
-  }
+                    "/count",
+                    "{\"one\":{" + foo + "}, \"three\":{\"count\":99999999999}}"));
+    assertEquals(400, e.code());
+    assertThat(e.getMessage(), startsWith("Invalid value of 'count' in 'three': "));
+    assertEquals(0, api.calls);
 
-  @EndPoint(method = POST, path = "/plugin", permission = PermissionNameProvider.Name.ALL)
-  public static class PluginApi {
-    @Command(name = "add")
-    public void add(PayloadObj<PluginMeta> payload) {
-      assertEquals("p", payload.get().name);
-      assertTrue(payload.getDataMap().get("config") instanceof Map);
+    post(apiBag, "/count", "{\"one\":{" + foo + "}, \"two\":{" + foo + ", \"fils\":null}}");
+    assertEquals(2, api.calls);
+
+    // the request body is the payload, which no schema describes
+    for (String path : List.of("/path1", "/path3")) {
+      e = expectThrows(SolrException.class, () -> post(apiBag, path, "{" + foo + ", \"fils\":1}"));
+      assertEquals(400, e.code());
+      assertEquals(
+          "Unknown property 'fils' in the request body:"
+              + " known properties are 'files', 'name', 'version'",
+          e.getMessage());
+      assertEquals("a", post(apiBag, path, "{" + foo + "}").getValues()._getStr("payload/name"));
     }
   }
 
-  private static void post(ApiBag apiBag, String path, String body) {
-    v2ApiInvoke(
-        apiBag,
-        path,
-        "POST",
-        new ModifiableSolrParams(),
-        new ByteArrayInputStream(body.getBytes(UTF_8)));
+  public void testSpecAllowsAdditionalPropertiesOnlyWhereAccepted() {
+    final ValidatingJsonMap spec = AnnotatedApi.getApis(new CountingApi()).get(0).getSpec();
+    assertEquals(false, Utils.getObjectByPath(spec, false, "/commands/one/additionalProperties"));
+    assertEquals(true, Utils.getObjectByPath(spec, false, "/commands/map1/additionalProperties"));
+  }
+
+  /** A Map payload is the parsed command data for one parameter, and read by Jackson for three. */
+  public void testMapPayload() {
+    final ApiBag apiBag = new ApiBag(false);
+    apiBag.registerObject(new CountingApi());
+    final SolrQueryResponse rsp =
+        post(apiBag, "/count", "{\"map1\":{\"count\":5}, \"map3\":{\"count\":5}}");
+    assertEquals(Long.class, rsp.getValues().get("map1"));
+    assertEquals(Integer.class, rsp.getValues().get("map3"));
+  }
+
+  public void testPayloadClassCanDeclareOtherProperties() {
+    final ApiBag apiBag = new ApiBag(false);
+    apiBag.registerObject(new C());
+
+    // PluginMeta names 'config' as a property that it reads from the raw data
+    post(apiBag, "/plugin", "{\"name\":\"p\", \"class\":\"c\", \"config\":{\"a\":1}}");
+    final SolrException e =
+        expectThrows(
+            SolrException.class,
+            () ->
+                post(apiBag, "/plugin", "{\"name\":\"p\", \"class\":\"c\", \"confg\":{\"a\":1}}"));
+    assertEquals(400, e.code());
+    assertEquals(
+        "Unknown property 'confg' in the request body: known properties are"
+            + " 'class', 'config', 'name', 'path-prefix', 'version'",
+        e.getMessage());
+
+    assertEquals(
+        Map.of("a", 1, "b", "x"),
+        post(apiBag, "/open", "{\"name\":\"p\", \"a\":1, \"b\":\"x\"}").getValues().get("other"));
+    post(apiBag, "/lenient", "{\"name\":\"p\", \"a\":1}");
   }
 
   @EndPoint(method = POST, path = "/count", permission = PermissionNameProvider.Name.ALL)
@@ -242,12 +264,78 @@ public class TestApiFramework extends SolrTestCaseJ4 {
     public void two(SolrQueryRequest req, SolrQueryResponse rsp, FooVersion payload) {
       calls++;
     }
+
+    @Command(name = "three")
+    public void three(PayloadObj<Counted> payload) {
+      calls++;
+    }
+
+    @Command(name = "map1")
+    public void map1(PayloadObj<Map<String, Object>> payload) {
+      payload.getResponse().add("map1", payload.get().get("count").getClass());
+    }
+
+    @Command(name = "map3")
+    public void map3(
+        SolrQueryRequest req, SolrQueryResponse rsp, PayloadObj<Map<String, Object>> payload) {
+      rsp.add("map3", payload.get().get("count").getClass());
+    }
+  }
+
+  public static class Counted implements ReflectMapWriter {
+    @JsonProperty public Integer count;
+  }
+
+  /** Collects the properties that it doesn't declare. */
+  public static class Open implements ReflectMapWriter {
+    @JsonProperty public String name;
+
+    final Map<String, Object> other = new HashMap<>();
+
+    @JsonAnySetter
+    public void set(String name, Object value) {
+      other.put(name, value);
+    }
+  }
+
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public static class Lenient implements ReflectMapWriter {
+    @JsonProperty public String name;
+  }
+
+  private static SolrQueryResponse post(ApiBag apiBag, String path, String body) {
+    return v2ApiInvoke(
+        apiBag,
+        path,
+        "POST",
+        new ModifiableSolrParams(),
+        new ByteArrayInputStream(body.getBytes(UTF_8)));
   }
 
   public static class C {
     @EndPoint(path = "/path1", method = POST, permission = PermissionNameProvider.Name.ALL)
     public void m1(PayloadObj<FooVersion> add) {
       add.getResponse().add("payload", add.get());
+    }
+
+    @EndPoint(path = "/path3", method = POST, permission = PermissionNameProvider.Name.ALL)
+    public void m3(SolrQueryRequest req, SolrQueryResponse rsp, FooVersion add) {
+      rsp.add("payload", add);
+    }
+
+    @EndPoint(path = "/plugin", method = POST, permission = PermissionNameProvider.Name.ALL)
+    public void plugin(PayloadObj<PluginMeta> add) {
+      assertEquals("p", add.get().name);
+    }
+
+    @EndPoint(path = "/open", method = POST, permission = PermissionNameProvider.Name.ALL)
+    public void open(PayloadObj<Open> add) {
+      add.getResponse().add("other", add.get().other);
+    }
+
+    @EndPoint(path = "/lenient", method = POST, permission = PermissionNameProvider.Name.ALL)
+    public void lenient(SolrQueryRequest req, SolrQueryResponse rsp, PayloadObj<Lenient> add) {
+      assertEquals("p", add.get().name);
     }
   }
 

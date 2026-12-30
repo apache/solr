@@ -18,11 +18,13 @@
 package org.apache.solr.jersey;
 
 import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.deser.DeserializationProblemHandler;
+import com.fasterxml.jackson.databind.exc.InvalidDefinitionException;
 import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -53,9 +55,12 @@ public class UnknownPropertyHandler extends DeserializationProblemHandler {
     if (deserializer != null && deserializer.getKnownPropertyNames() != null) {
       known.addAll(deserializer.getKnownPropertyNames());
     }
-    // Properties that are explicitly ignored by Jackson are valid too, but read by other means
+    // Properties that the class has Jackson ignore are valid too, but read by other means
     final Class<?> type = beanOrClass instanceof Class<?> c ? c : beanOrClass.getClass();
-    final var ignorals = ctxt.getConfig().getDefaultPropertyIgnorals(type);
+    final var config = ctxt.getConfig();
+    final var ignorals =
+        config.getDefaultPropertyIgnorals(
+            type, config.introspectClassAnnotations(type).getClassInfo());
     if (ignorals != null) {
       known.addAll(ignorals.getIgnored());
     }
@@ -63,11 +68,32 @@ public class UnknownPropertyHandler extends DeserializationProblemHandler {
   }
 
   /**
-   * Converts the exception thrown for an unknown property to a "bad request" that names it.
+   * Converts an error in the JSON of a request to a "bad request" that says what is wrong.
    *
    * @param where what was being read, e.g. the name of a command
    */
-  public static SolrException toBadRequest(UnrecognizedPropertyException e, String where) {
+  public static SolrException toSolrException(JsonProcessingException e, String where) {
+    if (e instanceof InvalidDefinitionException) {
+      // The class that the request is read into is at fault, not the request
+      return new SolrException(SolrException.ErrorCode.SERVER_ERROR, e);
+    }
+    final String message;
+    if (e instanceof UnrecognizedPropertyException unknown) {
+      message = describeUnknownProperty(unknown, where);
+    } else if (e instanceof JsonMappingException mapping) {
+      message =
+          (mapping.getPath().isEmpty()
+                  ? "Invalid content in " + where
+                  : "Invalid value of '" + describePath(mapping) + "' in " + where)
+              + ": "
+              + e.getOriginalMessage();
+    } else {
+      message = "Invalid JSON in " + where + ": " + e.getOriginalMessage();
+    }
+    return new SolrException(SolrException.ErrorCode.BAD_REQUEST, message, e);
+  }
+
+  private static String describeUnknownProperty(UnrecognizedPropertyException e, String where) {
     final StringBuilder message =
         new StringBuilder("Unknown property '")
             .append(describePath(e))
@@ -83,7 +109,7 @@ public class UnknownPropertyHandler extends DeserializationProblemHandler {
                   .sorted()
                   .collect(Collectors.joining(", ")));
     }
-    return new SolrException(SolrException.ErrorCode.BAD_REQUEST, message.toString(), e);
+    return message.toString();
   }
 
   /** Returns the full path of the property, e.g. {@code router.feild} or {@code [1].levl}. */

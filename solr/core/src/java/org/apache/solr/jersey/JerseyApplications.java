@@ -26,7 +26,6 @@ import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.schema.IndexSchema;
 import org.glassfish.hk2.utilities.binding.AbstractBinder;
-import org.glassfish.jersey.jackson.internal.jackson.jaxrs.json.JacksonJsonProvider;
 import org.glassfish.jersey.process.internal.RequestScoped;
 import org.glassfish.jersey.server.ResourceConfig;
 
@@ -46,7 +45,7 @@ public class JerseyApplications {
       // Request and response serialization/deserialization
       // TODO: could these be singletons to save per-request object creations?
       register(MessageBodyReaders.CachingJsonMessageBodyReader.class, 1);
-      register(JacksonJsonProvider.class, 2);
+      register(MessageBodyWriters.JsonMessageBodyWriter.class, 2);
       register(MessageBodyWriters.JavabinMessageBodyWriter.class, 5);
       register(MessageBodyWriters.XmlMessageBodyWriter.class, 5);
       register(MessageBodyWriters.CsvMessageBodyWriter.class, 5);

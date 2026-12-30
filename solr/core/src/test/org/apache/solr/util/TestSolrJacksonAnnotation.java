@@ -17,7 +17,11 @@
 
 package org.apache.solr.util;
 
+import com.fasterxml.jackson.annotation.JsonAnySetter;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.apache.solr.SolrTestCase;
@@ -71,6 +75,62 @@ public class TestSolrJacksonAnnotation extends SolrTestCase {
     m.put("friendlyIntFld", "another String");
     errs = validator.validateJson(m);
     assertTrue(errs.get(0).contains("Value is not valid"));
+  }
+
+  public void testSchemaAllowsAdditionalPropertiesOnlyWhereAccepted() {
+    Map<String, Object> schema = JsonSchemaCreator.getSchema(Sub.class);
+    assertEquals(false, schema.get("additionalProperties"));
+    assertEquals(
+        "inherited fields are described",
+        "string",
+        Utils.getObjectByPath(schema, true, "/properties/field/type"));
+    assertEquals(Map.of(), Utils.getObjectByPath(schema, false, "/properties/raw"));
+
+    JsonSchemaValidator validator = new JsonSchemaValidator(schema);
+    assertNull(
+        validator.validateJson(
+            Utils.fromJSONString("{friendlyName:n, field:a, sub:b, raw:{x:1}}")));
+    assertNull(validator.validateJson(Utils.fromJSONString("{friendlyName:a, other:null}")));
+    List<String> errs = validator.validateJson(Utils.fromJSONString("{friendlyName:a, other:1}"));
+    assertTrue(errs.toString(), errs.get(0).contains("Unknown field 'other'"));
+
+    assertEquals(true, JsonSchemaCreator.getSchema(Lenient.class).get("additionalProperties"));
+    assertEquals(true, JsonSchemaCreator.getSchema(Collecting.class).get("additionalProperties"));
+    assertEquals(true, JsonSchemaCreator.getSchema(Object.class).get("additionalProperties"));
+  }
+
+  public void testInspectorHonorsIgnoredPropertiesAndAnySetter() throws Exception {
+    ObjectMapper mapper = SolrJacksonAnnotationInspector.createObjectMapper();
+    assertEquals("b", mapper.readValue("{\"sub\":\"b\", \"raw\":{\"x\":1}}", Sub.class).sub);
+    expectThrows(
+        UnrecognizedPropertyException.class,
+        () -> mapper.readValue("{\"sub\":\"b\", \"other\":1}", Sub.class));
+    mapper.readValue("{\"field\":\"a\", \"other\":1}", Lenient.class);
+    assertEquals(
+        Map.of("other", 1),
+        mapper.readValue("{\"field\":\"a\", \"other\":1}", Collecting.class).others);
+  }
+
+  /** Names a property that it reads by other means. */
+  @JsonIgnoreProperties("raw")
+  public static class Sub extends TestObj {
+    @JsonProperty public String sub;
+  }
+
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public static class Lenient {
+    @JsonProperty public String field;
+  }
+
+  public static class Collecting {
+    @JsonProperty public String field;
+
+    final Map<String, Object> others = new HashMap<>();
+
+    @JsonAnySetter
+    public void set(String name, Object value) {
+      others.put(name, value);
+    }
   }
 
   public static class TestObj {

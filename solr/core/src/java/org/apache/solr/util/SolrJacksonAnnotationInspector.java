@@ -17,10 +17,13 @@
 
 package org.apache.solr.util;
 
+import com.fasterxml.jackson.annotation.JsonAnySetter;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.Version;
 import com.fasterxml.jackson.databind.AnnotationIntrospector;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyName;
+import com.fasterxml.jackson.databind.cfg.MapperConfig;
 import com.fasterxml.jackson.databind.introspect.Annotated;
 import com.fasterxml.jackson.databind.introspect.AnnotatedField;
 import com.fasterxml.jackson.databind.introspect.AnnotatedMember;
@@ -30,7 +33,8 @@ import org.apache.solr.common.annotation.JsonProperty;
 
 /**
  * this class provides a mapping between Solr's {@link JsonProperty} annotation to a corresponding
- * annotation in jackson see SOLR-13841 for more details
+ * annotation in jackson see SOLR-13841 for more details. Of Jackson's own annotations, only {@link
+ * JsonIgnoreProperties} and {@link JsonAnySetter} are supported.
  *
  * <blockquote>
  *
@@ -88,6 +92,25 @@ public class SolrJacksonAnnotationInspector extends AnnotationIntrospector {
   @Override
   public PropertyName findNameForDeserialization(Annotated a) {
     return findNameForSerialization(a);
+  }
+
+  /**
+   * Honors Jackson's {@link JsonIgnoreProperties}, so that a class can name the properties that it
+   * reads by other means, or accept all unknown properties.
+   */
+  @Override
+  public JsonIgnoreProperties.Value findPropertyIgnoralByName(MapperConfig<?> config, Annotated a) {
+    JsonIgnoreProperties ignored = a.getAnnotation(JsonIgnoreProperties.class);
+    return ignored == null
+        ? JsonIgnoreProperties.Value.empty()
+        : JsonIgnoreProperties.Value.from(ignored);
+  }
+
+  /** Honors Jackson's {@link JsonAnySetter}, so that a class can collect unknown properties. */
+  @Override
+  public Boolean hasAnySetter(Annotated a) {
+    JsonAnySetter anySetter = a.getAnnotation(JsonAnySetter.class);
+    return anySetter == null ? null : anySetter.enabled();
   }
 
   public static ObjectMapper createObjectMapper() {
