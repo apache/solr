@@ -178,6 +178,7 @@ public class JettyMetricsBridgePrototypeTest extends SolrTestCaseJ4 {
       container.load();
       try (var logs = LogListener.error(JettyMetricsHandlerBridge.class);
           var context = JettyMetricsHandlerBridge.initContext(malformed, container)) {
+        assertNotNull(context);
         var reader = container.getMetricManager().getPrometheusMetricReader("solr.jetty");
         var snapshots = reader.collect();
         assertTrue(
@@ -211,6 +212,7 @@ public class JettyMetricsBridgePrototypeTest extends SolrTestCaseJ4 {
         container.load();
         try (var logs = LogListener.error(JettyMetricsHandlerBridge.class);
             var context = JettyMetricsHandlerBridge.initContext(source, container)) {
+          assertNotNull(context);
           var reader = container.getMetricManager().getPrometheusMetricReader("solr.jetty");
           reader.collect();
           assertEquals(1, logs.getCount());
