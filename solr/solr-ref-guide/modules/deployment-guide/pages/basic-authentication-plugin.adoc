@@ -162,6 +162,11 @@ MultiAuth returns HTTP 401 for an `Authorization` header with an unsupported sch
 Legacy Basic authentication can treat a request with a different scheme as anonymous when `blockUnknown` is `false`.
 After migrating, omit the `Authorization` header for requests that should be treated as anonymous.
 
+For browser scripts, Solr announces `basic` as `xBasic` when the request includes `X-Requested-With: XMLHttpRequest` or `Sec-Fetch-Dest: empty`.
+Without either header, a `Basic` challenge can still trigger the browser's credentials prompt; for example, the fetch metadata header may be absent on non-loopback HTTP connections.
+Clients can send `X-Requested-With: XMLHttpRequest` where their environment permits it, or configure a MultiAuth scheme named `xBasic` without a separate `basic` scheme to suppress the `Basic` challenge.
+The single-Basic migration and rollback commands apply to a scheme named `basic`, not `xBasic`.
+
 == Editing Basic Authentication Plugin Configuration
 
 An Authentication API allows modifying user IDs and passwords.

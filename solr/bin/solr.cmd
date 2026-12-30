@@ -1205,25 +1205,38 @@ IF "%FG%"=="1" (
 goto done
 
 :run_auth
-REM Options parsing.
-REM Note: With the following technique of parsing, it is not possible
-REM       to have an option without a value.
+REM Forward each argument separately so flags do not consume the next option.
 set "AUTH_PARAMS=%1"
-set "option="
-for %%a in (%*) do (
-   if not defined option (
-      set arg=%%a
-      if "!arg:~0,1!" equ "-" set "option=!arg!"
-   ) else (
-      set "option!option!=%%a"
-      if "!option!" equ "--solr-home" set "SOLR_HOME=%%a"
-      if "!option!" equ "--server-dir" set "SOLR_SERVER_DIR=%%a"
-      if not "!option!" equ "--solr-home" if not "!option!" equ "--server-dir" (
-        set "AUTH_PARAMS=!AUTH_PARAMS! !option! %%a"
-      )
-      set "option="
-   )
+shift
+:parse_auth_args
+IF "%~1"=="" goto run_auth_command
+IF "%~1"=="--solr-home" goto auth_set_solr_home
+IF "%~1"=="--server-dir" goto auth_set_server_dir
+set "AUTH_PARAMS=!AUTH_PARAMS! %1"
+shift
+goto parse_auth_args
+
+:auth_set_solr_home
+IF "%~2"=="" (
+  set "SCRIPT_ERROR=Missing value for --solr-home"
+  goto err
 )
+set "SOLR_HOME=%~2"
+shift
+shift
+goto parse_auth_args
+
+:auth_set_server_dir
+IF "%~2"=="" (
+  set "SCRIPT_ERROR=Missing value for --server-dir"
+  goto err
+)
+set "SOLR_SERVER_DIR=%~2"
+shift
+shift
+goto parse_auth_args
+
+:run_auth_command
 IF "%SOLR_SERVER_DIR%"=="" set "SOLR_SERVER_DIR=%DEFAULT_SERVER_DIR%"
 IF NOT EXIST "%SOLR_SERVER_DIR%" (
   set "SCRIPT_ERROR=Solr server directory %SOLR_SERVER_DIR% not found!"

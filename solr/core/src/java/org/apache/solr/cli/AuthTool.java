@@ -100,6 +100,15 @@ public class AuthTool extends ToolBase {
   private static final Option CONFIRM_UPGRADED_OPTION =
       Option.builder().longOpt("confirm-upgraded").desc(CONFIRM_UPGRADED_DESCRIPTION).get();
 
+  private static final String ACCEPT_NON_BASIC_REJECTION_DESCRIPTION =
+      "Accept that non-Basic Authorization headers are rejected after migration when blockUnknown is false.";
+
+  private static final Option ACCEPT_NON_BASIC_REJECTION_OPTION =
+      Option.builder()
+          .longOpt("accept-non-basic-rejection")
+          .desc(ACCEPT_NON_BASIC_REJECTION_DESCRIPTION)
+          .get();
+
   private static final Option TYPE_OPTION =
       Option.builder()
           .longOpt("type")
@@ -172,7 +181,8 @@ public class AuthTool extends ToolBase {
       String authConfDir,
       boolean zkHostSpecified,
       String zkHost,
-      boolean confirmUpgraded) {}
+      boolean confirmUpgraded,
+      boolean acceptNonBasicRejection) {}
 
   // --- picocli fields ---
 
@@ -187,6 +197,11 @@ public class AuthTool extends ToolBase {
       names = {"--confirm-upgraded"},
       description = CONFIRM_UPGRADED_DESCRIPTION)
   private boolean confirmUpgraded;
+
+  @picocli.CommandLine.Option(
+      names = {"--accept-non-basic-rejection"},
+      description = ACCEPT_NON_BASIC_REJECTION_DESCRIPTION)
+  private boolean acceptNonBasicRejection;
 
   @picocli.CommandLine.Option(
       names = {"--type"},
@@ -258,7 +273,7 @@ public class AuthTool extends ToolBase {
       bin/solr auth enable [--type basicAuth] --credentials user:pass [--block-unknown <true|false>] [--update-include-file-only <true|false>] [-v]
       bin/solr auth enable [--type basicAuth] --prompt <true|false> [--block-unknown <true|false>] [--update-include-file-only <true|false>] [-v]
       bin/solr auth disable [--update-include-file-only <true|false>] [-v]
-      bin/solr auth migrate --confirm-upgraded --zk-host <HOST> [-v]
+      bin/solr auth migrate --confirm-upgraded --zk-host <HOST> [--accept-non-basic-rejection] [-v]
       bin/solr auth rollback --zk-host <HOST> [-v]
     """;
   }
@@ -281,6 +296,7 @@ public class AuthTool extends ToolBase {
     return super.getOptions()
         .addOption(TYPE_OPTION)
         .addOption(CONFIRM_UPGRADED_OPTION)
+        .addOption(ACCEPT_NON_BASIC_REJECTION_OPTION)
         .addOption(PROMPT_OPTION)
         .addOption(BLOCK_UNKNOWN_OPTION)
         .addOption(SOLR_INCLUDE_FILE_OPTION)
@@ -457,11 +473,17 @@ public class AuthTool extends ToolBase {
       return;
     }
     try (SolrZkClient zkClient = zkClient(params.zkHost())) {
-      echo(convertBasicAuth(zkClient, rollback));
+      echo(convertBasicAuth(zkClient, rollback, params.acceptNonBasicRejection()));
     }
   }
 
   static String convertBasicAuth(SolrZkClient zkClient, boolean rollback)
+      throws KeeperException, InterruptedException {
+    return convertBasicAuth(zkClient, rollback, false);
+  }
+
+  static String convertBasicAuth(
+      SolrZkClient zkClient, boolean rollback, boolean acceptNonBasicRejection)
       throws KeeperException, InterruptedException {
     var stat = new Stat();
     byte[] existing;
@@ -486,6 +508,13 @@ public class AuthTool extends ToolBase {
       } catch (IllegalArgumentException e) {
         return status + " auth rollback is unavailable. " + e.getMessage();
       }
+    }
+
+    if (!rollback && allowsAnonymousRequests(existing) && !acceptNonBasicRejection) {
+      throw new IllegalArgumentException(
+          "Migration changes blockUnknown=false behavior: non-Basic Authorization headers"
+              + " will be rejected with HTTP 401 instead of treated as anonymous. Review clients"
+              + " and pass --accept-non-basic-rejection to proceed.");
     }
 
     var operations = new ArrayList<CuratorOpBuilder>();
@@ -1020,7 +1049,8 @@ public class AuthTool extends ToolBase {
               cli.getOptionValue(AUTH_CONF_DIR_OPTION),
               cli.hasOption(CommonCLIOptions.ZK_HOST_OPTION),
               zkHost,
-              cli.hasOption(CONFIRM_UPGRADED_OPTION));
+              cli.hasOption(CONFIRM_UPGRADED_OPTION),
+              cli.hasOption(ACCEPT_NON_BASIC_REJECTION_OPTION));
       handleCommand(cli.getArgs()[0], params);
     } else {
       throw new IllegalStateException("Only type=basicAuth supported at the moment.");
@@ -1057,7 +1087,8 @@ public class AuthTool extends ToolBase {
             authConfDir,
             zkOpts.zkHost != null || zkOpts.solrConnection != null,
             zkHost,
-            confirmUpgraded);
+            confirmUpgraded,
+            acceptNonBasicRejection);
     handleCommand(authCommand, params);
     return 0;
   }

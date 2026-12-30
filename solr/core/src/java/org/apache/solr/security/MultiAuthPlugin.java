@@ -63,6 +63,7 @@ public class MultiAuthPlugin extends AuthenticationPlugin
   private static final String UNKNOWN_SCHEME = "";
 
   private final Map<String, AuthenticationPlugin> pluginMap = new LinkedHashMap<>();
+  private final Map<String, String> schemePluginClasses = new LinkedHashMap<>();
   private List<String> challenges = List.of();
   private List<String> browserChallenges = List.of();
   private final Map<String, String> realms = new LinkedHashMap<>();
@@ -120,6 +121,24 @@ public class MultiAuthPlugin extends AuthenticationPlugin
         && schemes.getFirst() instanceof Map<?, ?> scheme
         && scheme.get(PROPERTY_SCHEME) instanceof String name
         && BASIC_SCHEME.equalsIgnoreCase(name);
+  }
+
+  /** Refuse to route an edit through scheme plugins from a different configuration. */
+  static void requireCurrentSchemePlugins(Map<String, String> loaded, Map<String, Object> config) {
+    Map<String, String> current = new LinkedHashMap<>();
+    if (config.get(PROPERTY_SCHEMES) instanceof List<?> schemes) {
+      for (Object entry : schemes) {
+        if (!(entry instanceof Map<?, ?> scheme)
+            || !(scheme.get(PROPERTY_SCHEME) instanceof String name)
+            || !(scheme.get("class") instanceof String className)) {
+          throw new SolrException(ErrorCode.CONFLICT, "Security schemes changed. Retry the request.");
+        }
+        current.put(name.toLowerCase(Locale.ROOT), className);
+      }
+    }
+    if (!loaded.equals(current)) {
+      throw new SolrException(ErrorCode.CONFLICT, "Security schemes changed. Retry the request.");
+    }
   }
 
   static Map<String, Object> schemeEditData(CommandOperation command, boolean legacyBasic) {
@@ -200,6 +219,7 @@ public class MultiAuthPlugin extends AuthenticationPlugin
     }
     pluginForScheme.init(schemeConfig);
     pluginMap.put(scheme.toLowerCase(Locale.ROOT), pluginForScheme);
+    schemePluginClasses.put(scheme.toLowerCase(Locale.ROOT), clazz);
 
     if (allowsUnknown == null) {
       if (!Boolean.parseBoolean(String.valueOf(schemeConfig.getOrDefault("blockUnknown", true)))) {
@@ -352,6 +372,7 @@ public class MultiAuthPlugin extends AuthenticationPlugin
 
   @Override
   public Map<String, Object> edit(Map<String, Object> latestConf, List<CommandOperation> commands) {
+    requireCurrentSchemePlugins(schemePluginClasses, latestConf);
     boolean madeChanges = false;
     boolean legacyBasic =
         pluginMap.get(BASIC_SCHEME) instanceof BasicAuthPlugin && hasSingleBasicScheme(latestConf);

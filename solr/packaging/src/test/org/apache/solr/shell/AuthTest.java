@@ -91,4 +91,19 @@ public class AuthTest extends SolrCatsTestCase {
     http("/api/collections").assertContains("\"status\":0");
     run("solr stop --all");
   }
+
+  @Test
+  public void migrateAcceptsFlagAndZkHostInEitherOrder() {
+    run("solr start");
+    run("solr auth enable --type basicAuth --credentials name:password -z localhost:${ZK_PORT}");
+    run("solr auth rollback --zk-host localhost:${ZK_PORT}")
+        .assertContains("Converted the current security configuration to legacy Basic");
+    run("solr auth migrate --confirm-upgraded --zk-host localhost:${ZK_PORT}")
+        .assertContains("Migrated security.json to MultiAuth format version 2");
+    run("solr auth rollback --zk-host localhost:${ZK_PORT}");
+    run("solr auth migrate --zk-host localhost:${ZK_PORT} --confirm-upgraded")
+        .assertContains("Migrated security.json to MultiAuth format version 2");
+    run("solr auth disable -z localhost:${ZK_PORT}");
+    run("solr stop --all");
+  }
 }

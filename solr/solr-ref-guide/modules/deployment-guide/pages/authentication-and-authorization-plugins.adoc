@@ -121,6 +121,7 @@ The ZooKeeper revision appears as `v` in a section's metadata, for example `{"v"
 === Migrating an Existing Basic Configuration
 
 For SolrCloud, keep the existing `security.json` in ZooKeeper while nodes are on different Solr versions.
+Upgrading the nodes does not automatically convert the configuration; migration is a separate operator action after the rolling upgrade.
 Before migrating, upgrade every node, including nodes without replicas.
 Use your deployment controls to prevent older binaries from starting or joining.
 Keep node membership and replica placement stable until you verify that every node has loaded the migrated configuration.
@@ -136,16 +137,19 @@ bin/solr auth migrate --confirm-upgraded --zk-host localhost:2181
 The command converts existing `BasicAuthPlugin` and `RuleBasedAuthorizationPlugin` configurations to one named `basic` scheme.
 It preserves credentials, role mappings, and permission order.
 It writes `formatVersion: 2` and updates both sections in one version-checked ZooKeeper write.
+The format marker identifies the configuration for these commands; it does not make older nodes capable of loading it.
 It checks that every live node advertises support for the new format and that every replica host is online.
 If state is unavailable for a named collection, wait for any create or delete operation to finish and retry.
 If the error persists, check whether ZooKeeper still has an entry for an abandoned collection and reconcile the entry through normal collection administration before retrying.
 ZooKeeper verifies the sampled live-node registrations when the command writes the configuration.
+These checks do not prevent a new node from joining during the write, and a node joining after the post-write check is not reported by that check.
 Use `--confirm-upgraded` only after the deployment controls above are in place.
 Those controls prevent older binaries from joining after the command reads membership.
 
-If the legacy configuration sets `blockUnknown: false`, the command prints a warning.
+If the legacy configuration sets `blockUnknown: false`, the command refuses to migrate without `--accept-non-basic-rejection`.
 Legacy Basic treats a request with a non-Basic `Authorization` header, such as `Bearer`, as anonymous; MultiAuth rejects it with HTTP 401.
 Check that clients of anonymous endpoints, such as load-balancer health checks, send no `Authorization` header before migrating.
+After reviewing those clients, repeat the migration with `--accept-non-basic-rejection` to acknowledge this change.
 Solr continues to read unversioned configurations.
 If the configuration already uses MultiAuth, migration leaves it intact and reports whether `auth rollback` can convert it.
 
