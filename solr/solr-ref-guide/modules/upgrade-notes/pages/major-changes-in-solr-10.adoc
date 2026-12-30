@@ -113,8 +113,8 @@ Existing legacy Basic configurations are migrated automatically.
 In SolrCloud, the last node to be upgraded converts `security.json` in ZooKeeper; convert it back with `bin/solr auth rollback` before a downgrade.
 In a user-managed cluster or standalone installation, each node converts the `security.json` in its `$SOLR_HOME` when it starts, keeping the original as `security.json.legacy`.
 After migration, authentication metrics are reported for both plugins.
-`solr_authentication_requests`, the request times and `solr_authentication_failures/missing_credentials` for requests without credentials carry `plugin_name="MultiAuthPlugin"`.
-The other outcome counters keep `plugin_name="BasicAuthPlugin"`.
+`solr_authentication_requests` and the request times carry `plugin_name="MultiAuthPlugin"`.
+The outcome counters, such as authenticated, pass-through and failed requests, keep `plugin_name="BasicAuthPlugin"`.
 Update dashboards and alerts that select on `BasicAuthPlugin` alone.
 See xref:deployment-guide:authentication-and-authorization-plugins.adoc#migrating-an-existing-basic-configuration[Migrating an Existing Basic Configuration].
 

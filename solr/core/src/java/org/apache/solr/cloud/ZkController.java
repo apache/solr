@@ -156,6 +156,9 @@ import org.slf4j.LoggerFactory;
  */
 public class ZkController implements Closeable {
 
+  /** Lets a node start below the lowest version in the cluster, to support a downgrade. */
+  public static final String DOWNGRADE_ENABLED_PROP = "solr.cloud.downgrade.enabled";
+
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
   static final int WAIT_DOWN_STATES_TIMEOUT_SECONDS = 60;
 
@@ -649,7 +652,7 @@ public class ZkController implements Closeable {
         log.warn(
             "Our Solr version {} is older than cluster version {}", ourVersion, clusterVersion);
 
-        if (EnvUtils.getPropertyAsBool("solr.cloud.downgrade.enabled", false)) {
+        if (EnvUtils.getPropertyAsBool(DOWNGRADE_ENABLED_PROP, false)) {
           return;
         }
 

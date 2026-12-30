@@ -27,11 +27,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import org.apache.solr.cloud.ZkController;
 import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.cloud.SolrZkClient.CuratorOpBuilder;
 import org.apache.solr.common.util.EnvUtils;
@@ -78,7 +80,7 @@ public final class BasicSecurityConfigMigration {
    */
   public static boolean migrateIfClusterReady(SolrZkClient zkClient)
       throws KeeperException, InterruptedException {
-    if (EnvUtils.getPropertyAsBool("solr.cloud.downgrade.enabled", false)) {
+    if (EnvUtils.getPropertyAsBool(ZkController.DOWNGRADE_ENABLED_PROP, false)) {
       return false;
     }
     for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
@@ -281,9 +283,7 @@ public final class BasicSecurityConfigMigration {
     if (Boolean.parseBoolean(String.valueOf(sections.config().get(PROPERTY_SKIP_MIGRATION)))) {
       return null;
     }
-    boolean current =
-        isConfigFormat(sections.formatVersion(), MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION);
-    if ((sections.isLegacyFormat() || current) && sections.hasMultiAuthPlugins()) {
+    if (sections.hasMultiAuthPlugins()) {
       return null;
     }
     if (!sections.isLegacyBasic()
@@ -297,6 +297,8 @@ public final class BasicSecurityConfigMigration {
     var authnScheme = new LinkedHashMap<String, Object>((Map<String, Object>) sections.authn());
     var authzScheme = new LinkedHashMap<String, Object>((Map<String, Object>) sections.authz());
     authnScheme.putIfAbsent(BasicAuthPlugin.PROPERTY_REALM, "solr");
+    // Permissions are shared by all schemes, so they stay on the wrapper.
+    Object permissions = authzScheme.remove("permissions");
     var migrated = new LinkedHashMap<String, Object>((Map<String, Object>) sections.config());
     migrated.put(
         MultiAuthPlugin.PROPERTY_FORMAT_VERSION, MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION);
@@ -304,8 +306,8 @@ public final class BasicSecurityConfigMigration {
         "authentication", wrapBasicScheme(authnScheme, MultiAuthPlugin.class, nextVersion));
     var authz =
         wrapBasicScheme(authzScheme, MultiAuthRuleBasedAuthorizationPlugin.class, nextVersion);
-    if (authzScheme.containsKey("permissions")) {
-      authz.put("permissions", authzScheme.remove("permissions"));
+    if (permissions != null) {
+      authz.put("permissions", permissions);
     }
     migrated.put("authorization", authz);
     return migrated;
@@ -331,12 +333,13 @@ public final class BasicSecurityConfigMigration {
           "Rollback requires a single-Basic MultiAuth configuration.");
     }
 
-    var authn = unwrapBasicScheme(sections.authn(), BasicAuthPlugin.class, false, nextVersion);
+    var authn = unwrapBasicScheme(sections.authn(), BasicAuthPlugin.class, Set.of(), nextVersion);
     var authz =
-        unwrapBasicScheme(sections.authz(), RuleBasedAuthorizationPlugin.class, true, nextVersion);
-    if (sections.authz().containsKey("permissions")) {
-      authz.put("permissions", sections.authz().get("permissions"));
-    }
+        unwrapBasicScheme(
+            sections.authz(),
+            RuleBasedAuthorizationPlugin.class,
+            Set.of("permissions"),
+            nextVersion);
     var rolledBack = new LinkedHashMap<String, Object>((Map<String, Object>) sections.config());
     rolledBack.remove(MultiAuthPlugin.PROPERTY_FORMAT_VERSION);
     rolledBack.put(PROPERTY_SKIP_MIGRATION, true);
@@ -345,29 +348,36 @@ public final class BasicSecurityConfigMigration {
     return rolledBack;
   }
 
+  /**
+   * The single Basic scheme of a MultiAuth section, unwrapped, with the wrapper's {@code
+   * sharedKeys} (such as authorization's {@code permissions}) carried over.
+   */
   @SuppressWarnings("unchecked")
   private static Map<String, Object> unwrapBasicScheme(
-      Map<?, ?> wrapper, Class<?> type, boolean authz, int nextVersion) {
-    var supportedKeys =
-        authz
-            ? Set.of("class", MultiAuthPlugin.PROPERTY_SCHEMES, "", "permissions")
-            : Set.of("class", MultiAuthPlugin.PROPERTY_SCHEMES, "");
-    if (!supportedKeys.containsAll(wrapper.keySet())
-        || !MultiAuthPlugin.hasSingleBasicScheme(wrapper)) {
-      throw new IllegalArgumentException(
-          "Rollback requires a single Basic scheme without additional wrapper settings.");
-    }
+      Map<?, ?> wrapper, Class<?> type, Set<String> sharedKeys, int nextVersion) {
+    var supportedKeys = new HashSet<String>(sharedKeys);
+    supportedKeys.addAll(List.of("class", MultiAuthPlugin.PROPERTY_SCHEMES, ""));
     var scheme =
-        (Map<String, Object>) ((List<?>) wrapper.get(MultiAuthPlugin.PROPERTY_SCHEMES)).getFirst();
-    if (!hasPlugin(scheme, type)
+        MultiAuthPlugin.hasSingleBasicScheme(wrapper)
+            ? (Map<String, Object>)
+                ((List<?>) wrapper.get(MultiAuthPlugin.PROPERTY_SCHEMES)).getFirst()
+            : null;
+    if (scheme == null
+        || !supportedKeys.containsAll(wrapper.keySet())
+        || !hasPlugin(scheme, type)
         || scheme.containsKey("")
-        || (authz && scheme.containsKey("permissions"))) {
+        || sharedKeys.stream().anyMatch(scheme::containsKey)) {
       throw new IllegalArgumentException(
           "Rollback requires a single Basic scheme without additional wrapper settings.");
     }
     var result = new LinkedHashMap<String, Object>(scheme);
     result.remove(MultiAuthPlugin.PROPERTY_SCHEME);
     result.put("", securitySectionRevision(wrapper.get(""), nextVersion));
+    for (String key : sharedKeys) {
+      if (wrapper.containsKey(key)) {
+        result.put(key, wrapper.get(key));
+      }
+    }
     return result;
   }
 

@@ -25,6 +25,8 @@ solrAdminApp.controller('LoginController',
         // Session variables set in app.js 401 interceptor
         var wwwAuthHeader = sessionStorage.getItem("auth.wwwAuthHeader");
         var authScheme = sessionStorage.getItem("auth.scheme");
+        // Scheme names are case-insensitive; MultiAuth sends them in lower case.
+        var canonicalSchemes = {basic: 'Basic', xbasic: 'Basic', bearer: 'Bearer', certificate: 'Certificate'};
         if (wwwAuthHeader) {
           // Parse www-authenticate header
           var wwwHeader = wwwAuthHeader.match(/(\w+)(\s+)?(.*)/);
@@ -41,14 +43,11 @@ solrAdminApp.controller('LoginController',
           }
           var realm = authParams['realm'];
           sessionStorage.setItem("auth.realm", realm);
-          // Scheme names are case-insensitive; MultiAuth sends them in lower case.
-          var canonicalSchemes = {basic: 'Basic', xbasic: 'Basic', bearer: 'Bearer', certificate: 'Certificate'};
           authScheme = canonicalSchemes[authScheme.toLowerCase()] || authScheme;
           sessionStorage.setItem("auth.scheme", authScheme);
         }
 
-        var supportedSchemes = ['Basic', 'Bearer', 'Certificate'];
-        $scope.authSchemeSupported = supportedSchemes.includes(authScheme);
+        $scope.authSchemeSupported = Object.values(canonicalSchemes).includes(authScheme);
 
         if (authScheme === 'Bearer') {
           // Check for OpenId redirect response
