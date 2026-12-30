@@ -75,6 +75,7 @@ Process & tooling:
 
 - `dev-docs/solr-source-code.adoc`, `git.adoc`, `IDEs.adoc`, `jvms.adoc` — build and dev environment
 - `dev-docs/writing-tests.adoc` — the test harnesses, how to choose one, lifecycle and randomization conventions
+- `dev-docs/solrj-client-executors.md` — `HttpJdkSolrClient` with platform and virtual threads: test findings, including a known document-loss bug
 - `dev-docs/ref-guide/` — ref-guide authoring (AsciiDoc syntax, Antora templates)
 - `dev-docs/dependency-upgrades.adoc`, `lucene-upgrade.md`, `working-between-major-versions.adoc` — upgrades and branch management
 - `dev-docs/releasing.adoc`, `changelog.adoc`, `asf-jenkins.adoc` — release and CI process
