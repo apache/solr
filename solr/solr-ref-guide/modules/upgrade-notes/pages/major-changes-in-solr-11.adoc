@@ -27,6 +27,18 @@ For example, if you are currently using Solr 10.1, you should review changes mad
 
 == API Changes
 
+=== V2 APIs reject unknown properties
+
+Most v2 requests now fail with status 400 if their JSON body has a property that Solr doesn't know, such as a misspelled one.
+Before, most v2 APIs ignored the property and returned success.
+Unknown properties that are null are still ignored, with the exceptions described in the xref:major-changes-in-solr-10.adoc[Solr 10 upgrade notes].
+See xref:configuration-guide:v2-api.adoc#unknown-properties[Unknown Properties] for the requests that are not affected.
+
+This also applies to the commands of cluster plugins and packages that use `@EndPoint` and read their payload into a class.
+If a request has several such commands and one has an unknown property, none of them are executed.
+
+Before upgrading, check that your scripts and clients don't send properties that Solr ignored.
+
 === V2 alias and collection snapshot responses
 
 `GET /api/aliases` now returns an object for each alias, containing its `name`, a `collections` array, and a `properties` map.

@@ -102,6 +102,36 @@ public class V2ApiIntegrationTest extends SolrCloudTestCase {
     testException(new JsonMapResponseParser(), 400, badRequestPath, payload);
   }
 
+  private void assertRejected(String path, String payload, String expectedMessage) {
+    final var request =
+        new V2Request.Builder(path)
+            .withMethod(SolrRequest.METHOD.POST)
+            .withPayload(payload)
+            .build();
+    final var e =
+        expectThrows(RemoteSolrException.class, () -> request.process(cluster.getSolrClient()));
+    assertRSECodeAndMessage(e, 400, expectedMessage);
+  }
+
+  @Test
+  public void testUnknownPropertiesAreRejected() throws Exception {
+    assertRejected(
+        "/collections",
+        "{\"name\":\"unknownProps\", \"config\":\"conf1\", \"numShards\":1, \"replicationFactr\":2}",
+        "Unknown property 'replicationFactr' in the request body");
+    assertRejected(
+        "/collections",
+        "{\"name\":\"unknownProps\", \"config\":\"conf1\", \"numShards\":1, \"router\":{\"feild\":\"id\"}}",
+        "Unknown property 'router.feild' in the request body");
+    assertFalse(
+        CollectionAdminRequest.listCollections(cluster.getSolrClient()).contains("unknownProps"));
+
+    assertRejected(
+        "/cluster",
+        "{\"set-ratelimiter\":{\"enabled\":false, \"allowedRequets\":5}}",
+        "Unknown property 'allowedRequets' in 'set-ratelimiter'");
+  }
+
   @Test
   public void testIntrospect() throws Exception {
     ModifiableSolrParams params = new ModifiableSolrParams();

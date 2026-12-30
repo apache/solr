@@ -140,6 +140,8 @@ Don't use `_` in an `operationId` otherwise.
 Many Solr APIs have a request body that is fully dynamic or open-ended, with users able to specify any property name and value.
 In these cases, the request-body should be represented in JAX-RS by using a map: typically a `Map<String,Object>`.
 
+A property that the request POJO doesn't declare is rejected with a 400 error, unless it is null.
+
 Slightly more difficult are cases where the request-body allows dynamic/open-ended fields, but also has some fields that are known statically.
 In these cases, developers may:
 1. Represent the request-body using a POJO class.  The "known" fields can be annotated with `@JsonProperty` as in standard POJOs.  Dynamic fields can be allowed using Jackson's `@JsonAnyGetter` and `@JsonAnySetter` annotations as below:

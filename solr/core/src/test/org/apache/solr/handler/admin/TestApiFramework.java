@@ -47,6 +47,8 @@ import org.apache.solr.api.PayloadObj;
 import org.apache.solr.api.V2HttpCall;
 import org.apache.solr.api.V2HttpCall.CompositeApi;
 import org.apache.solr.client.solrj.SolrRequest;
+import org.apache.solr.client.solrj.request.beans.PluginMeta;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.common.annotation.JsonProperty;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
@@ -155,6 +157,91 @@ public class TestApiFramework extends SolrTestCaseJ4 {
                     .getBytes(UTF_8)));
     assertEquals("myfoo", rsp.getValues()._getStr("payload/name"));
     assertEquals("1.0", rsp.getValues()._getStr("payload/version"));
+  }
+
+  public void testUnknownPropertiesAreRejected() {
+    final ApiBag apiBag = new ApiBag(false);
+    final CountingApi api = new CountingApi();
+    apiBag.registerObject(api);
+    apiBag.registerObject(new C());
+    final String foo = "\"name\":\"a\", \"version\":\"1\", \"files\":[\"a.jar\"]";
+
+    // the first command is valid, but must not run if a later one is rejected
+    SolrException e =
+        expectThrows(
+            SolrException.class,
+            () ->
+                post(
+                    apiBag,
+                    "/count",
+                    "{\"one\":{" + foo + "}, \"two\":{" + foo + ", \"fils\":1}}"));
+    assertEquals(400, e.code());
+    assertEquals(
+        "Unknown property 'fils' in 'two': known properties are 'files', 'name', 'version'",
+        e.getMessage());
+    assertEquals(0, api.calls);
+
+    post(apiBag, "/count", "{\"one\":{" + foo + "}, \"two\":{" + foo + ", \"fils\":null}}");
+    assertEquals(2, api.calls);
+
+    // the request body is the payload
+    e =
+        expectThrows(
+            SolrException.class, () -> post(apiBag, "/path1", "{" + foo + ", \"fils\":1}"));
+    assertEquals(400, e.code());
+    assertTrue(
+        e.getMessage(), e.getMessage().startsWith("Unknown property 'fils' in the request body"));
+  }
+
+  public void testPluginConfigIsKnown() {
+    final ApiBag apiBag = new ApiBag(false);
+    apiBag.registerObject(new PluginApi());
+    post(apiBag, "/plugin", "{\"add\":{\"name\":\"p\", \"class\":\"c\", \"config\":{\"a\":1}}}");
+    final SolrException e =
+        expectThrows(
+            SolrException.class,
+            () ->
+                post(
+                    apiBag,
+                    "/plugin",
+                    "{\"add\":{\"name\":\"p\", \"class\":\"c\", \"confg\":{\"a\":1}}}"));
+    assertEquals(
+        "Unknown property 'confg' in 'add': known properties are"
+            + " 'class', 'config', 'name', 'path-prefix', 'version'",
+        e.getMessage());
+  }
+
+  @EndPoint(method = POST, path = "/plugin", permission = PermissionNameProvider.Name.ALL)
+  public static class PluginApi {
+    @Command(name = "add")
+    public void add(PayloadObj<PluginMeta> payload) {
+      assertEquals("p", payload.get().name);
+      assertTrue(payload.getDataMap().get("config") instanceof Map);
+    }
+  }
+
+  private static void post(ApiBag apiBag, String path, String body) {
+    v2ApiInvoke(
+        apiBag,
+        path,
+        "POST",
+        new ModifiableSolrParams(),
+        new ByteArrayInputStream(body.getBytes(UTF_8)));
+  }
+
+  @EndPoint(method = POST, path = "/count", permission = PermissionNameProvider.Name.ALL)
+  public static class CountingApi {
+    int calls;
+
+    @Command(name = "one")
+    public void one(PayloadObj<FooVersion> payload) {
+      calls++;
+    }
+
+    @Command(name = "two")
+    public void two(SolrQueryRequest req, SolrQueryResponse rsp, FooVersion payload) {
+      calls++;
+    }
   }
 
   public static class C {

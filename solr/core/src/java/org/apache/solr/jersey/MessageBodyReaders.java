@@ -18,6 +18,8 @@
 package org.apache.solr.jersey;
 
 import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.container.ContainerRequestContext;
@@ -40,16 +42,38 @@ public class MessageBodyReaders {
    * A JSON {@link MessageBodyReader} that caches request bodies for use later in the request
    * lifecycle.
    *
+   * <p>Unlike {@link SolrJacksonMapper}, it rejects unknown properties.
+   *
    * @see CachingDelegatingMessageBodyReader
+   * @see UnknownPropertyHandler
    */
   @Provider
   @Consumes(MediaType.APPLICATION_JSON)
   public static class CachingJsonMessageBodyReader extends CachingDelegatingMessageBodyReader
       implements MessageBodyReader<Object> {
+    private static final ObjectMapper REQUEST_MAPPER =
+        SolrJacksonMapper.getObjectMapper().copy().addHandler(new UnknownPropertyHandler());
+
     @Override
     public MessageBodyReader<Object> getDelegate() {
-      return new JacksonJsonProvider(SolrJacksonMapper.getObjectMapper())
+      return new JacksonJsonProvider(REQUEST_MAPPER)
           .configure(JsonParser.Feature.ALLOW_COMMENTS, true);
+    }
+
+    @Override
+    public Object readFrom(
+        Class<Object> type,
+        Type genericType,
+        Annotation[] annotations,
+        MediaType mediaType,
+        MultivaluedMap<String, String> httpHeaders,
+        InputStream entityStream)
+        throws IOException, WebApplicationException {
+      try {
+        return super.readFrom(type, genericType, annotations, mediaType, httpHeaders, entityStream);
+      } catch (UnrecognizedPropertyException e) {
+        throw UnknownPropertyHandler.toBadRequest(e, "the request body");
+      }
     }
   }
 

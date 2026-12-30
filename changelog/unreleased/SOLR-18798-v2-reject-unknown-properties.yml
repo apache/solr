@@ -1,0 +1,9 @@
+title: >
+  V2 APIs reject unknown properties in JSON request bodies with status 400 instead of ignoring them.
+  Unknown properties that are null are still ignored.
+type: fixed
+authors:
+  - name: Andrzej Białecki
+links:
+  - name: SOLR-18798
+    url: https://issues.apache.org/jira/browse/SOLR-18798
