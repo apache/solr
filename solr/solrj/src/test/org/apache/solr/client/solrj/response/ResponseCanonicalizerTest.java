@@ -135,7 +135,7 @@ public class ResponseCanonicalizerTest extends SolrTestCase {
 
   /**
    * A nested-document schema stamps every child with {@code _nest_path_}, and {@code [child]}
-   * returns it under {@code fl=*}, so a named child says what it is. The shapes here are the ones a
+   * returns it when requested, so a named child says what it is. The shapes here are the ones a
    * live response carries: a single child under its own field name, an array of children under
    * theirs, and a grandchild inside the single child. The binary and XML parsers hand all three
    * back as documents ({@code <doc name="lonely">} in XML), so this one must too.
