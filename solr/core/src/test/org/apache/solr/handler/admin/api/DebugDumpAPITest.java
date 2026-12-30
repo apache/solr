@@ -18,7 +18,12 @@ package org.apache.solr.handler.admin.api;
 
 import static org.apache.solr.core.CoreContainer.ALLOW_PATHS_SYSPROP;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayInputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -210,6 +215,47 @@ public class DebugDumpAPITest extends SolrTestCase {
       request.setResponseParser(new JsonMapResponseParser());
       var response = request.process(solrTestRule.getSolrClient(CORE_NAME)).getResponse();
       assertStream(payload, response.get("streams"));
+    }
+  }
+
+  @Test
+  public void testPostFormParameters() throws Exception {
+    var response = postBody("application/x-www-form-urlencoded", "field=alpha&field=beta");
+    assertEquals(List.of("alpha", "beta"), ((Map<?, ?>) response.get("params")).get("field"));
+    assertNull(response.get("streams"));
+  }
+
+  @Test
+  public void testPostMultipartFieldAndFile() throws Exception {
+    String multipart =
+        "--bodyprobe\r\nContent-Disposition: form-data; name=\"field\"\r\n\r\nalpha\r\n"
+            + "--bodyprobe\r\nContent-Disposition: form-data; name=\"upload\"; filename=\"probe.txt\"\r\n"
+            + "Content-Type: text/plain\r\n\r\nfile-body\r\n--bodyprobe--\r\n";
+    var response = postBody("multipart/form-data; boundary=bodyprobe", multipart);
+    assertEquals("alpha", ((Map<?, ?>) response.get("params")).get("field"));
+    var streams = (List<?>) response.get("streams");
+    assertEquals(1, streams.size());
+    var stream = (Map<?, ?>) streams.getFirst();
+    assertEquals("upload", stream.get("name"));
+    assertEquals("probe.txt", stream.get("sourceInfo"));
+    assertEquals(9L, ((Number) stream.get("size")).longValue());
+    assertEquals("text/plain", stream.get("contentType"));
+    assertEquals("file-body", stream.get("stream"));
+  }
+
+  private static Map<?, ?> postBody(String contentType, String body) throws Exception {
+    var uri =
+        URI.create(solrTestRule.getJetty().getBaseURLV2() + "/cores/" + CORE_NAME + "/debug");
+    var request =
+        HttpRequest.newBuilder(uri)
+            .header("Content-Type", contentType)
+            .header("Accept", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(body))
+            .build();
+    try (var client = HttpClient.newHttpClient()) {
+      var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+      assertEquals(response.body(), 200, response.statusCode());
+      return new ObjectMapper().readValue(response.body(), Map.class);
     }
   }
 
