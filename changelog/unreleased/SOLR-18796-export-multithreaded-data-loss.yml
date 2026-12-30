@@ -1,0 +1,9 @@
+title: >
+  /export no longer loses documents when multiThreaded=true and the node has indexSearcherExecutorThreads
+  configured. The export query now always searches with a single thread.
+type: fixed
+authors:
+  - name: Andrzej Białecki
+links:
+  - name: SOLR-18796
+    url: https://issues.apache.org/jira/browse/SOLR-18796

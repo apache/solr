@@ -124,7 +124,9 @@ public class MultiThreadedSearcher {
     return postFilter == null
         && !cmd.getSegmentTerminateEarly()
         && cmd.getMultiThreaded()
-        && executor != null;
+        && executor != null
+        // its collector keeps all matches in the request context, so there can be only one
+        && !(cmd.getQuery() instanceof ExportQParserPlugin.ExportQuery);
   }
 
   static class MaxScoreResult {
