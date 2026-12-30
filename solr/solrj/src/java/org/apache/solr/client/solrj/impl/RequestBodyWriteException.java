@@ -17,16 +17,38 @@
 package org.apache.solr.client.solrj.impl;
 
 import java.io.Serial;
+import java.util.ArrayDeque;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
 import org.apache.solr.common.SolrException;
 
 /**
  * A streamed request body failed or was not fully produced. The server may have already applied
  * part of the request. A failure does not imply rollback or that replaying the request is safe.
+ * When the server also returns an error, SolrJ preserves that server exception and attaches this
+ * exception as suppressed context so the server status and message remain available.
  */
 public class RequestBodyWriteException extends SolrException {
   @Serial private static final long serialVersionUID = 1L;
 
   RequestBodyWriteException(String message, Throwable cause) {
     super(ErrorCode.SERVER_ERROR, message, cause);
+  }
+
+  /** Returns whether an error or any of its causes or suppressed errors records a body failure. */
+  static boolean isPresent(Throwable error) {
+    if (error == null) return false;
+    Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+    ArrayDeque<Throwable> pending = new ArrayDeque<>();
+    pending.add(error);
+    while (!pending.isEmpty() && visited.size() < 100) {
+      Throwable current = pending.removeFirst();
+      if (!visited.add(current)) continue;
+      if (current instanceof RequestBodyWriteException) return true;
+      if (current.getCause() != null) pending.addLast(current.getCause());
+      Collections.addAll(pending, current.getSuppressed());
+    }
+    return false;
   }
 }

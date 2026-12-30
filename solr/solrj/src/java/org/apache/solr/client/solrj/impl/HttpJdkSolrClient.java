@@ -19,6 +19,7 @@ package org.apache.solr.client.solrj.impl;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
 import java.io.UncheckedIOException;
@@ -191,6 +192,8 @@ public class HttpJdkSolrClient extends HttpSolrClient {
                     try {
                       return processErrorsAndResponse(
                           solrRequest, pReq.parserToUse, httpResponse, pReq.url);
+                    } catch (SolrException e) {
+                      throw pReq.withServerFailure(e);
                     } catch (SolrServerException e) {
                       throw new RuntimeException(e);
                     }
@@ -256,7 +259,7 @@ public class HttpJdkSolrClient extends HttpSolrClient {
       if (bodyFailure != null) throw bodyFailure;
       throw e;
     } catch (SolrException se) {
-      throw se;
+      throw pReq.withServerFailure(se);
     } catch (RuntimeException e) {
       throw new SolrServerException(e);
     } finally {
@@ -402,6 +405,7 @@ public class HttpJdkSolrClient extends HttpSolrClient {
 
     private boolean hasContentWriter;
     private boolean released;
+    private RequestBodyWriteException serverResponseBodyFailure;
     private final List<ContentWritingAttempt> attempts = new ArrayList<>();
 
     private static class ContentWritingAttempt {
@@ -409,6 +413,7 @@ public class HttpJdkSolrClient extends HttpSolrClient {
       Future<?> future;
       boolean completed;
       Throwable failure;
+      boolean bodyWriteStarted;
 
       ContentWritingAttempt(PipedInputStream sink) {
         this.sink = sink;
@@ -417,6 +422,60 @@ public class HttpJdkSolrClient extends HttpSolrClient {
 
     PreparedRequest(HttpRequest.Builder reqb) {
       this.reqb = reqb;
+    }
+
+    private final class ContentWritingOutputStream extends OutputStream {
+      private final PipedOutputStream delegate;
+      private final ContentWritingAttempt attempt;
+      private boolean closed;
+
+      ContentWritingOutputStream(PipedOutputStream delegate, ContentWritingAttempt attempt) {
+        this.delegate = delegate;
+        this.attempt = attempt;
+      }
+
+      @Override
+      public void write(int value) throws IOException {
+        ensureOpen();
+        synchronized (PreparedRequest.this) {
+          attempt.bodyWriteStarted = true;
+        }
+        delegate.write(value);
+      }
+
+      @Override
+      public void write(byte[] bytes, int offset, int length) throws IOException {
+        ensureOpen();
+        if (length > 0) {
+          synchronized (PreparedRequest.this) {
+            attempt.bodyWriteStarted = true;
+          }
+        }
+        delegate.write(bytes, offset, length);
+      }
+
+      @Override
+      public void flush() throws IOException {
+        ensureOpen();
+        delegate.flush();
+      }
+
+      @Override
+      public void close() throws IOException {
+        if (!closed) {
+          delegate.flush();
+          closed = true;
+        }
+      }
+
+      void finish() throws IOException {
+        closed = true;
+        delegate.close();
+      }
+
+      private void ensureOpen() throws IOException {
+        if (closed) throw new IOException("Request body output stream is closed");
+      }
     }
 
     synchronized PipedInputStream beginContentWriting(
@@ -437,8 +496,10 @@ public class HttpJdkSolrClient extends HttpSolrClient {
         attempt.future =
             bodyExecutor.submit(
                 () -> {
+                  ContentWritingOutputStream writerOutput =
+                      new ContentWritingOutputStream(source, attempt);
                   try {
-                    contentWriter.write(source);
+                    contentWriter.write(writerOutput);
                   } catch (Throwable e) {
                     synchronized (PreparedRequest.this) {
                       attempt.failure = e;
@@ -451,7 +512,7 @@ public class HttpJdkSolrClient extends HttpSolrClient {
                       attempt.completed = true;
                     }
                     try {
-                      source.close();
+                      writerOutput.finish();
                     } catch (IOException e) {
                       log.warn("Could not close content-writing pipe", e);
                     }
@@ -489,8 +550,31 @@ public class HttpJdkSolrClient extends HttpSolrClient {
       return null;
     }
 
+    private synchronized RequestBodyWriteException responseBodyFailure() {
+      if (!hasContentWriter || attempts.isEmpty()) return null;
+      for (ContentWritingAttempt attempt : attempts) {
+        if (attempt.failure != null) {
+          return new RequestBodyWriteException("Failed to write request body", attempt.failure);
+        }
+        if (!attempt.completed && attempt.bodyWriteStarted) {
+          return new RequestBodyWriteException(
+              "Server responded before the request body finished", null);
+        }
+      }
+      return null;
+    }
+
     void checkContentWriting(HttpResponse<InputStream> response) {
-      if (response == null || response.statusCode() < 200 || response.statusCode() >= 300) return;
+      if (response == null) return;
+      if (response.statusCode() < 200 || response.statusCode() >= 300) {
+        // Snapshot the body state before cleanup can interrupt a producer and create a secondary
+        // pipe exception. An active producer that has not started a body write has not made
+        // delivery ambiguous, so keep the original server error and its established retry behavior.
+        synchronized (this) {
+          serverResponseBodyFailure = responseBodyFailure();
+        }
+        return;
+      }
       RequestBodyWriteException failure = contentWritingFailure();
       if (failure != null) {
         // Stop an incomplete producer before closing an unreturned response body.
@@ -502,6 +586,13 @@ public class HttpJdkSolrClient extends HttpSolrClient {
         }
         throw failure;
       }
+    }
+
+    synchronized SolrException withServerFailure(SolrException serverFailure) {
+      if (serverResponseBodyFailure != null) {
+        serverFailure.addSuppressed(serverResponseBodyFailure);
+      }
+      return serverFailure;
     }
 
     synchronized RequestBodyWriteException writerFailure(Throwable transportFailure) {

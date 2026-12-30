@@ -906,7 +906,7 @@ public abstract class CloudSolrClient extends SolrClient {
   }
 
   private static boolean hasRequestBodyWriteFailure(Throwable error) {
-    if (SolrException.hasCause(error, RequestBodyWriteException.class)) return true;
+    if (RequestBodyWriteException.isPresent(error)) return true;
     // A parallel update can fail on several routes. RouteException exposes only the first
     // failure as its cause, but any route may already have applied a partial update.
     int depth = 0;
@@ -915,8 +915,7 @@ public abstract class CloudSolrClient extends SolrClient {
         current = current.getCause()) {
       if (current instanceof RouteException route) {
         for (int i = 0; i < route.getThrowables().size(); i++) {
-          if (SolrException.hasCause(
-              route.getThrowables().getVal(i), RequestBodyWriteException.class)) {
+          if (RequestBodyWriteException.isPresent(route.getThrowables().getVal(i))) {
             return true;
           }
         }

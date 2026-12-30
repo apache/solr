@@ -47,6 +47,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.apache.solr.SolrTestCaseJ4;
+import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrServerException;
@@ -183,6 +184,53 @@ public class CloudSolrClientCacheTest extends SolrTestCaseJ4 {
     }
   }
 
+  public void testServer503WithBodyWriterFailureDoesNotTriggerCloudRetry() throws Exception {
+    String collection = "gettingstarted";
+    Set<String> liveNodes = new HashSet<>(Set.of("192.168.1.108:8983_solr"));
+    Map<String, ClusterState.CollectionRef> refs =
+        Map.of(collection, new ClusterState.CollectionRef(loadCollection(collection, 1)));
+    try (ClusterStateProvider provider = getStateProvider(liveNodes, refs);
+        RecordingCloudSolrClient client = new RecordingCloudSolrClient(provider, 2)) {
+      RemoteSolrException serverFailure =
+          new RemoteSolrException("localhost", 503, "server rejected streamed update", null);
+      serverFailure.addSuppressed(
+          new RequestBodyWriteException("failed after request prefix", new IOException("writer")));
+      client.enqueue(
+          (req, cols) -> {
+            throw serverFailure;
+          });
+
+      assertSame(
+          serverFailure,
+          expectThrows(
+              RemoteSolrException.class,
+              () -> client.request(new DummyUpdateRequest(collection), collection)));
+      assertEquals(
+          "A body failure must stop the otherwise retryable 503",
+          1,
+          client.getStateVersionHistory().size());
+    }
+  }
+
+  public void testServer503WithoutBodyFailureKeepsCloudRetry() throws Exception {
+    String collection = "gettingstarted";
+    Set<String> liveNodes = new HashSet<>(Set.of("192.168.1.108:8983_solr"));
+    Map<String, ClusterState.CollectionRef> refs =
+        Map.of(collection, new ClusterState.CollectionRef(loadCollection(collection, 1)));
+    try (ClusterStateProvider provider = getStateProvider(liveNodes, refs);
+        RecordingCloudSolrClient client = new RecordingCloudSolrClient(provider, 2)) {
+      client.enqueue(
+          (req, cols) -> {
+            throw new RemoteSolrException("localhost", 503, "no body reached the server", null);
+          });
+      client.enqueue((req, cols) -> new NamedList<>());
+
+      assertNotNull(client.request(new DummyUpdateRequest(collection), collection));
+      assertEquals(
+          "A clean 503 keeps its existing retry path", 2, client.getStateVersionHistory().size());
+    }
+  }
+
   public void testBodyWriterFailureOnLaterRouteDoesNotTriggerCloudRetry() throws Exception {
     String collection = "gettingstarted";
     Set<String> liveNodes = new HashSet<>(Set.of("192.168.1.108:8983_solr"));
@@ -192,8 +240,11 @@ public class CloudSolrClientCacheTest extends SolrTestCaseJ4 {
         RecordingCloudSolrClient client = new RecordingCloudSolrClient(provider, 2)) {
       NamedList<Throwable> errors = new NamedList<>();
       errors.add("first", new ConnectException("first route"));
-      errors.add(
-          "second", new RequestBodyWriteException("writer failed", new IOException("writer")));
+      RemoteSolrException secondRouteFailure =
+          new RemoteSolrException("localhost", 503, "second route rejected streamed update", null);
+      secondRouteFailure.addSuppressed(
+          new RequestBodyWriteException("writer failed", new IOException("writer")));
+      errors.add("second", secondRouteFailure);
       CloudSolrClient.RouteException failure =
           new CloudSolrClient.RouteException(
               SolrException.ErrorCode.SERVER_ERROR, errors, Map.of());
