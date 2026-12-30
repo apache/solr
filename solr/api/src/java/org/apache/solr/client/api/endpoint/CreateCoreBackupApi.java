@@ -31,6 +31,7 @@ public interface CreateCoreBackupApi {
   @POST
   @Operation(
       summary = "Creates a core-level backup",
+      operationId = "createBackup",
       tags = {"core-backups"})
   SolrJerseyResponse createBackup(
       @Parameter(description = "The name of the core.") @PathParam("coreName") String coreName,

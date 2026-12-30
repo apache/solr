@@ -101,6 +101,12 @@ public abstract class BaseHttpClusterStateProvider implements ClusterStateProvid
 
   @Override
   public ClusterState.CollectionRef getState(String collection) {
+    // Alias names are probed as collections before they are resolved. Avoid a CLUSTERSTATUS
+    // request for a known alias, which would also fail while ZooKeeper is down.
+    Map<String, List<String>> knownAliases = this.aliases;
+    if (knownAliases != null && knownAliases.containsKey(collection)) {
+      return null;
+    }
     for (String nodeName : getLiveNodes()) {
       String baseUrl = URLUtil.getBaseUrlForNodeName(nodeName, urlScheme);
       try (SolrClient client = getSolrClient(baseUrl)) {
@@ -234,7 +240,14 @@ public abstract class BaseHttpClusterStateProvider implements ClusterStateProvid
       liveNodeReloadingScheduled = true;
       long liveNodeReloadDelayMs = (1000L * getCacheTimeout()) / 2;
       liveNodeReloadingService.scheduleWithFixedDelay(
-          () -> fetchLiveNodes(true),
+          () -> {
+            try {
+              fetchLiveNodes(true);
+            } catch (RuntimeException e) {
+              // a task that throws is never run again
+              log.error("Background reload of live_nodes failed", e);
+            }
+          },
           liveNodeReloadDelayMs,
           liveNodeReloadDelayMs,
           TimeUnit.MILLISECONDS);
@@ -261,6 +274,16 @@ public abstract class BaseHttpClusterStateProvider implements ClusterStateProvid
     }
 
     if (configuredNodes.stream().anyMatch(this::updateLiveNodes)) return;
+
+    if (liveNodes != null) {
+      // Keep routing on the last known live_nodes; retry after another cache timeout.
+      liveNodesTimestamp = System.nanoTime();
+      log.warn(
+          "Failed fetching live_nodes from {}. Using the last known live_nodes {}",
+          configuredNodes,
+          liveNodes);
+      return;
+    }
 
     throw new RuntimeException(
         "Failed fetching live_nodes from "
@@ -331,6 +354,13 @@ public abstract class BaseHttpClusterStateProvider implements ClusterStateProvid
           }
           log.warn("Attempt to fetch cluster state from {} failed.", baseUrl, e);
         }
+      }
+
+      if (this.aliases != null) {
+        // Keep resolving with the last known aliases; retry after another cache timeout.
+        this.aliasesTimestamp = System.nanoTime();
+        log.warn("Failed fetching aliases from {}. Using the last known aliases", liveNodes);
+        return Collections.unmodifiableMap(this.aliases);
       }
 
       throw new RuntimeException(

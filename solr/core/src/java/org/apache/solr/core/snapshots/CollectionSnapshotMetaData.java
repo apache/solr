@@ -24,9 +24,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.apache.solr.client.api.model.CollectionSnapshotMetadata;
+import org.apache.solr.client.api.model.CollectionSnapshotMetadata.ReplicaSnapshotMetadata;
 import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.SimpleOrderedMap;
 import org.noggit.JSONWriter;
 
 /** This class defines the meta-data about a collection level snapshot */
@@ -101,7 +104,7 @@ public class CollectionSnapshotMetaData implements JSONWriter.Writable {
     }
 
     public NamedList<Object> toNamedList() {
-      NamedList<Object> result = new NamedList<>();
+      NamedList<Object> result = new SimpleOrderedMap<>();
       result.add(CoreAdminParams.CORE, getCoreName());
       result.add(SolrSnapshotManager.INDEX_DIR_PATH, getIndexDirPath());
       result.add(SolrSnapshotManager.GENERATION_NUM, getGenerationNumber());
@@ -183,6 +186,49 @@ public class CollectionSnapshotMetaData implements JSONWriter.Writable {
     }
   }
 
+  /** Build internal metadata from the API representation. */
+  public CollectionSnapshotMetaData(CollectionSnapshotMetadata metadata) {
+    this(
+        metadata.name,
+        SnapshotStatus.valueOf(metadata.status),
+        new Date(metadata.creationDate),
+        metadata.replicaSnapshots.stream()
+            .map(
+                replica ->
+                    new CoreSnapshotMetaData(
+                        replica.coreName,
+                        replica.indexDirPath,
+                        replica.generationNumber,
+                        replica.shardId,
+                        replica.leader,
+                        replica.files))
+            .toList());
+  }
+
+  /** Return the public API representation of this snapshot. */
+  public CollectionSnapshotMetadata toApiModel() {
+    var result = new CollectionSnapshotMetadata();
+    result.name = name;
+    result.status = status.toString();
+    result.creationDate = creationDate.getTime();
+    result.shards = List.copyOf(getShards());
+    result.replicaSnapshots =
+        replicaSnapshots.stream()
+            .map(
+                replica -> {
+                  var entry = new ReplicaSnapshotMetadata();
+                  entry.coreName = replica.getCoreName();
+                  entry.indexDirPath = replica.getIndexDirPath();
+                  entry.generationNumber = replica.getGenerationNumber();
+                  entry.shardId = replica.getShardId();
+                  entry.leader = replica.isLeader();
+                  entry.files = List.copyOf(replica.getFiles());
+                  return entry;
+                })
+            .toList();
+    return result;
+  }
+
   public String getName() {
     return name;
   }
@@ -237,12 +283,12 @@ public class CollectionSnapshotMetaData implements JSONWriter.Writable {
   }
 
   public NamedList<Object> toNamedList() {
-    NamedList<Object> result = new NamedList<>();
+    NamedList<Object> result = new SimpleOrderedMap<>();
     result.add(CoreAdminParams.NAME, this.name);
     result.add(SolrSnapshotManager.SNAPSHOT_STATUS, this.status.toString());
     result.add(SolrSnapshotManager.CREATION_DATE, this.getCreationDate().getTime());
 
-    NamedList<NamedList<Object>> replicas = new NamedList<>();
+    NamedList<NamedList<Object>> replicas = new SimpleOrderedMap<>();
     for (CoreSnapshotMetaData x : replicaSnapshots) {
       replicas.add(x.getCoreName(), x.toNamedList());
     }

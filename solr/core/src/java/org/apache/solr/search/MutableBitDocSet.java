@@ -25,7 +25,7 @@ import org.apache.lucene.util.FixedBitSet;
  *
  * @since solr 9.2
  */
-class MutableBitDocSet extends BitDocSet {
+final class MutableBitDocSet extends BitDocSet {
   private MutableBitDocSet(FixedBitSet bits, int size) {
     super(bits, size);
   }

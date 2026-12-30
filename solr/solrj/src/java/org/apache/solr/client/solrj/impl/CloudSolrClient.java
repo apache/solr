@@ -29,7 +29,6 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -46,7 +45,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.apache.solr.client.solrj.RequestNotSentException;
 import org.apache.solr.client.solrj.SolrClient;
@@ -313,7 +311,7 @@ public abstract class CloudSolrClient extends SolrClient {
       }
     }
 
-    final NamedList<Throwable> exceptions = new NamedList<>();
+    final NamedList<Throwable> exceptions = new SimpleOrderedMap<>();
     final NamedList<NamedList<?>> shardResponses =
         new NamedList<>(routes.size() + 1); // +1 for deleteQuery
 
@@ -414,13 +412,8 @@ public abstract class CloudSolrClient extends SolrClient {
 
     long end = System.nanoTime();
 
-    @SuppressWarnings({"rawtypes"})
-    RouteResponse rr =
-        condenseResponse(
-            shardResponses, (int) TimeUnit.MILLISECONDS.convert(end - start, TimeUnit.NANOSECONDS));
-    rr.setRouteResponses(shardResponses);
-    rr.setRoutes(routes);
-    return rr;
+    return condenseResponse(
+        shardResponses, (int) TimeUnit.MILLISECONDS.convert(end - start, TimeUnit.NANOSECONDS));
   }
 
   protected RouteException getRouteException(
@@ -487,11 +480,22 @@ public abstract class CloudSolrClient extends SolrClient {
     return urlMap;
   }
 
-  protected <T extends RouteResponse<?>> T condenseResponse(
-      NamedList<?> response, int timeMillis, Supplier<T> supplier) {
-    T condensed = supplier.get();
+  /**
+   * Key in the merged {@code responseHeader} of a routed update request: the achieved replication
+   * factor of each route, keyed by route URL.
+   */
+  public static final String REPFACT_BY_ROUTE = "rfByRoute";
+
+  /**
+   * Merges the per-route responses of a routed update request into a single response. The merged
+   * {@code responseHeader} carries the lowest achieved replication factor as {@link
+   * UpdateRequest#REPFACT} and each route's own value under {@link #REPFACT_BY_ROUTE}.
+   */
+  public SimpleOrderedMap<Object> condenseResponse(NamedList<?> response, int timeMillis) {
+    SimpleOrderedMap<Object> condensed = new SimpleOrderedMap<>();
     int status = 0;
     Integer rf = null;
+    SimpleOrderedMap<Integer> rfByRoute = null;
 
     // TolerantUpdateProcessor
     List<SimpleOrderedMap<String>> toleratedErrors = null;
@@ -511,6 +515,8 @@ public abstract class CloudSolrClient extends SolrClient {
       Object rfObj = header.get(UpdateRequest.REPFACT);
       if (rfObj != null && rfObj instanceof Integer routeRf) {
         if (rf == null || routeRf < rf) rf = routeRf;
+        if (rfByRoute == null) rfByRoute = new SimpleOrderedMap<>();
+        rfByRoute.put(response.getName(i), routeRf);
       }
 
       @SuppressWarnings("unchecked")
@@ -549,6 +555,7 @@ public abstract class CloudSolrClient extends SolrClient {
     cheader.add("status", status);
     cheader.add("QTime", timeMillis);
     if (rf != null) cheader.add(UpdateRequest.REPFACT, rf);
+    if (rfByRoute != null) cheader.add(REPFACT_BY_ROUTE, rfByRoute);
     if (null != toleratedErrors) {
       cheader.add("maxErrors", ToleratedUpdateError.getUserFriendlyMaxErrors(maxToleratedErrors));
       cheader.add("errors", toleratedErrors);
@@ -582,11 +589,6 @@ public abstract class CloudSolrClient extends SolrClient {
     }
     condensed.add("responseHeader", cheader);
     return condensed;
-  }
-
-  @SuppressWarnings({"rawtypes"})
-  public RouteResponse condenseResponse(NamedList<?> response, int timeMillis) {
-    return condenseResponse(response, timeMillis, RouteResponse::new);
   }
 
   @Override
@@ -640,12 +642,17 @@ public abstract class CloudSolrClient extends SolrClient {
     if (!inputCollections.isEmpty()
         && !isAdmin
         && !isCollectionRequestOfV2) { // don't do _stateVer_ checking for admin, v2 api requests
-      Set<String> requestedCollectionNames = resolveAliases(inputCollections);
+      Set<String> missingInputCollections = new HashSet<>();
+      Set<String> requestedCollectionNames =
+          resolveAliases(inputCollections, missingInputCollections);
 
       StringBuilder stateVerParamBuilder = null;
       for (String requestedCollection : requestedCollectionNames) {
         // track the version of state we're using on the client side using the _stateVer_ param
-        DocCollection coll = getDocCollection(requestedCollection, null);
+        DocCollection coll =
+            missingInputCollections.contains(requestedCollection)
+                ? null
+                : getDocCollection(requestedCollection, null);
         if (coll == null) {
           throw new SolrException(
               SolrException.ErrorCode.BAD_REQUEST, "Collection not found: " + requestedCollection);
@@ -693,7 +700,7 @@ public abstract class CloudSolrClient extends SolrClient {
         // responses
         resp.remove(resp.size() - 1);
         for (Map.Entry<?, ?> e : invalidStates.entrySet()) {
-          getDocCollection((String) e.getKey(), (Integer) e.getValue());
+          getDocCollection((String) e.getKey(), ((Number) e.getValue()).intValue());
         }
       }
     } catch (Exception exc) {
@@ -724,15 +731,11 @@ public abstract class CloudSolrClient extends SolrClient {
 
       final boolean wasCommError = wasCommError(exc);
 
-      if (wasCommError
-          || (exc instanceof RouteException
-              && (errorCode == 503)) // 404 because the core does not exist 503 service unavailable
-      // TODO there are other reasons for 404. We need to change the solr response format from HTML
-      // to structured data to know that
-      ) {
-        // it was a communication error. it is likely that
-        // the node to which the request to be sent is down . So , expire the state
-        // so that the next attempt would fetch the fresh state
+      // 503 emitted on node shutdown and by shard-handler when no replicas available
+      if (wasCommError || errorCode == 503) {
+        // if it was a communication error it is likely that
+        // the node to which the request to be sent is down . So expire the state
+        // so that the next attempt will fetch the fresh state
         // just re-read state for all of them, if it has not been retried
         // in retryExpiryTime time
         if (requestedCollections != null) {
@@ -1058,12 +1061,20 @@ public abstract class CloudSolrClient extends SolrClient {
    * collection existence.
    */
   private Set<String> resolveAliases(List<String> inputCollections) {
+    return resolveAliases(inputCollections, null);
+  }
+
+  private Set<String> resolveAliases(
+      List<String> inputCollections, Set<String> missingInputCollections) {
     if (inputCollections.isEmpty()) {
       return Set.of();
     }
     LinkedHashSet<String> uniqueNames = new LinkedHashSet<>(); // consistent ordering
     for (String collectionName : inputCollections) {
       if (getDocCollection(collectionName, -1) == null) {
+        if (missingInputCollections != null) {
+          missingInputCollections.add(collectionName);
+        }
         // perhaps it's an alias
         uniqueNames.addAll(getClusterStateProvider().resolveAlias(collectionName));
       } else {
@@ -1119,23 +1130,36 @@ public abstract class CloudSolrClient extends SolrClient {
     }
 
     ExpiringCachedDocCollection cacheEntry = collectionStateCache.peek(collection);
-    if (cacheEntry != null && cacheEntry.isExpired(collectionStateCache.timeToLiveMs)) {
-      collectionStateCache.remove(collection, cacheEntry);
-      cacheEntry = null;
-    }
+    boolean expired = cacheEntry != null && cacheEntry.isExpired(collectionStateCache.timeToLiveMs);
 
     DocCollection cached = cacheEntry == null ? null : cacheEntry.cached;
 
-    if (cacheEntry != null && cacheEntry.shouldRetry()) {
+    if (cacheEntry != null && !expired && cacheEntry.shouldRetry()) {
       triggerCollectionRefresh(collection);
     }
 
-    if (cached != null && expectedVersion <= cached.getZNodeVersion()) {
+    if (cached != null && !expired && expectedVersion <= cached.getZNodeVersion()) {
       return cached;
     }
 
     CompletableFuture<DocCollection> refreshFuture = triggerCollectionRefresh(collection);
-    return waitForCollectionRefresh(collection, refreshFuture);
+    try {
+      return waitForCollectionRefresh(collection, refreshFuture);
+    } catch (SolrException e) {
+      if (cached == null || Thread.currentThread().isInterrupted()) {
+        throw e;
+      }
+      // Keep routing on the last known state; retry after another TTL.
+      if (collectionStateCache.replace(
+          collection, cacheEntry, new ExpiringCachedDocCollection(cached))) {
+        log.warn(
+            "Failed to refresh state for collection {}. Using the last known state (znode version {})",
+            collection,
+            cached.getZNodeVersion(),
+            e);
+      }
+      return cached;
+    }
   }
 
   private CompletableFuture<DocCollection> triggerCollectionRefresh(String collection) {
@@ -1206,7 +1230,9 @@ public abstract class CloudSolrClient extends SolrClient {
     }
 
     ExpiringCachedDocCollection existing = collectionStateCache.peek(collection);
-    if (existing != null && existing.cached.getZNodeVersion() == fetchedCol.getZNodeVersion()) {
+    if (existing != null
+        && existing.cached.getZNodeVersion() == fetchedCol.getZNodeVersion()
+        && !existing.isExpired(collectionStateCache.timeToLiveMs)) {
       existing.setRetriedAt();
       existing.maybeStale = false;
       return existing.cached;
@@ -1241,14 +1267,15 @@ public abstract class CloudSolrClient extends SolrClient {
   }
 
   /**
-   * Walks the NamedList response after performing an update request looking for the replication
-   * factor that was achieved in each shard involved in the request. For single doc updates, there
+   * Reads the replication factor that was achieved in each shard involved in a routed update
+   * request, from {@link #REPFACT_BY_ROUTE} in the response header. For single doc updates, there
    * will be only one shard in the return value.
    */
   public Map<String, Integer> getShardReplicationFactor(String collection, NamedList<?> resp) {
     Map<String, Integer> results = new HashMap<>();
-    if (resp instanceof RouteResponse) {
-      NamedList<NamedList<?>> routes = ((RouteResponse<?>) resp).getRouteResponses();
+    NamedList<?> header = (NamedList<?>) resp.get("responseHeader");
+    Object rfByRoute = header == null ? null : header.get(REPFACT_BY_ROUTE);
+    if (rfByRoute instanceof NamedList<?> routes) {
       DocCollection coll = getDocCollection(collection, null);
       Map<String, String> leaders = new HashMap<>();
       for (Slice slice : coll.getActiveSlices()) {
@@ -1261,13 +1288,9 @@ public abstract class CloudSolrClient extends SolrClient {
         }
       }
 
-      Iterator<Map.Entry<String, NamedList<?>>> routeIter = routes.iterator();
-      while (routeIter.hasNext()) {
-        Map.Entry<String, NamedList<?>> next = routeIter.next();
+      for (Map.Entry<String, ?> next : routes) {
         String host = next.getKey();
-        NamedList<?> hostResp = next.getValue();
-        Integer rf =
-            (Integer) ((NamedList<?>) hostResp.get("responseHeader")).get(UpdateRequest.REPFACT);
+        Integer rf = (Integer) next.getValue();
         if (rf != null) {
           String shard = leaders.get(host);
           if (shard == null) {
@@ -1513,7 +1536,8 @@ public abstract class CloudSolrClient extends SolrClient {
     }
 
     /**
-     * Sets the cache ttl for DocCollection Objects cached.
+     * Sets the cache ttl for DocCollection Objects cached. If the state can't be refreshed once it
+     * expires, e.g. while ZooKeeper is down, the last known state is used for another ttl.
      *
      * @param timeToLive ttl value
      */
@@ -1678,28 +1702,6 @@ public abstract class CloudSolrClient extends SolrClient {
       } finally {
         evictLock.unlock();
       }
-    }
-  }
-
-  @SuppressWarnings({"rawtypes"})
-  public static class RouteResponse<T extends LBSolrClient.Req> extends NamedList<Object> {
-    private NamedList<NamedList<?>> routeResponses;
-    private Map<String, T> routes;
-
-    public void setRouteResponses(NamedList<NamedList<?>> routeResponses) {
-      this.routeResponses = routeResponses;
-    }
-
-    public NamedList<NamedList<?>> getRouteResponses() {
-      return routeResponses;
-    }
-
-    public void setRoutes(Map<String, T> routes) {
-      this.routes = routes;
-    }
-
-    public Map<String, T> getRoutes() {
-      return routes;
     }
   }
 

@@ -89,7 +89,7 @@ public class GraphTermsQParserPlugin extends QParserPlugin {
         String qstr = localParams.get(QueryParsing.V); // never null
 
         if (qstr.length() == 0) {
-          return new MatchNoDocsQuery();
+          return MatchNoDocsQuery.INSTANCE;
         }
 
         final String[] splitVals = qstr.split(",");
@@ -545,7 +545,7 @@ abstract class PointSetQuery extends Query implements DocSetProducer, Accountabl
     } else { // could happen in Delete-by-query situation
       // smallSetSize==0 thus will always produce a BitDocSet (FixedBitSet)
       DocSetCollector docSetCollector = new DocSetCollector(0, searcher.getIndexReader().maxDoc());
-      searcher.search(new MatchAllDocsQuery(), docSetCollector);
+      searcher.search(MatchAllDocsQuery.INSTANCE, docSetCollector);
       return ((BitDocSet) docSetCollector.getDocSet()).getBits();
     }
   }

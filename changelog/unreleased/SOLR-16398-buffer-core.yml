@@ -1,0 +1,7 @@
+title: Migrate v2 core update buffering commands to JAX-RS. The v1 REQUESTBUFFERUPDATES and REQUESTAPPLYUPDATES core admin actions now reject standalone mode, where they previously left updates buffered or failed after replaying.
+type: added
+authors:
+  - name: Nick Shanin
+links:
+  - name: SOLR-16398
+    url: https://issues.apache.org/jira/browse/SOLR-16398

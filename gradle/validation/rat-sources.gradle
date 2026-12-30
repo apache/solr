@@ -107,6 +107,11 @@ allprojects {
     group = 'Verification'
     description = 'Runs Apache Rat checks.'
 
+    if (project == rootProject) {
+      // scans gradle/libs.versions.toml, which tidy reformats
+      mustRunAfter(":versionCatalogFormat")
+    }
+
     ratClasspath.from(rootProject.configurations.ratDeps)
     ratConfig.set(rootProject.layout.projectDirectory.file("gradle/validation/rat-config.xml"))
 

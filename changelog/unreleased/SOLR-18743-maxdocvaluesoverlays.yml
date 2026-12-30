@@ -1,0 +1,11 @@
+title: >-
+  New indexConfig setting maxDocValuesOverlays lets in-place updates write only the updated
+  documents as sparse doc-values overlays instead of rewriting the whole column of each segment
+  (Lucene's incremental doc-values updates). Off by default.
+type: added
+authors:
+  - name: Dmitrii Tikhonov
+    nick: squallsama
+links:
+  - name: SOLR-18743
+    url: https://issues.apache.org/jira/browse/SOLR-18743

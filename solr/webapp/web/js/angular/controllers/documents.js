@@ -24,14 +24,20 @@ var DOC_PLACEHOLDER = '<doc>\n' +
 var ADD_PLACEHOLDER = '<add>\n' + DOC_PLACEHOLDER + '</add>\n';
 
 solrAdminApp.controller('DocumentsController',
-    function($scope, $rootScope, $routeParams, $location, Luke, Update, FileUpload, Constants) {
+    function($scope, $rootScope, $routeParams, $location, $timeout, SchemaV2, Update, FileUpload, Constants, ApiErrorHandler) {
         $scope.resetMenu("documents", Constants.IS_COLLECTION_PAGE);
 
         $scope.refresh = function () {
-            Luke.schema({core: $routeParams.core}, function(data) {
-                //TODO: handle dynamic fields
-                delete data.schema.fields._version_;
-                $scope.fields = Object.keys(data.schema.fields);
+            $scope.whenModeKnown(function() {
+                SchemaV2.listSchemaFields($scope.indexType(), $routeParams.core, {}, function(error, data, response) {
+                    $timeout(function() {
+                        if (error) { ApiErrorHandler.handle(response); return; }
+                        //TODO: handle dynamic fields
+                        $scope.fields = (data.fields || [])
+                            .map(function(field) { return field.name; })
+                            .filter(function(name) { return name !== "_version_"; });
+                    });
+                });
             });
             $scope.document = "";
             $scope.handler = "/update";

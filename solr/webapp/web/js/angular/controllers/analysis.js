@@ -16,57 +16,47 @@
 */
 
 solrAdminApp.controller('AnalysisController',
-  function($scope, $location, $routeParams, Luke, Analysis, Constants) {
+  function($scope, $location, $routeParams, $timeout, SchemaV2, Analysis, Constants, ApiErrorHandler) {
       $scope.resetMenu("analysis", Constants.IS_COLLECTION_PAGE);
 
       $scope.refresh = function() {
-        Luke.schema({core: $routeParams.core}, function(data) {
-          $scope.fieldsAndTypes = getFieldsAndTypes(data.schema);
-          $scope.core = $routeParams.core;
-          $scope.parseQueryString(data.schema);
-          // @todo - set defaultSearchField either to context["analysis.fieldname"] or context["analysis.fieldtype"]
+        $scope.whenModeKnown(function() {
+          SchemaV2.getSchemaInfo($scope.indexType(), $routeParams.core, {}, function(error, data, response) {
+            $timeout(function() {
+              if (error) { ApiErrorHandler.handle(response); return; }
+              var schema = data.schema || {};
+              $scope.fieldsAndTypes = getFieldsAndTypes(schema);
+              $scope.core = $routeParams.core;
+              $scope.parseQueryString(schema);
+              // @todo - set defaultSearchField either to context["analysis.fieldname"] or context["analysis.fieldtype"]
+            });
+          });
         });
       };
       $scope.verbose = true;
 
-      var getFieldsAndTypes = function(schema) {
-        var aggregatedFields = schema.fields;
-        for (var field in schema.fields) {
-          var copyDests = schema.fields[field].copyDests;
-          for (var i in copyDests) {
-            var copyDest = copyDests[i];
-            if (!aggregatedFields[copyDest]) {
-              aggregatedFields[copyDest] = {};
-            }
-          }
-        }
+      var names = function(list) {
+        return (list || []).map(function(item) { return item.name; });
+      };
 
-        var fieldsAndTypes = [];
-        var fields = Object.keys(aggregatedFields).sort();
-        for (var i in fields) {
-          fieldsAndTypes.push({
-            group: "Fields",
-            value: "fieldname=" + fields[i],
-            label: fields[i]
+      // Builds the field/type picker options from the v2 schema. Copy-field destinations of
+      // declared fields are listed as fields too.
+      var getFieldsAndTypes = function(schema) {
+        var fieldNames = names(schema.fields);
+        (schema.copyFields || []).forEach(function(copyField) {
+          if (fieldNames.indexOf(copyField.source) !== -1 && fieldNames.indexOf(copyField.dest) === -1) {
+            fieldNames.push(copyField.dest);
+          }
+        });
+        var options = function(group, prefix, list) {
+          return list.sort().map(function(name) {
+            return {group: group, value: prefix + "=" + name, label: name};
           });
-        }
-        var dynamicFields = Object.keys(schema.dynamicFields).sort();
-        for (var i in dynamicFields) {
-          fieldsAndTypes.push({
-            group: "Dynamic Fields",
-            value: "dynamicfield=" + dynamicFields[i],
-            label: dynamicFields[i]
-          });
-        }
-        var types = Object.keys(schema.types).sort();
-        for (var i in types) {
-          fieldsAndTypes.push({
-            group: "Types",
-            value: "fieldtype=" + types[i],
-            label: types[i]
-          });
-        }
-        return fieldsAndTypes;
+        };
+        return [].concat(
+          options("Fields", "fieldname", fieldNames),
+          options("Dynamic Fields", "dynamicfield", names(schema.dynamicFields)),
+          options("Types", "fieldtype", names(schema.fieldTypes)));
       };
 
       var getShortComponentName = function(longname) {
@@ -201,7 +191,9 @@ solrAdminApp.controller('AnalysisController',
               $scope.fieldOrType = "fieldname=" + search["analysis.fieldname"];
               $scope.schemaBrowserUrl = "field=" + search["analysis.fieldname"];
           } else if (search["analysis.dynamicfield"]) {
-              params["analysis.fieldtype"] = schema.dynamicFields[search["analysis.dynamicfield"]].type;
+              params["analysis.fieldtype"] = (schema.dynamicFields || []).find(function(dynamicField) {
+                return dynamicField.name === search["analysis.dynamicfield"];
+              }).type;
               $scope.fieldOrType = "dynamicfield=" + search["analysis.dynamicfield"];
               $scope.schemaBrowserUrl = "dynamic-field=" + search["analysis.dynamicfield"];
           } else {

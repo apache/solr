@@ -23,7 +23,11 @@ import org.apache.solr.common.params.SolrParams;
 
 public abstract class AbstractSchemaRequest<T extends SolrResponse>
     extends CollectionRequiringSolrRequest<T> {
-  private final SolrParams params;
+  private static final String INCLUDE_METADATA = "includeMetadata";
+  private static final String SHOW_SOLR_METADATA = "showSolrMetadata";
+
+  private SolrParams params;
+  private boolean paramsAreOwn;
 
   public AbstractSchemaRequest(METHOD m, String path) {
     this(m, path, null);
@@ -31,11 +35,35 @@ public abstract class AbstractSchemaRequest<T extends SolrResponse>
 
   public AbstractSchemaRequest(METHOD m, String path, SolrParams params) {
     super(m, path, SolrRequestType.ADMIN);
-    this.params = params != null ? params : new ModifiableSolrParams();
+    this.paramsAreOwn = params == null;
+    this.params = paramsAreOwn ? new ModifiableSolrParams() : params;
   }
 
   @Override
   public SolrParams getParams() {
     return params;
+  }
+
+  /**
+   * Sets the {@code includeMetadata} parameter of a read request. The params given to the
+   * constructor are not changed: the first call replaces them with a copy.
+   */
+  void includeMetadata(boolean includeMetadata) {
+    setParam(INCLUDE_METADATA, includeMetadata);
+  }
+
+  /**
+   * Sets the {@code showSolrMetadata} parameter of a read request, like {@link #includeMetadata}.
+   */
+  void showSolrMetadata(boolean showSolrMetadata) {
+    setParam(SHOW_SOLR_METADATA, showSolrMetadata);
+  }
+
+  private void setParam(String name, boolean value) {
+    if (!paramsAreOwn) {
+      params = new ModifiableSolrParams(params);
+      paramsAreOwn = true;
+    }
+    ((ModifiableSolrParams) params).set(name, value);
   }
 }

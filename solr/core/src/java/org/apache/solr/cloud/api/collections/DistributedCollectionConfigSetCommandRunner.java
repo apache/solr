@@ -53,6 +53,7 @@ import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.util.ExecutorUtil;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.Pair;
+import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.SolrNamedThreadFactory;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.logging.MDCLoggingContext;
@@ -318,7 +319,7 @@ public class DistributedCollectionConfigSetCommandRunner {
     } else {
       // Async calls do not wait for the command to finish but get instead back the async id (that
       // they just sent...)
-      NamedList<Object> resp = new NamedList<>();
+      NamedList<Object> resp = new SimpleOrderedMap<>();
       resp.add(CoreAdminParams.REQUESTID, adminCmdContext.getAsyncId());
       return new OverseerSolrResponse(resp);
     }
@@ -391,8 +392,11 @@ public class DistributedCollectionConfigSetCommandRunner {
       MDCLoggingContext.setShard(shardId);
       MDCLoggingContext.setReplica(replicaName);
 
-      NamedList<Object> results = new NamedList<>();
+      NamedList<Object> results = new SimpleOrderedMap<>();
       try {
+        String lockCollName =
+            CollectionHandlingUtils.lockCollectionName(
+                message, collName, ccc.getZkStateReader().getAliases());
         // Create API lock for executing the command. This call is non blocking (not blocked on
         // waiting for a lock to be acquired anyway, might be blocked on access to ZK etc) We create
         // a new CollectionApiLockFactory using a new ZkDistributedCollectionLockFactory because
@@ -407,7 +411,7 @@ public class DistributedCollectionConfigSetCommandRunner {
                 ccc.getZkStateReader().getZkClient(), ZK_COLLECTION_LOCKS);
         DistributedMultiLock lock =
             new CollectionApiLockFactory(lockFactory)
-                .createCollectionApiLock(adminCmdContext, collName, shardId, replicaName);
+                .createCollectionApiLock(adminCmdContext, lockCollName, shardId, replicaName);
 
         try {
           if (log.isDebugEnabled()) {
@@ -461,7 +465,7 @@ public class DistributedCollectionConfigSetCommandRunner {
             }
           }
           if (adminCmdContext.getAction() == CollectionAction.DELETE) {
-            deleteEmptyLockDirs(lockFactory, collName);
+            deleteEmptyLockDirs(lockFactory, lockCollName);
           }
         }
       } catch (Exception e) {
