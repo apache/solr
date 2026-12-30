@@ -129,6 +129,7 @@ import org.apache.solr.logging.MDCLoggingContext;
 import org.apache.solr.search.SolrIndexSearcher;
 import org.apache.solr.security.AllowListUrlChecker;
 import org.apache.solr.security.AllowListZkHostChecker;
+import org.apache.solr.security.BasicSecurityConfigMigration;
 import org.apache.solr.security.MultiAuthPlugin;
 import org.apache.solr.update.UpdateLog;
 import org.apache.solr.util.AddressUtils;
@@ -1162,6 +1163,7 @@ public class ZkController implements Closeable {
 
       // Do this last to signal we're up.
       createEphemeralLiveNode();
+      migrateSecurityConfig();
     } catch (InterruptedException e) {
       // Restore the interrupted status
       Thread.currentThread().interrupt();
@@ -1336,6 +1338,18 @@ public class ZkController implements Closeable {
 
   public boolean isConnected() {
     return zkClient.isConnected();
+  }
+
+  /**
+   * Migrates a legacy Basic security.json once every live node supports MultiAuth format version 2,
+   * which the last node of a rolling upgrade finds. Best effort: a failure must not stop the node.
+   */
+  private void migrateSecurityConfig() throws InterruptedException {
+    try {
+      BasicSecurityConfigMigration.migrateIfClusterReady(zkClient);
+    } catch (KeeperException | RuntimeException e) {
+      log.warn("Could not migrate security.json to MultiAuth format version 2", e);
+    }
   }
 
   private void createEphemeralLiveNode() throws KeeperException, InterruptedException {

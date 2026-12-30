@@ -249,8 +249,9 @@ public class MultiAuthPlugin extends AuthenticationPlugin
 
   @Override
   public void initializeMetrics(SolrMetricsContext parentContext, Attributes attributes) {
+    // The schemes record the outcome counters, so they need the same attributes as this plugin.
     for (AuthenticationPlugin plugin : pluginMap.values()) {
-      plugin.initializeMetrics(parentContext, Attributes.empty());
+      plugin.initializeMetrics(parentContext, attributes);
     }
     super.initializeMetrics(parentContext, attributes);
   }
@@ -280,6 +281,7 @@ public class MultiAuthPlugin extends AuthenticationPlugin
         pluginInRequest.set(plugin);
         result = plugin.doAuthenticate(request, response, filterChain);
       } else {
+        numMissingCredentials.inc();
         addWWWAuthenticateHeaders(request, response);
         response.sendError(ErrorCode.UNAUTHORIZED.code, "No Authorization header");
       }

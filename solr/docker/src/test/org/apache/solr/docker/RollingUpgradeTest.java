@@ -229,21 +229,14 @@ public class RollingUpgradeTest extends SolrTestCase {
           node.upgradeTo(
               endImage, node == node1 ? null : node1.zkAddress(), pullPolicyFor(endImage));
           node.assertStarted(30_000, true);
-          assertSecurity(nodes, false, READER);
+          // The last node to upgrade migrates the Solr 9 file; until then it stays in force.
+          boolean last = node == node1;
+          assertStoredSecurityFormat(node1, last);
+          assertSecurity(nodes, last, READER);
           awaitHealthy(node, true);
           assertIndexedDocument(node, READER);
-          if (node == node3) {
-            assertCutoverRefused(node3, node1, "does not advertise support", "--confirm-upgraded");
-          }
         }
 
-        // The Solr 9 file is still in force after every node is upgraded.
-        assertStoredSecurityFormat(node1, false);
-
-        assertExec(
-            node1.execAsSolr(
-                "solr", "auth", "migrate", "--confirm-upgraded", "--zk-host", node1.zkAddress()));
-        assertStoredSecurityFormat(node1, true);
         assertSecurity(nodes, true, READER);
         for (Node node : nodes) {
           awaitReadResponse(node, READER, "200");
@@ -377,13 +370,12 @@ public class RollingUpgradeTest extends SolrTestCase {
               endImage, node == node1 ? null : node1.zkAddress(), pullPolicyFor(endImage));
           node.assertStarted(30_000, secured);
           if (secured) {
-            assertSecurity(nodes, false, READER);
+            boolean last = node == node1;
+            assertStoredSecurityFormat(node1, last);
+            assertSecurity(nodes, last, READER);
             awaitHealthy(node1, true);
             if (node == node3) {
               assertMixedVersionShards(node3, List.of(node1, node2));
-              assertCutoverRefused(
-                  node3, node1, "does not advertise support", "--confirm-upgraded");
-              assertSecurity(nodes, false, READER);
               assertExec(
                   securityEdit(
                       node3,
@@ -399,24 +391,6 @@ public class RollingUpgradeTest extends SolrTestCase {
         }
 
         if (secured) {
-          var placements = curl(node1, CLUSTER_STATUS, ADMIN, "-fsS");
-          assertExec(placements);
-          Node offline = replicaHostFrom(placements.getStdout(), List.of(node3, node2));
-          offline.stop();
-          awaitLiveNodes(node1, 2);
-          assertCutoverRefused(node1, node1, "Bring replica hosts online", "--confirm-upgraded");
-          offline.create(endImage, node1.zkAddress(), pullPolicyFor(endImage));
-          offline.start();
-          offline.assertStarted(30_000, true);
-          awaitLiveNodes(node1, 3);
-          assertSecurity(nodes, false, READER);
-
-          assertCutoverRefused(node1, node1, "Migration requires --confirm-upgraded");
-          assertExec(
-              node1.execAsSolr(
-                  "solr", "auth", "migrate", "--confirm-upgraded", "--zk-host", node1.zkAddress()));
-          assertStoredSecurityFormat(node1, true);
-          assertSecurity(nodes, true, READER);
           awaitReaderRole(node2, "mixed-version");
           new TimeOut(30, TimeUnit.SECONDS, TimeSource.NANO_TIME)
               .waitFor(
@@ -429,11 +403,6 @@ public class RollingUpgradeTest extends SolrTestCase {
                                   "{\"set-user-role\":{\"rolling-reader\":[\"search\",\"after-migration\"]}}")
                               .getExitCode()
                           == 0);
-          var repeated =
-              node1.execAsSolr(
-                  "solr", "auth", "migrate", "--confirm-upgraded", "--zk-host", node1.zkAddress());
-          assertExec(repeated);
-          assertTrue(repeated.getStdout().contains("already uses MultiAuth"));
           awaitReaderRole(node2, "after-migration");
           assertExec(
               securityEdit(
@@ -610,33 +579,6 @@ public class RollingUpgradeTest extends SolrTestCase {
     }
   }
 
-  private static void assertCutoverRefused(
-      Node cliNode, Node zkNode, String reason, String... migrationOptions) {
-    String before = "/tmp/security-before-refusal.json";
-    String after = "/tmp/security-after-refusal.json";
-    assertExec(
-        cliNode.execAsSolr(
-            "solr", "zk", "cp", "zk:/security.json", before, "--zk-host", zkNode.zkAddress()));
-    var migration =
-        new ArrayList<>(List.of("solr", "auth", "migrate", "--zk-host", zkNode.zkAddress()));
-    migration.addAll(List.of(migrationOptions));
-    var attempt = cliNode.execAsSolr(migration.toArray(String[]::new));
-    assertNotEquals(0, attempt.getExitCode());
-    assertTrue(
-        "Expected cutover refusal: " + attempt.getStdout() + attempt.getStderr(),
-        (attempt.getStdout() + attempt.getStderr()).contains(reason));
-    assertExec(
-        cliNode.execAsSolr(
-            "solr", "zk", "cp", "zk:/security.json", after, "--zk-host", zkNode.zkAddress()));
-    var original = cliNode.exec("cat", before);
-    var observed = cliNode.exec("cat", after);
-    assertExec(original);
-    assertExec(observed);
-    assertTrue(
-        "Rejected cutover must leave security.json intact",
-        original.getStdout().equals(observed.getStdout()));
-  }
-
   /** Asserts security.json in ZooKeeper is the version 2 single-Basic format, or legacy Basic. */
   private static void assertStoredSecurityFormat(Node node, boolean migrated) {
     String copy = "/tmp/security-format-check.json";
@@ -656,17 +598,6 @@ public class RollingUpgradeTest extends SolrTestCase {
     assertEquals(json, migrated ? 2 : 0, basicScheme.matcher(json).results().count());
     assertTrue(json, json.contains("\"solr." + authentication + "\""));
     assertTrue(json, json.contains("\"solr." + authorization + "\""));
-  }
-
-  private static Node replicaHostFrom(String clusterStatus, List<Node> candidates) {
-    for (Node node : candidates) {
-      if (Pattern.compile("\"node_name\"\\s*:\\s*\"" + Pattern.quote(node.name + ":"))
-          .matcher(clusterStatus)
-          .find()) {
-        return node;
-      }
-    }
-    throw new AssertionError("Expected a replica on a node other than the ZooKeeper host");
   }
 
   private static void assertIndexedDocument(Node node, String credential) {
@@ -732,17 +663,6 @@ public class RollingUpgradeTest extends SolrTestCase {
               var result =
                   curl(node, endpoint, credential, "-sS", "-o", "/dev/null", "-w", "%{http_code}");
               return result.getExitCode() == 0 && result.getStdout().equals(expectedStatus);
-            });
-  }
-
-  private static void awaitLiveNodes(Node node, int expected)
-      throws InterruptedException, TimeoutException {
-    new TimeOut(45, TimeUnit.SECONDS, TimeSource.NANO_TIME)
-        .waitFor(
-            expected + " live nodes",
-            () -> {
-              var result = curl(node, CLUSTER_STATUS, ADMIN, "-fsS");
-              return result.getExitCode() == 0 && liveNodeCount(result.getStdout()) == expected;
             });
   }
 
