@@ -52,7 +52,9 @@ import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.request.SolrRequestInfo;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.schema.SchemaField;
+import org.apache.solr.search.CallerSpecificQueryLimit;
 import org.apache.solr.util.ErrorLogMuter;
+import org.apache.solr.util.TestInjection;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -1938,11 +1940,33 @@ public class TestExportWriter extends SolrTestCaseJ4 {
     assertU(adoc("id", "1", "intdv", "1"));
     assertU(adoc("id", "2", "intdv", "2"));
     assertU(commit());
+    String expected =
+        "{\"responseHeader\":{\"status\":0},\"response\":{\"numFound\":2,\"docs\":[{\"id\":\"2\"},{\"id\":\"1\"}]}}";
     for (String rows : new String[] {"0", "1"}) {
       assertJsonEquals(
           h.query(
               reqWithPath("/export", "q", "*:*", "fl", "id", "sort", "intdv desc", "rows", rows)),
-          "{\"responseHeader\":{\"status\":0},\"response\":{\"numFound\":2,\"docs\":[{\"id\":\"2\"},{\"id\":\"1\"}]}}");
+          expected);
+      String localParamsQuery = "{!lucene rows=" + rows + " sort='intdv desc'}*:*";
+      assertJsonEquals(
+          h.query(reqWithPath("/export", "q", localParamsQuery, "fl", "id")), expected);
+    }
+  }
+
+  /** The request has the xport query, but its collector did not run. */
+  @Test
+  public void testSearchStoppedByQueryLimit() throws Exception {
+    assertU(adoc("id", "1", "intdv", "1"));
+    assertU(commit());
+    String error = "No documents were collected for export";
+    TestInjection.queryTimeout =
+        new CallerSpecificQueryLimit(Set.of("SearchHandler.processComponentsLocal"));
+    try (ErrorLogMuter errors = ErrorLogMuter.substring(error)) {
+      String resp = h.query(reqWithPath("/export", "q", "*:*", "fl", "id", "sort", "intdv asc"));
+      assertExportError(resp, error);
+      assertEquals(1, errors.getCount());
+    } finally {
+      TestInjection.queryTimeout = null;
     }
   }
 
@@ -1956,6 +1980,7 @@ public class TestExportWriter extends SolrTestCaseJ4 {
     SolrRequestInfo.setRequestInfo(new SolrRequestInfo(req, rsp));
     try (ErrorLogMuter errors = ErrorLogMuter.substring("xport RankQuery is required")) {
       h.getCore().execute(h.getCore().getRequestHandler("/export"), req, rsp);
+      SolrRequestInfo.getRequestInfo().getResponseBuilder().setRankQuery(null);
       req.getContext().remove("export");
       req.getContext().remove("totalHits");
       ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -1979,9 +2004,9 @@ public class TestExportWriter extends SolrTestCaseJ4 {
 
   private static final String READER_FAILURE = "simulated read failure";
 
-  // far below the default exchange timeout
+  // far below the default exchange timeout, but never too short for the export itself
   private static final long READER_FAILURE_DEADLINE_SEC =
-      ExportBuffers.EXCHANGE_TIMEOUT_SECONDS / 10;
+      Math.max(5, ExportBuffers.EXCHANGE_TIMEOUT_SECONDS / 10);
 
   /** A read failure must reach the client at once, not after the buffer exchange times out. */
   @Test

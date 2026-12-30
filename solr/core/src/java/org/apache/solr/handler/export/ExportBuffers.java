@@ -168,6 +168,7 @@ class ExportBuffers {
    * would only cover the former.
    */
   private void breakBarrier() {
+    boolean wasInterrupted = Thread.currentThread().isInterrupted();
     Thread.currentThread().interrupt(); // awaiting while interrupted breaks the barrier
     try {
       barrier.await();
@@ -175,6 +176,9 @@ class ExportBuffers {
       // expected
     } finally {
       Thread.interrupted(); // still set if the barrier was already broken
+      if (wasInterrupted) {
+        Thread.currentThread().interrupt();
+      }
     }
   }
 

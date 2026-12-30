@@ -84,6 +84,7 @@ import org.apache.solr.schema.StrField;
 import org.apache.solr.search.DocIterationInfo;
 import org.apache.solr.search.DocList;
 import org.apache.solr.search.DocValuesIteratorCache;
+import org.apache.solr.search.ExportQParserPlugin.ExportQuery;
 import org.apache.solr.search.ReturnFields;
 import org.apache.solr.search.SolrIndexSearcher;
 import org.apache.solr.search.SolrReturnFields;
@@ -251,15 +252,19 @@ public class ExportWriter implements SolrCore.RawWriter, Closeable {
       return;
     }
 
-    // Set by the collector of the xport query. It does not run if the index is empty.
+    // Set by the collector of the xport query. It does not run if the index is empty, or if the
+    // search ends early, for example because of a query limit.
     sets = (FixedBitSet[]) req.getContext().get("export");
     if (sets != null) {
       totalHits = (Integer) req.getContext().get("totalHits");
     } else if (searcher.maxDoc() > 0) {
-      writeException(
-          (new IOException(new SyntaxError("xport RankQuery is required for xsort: rq={!xport}"))),
-          writer,
-          true);
+      Exception e =
+          info.getResponseBuilder().getRankQuery() instanceof ExportQuery
+              ? new IOException(
+                  "No documents were collected for export, the search may have exceeded a query limit")
+              : new IOException(
+                  new SyntaxError("xport RankQuery is required for xsort: rq={!xport}"));
+      writeException(e, writer, true);
       return;
     }
     SolrParams params = req.getParams();

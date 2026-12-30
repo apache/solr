@@ -34,6 +34,7 @@ import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.handler.admin.api.ReplicationAPIBase;
+import org.apache.solr.handler.component.ResponseBuilder;
 import org.apache.solr.handler.component.SearchHandler;
 import org.apache.solr.handler.export.ExportWriter;
 import org.apache.solr.handler.export.ExportWriterStream;
@@ -41,6 +42,7 @@ import org.apache.solr.metrics.SolrMetricManager;
 import org.apache.solr.metrics.SolrMetricsContext;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
+import org.apache.solr.search.SortSpec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -122,14 +124,18 @@ public class ExportHandler extends SearchHandler {
   }
 
   @Override
+  protected void postPrepareComponents(ResponseBuilder rb) {
+    SortSpec sortSpec = rb.getSortSpec();
+    if (sortSpec != null && sortSpec.getCount() == 0) {
+      // All documents are exported regardless of rows, but 0 can skip the xport collector.
+      sortSpec.setCount(1);
+    }
+    super.postPrepareComponents(rb);
+  }
+
+  @Override
   public void handleRequestBody(SolrQueryRequest req, SolrQueryResponse rsp) throws Exception {
     try {
-      if (req.getParams().getInt(CommonParams.ROWS, 1) == 0) {
-        // All documents are exported regardless of rows, but 0 can skip the xport collector.
-        req.setParams(
-            SolrParams.wrapDefaults(
-                new MapSolrParams(Map.of(CommonParams.ROWS, "1")), req.getParams()));
-      }
       super.handleRequestBody(req, rsp);
     } catch (Exception e) {
       rsp.setException(e);
