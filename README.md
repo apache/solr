@@ -106,11 +106,7 @@ bin/solr start
 ./gradlew check -x test
 ```
 
-- To run a single test:
-
-```
-./gradlew :solr:core:test --tests "org.apache.solr.search.TestCaffeineCache"
-```
+- To run tests, including a single test, see [./dev-docs/gradle-help/tests.txt](./dev-docs/gradle-help/tests.txt)
 
 ## Get Involved
 Please review [CONTRIBUTING.md](CONTRIBUTING.md) for information on contributing to the project.
