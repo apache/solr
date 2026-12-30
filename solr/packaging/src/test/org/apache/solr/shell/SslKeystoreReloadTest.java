@@ -19,15 +19,14 @@ package org.apache.solr.shell;
 
 import java.nio.file.Path;
 import java.time.Duration;
-import org.apache.solr.cats.session.HttpsRequest;
 import org.junit.Test;
 
 /**
  * Tests that two SSL-enabled Solr nodes pick up a replaced keystore without a restart.
  *
- * <p>This test is kept out of {@link SslTest} because of its running time: each {@code bin/solr}
- * call starts a JVM, which on Windows costs seconds. For the same reason, requests that only check
- * a node's response go from the test JVM rather than through {@code solr api}.
+ * <p>This test is kept out of {@link SslTest} because of its running time. Each {@code solr api}
+ * call starts a JVM, and on Windows the test's two dozen calls take up to three minutes of a
+ * suite's five-minute limit.
  */
 public class SslKeystoreReloadTest extends SolrCatsTestCase {
 
@@ -42,7 +41,7 @@ public class SslKeystoreReloadTest extends SolrCatsTestCase {
   @Test
   public void testKeystoreReload() {
     // Two keystores, each holding its own certificate. Both nodes start with cert1.
-    Path cert1 = SslTest.createKeystore(this, "cert1", "cert1", "localhost", "127.0.0.1");
+    SslTest.createKeystore(this, "cert1", "cert1", "localhost", "127.0.0.1");
     Path cert2 = SslTest.createKeystore(this, "cert2", "cert2", "localhost", "127.0.0.1");
 
     copy("ssl/cert1.keystore.p12", "ssl/server1.keystore.p12");
@@ -84,14 +83,11 @@ public class SslKeystoreReloadTest extends SolrCatsTestCase {
     run("solr create -c test-single-shard --shards 1")
         .assertContains("Created collection 'test-single-shard'");
 
-    // One request of each kind through the CLI, so its mTLS client is covered. The rest go from
-    // this JVM, since on Windows each CLI call costs seconds of JVM start-up.
-    run("solr api --solr-url \"https://localhost:${SOLR_PORT}/solr/test/select?q=*:*\"")
-        .assertContains("\"numFound\":0");
-    assertNumFound(ports().solr2(), cert1, "/solr/test/select?q=*:*", 0);
+    assertNumFound("SOLR_PORT", "/solr/test/select?q=*:*", 0);
+    assertNumFound("SOLR2_PORT", "/solr/test/select?q=*:*", 0);
 
-    assertNumFound(ports().solr(), cert1, "/solr/test-single-shard/select?q=*:*", 0);
-    assertNumFound(ports().solr2(), cert1, "/solr/test-single-shard/select?q=*:*", 0);
+    assertNumFound("SOLR_PORT", "/solr/test-single-shard/select?q=*:*", 0);
+    assertNumFound("SOLR2_PORT", "/solr/test-single-shard/select?q=*:*", 0);
 
     https("/solr/test/select?q=*:*").get().assertConnectionFailed();
     https(ports().solr2(), "/solr/test/select?q=*:*").get().assertConnectionFailed();
@@ -108,60 +104,55 @@ public class SslKeystoreReloadTest extends SolrCatsTestCase {
     // Give server1 the client's keystore
     copy("ssl/cert2.keystore.p12", "ssl/server1.keystore.p12");
 
-    awaitNewCertificate("the first node", ports().solr(), cert2);
+    awaitNewCertificate("the first node", "SOLR_PORT");
 
     run("solr healthcheck -c test --solr-url https://localhost:${SOLR_PORT}");
 
     // server2 still uses cert1, so this request fails
-    withClientCert(https(ports().solr2(), "/solr/test/select?q=query2"), cert2)
-        .get()
-        .assertConnectionFailed();
+    runFail("solr api --solr-url \"https://localhost:${SOLR2_PORT}/solr/test/select?q=query2\"");
 
     runFail("solr healthcheck -c test --solr-url https://localhost:${SOLR2_PORT}");
 
     // Give server2 the client's keystore
     copy("ssl/cert2.keystore.p12", "ssl/server2.keystore.p12");
 
-    awaitNewCertificate("the second node", ports().solr2(), cert2);
+    awaitNewCertificate("the second node", "SOLR2_PORT");
 
     run("solr healthcheck -c test --solr-url https://localhost:${SOLR_PORT}");
     run("solr healthcheck -c test --solr-url https://localhost:${SOLR2_PORT}");
 
-    assertNumFound(ports().solr(), cert2, "/solr/test/select?q=query3", 0);
-    assertNumFound(ports().solr2(), cert2, "/solr/test/select?q=query3", 0);
+    assertNumFound("SOLR_PORT", "/solr/test/select?q=query3", 0);
 
-    assertNumFound(ports().solr(), cert2, "/solr/test-single-shard/select?q=query4", 0);
-    assertNumFound(ports().solr2(), cert2, "/solr/test-single-shard/select?q=query4", 0);
+    assertNumFound("SOLR2_PORT", "/solr/test/select?q=query3", 0);
+
+    assertNumFound("SOLR_PORT", "/solr/test-single-shard/select?q=query4", 0);
+
+    assertNumFound("SOLR2_PORT", "/solr/test-single-shard/select?q=query4", 0);
 
     run(
         "solr post --solr-url https://localhost:${SOLR_PORT} -c test"
             + " \"${SOLR_TIP}/example/exampledocs/books.csv\"");
 
-    assertNumFound(ports().solr(), cert2, "/solr/test/select?q=*:*", 10);
+    assertNumFound("SOLR_PORT", "/solr/test/select?q=*:*", 10);
   }
 
-  /** Has {@code request} trust and present {@code keystore}, as the CLI does with it set. */
-  private static HttpsRequest withClientCert(HttpsRequest request, Path keystore) {
-    return request.trustStore(keystore, SECRET).clientKeyStore(keystore, SECRET);
-  }
-
-  /** Asserts that {@code path} on the node at {@code port} finds {@code numFound} docs. */
-  private void assertNumFound(int port, Path keystore, String path, int numFound) {
-    withClientCert(https(port, path), keystore)
-        .get()
-        .assertStatus(200)
+  /** Asserts that {@code path} on the node at {@code ${portVar}} finds {@code numFound} docs. */
+  private void assertNumFound(String portVar, String path, int numFound) {
+    run("solr api --solr-url \"https://localhost:${" + portVar + "}" + path + "\"")
         .assertContains("\"numFound\":" + numFound);
   }
 
-  /**
-   * Waits for Jetty's keystore-reload scan to make the node at {@code port} accept the new cert.
-   */
-  private void awaitNewCertificate(String node, int port, Path keystore) {
+  /** Waits for Jetty's keystore-reload scan to make the node at {@code ${portVar}} accept cert2. */
+  private void awaitNewCertificate(String node, String portVar) {
     awaitOrFail(
         node + " to serve the new certificate",
         Duration.ofSeconds(30),
         Duration.ofSeconds(1),
         () ->
-            withClientCert(https(port, "/solr/admin/info/system"), keystore).get().status() == 200);
+            tryRun(
+                    "solr api --solr-url \"https://localhost:${"
+                        + portVar
+                        + "}/solr/admin/info/system\"")
+                .succeeded());
   }
 }

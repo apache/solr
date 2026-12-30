@@ -32,7 +32,6 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.Map;
 import java.util.Set;
-import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManagerFactory;
 import org.apache.solr.cats.exec.Shell;
@@ -40,8 +39,8 @@ import org.apache.solr.cats.session.CatsCliHelpers.HttpResult;
 
 /**
  * A GET over HTTPS, carrying the client-side options a shell test would express as {@code curl}
- * flags: a trust store ({@code --cacert}), a client certificate ({@code --cert}), credentials
- * ({@code -u}) and the host to address the program by.
+ * flags: a trust store ({@code --cacert}), credentials ({@code -u}) and the host to address the
+ * program by.
  *
  * <p>The plain-HTTP {@link CatsCliHelpers#http} takes no configuration and so is a method; TLS
  * takes several options, hence a builder. Obtained from {@link CatsCliHelpers#https(String)}, and
@@ -57,8 +56,6 @@ public final class HttpsRequest {
   private String host = "localhost";
   private Path trustStore;
   private String trustStorePassword;
-  private Path clientKeyStore;
-  private String clientKeyStorePassword;
   private String authorization;
   private String curlAuth;
   private String contentType;
@@ -103,18 +100,6 @@ public final class HttpsRequest {
     return this;
   }
 
-  /**
-   * Presents the private key entry in this PKCS12 store as the client certificate, as {@code curl
-   * --cert} does: what a node requiring client authentication (mTLS) needs to accept the request.
-   * Replaces a {@code solr api} call with the {@code SOLR_SSL_KEY_STORE} variables set, without
-   * starting a JVM per request.
-   */
-  public HttpsRequest clientKeyStore(Path store, String password) {
-    this.clientKeyStore = store;
-    this.clientKeyStorePassword = password;
-    return this;
-  }
-
   /** Port of {@code curl -u user:password --basic}: credentials sent on the first request. */
   public HttpsRequest basicAuth(String user, String password) {
     this.authorization =
@@ -150,9 +135,8 @@ public final class HttpsRequest {
     String url = "https://" + host + ":" + port + pathAndQuery;
     HttpClient.Builder clientBuilder =
         HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10));
-    if (trustStore != null || clientKeyStore != null) {
-      clientBuilder.sslContext(
-          sslContext(trustStore, trustStorePassword, clientKeyStore, clientKeyStorePassword));
+    if (trustStore != null) {
+      clientBuilder.sslContext(trustingOnly(trustStore, trustStorePassword));
     }
     try (HttpClient client = clientBuilder.build()) {
       HttpRequest.Builder request =
@@ -188,10 +172,6 @@ public final class HttpsRequest {
     if (trustStore != null) {
       curl.append(" --cacert ").append(shell.quoteForDisplay(trustStore.toString()));
     }
-    if (clientKeyStore != null) {
-      curl.append(" --cert-type P12 --cert ")
-          .append(shell.quoteForDisplay(clientKeyStore + ":" + clientKeyStorePassword));
-    }
     if (curlAuth != null) {
       curl.append(" -u ").append(shell.quoteForDisplay(curlAuth));
     }
@@ -205,43 +185,18 @@ public final class HttpsRequest {
     return curl.append(' ').append(shell.quoteForDisplay(url)).toString();
   }
 
-  /**
-   * An SSL context trusting only {@code trustStore}'s certificates (the JDK default trust when it
-   * is null) and presenting {@code keyStore}'s private key entry as the client certificate (none
-   * when it is null).
-   */
-  private static SSLContext sslContext(
-      Path trustStore, String trustPassword, Path keyStore, String keyPassword) {
-    try {
-      TrustManagerFactory trust = null;
-      if (trustStore != null) {
-        trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
-        trust.init(load(trustStore, trustPassword));
-      }
-      KeyManagerFactory keys = null;
-      if (keyStore != null) {
-        keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-        keys.init(
-            load(keyStore, keyPassword), keyPassword == null ? null : keyPassword.toCharArray());
-      }
-      SSLContext context = SSLContext.getInstance("TLS");
-      context.init(
-          keys == null ? null : keys.getKeyManagers(),
-          trust == null ? null : trust.getTrustManagers(),
-          null);
-      return context;
-    } catch (GeneralSecurityException e) {
-      throw new IllegalStateException("Could not build an SSL context", e);
-    }
-  }
-
-  private static KeyStore load(Path store, String password) throws GeneralSecurityException {
+  private static SSLContext trustingOnly(Path store, String password) {
     try (InputStream in = Files.newInputStream(store)) {
       KeyStore keyStore = KeyStore.getInstance("PKCS12");
       keyStore.load(in, password == null ? null : password.toCharArray());
-      return keyStore;
-    } catch (IOException e) {
-      throw new IllegalStateException("Could not read the key store " + store, e);
+      TrustManagerFactory trust =
+          TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+      trust.init(keyStore);
+      SSLContext context = SSLContext.getInstance("TLS");
+      context.init(null, trust.getTrustManagers(), null);
+      return context;
+    } catch (IOException | GeneralSecurityException e) {
+      throw new IllegalStateException("Could not build an SSL context from " + store, e);
     }
   }
 
