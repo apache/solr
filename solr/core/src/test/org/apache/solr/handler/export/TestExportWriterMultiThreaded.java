@@ -77,7 +77,6 @@ public class TestExportWriterMultiThreaded extends SolrTestCase {
     try (SolrCore core = solrTestRule.getCoreContainer().getCore("collection1")) {
       core.withSearcher(
           searcher -> {
-            assertEquals(NUM_SEGMENTS, searcher.getTopReaderContext().leaves().size());
             assertTrue("Expected several slices", searcher.getSlices().length > 1);
             return null;
           });

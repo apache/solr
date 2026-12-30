@@ -108,7 +108,7 @@ public class ExportQParserPlugin extends QParserPlugin {
     @Override
     public TopDocsCollector<? extends ScoreDoc> getTopDocsCollector(
         int len, QueryCommand cmd, IndexSearcher searcher) throws IOException {
-      return new ExportCollector(searcher.getTopReaderContext().leaves());
+      return new ExportCollector(id, searcher.getTopReaderContext().leaves());
     }
 
     @Override
@@ -149,11 +149,13 @@ public class ExportQParserPlugin extends QParserPlugin {
    */
   private static class ExportCollector extends TopDocsCollector<ScoreDoc> {
 
+    private final Object queryId;
     private final List<LeafReaderContext> leaves;
     private final FixedBitSet[] sets; // null for leaves that this collector did not visit
 
-    public ExportCollector(List<LeafReaderContext> leaves) {
+    public ExportCollector(Object queryId, List<LeafReaderContext> leaves) {
       super(null);
+      this.queryId = queryId;
       this.leaves = leaves;
       this.sets = new FixedBitSet[leaves.size()];
     }
@@ -194,18 +196,24 @@ public class ExportQParserPlugin extends QParserPlugin {
 
     /** Adds the matches of this collector to those of the other slices, if there are any. */
     private void addToContext(Map<Object, Object> context) {
-      FixedBitSet[] allSets =
-          (FixedBitSet[]) context.computeIfAbsent("export", k -> new FixedBitSet[sets.length]);
-      int allHits = 0;
+      if (context.put("exportQueryId", queryId) != queryId) {
+        // the first slice of this search, drop the results of an earlier one
+        context.put("export", new FixedBitSet[sets.length]);
+        context.put("totalHits", 0);
+      }
+      FixedBitSet[] allSets = (FixedBitSet[]) context.get("export");
+      int allHits = (Integer) context.get("totalHits");
       for (int ord = 0; ord < sets.length; ord++) {
+        if (sets[ord] == null) {
+          continue;
+        }
         if (allSets[ord] == null) {
           allSets[ord] = sets[ord];
-        } else if (sets[ord] != null) {
+        } else {
+          allHits -= allSets[ord].cardinality();
           allSets[ord].or(sets[ord]);
         }
-        if (allSets[ord] != null) {
-          allHits += allSets[ord].cardinality();
-        }
+        allHits += allSets[ord].cardinality();
       }
       context.put("totalHits", allHits);
     }
