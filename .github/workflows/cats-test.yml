@@ -69,18 +69,21 @@ jobs:
     - name: Test the CATS harness
       run: ${{ matrix.gradlew }} -p solr/test-framework test --tests "org.apache.solr.cats.*"
 
+    # Windows only, where it saves ~10 minutes; Linux keeps the CLI's default JVM settings.
     - name: Build the distribution
+      if: ${{ runner.os == 'Windows' }}
       run: ${{ matrix.gradlew }} -p solr/packaging installFullDist
 
     # Speeds up each bin/solr CLI JVM (~40%) with a class-data-sharing archive and C1-only JIT.
     # -Xshare:on fails the step if the archive is unusable.
     - name: Archive the CLI's classes for faster start-up
+      if: ${{ runner.os == 'Windows' }}
       shell: pwsh
       run: |
         $dist = Get-ChildItem solr/packaging/build -Directory -Filter 'solr-*' |
-          Where-Object { $_.Name -notmatch 'slim' -and (Test-Path (Join-Path $_.FullName 'bin/solr')) } |
+          Where-Object { $_.Name -notmatch 'slim' -and (Test-Path (Join-Path $_.FullName 'bin\solr.cmd')) } |
           Select-Object -First 1
-        $solr = Join-Path $dist.FullName $(if ($IsWindows) { 'bin\solr.cmd' } else { 'bin/solr' })
+        $solr = Join-Path $dist.FullName 'bin\solr.cmd'
         $jsa = Join-Path $env:RUNNER_TEMP 'solr-cli.jsa'
         $env:SOLR_TOOL_OPTS = "-XX:ArchiveClassesAtExit=$jsa"
         & $solr api --solr-url http://localhost:1/solr/admin/info/system
