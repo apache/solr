@@ -36,7 +36,7 @@ doesn't wait past the request's timeout.
 
 Documents that arrived, with virtual threads in `withExecutor`:
 
-| `withRequestBodyExecutor` | Operation | `PipedInputStream` | `RequestBodyPipe`, two runs |
+| `withRequestBodyExecutor` | Operation | `PipedInputStream` | `RequestBodyPipe`, three runs |
 |---|---|---|---|
 | not set | 40 updates, 3 s server pause | 76,954 of 80,000 | all |
 | platform | 40 updates, 3 s server pause | 76,302 of 80,000 | all |
@@ -47,10 +47,10 @@ Documents that arrived, with virtual threads in `withExecutor`:
 
 Range of the median times over the nine combinations:
 
-| Operation | `PipedInputStream` | `RequestBodyPipe`, two runs |
+| Operation | `PipedInputStream` | `RequestBodyPipe`, three runs |
 |---|---|---|
-| 1 update of 5,000 docs | 138 to 158 ms | 104 to 110 ms |
-| 40 updates of 2,000 docs at once | 2,245 to 2,752 ms | 725 to 789 ms |
+| 1 update of 5,000 docs | 138 to 158 ms | 102 to 119 ms |
+| 40 updates of 2,000 docs at once | 2,245 to 2,752 ms | 725 to 920 ms |
 
 ## JVM exit without `close()`
 
