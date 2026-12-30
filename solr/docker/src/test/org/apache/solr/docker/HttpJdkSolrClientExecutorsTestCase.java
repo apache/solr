@@ -64,7 +64,7 @@ public abstract class HttpJdkSolrClientExecutorsTestCase extends SolrTestCase {
 
   private static final int SOLR_PORT = 8983;
 
-  /** About 1 KB, so a body of a few documents already overflows the client's pipe. */
+  /** About 1 KB, so a body of some ten documents already overflows the client's pipe. */
   private static final String BODY_TEXT = "lorem ipsum dolor ".repeat(55);
 
   @ClassRule public static final SolrContainerRule solr = new SolrContainerRule();
@@ -82,7 +82,7 @@ public abstract class HttpJdkSolrClientExecutorsTestCase extends SolrTestCase {
     @SuppressWarnings("resource")
     protected void before() {
       String image = requireProperty("solr.docker.imageId");
-      TestcontainersUtil.assumeContainerAvailable(image);
+      TestcontainersUtil.assumeDockerAvailable(); // the image was built locally
       container =
           new GenericContainer<>(image)
               .withEnv("SOLR_HEAP", "1g")

@@ -361,8 +361,14 @@ task dockerSolrJExecutorsTest(type: Test, dependsOn: tasks.dockerBuild) {
     // As for dockerRollingUpgradeTest.
     systemProperties.remove('java.security.manager')
   }
+  finalizedBy 'printSolrJExecutorsReports'
+}
+
+// Not in a doLast, which wouldn't run when a test fails.
+task printSolrJExecutorsReports {
+  def artifactDir = file("$buildDir/solrj-executors")
   doLast {
-    artifactDir.listFiles().sort().each { report -> logger.lifecycle("\n" + report.getText('UTF-8')) }
+    artifactDir.listFiles()?.sort()?.each { report -> logger.lifecycle("\n" + report.getText('UTF-8')) }
   }
 }
 

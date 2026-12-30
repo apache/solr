@@ -218,16 +218,7 @@ public class HttpJdkSolrClientExecutorsTest extends HttpJdkSolrClientExecutorsTe
     assertNoneLost(sent - arrived);
   }
 
-  /**
-   * Losing documents is a failure, except where a known bug makes it likely: the body is read from
-   * a pipe that takes the end of the last thread to read from it for the end of the reader, and a
-   * per-task virtual thread ends after its read. That doesn't happen every time, so it is reported
-   * as a skipped test, with the count, rather than expected.
-   */
-  private void assertNoneLost(long lost) {
-    if (executorKind == ExecutorKind.VIRTUAL) {
-      assumeTrue("Known bug with virtual threads in withExecutor: lost " + lost, lost == 0);
-    }
+  private static void assertNoneLost(long lost) {
     assertEquals("documents lost although every update succeeded", 0, lost);
   }
 

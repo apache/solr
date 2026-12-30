@@ -13,85 +13,61 @@ pool of daemon platform threads, and a new virtual thread per task.
 
 ## Summary
 
-- **Virtual threads in `withExecutor` can silently lose documents** when the server stops reading for
-  a while. Every update still reports success. The bug predates SOLR-18794.
-- Virtual threads in `withRequestBodyExecutor` alone lost nothing.
-- Virtual threads in either executor made large or concurrent updates slower in this setup, and
-  made no clear difference to single-document updates or queries.
+- Every combination delivered every document, also when the server stopped reading for a while.
+- The choice of executors made no clear difference to the times.
 - Without `close()`, the JVM stays up for 60 s after `main` returns unless both executors are
   supplied with daemon or virtual threads.
 
-## Lost documents
+## Why not PipedInputStream
 
-40 concurrent updates of 2,000 documents each (80,000 in total), with the Solr container paused for
-3 s after a quarter of the documents had been written:
-
-| `withExecutor` | `withRequestBodyExecutor` | Arrived, run 1 | Arrived, run 2 |
-|---|---|---|---|
-| virtual | not set | 76,375 | 75,805 |
-| virtual | platform | 75,856 | 75,828 |
-| virtual | virtual | 75,417 | 75,823 |
-| not set or platform | any | 80,000 | 80,000 |
-
-Without the pause, every document arrived in all nine combinations.
-
-### Cause
-
-The body goes from the writing task to the `HttpClient` through a `PipedOutputStream` and
-`PipedInputStream`:
+The body goes from the writing task to the `HttpClient` through `RequestBodyPipe`. It used to go
+through a `PipedOutputStream` and `PipedInputStream`, which lost documents without an error:
 
 1. `PipedInputStream` remembers the last thread that read from it. A per-task virtual thread ends
    once its read is done.
-2. If the server stops reading, the pipe fills up. The writer waits for space, sees that the last
-   reader is no longer alive, and gets `IOException: Read end dead`.
-3. `HttpJdkSolrClient.PreparedRequest` logs that as `Cannot write Content Stream` and closes the
-   pipe, which the `HttpClient` takes for the normal end of the body.
-4. Solr indexes the documents it received, and the update returns normally.
+2. If the pipe stayed full, the writer saw that the last reader was no longer alive, and got
+   `IOException: Read end dead`.
+3. The client logged that and closed the pipe, which the `HttpClient` took for the normal end of the
+   body.
+4. Solr indexed the documents it received, and the update returned normally.
 
-So there are two problems: the pipe's check on the reader thread, and the write error that never
-reaches the caller. Fixing only the first would leave other write errors hidden.
+`RequestBodyPipe` doesn't look at threads, reports a failure to write as a failure to read, and
+doesn't wait past the request's timeout.
 
-### Until it is fixed
+Documents that arrived, with virtual threads in `withExecutor`:
 
-Don't pass a per-task virtual thread executor to `withExecutor` for a client that sends updates.
-[SOLR-18312](https://issues.apache.org/jira/browse/SOLR-18312) suggests exactly that as a workaround
-for its thread starvation, so existing code may use it.
+| `withRequestBodyExecutor` | Operation | `PipedInputStream` | `RequestBodyPipe`, two runs |
+|---|---|---|---|
+| not set | 40 updates, 3 s server pause | 76,954 of 80,000 | all |
+| platform | 40 updates, 3 s server pause | 76,302 of 80,000 | all |
+| virtual | 40 updates, 3 s server pause | 76,894 of 80,000 | all |
+| virtual | 40 updates, 6 times, no pause | 478,078 of 480,000 | all |
 
 ## Timing
 
-Median times from run 2. Run 1 showed the same pattern.
+Range of the median times over the nine combinations:
 
-| `withExecutor` | `withRequestBodyExecutor` | 1 update of 5,000 docs | 40 updates of 2,000 docs at once |
-|---|---|---|---|
-| not set | not set | 135.5 ms | 2,188.5 ms |
-| not set | platform | 131.0 ms | 2,204.1 ms |
-| not set | virtual | 201.0 ms | 3,161.9 ms |
-| platform | not set | 132.6 ms | 2,211.8 ms |
-| platform | platform | 130.9 ms | 2,167.0 ms |
-| platform | virtual | 190.1 ms | 3,221.8 ms |
-| virtual | not set | 130.9 ms | 3,248.5 ms |
-| virtual | platform | 130.0 ms | 3,219.7 ms |
-| virtual | virtual | 186.9 ms | 3,847.2 ms |
-
-Single-document updates and queries had medians of 0.5 to 1.7 ms in every combination.
-
-The cause of the slowdown has not been investigated.
+| Operation | `PipedInputStream` | `RequestBodyPipe`, two runs |
+|---|---|---|
+| 1 update of 5,000 docs | 138 to 158 ms | 104 to 110 ms |
+| 40 updates of 2,000 docs at once | 2,245 to 2,752 ms | 725 to 789 ms |
 
 ## JVM exit without `close()`
 
 | Executors supplied | JVM exits after |
 |---|---|
 | neither, or only one | 60.0 s |
-| both | 0.3 s |
+| both | 0.4 s |
 
 The client's own pools use non-daemon threads with a 60 s keep-alive.
 
 ## Limits of these results
 
-- They come from two runs on one developer machine: a Mac with an arm64 Docker VM, a client on
-  GraalVM CE 25.0.2, and one Solr node with a 1 GB heap. Treat the times as relative.
+- They come from one developer machine: a Mac with an arm64 Docker VM, a client on Java 21.0.5, and
+  one Solr node with a 1 GB heap. Treat the times as relative.
 - Each document has a body of about 1 KB. Other sizes, networks and JDKs were not tried.
-- The loss depends on timing, so the counts vary, and a run without loss doesn't prove it is gone.
+- The loss with `PipedInputStream` depended on timing, so the counts vary. `RequestBodyPipeTest`
+  covers its cause without depending on it.
 
 ## Running the tests
 
@@ -104,7 +80,3 @@ also writes to `solr/docker/build/solrj-executors/`.
 
 - `HttpJdkSolrClientExecutorsTest` checks document counts and reports times. Times are never asserted.
 - `HttpJdkSolrClientJvmExitTest` measures how long child JVMs take to exit.
-
-Lost documents fail a test, except when `withExecutor` uses virtual threads. Those cases are reported
-as skipped, with the number lost, because the bug is known but doesn't occur every time. Remove that
-exception from `assertNoneLost` once the bug is fixed.

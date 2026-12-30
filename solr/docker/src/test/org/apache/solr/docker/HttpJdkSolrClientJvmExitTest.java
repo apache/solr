@@ -20,9 +20,11 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.LinkedHashMap;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
-import java.util.Map;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -42,6 +44,8 @@ public class HttpJdkSolrClientJvmExitTest extends HttpJdkSolrClientExecutorsTest
   private static final double PROMPT_EXIT_SECONDS = 30;
 
   private static final long CHILD_TIMEOUT_SECONDS = 180;
+
+  private record Exit(ExecutorKind executor, ExecutorKind body, Future<Double> seconds) {}
 
   /** Sends one update and returns from main without closing the client. */
   public static class Child {
@@ -67,46 +71,44 @@ public class HttpJdkSolrClientJvmExitTest extends HttpJdkSolrClientExecutorsTest
     ExecutorService watchers =
         ExecutorUtil.newMDCAwareFixedThreadPool(
             kinds * kinds, new SolrNamedThreadFactory("child-watcher"));
-    Map<ExecutorKind[], Future<Double>> exits = new LinkedHashMap<>();
+    List<Exit> exits = new ArrayList<>();
+    Queue<Process> children = new ConcurrentLinkedQueue<>();
     try {
       for (ExecutorKind executor : ExecutorKind.values()) {
         for (ExecutorKind body : ExecutorKind.values()) {
-          exits.put(
-              new ExecutorKind[] {executor, body},
-              watchers.submit(() -> secondsToExit(executor, body)));
+          exits.add(
+              new Exit(
+                  executor, body, watchers.submit(() -> secondsToExit(executor, body, children))));
         }
       }
-      for (var exit : exits.entrySet()) {
-        exit.getValue().get();
+      for (Exit exit : exits) {
+        exit.seconds().get(CHILD_TIMEOUT_SECONDS, TimeUnit.SECONDS);
       }
     } finally {
+      // Also ends the wait of a watcher whose child hangs.
+      children.forEach(Process::destroyForcibly);
       ExecutorUtil.shutdownAndAwaitTermination(watchers);
     }
 
-    for (var exit : exits.entrySet()) {
+    for (Exit exit : exits) {
       addReportLine(
           String.format(
-              Locale.ROOT,
-              "%-9s %-20s %8.1f",
-              exit.getKey()[0],
-              exit.getKey()[1],
-              exit.getValue().get()));
+              Locale.ROOT, "%-9s %-20s %8.1f", exit.executor(), exit.body(), exit.seconds().get()));
     }
     writeReport("jvm-exit.txt", "JVM exit after main returns without close()");
 
-    for (var exit : exits.entrySet()) {
-      ExecutorKind executor = exit.getKey()[0];
-      ExecutorKind body = exit.getKey()[1];
-      if (executor != ExecutorKind.DEFAULT && body != ExecutorKind.DEFAULT) {
-        double seconds = exit.getValue().get();
+    for (Exit exit : exits) {
+      if (exit.executor() != ExecutorKind.DEFAULT && exit.body() != ExecutorKind.DEFAULT) {
+        double seconds = exit.seconds().get();
         assertTrue(
-            executor + "/" + body + " held up the JVM's exit for " + seconds + " s",
+            exit.executor() + "/" + exit.body() + " held up the JVM's exit for " + seconds + " s",
             seconds < PROMPT_EXIT_SECONDS);
       }
     }
   }
 
-  private static double secondsToExit(ExecutorKind executor, ExecutorKind body) throws Exception {
+  private static double secondsToExit(
+      ExecutorKind executor, ExecutorKind body, Queue<Process> children) throws Exception {
     String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
     Process child =
         new ProcessBuilder(
@@ -119,6 +121,7 @@ public class HttpJdkSolrClientJvmExitTest extends HttpJdkSolrClientExecutorsTest
                 body.name())
             .redirectErrorStream(true)
             .start();
+    children.add(child);
     try (var output =
         new BufferedReader(new InputStreamReader(child.getInputStream(), StandardCharsets.UTF_8))) {
       var log = new StringBuilder();
@@ -128,7 +131,7 @@ public class HttpJdkSolrClientJvmExitTest extends HttpJdkSolrClientExecutorsTest
       }
       long mainReturned = System.nanoTime();
       assertNotNull("child failed:\n" + log, line);
-      assertTrue("child did not exit", child.waitFor(CHILD_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+      child.waitFor();
       double seconds = (System.nanoTime() - mainReturned) / 1e9;
       assertEquals("child failed:\n" + log, 0, child.exitValue());
       return seconds;
