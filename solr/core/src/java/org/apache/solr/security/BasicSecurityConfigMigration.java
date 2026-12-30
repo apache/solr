@@ -32,16 +32,10 @@ import org.apache.solr.common.util.Utils;
  */
 public final class BasicSecurityConfigMigration {
 
-  private BasicSecurityConfigMigration() {}
+  /** Marks a rollback for nodes that support automatic format migration. */
+  public static final String PROPERTY_SKIP_MIGRATION = "skipFormatMigration";
 
-  /** Whether the legacy Basic configuration lets unauthenticated requests through. */
-  public static boolean allowsAnonymousRequests(byte[] legacy) {
-    Object blockUnknown =
-        SecuritySections.parse(legacy, "Migration")
-            .authn()
-            .get(BasicAuthPlugin.PROPERTY_BLOCK_UNKNOWN);
-    return blockUnknown != null && !Boolean.parseBoolean(blockUnknown.toString());
-  }
+  private BasicSecurityConfigMigration() {}
 
   /** The parsed root, authentication and authorization sections of a security.json. */
   private record SecuritySections(Map<?, ?> config, Map<?, ?> authn, Map<?, ?> authz) {
@@ -111,6 +105,7 @@ public final class BasicSecurityConfigMigration {
     var authzScheme = new LinkedHashMap<String, Object>((Map<String, Object>) sections.authz());
     authnScheme.putIfAbsent(BasicAuthPlugin.PROPERTY_REALM, "solr");
     var migrated = new LinkedHashMap<String, Object>((Map<String, Object>) sections.config());
+    migrated.remove(PROPERTY_SKIP_MIGRATION);
     migrated.put(
         MultiAuthPlugin.PROPERTY_FORMAT_VERSION, MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION);
     migrated.put(
@@ -128,7 +123,11 @@ public final class BasicSecurityConfigMigration {
   @SuppressWarnings("unchecked")
   public static Map<String, Object> rollbackBasicSecurityConfig(byte[] existing, int nextVersion) {
     var sections = SecuritySections.parse(existing, "Rollback");
-    if (sections.isLegacyBasic()) {
+    if (sections.isLegacyBasic()
+        || (sections.isLegacyFormat()
+            && sections.hasMultiAuthPlugins()
+            && schemeCount(sections.authn()) > 1
+            && schemeCount(sections.authz()) > 1)) {
       return null;
     }
     if (!sections.hasMultiAuthPlugins()) {
@@ -144,6 +143,7 @@ public final class BasicSecurityConfigMigration {
     }
     var rolledBack = new LinkedHashMap<String, Object>((Map<String, Object>) sections.config());
     rolledBack.remove(MultiAuthPlugin.PROPERTY_FORMAT_VERSION);
+    rolledBack.put(PROPERTY_SKIP_MIGRATION, true);
     rolledBack.put("authentication", authn);
     rolledBack.put("authorization", authz);
     return rolledBack;
@@ -173,6 +173,12 @@ public final class BasicSecurityConfigMigration {
     result.remove(MultiAuthPlugin.PROPERTY_SCHEME);
     result.put("", securitySectionRevision(wrapper.get(""), nextVersion));
     return result;
+  }
+
+  private static int schemeCount(Map<?, ?> section) {
+    return section.get(MultiAuthPlugin.PROPERTY_SCHEMES) instanceof List<?> schemes
+        ? schemes.size()
+        : 0;
   }
 
   private static boolean isConfigFormat(Object version, int expected) {

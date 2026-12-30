@@ -146,10 +146,7 @@ These checks do not prevent a new node from joining during the write, and a node
 Use `--confirm-upgraded` only after the deployment controls above are in place.
 Those controls prevent older binaries from joining after the command reads membership.
 
-If the legacy configuration sets `blockUnknown: false`, the command refuses to migrate without `--accept-non-basic-rejection`.
-Legacy Basic treats a request with a non-Basic `Authorization` header, such as `Bearer`, as anonymous; MultiAuth rejects it with HTTP 401.
-Check that clients of anonymous endpoints, such as load-balancer health checks, send no `Authorization` header before migrating.
-After reviewing those clients, repeat the migration with `--accept-non-basic-rejection` to acknowledge this change.
+With a single Basic scheme and `blockUnknown: false`, requests with another authorization scheme remain anonymous as they were with legacy Basic.
 Solr continues to read unversioned configurations.
 If the configuration already uses MultiAuth, migration leaves it intact and reports whether `auth rollback` can convert it.
 
@@ -175,6 +172,8 @@ bin/solr auth rollback --zk-host localhost:2181
 ----
 
 The command converts the current single-Basic MultiAuth policy to the legacy layout in one version-checked ZooKeeper write.
+It marks the policy with `skipFormatMigration` for compatibility with nodes that automatically migrate the format.
+A subsequent explicit migration removes this marker.
 It carries forward changes made since migration, including password rotations, user-role removals, and changes to permissions.
 If a concurrent security edit changes the file, the command fails and you can retry against the latest policy.
 For configurations with additional schemes or wrapper settings, the command refuses conversion so that you can plan a policy change separately.

@@ -115,7 +115,7 @@ public class AuthToolTest extends SolrCloudTestCase {
     cluster.startJettySolrRunner(jetty, true);
     cluster.waitForAllNodes(30);
     assertArrayEquals(original, zk.getData(SOLR_SECURITY_CONF_PATH, null, null));
-    AuthTool.convertBasicAuth(zk, false, true);
+    AuthTool.convertBasicAuth(zk, false);
     var migrated = new ObjectMapper().readTree(zk.getData(SOLR_SECURITY_CONF_PATH, null, null));
     assertEquals(2, migrated.path("formatVersion").asInt());
   }
@@ -265,7 +265,6 @@ public class AuthToolTest extends SolrCloudTestCase {
       "auth",
       "migrate",
       "--confirm-upgraded",
-      "--accept-non-basic-rejection",
       "--zk-host",
       zk.getZkServerAddress(),
       "--auth-conf-dir",
@@ -277,12 +276,6 @@ public class AuthToolTest extends SolrCloudTestCase {
     ArrayList<String> unconfirmed = new ArrayList<>(List.of(args));
     assertTrue(unconfirmed.remove("--confirm-upgraded"));
     assertNotEquals(0, runTool(unconfirmed.toArray(String[]::new), AuthTool.class));
-    assertArrayEquals(
-        legacy.getBytes(StandardCharsets.UTF_8), zk.getData("/security.json", null, null));
-
-    ArrayList<String> unaccepted = new ArrayList<>(List.of(args));
-    assertTrue(unaccepted.remove("--accept-non-basic-rejection"));
-    assertNotEquals(0, runTool(unaccepted.toArray(String[]::new), AuthTool.class));
     assertArrayEquals(
         legacy.getBytes(StandardCharsets.UTF_8), zk.getData("/security.json", null, null));
 
@@ -353,6 +346,10 @@ public class AuthToolTest extends SolrCloudTestCase {
     var before = mapper.readTree(current);
     var after = mapper.readTree(rolledBack);
     assertFalse(after.has("formatVersion"));
+    assertTrue(after.path("skipFormatMigration").asBoolean());
+    var migratedAgain = AuthTool.migrateBasicSecurityConfig(rolledBack, version.getVersion() + 1);
+    assertNotNull(migratedAgain);
+    assertFalse(migratedAgain.containsKey("skipFormatMigration"));
     assertEquals("solr.BasicAuthPlugin", after.at("/authentication/class").asText());
     assertEquals("solr.RuleBasedAuthorizationPlugin", after.at("/authorization/class").asText());
     for (String key : new String[] {"blockUnknown", "forwardCredentials", "realm", "credentials"}) {
@@ -393,6 +390,23 @@ public class AuthToolTest extends SolrCloudTestCase {
   }
 
   @Test
+  public void testRollbackLeavesUnversionedMultiSchemeMultiAuthAlone() {
+    byte[] config =
+        """
+        {
+          "authentication": {"class": "solr.MultiAuthPlugin", "schemes": [
+            {"scheme": "basic", "class": "solr.BasicAuthPlugin", "credentials": {}},
+            {"scheme": "other", "class": "solr.BasicAuthPlugin", "credentials": {}}]},
+          "authorization": {"class": "solr.MultiAuthRuleBasedAuthorizationPlugin", "schemes": [
+            {"scheme": "basic", "class": "solr.RuleBasedAuthorizationPlugin"},
+            {"scheme": "other", "class": "solr.RuleBasedAuthorizationPlugin"}]}
+        }
+        """
+            .getBytes(StandardCharsets.UTF_8);
+    assertNull(AuthTool.rollbackBasicSecurityConfig(config, 2));
+  }
+
+  @Test
   public void testRollbackAcceptsUnversionedSingleBasicMultiAuth() {
     var unversioned =
         AuthTool.migrateBasicSecurityConfig(
@@ -403,26 +417,6 @@ public class AuthToolTest extends SolrCloudTestCase {
     assertEquals(
         "solr.BasicAuthPlugin", ((Map<?, ?>) rolledBack.get("authentication")).get("class"));
     assertFalse(rolledBack.containsKey("formatVersion"));
-  }
-
-  @Test
-  public void testMigrationWarnsWhenUnknownRequestsWereAllowed() throws Exception {
-    String legacy =
-        """
-        {
-          "authentication": {"class": "solr.BasicAuthPlugin", "blockUnknown": false, "credentials": {}},
-          "authorization": {"class": "solr.RuleBasedAuthorizationPlugin", "user-role": {}}
-        }
-        """;
-    var zk = cluster.getZkClient();
-    zk.makePath(SOLR_SECURITY_CONF_PATH, legacy.getBytes(StandardCharsets.UTF_8), false);
-    byte[] original = zk.getData(SOLR_SECURITY_CONF_PATH, null, null);
-    var error =
-        expectThrows(IllegalArgumentException.class, () -> AuthTool.convertBasicAuth(zk, false));
-    assertTrue(error.getMessage(), error.getMessage().contains("--accept-non-basic-rejection"));
-    assertArrayEquals(original, zk.getData(SOLR_SECURITY_CONF_PATH, null, null));
-    String message = AuthTool.convertBasicAuth(zk, false, true);
-    assertTrue(message, message.contains("WARNING: blockUnknown is false"));
   }
 
   @Test

@@ -46,7 +46,7 @@ public final class SecurityJson {
               "class": "solr.BasicAuthPlugin",
               "blockUnknown": true,
               "realm": "solr",
-              "credentials": {"solr": "ADMIN_HASH"}
+              "credentials": {"ADMIN_USER": "ADMIN_HASH"}
             }
           ]
         },
@@ -56,11 +56,12 @@ public final class SecurityJson {
             {
               "scheme": "basic",
               "class": "solr.RuleBasedAuthorizationPlugin",
-              "user-role": {"solr": "admin"}
+              "user-role": {"ADMIN_USER": "admin"}
             }
           ],
           "permissions": [{"name": "all", "role": "admin"}]
         }
       }"""
+          .replace("ADMIN_USER", USER)
           .replace("ADMIN_HASH", getSaltedHashedValue(PASS));
 }
