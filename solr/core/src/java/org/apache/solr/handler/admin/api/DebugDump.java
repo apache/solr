@@ -54,7 +54,8 @@ public class DebugDump extends JerseyResource implements DebugDumpApi {
 
   @Override
   @PermissionName(ALL)
-  @SuppressWarnings("ReferenceEquality") // The registrations must refer to the same handler instance.
+  @SuppressWarnings(
+      "ReferenceEquality") // The registrations must refer to the same handler instance.
   public DebugDumpResponse dumpRequest() throws IOException {
     final var handlers = solrCore.getRequestHandlers();
     final var handler = handlers.getJaxrsRegistry().get(DebugDump.class);
