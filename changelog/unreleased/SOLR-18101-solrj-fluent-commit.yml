@@ -9,3 +9,5 @@ links:
     url: https://issues.apache.org/jira/browse/SOLR-18101
   - name: PR#4109
     url: https://github.com/apache/solr/pull/4109
+  - name: PR#5587
+    url: https://github.com/apache/solr/pull/5587
