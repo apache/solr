@@ -645,14 +645,14 @@ public class UpdateLog implements PluginInfoInitialized, SolrMetricProducer {
 
     solrMetricsContext.observableLongGauge(
         "solr.core.update_log.replay.logs_remaining",
-        "The current number of tlogs remaining to be replayed",
+        "The number of older tlogs retained, not including the current tlog",
         (observableLongMeasurement -> {
           observableLongMeasurement.record(logs.size(), baseAttributes);
         }));
 
     solrMetricsContext.observableLongGauge(
         "solr.core.update_log.size_remaining",
-        "The total size in bytes of all tlogs remaining to be replayed",
+        "The total size in bytes of older tlogs retained, not including the current tlog",
         (observableLongMeasurement -> {
           observableLongMeasurement.record(getTotalLogsSize(), baseAttributes);
         }),
