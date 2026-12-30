@@ -559,29 +559,25 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
 
   @Test
   public void testSingleBasicMultiAuthRejectsOtherSchemesWhenAnonymousAllowed() throws Exception {
-    var credentials =
-        Map.of(
-            "admin",
-            "orwp2Ghgj39lmnrZOTm7Qtre1VqHFDfwAEzr0ApbN3Y= Ju5osoAqOX8iafhWpPP01E5P+sg8tK8tHON7rCYZRRw=");
-    var authentication =
-        Map.of(
-            "class",
-            "solr.BasicAuthPlugin",
-            "realm",
-            "BasicRealm",
-            "blockUnknown",
-            false,
-            "credentials",
-            credentials);
-    var authorization =
-        Map.of(
-            "class",
-            "solr.RuleBasedAuthorizationPlugin",
-            "permissions",
-            List.of(Map.of("name", "security-read", "role", "admin")));
     securityConfHandler.persistConf(
         new SecurityConfHandler.SecurityConfig()
-            .setData(Map.of("authentication", authentication, "authorization", authorization)));
+            .setData(
+                Utils.fromJSONString(
+                    """
+                    {
+                      "authentication": {
+                        "class": "solr.BasicAuthPlugin",
+                        "realm": "BasicRealm",
+                        "blockUnknown": false,
+                        "credentials": {
+                          "admin": "orwp2Ghgj39lmnrZOTm7Qtre1VqHFDfwAEzr0ApbN3Y= Ju5osoAqOX8iafhWpPP01E5P+sg8tK8tHON7rCYZRRw="
+                        }
+                      },
+                      "authorization": {
+                        "class": "solr.RuleBasedAuthorizationPlugin",
+                        "permissions": [{"name": "security-read", "role": "admin"}]
+                      }
+                    }""")));
     securityConfHandler.securityConfEdited();
 
     var httpClient = jetty.getSolrClient().getHttpClient();
@@ -599,35 +595,35 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
     securityConfHandler.persistConf(
         new SecurityConfHandler.SecurityConfig()
             .setData(
-                Map.of(
-                    "authentication",
-                    Map.of(
-                        "class",
-                        "solr.MultiAuthPlugin",
-                        "schemes",
-                        List.of(
-                            Map.of(
-                                "class",
-                                "solr.BasicAuthPlugin",
-                                "scheme",
-                                "basic",
-                                "realm",
-                                "BasicRealm",
-                                "blockUnknown",
-                                false,
-                                "credentials",
-                                credentials))),
-                    "authorization",
-                    Map.of(
-                        "class", "solr.MultiAuthRuleBasedAuthorizationPlugin",
-                        "schemes",
-                            List.of(
-                                Map.of(
-                                    "class",
-                                    "solr.RuleBasedAuthorizationPlugin",
-                                    "scheme",
-                                    "basic")),
-                        "permissions", authorization.get("permissions")))));
+                Utils.fromJSONString(
+                    """
+                    {
+                      "formatVersion": 2,
+                      "authentication": {
+                        "class": "solr.MultiAuthPlugin",
+                        "schemes": [
+                          {
+                            "scheme": "basic",
+                            "class": "solr.BasicAuthPlugin",
+                            "realm": "BasicRealm",
+                            "blockUnknown": false,
+                            "credentials": {
+                              "admin": "orwp2Ghgj39lmnrZOTm7Qtre1VqHFDfwAEzr0ApbN3Y= Ju5osoAqOX8iafhWpPP01E5P+sg8tK8tHON7rCYZRRw="
+                            }
+                          }
+                        ]
+                      },
+                      "authorization": {
+                        "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+                        "schemes": [
+                          {
+                            "scheme": "basic",
+                            "class": "solr.RuleBasedAuthorizationPlugin"
+                          }
+                        ],
+                        "permissions": [{"name": "security-read", "role": "admin"}]
+                      }
+                    }""")));
     securityConfHandler.securityConfEdited();
 
     assertEquals(200, httpClient.GET(publicUrl).getStatus());

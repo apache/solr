@@ -34,20 +34,30 @@ public class AuthWithShardHandlerFactoryOverrideTest extends SolrCloudAuthTestCa
   private static final String ALIAS = "alias";
 
   private static final String SECURITY_CONF =
-      "{\n"
-          + "  \"authentication\":{\n"
-          + "   \"blockUnknown\": true,\n"
-          + "   \"class\":\"solr.BasicAuthPlugin\",\n"
-          + "   \"credentials\":{\"solr\":\"JeRyxP8A3dVWhFgFbf/Eg2RXmuoU8BE5gbNQyxmGAJQ= 6zkmjMjkMKyJX6/f0VarEWQujju5BzxZXub6WOrEKCw=\"}\n"
-          + "  },\n"
-          + "  \"authorization\":{\n"
-          + "   \"class\":\"solr.RuleBasedAuthorizationPlugin\",\n"
-          + "   \"permissions\":[\n"
-          + " {\"name\":\"all\", \"role\":\"admin\"}\n"
-          + "   ],\n"
-          + "   \"user-role\":{\"solr\":\"admin\"}\n"
-          + "  }\n"
-          + "}";
+      """
+      {
+        "formatVersion": 2,
+        "authentication": {
+          "class": "solr.MultiAuthPlugin",
+          "schemes": [{
+            "scheme": "basic",
+            "class": "solr.BasicAuthPlugin",
+            "blockUnknown": true,
+            "realm": "solr",
+            "credentials": {"solr": "JeRyxP8A3dVWhFgFbf/Eg2RXmuoU8BE5gbNQyxmGAJQ= 6zkmjMjkMKyJX6/f0VarEWQujju5BzxZXub6WOrEKCw="}
+          }]
+        },
+        "authorization": {
+          "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+          "schemes": [{
+            "scheme": "basic",
+            "class": "solr.RuleBasedAuthorizationPlugin",
+            "user-role": {"solr": "admin"}
+          }],
+          "permissions": [{"name": "all", "role": "admin"}]
+        }
+      }
+      """;
 
   @Before
   public void setupCluster() throws Exception {

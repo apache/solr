@@ -91,11 +91,11 @@ public class UserRolesAPITest extends SolrTestCase {
   }
 
   @Test
-  public void testSchemeRejectedWithoutMultiAuth() throws Exception {
+  public void testUnknownSchemeRejected() throws Exception {
     var setRoles = authed(new AuthorizationApi.SetUserRoles("harry"));
-    setRoles.setScheme("basic");
+    setRoles.setScheme("unknown");
     setRoles.setRoles(List.of("dev"));
-    assertStatus(400, setRoles);
+    assertStatus(404, setRoles);
     assertFalse(userRoles().containsKey("harry"));
   }
 }

@@ -109,7 +109,13 @@ Credentials and role mappings move from `authentication.credentials` and `author
 Update any scripts that read the generated file.
 
 The command refuses to run until every live node is upgraded, because older nodes cannot load this format.
-Existing legacy Basic configurations keep working; convert them with `bin/solr auth migrate` after the upgrade, and convert back with `bin/solr auth rollback` before a downgrade.
+Existing legacy Basic configurations are not migrated automatically.
+After every SolrCloud node is upgraded, an operator can explicitly convert `security.json` with `bin/solr auth migrate`; convert it back with `bin/solr auth rollback` before a downgrade.
+Standalone and user-managed installations retain their existing local security configuration on startup.
+After migration, authentication metrics are reported for both plugins.
+`solr_authentication_requests`, the request times and `solr_authentication_failures/missing_credentials` for requests without credentials carry `plugin_name="MultiAuthPlugin"`.
+The other outcome counters keep `plugin_name="BasicAuthPlugin"`.
+Update dashboards and alerts that select on `BasicAuthPlugin` alone.
 See xref:deployment-guide:authentication-and-authorization-plugins.adoc#migrating-an-existing-basic-configuration[Migrating an Existing Basic Configuration].
 
 === Basic authentication challenges for browser scripts

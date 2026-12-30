@@ -141,20 +141,32 @@ public class TestQueryingOnDownCollection extends SolrCloudTestCase {
   }
 
   protected static final String STD_CONF =
-      "{\n"
-          + "  \"authentication\":{\n"
-          + "   \"blockUnknown\": true,\n"
-          + "   \"class\":\"solr.BasicAuthPlugin\",\n"
-          + "   \"credentials\":{\"solr\":\"JeRyxP8A3dVWhFgFbf/Eg2RXmuoU8BE5gbNQyxmGAJQ= 6zkmjMjkMKyJX6/f0VarEWQujju5BzxZXub6WOrEKCw=\"}\n"
-          + "  },\n"
-          + "  \"authorization\":{\n"
-          + "   \"class\":\"solr.RuleBasedAuthorizationPlugin\",\n"
-          + "   \"permissions\":[\n"
-          + " {\"name\":\"security-edit\", \"role\":\"admin\"},\n"
-          + " {\"name\":\"collection-admin-edit\", \"role\":\"admin\"},\n"
-          + " {\"name\":\"core-admin-edit\", \"role\":\"admin\"}\n"
-          + "   ],\n"
-          + "   \"user-role\":{\"solr\":\"admin\"}\n"
-          + "  }\n"
-          + "}";
+      """
+      {
+        "formatVersion": 2,
+        "authentication": {
+          "class": "solr.MultiAuthPlugin",
+          "schemes": [{
+            "scheme": "basic",
+            "class": "solr.BasicAuthPlugin",
+            "blockUnknown": true,
+            "realm": "solr",
+            "credentials": {"solr": "JeRyxP8A3dVWhFgFbf/Eg2RXmuoU8BE5gbNQyxmGAJQ= 6zkmjMjkMKyJX6/f0VarEWQujju5BzxZXub6WOrEKCw="}
+          }]
+        },
+        "authorization": {
+          "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+          "schemes": [{
+            "scheme": "basic",
+            "class": "solr.RuleBasedAuthorizationPlugin",
+            "user-role": {"solr": "admin"}
+          }],
+          "permissions": [
+            {"name": "security-edit", "role": "admin"},
+            {"name": "collection-admin-edit", "role": "admin"},
+            {"name": "core-admin-edit", "role": "admin"}
+          ]
+        }
+      }
+      """;
 }

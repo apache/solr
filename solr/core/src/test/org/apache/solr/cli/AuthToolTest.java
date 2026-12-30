@@ -94,6 +94,33 @@ public class AuthToolTest extends SolrCloudTestCase {
   }
 
   @Test
+  public void testNodeStartLeavesLegacyConfigurationUntilExplicitMigration() throws Exception {
+    var zk = cluster.getZkClient();
+    String legacy =
+        String.format(
+            Locale.ROOT,
+            """
+            {
+              "authentication": {"class": "solr.BasicAuthPlugin", "blockUnknown": false,
+                "credentials": {"operator": "%s"}},
+              "authorization": {"class": "solr.RuleBasedAuthorizationPlugin",
+                "user-role": {"operator": "admin"}}
+            }
+            """,
+            Sha256AuthenticationProvider.getSaltedHashedValue("operator-password"));
+    byte[] original = legacy.getBytes(StandardCharsets.UTF_8);
+    zk.makePath(SOLR_SECURITY_CONF_PATH, original, false);
+    var jetty = cluster.stopJettySolrRunner(0);
+    cluster.waitForJettyToStop(jetty);
+    cluster.startJettySolrRunner(jetty, true);
+    cluster.waitForAllNodes(30);
+    assertArrayEquals(original, zk.getData(SOLR_SECURITY_CONF_PATH, null, null));
+    AuthTool.convertBasicAuth(zk, false, true);
+    var migrated = new ObjectMapper().readTree(zk.getData(SOLR_SECURITY_CONF_PATH, null, null));
+    assertEquals(2, migrated.path("formatVersion").asInt());
+  }
+
+  @Test
   public void testEnableAuthWritesFormatVersion2OnUpgradedCluster() throws Exception {
     Path solrIncludeFile = Files.createFile(dir.resolve("solrIncludeFile.txt"));
     String[] args = {

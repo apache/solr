@@ -500,21 +500,33 @@ public class AuditLoggerIntegrationTest extends SolrCloudAuthTestCase {
   private static String SOLR_PASS = "SolrRocks";
   private static String JIMBO_PASS = "JimIsCool";
   private static String AUTH_SECTION =
-      ",\n"
-          + "  \"authentication\":{\n"
-          + "    \"blockUnknown\":\"false\",\n"
-          + "    \"class\":\"solr.BasicAuthPlugin\",\n"
-          + "    \"credentials\":{\"solr\":\""
-          + getSaltedHashedValue(SOLR_PASS)
-          + "\","
-          + "                     \"jimbo\":\""
-          + getSaltedHashedValue(JIMBO_PASS)
-          + "\"}},\n"
-          + "  \"authorization\":{\n"
-          + "    \"class\":\"solr.RuleBasedAuthorizationPlugin\",\n"
-          + "    \"user-role\":{\"solr\":\"admin\"},\n"
-          + "    \"permissions\":[{\"name\":\"collection-admin-edit\",\"role\":\"admin\"}]\n"
-          + "  }\n";
+      String.format(
+          Locale.ROOT,
+          """
+      ,
+        "formatVersion": 2,
+        "authentication": {
+          "class": "solr.MultiAuthPlugin",
+          "schemes": [{
+            "scheme": "basic",
+            "class": "solr.BasicAuthPlugin",
+            "blockUnknown": "false",
+            "realm": "solr",
+            "credentials": {"solr": "%s", "jimbo": "%s"}
+          }]
+        },
+        "authorization": {
+          "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+          "schemes": [{
+            "scheme": "basic",
+            "class": "solr.RuleBasedAuthorizationPlugin",
+            "user-role": {"solr": "admin"}
+          }],
+          "permissions": [{"name": "collection-admin-edit", "role": "admin"}]
+        }
+      """,
+          getSaltedHashedValue(SOLR_PASS),
+          getSaltedHashedValue(JIMBO_PASS));
 
   /**
    * Starts the cluster with a security.json built from template, using CallbackAuditLoggerPlugin.

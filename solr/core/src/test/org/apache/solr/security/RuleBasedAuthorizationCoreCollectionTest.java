@@ -59,30 +59,39 @@ public class RuleBasedAuthorizationCoreCollectionTest extends SolrCloudAuthTestC
   private static final String PWD_HASH =
       "orwp2Ghgj39lmnrZOTm7Qtre1VqHFDfwAEzr0ApbN3Y= Ju5osoAqOX8iafhWpPP01E5P+sg8tK8tHON7rCYZRRw=";
   private static final String SECURITY_JSON =
-      ("{"
-              + "  'authentication':{"
-              + "    'blockUnknown':'true',"
-              + "    'class':'solr.BasicAuthPlugin',"
-              + "    'credentials':{"
-              + "      'solr':'PWD', 'publicReader':'PWD', 'bothReader':'PWD'"
-              + "    }"
-              + "  },"
-              + "  'authorization':{"
-              + "    'class':'solr.RuleBasedAuthorizationPlugin',"
-              + "    'user-role':{"
-              + "      'solr':'admin',"
-              + "      'publicReader':'publicRead',"
-              + "      'bothReader':['publicRead','privateRead']"
-              + "    },"
-              + "    'permissions':["
-              + "      {'name':'read', 'collection':'publicColl', 'role':['publicRead','admin']},"
-              + "      {'name':'read', 'collection':'privateColl', 'role':['privateRead','admin']},"
-              + "      {'name':'all', 'role':'admin'}"
-              + "    ]"
-              + "  }"
-              + "}")
-          .replace("PWD", PWD_HASH)
-          .replace('\'', '"');
+      """
+      {
+        "formatVersion": 2,
+        "authentication": {
+          "class": "solr.MultiAuthPlugin",
+          "schemes": [{
+            "scheme": "basic",
+            "class": "solr.BasicAuthPlugin",
+            "blockUnknown": "true",
+            "realm": "solr",
+            "credentials": {"solr": "PWD", "publicReader": "PWD", "bothReader": "PWD"}
+          }]
+        },
+        "authorization": {
+          "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+          "schemes": [{
+            "scheme": "basic",
+            "class": "solr.RuleBasedAuthorizationPlugin",
+            "user-role": {
+              "solr": "admin",
+              "publicReader": "publicRead",
+              "bothReader": ["publicRead", "privateRead"]
+            }
+          }],
+          "permissions": [
+            {"name": "read", "collection": "publicColl", "role": ["publicRead", "admin"]},
+            {"name": "read", "collection": "privateColl", "role": ["privateRead", "admin"]},
+            {"name": "all", "role": "admin"}
+          ]
+        }
+      }
+      """
+          .replace("PWD", PWD_HASH);
 
   @Before
   public void setupCluster() throws Exception {
