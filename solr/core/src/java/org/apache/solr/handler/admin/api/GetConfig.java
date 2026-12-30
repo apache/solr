@@ -45,6 +45,7 @@ import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.PluginInfo;
 import org.apache.solr.handler.RequestHandlerBase;
 import org.apache.solr.handler.SolrConfigHandler;
+import org.apache.solr.jersey.ExistingRepresentation;
 import org.apache.solr.jersey.NullKeyTolerantMap;
 import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.pkg.PackageListeners;
@@ -178,6 +179,7 @@ public class GetConfig extends JerseyResource implements ConfigApi.Get {
 
   @Override
   @PermissionName(CONFIG_READ_PERM)
+  @ExistingRepresentation
   public ConfigOverlayResponse getOverlay() {
     final var response = instantiateJerseyResponse(ConfigOverlayResponse.class);
     response.overlay =

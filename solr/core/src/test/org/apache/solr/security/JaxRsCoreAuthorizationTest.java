@@ -123,6 +123,18 @@ public class JaxRsCoreAuthorizationTest extends SolrCloudTestCase {
   private ContentResponse request(
       String path, String user, String method, HttpHeader condition, String value)
       throws Exception {
+    return request(path, user, method, condition, value, null, null);
+  }
+
+  private ContentResponse request(
+      String path,
+      String user,
+      String method,
+      HttpHeader condition,
+      String value,
+      HttpHeader secondCondition,
+      String secondValue)
+      throws Exception {
     String credentials =
         Base64.getEncoder()
             .encodeToString((user + ":" + PASSWORD).getBytes(StandardCharsets.UTF_8));
@@ -138,6 +150,7 @@ public class JaxRsCoreAuthorizationTest extends SolrCloudTestCase {
         headers -> {
           headers.put(HttpHeader.AUTHORIZATION, "Basic " + credentials);
           if (condition != null) headers.put(condition, value);
+          if (secondCondition != null) headers.put(secondCondition, secondValue);
         });
     return req.send();
   }
@@ -209,12 +222,65 @@ public class JaxRsCoreAuthorizationTest extends SolrCloudTestCase {
         ContentResponse response = request(path, "monitor", method, null, null);
         assertEquals(200, response.getStatus());
         assertEquals("no-store", response.getHeaders().get(HttpHeader.CACHE_CONTROL));
+        assertNull(response.getHeaders().get(HttpHeader.ETAG));
+        assertNull(response.getHeaders().get(HttpHeader.LAST_MODIFIED));
+        AuditRecorder.EVENTS.clear();
         ContentResponse conditional =
             request(path, "monitor", method, HttpHeader.IF_NONE_MATCH, "*");
-        assertEquals(200, conditional.getStatus());
+        int expectedConditionalStatus = "never".equals(collection) ? 200 : 304;
+        assertEquals(expectedConditionalStatus, conditional.getStatus());
+        if (expectedConditionalStatus == 304 || "HEAD".equals(method)) {
+          assertEquals(0, conditional.getContent().length);
+        } else {
+          assertTrue(conditional.getContent().length > 0);
+        }
         assertEquals("no-store", conditional.getHeaders().get(HttpHeader.CACHE_CONTROL));
+        assertTrue(
+            AuditRecorder.EVENTS.stream()
+                .anyMatch(
+                    event ->
+                        "monitor".equals(event.getUsername())
+                            && event.getEventType() == AuditEvent.EventType.COMPLETED
+                            && event.getStatus() == expectedConditionalStatus));
+        assertFalse(
+            AuditRecorder.EVENTS.stream()
+                .anyMatch(
+                    event ->
+                        "monitor".equals(event.getUsername())
+                            && event.getEventType() == AuditEvent.EventType.ERROR));
         assertEquals(
             403, request(path, "reader", method, HttpHeader.IF_NONE_MATCH, "*").getStatus());
+        assertEquals(
+            403,
+            request(path, "reader", method, HttpHeader.IF_MATCH, "\"old\"").getStatus());
+        assertEquals(
+            412, request(path, "admin", method, HttpHeader.IF_MATCH, "\"old\"").getStatus());
+        assertEquals(200, request(path, "admin", method, HttpHeader.IF_MATCH, "*").getStatus());
+        assertEquals(
+            expectedConditionalStatus,
+            request(
+                    path,
+                    "admin",
+                    method,
+                    HttpHeader.IF_MATCH,
+                    "*",
+                    HttpHeader.IF_NONE_MATCH,
+                    "*")
+                .getStatus());
+        assertEquals(
+            412,
+            request(
+                    path,
+                    "admin",
+                    method,
+                    HttpHeader.IF_MATCH,
+                    "\"old\"",
+                    HttpHeader.IF_NONE_MATCH,
+                    "*")
+                .getStatus());
+        assertEquals(
+            200,
+            request(path, "admin", method, HttpHeader.IF_NONE_MATCH, "\"old\"").getStatus());
       }
       assertEquals(
           200,
@@ -224,6 +290,15 @@ public class JaxRsCoreAuthorizationTest extends SolrCloudTestCase {
                   "GET",
                   HttpHeader.IF_MODIFIED_SINCE,
                   "Wed, 01 Jan 2098 00:00:00 GMT")
+              .getStatus());
+      assertEquals(
+          200,
+          request(
+                  path,
+                  "monitor",
+                  "GET",
+                  HttpHeader.IF_UNMODIFIED_SINCE,
+                  "Wed, 01 Jan 1970 00:00:00 GMT")
               .getStatus());
       assertEquals(
           403,
@@ -240,6 +315,15 @@ public class JaxRsCoreAuthorizationTest extends SolrCloudTestCase {
         request(
                 "/api/collections/allowed/not-an-api",
                 "reader",
+                "GET",
+                HttpHeader.IF_NONE_MATCH,
+                "*")
+            .getStatus());
+    assertEquals(
+        404,
+        request(
+                "/api/collections/allowed/not-an-api",
+                "admin",
                 "GET",
                 HttpHeader.IF_NONE_MATCH,
                 "*")

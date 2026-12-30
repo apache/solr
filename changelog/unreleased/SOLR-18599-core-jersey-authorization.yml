@@ -1,6 +1,7 @@
 title: >
   Fix predefined permission checks for core-level v2 JAX-RS APIs when an all rule is configured.
-  These APIs no longer use index-derived conditional cache validation.
+  These APIs no longer use index-derived conditional cache validation. The v2 config overlay
+  now evaluates existence conditions in If-Match and If-None-Match after authorization.
 type: fixed
 authors:
   - name: Nick Shanin
