@@ -398,9 +398,16 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
   @Test
   @SuppressWarnings("unchecked")
   public void testAuthenticationEditRejectsReplacedSchemePlugin() throws Exception {
+    String passwordHash =
+        "orwp2Ghgj39lmnrZOTm7Qtre1VqHFDfwAEzr0ApbN3Y= Ju5osoAqOX8iafhWpPP01E5P+sg8tK8tHON7rCYZRRw=";
     var scheme =
         Map.<String, Object>of(
-            "scheme", "basic", "class", "solr.BasicAuthPlugin", "credentials", Map.of());
+            "scheme",
+            "basic",
+            "class",
+            "solr.BasicAuthPlugin",
+            "credentials",
+            Map.of("admin", passwordHash));
     var config = Map.<String, Object>of("schemes", List.of(scheme));
     try (var plugin = new MultiAuthPlugin(jetty.getCoreContainer())) {
       plugin.init(Utils.getDeepCopy(config, 5));
@@ -423,7 +430,7 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
                       "class",
                       "solr.BasicAuthPlugin",
                       "credentials",
-                      Map.of("bob", "hash salt"))));
+                      Map.of("bob", passwordHash))));
       var edited = plugin.edit(Utils.getDeepCopy(changedCredentials, 5), List.of(command));
       assertNotNull(edited);
     }
