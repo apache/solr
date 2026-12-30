@@ -20,6 +20,7 @@ import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.metrics.ObservableLongMeasurement;
 import java.lang.invoke.MethodHandles;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import org.apache.solr.core.CoreContainer;
 import org.slf4j.Logger;
@@ -40,25 +41,33 @@ public final class JettyMetricsHandlerBridge {
     }
     Function<String, ?> handler = (Function<String, ?>) source;
     SolrMetricsContext context = new SolrMetricsContext(container.getMetricManager(), "solr.jetty");
+    AtomicBoolean requestsError = new AtomicBoolean();
+    AtomicBoolean responsesError = new AtomicBoolean();
+    AtomicBoolean threadsError = new AtomicBoolean();
+    AtomicBoolean activeError = new AtomicBoolean();
     context.observableLongCounter(
         "solr.jetty.requests",
         "HTTP requests started by method",
-        m -> record(handler, "requests", "method", m));
+        m -> record(handler, "requests", "method", m, requestsError));
     context.observableLongCounter(
         "solr.jetty.responses",
         "Completed HTTP responses by status class",
-        m -> record(handler, "responses", "status", m));
+        m -> record(handler, "responses", "status", m, responsesError));
     context.observableLongGauge(
         "solr.jetty.threads",
         "Jetty thread pool state",
-        m -> record(handler, "threads", "state", m));
+        m -> record(handler, "threads", "state", m, threadsError));
     context.observableLongGauge(
         "solr.jetty.requests.active",
         "HTTP requests currently being handled",
         m -> {
-          if (handler.apply("active") instanceof Map<?, ?> values
-              && values.get("active") instanceof Number count) {
+          Object snapshot = handler.apply("active");
+          if (!(snapshot instanceof Map<?, ?> values)) {
+            invalid("active", "a map", snapshot, activeError);
+          } else if (values.get("active") instanceof Number count) {
             m.record(count.longValue());
+          } else {
+            invalid("active", "a numeric active value", values.get("active"), activeError);
           }
         });
     return context;
@@ -68,14 +77,34 @@ public final class JettyMetricsHandlerBridge {
       Function<String, ?> handler,
       String metric,
       String label,
-      ObservableLongMeasurement measurement) {
-    if (handler.apply(metric) instanceof Map<?, ?> values) {
+      ObservableLongMeasurement measurement,
+      AtomicBoolean errorReported) {
+    Object snapshot = handler.apply(metric);
+    if (snapshot instanceof Map<?, ?> values) {
       values.forEach(
           (key, value) -> {
             if (key instanceof String name && value instanceof Number count) {
               measurement.record(count.longValue(), Attributes.builder().put(label, name).build());
+            } else if (!(key instanceof String)) {
+              invalid(metric, "a string key", key, errorReported);
+            } else {
+              invalid(metric, "a numeric value", value, errorReported);
             }
           });
+    } else {
+      invalid(metric, "a map", snapshot, errorReported);
+    }
+  }
+
+  private static void invalid(
+      String metric, String expected, Object value, AtomicBoolean errorReported) {
+    // Each observable may be collected repeatedly; report the first contract failure per metric.
+    if (errorReported.compareAndSet(false, true)) {
+      log.error(
+          "Invalid Jetty metric {}: expected {}, got {}",
+          metric,
+          expected,
+          value == null ? "null" : value.getClass().getName());
     }
   }
 }

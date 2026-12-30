@@ -21,8 +21,11 @@ import io.prometheus.metrics.model.snapshots.GaugeSnapshot;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.core.CoreContainer;
@@ -30,6 +33,7 @@ import org.apache.solr.core.SolrXmlConfig;
 import org.apache.solr.jetty.JettyMetricsHandler;
 import org.apache.solr.metrics.JettyMetricsHandlerBridge;
 import org.apache.solr.metrics.otel.FilterablePrometheusMetricReader;
+import org.apache.solr.util.LogListener;
 import org.apache.solr.util.TimeOut;
 import org.eclipse.jetty.server.Handler;
 import org.junit.Test;
@@ -155,6 +159,66 @@ public class JettyMetricsBridgePrototypeTest extends SolrTestCaseJ4 {
       }
     } finally {
       jetty.stop();
+    }
+  }
+
+  @Test
+  public void testMalformedBridgeObservationsAreReportedOnce() throws Exception {
+    Function<String, Object> malformed =
+        metric ->
+            switch (metric) {
+              case "requests" -> "not a map";
+              case "responses" -> Map.of(7, 1L);
+              case "threads" -> Map.of("threads.idle", 3L, "threads.current", "not a number");
+              case "active" -> Map.of();
+              default -> throw new IllegalArgumentException(metric);
+            };
+    var container = new CoreContainer(SolrXmlConfig.fromString(createTempDir(), "<solr/>"));
+    try {
+      container.load();
+      try (var logs = LogListener.error(JettyMetricsHandlerBridge.class);
+          var context = JettyMetricsHandlerBridge.initContext(malformed, container)) {
+        var reader = container.getMetricManager().getPrometheusMetricReader("solr.jetty");
+        var snapshots = reader.collect();
+        assertTrue(
+            snapshots.stream()
+                .filter(s -> s.getMetadata().getPrometheusName().equals("solr_jetty_threads"))
+                .map(s -> (GaugeSnapshot) s)
+                .flatMap(s -> s.getDataPoints().stream())
+                .anyMatch(
+                    p -> "threads.idle".equals(p.getLabels().get("state")) && p.getValue() == 3));
+        assertEquals(4, logs.getCount());
+        assertEquals(4, logs.getQueue().size());
+        reader.collect();
+        assertEquals("repeated collections must not flood the log", 4, logs.getCount());
+        var messages =
+            List.of(logs.pollMessage(), logs.pollMessage(), logs.pollMessage(), logs.pollMessage());
+        for (String metric : new String[] {"requests", "responses", "threads", "active"}) {
+          assertTrue(metric, messages.stream().anyMatch(message -> message.contains(metric)));
+        }
+      }
+    } finally {
+      container.shutdown();
+    }
+  }
+
+  @Test
+  public void testMalformedActiveSnapshotIsReported() throws Exception {
+    for (Object invalid : List.of("not a map", Map.of("active", "not a number"))) {
+      Function<String, Object> source = metric -> metric.equals("active") ? invalid : Map.of();
+      var container = new CoreContainer(SolrXmlConfig.fromString(createTempDir(), "<solr/>"));
+      try {
+        container.load();
+        try (var logs = LogListener.error(JettyMetricsHandlerBridge.class);
+            var context = JettyMetricsHandlerBridge.initContext(source, container)) {
+          var reader = container.getMetricManager().getPrometheusMetricReader("solr.jetty");
+          reader.collect();
+          assertEquals(1, logs.getCount());
+          assertTrue(logs.pollMessage().contains("active"));
+        }
+      } finally {
+        container.shutdown();
+      }
     }
   }
 
