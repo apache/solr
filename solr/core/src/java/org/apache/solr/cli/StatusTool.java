@@ -23,9 +23,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.apache.commons.cli.CommandLine;
 import org.apache.commons.cli.Option;
 import org.apache.commons.cli.OptionGroup;
@@ -372,14 +375,19 @@ public class StatusTool extends ToolBase {
   public Map<String, Object> waitToSeeSolrUp(
       String pidUrl, String credentials, long maxWait, TimeUnit unit) throws Exception {
     long timeout = System.nanoTime() + TimeUnit.NANOSECONDS.convert(maxWait, unit);
+    Exception lastFailure = null;
     while (System.nanoTime() < timeout) {
 
-      try {
-        return getStatus(pidUrl, credentials);
+      // Bound each attempt by the time left, as a node that is still initializing can accept a
+      // connection and then not answer for minutes.
+      long remainingMs = Math.max(1, TimeUnit.NANOSECONDS.toMillis(timeout - System.nanoTime()));
+      try (var solrClient = CLIUtils.getSolrClient(pidUrl, credentials, false, remainingMs)) {
+        return reportStatus(solrClient);
       } catch (Exception exc) {
         if (CLIUtils.exceptionIsAuthRelated(exc)) {
           throw exc;
         }
+        lastFailure = exc;
         try {
           Thread.sleep(2000L);
         } catch (InterruptedException interrupted) {
@@ -387,12 +395,30 @@ public class StatusTool extends ToolBase {
         }
       }
     }
-    throw new TimeoutException(
-        "Did not see Solr at "
-            + solrUrl
-            + " come online within "
-            + TimeUnit.SECONDS.convert(maxWait, unit)
-            + " seconds!");
+    TimeoutException timedOut =
+        new TimeoutException(
+            "Did not see Solr at "
+                + pidUrl
+                + " come online within "
+                + TimeUnit.SECONDS.convert(maxWait, unit)
+                + " seconds!"
+                + (lastFailure != null ? " Last error: " + describe(lastFailure) : ""));
+    timedOut.initCause(lastFailure);
+    throw timedOut;
+  }
+
+  /**
+   * An exception and its causes on one line, e.g. "IOException: ... caused by ConnectException".
+   */
+  private static String describe(Throwable failure) {
+    // Bounded, in case a cause chain loops back on itself.
+    return Stream.iterate(failure, Objects::nonNull, Throwable::getCause)
+        .limit(10)
+        .map(
+            t ->
+                t.getClass().getSimpleName()
+                    + (t.getMessage() != null ? ": " + t.getMessage() : ""))
+        .collect(Collectors.joining(" caused by "));
   }
 
   public Map<String, Object> getStatus(String pidUrl) throws Exception {

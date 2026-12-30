@@ -513,10 +513,21 @@ function run_tool() {
   return $?
 } # end run_tool function
 
+# Prints a thread dump of the Java process with the given pid, using jstack or jattach.
+function thread_dump() {
+  if [ -n "${JSTACK:-}" ]; then
+    "$JSTACK" "$1"
+  elif [ -n "${JATTACH:-}" ]; then
+    "$JATTACH" "$1" threaddump
+  else
+    return 1
+  fi
+} # end thread_dump function
+
 # Wait for the node on $SOLR_PORT_LISTEN to answer, as bin/solr.cmd does. Jetty binds its
 # connectors before the Solr webapp starts, so a listening port is no proof of readiness.
 function wait_for_solr_ready() {
-  local status_output
+  local status_output stuck_pid dump_file
   if status_output=$(run_tool status -p "$SOLR_PORT_LISTEN" --max-wait-secs "$SOLR_START_WAIT" 2>&1); then
     return 0
   fi
@@ -525,6 +536,12 @@ function wait_for_solr_ready() {
     echo "$status_output"
   fi
   tail -30 "$SOLR_LOGS_DIR/solr.log"
+  # Show what a node that never came up is stuck on.
+  stuck_pid=$(solr_pid_by_ps "$SOLR_PORT_LISTEN" | head -1)
+  dump_file="$SOLR_LOGS_DIR/solr-$SOLR_PORT_LISTEN-threaddump.log"
+  if [ -n "$stuck_pid" ] && thread_dump "$stuck_pid" > "$dump_file" 2>&1; then
+    echo "Thread dump of the Solr process written to $dump_file"
+  fi
   return 1
 } # end wait_for_solr_ready function
 
@@ -574,12 +591,9 @@ function stop_solr() {
   # Note the space after '$('. It is needed to avoid confusion with special bash eval syntax
   STAT=$( (ps -o stat='' -p "$SOLR_PID" || :) | tr -d ' ')
   if [[ "${STAT:-Z}" != "Z" ]]; then
-    if [ -n "${JSTACK:-}" ]; then
-      echo -e "Solr process $SOLR_PID is still running; jstacking it now."
-      $JSTACK "$SOLR_PID"
-    elif [ "$JATTACH" != "" ]; then
-      echo -e "Solr process $SOLR_PID is still running; jattach threaddumping it now."
-      $JATTACH "$SOLR_PID" threaddump
+    if [ -n "${JSTACK:-}${JATTACH:-}" ]; then
+      echo -e "Solr process $SOLR_PID is still running; dumping its threads now."
+      thread_dump "$SOLR_PID"
     fi
     echo -e "Solr process $SOLR_PID is still running; forcefully killing it now."
     kill -9 "$SOLR_PID"
@@ -803,7 +817,7 @@ if [ $# -gt 0 ]; then
               exit 1
             fi
             SOLR_HOST_ADVERTISE="$2"
-            PASS_TO_RUN_EXAMPLE+=("--solr.host.advertise" "$SOLR_HOST_ADVERTISE")
+            PASS_TO_RUN_EXAMPLE+=("--host" "$SOLR_HOST_ADVERTISE")
             shift 2
         ;;
         -m|--memory)
@@ -951,7 +965,7 @@ fi
 if $verbose ; then
   echo "Using Solr root directory: $SOLR_TIP"
   echo "Using Java: $JAVA"
-  "$JAVA" -version
+  echo "$JAVA_VER"
 fi
 
 # Check for deprecated SOLR_JETTY_HOST and show warning

@@ -135,6 +135,15 @@ public final class CLIUtils {
   }
 
   public static SolrClient getSolrClient(String solrUrl, String credentials, boolean barePath) {
+    return getSolrClient(solrUrl, credentials, barePath, 0);
+  }
+
+  /**
+   * Like {@link #getSolrClient(String, String, boolean)}, but each request gives up after {@code
+   * requestTimeoutMs}; non-positive means no limit.
+   */
+  public static SolrClient getSolrClient(
+      String solrUrl, String credentials, boolean barePath, long requestTimeoutMs) {
     // today we require all urls to end in /solr, however in the future we will need to support the
     // /api url end point instead.   Eventually we want to have this method always
     // return a bare url, and then individual calls decide if they are /solr or /api
@@ -147,7 +156,8 @@ public final class CLIUtils {
         new HttpJettySolrClient.Builder(solrUrl)
             .withMaxConnectionsPerHost(32)
             .withKeyStoreReloadInterval(-1, TimeUnit.SECONDS)
-            .withOptionalBasicAuthCredentials(credentials);
+            .withOptionalBasicAuthCredentials(credentials)
+            .withRequestTimeout(requestTimeoutMs, TimeUnit.MILLISECONDS);
 
     return builder.build();
   }
