@@ -22,13 +22,13 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.apache.lucene.util.NamedThreadFactory;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.RequestWriter;
 import org.apache.solr.client.solrj.request.UpdateRequest;
+import org.apache.solr.common.util.ExecutorUtil;
 import org.junit.Test;
 
 public class HttpJdkEarlyResponseTest extends SolrTestCase {
@@ -47,7 +47,7 @@ public class HttpJdkEarlyResponseTest extends SolrTestCase {
     CountDownLatch stopped = new CountDownLatch(1);
     try (ServerSocket server = new ServerSocket(0);
         ExecutorService serverExecutor =
-            Executors.newSingleThreadExecutor(
+            ExecutorUtil.newMDCAwareSingleThreadExecutor(
                 new NamedThreadFactory("httpJdkCancellationServer"))) {
       server.setSoTimeout(30000);
       var serverResult =
