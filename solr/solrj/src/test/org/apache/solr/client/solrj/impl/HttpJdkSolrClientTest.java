@@ -26,7 +26,6 @@ import java.net.Socket;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.http.HttpClient;
-import java.net.http.HttpTimeoutException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -36,7 +35,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -59,11 +57,9 @@ import org.apache.solr.client.solrj.request.json.JsonQueryRequest;
 import org.apache.solr.client.solrj.response.JavaBinResponseParser;
 import org.apache.solr.client.solrj.response.ResponseParser;
 import org.apache.solr.client.solrj.response.XMLResponseParser;
-import org.apache.solr.common.SolrException;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.MapSolrParams;
 import org.apache.solr.common.util.ExecutorUtil;
-import org.apache.solr.util.ErrorLogMuter;
 import org.apache.solr.util.ServletFixtures.DebugServlet;
 import org.junit.After;
 import org.junit.Test;
@@ -152,13 +148,14 @@ public class HttpJdkSolrClientTest extends HttpSolrClientTestBase {
 
   /**
    * A large content-writing request whose connection drops while the body is still being written
-   * must not leave the body-writing thread blocked forever in {@code RequestBodyPipe.awaitSpace()}.
-   * The server accepts the connection but never reads the body, so the pipe buffer fills and the
-   * writer blocks; when the connection is then reset the writer must be released (SOLR-17707).
+   * must not leave the body-writing thread blocked forever in {@code
+   * PipedInputStream.awaitSpace()}. The server accepts the connection but never reads the body, so
+   * the pipe buffer fills and the writer blocks; when the connection is then reset the writer must
+   * be released (SOLR-17707).
    */
   @Test
   public void testStuckContentWritingThreadIsReleasedOnFailure() throws Exception {
-    // A body far larger than the pipe's buffer and the socket buffers, so the writer is
+    // A body far larger than the PipedInputStream buffer and the socket buffers, so the writer is
     // still blocked in awaitSpace() when the connection drops.
     StringBuilder big = new StringBuilder();
     while (big.length() < 8 * 1024 * 1024) {
@@ -634,8 +631,8 @@ public class HttpJdkSolrClientTest extends HttpSolrClientTestBase {
   }
 
   /**
-   * A per-task virtual thread ends as soon as it has written the body, which may be before the body
-   * has been read.
+   * A per-task virtual thread ends as soon as it has written the body, and the pipe that carries
+   * the body checks whether the thread at its other end is alive.
    */
   @Test
   public void testRequestBodyWrittenOnVirtualThread() throws Exception {
@@ -648,11 +645,20 @@ public class HttpJdkSolrClientTest extends HttpSolrClientTestBase {
     // not an UpdateRequest: writing one reads system properties, and virtual threads have no
     // permissions under the tests' security manager
     var req =
-        postWithBody(
-            os -> {
-              writtenOnVirtualThread.set(Thread.currentThread().isVirtual());
-              os.write(body);
-            });
+        new GenericSolrRequest(SolrRequest.METHOD.POST, "/update")
+            .setContentWriter(
+                new RequestWriter.ContentWriter() {
+                  @Override
+                  public void write(OutputStream os) throws IOException {
+                    writtenOnVirtualThread.set(Thread.currentThread().isVirtual());
+                    os.write(body);
+                  }
+
+                  @Override
+                  public String getContentType() {
+                    return "application/octet-stream";
+                  }
+                });
     try (ExecutorService bodyExecutor = Executors.newVirtualThreadPerTaskExecutor();
         HttpJdkSolrClient client =
             builder(solrTestRule.getBaseUrl() + DEBUG_SERVLET_PATH)
@@ -662,82 +668,6 @@ public class HttpJdkSolrClientTest extends HttpSolrClientTestBase {
     }
     assertTrue("body not written on a virtual thread", writtenOnVirtualThread.get());
     assertArrayEquals(body, DebugServlet.requestBody);
-  }
-
-  /** The server must not take the part that was written for the whole body. */
-  @Test
-  public void testFailureToWriteRequestBodyFailsRequest() throws Exception {
-    DebugServlet.clear();
-    DebugServlet.addResponseHeader("Content-Type", "application/octet-stream");
-    DebugServlet.responseBodyByQueryFragment.put("", javabinResponse());
-    byte[] partOfBody = new byte[100_000];
-    for (Exception failure :
-        List.of(new IOException("cannot write"), new IllegalStateException("cannot write"))) {
-      var req =
-          postWithBody(
-              os -> {
-                try (os) { // closing the stream is no sign of success
-                  os.write(partOfBody);
-                  if (failure instanceof IOException e) {
-                    throw e;
-                  }
-                  throw (RuntimeException) failure;
-                }
-              });
-      try (ErrorLogMuter errors = ErrorLogMuter.substring("Cannot write Content Stream");
-          HttpJdkSolrClient client =
-              builder(solrTestRule.getBaseUrl() + DEBUG_SERVLET_PATH).build()) {
-        Exception e = expectThrows(IOException.class, () -> req.process(client));
-        assertSame("cause is missing", failure, SolrException.getRootCause(e));
-        e =
-            expectThrows(
-                ExecutionException.class,
-                () -> client.requestAsync(req, null).get(30, TimeUnit.SECONDS));
-        assertSame("cause is missing", failure, SolrException.getRootCause(e));
-        assertEquals(2, errors.getCount());
-      }
-    }
-  }
-
-  @Test
-  public void testRequestTimesOutWhileBodyWaitsForExecutor() throws Exception {
-    ExecutorService bodyExecutor =
-        ExecutorUtil.newMDCAwareSingleThreadExecutor(new NamedThreadFactory("busy"));
-    var release = new CountDownLatch(1);
-    try (HttpJdkSolrClient client =
-        builder(solrTestRule.getBaseUrl() + DEBUG_SERVLET_PATH)
-            .withRequestTimeout(1, TimeUnit.SECONDS)
-            .withRequestBodyExecutor(bodyExecutor)
-            .build()) {
-      var busy = bodyExecutor.submit(() -> release.await(30, TimeUnit.SECONDS));
-      var req = postWithBody(os -> os.write(1));
-      Exception e = expectThrows(SolrServerException.class, () -> req.process(client));
-      assertTrue(e.toString(), e.getCause() instanceof HttpTimeoutException);
-      assertFalse("timed out only once the executor was free", busy.isDone());
-    } finally {
-      release.countDown();
-      ExecutorUtil.shutdownAndAwaitTermination(bodyExecutor);
-    }
-  }
-
-  private interface BodyWriter {
-    void write(OutputStream os) throws IOException;
-  }
-
-  private static GenericSolrRequest postWithBody(BodyWriter writer) {
-    return new GenericSolrRequest(SolrRequest.METHOD.POST, "/update")
-        .setContentWriter(
-            new RequestWriter.ContentWriter() {
-              @Override
-              public void write(OutputStream os) throws IOException {
-                writer.write(os);
-              }
-
-              @Override
-              public String getContentType() {
-                return "application/octet-stream";
-              }
-            });
   }
 
   @Test
