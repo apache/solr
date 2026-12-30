@@ -32,6 +32,7 @@ import java.util.Set;
 import java.util.concurrent.CompletionService;
 import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.Future;
+import java.util.function.Consumer;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.AbstractUpdateRequest;
 import org.apache.solr.client.solrj.request.UpdateRequest;
@@ -42,7 +43,6 @@ import org.apache.solr.common.cloud.ZkCoreNodeProps;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.NamedList;
-import org.apache.solr.core.Diagnostics;
 import org.apache.solr.request.SolrRequestInfo;
 import org.apache.solr.update.processor.DistributedUpdateProcessor;
 import org.apache.solr.update.processor.DistributedUpdateProcessor.LeaderRequestReplicationTracker;
@@ -133,7 +133,9 @@ public class SolrCmdDistributor implements Closeable {
          */
         boolean isRetry = err.req.shouldRetry(err);
 
-        if (testing_errorHook != null) Diagnostics.call(testing_errorHook, err.e);
+        if (testing_errorHook != null) {
+          testing_errorHook.accept(err.e);
+        }
 
         // this can happen in certain situations such as close
         if (isRetry) {
@@ -468,8 +470,8 @@ public class SolrCmdDistributor implements Closeable {
     }
   }
 
-  public static Diagnostics.Callable
-      testing_errorHook; // called on error when forwarding request.  Currently data=[this, Request]
+  /** Called with the exception on error when forwarding a request. For testing. */
+  public static Consumer<Exception> testing_errorHook;
 
   public static class Response {
     public List<SolrError> errors = new ArrayList<>();

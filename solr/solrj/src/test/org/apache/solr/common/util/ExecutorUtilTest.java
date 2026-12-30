@@ -32,6 +32,7 @@ import org.apache.lucene.util.NamedThreadFactory;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.common.util.ExecutorUtil.ExecutorTerminationTimeoutException;
 import org.apache.solr.logging.MDCLoggingContext;
+import org.apache.solr.util.LogListener;
 import org.apache.solr.util.TimeOut;
 import org.junit.Test;
 import org.slf4j.MDC;
@@ -64,12 +65,18 @@ public class ExecutorUtilTest extends SolrTestCase {
       assertTrue(
           "Worker not interupted by shutdown in a sane amount of time",
           w.awaitWorkerInteruptedAtLeastOnce());
-      RuntimeException timeout =
-          assertThrows(
-              ExecutorTerminationTimeoutException.class,
-              () ->
-                  ExecutorUtil.awaitTermination(
-                      executorService, MAX_AWAIT_TERMINATION_ARG_MS, TimeUnit.MILLISECONDS));
+      RuntimeException timeout;
+      // the stuck worker's thread is logged with its stack, as its own event
+      final String workerFrame = Worker.class.getName() + ".call(";
+      try (LogListener warnLog = LogListener.warn(ExecutorUtil.class).substring(workerFrame)) {
+        timeout =
+            assertThrows(
+                ExecutorTerminationTimeoutException.class,
+                () ->
+                    ExecutorUtil.awaitTermination(
+                        executorService, MAX_AWAIT_TERMINATION_ARG_MS, TimeUnit.MILLISECONDS));
+        assertNotNull("worker thread's stack should be logged", warnLog.pollMessage());
+      }
       assertTrue(
           timeout.getMessage(),
           timeout.getMessage().startsWith("Timeout waiting for pool to shutdown. "));

@@ -18,6 +18,10 @@ package org.apache.solr.common.util;
 
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
+import java.lang.management.LockInfo;
+import java.lang.management.ManagementFactory;
+import java.lang.management.MonitorInfo;
+import java.lang.management.ThreadInfo;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -39,6 +43,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.slf4j.event.Level;
 
 public class ExecutorUtil {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
@@ -147,6 +152,15 @@ public class ExecutorUtil {
     try {
       // Wait a while for existing tasks to terminate.
       if (!pool.awaitTermination(timeout, unit)) {
+        // Capture what the stuck tasks are doing before the interrupt disturbs them; dump all
+        // threads, since a stuck task may be waiting on another pool.
+        logThreadDump(
+            log,
+            Level.WARN,
+            "Pool did not terminate; interrupting its tasks. "
+                + describeExecutorForLogging(pool)
+                + " THREAD DUMP:",
+            false);
         // We want to force shutdown any remaining threads.
         pool.shutdownNow();
         // Wait again for forced threads to stop.
@@ -163,6 +177,65 @@ public class ExecutorUtil {
       // Preserve interrupt status
       Thread.currentThread().interrupt();
     }
+  }
+
+  /**
+   * Logs a dump of all JVM threads with their full stacks, preceded by {@code message}.
+   *
+   * @param includeLocks whether to also list the monitors and synchronizers each thread holds,
+   *     which is costlier
+   */
+  public static void logThreadDump(
+      Logger logger, Level level, String message, boolean includeLocks) {
+    if (!logger.isEnabledForLevel(level)) {
+      return;
+    }
+    final ThreadInfo[] threads;
+    try {
+      threads = ManagementFactory.getThreadMXBean().dumpAllThreads(includeLocks, includeLocks);
+    } catch (RuntimeException e) {
+      logger.atLevel(level).log("{} Unable to dump threads: {}", message, e.toString());
+      return;
+    }
+    logger.atLevel(level).log("{} ({} threads follow)", message, threads.length);
+    // One event per thread, since log layouts may cap a message's length (Solr's use %maxLen).
+    // Logging each stack as a synthetic exception would avoid the cap too, but has no place for
+    // the "locked" lines between frames.
+    for (ThreadInfo info : threads) {
+      logger.atLevel(level).log(describeThread(info));
+    }
+  }
+
+  // not ThreadInfo.toString(), which truncates the stack to 8 frames
+  private static String describeThread(ThreadInfo info) {
+    StringBuilder sb = new StringBuilder(4096);
+    sb.append('"').append(info.getThreadName()).append("\" Id=").append(info.getThreadId());
+    sb.append(' ').append(info.getThreadState());
+    if (info.getLockName() != null) {
+      sb.append(" on ").append(info.getLockName());
+    }
+    if (info.getLockOwnerName() != null) {
+      sb.append(" owned by \"").append(info.getLockOwnerName());
+      sb.append("\" Id=").append(info.getLockOwnerId());
+    }
+    StackTraceElement[] stack = info.getStackTrace();
+    MonitorInfo[] monitors = info.getLockedMonitors(); // empty unless includeLocks
+    for (int depth = 0; depth < stack.length; depth++) {
+      sb.append("\n\tat ").append(stack[depth]);
+      for (MonitorInfo monitor : monitors) {
+        if (monitor.getLockedStackDepth() == depth) {
+          sb.append("\n\t- locked ").append(monitor);
+        }
+      }
+    }
+    LockInfo[] synchronizers = info.getLockedSynchronizers(); // empty unless includeLocks
+    if (synchronizers.length > 0) {
+      sb.append("\n\tLocked synchronizers:");
+      for (LockInfo synchronizer : synchronizers) {
+        sb.append("\n\t- ").append(synchronizer);
+      }
+    }
+    return sb.toString();
   }
 
   /** The executor did not terminate within either the graceful or forced shutdown wait. */
