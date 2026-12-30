@@ -72,6 +72,10 @@ import org.slf4j.LoggerFactory;
  * java.util.concurrent.ThreadPoolExecutor}, one for {@link HttpClient} (consumer) and one for
  * writing request bodies (producer). Both are unbounded cached thread pools (maximumPoolSize =
  * Integer.MAX_VALUE).
+ *
+ * <p>A detected streamed request body failure is reported as a {@link RequestBodyWriteException}.
+ * Some of the request may already have been applied when this happens; retrying it is not always
+ * safe.
  */
 public class HttpJdkSolrClient extends HttpSolrClient {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
@@ -505,7 +509,7 @@ public class HttpJdkSolrClient extends HttpSolrClient {
         if (attempt.failure != null) {
           RequestBodyWriteException failure =
               new RequestBodyWriteException("Failed to write request body", attempt.failure);
-          if (transportFailure != null && transportFailure != attempt.failure) {
+          if (transportFailure != null) {
             failure.addSuppressed(transportFailure);
           }
           return failure;

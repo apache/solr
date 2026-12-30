@@ -707,7 +707,7 @@ public abstract class CloudSolrClient extends SolrClient {
 
       // A request-body failure can happen after partial update effects. Its underlying cause
       // must not be treated as proof that the request was never sent.
-      if (SolrException.hasCause(exc, RequestBodyWriteException.class)) {
+      if (hasRequestBodyWriteFailure(exc)) {
         if (exc instanceof RuntimeException re) throw re;
         throw new SolrServerException(exc);
       }
@@ -903,6 +903,26 @@ public abstract class CloudSolrClient extends SolrClient {
     }
 
     return resp;
+  }
+
+  private static boolean hasRequestBodyWriteFailure(Throwable error) {
+    if (SolrException.hasCause(error, RequestBodyWriteException.class)) return true;
+    // A parallel update can fail on several routes. RouteException exposes only the first
+    // failure as its cause, but any route may already have applied a partial update.
+    int depth = 0;
+    for (Throwable current = error;
+        current != null && depth++ < 100;
+        current = current.getCause()) {
+      if (current instanceof RouteException route) {
+        for (int i = 0; i < route.getThrowables().size(); i++) {
+          if (SolrException.hasCause(
+              route.getThrowables().getVal(i), RequestBodyWriteException.class)) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
   }
 
   protected NamedList<Object> sendRequest(SolrRequest<?> request, List<String> inputCollections)

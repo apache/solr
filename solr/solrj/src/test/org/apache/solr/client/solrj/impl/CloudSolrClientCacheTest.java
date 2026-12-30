@@ -183,6 +183,33 @@ public class CloudSolrClientCacheTest extends SolrTestCaseJ4 {
     }
   }
 
+  public void testBodyWriterFailureOnLaterRouteDoesNotTriggerCloudRetry() throws Exception {
+    String collection = "gettingstarted";
+    Set<String> liveNodes = new HashSet<>(Set.of("192.168.1.108:8983_solr"));
+    Map<String, ClusterState.CollectionRef> refs =
+        Map.of(collection, new ClusterState.CollectionRef(loadCollection(collection, 1)));
+    try (ClusterStateProvider provider = getStateProvider(liveNodes, refs);
+        RecordingCloudSolrClient client = new RecordingCloudSolrClient(provider, 2)) {
+      NamedList<Throwable> errors = new NamedList<>();
+      errors.add("first", new ConnectException("first route"));
+      errors.add(
+          "second", new RequestBodyWriteException("writer failed", new IOException("writer")));
+      CloudSolrClient.RouteException failure =
+          new CloudSolrClient.RouteException(
+              SolrException.ErrorCode.SERVER_ERROR, errors, Map.of());
+      client.enqueue(
+          (req, cols) -> {
+            throw failure;
+          });
+      assertSame(
+          failure,
+          expectThrows(
+              CloudSolrClient.RouteException.class,
+              () -> client.request(new DummyUpdateRequest(collection), collection)));
+      assertEquals(1, client.getStateVersionHistory().size());
+    }
+  }
+
   public void testStaleStateRetrySkipsStateVersionBeforeWait() throws Exception {
     String collName = "gettingstarted";
     Set<String> liveNodes = new HashSet<>(Set.of("192.168.1.108:8983_solr"));

@@ -19,7 +19,10 @@ package org.apache.solr.client.solrj.impl;
 import java.io.Serial;
 import org.apache.solr.common.SolrException;
 
-/** A streamed request body failed or was not fully produced; partial effects may have occurred. */
+/**
+ * A streamed request body failed or was not fully produced. The server may have already applied
+ * part of the request. A failure does not imply rollback or that replaying the request is safe.
+ */
 public class RequestBodyWriteException extends SolrException {
   @Serial private static final long serialVersionUID = 1L;
 
