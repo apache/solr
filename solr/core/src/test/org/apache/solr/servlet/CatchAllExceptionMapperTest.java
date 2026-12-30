@@ -30,9 +30,12 @@ import java.nio.file.Path;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.SolrTestCaseJ4.SuppressSSL;
 import org.apache.solr.client.api.model.SolrJerseyResponse;
+import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.EnvUtils;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.jersey.CatchAllExceptionMapper;
+import org.apache.solr.request.SolrQueryRequest;
+import org.apache.solr.request.SolrQueryRequestBase;
 import org.apache.solr.util.SolrJettyTestRule;
 import org.eclipse.jetty.client.StringRequestContent;
 import org.junit.BeforeClass;
@@ -47,7 +50,6 @@ public class CatchAllExceptionMapperTest extends SolrTestCaseJ4 {
 
   @BeforeClass
   public static void setupSolrHome() throws Exception {
-    assumeWorkingMockito();
     Path solrHome = createTempDir("solrhome");
     Files.writeString(
         solrHome.resolve("solr.xml"),
@@ -61,22 +63,31 @@ public class CatchAllExceptionMapperTest extends SolrTestCaseJ4 {
 
   @Test
   public void testHideStackTraceIsRespectedForCorelessV2Errors() {
-    // Only 500s carry a stack trace, so the CoreContainer setting must decide whether it is shown.
-    for (boolean hideStackTrace : new boolean[] {true, false}) {
-      final var coreContainer = mock(CoreContainer.class);
-      when(coreContainer.hideStackTrace()).thenReturn(hideStackTrace);
-      final var context = mock(ContainerRequestContext.class);
-      when(context.getProperty(CORE_CONTAINER)).thenReturn(coreContainer);
-      when(context.getRequest()).thenReturn(mock(Request.class));
+    assumeWorkingMockito();
+    final var container = solrTestRule.getJetty().getCoreContainer();
+    assertTrue(container.hideStackTrace());
 
-      final var response =
-          CatchAllExceptionMapper.buildExceptionResponse(
-              new RuntimeException("boom"), null, context);
-
-      assertEquals(500, response.getStatus());
-      final var error = ((SolrJerseyResponse) response.getEntity()).error;
-      assertEquals(hideStackTrace, error.trace == null);
+    // Node-level APIs have a SolrQueryRequest with no core.
+    try (var request = new SolrQueryRequestBase(null, SolrParams.of())) {
+      assertCorelessTraceHidden(request, container, true);
     }
+    assertCorelessTraceHidden(null, container, true);
+    assertCorelessTraceHidden(
+        null, mock(CoreContainer.class), EnvUtils.getPropertyAsBool("solr.hideStackTrace", false));
+  }
+
+  private static void assertCorelessTraceHidden(
+      SolrQueryRequest request, CoreContainer container, boolean expected) {
+    final var context = mock(ContainerRequestContext.class);
+    when(context.getProperty(CORE_CONTAINER)).thenReturn(container);
+    when(context.getRequest()).thenReturn(mock(Request.class));
+
+    final var response =
+        CatchAllExceptionMapper.buildExceptionResponse(
+            new RuntimeException("boom"), request, context);
+    assertEquals(500, response.getStatus());
+    final var error = ((SolrJerseyResponse) response.getEntity()).error;
+    assertEquals(expected, error.trace == null);
   }
 
   @Test
