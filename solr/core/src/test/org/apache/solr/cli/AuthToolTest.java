@@ -29,14 +29,19 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import org.apache.commons.io.file.PathUtils;
 import org.apache.curator.framework.AuthInfo;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.cloud.DefaultZkCredentialsProvider;
 import org.apache.solr.common.cloud.SolrZkClient;
+import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.security.BasicSecurityConfigMigration;
+import org.apache.solr.security.MultiAuthPlugin;
+import org.apache.solr.security.MultiAuthRuleBasedAuthorizationPlugin;
 import org.apache.solr.security.Sha256AuthenticationProvider;
+import org.apache.solr.util.TimeOut;
 import org.apache.zookeeper.KeeperException;
 import org.apache.zookeeper.ZooDefs;
 import org.apache.zookeeper.data.ACL;
@@ -208,6 +213,14 @@ public class AuthToolTest extends SolrCloudTestCase {
     var migrated = new ObjectMapper().readTree(zk.getData(SOLR_SECURITY_CONF_PATH, null, null));
     assertEquals(2, migrated.path("formatVersion").asInt());
     assertEquals("solr.MultiAuthPlugin", migrated.at("/authentication/class").asText());
+    var cores = jetty.getCoreContainer();
+    new TimeOut(30, TimeUnit.SECONDS, TimeSource.NANO_TIME)
+        .waitFor(
+            "Restarted node did not load the migrated security plugins",
+            () ->
+                cores.getAuthenticationPlugin() instanceof MultiAuthPlugin
+                    && cores.getAuthorizationPlugin()
+                        instanceof MultiAuthRuleBasedAuthorizationPlugin);
   }
 
   @Test
@@ -444,13 +457,16 @@ public class AuthToolTest extends SolrCloudTestCase {
 
   @Test
   public void testWithoutSecurityJson() throws Exception {
-    var zk = cluster.getZkClient();
-    if (zk.exists(SOLR_SECURITY_CONF_PATH)) {
-      zk.delete(SOLR_SECURITY_CONF_PATH, -1);
+    // Use an empty chroot so we don't delete the running node's watched security.json.
+    var server = cluster.getZkServer();
+    String chroot = "/without-security";
+    server.ensurePathExists(chroot);
+    try (var zk = new SolrZkClient.Builder().withUrl(server.getZkAddress(chroot)).build()) {
+      assertFalse(zk.exists(SOLR_SECURITY_CONF_PATH));
+      assertFalse(BasicSecurityConfigMigration.migrateIfClusterReady(zk));
+      var e = expectThrows(IllegalArgumentException.class, () -> AuthTool.rollbackBasicAuth(zk));
+      assertTrue(e.getMessage(), e.getMessage().contains("No security.json exists"));
     }
-    assertFalse(BasicSecurityConfigMigration.migrateIfClusterReady(zk));
-    var e = expectThrows(IllegalArgumentException.class, () -> AuthTool.rollbackBasicAuth(zk));
-    assertTrue(e.getMessage(), e.getMessage().contains("No security.json exists"));
   }
 
   @Test

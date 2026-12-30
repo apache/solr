@@ -1127,9 +1127,13 @@ public class CoreContainer {
     }
   }
 
-  /** Make sure securityConfHandler is initialized */
   @SuppressWarnings({"unchecked"})
-  private void reloadSecurityProperties() {
+  private synchronized void reloadSecurityProperties() {
+    // ZooKeeper can notify us during startup migration. The watcher has already cached the
+    // change, and load() calls this method again after installing the handler.
+    if (securityConfHandler == null) {
+      return;
+    }
     SecurityConfHandler.SecurityConfig securityConfig =
         securityConfHandler.getSecurityConfig(false);
     initializeAuthorizationPlugin(
