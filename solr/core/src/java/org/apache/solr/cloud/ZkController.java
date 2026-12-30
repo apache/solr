@@ -21,6 +21,7 @@ import static org.apache.solr.common.cloud.ZkStateReader.CORE_NAME_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.CORE_NODE_NAME_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.LIVE_NODE_NODE_NAME;
 import static org.apache.solr.common.cloud.ZkStateReader.LIVE_NODE_ROLES;
+import static org.apache.solr.common.cloud.ZkStateReader.LIVE_NODE_SECURITY_CONFIG_VERSIONS;
 import static org.apache.solr.common.cloud.ZkStateReader.LIVE_NODE_SOLR_VERSION;
 import static org.apache.solr.common.cloud.ZkStateReader.REJOIN_AT_HEAD_PROP;
 import static org.apache.solr.common.cloud.ZkStateReader.UNSUPPORTED_SOLR_XML;
@@ -128,6 +129,8 @@ import org.apache.solr.logging.MDCLoggingContext;
 import org.apache.solr.search.SolrIndexSearcher;
 import org.apache.solr.security.AllowListUrlChecker;
 import org.apache.solr.security.AllowListZkHostChecker;
+import org.apache.solr.security.BasicSecurityConfigMigration;
+import org.apache.solr.security.MultiAuthPlugin;
 import org.apache.solr.update.UpdateLog;
 import org.apache.solr.util.AddressUtils;
 import org.apache.solr.util.RTimer;
@@ -152,6 +155,9 @@ import org.slf4j.LoggerFactory;
  * <p>TODO: exceptions during close on attempts to update cloud state
  */
 public class ZkController implements Closeable {
+
+  /** Lets a node start below the lowest version in the cluster, to support a downgrade. */
+  public static final String DOWNGRADE_ENABLED_PROP = "solr.cloud.downgrade.enabled";
 
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
   static final int WAIT_DOWN_STATES_TIMEOUT_SECONDS = 60;
@@ -646,7 +652,7 @@ public class ZkController implements Closeable {
         log.warn(
             "Our Solr version {} is older than cluster version {}", ourVersion, clusterVersion);
 
-        if (EnvUtils.getPropertyAsBool("solr.cloud.downgrade.enabled", false)) {
+        if (EnvUtils.getPropertyAsBool(DOWNGRADE_ENABLED_PROP, false)) {
           return;
         }
 
@@ -1160,6 +1166,7 @@ public class ZkController implements Closeable {
 
       // Do this last to signal we're up.
       createEphemeralLiveNode();
+      migrateSecurityConfig();
     } catch (InterruptedException e) {
       // Restore the interrupted status
       Thread.currentThread().interrupt();
@@ -1336,6 +1343,18 @@ public class ZkController implements Closeable {
     return zkClient.isConnected();
   }
 
+  /**
+   * Migrates a legacy Basic security.json once every live node supports MultiAuth format version 2,
+   * which the last node of a rolling upgrade finds. Best effort: a failure must not stop the node.
+   */
+  private void migrateSecurityConfig() throws InterruptedException {
+    try {
+      BasicSecurityConfigMigration.migrateIfClusterReady(zkClient);
+    } catch (KeeperException | RuntimeException e) {
+      log.warn("Could not migrate security.json to MultiAuth format version 2", e);
+    }
+  }
+
   private void createEphemeralLiveNode() throws KeeperException, InterruptedException {
     String nodeName = getNodeName();
     String nodePath = ZkStateReader.LIVE_NODES_ZKNODE + "/" + nodeName;
@@ -1362,6 +1381,9 @@ public class ZkController implements Closeable {
   private byte[] buildLiveNodeData() {
     Map<String, Object> props = new LinkedHashMap<>();
     props.put(LIVE_NODE_SOLR_VERSION, SolrVersion.LATEST.toString());
+    props.put(
+        LIVE_NODE_SECURITY_CONFIG_VERSIONS,
+        List.of(MultiAuthPlugin.SECURITY_CONFIG_FORMAT_VERSION));
     props.put(LIVE_NODE_NODE_NAME, getNodeName());
 
     Map<NodeRoles.Role, String> roles = cc.nodeRoles.getRoles();

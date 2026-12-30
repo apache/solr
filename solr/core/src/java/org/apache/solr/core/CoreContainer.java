@@ -149,6 +149,7 @@ import org.apache.solr.security.AuditEvent;
 import org.apache.solr.security.AuditLoggerPlugin;
 import org.apache.solr.security.AuthenticationPlugin;
 import org.apache.solr.security.AuthorizationPlugin;
+import org.apache.solr.security.BasicSecurityConfigMigration;
 import org.apache.solr.security.PKIAuthenticationPlugin;
 import org.apache.solr.security.PublicKeyHandler;
 import org.apache.solr.security.SecurityPluginHolder;
@@ -849,8 +850,12 @@ public class CoreContainer {
 
     MDCLoggingContext.setNode(this);
 
-    securityConfHandler =
-        isZooKeeperAware() ? new SecurityConfHandlerZk(this) : new SecurityConfHandlerLocal(this);
+    if (isZooKeeperAware()) {
+      securityConfHandler = new SecurityConfHandlerZk(this);
+    } else {
+      migrateLocalSecurityConfig();
+      securityConfHandler = new SecurityConfHandlerLocal(this);
+    }
     reloadSecurityProperties();
     warnUsersOfInsecureSettings();
     this.backupRepoFactory = new BackupRepositoryFactory(cfg.getBackupRepositoryPlugins());
@@ -1112,9 +1117,23 @@ public class CoreContainer {
     reloadSecurityProperties();
   }
 
-  /** Make sure securityConfHandler is initialized */
+  /** Migrates a legacy Basic security.json in SOLR_HOME. A failure leaves the file as it was. */
+  private void migrateLocalSecurityConfig() {
+    Path securityJson = getSolrHome().resolve("security.json");
+    try {
+      BasicSecurityConfigMigration.migrateFile(securityJson);
+    } catch (IOException e) {
+      log.warn("Could not migrate {} to MultiAuth format version 2", securityJson, e);
+    }
+  }
+
   @SuppressWarnings({"unchecked"})
-  private void reloadSecurityProperties() {
+  private synchronized void reloadSecurityProperties() {
+    // ZooKeeper can notify us during startup migration. The watcher has already cached the
+    // change, and load() calls this method again after installing the handler.
+    if (securityConfHandler == null) {
+      return;
+    }
     SecurityConfHandler.SecurityConfig securityConfig =
         securityConfHandler.getSecurityConfig(false);
     initializeAuthorizationPlugin(

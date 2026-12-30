@@ -22,6 +22,7 @@ import static org.apache.solr.security.BasicAuthIntegrationTest.STD_CONF;
 import static org.apache.solr.security.BasicAuthIntegrationTest.verifySecurityStatus;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -89,7 +90,7 @@ public class BasicAuthStandaloneTest extends SolrTestCaseJ4 {
             .setData(Utils.fromJSONString(STD_CONF.replace("'", "\""))));
     securityConfHandler.securityConfEdited();
     verifySecurityStatus(
-        httpClient, baseUrl + authcPrefix, "authentication/class", "solr.BasicAuthPlugin", 20);
+        httpClient, baseUrl + authcPrefix, "authentication/class", "solr.MultiAuthPlugin", 20);
 
     String command = "{\n" + "'set-user': {'harry':'HarryIsCool'}\n" + "}";
 
@@ -102,7 +103,7 @@ public class BasicAuthStandaloneTest extends SolrTestCaseJ4 {
     verifySecurityStatus(
         httpClient,
         baseUrl + authcPrefix,
-        "authentication/credentials/harry",
+        "authentication/schemes[0]/credentials/harry",
         NOT_NULL_PREDICATE,
         20);
 
@@ -130,6 +131,35 @@ public class BasicAuthStandaloneTest extends SolrTestCaseJ4 {
       verifySecurityStatus(
           httpClient, baseUrl + authzPrefix, "authorization/permissions[2]/role", "solr", 20);
     }
+  }
+
+  /** A standalone node converts a legacy Basic security.json in SOLR_HOME when it starts. */
+  @Test
+  public void testStartupMigratesLegacyConfig() throws Exception {
+    String legacy =
+        """
+        {
+          "authentication": {"class": "solr.BasicAuthPlugin", "blockUnknown": false,
+            "credentials": {"solr": "orwp2Ghgj39lmnrZOTm7Qtre1VqHFDfwAEzr0ApbN3Y= Ju5osoAqOX8iafhWpPP01E5P+sg8tK8tHON7rCYZRRw="}},
+          "authorization": {"class": "solr.RuleBasedAuthorizationPlugin",
+            "user-role": {"solr": "admin"},
+            "permissions": [{"name": "security-edit", "role": "admin"}]}
+        }
+        """;
+    Path securityJson = instance.getHomeDir().resolve("security.json");
+    jetty.stop();
+    Files.writeString(securityJson, legacy);
+    jetty.start();
+
+    String url = buildUrl(jetty.getLocalPort()) + "/admin/authentication";
+    verifySecurityStatus(
+        jetty.getSolrClient().getHttpClient(),
+        url,
+        "authentication/class",
+        "solr.MultiAuthPlugin",
+        20);
+    Map<?, ?> stored = (Map<?, ?>) Utils.fromJSON(Files.readAllBytes(securityJson));
+    assertEquals(2L, ((Number) stored.get("formatVersion")).longValue());
   }
 
   @Test
@@ -173,7 +203,8 @@ public class BasicAuthStandaloneTest extends SolrTestCaseJ4 {
 
     Map<?, ?> authz =
         (Map<?, ?>) securityConfHandler.getSecurityConfig(false).getData().get("authorization");
-    Map<?, ?> userRoles = (Map<?, ?>) authz.get("user-role");
+    Map<?, ?> scheme = (Map<?, ?>) ((List<?>) authz.get("schemes")).getFirst();
+    Map<?, ?> userRoles = (Map<?, ?>) scheme.get("user-role");
     for (int i = 0; i < numEdits; i++) {
       assertTrue("missing user" + i + " in " + userRoles, userRoles.containsKey("user" + i));
     }

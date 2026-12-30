@@ -97,7 +97,7 @@ public class BasicAuthIntegrationTest extends SolrCloudAuthTestCase {
     verifySecurityStatus(httpClient, baseUrl + authcPrefix, "/errorMessages", null, 20);
     zkClient().setData("/security.json", STD_CONF.replace("'", "\"").getBytes(UTF_8));
     verifySecurityStatus(
-        httpClient, baseUrl + authcPrefix, "authentication/class", "solr.BasicAuthPlugin", 20);
+        httpClient, baseUrl + authcPrefix, "authentication/class", "solr.MultiAuthPlugin", 20);
 
     randomJetty.stop();
 
@@ -112,7 +112,7 @@ public class BasicAuthIntegrationTest extends SolrCloudAuthTestCase {
     httpClient = randomJetty.getSolrClient().getHttpClient(); // Get fresh client after restart
     baseUrl = randomJetty.getBaseUrl().toString();
     verifySecurityStatus(
-        httpClient, baseUrl + authcPrefix, "authentication/class", "solr.BasicAuthPlugin", 20);
+        httpClient, baseUrl + authcPrefix, "authentication/class", "solr.MultiAuthPlugin", 20);
 
     assertAuthMetricsMinimums(1, 0, 1, 0, 0, 0);
     assertPkiAuthMetricsMinimums(0, 0, 0, 0, 0, 0);
@@ -168,7 +168,7 @@ public class BasicAuthIntegrationTest extends SolrCloudAuthTestCase {
     verifySecurityStatus(
         httpClient,
         baseUrl + authcPrefix,
-        "authentication/credentials/harry",
+        "authentication/schemes[0]/credentials/harry",
         NOT_NULL_PREDICATE,
         20);
     command = "{\n" + "'set-user-role': {'harry':'admin'}\n" + "}";
@@ -179,7 +179,11 @@ public class BasicAuthIntegrationTest extends SolrCloudAuthTestCase {
     final JettySolrRunner secondRandomJetty = cluster.getRandomJetty(random());
     baseUrl = secondRandomJetty.getBaseUrl().toString();
     verifySecurityStatus(
-        httpClient, baseUrl + authzPrefix, "authorization/user-role/harry", NOT_NULL_PREDICATE, 20);
+        httpClient,
+        baseUrl + authzPrefix,
+        "authorization/schemes[0]/user-role/harry",
+        NOT_NULL_PREDICATE,
+        20);
 
     executeCommand(
         httpClient,
@@ -276,7 +280,7 @@ public class BasicAuthIntegrationTest extends SolrCloudAuthTestCase {
     verifySecurityStatus(
         httpClient,
         baseUrl + authcPrefix,
-        "authentication/blockUnknown",
+        "authentication/schemes[0]/blockUnknown",
         "true",
         20,
         "harry",
@@ -339,7 +343,7 @@ public class BasicAuthIntegrationTest extends SolrCloudAuthTestCase {
     verifySecurityStatus(
         httpClient,
         baseUrl + authcPrefix,
-        "authentication/forwardCredentials",
+        "authentication/schemes[0]/forwardCredentials",
         "true",
         20,
         "harry",
@@ -391,9 +395,11 @@ public class BasicAuthIntegrationTest extends SolrCloudAuthTestCase {
       int failMissingCredentials,
       int errors)
       throws InterruptedException {
+    // MultiAuth counts requests; its lone Basic scheme counts the outcomes.
+    super.assertAuthMetricsMinimums(MultiAuthPlugin.class, requests, 0, 0, 0, 0, 0);
     super.assertAuthMetricsMinimums(
         BasicAuthPlugin.class,
-        requests,
+        0,
         authenticated,
         passThrough,
         failWrongCredentials,
@@ -478,13 +484,22 @@ public class BasicAuthIntegrationTest extends SolrCloudAuthTestCase {
   // the password is 'SolrRocks'
   // this could be generated everytime. But , then we will not know if there is any regression
   protected static final String STD_CONF =
-      "{\n"
-          + "  'authentication':{\n"
-          + "    'blockUnknown':'false',\n"
-          + "    'class':'solr.BasicAuthPlugin',\n"
-          + "    'credentials':{'solr':'orwp2Ghgj39lmnrZOTm7Qtre1VqHFDfwAEzr0ApbN3Y= Ju5osoAqOX8iafhWpPP01E5P+sg8tK8tHON7rCYZRRw='}},\n"
-          + "  'authorization':{\n"
-          + "    'class':'solr.RuleBasedAuthorizationPlugin',\n"
-          + "    'user-role':{'solr':'admin'},\n"
-          + "    'permissions':[{'name':'security-edit','role':'admin'}]}}";
+      """
+      {
+        'formatVersion':2,
+        'authentication':{
+          'class':'solr.MultiAuthPlugin',
+          'schemes':[{
+            'scheme':'basic',
+            'class':'solr.BasicAuthPlugin',
+            'blockUnknown':'false',
+            'realm':'solr',
+            'credentials':{'solr':'orwp2Ghgj39lmnrZOTm7Qtre1VqHFDfwAEzr0ApbN3Y= Ju5osoAqOX8iafhWpPP01E5P+sg8tK8tHON7rCYZRRw='}}]},
+        'authorization':{
+          'class':'solr.MultiAuthRuleBasedAuthorizationPlugin',
+          'schemes':[{
+            'scheme':'basic',
+            'class':'solr.RuleBasedAuthorizationPlugin',
+            'user-role':{'solr':'admin'}}],
+          'permissions':[{'name':'security-edit','role':'admin'}]}}""";
 }

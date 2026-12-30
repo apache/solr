@@ -56,20 +56,31 @@ public class TestUserManagedReplicationWithAuth extends SolrTestCaseJ4 {
   private static String user = "solr";
   private static String pass = "SolrRocks";
   private static String securityJson =
-      "{\n"
-          + "\"authentication\":{ \n"
-          + "   \"blockUnknown\": true, \n"
-          + "   \"class\":\"solr.BasicAuthPlugin\",\n"
-          + "   \"credentials\":{\"solr\":\"IV0EHq1OnNrj6gvRCwvFwTrZ1+z1oBbnQdiVC3otuq0= Ndd7LKvVBAaZIF0QAVi1ekCfAJXr1GGfLtRUXhgrF8c=\"}, \n"
-          + "   \"realm\":\"My Solr users\", \n"
-          + "   \"forwardCredentials\": false \n"
-          + "},\n"
-          + "\"authorization\":{\n"
-          + "   \"class\":\"solr.RuleBasedAuthorizationPlugin\",\n"
-          + "   \"permissions\":[{\"name\":\"security-edit\",\n"
-          + "      \"role\":\"admin\"}],\n"
-          + "   \"user-role\":{\"solr\":\"admin\"}\n"
-          + "}}";
+      """
+      {
+        "formatVersion": 2,
+        "authentication": {
+          "class": "solr.MultiAuthPlugin",
+          "schemes": [{
+            "scheme": "basic",
+            "class": "solr.BasicAuthPlugin",
+            "blockUnknown": true,
+            "credentials": {"solr": "IV0EHq1OnNrj6gvRCwvFwTrZ1+z1oBbnQdiVC3otuq0= Ndd7LKvVBAaZIF0QAVi1ekCfAJXr1GGfLtRUXhgrF8c="},
+            "realm": "My Solr users",
+            "forwardCredentials": false
+          }]
+        },
+        "authorization": {
+          "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+          "schemes": [{
+            "scheme": "basic",
+            "class": "solr.RuleBasedAuthorizationPlugin",
+            "user-role": {"solr": "admin"}
+          }],
+          "permissions": [{"name": "security-edit", "role": "admin"}]
+        }
+      }
+      """;
 
   @Override
   @Before

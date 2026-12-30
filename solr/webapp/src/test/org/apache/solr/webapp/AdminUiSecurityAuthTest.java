@@ -38,21 +38,33 @@ public class AdminUiSecurityAuthTest extends AdminUiTestBase {
   @BeforeClass
   public static void setSecurityConfig() {
     // consumed by AdminUiTestBase when the cluster starts lazily on first use
+    // The single-Basic MultiAuth format version 2 layout that bin/solr auth enable writes.
     securityJson =
-        "{\n"
-            + "  \"authentication\": {\n"
-            + "    \"blockUnknown\": true,\n"
-            + "    \"class\": \"solr.BasicAuthPlugin\",\n"
-            + "    \"credentials\": {\"solr\": \"IV0EHq1OnNrj6gvRCwvFwTrZ1+z1oBbnQdiVC3otuq0="
-            + " Ndd7LKvVBAaZIF0QAVi1ekCfAJXr1GGfLtRUXhgrF8c=\"}\n"
-            + "  },\n"
-            + "  \"authorization\": {\n"
-            + "    \"class\": \"solr.RuleBasedAuthorizationPlugin\",\n"
-            + "    \"permissions\": [{\"name\": \"security-edit\", \"role\": \"admin\"},\n"
-            + "                      {\"name\": \"all\", \"role\": \"admin\"}],\n"
-            + "    \"user-role\": {\"solr\": \"admin\"}\n"
-            + "  }\n"
-            + "}";
+        """
+        {
+          "formatVersion": 2,
+          "authentication": {
+            "class": "solr.MultiAuthPlugin",
+            "schemes": [{
+              "scheme": "basic",
+              "class": "solr.BasicAuthPlugin",
+              "blockUnknown": true,
+              "credentials": {"solr": "IV0EHq1OnNrj6gvRCwvFwTrZ1+z1oBbnQdiVC3otuq0= \
+        Ndd7LKvVBAaZIF0QAVi1ekCfAJXr1GGfLtRUXhgrF8c="}
+            }]
+          },
+          "authorization": {
+            "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+            "schemes": [{
+              "scheme": "basic",
+              "class": "solr.RuleBasedAuthorizationPlugin",
+              "user-role": {"solr": "admin"}
+            }],
+            "permissions": [{"name": "security-edit", "role": "admin"},
+                            {"name": "all", "role": "admin"}]
+          }
+        }
+        """;
   }
 
   @Test
@@ -68,9 +80,12 @@ public class AdminUiSecurityAuthTest extends AdminUiTestBase {
 
     // the security screen shows the configured plugins and users
     openPage("~security", By.id("securityPanel"));
-    waitForPageContains("BasicAuthPlugin");
-    waitForPageContains("RuleBasedAuthorizationPlugin");
+    waitForPageContains("MultiAuthPlugin");
+    waitForPageContains("MultiAuthRuleBasedAuthorizationPlugin");
     waitForPageContains(USER);
+    // a lone basic scheme has no externally managed users to warn about
+    assertFalse(
+        driver.findElement(By.cssSelector("[ng-show='multiAuthWithOtherSchemes']")).isDisplayed());
 
     // add a user through the dialog. The dialog is driven via the controller scope:
     // native clicks/keystrokes into this absolutely-positioned dialog proved unreliable
@@ -248,7 +263,8 @@ public class AdminUiSecurityAuthTest extends AdminUiTestBase {
       req.setBasicAuthCredentials(USER, PASS);
       NamedList<Object> response = cluster.getJettySolrRunner(0).getSolrClient().request(req);
       Map<?, ?> authentication = (Map<?, ?>) response.get("authentication");
-      Map<?, ?> credentials = (Map<?, ?>) authentication.get("credentials");
+      var basic = (Map<?, ?>) ((List<?>) authentication.get("schemes")).getFirst();
+      Map<?, ?> credentials = (Map<?, ?>) basic.get("credentials");
       return credentials.containsKey(user);
     } catch (Exception e) {
       throw new RuntimeException(e);

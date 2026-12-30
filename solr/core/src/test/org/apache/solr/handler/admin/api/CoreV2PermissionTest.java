@@ -18,12 +18,10 @@
 package org.apache.solr.handler.admin.api;
 
 import java.util.List;
-import java.util.Map;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.CoresApi;
 import org.apache.solr.cloud.SolrCloudTestCase;
-import org.apache.solr.common.util.Utils;
 import org.apache.solr.security.Sha256AuthenticationProvider;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -35,28 +33,40 @@ public class CoreV2PermissionTest extends SolrCloudTestCase {
   @BeforeClass
   public static void setupCluster() throws Exception {
     String hash = Sha256AuthenticationProvider.getSaltedHashedValue(PASSWORD);
-    Map<String, Object> security =
-        Map.of(
-            "authentication",
-                Map.of(
-                    "blockUnknown",
-                    true,
-                    "class",
-                    "solr.BasicAuthPlugin",
-                    "credentials",
-                    Map.of("reader", hash, "editor", hash, "admin", hash)),
-            "authorization",
-                Map.of(
-                    "class",
-                    "solr.RuleBasedAuthorizationPlugin",
-                    "permissions",
-                    List.of(
-                        Map.of("name", "core-admin-read", "role", "reader"),
-                        Map.of("name", "core-admin-edit", "role", "editor"),
-                        Map.of("name", "all", "role", "admin")),
-                    "user-role",
-                    Map.of("reader", "reader", "editor", "editor", "admin", "admin")));
-    configureCluster(1).withSecurityJson(Utils.toJSONString(security)).configure();
+    String security =
+        """
+        {
+          "formatVersion": 2,
+          "authentication": {
+            "class": "solr.MultiAuthPlugin",
+            "schemes": [
+              {
+                "scheme": "basic",
+                "class": "solr.BasicAuthPlugin",
+                "blockUnknown": true,
+                "realm": "solr",
+                "credentials": {"reader": "HASH", "editor": "HASH", "admin": "HASH"}
+              }
+            ]
+          },
+          "authorization": {
+            "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+            "schemes": [
+              {
+                "scheme": "basic",
+                "class": "solr.RuleBasedAuthorizationPlugin",
+                "user-role": {"reader": "reader", "editor": "editor", "admin": "admin"}
+              }
+            ],
+            "permissions": [
+              {"name": "core-admin-read", "role": "reader"},
+              {"name": "core-admin-edit", "role": "editor"},
+              {"name": "all", "role": "admin"}
+            ]
+          }
+        }"""
+            .replace("HASH", hash);
+    configureCluster(1).withSecurityJson(security).configure();
   }
 
   @Test

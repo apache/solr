@@ -304,6 +304,7 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
     $scope.realmName = "solr";
     $scope.forwardCredentials = "false";
     $scope.multiAuthWithBasic = false;
+    $scope.multiAuthWithOtherSchemes = false;
 
     $scope.currentUser = sessionStorage.getItem("auth.username");
 
@@ -420,6 +421,10 @@ solrAdminApp.controller('SecurityController', function ($scope, $timeout, $cooki
           // find the "basic" scheme if using multi-auth
           var authn = findBasicAuthn(data);
           $scope.multiAuthWithBasic = authn !== data.authentication;
+          // Users of other schemes are managed elsewhere; a lone basic scheme needs no warning.
+          var schemes = data.authentication.schemes;
+          $scope.multiAuthWithOtherSchemes =
+              $scope.multiAuthWithBasic && Array.isArray(schemes) && schemes.length > 1;
 
           //console.log(">> authn: "+JSON.stringify(authn));
 

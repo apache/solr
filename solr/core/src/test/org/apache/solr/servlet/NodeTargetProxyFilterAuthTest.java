@@ -37,17 +37,27 @@ public class NodeTargetProxyFilterAuthTest extends SolrCloudAuthTestCase {
   private static final String SECURITY_JSON =
       """
       {
+        "formatVersion": 2,
         "authentication": {
-          "blockUnknown": true,
-          "class": "solr.BasicAuthPlugin",
-          "credentials": {
-            "solr": "JeRyxP8A3dVWhFgFbf/Eg2RXmuoU8BE5gbNQyxmGAJQ= 6zkmjMjkMKyJX6/f0VarEWQujju5BzxZXub6WOrEKCw=",
-            "limited": "JeRyxP8A3dVWhFgFbf/Eg2RXmuoU8BE5gbNQyxmGAJQ= 6zkmjMjkMKyJX6/f0VarEWQujju5BzxZXub6WOrEKCw="
-          }
+          "class": "solr.MultiAuthPlugin",
+          "schemes": [{
+            "scheme": "basic",
+            "class": "solr.BasicAuthPlugin",
+            "blockUnknown": true,
+            "realm": "solr",
+            "credentials": {
+              "solr": "JeRyxP8A3dVWhFgFbf/Eg2RXmuoU8BE5gbNQyxmGAJQ= 6zkmjMjkMKyJX6/f0VarEWQujju5BzxZXub6WOrEKCw=",
+              "limited": "JeRyxP8A3dVWhFgFbf/Eg2RXmuoU8BE5gbNQyxmGAJQ= 6zkmjMjkMKyJX6/f0VarEWQujju5BzxZXub6WOrEKCw="
+            }
+          }]
         },
         "authorization": {
-          "class": "solr.RuleBasedAuthorizationPlugin",
-          "user-role": {"solr": "admin"},
+          "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+          "schemes": [{
+            "scheme": "basic",
+            "class": "solr.RuleBasedAuthorizationPlugin",
+            "user-role": {"solr": "admin"}
+          }],
           "permissions": [{"name": "all", "role": "admin"}]
         }
       }

@@ -58,6 +58,8 @@ import org.apache.solr.security.AuthenticationPlugin;
 import org.apache.solr.security.AuthorizationContext;
 import org.apache.solr.security.AuthorizationPlugin;
 import org.apache.solr.security.ConfigEditablePlugin;
+import org.apache.solr.security.MultiAuthPlugin;
+import org.apache.solr.security.MultiAuthRuleBasedAuthorizationPlugin;
 import org.apache.solr.security.PermissionNameProvider;
 import org.apache.solr.util.tracing.TraceUtils;
 import org.slf4j.Logger;
@@ -134,6 +136,15 @@ public abstract class SecurityConfHandler extends RequestHandlerBase
       if (latestConf == null) {
         throw new SolrException(SERVER_ERROR, "No configuration present for " + key);
       }
+      // A migration can replace the stored plugin before the ZooKeeper watch reloads it here.
+      if ((data.containsKey(MultiAuthPlugin.PROPERTY_FORMAT_VERSION)
+              || plugin instanceof MultiAuthPlugin
+              || plugin instanceof MultiAuthRuleBasedAuthorizationPlugin)
+          && latestConf.get("class") instanceof String className
+          && isStalePlugin(plugin, className)) {
+        throw new SolrException(
+            SolrException.ErrorCode.CONFLICT, "Security plugin changed. Retry the request.");
+      }
       List<CommandOperation> commandsCopy = CommandOperation.clone(ops);
       @SuppressWarnings("unchecked")
       Map<String, Object> out =
@@ -173,6 +184,20 @@ public abstract class SecurityConfHandler extends RequestHandlerBase
 
   /** Hook where you can do stuff after a config has been edited. Defaults to NOP */
   protected void securityConfEdited() {}
+
+  /**
+   * Whether the running plugin differs from the stored class. A class this loader cannot resolve,
+   * such as a package plugin, is left to the edit's own checks.
+   */
+  private boolean isStalePlugin(Object plugin, String className) {
+    try {
+      return !plugin
+          .getClass()
+          .equals(cores.getResourceLoader().findClass(className, Object.class));
+    } catch (SolrException e) {
+      return false;
+    }
+  }
 
   Object getPlugin(String key) {
     Object plugin = null;

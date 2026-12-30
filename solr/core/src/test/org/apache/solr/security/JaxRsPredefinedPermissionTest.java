@@ -17,12 +17,10 @@
 package org.apache.solr.security;
 
 import java.util.List;
-import java.util.Map;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.request.LoggingApi;
 import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.cloud.SolrCloudTestCase;
-import org.apache.solr.common.util.Utils;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -32,36 +30,50 @@ public class JaxRsPredefinedPermissionTest extends SolrCloudTestCase {
   @BeforeClass
   public static void setupCluster() throws Exception {
     String hash = Sha256AuthenticationProvider.getSaltedHashedValue(PASSWORD);
-    Map<String, Object> security =
-        Map.of(
-            "authentication",
-            Map.of(
-                "blockUnknown",
-                true,
-                "class",
-                "solr.BasicAuthPlugin",
-                "credentials",
-                Map.of("admin", hash, "monitor", hash, "reader", hash, "collreader", hash)),
-            "authorization",
-            Map.of(
-                "class",
-                "solr.RuleBasedAuthorizationPlugin",
-                "permissions",
-                List.of(
-                    Map.of("name", "config-read", "role", "monitor"),
-                    Map.of("name", "collection-admin-read", "role", "collreader"),
-                    Map.of("name", "all", "role", "admin")),
-                "user-role",
-                Map.of(
-                    "admin",
-                    "admin",
-                    "monitor",
-                    "monitor",
-                    "reader",
-                    "reader",
-                    "collreader",
-                    "collreader")));
-    configureCluster(1).withSecurityJson(Utils.toJSONString(security)).configure();
+    String security =
+        """
+        {
+          "formatVersion": 2,
+          "authentication": {
+            "class": "solr.MultiAuthPlugin",
+            "schemes": [
+              {
+                "scheme": "basic",
+                "class": "solr.BasicAuthPlugin",
+                "blockUnknown": true,
+                "realm": "solr",
+                "credentials": {
+                  "admin": "PASSWORD_HASH",
+                  "monitor": "PASSWORD_HASH",
+                  "reader": "PASSWORD_HASH",
+                  "collreader": "PASSWORD_HASH"
+                }
+              }
+            ]
+          },
+          "authorization": {
+            "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+            "schemes": [
+              {
+                "scheme": "basic",
+                "class": "solr.RuleBasedAuthorizationPlugin",
+                "user-role": {
+                  "admin": "admin",
+                  "monitor": "monitor",
+                  "reader": "reader",
+                  "collreader": "collreader"
+                }
+              }
+            ],
+            "permissions": [
+              {"name": "config-read", "role": "monitor"},
+              {"name": "collection-admin-read", "role": "collreader"},
+              {"name": "all", "role": "admin"}
+            ]
+          }
+        }"""
+            .replace("PASSWORD_HASH", hash);
+    configureCluster(1).withSecurityJson(security).configure();
   }
 
   private static void listLoggers(String user) throws Exception {

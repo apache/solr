@@ -51,6 +51,11 @@ public class BasicAuthPlugin extends AuthenticationPlugin
   private AuthenticationProvider authenticationProvider;
   private static final ThreadLocal<HttpField> authHeader = new ThreadLocal<>();
   private static final String X_REQUESTED_WITH_HEADER = "X-Requested-With";
+  private static final String SEC_FETCH_DEST = "Sec-Fetch-Dest";
+
+  /** The challenge scheme that browser scripts receive instead of {@code Basic}. */
+  static final String BROWSER_SCHEME = "xBasic";
+
   private boolean blockUnknown = true;
   private boolean forwardCredentials = false;
 
@@ -109,8 +114,8 @@ public class BasicAuthPlugin extends AuthenticationPlugin
   }
 
   private void authenticationFailure(
-      HttpServletResponse response, boolean isAjaxRequest, String message) throws IOException {
-    getPromptHeaders(isAjaxRequest).forEach(response::setHeader);
+      HttpServletResponse response, boolean suppressPrompt, String message) throws IOException {
+    getPromptHeaders(suppressPrompt).forEach(response::setHeader);
     response.sendError(401, message);
   }
 
@@ -119,7 +124,7 @@ public class BasicAuthPlugin extends AuthenticationPlugin
       HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
       throws Exception {
     String authHeader = request.getHeader("Authorization");
-    boolean isAjaxRequest = isAjaxRequest(request);
+    boolean suppressPrompt = suppressesBrowserPrompt(request);
 
     if (authHeader != null) {
       BasicAuthPlugin.authHeader.set(new HttpField("Authorization", authHeader));
@@ -138,7 +143,7 @@ public class BasicAuthPlugin extends AuthenticationPlugin
                 if (!authenticate(username, pwd)) {
                   numWrongCredentials.inc();
                   log.debug("Bad auth credentials supplied in Authorization header");
-                  authenticationFailure(response, isAjaxRequest, "Bad credentials");
+                  authenticationFailure(response, suppressPrompt, "Bad credentials");
                   return false;
                 } else {
                   Principal principal = new BasicAuthUserPrincipal(username, pwd);
@@ -149,7 +154,7 @@ public class BasicAuthPlugin extends AuthenticationPlugin
                 }
               } else {
                 numErrors.inc();
-                authenticationFailure(response, isAjaxRequest, "Invalid authentication token");
+                authenticationFailure(response, suppressPrompt, "Invalid authentication token");
                 return false;
               }
             } catch (UnsupportedEncodingException e) {
@@ -157,7 +162,7 @@ public class BasicAuthPlugin extends AuthenticationPlugin
             }
           } else {
             numErrors.inc();
-            authenticationFailure(response, isAjaxRequest, "Malformed Basic Auth header");
+            authenticationFailure(response, suppressPrompt, "Malformed Basic Auth header");
             return false;
           }
         }
@@ -167,30 +172,31 @@ public class BasicAuthPlugin extends AuthenticationPlugin
     // No auth header OR header empty OR Authorization header not of type Basic, i.e. "unknown" user
     if (blockUnknown) {
       numMissingCredentials.inc();
-      authenticationFailure(response, isAjaxRequest, "require authentication");
+      authenticationFailure(response, suppressPrompt, "require authentication");
       return false;
     } else {
       numPassThrough.inc();
-      request.setAttribute(AuthenticationPlugin.class.getName(), getPromptHeaders(isAjaxRequest));
+      request.setAttribute(AuthenticationPlugin.class.getName(), getPromptHeaders(suppressPrompt));
       filterChain.doFilter(request, response);
       return true;
     }
   }
 
   /**
-   * Get the prompt headers, and replace Basic with xBasic if ajax request to avoid browser
+   * Get the prompt headers, and replace Basic with xBasic for browser scripts to avoid the browser
    * intercepting the authentication
    *
-   * @param isAjaxRequest set to true if the request is an ajax request
+   * @param suppressPrompt whether the request comes from a browser script, see {@link
+   *     #suppressesBrowserPrompt}
    * @return map of headers
    */
-  private Map<String, String> getPromptHeaders(boolean isAjaxRequest) {
+  private Map<String, String> getPromptHeaders(boolean suppressPrompt) {
     Map<String, String> headers = new HashMap<>(authenticationProvider.getPromptHeaders());
     String WWW_AUTH = HttpHeader.WWW_AUTHENTICATE.asString();
-    if (isAjaxRequest
+    if (suppressPrompt
         && headers.containsKey(WWW_AUTH)
         && headers.get(WWW_AUTH).startsWith("Basic ")) {
-      headers.put(WWW_AUTH, "x" + headers.get(WWW_AUTH));
+      headers.put(WWW_AUTH, BROWSER_SCHEME + headers.get(WWW_AUTH).substring("Basic".length()));
       log.debug(
           "Prefixing {} header for Basic Auth with 'x' to prevent browser basic auth popup",
           WWW_AUTH);
@@ -253,6 +259,16 @@ public class BasicAuthPlugin extends AuthenticationPlugin
    */
   static boolean isAjaxRequest(HttpServletRequest request) {
     return "XMLHttpRequest".equalsIgnoreCase(request.getHeader(X_REQUESTED_WITH_HEADER));
+  }
+
+  /**
+   * Whether a Basic challenge to this request should use the {@code xBasic} scheme, so that a
+   * browser script handles it instead of the browser's own credentials prompt. True for AJAX
+   * requests and for browser {@code fetch()}/XHR requests, which send {@code Sec-Fetch-Dest:
+   * empty}.
+   */
+  static boolean suppressesBrowserPrompt(HttpServletRequest request) {
+    return isAjaxRequest(request) || "empty".equalsIgnoreCase(request.getHeader(SEC_FETCH_DEST));
   }
 
   // IMMUTABLE

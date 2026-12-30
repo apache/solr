@@ -95,15 +95,15 @@ public class UsersAPITest extends SolrTestCase {
   }
 
   @Test
-  public void testSchemeRejectedWithoutMultiAuth() throws Exception {
+  public void testUnknownSchemeRejected() throws Exception {
     var list = authed(new AuthenticationApi.ListUsers());
-    list.setScheme("basic");
-    assertStatus(400, list);
+    list.setScheme("unknown");
+    assertStatus(404, list);
 
     var create = authed(new AuthenticationApi.CreateOrUpdateUser("bob"));
-    create.setScheme("basic");
+    create.setScheme("unknown");
     create.setPassword("BobIsCool");
-    assertStatus(400, create);
+    assertStatus(404, create);
     assertFalse(listUsers().contains("bob"));
   }
 

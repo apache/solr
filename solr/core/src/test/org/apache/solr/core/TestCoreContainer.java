@@ -71,6 +71,17 @@ public class TestCoreContainer extends SolrTestCaseJ4 {
     return ret;
   }
 
+  public void testSecurityNodeChangedBeforeLoad() throws Exception {
+    var cc = new CoreContainer(SolrXmlConfig.fromString(createTempDir(), CONFIGSETS_SOLR_XML));
+    try {
+      cc.securityNodeChanged();
+      cc.load();
+      assertNotNull(cc.getSecurityConfHandler());
+    } finally {
+      cc.shutdown();
+    }
+  }
+
   public void testSolrHomeAndResourceLoader() throws Exception {
     // regardless of what sys prop may be set, the CoreContainer's init arg should be the definitive
     // solr home -- and nothing in the call stack should be "setting" the sys prop to make that

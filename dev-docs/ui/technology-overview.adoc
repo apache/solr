@@ -33,6 +33,14 @@ excellent choice for frontend applications that need to communicate with a backe
 Ktor's client library is highly customizable and supports various features essential for
 frontend development.
 
+==== Basic authentication challenges
+
+A `WWW-Authenticate: Basic` challenge makes browsers show their own credentials prompt.
+To let the UI show its own sign-in form instead, Solr announces the `basic` scheme as `xBasic` to browser scripts.
+It detects them by `X-Requested-With: XMLHttpRequest` or by `Sec-Fetch-Dest: empty`, which browsers add to `fetch()` and XHR requests.
+Treat `basic` and `xbasic` challenges as the same method, and always send credentials as `Authorization: Basic`.
+The server side lives in `BasicAuthPlugin.suppressesBrowserPrompt` and `MultiAuthPlugin`.
+
 == Compose Multiplatform
 
 Compose Multiplatform is a UI framework that enables developers to create user interfaces

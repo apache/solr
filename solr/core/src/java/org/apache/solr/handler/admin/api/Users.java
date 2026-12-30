@@ -110,9 +110,11 @@ public class Users extends AdminAPIBase implements AuthenticationUsersApi {
   /** Validates the scheme and that it stores users in Solr, and returns the resolved scheme. */
   private String requireUserStore(String scheme) {
     AuthenticationPlugin plugin = coreContainer.getAuthenticationPlugin();
-    scheme = SecuritySchemes.resolve(scheme, plugin instanceof MultiAuthPlugin);
     if (plugin instanceof MultiAuthPlugin multiAuth) {
+      scheme = SecuritySchemes.resolve(scheme, multiAuth.getSchemePlugins(), BasicAuthPlugin.class);
       plugin = multiAuth.getPlugin(scheme);
+    } else {
+      scheme = SecuritySchemes.resolve(scheme, null, BasicAuthPlugin.class);
     }
     if (!(plugin instanceof BasicAuthPlugin)) {
       throw new SolrException(

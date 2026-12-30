@@ -57,41 +57,49 @@ See the section <<Using security.json with Solr>> below for information on how t
 Depending on the plugin(s) in use, other information will be stored in `security.json` such as user information or rules to create roles and permissions.
 This information is added through the APIs for each plugin provided by Solr, or, in the case of a custom plugin, the approach designed by you.
 
-Here is a more detailed `security.json` example.
-In this, the Basic authentication and rule-based authorization plugins are enabled, and some data has been added:
+Here is a `security.json` for Basic authentication and rule-based authorization using one named MultiAuth scheme.
+The authentication scheme holds the credentials.
+The authorization scheme maps users to roles, with permissions shared at the top level of the authorization section.
 
+.Sample security.json
 [source,json]
 ----
 {
-"authentication":{
-   "class":"solr.BasicAuthPlugin",
-   "credentials":{"solr":"IV0EHq1OnNrj6gvRCwvFwTrZ1+z1oBbnQdiVC3otuq0= Ndd7LKvVBAaZIF0QAVi1ekCfAJXr1GGfLtRUXhgrF8c="}
-},
-"authorization":{
-   "class":"solr.RuleBasedAuthorizationPlugin",
-   "permissions":[{"name":"security-edit",
-      "role":"admin"}],
-   "user-role":{"solr":"admin"}
-}}
+  "formatVersion": 2,
+  "authentication": {
+    "class": "solr.MultiAuthPlugin",
+    "schemes": [
+      {
+        "scheme": "basic",
+        "class": "solr.BasicAuthPlugin",
+        "blockUnknown": true,
+        "credentials": {"solr": "IV0EHq1OnNrj6gvRCwvFwTrZ1+z1oBbnQdiVC3otuq0= Ndd7LKvVBAaZIF0QAVi1ekCfAJXr1GGfLtRUXhgrF8c="}
+      }
+    ]
+  },
+  "authorization": {
+    "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+    "schemes": [
+      {
+        "scheme": "basic",
+        "class": "solr.RuleBasedAuthorizationPlugin",
+        "user-role": {"solr": "admin"}
+      }
+    ],
+    "permissions": [{"name": "security-edit", "role": "admin"}]
+  }
+}
 ----
 
 == Using security.json with Solr
 
 === In a SolrCloud Cluster
 
-While configuring Solr to use an authentication or authorization plugin, you will need to upload a `security.json` file to ZooKeeper.
+Use `bin/solr auth enable` to create a Basic configuration, or prepare a `security.json` for the plugins you use.
+`auth enable` writes one `basic` MultiAuth scheme with `formatVersion: 2`.
+Finish any rolling upgrade before enabling authentication; the command refuses to run while a live node does not support this format.
+For manual setup, upload the file to ZooKeeper:
 
-Create the file `security.json` with the contents:
-
-[source,json]
-----
-{"authentication": {"class": "solr.BasicAuthPlugin"}}
-----
-
-Note that this example defines the `BasicAuthPlugin` for authentication.
-You will want to modify this section as appropriate for the plugin you are using.
-
-Then use the `bin/solr zk` command to upload the file:
 
 [source,bash]
 ----
@@ -107,14 +115,75 @@ Information about how to enable this is available in the section xref:zookeeper-
 ====
 
 Once `security.json` has been uploaded to ZooKeeper, you should use the appropriate APIs for the plugins you're using to update it.
-You can edit it manually, but you must take care to remove any version data so it will be properly updated across all ZooKeeper nodes.
-The version data is found at the end of the `security.json` file, and will appear as the letter "v" followed by a number, such as `{"v":138}`.
+If you edit it manually, remove the ZooKeeper revision metadata so Solr reloads the edited configuration.
+The ZooKeeper revision appears as `v` in a section's metadata, for example `{"v":138}`.
+
+=== Migrating an Existing Basic Configuration
+
+In SolrCloud, Solr migrates an existing Basic configuration automatically on node startup.
+Keep the existing `security.json` in ZooKeeper while nodes are on different Solr versions.
+
+When a node starts and every live node supports the new format, it converts the `BasicAuthPlugin` and `RuleBasedAuthorizationPlugin` configuration to one named `basic` scheme.
+In practice, the last node you upgrade performs the migration.
+A legacy Basic `security.json` uploaded later is converted the same way, the next time a node starts.
+The conversion preserves credentials, role mappings, and permission order.
+It writes `formatVersion: 2` and updates both sections in one version-checked ZooKeeper write.
+Verify that every node has loaded the converted configuration.
+
+Solr checks live nodes only.
+Upgrade nodes that are offline before they rejoin, even if they host no replicas.
+The xref:upgrade-notes:major-changes-in-solr-10.adoc#solr-10-upgrade-planning[version check] compares a node with the lowest version currently running.
+After a full shutdown, make sure the first node to start can read the new format.
+If you set `SOLR_CLOUD_DOWNGRADE_ENABLED`, which turns that check off, Solr does not migrate the configuration.
+
+Migration happens only when a node starts.
+If the last step of your upgrade removes an old node instead of upgrading it, restart any node afterwards to migrate.
+
+In a user-managed cluster or standalone installation, each node converts the `security.json` in its `$SOLR_HOME` when it starts, and writes the converted file in place, following a symbolic link to its target.
+Solr saves the original next to the target with a `.legacy` suffix, for example `security.json.legacy`.
+Solr leaves an existing backup in place.
+Before you restore a backup for a downgrade, check its date and carry over any later changes to credentials, roles and permissions.
+
+Solr continues to read unversioned configurations, and leaves a configuration that already uses MultiAuth intact.
+
+With a single `basic` scheme, the security command APIs accept both legacy Basic payloads and commands wrapped with the scheme name.
+Security reads expose the current MultiAuth layout, and permission commands operate on the shared permission list.
+See xref:basic-authentication-plugin.adoc#edit-plugin-configuration-using-the-multiauthplugin[Basic authentication commands with MultiAuth].
+
+The resource-oriented v2 Users and Roles APIs work without a `scheme` parameter before and after migration.
+With MultiAuth, they default to the only scheme whose users or role mappings Solr stores.
+Pass `?scheme=<name>` when several schemes do, for example a `basic` scheme for people and a separate Basic scheme for service accounts.
+After `auth rollback`, omit the parameter, since legacy Basic rejects it.
+The Permissions API always uses the shared permission list and takes no `scheme` parameter.
+
+=== Converting the Security Configuration Before a SolrCloud Downgrade
+
+Pause security edits while changing the shared format.
+Use a ZooKeeper identity that can write to `/security.json`.
+Run this command with the upgraded CLI before starting any older nodes:
+
+[source,bash]
+----
+bin/solr auth rollback --zk-host localhost:2181
+----
+
+The command converts the current single-Basic MultiAuth policy to the legacy layout in one version-checked ZooKeeper write.
+It carries forward changes made since migration, including password rotations, user-role removals, and changes to permissions.
+It also sets `"skipFormatMigration": true`, so that an upgraded node restarting during the downgrade does not migrate the configuration again.
+Remove that property to migrate once you upgrade again.
+If the configuration is already one older versions read, such as MultiAuth with several schemes and no `formatVersion`, the command leaves it unchanged.
+If a concurrent security edit changes the file, the command fails and you can retry against the latest policy.
+The command refuses to convert a format 2 policy with multiple schemes or a single scheme with additional wrapper settings.
+Verify the legacy plugins are active and the current access policy is enforced before starting older nodes.
+This operation only changes the security configuration.
+Follow the downgrade guidance for other parts of the cluster, including index compatibility.
 
 === In a User-Managed Cluster or Standalone Installation
 
 When running Solr in either a user-managed cluster or standalone installation, you create the `security.json` file and put it in the `$SOLR_HOME` directory for your installation (this is the same place you have located `solr.xml` and is usually `server/solr`).
 
 With a user-managed cluster, you will need to place `security.json` on each node of the cluster.
+A node converts a legacy Basic `security.json` to the format shown above when it starts; see <<Migrating an Existing Basic Configuration>>.
 
 You can use the authentication and authorization APIs, but with a user-managed cluster you will need to make the same API requests on each node separately.
 You can also edit `security.json` by hand if you prefer.

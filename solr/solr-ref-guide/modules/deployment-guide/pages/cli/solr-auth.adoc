@@ -29,7 +29,8 @@
 bin/solr auth [-hv] --auth-conf-dir=DIR [--block-unknown=true|false]
               [--prompt=true|false] [-s=<solrConnection>] [--solr-url=<solrUrl>]
               [--type=TYPE] [-u=<credentials>]
-              [--update-include-file-only=true|false] [-z=<zkHost>] enable|disable
+              [--update-include-file-only=true|false] [-z=<zkHost>]
+              enable|disable|rollback
 ....
 
 // end::picocli-generated-man-section-synopsis[]
@@ -37,7 +38,7 @@ bin/solr auth [-hv] --auth-conf-dir=DIR [--block-unknown=true|false]
 // tag::picocli-generated-man-section-description[]
 == Description
 
-Updates or enables/disables authentication. Must be run on the Solr server itself.
+Enables or disables authentication, or converts a SolrCloud Basic configuration back to legacy Basic before a downgrade.
 
 // end::picocli-generated-man-section-description[]
 
@@ -82,18 +83,18 @@ Updates or enables/disables authentication. Must be run on the Solr server itsel
 // tag::picocli-generated-man-section-arguments[]
 == Arguments
 
-_enable|disable_::
-  Whether to enable or disable authentication.
+_enable|disable|rollback_::
+  Whether to enable, disable, or roll back authentication.
 
 // end::picocli-generated-man-section-arguments[]
 
 // tag::picocli-generated-man-section-exit-status[]
 == Exit Codes
 *0*::
-  Authentication was enabled or disabled successfully.
+  The requested authentication operation completed successfully.
 
 *1*::
-  Failed to enable or disable authentication; check output for details.
+  The authentication operation failed. Check the output for details.
 
 // end::picocli-generated-man-section-exit-status[]
 
@@ -110,5 +111,9 @@ _enable|disable_::
 [%hardbreaks]
   # Disable authentication
   bin/solr auth disable
+
+[%hardbreaks]
+  # Convert the current security configuration before downgrading
+  bin/solr auth rollback --zk-host localhost:2181
 
 // end::picocli-generated-man-section-footer[]

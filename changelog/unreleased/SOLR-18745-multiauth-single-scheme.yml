@@ -1,0 +1,15 @@
+title: >
+  MultiAuth now supports a single Basic scheme for authentication and authorization, and
+  `bin/solr auth enable` writes that format.
+  On startup, SolrCloud converts legacy Basic configurations when all live nodes support
+  the new format. Use `bin/solr auth rollback` before a downgrade. Standalone and
+  user-managed nodes back up and convert local files on startup. A single Basic scheme
+  accepts legacy edit payloads. Basic authentication uses an `xBasic` challenge for
+  browser requests with `Sec-Fetch-Dest: empty` or `X-Requested-With: XMLHttpRequest`.
+type: added
+authors:
+  - name: Nick Shanin
+  - name: Eric Pugh
+links:
+  - name: SOLR-18745
+    url: https://issues.apache.org/jira/browse/SOLR-18745

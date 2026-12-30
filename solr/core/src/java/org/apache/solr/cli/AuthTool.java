@@ -17,6 +17,8 @@
 
 package org.apache.solr.cli;
 
+import static org.apache.solr.common.cloud.ZkStateReader.SOLR_SECURITY_CONF_PATH;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -32,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.apache.commons.cli.CommandLine;
@@ -41,20 +44,26 @@ import org.apache.lucene.util.Constants;
 import org.apache.solr.client.solrj.impl.SolrZkClientTimeout;
 import org.apache.solr.common.cloud.SolrZkClient;
 import org.apache.solr.common.util.EnvUtils;
+import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.SolrCore;
+import org.apache.solr.security.BasicSecurityConfigMigration;
+import org.apache.solr.security.MultiAuthPlugin;
 import org.apache.solr.security.Sha256AuthenticationProvider;
+import org.apache.zookeeper.CreateMode;
 import org.apache.zookeeper.KeeperException;
+import org.apache.zookeeper.data.Stat;
 
 /** Supports auth command in the bin/solr script. */
 @SuppressWarnings("UnnecessarilyFullyQualified")
 @picocli.CommandLine.Command(
     name = "auth",
     description =
-        "Updates or enables/disables authentication. Must be run on the Solr server itself.",
+        "Enables or disables authentication, or converts a SolrCloud Basic configuration back to"
+            + " legacy Basic before a downgrade.",
     exitCodeListHeading = "%nExit Codes:%n",
     exitCodeList = {
-      "0:Authentication was enabled or disabled successfully.",
-      "1:Failed to enable or disable authentication; check output for details."
+      "0:The requested authentication operation completed successfully.",
+      "1:The authentication operation failed. Check the output for details."
     },
     footerHeading = "%nExamples:%n",
     footer = {
@@ -65,7 +74,10 @@ import org.apache.zookeeper.KeeperException;
       "  bin/solr auth enable --type basicAuth --prompt true",
       "",
       "  # Disable authentication",
-      "  bin/solr auth disable"
+      "  bin/solr auth disable",
+      "",
+      "  # Convert the current security configuration before downgrading",
+      "  bin/solr auth rollback --zk-host localhost:2181"
     })
 public class AuthTool extends ToolBase {
 
@@ -147,8 +159,8 @@ public class AuthTool extends ToolBase {
   @picocli.CommandLine.Parameters(
       index = "0",
       arity = "1",
-      paramLabel = "enable|disable",
-      description = "Whether to enable or disable authentication.")
+      paramLabel = "enable|disable|rollback",
+      description = "Whether to enable, disable, or roll back authentication.")
   private String authCommand;
 
   @picocli.CommandLine.Option(
@@ -218,18 +230,20 @@ public class AuthTool extends ToolBase {
   public String getUsage() {
     return """
 
-          bin/solr auth enable [--type basicAuth] --credentials user:pass [--block-unknown <true|false>] [--update-include-file-only <true|false>] [-v]
-          bin/solr auth enable [--type basicAuth] --prompt <true|false> [--block-unknown <true|false>] [--update-include-file-only <true|false>] [-v]
-          bin/solr auth disable [--update-include-file-only <true|false>] [-v]
-        """;
+      bin/solr auth enable [--type basicAuth] --credentials user:pass [--block-unknown <true|false>] [--update-include-file-only <true|false>] [-v]
+      bin/solr auth enable [--type basicAuth] --prompt <true|false> [--block-unknown <true|false>] [--update-include-file-only <true|false>] [-v]
+      bin/solr auth disable [--update-include-file-only <true|false>] [-v]
+      bin/solr auth rollback --zk-host <HOST> [-v]
+    """;
   }
 
   @Override
   public String getHeader() {
     return """
-        Updates or enables/disables authentication.  Must be run on the Solr server itself.
+    Enables or disables authentication, or converts a SolrCloud Basic configuration back to legacy Basic before a downgrade.
 
-        List of options:""";
+    List of options:\
+    """;
   }
 
   List<String> authenticationVariables =
@@ -260,8 +274,9 @@ public class AuthTool extends ToolBase {
     switch (cmd) {
       case "enable" -> enableBasicAuth(params);
       case "disable" -> disableBasicAuth(params);
+      case "rollback" -> rollbackBasicAuth(params);
       default -> {
-        CLIO.out("Valid auth commands are: enable, disable.");
+        CLIO.out("Valid auth commands are: enable, disable, rollback.");
         runtime.exit(1);
       }
     }
@@ -284,9 +299,12 @@ public class AuthTool extends ToolBase {
         runtime.exit(1);
       }
 
-      // check if security is already enabled or not
+      // Check before prompting for credentials; installBasicSecurityConfig checks again.
       try (SolrZkClient zkClient = zkClient(zkHost)) {
-        checkSecurityJsonExists(zkClient);
+        requireCanEnable(zkClient);
+      } catch (IllegalStateException e) {
+        CLIO.out(e.getMessage());
+        runtime.exit(1);
       }
     }
 
@@ -323,28 +341,37 @@ public class AuthTool extends ToolBase {
     }
 
     ObjectMapper mapper = new ObjectMapper();
-    JsonNode securityJson1 = mapper.readTree(resource.openStream());
+    JsonNode securityJson1;
+    try (var stream = resource.openStream()) {
+      securityJson1 = mapper.readTree(stream);
+    }
+    // The template uses MultiAuth format version 2 with a single basic scheme.
+    ObjectNode basicAuthentication =
+        (ObjectNode) securityJson1.at("/authentication/" + MultiAuthPlugin.PROPERTY_SCHEMES + "/0");
+    ObjectNode basicAuthorization =
+        (ObjectNode) securityJson1.at("/authorization/" + MultiAuthPlugin.PROPERTY_SCHEMES + "/0");
     // Only override blockUnknown if explicitly passed; otherwise let the template decide
     if (params.blockUnknown() != null) {
       boolean blockUnknown = Boolean.parseBoolean(params.blockUnknown());
-      ((ObjectNode) securityJson1.get("authentication")).put("blockUnknown", blockUnknown);
+      basicAuthentication.put("blockUnknown", blockUnknown);
     }
-    JsonNode credentialsNode = securityJson1.get("authentication").get("credentials");
+    JsonNode credentialsNode = basicAuthentication.get("credentials");
     ((ObjectNode) credentialsNode)
         .put(username, Sha256AuthenticationProvider.getSaltedHashedValue(password));
-    JsonNode userRoleNode = securityJson1.get("authorization").get("user-role");
+    JsonNode userRoleNode = basicAuthorization.get("user-role");
     String[] predefinedRoles = {"superadmin", "admin", "search", "index"};
     ArrayNode rolesNode = mapper.createArrayNode();
     for (String role : predefinedRoles) {
       rolesNode.add(role);
     }
     ((ObjectNode) userRoleNode).set(username, rolesNode);
-    String securityJson = securityJson1.toPrettyString();
-
     if (!params.updateIncludeFileOnly()) {
-      echoIfVerbose("Uploading following security.json: " + securityJson);
+      echoIfVerbose("Uploading following security.json: " + securityJson1.toPrettyString());
       try (SolrZkClient zkClient = zkClient(zkHost)) {
-        zkClient.makePath("/security.json", securityJson.getBytes(StandardCharsets.UTF_8), false);
+        installBasicSecurityConfig(zkClient, mapper.writeValueAsBytes(securityJson1));
+      } catch (IllegalStateException e) {
+        CLIO.out(e.getMessage());
+        runtime.exit(1);
       }
     }
 
@@ -390,6 +417,46 @@ public class AuthTool extends ToolBase {
     }
   }
 
+  private void rollbackBasicAuth(AuthParams params) throws Exception {
+    if (params.zkHost() == null) {
+      printZkHostError(params.zkHostSpecified());
+      runtime.exit(1);
+      return;
+    }
+    try (SolrZkClient zkClient = zkClient(params.zkHost())) {
+      echo(rollbackBasicAuth(zkClient));
+    } catch (IllegalArgumentException | IllegalStateException e) {
+      CLIO.out(e.getMessage());
+      runtime.exit(1);
+    }
+  }
+
+  /** Converts a single-Basic MultiAuth security.json back to legacy Basic before a downgrade. */
+  static String rollbackBasicAuth(SolrZkClient zkClient)
+      throws KeeperException, InterruptedException {
+    var stat = new Stat();
+    byte[] existing;
+    try {
+      existing = zkClient.getData(SOLR_SECURITY_CONF_PATH, null, stat);
+    } catch (KeeperException.NoNodeException e) {
+      throw new IllegalArgumentException("No security.json exists in ZooKeeper to convert.", e);
+    }
+    Map<String, Object> converted =
+        BasicSecurityConfigMigration.rollbackBasicSecurityConfig(existing, stat.getVersion() + 1);
+    if (converted == null) {
+      return "Older Solr versions can already read the security configuration.";
+    }
+    try {
+      zkClient.setData(SOLR_SECURITY_CONF_PATH, Utils.toJSON(converted), stat.getVersion());
+    } catch (KeeperException.BadVersionException e) {
+      throw new IllegalStateException("The security configuration changed. Retry the rollback.", e);
+    }
+    return "Converted the current security configuration to legacy Basic. Upgraded nodes will not"
+        + " migrate it again while it has \""
+        + BasicSecurityConfigMigration.PROPERTY_SKIP_MIGRATION
+        + "\": true; remove that property to migrate after upgrading again.";
+  }
+
   private void disableBasicAuth(AuthParams params) throws Exception {
     clearSecurityJson(params);
 
@@ -423,16 +490,62 @@ public class AuthTool extends ToolBase {
         .build();
   }
 
-  private void checkSecurityJsonExists(SolrZkClient zkClient)
+  /** Writes the MultiAuth format version 2 policy once every live node supports it. */
+  static void installBasicSecurityConfig(SolrZkClient zkClient, byte[] policy)
       throws KeeperException, InterruptedException {
-    if (zkClient.exists("/security.json")) {
-      byte[] oldSecurityBytes = zkClient.getData("/security.json", null, null);
-      if (!"{}".equals(new String(oldSecurityBytes, StandardCharsets.UTF_8).trim())) {
-        CLIO.out(
-            "Security is already enabled. You can disable it with 'bin/solr auth disable'. Existing security.json: \n"
-                + new String(oldSecurityBytes, StandardCharsets.UTF_8));
-        runtime.exit(1);
+    Stat original = requireCanEnable(zkClient);
+    try {
+      if (original == null) {
+        zkClient.create(SOLR_SECURITY_CONF_PATH, policy, CreateMode.PERSISTENT);
+      } else {
+        zkClient.setData(SOLR_SECURITY_CONF_PATH, policy, original.getVersion());
       }
+    } catch (KeeperException.NodeExistsException | KeeperException.BadVersionException e) {
+      // Another writer configured security between the check and this write.
+      requireEmptySecurityConfig(zkClient);
+      throw new IllegalStateException("security.json changed concurrently. Retry.", e);
+    }
+  }
+
+  /**
+   * Refuses to enable authentication when security is already configured or a rolling upgrade is
+   * still in progress, and returns the version of an empty security.json, or null if there is none.
+   */
+  private static Stat requireCanEnable(SolrZkClient zkClient)
+      throws KeeperException, InterruptedException {
+    Stat existing = requireEmptySecurityConfig(zkClient);
+    requireMultiAuthSupport(zkClient);
+    return existing;
+  }
+
+  /** Refuses to enable authentication while a rolling upgrade is still in progress. */
+  private static void requireMultiAuthSupport(SolrZkClient zkClient)
+      throws KeeperException, InterruptedException {
+    var unsupported = BasicSecurityConfigMigration.nodesWithoutMultiAuthSupport(zkClient, Set.of());
+    if (!unsupported.isEmpty()) {
+      throw new IllegalStateException(
+          "Solr nodes "
+              + unsupported
+              + " do not support MultiAuth format version 2."
+              + " Finish upgrading the cluster before enabling authentication.");
+    }
+  }
+
+  static Stat requireEmptySecurityConfig(SolrZkClient zkClient)
+      throws KeeperException, InterruptedException {
+    var stat = new Stat();
+    try {
+      String existing =
+          new String(zkClient.getData(SOLR_SECURITY_CONF_PATH, null, stat), StandardCharsets.UTF_8);
+      if (!"{}".equals(existing.trim())) {
+        throw new IllegalStateException(
+            "Security is already enabled. You can disable it with 'bin/solr auth disable'."
+                + " Existing security.json: \n"
+                + existing);
+      }
+      return stat;
+    } catch (KeeperException.NoNodeException e) {
+      return null;
     }
   }
 
@@ -465,7 +578,8 @@ public class AuthTool extends ToolBase {
               + "\"\n");
     } else {
       CLIO.out(
-          "\nAdd the following lines to the solr.in.sh file so that the ./solr script can use subsequently.\n");
+          "\nAdd the following lines to the solr.in.sh file so that the ./solr script can use"
+              + " subsequently.\n");
       CLIO.out(
           "SOLR_AUTH_TYPE=\"basic\"\n"
               + "SOLR_AUTHENTICATION_OPTS=\"-Dsolr.security.auth.basicauth.credentials="

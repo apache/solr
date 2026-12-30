@@ -62,21 +62,32 @@ public class ReplicationHandlerRecoveryAuthIntegrationTest extends SolrCloudAuth
 
   // Same hash format and password ("SolrRocks") used by BasicAuthIntegrationTest.STD_CONF.
   private static final String SECURITY_JSON =
-      "{"
-          + "\"authentication\":{"
-          + "  \"blockUnknown\":false,"
-          + "  \"class\":\"solr.BasicAuthPlugin\","
-          + "  \"credentials\":{\"solr\":\"orwp2Ghgj39lmnrZOTm7Qtre1VqHFDfwAEzr0ApbN3Y= "
-          + "Ju5osoAqOX8iafhWpPP01E5P+sg8tK8tHON7rCYZRRw=\"}"
-          + "},"
-          + "\"authorization\":{"
-          + "  \"class\":\"solr.RuleBasedAuthorizationPlugin\","
-          + "  \"user-role\":{\"solr\":\"admin\"},"
-          + "  \"permissions\":["
-          + "    {\"name\":\"all\",\"role\":\"admin\"}"
-          + "  ]"
-          + "}"
-          + "}";
+      """
+      {
+        "formatVersion": 2,
+        "authentication": {
+          "class": "solr.MultiAuthPlugin",
+          "schemes": [{
+            "scheme": "basic",
+            "class": "solr.BasicAuthPlugin",
+            "blockUnknown": false,
+            "realm": "solr",
+            "credentials": {"solr": "orwp2Ghgj39lmnrZOTm7Qtre1VqHFDfwAEzr0ApbN3Y= Ju5osoAqOX8iafhWpPP01E5P+sg8tK8tHON7rCYZRRw="}
+          }]
+        },
+        "authorization": {
+          "class": "solr.MultiAuthRuleBasedAuthorizationPlugin",
+          "schemes": [{
+            "scheme": "basic",
+            "class": "solr.RuleBasedAuthorizationPlugin",
+            "user-role": {"solr": "admin"}
+          }],
+          "permissions": [
+            {"name": "all", "role": "admin"}
+          ]
+        }
+      }
+      """;
 
   // 200 > peer-sync default ceiling; large enough to push recovery onto the fetchindex path
   // rather than peer-sync, which is the path SOLR-18225 changed the permission gate on.

@@ -102,6 +102,29 @@ If a request no longer matches any wildcard permission, Solr falls back to permi
 
 Review any permissions that use a `path` of `+*+` or ending in `+/*+` before upgrading.
 
+=== `bin/solr auth enable` writes a MultiAuth configuration
+
+`bin/solr auth enable` now writes `security.json` with `formatVersion: 2` and a single `basic` scheme under `MultiAuthPlugin` and `MultiAuthRuleBasedAuthorizationPlugin`.
+Credentials and role mappings move from `authentication.credentials` and `authorization.user-role` to `authentication.schemes[0]` and `authorization.schemes[0]`.
+Update any scripts that read the generated file.
+
+The command refuses to run until every live node is upgraded, because older nodes cannot load this format.
+Existing legacy Basic configurations are migrated automatically.
+In SolrCloud, a node converts `security.json` in ZooKeeper on startup once all live nodes support the new format.
+Before a downgrade, convert it back with `bin/solr auth rollback`.
+In a user-managed cluster or standalone installation, each node converts the `security.json` in its `$SOLR_HOME` when it starts, keeping the original as `security.json.legacy`.
+After migration, authentication metrics are reported for both plugins.
+`solr_authentication_requests` and the request times carry `plugin_name="MultiAuthPlugin"`.
+The outcome counters, such as authenticated, pass-through and failed requests, keep `plugin_name="BasicAuthPlugin"`.
+Update dashboards and alerts that select on `BasicAuthPlugin` alone.
+See xref:deployment-guide:authentication-and-authorization-plugins.adoc#migrating-an-existing-basic-configuration[Migrating an Existing Basic Configuration].
+
+=== Basic authentication challenges for browser scripts
+
+Basic authentication now answers browser `fetch()` and XHR requests that include `Sec-Fetch-Dest: empty` or `X-Requested-With: XMLHttpRequest` with a `WWW-Authenticate: xBasic` challenge instead of `Basic`.
+This applies to `BasicAuthPlugin` on its own as well as inside `MultiAuthPlugin`.
+The browser no longer shows its own credentials prompt for these requests; scripts that relied on that prompt must send credentials themselves.
+
 === Unknown properties are rejected by more APIs
 
 The following requests now fail with status 400 if they contain a property that Solr doesn't know, such as a misspelled one.

@@ -29,7 +29,7 @@ import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.util.Utils;
-import org.apache.solr.security.BasicAuthPlugin;
+import org.apache.solr.security.MultiAuthPlugin;
 import org.apache.solr.util.SecurityJson;
 import org.apache.solr.util.tracing.TraceUtils;
 import org.junit.BeforeClass;
@@ -85,7 +85,7 @@ public class BasicAuthIntegrationTracingTest extends SolrCloudTestCase {
     assertEquals("post:/cluster/security/authentication", span.getName());
     assertEquals("solr", span.getAttributes().get(TraceUtils.TAG_USER));
     assertEquals(
-        BasicAuthPlugin.class.getSimpleName(), span.getAttributes().get(TraceUtils.TAG_CLASS));
+        MultiAuthPlugin.class.getSimpleName(), span.getAttributes().get(TraceUtils.TAG_CLASS));
     assertEquals(List.copyOf(ops.keySet()), span.getAttributes().get(TraceUtils.TAG_OPS));
   }
 }
