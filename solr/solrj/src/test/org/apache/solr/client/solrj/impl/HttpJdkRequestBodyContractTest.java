@@ -51,6 +51,7 @@ import org.junit.Test;
 public class HttpJdkRequestBodyContractTest extends SolrTestCase {
   private static final String WRITER_FAILURE = "injected request body failure";
   private static final String SERVER_ERROR = "server rejected streamed update";
+  private static final Set<String> JSON_CONTENT_TYPES = Set.of("application/json");
 
   @Test
   public void testClosingBodyDoesNotFinishRequestBeforeWriterReturns() throws Exception {
@@ -224,7 +225,7 @@ public class HttpJdkRequestBodyContractTest extends SolrTestCase {
 
       @Override
       public Set<String> getContentTypes() {
-        return Set.of("application/json");
+        return JSON_CONTENT_TYPES;
       }
     };
   }
@@ -237,8 +238,7 @@ public class HttpJdkRequestBodyContractTest extends SolrTestCase {
       int colon = line.indexOf(':');
       if (colon > 0) {
         headers.put(
-            line.substring(0, colon).toLowerCase(Locale.ROOT),
-            line.substring(colon + 1).trim());
+            line.substring(0, colon).toLowerCase(Locale.ROOT), line.substring(colon + 1).trim());
       }
     }
     return headers;
