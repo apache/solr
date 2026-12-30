@@ -244,8 +244,7 @@ public class DebugDumpAPITest extends SolrTestCase {
   }
 
   private static Map<?, ?> postBody(String contentType, String body) throws Exception {
-    var uri =
-        URI.create(solrTestRule.getJetty().getBaseURLV2() + "/cores/" + CORE_NAME + "/debug");
+    var uri = URI.create(solrTestRule.getJetty().getBaseURLV2() + "/cores/" + CORE_NAME + "/debug");
     var request =
         HttpRequest.newBuilder(uri)
             .header("Content-Type", contentType)
