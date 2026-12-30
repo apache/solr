@@ -89,6 +89,25 @@ public class TestFieldResource extends SolrRestletTestBase {
   }
 
   @Test
+  public void testNameInPathOverridesFl() {
+    assertQ(
+        "/schema/fields/id?indent=on&wt=xml&fl=test_postv&echoParams=all",
+        "/response/lst[@name='field']/str[@name='name'] = 'id'",
+        "/response/lst[@name='responseHeader']/lst[@name='params']/str[@name='fl'] = 'id'",
+        "count(/response/lst[@name='responseHeader']/arr[@name='warnings']) = 0");
+  }
+
+  @Test
+  public void testGetFieldWithSpaceInName() {
+    assertQ(
+        "/schema/fields/name with space?indent=on&wt=xml",
+        "/response/lst[@name='field']/str[@name='name'] = 'name with space'",
+        "count(/response/lst[@name='responseHeader']/arr[@name='warnings']/str) = 1",
+        "contains(/response/lst[@name='responseHeader']/arr[@name='warnings']/str,"
+            + " 'comma or whitespace')");
+  }
+
+  @Test
   public void testGetFieldDontShowDefaults() {
     String[] tests = {
       "count(/response/lst[@name='field']) = 1",
