@@ -26,6 +26,7 @@ configure(rootProject) {
         ":solr:api",
         ":solr:cross-dc-manager",
         ":solr:core",
+        ":solr:jetty-metrics",
         ":solr:solrj",
         ":solr:solrj-jetty",
         ":solr:solrj-streaming",

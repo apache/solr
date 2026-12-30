@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.common.util.TimeSource;
@@ -35,11 +36,55 @@ import org.apache.solr.metrics.JettyMetricsHandlerBridge;
 import org.apache.solr.metrics.otel.FilterablePrometheusMetricReader;
 import org.apache.solr.util.LogListener;
 import org.apache.solr.util.TimeOut;
+import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
 import org.eclipse.jetty.server.Handler;
 import org.junit.Test;
 
 /** Tests the Jetty metrics bridge in an embedded server. */
 public class JettyMetricsBridgePrototypeTest extends SolrTestCaseJ4 {
+  @Test
+  public void testRunnerHonorsEffectiveMetricsConfiguration() throws Exception {
+    for (boolean enabled : new boolean[] {false, true}) {
+      Path solrHome = createTempDir();
+      Files.writeString(
+          solrHome.resolve("solr.xml"),
+          "<solr><metrics enabled=\"${jettyMetricsTestEnabled:false}\"/></solr>",
+          StandardCharsets.UTF_8);
+      Properties properties = new Properties();
+      properties.setProperty("jettyMetricsTestEnabled", Boolean.toString(enabled));
+      AtomicReference<JettyMetricsHandler> handler = new AtomicReference<>();
+      var jetty =
+          new JettySolrRunner(solrHome.toString(), properties, JettyConfig.builder().build()) {
+            @Override
+            protected Handler.Wrapper injectJettyHandlers(Handler.Wrapper chain) {
+              handler.set(
+                  (JettyMetricsHandler)
+                      ((ServletContextHandler) chain)
+                          .getServletContext()
+                          .getAttribute("org.apache.solr.jetty.metrics"));
+              return chain;
+            }
+          };
+      try {
+        jetty.start();
+        assertNotNull(handler.get());
+        long before = handler.get().apply("requests").get("PUT");
+        assertEquals(404, request(jetty, "PUT", "/missing-jetty-path"));
+        assertEquals(
+            before + (enabled ? 1 : 0), handler.get().apply("requests").get("PUT").longValue());
+        if (enabled) {
+          new TimeOut(10, TimeUnit.SECONDS, TimeSource.NANO_TIME)
+              .waitFor("response counted", () -> handler.get().apply("responses").get("4xx") >= 1L);
+        } else {
+          assertEquals(0L, handler.get().apply("responses").get("4xx").longValue());
+          assertEquals(0L, handler.get().apply("active").get("active").longValue());
+        }
+      } finally {
+        jetty.stop();
+      }
+    }
+  }
+
   @Test
   public void testServerMetricsBridge() throws Exception {
     Path solrHome = createTempDir();
