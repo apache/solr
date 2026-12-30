@@ -85,6 +85,15 @@ public class HttpJdkEarlyResponseTest extends SolrTestCase {
 
   @Test
   public void testCancellingAsyncRequestReleasesWriter() throws Exception {
+    checkCancellingAsyncRequest(false);
+  }
+
+  @Test
+  public void testCancellingStreamingResponseReleasesWriter() throws Exception {
+    checkCancellingAsyncRequest(true);
+  }
+
+  private void checkCancellingAsyncRequest(boolean rawResponse) throws Exception {
     CountDownLatch started = new CountDownLatch(1);
     CountDownLatch stopped = new CountDownLatch(1);
     try (ServerSocket server = new ServerSocket(0);
@@ -94,6 +103,7 @@ public class HttpJdkEarlyResponseTest extends SolrTestCase {
           serverExecutor.submit(
               () -> {
                 try (Socket socket = server.accept()) {
+                  socket.setSoTimeout(30000);
                   if (!stopped.await(30, TimeUnit.SECONDS))
                     throw new IOException("writer still running");
                 }
@@ -106,7 +116,11 @@ public class HttpJdkEarlyResponseTest extends SolrTestCase {
               .useHttp1_1(true)
               .withRequestTimeout(30, TimeUnit.SECONDS)
               .build()) {
-        var future = client.requestAsync(new UpdateRequest().add("id", "1"));
+        var request = new UpdateRequest().add("id", "1");
+        var future =
+            rawResponse
+                ? client.requestInputStreamAsync(null, request, null)
+                : client.requestAsync(request);
         assertTrue("writer did not start", started.await(30, TimeUnit.SECONDS));
         assertTrue(future.cancel(true));
         assertTrue("writer did not stop", stopped.await(30, TimeUnit.SECONDS));

@@ -51,6 +51,12 @@ public class HttpJdkRequestBodyFailureTest extends SolrTestCaseJ4 {
   private static final String FAILURE = "injected failure after complete JavaBin prefix";
   private static final Set<String> NO_CONTENT_TYPES = Set.of();
 
+  private enum CallMode {
+    SYNC,
+    ASYNC,
+    STREAM
+  }
+
   @ClassRule public static final SolrJettyTestRule solrTestRule = new SolrJettyTestRule();
 
   @BeforeClass
@@ -63,25 +69,35 @@ public class HttpJdkRequestBodyFailureTest extends SolrTestCaseJ4 {
 
   @Test
   public void testSynchronousWriterFailureAfterValidPrefix() throws Exception {
-    checkFailure("sync", false, false);
+    checkFailure("sync", CallMode.SYNC, false);
   }
 
   @Test
   public void testAsynchronousWriterFailureAfterValidPrefix() throws Exception {
-    checkFailure("async", true, false);
+    checkFailure("async", CallMode.ASYNC, false);
   }
 
   @Test
   public void testSynchronousWriterFailureWithVirtualHttpExecutor() throws Exception {
-    checkFailure("syncvirtual", false, true);
+    checkFailure("syncvirtual", CallMode.SYNC, true);
   }
 
   @Test
   public void testAsynchronousWriterFailureWithVirtualHttpExecutor() throws Exception {
-    checkFailure("asyncvirtual", true, true);
+    checkFailure("asyncvirtual", CallMode.ASYNC, true);
   }
 
-  private void checkFailure(String tag, boolean async, boolean virtual) throws Exception {
+  @Test
+  public void testStreamResponseWriterFailure() throws Exception {
+    checkFailure("stream", CallMode.STREAM, false);
+  }
+
+  @Test
+  public void testStreamResponseWriterFailureWithVirtualHttpExecutor() throws Exception {
+    checkFailure("streamvirtual", CallMode.STREAM, true);
+  }
+
+  private void checkFailure(String tag, CallMode mode, boolean virtual) throws Exception {
     List<SolrInputDocument> expected = documents(tag, 20);
     List<SolrInputDocument> prefix = expected.subList(0, 7);
     RequestWriter failingWriter =
@@ -148,8 +164,14 @@ public class HttpJdkRequestBodyFailureTest extends SolrTestCaseJ4 {
             expectThrows(
                 Exception.class,
                 () -> {
-                  if (async) {
+                  if (mode == CallMode.ASYNC) {
                     client.requestAsync(request, COLLECTION).get(30, TimeUnit.SECONDS);
+                  } else if (mode == CallMode.STREAM) {
+                    client
+                        .requestInputStreamAsync(null, request, COLLECTION)
+                        .get(30, TimeUnit.SECONDS)
+                        .body()
+                        .close();
                   } else {
                     request.process(client);
                   }
