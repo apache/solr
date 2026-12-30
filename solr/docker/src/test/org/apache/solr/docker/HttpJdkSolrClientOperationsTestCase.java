@@ -103,7 +103,8 @@ public abstract class HttpJdkSolrClientOperationsTestCase
 
   @AfterClass
   public static void writeReport() throws Exception {
-    writeReport(getTestClass().getSimpleName() + ".txt", "HttpJdkSolrClient operations by executor");
+    writeReport(
+        getTestClass().getSimpleName() + ".txt", "HttpJdkSolrClient operations by executor");
   }
 
   @Before
