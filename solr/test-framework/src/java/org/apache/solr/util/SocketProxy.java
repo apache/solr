@@ -339,6 +339,8 @@ public class SocketProxy {
       }
       receiveSocket.close();
       sendSocket.close();
+      // releases a pump parked by pause()
+      goOn();
     }
 
     public void halfClose() throws Exception {

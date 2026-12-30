@@ -136,6 +136,40 @@ public class TestChildDocTransformer extends SolrTestCaseJ4 {
         "/response/docs/[0]/_childDocuments_==[{'id':'5'}]");
   }
 
+  /** The query function scores the children by any query, whatever the childFilter is. */
+  @Test
+  public void testRelevancySortOfAnonymousChildren() throws Exception {
+    createSimpleIndex(); // children 2 to 7 of 1; title foo: 2, 4, 6; bar: 3, 5, 7
+    String inline = "query({!v='title:foo title:bar^10'})";
+    for (String score : new String[] {"query($childQuery)", inline}) {
+      for (String filter : new String[] {"title:*", "{!cache=false}title:*"}) {
+        assertJQ(
+            relevancySortRequest(filter, score + " desc", "limit=4"),
+            "/response/docs/[0]/_childDocuments_==[{'id':'3'},{'id':'5'},{'id':'7'},{'id':'2'}]");
+        assertJQ(
+            relevancySortRequest(filter, score + " asc", "limit=2"),
+            "/response/docs/[0]/_childDocuments_==[{'id':'2'},{'id':'4'}]");
+        assertJQ(
+            relevancySortRequest(filter, score + " desc, id desc", "start=1 limit=3"),
+            "/response/docs/[0]/_childDocuments_==[{'id':'5'},{'id':'3'},{'id':'6'}]");
+      }
+    }
+    // a child the query does not match is still returned, after those it does
+    assertJQ(
+        relevancySortRequest("title:*", "query({!v='title:bar'}) desc", "start=2 limit=2"),
+        "/response/docs/[0]/_childDocuments_==[{'id':'7'},{'id':'2'}]");
+  }
+
+  private static SolrQueryRequest relevancySortRequest(String filter, String sort, String page) {
+    return req(
+        "q",
+        "id:1",
+        "childQuery",
+        "title:foo title:bar^10",
+        "fl",
+        "id, [child childFilter=\"" + filter + "\" sort=\"" + sort + "\" " + page + " fl=id]");
+  }
+
   private static SolrQueryRequest childFilterRequest(String transformer) {
     return req(
         "q",

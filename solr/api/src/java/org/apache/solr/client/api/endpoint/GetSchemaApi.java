@@ -43,10 +43,13 @@ import org.apache.solr.client.api.util.StoreApiParameters;
 @Path(INDEX_PATH_PREFIX + "/schema")
 public interface GetSchemaApi {
 
+  String INCLUDE_DYNAMIC_DESCRIPTION =
+      "Whether the name can also match a dynamic field. Must be true or false. Defaults to false.";
   String INCLUDE_METADATA_DESCRIPTION = "Whether to include metadata. Defaults to false.";
   String SHOW_SOLR_METADATA_DESCRIPTION =
       "With includeMetadata, whether to include the solr: metadata keys that Solr derives for the"
-          + " schema and for the fields it uses itself. Defaults to false.";
+          + " schema, for the fields it uses itself, for the targets of copyField rules and for the"
+          + " fields with an enum type. Defaults to false.";
 
   @Path(INDEX_PATH_PREFIX + "/schema")
   interface Fields {
@@ -67,10 +70,14 @@ public interface GetSchemaApi {
     @Path("/fields/{fieldName}")
     @StoreApiParameters
     @Operation(
-        summary = "Get detailed info about a single non-dynamic field",
+        summary =
+            "Get detailed info about a single field. With includeDynamic=true, the name can also"
+                + " match a dynamic field.",
         tags = {"schema"})
     SchemaGetFieldInfoResponse getFieldInfo(
         @PathParam("fieldName") String fieldName,
+        @Parameter(description = INCLUDE_DYNAMIC_DESCRIPTION) @QueryParam("includeDynamic")
+            Boolean includeDynamic,
         @Parameter(description = INCLUDE_METADATA_DESCRIPTION) @QueryParam("includeMetadata")
             Boolean includeMetadata,
         @Parameter(description = SHOW_SOLR_METADATA_DESCRIPTION) @QueryParam("showSolrMetadata")

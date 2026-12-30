@@ -155,6 +155,10 @@ public class SchemaManager {
         for (SchemaChange op : operations) {
           OpType opType = OpType.get(op.operationType);
           try {
+            String unknownProperties = SchemaManagerUtils.describeUnknownProperties(op);
+            if (unknownProperties != null) {
+              throw new SchemaOperationException(unknownProperties);
+            }
             opType.perform(op, this);
           } catch (SchemaOperationException soe) {
             errors.add(

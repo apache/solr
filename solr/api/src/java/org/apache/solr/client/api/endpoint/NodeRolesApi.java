@@ -14,22 +14,27 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+package org.apache.solr.client.api.endpoint;
 
-package org.apache.solr.client.solrj.request.beans;
+import io.swagger.v3.oas.annotations.Operation;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
+import org.apache.solr.client.api.model.NodeRolesResponse;
+import org.apache.solr.client.api.model.SupportedNodeRolesResponse;
 
-import org.apache.solr.common.annotation.JsonProperty;
-import org.apache.solr.common.util.ReflectMapWriter;
+/** APIs for reading node role assignments and supported roles. */
+@Path("/cluster/node-roles")
+public interface NodeRolesApi {
+  @GET
+  @Operation(
+      summary = "List node role assignments in SolrCloud.",
+      tags = {"node-roles"})
+  NodeRolesResponse listNodeRoles() throws Exception;
 
-public class PrepareCoreRecoveryPayload implements ReflectMapWriter {
-  @JsonProperty public String nodeName;
-
-  @JsonProperty public String coreNodeName;
-
-  @JsonProperty public String state;
-
-  @JsonProperty public Boolean checkLive;
-
-  @JsonProperty public Boolean onlyIfLeader;
-
-  @JsonProperty public Boolean onlyIfLeaderActive;
+  @GET
+  @Path("/supported")
+  @Operation(
+      summary = "List the roles and modes supported by this Solr node.",
+      tags = {"node-roles"})
+  SupportedNodeRolesResponse listSupportedNodeRoles();
 }

@@ -967,6 +967,8 @@ Appears in the path of v2 requests.
 +
 The value of the property.
 When not provided in v1 requests, the property is deleted.
+A v2 request with any other property in its body is rejected.
+The exception is an unknown property that is null, which is ignored if `value` has a value.
 
 === COLLECTIONPROP Response
 

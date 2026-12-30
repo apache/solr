@@ -207,7 +207,6 @@ public class CombinedQueryComponent extends QueryComponent implements SolrCoreAw
           }
           setMaxHitsTerminatedEarly |= queryResult.getMaxHitsTerminatedEarly();
         }
-        doFieldSortValues(thisRb, crb.req.getSearcher());
         NamedList<Object[]> sortValues =
             (NamedList<Object[]>) thisRb.rsp.getValues().get("sort_values");
         crb.rsp.add(String.format(Locale.ROOT, "sort_values_%s", rbIndex), sortValues);

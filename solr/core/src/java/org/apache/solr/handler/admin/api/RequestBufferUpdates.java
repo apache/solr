@@ -83,28 +83,6 @@ public class RequestBufferUpdates extends CoreAdminAPIBase implements RequestBuf
     V2ApiUtils.squashIntoSolrResponseWithoutHeader(rsp, api.bufferUpdates(coreName));
   }
 
-  /**
-   * Rejects requests that can never succeed, so that async requests fail before a task is queued.
-   */
-  static void validateCloudCoreWithUpdateLog(CoreContainer coreContainer, String coreName) {
-    requireSolrCloud(coreContainer);
-    try (SolrCore core = coreContainer.getCore(coreName)) {
-      if (core == null) {
-        throw new SolrException(ErrorCode.NOT_FOUND, "Core [" + coreName + "] not found");
-      }
-      if (core.getUpdateHandler().getUpdateLog() == null) {
-        throw new SolrException(ErrorCode.BAD_REQUEST, "Core [" + coreName + "] has no update log");
-      }
-    }
-  }
-
-  /** Buffering is part of SolrCloud recovery; standalone has nothing to ever apply the buffer. */
-  static void requireSolrCloud(CoreContainer coreContainer) {
-    if (!coreContainer.isZooKeeperAware()) {
-      throw new SolrException(ErrorCode.BAD_REQUEST, "Only valid for SolrCloud");
-    }
-  }
-
   private CoreUpdateBufferResponse bufferUpdates(String coreName) {
     log.info("Starting to buffer updates on core: {}", coreName);
     try (SolrCore core = coreContainer.getCore(coreName)) {
