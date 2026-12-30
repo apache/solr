@@ -18,6 +18,7 @@ package org.apache.solr.client.solrj.impl;
 
 import static org.apache.solr.core.CoreContainer.ALLOW_PATHS_SYSPROP;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -100,6 +101,11 @@ public class HttpJdkRequestBodyFailureTest extends SolrTestCaseJ4 {
   private void checkFailure(String tag, CallMode mode, boolean virtual) throws Exception {
     List<SolrInputDocument> expected = documents(tag, 20);
     List<SolrInputDocument> prefix = expected.subList(0, 7);
+    UpdateRequest partial = new UpdateRequest();
+    partial.setDocIterator(prefix.iterator());
+    ByteArrayOutputStream serializedPrefix = new ByteArrayOutputStream();
+    new JavaBinUpdateRequestCodec().marshal(partial, serializedPrefix);
+    byte[] prefixBytes = serializedPrefix.toByteArray();
     RequestWriter failingWriter =
         new RequestWriter() {
           @Override
@@ -112,9 +118,7 @@ public class HttpJdkRequestBodyFailureTest extends SolrTestCaseJ4 {
             return new ContentWriter() {
               @Override
               public void write(OutputStream out) throws IOException {
-                UpdateRequest partial = new UpdateRequest();
-                partial.setDocIterator(prefix.iterator());
-                new JavaBinUpdateRequestCodec().marshal(partial, out);
+                out.write(prefixBytes);
                 throw new IOException(FAILURE);
               }
 
