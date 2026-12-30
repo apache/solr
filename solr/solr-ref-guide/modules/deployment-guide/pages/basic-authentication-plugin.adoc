@@ -159,7 +159,12 @@ For un-authenticated, non-AJAX requests the `MultiAuthPlugin` returns all availa
 the request is delegated to the first plugin that has set `blockUnknown` to `false`.
 
 With several schemes, MultiAuth returns HTTP 401 for an `Authorization` header with an unsupported scheme, even when a configured plugin sets `blockUnknown` to `false`.
-With a single scheme, MultiAuth hands every request to that scheme's plugin, so a single `basic` scheme behaves exactly like legacy Basic authentication.
+With a single `basic` scheme, MultiAuth hands every request to that scheme's plugin, so it behaves exactly like legacy Basic authentication.
+
+For browser scripts, Solr announces `basic` as `xBasic` when the request includes `X-Requested-With: XMLHttpRequest` or `Sec-Fetch-Dest: empty`.
+Without either header, a `Basic` challenge can still trigger the browser's credentials prompt; for example, the fetch metadata header may be absent on non-loopback HTTP connections.
+Clients can send `X-Requested-With: XMLHttpRequest` where their environment permits it, or configure a MultiAuth scheme named `xBasic` without a separate `basic` scheme to suppress the `Basic` challenge.
+The automatic migration and `bin/solr auth rollback` apply to a scheme named `basic`, not `xBasic`.
 
 == Editing Basic Authentication Plugin Configuration
 

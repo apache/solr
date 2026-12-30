@@ -396,6 +396,72 @@ public class MultiAuthPluginTest extends SolrTestCaseJ4 {
   }
 
   @Test
+  @SuppressWarnings("unchecked")
+  public void testAuthenticationEditRejectsReplacedSchemePlugin() throws Exception {
+    String passwordHash =
+        "orwp2Ghgj39lmnrZOTm7Qtre1VqHFDfwAEzr0ApbN3Y= Ju5osoAqOX8iafhWpPP01E5P+sg8tK8tHON7rCYZRRw=";
+    var scheme =
+        Map.<String, Object>of(
+            "scheme",
+            "basic",
+            "class",
+            "solr.BasicAuthPlugin",
+            "credentials",
+            Map.of("admin", passwordHash));
+    var config = Map.<String, Object>of("schemes", List.of(scheme));
+    try (var plugin = new MultiAuthPlugin(jetty.getCoreContainer())) {
+      plugin.init(Utils.getDeepCopy(config, 5));
+      var replacement =
+          Map.<String, Object>of(
+              "schemes", List.of(Map.of("scheme", "basic", "class", "example.OtherPlugin")));
+      var command = new CommandOperation("set-user", Map.of("alice", "password"));
+      var error =
+          expectThrows(SolrException.class, () -> plugin.edit(replacement, List.of(command)));
+      assertEquals(SolrException.ErrorCode.CONFLICT.code, error.code());
+
+      // A concurrent credential change keeps the same scheme and plugin class.
+      var changedCredentials =
+          Map.<String, Object>of(
+              "schemes",
+              List.of(
+                  Map.of(
+                      "scheme",
+                      "Basic",
+                      "class",
+                      "solr.BasicAuthPlugin",
+                      "credentials",
+                      Map.of("bob", passwordHash))));
+      var edited = plugin.edit(Utils.getDeepCopy(changedCredentials, 5), List.of(command));
+      assertNotNull(edited);
+    }
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  public void testAuthorizationEditRejectsChangedSchemeList() throws Exception {
+    var scheme =
+        Map.<String, Object>of(
+            "scheme", "basic", "class", "solr.RuleBasedAuthorizationPlugin", "user-role", Map.of());
+    var config = Map.<String, Object>of("schemes", List.of(scheme), "permissions", List.of());
+    var plugin = new MultiAuthRuleBasedAuthorizationPlugin(jetty.getCoreContainer());
+    try {
+      plugin.init(Utils.getDeepCopy(config, 5));
+      var changed =
+          Map.<String, Object>of(
+              "schemes",
+              List.of(scheme, Map.of("scheme", "other", "class", "example.OtherPlugin")),
+              "permissions",
+              List.of());
+      var command = new CommandOperation("set-user-role", Map.of("alice", "reader"));
+      var error = expectThrows(SolrException.class, () -> plugin.edit(changed, List.of(command)));
+      assertEquals(SolrException.ErrorCode.CONFLICT.code, error.code());
+      assertNotNull(plugin.edit(Utils.getDeepCopy(config, 5), List.of(command)));
+    } finally {
+      plugin.close();
+    }
+  }
+
+  @Test
   public void testMultiAuthWithSinglePlugin() throws Exception {
     final String user = "admin";
     final String pass = "SolrRocks";
