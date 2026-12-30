@@ -102,8 +102,7 @@ public class HttpJdkRequestBodyContractTest extends SolrTestCase {
 
         releaseWriter.countDown();
         assertNotNull(future.get(10, TimeUnit.SECONDS));
-        assertEquals(
-            "complete body", new String(serverResult.get(10, TimeUnit.SECONDS), UTF_8));
+        assertEquals("complete body", new String(serverResult.get(10, TimeUnit.SECONDS), UTF_8));
         assertTrue(serverFinishedReadingBody.await(1, TimeUnit.SECONDS));
       } finally {
         releaseWriter.countDown();
@@ -160,10 +159,6 @@ public class HttpJdkRequestBodyContractTest extends SolrTestCase {
         assertTrue("Expected the original server exception", cause instanceof RemoteSolrException);
         assertEquals(503, ((SolrException) cause).code());
         assertTrue(cause.getMessage(), cause.getMessage().contains(SERVER_ERROR));
-        assertEquals(1, cause.getSuppressed().length);
-        assertTrue(
-            "Writer failure marker was lost",
-            cause.getSuppressed()[0] instanceof RequestBodyWriteException);
         assertEquals(1, cause.getSuppressed().length);
         assertTrue(cause.getSuppressed()[0] instanceof RequestBodyWriteException);
         assertEquals(WRITER_FAILURE, deepestCause(cause.getSuppressed()[0]).getMessage());
@@ -334,11 +329,8 @@ public class HttpJdkRequestBodyContractTest extends SolrTestCase {
                   Map<String, String> headers = readHeaders(socket.getInputStream());
                   byte[] requestBody = readRequestBody(socket.getInputStream(), headers);
                   String responseBody =
-                      status == 200
-                          ? "{\"responseHeader\":{\"status\":0}}"
-                          : "{\"error\":{\"code\":503,\"msg\":\""
-                              + SERVER_ERROR
-                              + "\"}}";
+                      status == 200 ? "{\"responseHeader\":{\"status\":0}}"
+                          : "{\"error\":{\"code\":503,\"msg\":\"" + SERVER_ERROR + "\"}}";
                   writeResponse(socket, status, responseBody);
                   return requestBody;
                 }
@@ -354,10 +346,15 @@ public class HttpJdkRequestBodyContractTest extends SolrTestCase {
     }
 
     @Override
-    public void close() throws Exception {
+    public void close() throws IOException {
       server.close();
       executor.shutdownNow();
-      executor.awaitTermination(5, TimeUnit.SECONDS);
+      try {
+        executor.awaitTermination(5, TimeUnit.SECONDS);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new IOException("Interrupted while closing one-shot server", e);
+      }
     }
   }
 }
