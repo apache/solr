@@ -1,0 +1,8 @@
+title: SolrJ reports failures while writing streamed request bodies and avoids retrying
+  updates whose partially written bodies may have reached the server.
+type: fixed
+authors:
+  - name: Nick Shanin
+links:
+  - name: SOLR-18402
+    url: https://issues.apache.org/jira/browse/SOLR-18402
