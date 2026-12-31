@@ -17,6 +17,7 @@
 package org.apache.solr.cuvs;
 
 import com.nvidia.cuvs.CagraIndexParams.CuvsDistanceType;
+import com.nvidia.cuvs.CuVSResources;
 import com.nvidia.cuvs.lucene.AcceleratedHNSWParams;
 import com.nvidia.cuvs.lucene.ThreadLocalCuVSResourcesProvider;
 import java.io.IOException;
@@ -28,8 +29,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.commons.io.file.PathUtils;
+import org.apache.lucene.codecs.Codec;
 import org.apache.lucene.codecs.CodecUtil;
+import org.apache.lucene.codecs.FilterCodec;
+import org.apache.lucene.codecs.KnnVectorsFormat;
 import org.apache.lucene.codecs.lucene99.Lucene99HnswVectorsFormat;
 import org.apache.lucene.codecs.perfield.PerFieldKnnVectorsFormat;
 import org.apache.lucene.document.Document;
@@ -259,14 +264,11 @@ public class TestCuVSCodecSupportIT extends SolrTestCaseJ4 {
       assertGraphsBuiltOn(true, dir);
 
       // The merge runs in this thread, so that this thread's resources decide where
-      if (!mergeOnGpu) {
-        ThreadLocalCuVSResourcesProvider.closeCuVSResourcesInstance();
-        ThreadLocalCuVSResourcesProvider.setCuVSResourcesInstance(null);
-      }
+      Codec codec = h.getCore().getCodec();
       try {
         config =
             new IndexWriterConfig()
-                .setCodec(h.getCore().getCodec())
+                .setCodec(mergeOnGpu ? codec : withoutGpu(codec))
                 .setMergePolicy(new TieredMergePolicy())
                 .setMergeScheduler(new SerialMergeScheduler());
         try (IndexWriter writer = new IndexWriter(dir, config)) {
@@ -286,6 +288,103 @@ public class TestCuVSCodecSupportIT extends SolrTestCaseJ4 {
           assertRecall(searcher, field.getKey(), field.getValue());
         }
       }
+    }
+  }
+
+  /** Makes the codec find no GPU, for each field, when it creates a segment writer. */
+  private static Codec withoutGpu(Codec codec) {
+    var formats = (PerFieldKnnVectorsFormat) codec.knnVectorsFormat();
+    var formatsWithoutGpu =
+        new PerFieldKnnVectorsFormat() {
+          @Override
+          public KnnVectorsFormat getKnnVectorsFormatForField(String field) {
+            ThreadLocalCuVSResourcesProvider.closeCuVSResourcesInstance();
+            ThreadLocalCuVSResourcesProvider.setCuVSResourcesInstance(null);
+            return formats.getKnnVectorsFormatForField(field);
+          }
+        };
+    return new FilterCodec(codec.getName(), codec) {
+      @Override
+      public KnnVectorsFormat knnVectorsFormat() {
+        return formatsWithoutGpu;
+      }
+    };
+  }
+
+  /**
+   * The thread that adds a document must not keep a native cuVS handle, because nothing releases it
+   * when another thread flushes the segment.
+   */
+  @Test
+  public void testAddingDocumentReleasesHandle() throws IOException {
+    assertAddingDocumentReleasesHandle(() -> {});
+  }
+
+  @Test
+  public void testFailedReleaseDoesNotFailIndexing() throws IOException {
+    assertAddingDocumentReleasesHandle(
+        () -> {
+          throw new IllegalStateException("Expected by the test");
+        });
+  }
+
+  /** Adds a document without building a graph, so that a fake handle is enough. */
+  private static void assertAddingDocumentReleasesHandle(Runnable onClose) throws IOException {
+    AtomicInteger closed = new AtomicInteger();
+    CuVSResources handle =
+        new FakeHandle(
+            () -> {
+              closed.incrementAndGet();
+              onClose.run();
+            });
+    ThreadLocalCuVSResourcesProvider.closeCuVSResourcesInstance();
+    ThreadLocalCuVSResourcesProvider.setCuVSResourcesInstance(handle);
+    try (Directory dir = newDirectory()) {
+      IndexWriter writer =
+          new IndexWriter(dir, new IndexWriterConfig().setCodec(h.getCore().getCodec()));
+      try {
+        Document doc = new Document();
+        doc.add(
+            new KnnFloatVectorField(
+                "vector_euclidean", randomUnitVector(), VectorSimilarityFunction.EUCLIDEAN));
+        writer.addDocument(doc);
+        assertTrue(writer.isOpen());
+        // Before the rollback, which releases the handle of this thread too
+        assertEquals(1, closed.get());
+        assertNotSame(handle, ThreadLocalCuVSResourcesProvider.getCuVSResourcesInstance());
+      } finally {
+        writer.rollback();
+      }
+    } finally {
+      ThreadLocalCuVSResourcesProvider.setCuVSResourcesInstance(null);
+      ThreadLocalCuVSResourcesProvider.closeCuVSResourcesInstance();
+    }
+  }
+
+  private record FakeHandle(Runnable onClose) implements CuVSResources {
+    @Override
+    public ScopedAccess access() {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public int deviceId() {
+      return 0;
+    }
+
+    @Override
+    public void close() {
+      onClose.run();
+    }
+
+    @Override
+    public Path tempDirectory() {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public void setWorkspacePool(long initialSizeBytes) {
+      throw new UnsupportedOperationException();
     }
   }
 

@@ -141,7 +141,7 @@ public class CuVSCodec extends FilterCodec {
                     params.getBeamWidth(),
                     params.getCuvsDistanceType());
               }
-              return CuVSCodecs.acceleratedHNSWFormat(params);
+              return new HandleReleasingVectorsFormat(CuVSCodecs.acceleratedHNSWFormat(params));
             } else if (DenseVectorField.HNSW_ALGORITHM.equals(knnAlgorithm)) {
               return fallbackCodec.getKnnVectorsFormatForField(field);
             } else {
