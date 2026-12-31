@@ -190,6 +190,8 @@ http://localhost/solr/techproducts/select?useParams=myFacets,myQueries
 If a paramset is called but is not defined, it is ignored.
 This allows most xref:implicit-requesthandlers.adoc[] to call specific paramsets that you can define later, as needed.
 
+To check which parameters a request ends up with once paramsets are applied, use the xref:debug-dump-handler.adoc[].
+
 
 == Search Handlers
 

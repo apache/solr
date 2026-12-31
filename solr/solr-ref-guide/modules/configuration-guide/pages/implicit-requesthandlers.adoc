@@ -1,5 +1,5 @@
 = Implicit Request Handlers
-:page-children: system-info-handler
+:page-children: system-info-handler, debug-dump-handler
 :tabs-sync-option:
 // Licensed to the Apache Software Foundation (ASF) under one
 // or more contributor license agreements.  See the NOTICE file
@@ -414,7 +414,9 @@ api/collections/<collection>/config
 +
 Paramset: `_CONFIG`
 
-Dump:: Echo the effective request parameters, content streams and request context.
+Dump:: Echo the effective request parameters, request body and request context, for troubleshooting.
++
+*Documentation*: xref:debug-dump-handler.adoc[]
 +
 [tabs#debug-dump-endpoint]
 ======
@@ -430,24 +432,10 @@ solr/<collection>/debug/dump
 V2 API::
 +
 ====
-Use GET, POST or PUT with either a collection or a core.
-
 [source,bash]
 ----
 api/collections/<collection>/debug
-api/cores/<core>/debug
 ----
-
-For example, `?probe=one&probe=two&param=probe` returns a single `probe` entry in `params` with both values in order.
-
-The implicit handler provides these routes.
-If you replace it, the routes require the standard `solr.DumpRequestHandler` at `/debug/dump` with eager loading and v2 enabled.
-If a handler named `/debug/dump/` with a trailing slash replaces the implicit v1 handler, v2 `/debug` returns 404.
-A handler at `/debug/dump` configured with `startup="lazy"` does not provide the v2 `/debug` route.
-The legacy v2 handler-name route does not resolve the multi-segment `/debug/dump` name; explicitly registered single-segment custom handlers can still use their legacy v2 paths.
-
-If you use custom authorization rules, review access to `/debug` separately.
-An exact path rule for `/debug/dump` does not cover `/debug`.
 ====
 ======
 +
