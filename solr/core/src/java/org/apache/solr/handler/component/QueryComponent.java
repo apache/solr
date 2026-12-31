@@ -1520,6 +1520,10 @@ public class QueryComponent extends SearchComponent {
           final ShardDoc sdoc = rb.resultIds.get(lastKeyString);
           if (sdoc != null) {
             shardDocFoundInResults = Boolean.TRUE;
+            // In one pass every shard returns its own copy of a duplicate id; keep the ranked one.
+            if (rb.onePassDistributedQuery && !Objects.equals(sdoc.shard, srsp.getShard())) {
+              continue;
+            }
             // There is no need to add scores to a document if the documents were retrieved in
             // one-pass (GET_FIELDS was done at the same time as GET_TOP_IDS), because the scores
             // will already exist in the document
