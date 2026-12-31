@@ -246,11 +246,18 @@ public class JaxRsCoreAuthorizationTest extends SolrCloudTestCase {
 
   @Test
   public void testFullConfigPreconditions() throws Exception {
-    String path = "/api/collections/publiccache/config";
-    for (String method : List.of("GET", "HEAD")) {
-      assertEquals(304, request(path, "admin", method, HttpHeader.IF_NONE_MATCH, "*").getStatus());
-      assertEquals(
-          412, request(path, "admin", method, HttpHeader.IF_MATCH, "\"old\"").getStatus());
+    for (String collection : List.of("publiccache", "allowed", "never")) {
+      String path = "/api/collections/" + collection + "/config";
+      for (String method : List.of("GET", "HEAD")) {
+        assertEquals(200, request(path, "monitor", method, null, null).getStatus());
+        assertEquals(
+            "never".equals(collection) ? 200 : 304,
+            request(path, "monitor", method, HttpHeader.IF_NONE_MATCH, "*").getStatus());
+        assertEquals(
+            412, request(path, "monitor", method, HttpHeader.IF_MATCH, "\"old\"").getStatus());
+        assertEquals(
+            403, request(path, "reader", method, HttpHeader.IF_NONE_MATCH, "*").getStatus());
+      }
     }
   }
 

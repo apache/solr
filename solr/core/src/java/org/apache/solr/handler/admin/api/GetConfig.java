@@ -151,6 +151,7 @@ public class GetConfig extends JerseyResource implements ConfigApi.Get {
 
   @Override
   @PermissionName(CONFIG_READ_PERM)
+  @ExistingRepresentation
   public ConfigInfoResponse getConfig(boolean expandParams) {
     final var response = instantiateJerseyResponse(ConfigInfoResponse.class);
     response.config = renameToExternalFullConfigNames(buildConfigMap(expandParams));
