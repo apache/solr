@@ -215,6 +215,46 @@ public class JaxRsCoreAuthorizationTest extends SolrCloudTestCase {
   }
 
   @Test
+  public void testPublicCacheOverlayPreconditions() throws Exception {
+    String path = "/api/collections/publiccache/config/overlay";
+    for (String method : List.of("GET", "HEAD")) {
+      assertEquals(304, request(path, "admin", method, HttpHeader.IF_NONE_MATCH, "*").getStatus());
+      assertEquals(
+          412, request(path, "admin", method, HttpHeader.IF_MATCH, "\"old\"").getStatus());
+    }
+  }
+
+  @Test
+  public void testOverlayPreconditionsWithExplicitWriter() throws Exception {
+    String path = "/api/collections/allowed/config/overlay?wt=json";
+    for (String method : List.of("GET", "HEAD")) {
+      assertEquals(304, request(path, "admin", method, HttpHeader.IF_NONE_MATCH, "*").getStatus());
+      assertEquals(
+          412, request(path, "admin", method, HttpHeader.IF_MATCH, "\"old\"").getStatus());
+    }
+  }
+
+  @Test
+  public void testPublicCacheOverlayPreconditionsWithExplicitWriter() throws Exception {
+    String path = "/api/collections/publiccache/config/overlay?wt=json&authProbe=yes";
+    for (String method : List.of("GET", "HEAD")) {
+      assertEquals(304, request(path, "admin", method, HttpHeader.IF_NONE_MATCH, "*").getStatus());
+      assertEquals(
+          412, request(path, "admin", method, HttpHeader.IF_MATCH, "\"old\"").getStatus());
+    }
+  }
+
+  @Test
+  public void testFullConfigPreconditions() throws Exception {
+    String path = "/api/collections/publiccache/config";
+    for (String method : List.of("GET", "HEAD")) {
+      assertEquals(304, request(path, "admin", method, HttpHeader.IF_NONE_MATCH, "*").getStatus());
+      assertEquals(
+          412, request(path, "admin", method, HttpHeader.IF_MATCH, "\"old\"").getStatus());
+    }
+  }
+
+  @Test
   public void testCacheHeadersAndConditionalAuthorization() throws Exception {
     for (String collection : List.of("allowed", "never")) {
       String path = "/api/collections/" + collection + "/config/overlay";
