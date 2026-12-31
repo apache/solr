@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.apache.solr.api.JerseyResource;
 import org.apache.solr.client.api.endpoint.DebugDumpApi;
@@ -74,20 +75,33 @@ public class DebugDump extends JerseyResource implements DebugDumpApi {
         .getPathParameters()
         .forEach((name, values) -> pathTemplateValues.put(name, values.getFirst()));
     collectRequestValues(
-        solrQueryRequest, dumpHandler.getInitArgs(), response, false, pathTemplateValues);
+        solrQueryRequest,
+        dumpHandler.getInitArgs(),
+        response,
+        false,
+        pathTemplateValues,
+        "includeDefaults",
+        "includeInitArgs");
+    if (solrQueryRequest.getContentStreams() != null) {
+      response.streams = new ArrayList<>();
+      for (ContentStream content : solrQueryRequest.getContentStreams()) {
+        var stream = new DebugDumpResponse.ContentStreamInfo();
+        stream.name = content.getName();
+        stream.sourceInfo = content.getSourceInfo();
+        stream.size = content.getSize();
+        stream.contentType = content.getContentType();
+        stream.stream = StrUtils.stringFromReader(content.getReader());
+        response.streams.add(stream);
+      }
+    }
+    response.context = simpleContextEntries(solrQueryRequest.getContext());
     return response;
   }
 
   @Override
   @PermissionName(ALL)
-  public DebugDumpResponse dumpPostRequest(InputStream requestBody) throws IOException {
+  public DebugDumpResponse dumpRequestWithBody(InputStream requestBody) throws IOException {
     // The request handler reads the content stream attached to solrQueryRequest.
-    return dumpRequest();
-  }
-
-  @Override
-  @PermissionName(ALL)
-  public DebugDumpResponse dumpPutRequest(InputStream requestBody) throws IOException {
     return dumpRequest();
   }
 
@@ -95,7 +109,8 @@ public class DebugDump extends JerseyResource implements DebugDumpApi {
   public static void invokeWithV1Params(
       SolrQueryRequest req, SolrQueryResponse rsp, NamedList<?> initArgs) throws IOException {
     var response = new DebugDumpResponse();
-    collectRequestValues(req, initArgs, response, true, req.getPathTemplateValues());
+    collectRequestValues(
+        req, initArgs, response, true, req.getPathTemplateValues(), "getdefaults", "initArgs");
 
     // Keep the legacy order and include requested entries even when their value is null.
     rsp.add("params", response.params);
@@ -103,11 +118,39 @@ public class DebugDump extends JerseyResource implements DebugDumpApi {
       rsp.add("urlTemplateValues", response.urlTemplateValues);
     }
     if (req.getParams().getBool("getdefaults", false)) {
-      rsp.add("getdefaults", response.getdefaults);
+      rsp.add("getdefaults", response.defaults);
     }
     if (req.getParams().getBool("initArgs", false)) rsp.add("initArgs", response.initArgs);
-    if (response.streams != null) rsp.add("streams", response.streams);
-    rsp.add("context", response.context);
+    if (req.getContentStreams() != null) {
+      List<NamedList<Object>> streams = new ArrayList<>();
+      for (ContentStream content : req.getContentStreams()) {
+        var stream = new SimpleOrderedMap<Object>();
+        stream.add(NAME, content.getName());
+        stream.add("sourceInfo", content.getSourceInfo());
+        stream.add("size", content.getSize());
+        stream.add("contentType", content.getContentType());
+        stream.add("stream", StrUtils.stringFromReader(content.getReader()));
+        streams.add(stream);
+      }
+      rsp.add("streams", streams);
+    }
+    rsp.add("context", req.getContext());
+  }
+
+  /** Keeps the context entries a client can rely on; internal objects are left out. */
+  private static Map<String, Object> simpleContextEntries(Map<Object, Object> context) {
+    Map<String, Object> entries = new LinkedHashMap<>();
+    context.forEach(
+        (key, value) -> {
+          if (key instanceof String name) {
+            if (value instanceof String || value instanceof Number || value instanceof Boolean) {
+              entries.put(name, value);
+            } else if (value instanceof Enum<?> e) {
+              entries.put(name, e.name());
+            }
+          }
+        });
+    return entries;
   }
 
   private static void collectRequestValues(
@@ -115,8 +158,9 @@ public class DebugDump extends JerseyResource implements DebugDumpApi {
       NamedList<?> initArgs,
       DebugDumpResponse response,
       boolean includeDuplicateParams,
-      Map<String, String> pathTemplateValues)
-      throws IOException {
+      Map<String, String> pathTemplateValues,
+      String defaultsParam,
+      String initArgsParam) {
     final var params = new SimpleOrderedMap<Object>(req.getParams());
     response.params = params;
     String[] parts = req.getParams().getParams("urlTemplateValues");
@@ -138,28 +182,12 @@ public class DebugDump extends JerseyResource implements DebugDumpApi {
       }
     }
 
-    if (req.getParams().getBool("getdefaults", false)) {
-      response.getdefaults = initArgs.get(PluginInfo.DEFAULTS);
+    if (req.getParams().getBool(defaultsParam, false)) {
+      response.defaults = initArgs.get(PluginInfo.DEFAULTS);
     }
 
-    if (req.getParams().getBool("initArgs", false)) {
+    if (req.getParams().getBool(initArgsParam, false)) {
       response.initArgs = initArgs;
     }
-
-    if (req.getContentStreams() != null) {
-      response.streams = new ArrayList<>();
-      for (ContentStream content : req.getContentStreams()) {
-        // Preserve the native ordered entries, including null metadata, for the response writers.
-        var stream = new SimpleOrderedMap<Object>();
-        stream.add(NAME, content.getName());
-        stream.add("sourceInfo", content.getSourceInfo());
-        stream.add("size", content.getSize());
-        stream.add("contentType", content.getContentType());
-        stream.add("stream", StrUtils.stringFromReader(content.getReader()));
-        response.streams.add(stream);
-      }
-    }
-
-    response.context = req.getContext();
   }
 }

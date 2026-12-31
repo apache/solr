@@ -29,7 +29,6 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
-import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import java.io.InputStream;
 import java.lang.annotation.ElementType;
@@ -47,35 +46,20 @@ public interface DebugDumpApi {
   @DumpParameters
   @Operation(
       summary = "Dump the request's parameters and context for a core or collection.",
-      tags = {"cores"})
+      tags = {"debug"})
   DebugDumpResponse dumpRequest() throws Exception;
 
+  /**
+   * Read-only, like {@link #dumpRequest()}. POST is used only so a request body can be echoed back;
+   * PUT is intentionally not offered since it would add nothing.
+   */
   @POST
   @StoreApiParameters
   @DumpParameters
   @Operation(
       summary = "Dump a POST request's parameters, content and context.",
-      tags = {"cores"})
-  DebugDumpResponse dumpPostRequest(
-      @Parameter(required = true)
-          @RequestBody(
-              required = true,
-              extensions = {
-                @Extension(
-                    properties = {
-                      @ExtensionProperty(name = GENERIC_ENTITY_PROPERTY, value = "true")
-                    })
-              })
-          InputStream requestBody)
-      throws Exception;
-
-  @PUT
-  @StoreApiParameters
-  @DumpParameters
-  @Operation(
-      summary = "Dump a PUT request's parameters, content and context.",
-      tags = {"cores"})
-  DebugDumpResponse dumpPutRequest(
+      tags = {"debug"})
+  DebugDumpResponse dumpRequestWithBody(
       @Parameter(required = true)
           @RequestBody(
               required = true,
@@ -92,12 +76,12 @@ public interface DebugDumpApi {
   @Target(ElementType.METHOD)
   @Retention(RetentionPolicy.RUNTIME)
   @Parameter(
-      name = "initArgs",
+      name = "includeInitArgs",
       in = ParameterIn.QUERY,
       description = "Include the handler's initialization arguments.",
       schema = @Schema(type = "boolean"))
   @Parameter(
-      name = "getdefaults",
+      name = "includeDefaults",
       in = ParameterIn.QUERY,
       description = "Include the handler's configured defaults.",
       schema = @Schema(type = "boolean"))

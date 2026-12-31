@@ -1,4 +1,4 @@
-title: Added GET, POST and PUT debug dump APIs for collections and cores in v2.
+title: Added GET and POST debug dump APIs for collections and cores in v2.
 type: added
 authors:
   - name: Nick Shanin

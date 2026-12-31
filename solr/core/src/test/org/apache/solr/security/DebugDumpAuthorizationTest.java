@@ -67,7 +67,7 @@ public class DebugDumpAuthorizationTest extends SolrCloudTestCase {
                             "path",
                             "/debug",
                             "params",
-                            Map.of("initArgs", "true"),
+                            Map.of("includeInitArgs", "true"),
                             "role",
                             "operator"),
                         Map.of("name", "all", "role", "admin")),
@@ -125,8 +125,7 @@ public class DebugDumpAuthorizationTest extends SolrCloudTestCase {
   public void testCoreAccessWithAllRule() throws Exception {
     var client = cluster.getJettySolrRunner(0).getSolrClient();
     String core = coreName();
-    for (var method :
-        List.of(SolrRequest.METHOD.GET, SolrRequest.METHOD.POST, SolrRequest.METHOD.PUT)) {
+    for (var method : List.of(SolrRequest.METHOD.GET, SolrRequest.METHOD.POST)) {
       assertAccess(client, "/cores/" + core + "/debug", method);
     }
 
@@ -171,7 +170,7 @@ public class DebugDumpAuthorizationTest extends SolrCloudTestCase {
   public void testCustomRuleRestrictsInitArgsOnDebugPath() throws Exception {
     var client = cluster.getJettySolrRunner(0).getSolrClient();
     String path = "/collections/" + COLLECTION + "/debug";
-    var params = new ModifiableSolrParams().set("initArgs", "true");
+    var params = new ModifiableSolrParams().set("includeInitArgs", "true");
     var request = new V2Request.Builder(path).withParams(params).GET().build();
     request.setBasicAuthCredentials("admin", PASSWORD);
     assertEquals(

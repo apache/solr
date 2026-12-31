@@ -34,17 +34,28 @@ public class DebugDumpResponse extends SolrJerseyResponse {
 
   @JsonProperty
   @Schema(description = "Configured handler defaults, when requested.")
-  public Object getdefaults;
+  public Object defaults;
 
   @JsonProperty
   @Schema(description = "Handler initialization arguments, when requested.")
   public Object initArgs;
 
   @JsonProperty
-  @Schema(description = "Streams with name, sourceInfo, size, contentType and stream text.")
-  public List<Map<String, Object>> streams;
+  @Schema(description = "One entry for each request body or uploaded file.")
+  public List<ContentStreamInfo> streams;
 
   @JsonProperty
-  @Schema(description = "Request context supplied by Solr and its plugins.")
-  public Map<Object, Object> context;
+  @Schema(
+      description =
+          "Request context entries with simple values, such as the request path and HTTP method.")
+  public Map<String, Object> context;
+
+  /** A request body or uploaded file, with its content as text. */
+  public static class ContentStreamInfo {
+    @JsonProperty public String name;
+    @JsonProperty public String sourceInfo;
+    @JsonProperty public Long size;
+    @JsonProperty public String contentType;
+    @JsonProperty public String stream;
+  }
 }
