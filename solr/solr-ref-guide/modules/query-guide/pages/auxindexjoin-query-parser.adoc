@@ -67,7 +67,7 @@ Cross-core joins are the primary use case for `auxIndexJoin`, so this is useful 
 For joins between corresponding shards of multiple-shard collections, use xref:configuration-guide:replica-placement-plugins.adoc#with-collection-shards[AffinityPlacementPlugin.withCollectionShards] to align collection shards.
 To warm joins after data changes, see xref:configuration-guide:caches-warming.adoc#warming-other-local-cores[Warming Other Local Cores].
 
-== Configuration
+    == Configuration
 
 `auxIndexJoin` query parser *must be* registered in `solrconfig.xml` as a `<queryParser>`.
 A sidecar join index is opened per core when the core loads, in a directory under the core's `dataDir`, and closed when the core closes.
@@ -133,6 +133,11 @@ Pass a non-positive value to sample on every call.
   <long name="sweepSamplingInterval">60</long>
 </queryParser>
 ----
+
+== Limitations
+
+* limited to 1:M use case — `to` values are expected to be unique.
+
 
 [[segment-level-parallelism]]
 == Segment-level Parallelism
