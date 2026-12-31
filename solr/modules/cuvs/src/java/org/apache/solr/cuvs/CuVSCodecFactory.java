@@ -16,6 +16,7 @@
  */
 package org.apache.solr.cuvs;
 
+import com.nvidia.cuvs.lucene.CuVSCodecs;
 import org.apache.lucene.codecs.Codec;
 import org.apache.lucene.codecs.lucene104.Lucene104Codec;
 import org.apache.solr.common.util.NamedList;
@@ -53,6 +54,8 @@ public class CuVSCodecFactory extends CodecFactory implements SolrCoreAware {
 
   @Override
   public void init(NamedList<?> args) {
+    // Fail core loading, rather than the first flush, if the jar is built for another Lucene
+    CuVSCodecs.checkLuceneVersion();
     fallback.init(args);
     this.args = args;
   }

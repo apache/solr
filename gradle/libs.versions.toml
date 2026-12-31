@@ -66,8 +66,8 @@ codehaus-woodstox = "4.3.1"
 commons-cli = "1.11.0"
 commons-codec = "1.23.0"
 commons-io = "2.22.0"
-cuvs-java = "26.10.0"
-cuvs-lucene = "25.12.0"
+# Also update the libcuvs version in the ref guide (dense-vector-search.adoc)
+cuvs = "26.12.0"
 diffplug-spotless = "8.12.0"
 # @keep Use for dockerfile JRE version
 dockerfile-baseimage-java = "25"
@@ -277,8 +277,8 @@ codehaus-woodstox-stax2api = { module = "org.codehaus.woodstox:stax2-api", versi
 commonscli-commonscli = { module = "commons-cli:commons-cli", version.ref = "commons-cli" }
 commonscodec-commonscodec = { module = "commons-codec:commons-codec", version.ref = "commons-codec" }
 commonsio-commonsio = { module = "commons-io:commons-io", version.ref = "commons-io" }
-cuvs-java = { module = "com.nvidia.cuvs:cuvs-java", version.ref = "cuvs-java" }
-cuvs-lucene = { module = "com.nvidia.cuvs.lucene:cuvs-lucene", version.ref = "cuvs-lucene" }
+cuvs-java = { module = "com.nvidia.cuvs:cuvs-java", version.ref = "cuvs" }
+cuvs-lucene = { module = "com.nvidia.cuvs.lucene:cuvs-lucene-10.6", version.ref = "cuvs" }
 dropwizard-metrics-core = { module = "io.dropwizard.metrics:metrics-core", version.ref = "dropwizard-metrics" }
 eclipse-jdt-ecj = { module = "org.eclipse.jdt:ecj", version.ref = "eclipse-ecj" }
 eclipse-jetty-alpnjavaclient = { module = "org.eclipse.jetty:jetty-alpn-java-client", version.ref = "eclipse-jetty" }

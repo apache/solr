@@ -23,6 +23,9 @@
     <fieldType name="knn_vector1" class="solr.DenseVectorField" vectorDimension="8" knnAlgorithm="cagra_hnsw" similarityFunction="cosine" cuvsWriterThreads="32" cuvsIntGraphDegree="128" cuvsGraphDegree="64" cuvsHnswLayers="1" cuvsHnswM="16" cuvsHnswEfConstruction="100"/>
     <fieldType name="knn_vector2" class="solr.DenseVectorField" vectorDimension="8" similarityFunction="cosine"/>
 
+    <fieldType name="knn_euclidean" class="solr.DenseVectorField" vectorDimension="8" knnAlgorithm="cagra_hnsw" similarityFunction="euclidean"/>
+    <fieldType name="knn_dot_product" class="solr.DenseVectorField" vectorDimension="8" knnAlgorithm="cagra_hnsw" similarityFunction="dot_product"/>
+    <fieldType name="knn_max_inner_product" class="solr.DenseVectorField" vectorDimension="8" knnAlgorithm="cagra_hnsw" similarityFunction="maximum_inner_product"/>
     <fieldType name="plong" class="solr.LongPointField" useDocValuesAsStored="false"/>
 
     <field name="id" type="string" indexed="true" stored="true" multiValued="false" required="false"/>
@@ -30,6 +33,9 @@
     <field name="vector_raw_only" type="knn_vector1" indexed="false" stored="false" useRawVectorsAsStored="true"/>
     <field name="vector_field2" type="knn_vector2" indexed="true" stored="true"/>
 
+    <field name="vector_euclidean" type="knn_euclidean" indexed="true" stored="true"/>
+    <field name="vector_dot_product" type="knn_dot_product" indexed="true" stored="true"/>
+    <field name="vector_max_inner_product" type="knn_max_inner_product" indexed="true" stored="true"/>
     <field name="_version_" type="plong" indexed="true" stored="true" multiValued="false"/>
     <uniqueKey>id</uniqueKey>
 </schema>
