@@ -34,7 +34,6 @@ import org.apache.lucene.search.DocIdSetIterator;
 import org.apache.lucene.store.Directory;
 import org.apache.lucene.util.Bits;
 import org.apache.solr.SolrTestCase;
-import org.apache.solr.search.join.auxindexjoin.JoinIndexUtils.Edges;
 import org.apache.solr.search.join.auxindexjoin.JoinIndexUtils.JoinColumnModel;
 
 /** The sidecar codec keeps doc values intact while writing and merging no stored fields. */
@@ -157,8 +156,11 @@ public class TestNoStoredFieldsCodec extends SolrTestCase {
   }
 
   private static JoinColumnModel sampleColumn() {
-    return JoinColumnModel.dense(
-        new int[] {3, -1, 7}, new Edges(new int[] {0, 2}, new int[] {3, 7}, 2));
+    JoinColumnModel.Builder column = JoinColumnModel.builder(3);
+    column.add(0, 3);
+    column.add(2, 5);
+    column.add(2, 7);
+    return column.build();
   }
 
   private static void assertEverySegmentUsesTheCodec(Directory dir) throws IOException {

@@ -61,10 +61,12 @@ final class ForeignKeyColumn {
   private final PagedMutable fromOrdByHashOrd;
 
   /**
-   * {@code fromOrd + 1} at each from-doc, {@code 0} where the doc is deleted or has no value,
-   * running to the last from-doc that has one and no further.
+   * The (from-doc, from-ord) pairs of the live from-docs, ordered by from-doc; a multi-valued
+   * from-doc takes one entry per value.
    */
-  private final PackedLongValues fromOrdPlusOneByFromDoc;
+  private final PackedLongValues fromDocs;
+
+  private final PackedLongValues fromOrds;
 
   private final int fromSideMaxDocs;
   private final int fromValuesCount;
@@ -73,10 +75,6 @@ final class ForeignKeyColumn {
     long startNanos = System.nanoTime();
     SortedSetDocValues fromDV = DocValues.getSortedSet(fromContext.reader(), fromField);
     Bits fromLiveDocs = fromContext.reader().getLiveDocs();
-    // dead code, kept until M:N support settles: the reverse (to-side sized) ord map was filled
-    // but never read
-    // long[] fromOrdByToOrd = new long[Math.toIntExact(toDV.getValueCount())];
-    // Arrays.fill(fromOrdByToOrd, -1L);
     TermsEnum fromTerms = fromDV.termsEnum();
     int fkVals = Math.toIntExact(fromDV.getValueCount());
     // BytesRefHash only rehashes once it is exactly half full (count == hashHalfSize), so a table
@@ -106,29 +104,26 @@ final class ForeignKeyColumn {
     for (BytesRef term = fromTerms.next(); term != null; term = fromTerms.next()) {
       fromOrdByHashOrd.set(fromTermsHash.add(term), fromTerms.ord());
     }
-    // from-docs arrive ascending, so the map is appended rather than addressed: each doc's
-    // from-ord is offset by one so that the zero a skipped doc leaves behind reads back as "no
-    // value", and the tail past the last valued doc is never laid down at all
-    PackedLongValues.Builder fromOrdPlusOneByFromDoc =
+    PackedLongValues.Builder fromDocs =
+        PackedLongValues.monotonicBuilder(JoinIndexUtils.PAGE_SIZE, PackedInts.COMPACT);
+    PackedLongValues.Builder fromOrds =
         PackedLongValues.packedBuilder(JoinIndexUtils.PAGE_SIZE, PackedInts.COMPACT);
-    int laidDown = 0;
     for (int fromDoc = fromDV.nextDoc();
         fromDoc != DocIdSetIterator.NO_MORE_DOCS;
         fromDoc = fromDV.nextDoc()) {
       if (fromLiveDocs != null && !fromLiveDocs.get(fromDoc)) {
         continue;
       }
-      while (laidDown < fromDoc) {
-        fromOrdPlusOneByFromDoc.add(0L);
-        laidDown++;
+      for (int i = 0; i < fromDV.docValueCount(); i++) {
+        fromDocs.add(fromDoc);
+        fromOrds.add(fromDV.nextOrd());
       }
-      fromOrdPlusOneByFromDoc.add(fromDV.nextOrd() + 1);
-      laidDown++;
     }
 
     this.fromTermsHash = fromTermsHash;
     this.fromOrdByHashOrd = fromOrdByHashOrd;
-    this.fromOrdPlusOneByFromDoc = fromOrdPlusOneByFromDoc.build();
+    this.fromDocs = fromDocs.build();
+    this.fromOrds = fromOrds.build();
     this.fromSideMaxDocs = fromContext.reader().maxDoc();
     this.fromValuesCount = Math.toIntExact(fromDV.getValueCount());
     if (JoinIndexUtils.diagnosticsEnabled(log)) {
@@ -159,47 +154,41 @@ final class ForeignKeyColumn {
   }
 
   /**
-   * A fresh walk over this from-segment's from-docs, from doc 0. One instance of this class serves
-   * every to-segment paired with this from-segment, and {@link JoinIndexUtils#computeDocMapping}
-   * walks it twice per pair -- once to measure, once to lay out -- so the map is read through
-   * cursors rather than copied: it used to be cloned per pair and rewritten in place, which cost a
-   * full {@code int[maxDoc]} per pair (20MB on a five-million-doc from-segment) regardless of how
-   * little the pair matched.
+   * A fresh walk over this from-segment's (from-doc, from-ord) pairs. One instance of this class
+   * serves every to-segment paired with this from-segment, so it is read through cursors.
    */
   public FromOrds fromOrds() {
-    return new FromOrds(fromOrdPlusOneByFromDoc);
+    return new FromOrds(fromDocs, fromOrds);
   }
 
-  /**
-   * A forward-only walk over from-docs and the from-ord each carries, in doc order from doc 0. The
-   * walk ends at the last from-doc with a value: nothing past it has one, and neither of {@link
-   * JoinIndexUtils#computeDocMapping}'s passes has anything to do at a doc without one.
-   */
+  /** A forward-only walk over the (from-doc, from-ord) pairs, in from-doc order. */
   static final class FromOrds {
-    private final PackedLongValues.Iterator fromOrdsPlusOne;
+    private final PackedLongValues.Iterator fromDocs;
+    private final PackedLongValues.Iterator fromOrds;
     private int fromDoc = -1;
     private int fromOrd = -1;
 
-    FromOrds(PackedLongValues fromOrdPlusOneByFromDoc) {
-      this.fromOrdsPlusOne = fromOrdPlusOneByFromDoc.iterator();
+    FromOrds(PackedLongValues fromDocs, PackedLongValues fromOrds) {
+      this.fromDocs = fromDocs.iterator();
+      this.fromOrds = fromOrds.iterator();
     }
 
-    /** Advances to the next from-doc, or returns false once the walk is spent. */
+    /** Advances to the next pair, or returns false once the walk is spent. */
     boolean next() {
-      if (!fromOrdsPlusOne.hasNext()) {
+      if (!fromDocs.hasNext()) {
         return false;
       }
-      fromDoc++;
-      fromOrd = (int) fromOrdsPlusOne.next() - 1;
+      fromDoc = (int) fromDocs.next();
+      fromOrd = (int) fromOrds.next();
       return true;
     }
 
-    /** The from-doc the walk stands on. */
+    /** The from-doc the walk stands on; repeats for a multi-valued doc. */
     int fromDoc() {
       return fromDoc;
     }
 
-    /** Its from-ord, or {@code -1} where the doc is deleted or carries no value. */
+    /** One of its from-ords. */
     int fromOrd() {
       return fromOrd;
     }
@@ -210,11 +199,11 @@ final class ForeignKeyColumn {
   }
 
   /**
-   * What the two paged maps cost on the heap. Excludes the term hash, whose arrays are {@link
+   * What the paged maps cost on the heap. Excludes the term hash, whose arrays are {@link
    * BytesRefHash}'s own and still flat.
    */
   public long pagedBytesUsed() {
-    return fromOrdByHashOrd.ramBytesUsed() + fromOrdPlusOneByFromDoc.ramBytesUsed();
+    return fromOrdByHashOrd.ramBytesUsed() + fromDocs.ramBytesUsed() + fromOrds.ramBytesUsed();
   }
 
   public int getFromValuesCount() {

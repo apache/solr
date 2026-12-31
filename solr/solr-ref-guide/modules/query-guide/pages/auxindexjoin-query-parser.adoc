@@ -42,7 +42,7 @@ s|Required |Default: none
 |===
 +
 The "foreign key" field name, collected while enumerating the subordinate query.
-So far, it should be single value string field with docValues enabled.
+So far, it should be a string field with docValues enabled; it may be multi-valued.
 
 `to`::
 +
@@ -52,7 +52,8 @@ s|Required |Default: none
 |===
 +
 The "primary key" field name looked up in the local core's index.
-So far, it should be single value string field with docValues enabled.
+So far, it should be a string field with docValues enabled.
+It may be multi-valued, and its values need not be unique: the join is many-to-many, matching every document which shares at least one value with any document matched by the query.
 
 `fromIndex`::
 +

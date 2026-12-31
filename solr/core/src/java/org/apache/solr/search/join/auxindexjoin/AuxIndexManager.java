@@ -157,7 +157,12 @@ public final class AuxIndexManager implements Closeable {
     // set once, not per batch: live commit data sticks on the writer and is applied by whichever
     // commit comes next, including the wipe's just below and the one close() makes
     this.writer.setLiveCommitData(
-        Map.of(JoinIndexUtils.AUX_INDEX_VERSION, SolrVersion.LATEST_STRING).entrySet());
+        Map.of(
+                JoinIndexUtils.AUX_INDEX_VERSION,
+                SolrVersion.LATEST_STRING,
+                JoinIndexUtils.AUX_INDEX_FORMAT,
+                JoinIndexUtils.CURRENT_AUX_INDEX_FORMAT)
+            .entrySet());
     wipeIfIncompatibleVersion(directory);
     this.manager = new SearcherManager(writer, null);
     JoinColumWriter bulkWriter = new JoinColumnDocWriter(); // new AIJoinColumnWriter()
@@ -201,11 +206,12 @@ public final class AuxIndexManager implements Closeable {
 
   /**
    * Discards the on-disk aux join index when it was written by a Solr whose major version differs
-   * from the current one: doc-id mappings are version-specific, so a mismatched index must not be
-   * reused and its pairs get rebuilt lazily. The version is read from the last commit's user data,
-   * written by {@link JoinColumnDocWriter}; a missing or unparseable version is treated as
-   * incompatible. Runs before the {@link SearcherManager} opens so the fresh reader sees a clean
-   * index. No-op when {@link AuxIndexJoinConfig#setWipeOnVersionMismatch} is {@code false}.
+   * from the current one, or with a different {@link JoinIndexUtils#AUX_INDEX_FORMAT}: doc-id
+   * mappings are version-specific, so a mismatched index must not be reused and its pairs get
+   * rebuilt lazily. The version is read from the last commit's user data, written by {@link
+   * JoinColumnDocWriter}; a missing or unparseable version is treated as incompatible. Runs before
+   * the {@link SearcherManager} opens so the fresh reader sees a clean index. No-op when {@link
+   * AuxIndexJoinConfig#setWipeOnVersionMismatch} is {@code false}.
    */
   private void wipeIfIncompatibleVersion(Directory directory) throws IOException {
     if (!wipeOnVersionMismatch) {
@@ -220,12 +226,14 @@ public final class AuxIndexManager implements Closeable {
     if (commits.isEmpty()) {
       return;
     }
-    String committedVersion =
-        commits.get(commits.size() - 1).getUserData().get(JoinIndexUtils.AUX_INDEX_VERSION);
+    Map<String, String> userData = commits.get(commits.size() - 1).getUserData();
+    String committedVersion = userData.get(JoinIndexUtils.AUX_INDEX_VERSION);
     boolean incompatible;
     try {
       incompatible =
           committedVersion == null
+              || !JoinIndexUtils.CURRENT_AUX_INDEX_FORMAT.equals(
+                  userData.get(JoinIndexUtils.AUX_INDEX_FORMAT))
               || SolrVersion.valueOf(committedVersion).getMajorVersion()
                   != SolrVersion.LATEST.getMajorVersion();
     } catch (RuntimeException e) { // unparseable committed version

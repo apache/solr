@@ -18,6 +18,7 @@ package org.apache.solr.search.join.auxindexjoin;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -56,6 +57,7 @@ import org.apache.lucene.store.FSDirectory;
 import org.apache.lucene.store.FilterDirectory;
 import org.apache.lucene.store.IOContext;
 import org.apache.lucene.util.Accountable;
+import org.apache.lucene.util.ArrayUtil;
 import org.apache.lucene.util.BitDocIdSet;
 import org.apache.lucene.util.Bits;
 import org.apache.lucene.util.BytesRef;
@@ -73,9 +75,10 @@ import org.slf4j.event.Level;
 /**
  * Column-building and addressing helpers for the auxiliary join index managed by {@link
  * AuxIndexManager}: for every (from-segment, to-segment) pair it produces a SORTED_NUMERIC column
- * named {@link #pairFieldName}, whose doc number is the from-side doc id and whose value is the
- * to-side doc id whose {@code toField} term equals the from doc's {@code fromField} term, plus two
- * companion edges columns persisting the pair's {min, max} from-doc and to-doc bounds.
+ * named {@link #pairFieldName}, whose doc number is the from-side doc id and whose values are the
+ * to-side doc ids having a {@code toField} term equal to any of the from doc's {@code fromField}
+ * terms, plus two companion edges columns persisting the pair's {min, max} from-doc and to-doc
+ * bounds.
  *
  * @lucene.experimental
  */
@@ -110,6 +113,15 @@ final class JoinIndexUtils {
    * future major version can detect and discard an incompatible aux join index.
    */
   static final String AUX_INDEX_VERSION = "AuxJoinIndexVersion";
+
+  /**
+   * Commit user-data key and value identifying what the pair columns mean; an index carrying any
+   * other value is discarded. Bump the value whenever previously built columns must not be reused.
+   */
+  static final String AUX_INDEX_FORMAT = "AuxJoinIndexFormat";
+
+  /** Columns hold every matching to-doc of a from-doc. */
+  static final String CURRENT_AUX_INDEX_FORMAT = "2";
 
   /**
    * Values per page in every paged structure this join builds -- columns, the from-side maps, the
@@ -202,179 +214,138 @@ final class JoinIndexUtils {
    * built pairs (not yet flushed to the join index) and pairs loaded from the join index can be
    * walked by the same code.
    *
-   * <p>Two layouts back that read API, chosen per pair by {@link #sparseIsSmaller} from the match
-   * count the measuring pass established:
+   * <p>Only the matches are held, as (from-doc, to-doc) pairs ordered by from-doc and then to-doc;
+   * a from-doc matching several to-docs takes a run of consecutive entries.
    *
-   * <ul>
-   *   <li><b>dense</b> -- one slot per from-doc up to the pair's last match, holding {@code toDoc +
-   *       1} so that {@code 0} means "no match here". Addressed straight by from-doc, so a probe is
-   *       one read.
-   *   <li><b>sparse</b> -- only the from-docs that do have a match, ascending, alongside the to-doc
-   *       each maps to. A probe searches the from-docs, which a cursor keeps linear by resuming
-   *       where the previous one stopped.
-   * </ul>
-   *
-   * <p>Sparse is the smaller of the two below 50% density, and the layouts are far from evenly
-   * used: over 34k column drains from a production run, 71% of the columns matched under 1% of
-   * their from-segment's docs (median 2,125 of 5,031,945) while the other 29% matched essentially
-   * every doc.
-   *
-   * <p>Both layouts are held as {@link PackedLongValues}, which stores values at the width they
+   * <p>Both sides of the pairs are {@link PackedLongValues}, which stores values at the width they
    * need rather than a flat 32 bits, and pages them at {@link #PAGE_SIZE} rather than in one array.
    * Paging is the point: a five-million-doc from-segment as one {@code int[]} is 20MB, and G1 gives
    * any allocation over half a region (512KB at a 1MB region size) its own run of regions, so
    * columns like that had taken a production heap 74% humongous -- unreclaimable by anything short
    * of a full collection, which is how this crashed. No page here reaches 128KB whatever the
-   * column's width or density, so no column is ever allocated humongous again; the narrower packing
-   * (23 bits for five million to-docs) is a second, smaller win on top.
+   * column's width or density, so no column is ever allocated humongous again.
    */
   static final class JoinColumnModel {
 
     private final int maxDoc;
     private final DocEdges edges;
 
-    /**
-     * Dense layout: {@code toDoc + 1} at each from-doc, {@code 0} where the from-doc has no match,
-     * running to the last matched from-doc and no further. Null when sparse.
-     */
-    private final PackedLongValues toDocPlusOneByFromDoc;
-
-    /** Sparse layout: the from-docs carrying a match, ascending. Null when dense. */
+    /** The from-doc of each match, ascending, repeated once per to-doc it matches. */
     private final PackedLongValues matchedFromDocs;
 
-    /** Sparse layout: the to-doc of the from-doc at the same index. Null when dense. */
+    /** The to-doc of the match at the same index. */
     private final PackedLongValues matchedToDocs;
+
+    /** How many distinct from-docs carry a match. */
+    private final int fromDocCount;
 
     private JoinColumnModel(
         int maxDoc,
         DocEdges edges,
-        PackedLongValues toDocPlusOneByFromDoc,
         PackedLongValues matchedFromDocs,
-        PackedLongValues matchedToDocs) {
+        PackedLongValues matchedToDocs,
+        int fromDocCount) {
       this.maxDoc = maxDoc;
       this.edges = edges;
-      this.toDocPlusOneByFromDoc = toDocPlusOneByFromDoc;
       this.matchedFromDocs = matchedFromDocs;
       this.matchedToDocs = matchedToDocs;
+      this.fromDocCount = fromDocCount;
     }
 
     /**
-     * Collects one pair's matches into the layout {@code sparse} selects. Matches must arrive in
-     * ascending from-doc order, which is how both build passes walk the from-segment; the dense
-     * layout relies on it to know how many empty slots to lay down before each match.
+     * Collects one pair's matches, which must arrive in ascending (from-doc, to-doc) order with no
+     * duplicates.
      */
     static final class Builder {
       private final int maxDoc;
-      private final boolean sparse;
-      private final PackedLongValues.Builder matchedFromDocs;
-      private final PackedLongValues.Builder toDocs;
 
-      /** Dense layout: how many slots are already laid down, i.e. the next from-doc to fill. */
-      private int nextSlot;
+      // from-docs never descend, and the monotonic encoding stores each one as its distance from a
+      // linear approximation, so a column whose from-docs step by one costs about nothing to
+      // remember
+      private final PackedLongValues.Builder fromDocs =
+          PackedLongValues.monotonicBuilder(PAGE_SIZE, PackedInts.COMPACT);
+      private final PackedLongValues.Builder toDocs =
+          PackedLongValues.packedBuilder(PAGE_SIZE, PackedInts.COMPACT);
 
       private int matches;
+      private int fromDocCount;
+      private int minFromDoc = -1;
+      private int maxFromDoc = -1;
+      private int minToDoc = -1;
+      private int maxToDoc = -1;
+      private int lastToDoc = -1;
 
-      Builder(int maxDoc, boolean sparse) {
+      Builder(int maxDoc) {
         this.maxDoc = maxDoc;
-        this.sparse = sparse;
-        // from-docs only ever ascend, and the monotonic encoding stores each one as its distance
-        // from a linear approximation of the whole column -- so a nearly-dense column, whose
-        // from-docs step by one, costs about nothing to remember, which is exactly the column
-        // whose to-docs are most expensive.
-        this.matchedFromDocs =
-            sparse ? PackedLongValues.monotonicBuilder(PAGE_SIZE, PackedInts.COMPACT) : null;
-        this.toDocs = PackedLongValues.packedBuilder(PAGE_SIZE, PackedInts.COMPACT);
       }
 
       /** Records that {@code fromDoc} matches {@code toDoc}. */
       void add(int fromDoc, int toDoc) {
-        assert fromDoc >= nextSlot : "matches must ascend, got " + fromDoc + " after " + nextSlot;
+        assert fromDoc > maxFromDoc || (fromDoc == maxFromDoc && toDoc > lastToDoc)
+            : "matches must ascend, got "
+                + fromDoc
+                + "->"
+                + toDoc
+                + " after "
+                + maxFromDoc
+                + "->"
+                + lastToDoc;
         assert toDoc >= 0 : "a match must name a to-doc, got " + toDoc;
-        if (sparse) {
-          matchedFromDocs.add(fromDoc);
-          toDocs.add(toDoc);
-        } else {
-          while (nextSlot < fromDoc) {
-            toDocs.add(0L); // no match at this from-doc
-            nextSlot++;
-          }
-          toDocs.add(toDoc + 1L);
+        if (matches == Integer.MAX_VALUE) {
+          throw new IllegalStateException(
+              "auxIndexJoin cannot hold more than "
+                  + Integer.MAX_VALUE
+                  + " matches between one pair of segments");
         }
-        nextSlot = fromDoc + 1;
+        if (matches == 0) {
+          minFromDoc = fromDoc;
+          minToDoc = toDoc;
+        }
+        if (fromDoc != maxFromDoc) {
+          fromDocCount++;
+        }
+        fromDocs.add(fromDoc);
+        toDocs.add(toDoc);
+        maxFromDoc = fromDoc;
+        lastToDoc = toDoc;
+        minToDoc = Math.min(minToDoc, toDoc);
+        maxToDoc = Math.max(maxToDoc, toDoc);
         matches++;
       }
 
-      /** How many matches were added, i.e. what {@code edges.toCount()} has to be. */
-      int matches() {
-        return matches;
+      /**
+       * A pair without matches gets the symmetric {@code {-1, -1}} sentinel edges: an asymmetric
+       * one (e.g. {@code {NO_MORE_DOCS, -1}}) doesn't round-trip through the join index's
+       * SORTED_NUMERIC edges column, which always returns its two values in ascending numeric
+       * order.
+       */
+      JoinColumnModel build() {
+        DocEdges edges =
+            new Edges(new int[] {minFromDoc, maxFromDoc}, new int[] {minToDoc, maxToDoc}, matches);
+        return new JoinColumnModel(maxDoc, edges, fromDocs.build(), toDocs.build(), fromDocCount);
       }
-
-      JoinColumnModel build(DocEdges edges) {
-        assert matches == edges.toCount() : "added " + matches + " matches for edges " + edges;
-        return sparse
-            ? new JoinColumnModel(maxDoc, edges, null, matchedFromDocs.build(), toDocs.build())
-            : new JoinColumnModel(maxDoc, edges, toDocs.build(), null, null);
-      }
     }
 
-    /** A builder laying out a {@code maxDoc}-wide pair densely or sparsely. */
-    static Builder builder(int maxDoc, boolean sparse) {
-      return new Builder(maxDoc, sparse);
-    }
-
-    /** A model laid out densely from {@code toDocByFromDoc}, {@code -1} meaning no match. */
-    static JoinColumnModel dense(int[] toDocByFromDoc, DocEdges edges) {
-      return of(toDocByFromDoc, edges, false);
-    }
-
-    /** The same map as {@link #dense}, laid out as its matches only. */
-    static JoinColumnModel sparse(int[] toDocByFromDoc, DocEdges edges) {
-      return of(toDocByFromDoc, edges, true);
-    }
-
-    private static JoinColumnModel of(int[] toDocByFromDoc, DocEdges edges, boolean sparse) {
-      Builder builder = builder(toDocByFromDoc.length, sparse);
-      for (int fromDoc = 0; fromDoc < toDocByFromDoc.length; fromDoc++) {
-        if (toDocByFromDoc[fromDoc] >= 0) {
-          builder.add(fromDoc, toDocByFromDoc[fromDoc]);
-        }
-      }
-      return builder.build(edges);
+    /** A builder for a pair over a {@code maxDoc}-wide from-segment. */
+    static Builder builder(int maxDoc) {
+      return new Builder(maxDoc);
     }
 
     /**
      * A model for a pair that matches nothing, holding no per-doc storage at all. It still reports
      * {@code maxDoc}, so a batch made only of tombstones is still sized to the from-segments it
-     * stands for, and its edges are the symmetric {@code {-1, -1}} sentinel: an asymmetric one
-     * (e.g. {@code {NO_MORE_DOCS, -1}}) doesn't round-trip through the join index's SORTED_NUMERIC
-     * edges column, which always returns its two values in ascending numeric order regardless of
-     * which was written as "min".
+     * stands for.
      */
     static JoinColumnModel tombstone(int maxDoc) {
-      return builder(maxDoc, true).build(new Edges(new int[] {-1, -1}, new int[] {-1, -1}, 0));
+      return builder(maxDoc).build();
     }
 
     /**
-     * Whether {@code toCount} matches spread over {@code denseSlots} from-docs are cheaper held as
-     * matches than as a slot per from-doc -- i.e. whether the column is under 50% dense. Sparse
-     * remembers two values per match against dense's one per slot, and while its from-doc column
-     * actually costs far less than that (see {@link Builder}), counting it at full price keeps the
-     * choice a comparison the measuring pass can make with no second guess about how well anything
-     * will pack.
-     */
-    static boolean sparseIsSmaller(int toCount, int denseSlots) {
-      return (long) toCount * 2 < denseSlots;
-    }
-
-    /**
-     * Returns a fresh single-valued cursor over the from-doc -> to-doc map, positioned before doc
-     * 0. Both cursors only move forward, which is what the on-disk columns require of their readers
-     * anyway; see {@link SparseColumnValues}.
+     * Returns a fresh cursor over the from-doc -> to-docs map, positioned before doc 0. It only
+     * moves forward, which is what the on-disk columns require of their readers anyway.
      */
     SortedNumericDocValues toDocByFromDoc() {
-      return toDocPlusOneByFromDoc != null
-          ? new DenseColumnValues(toDocPlusOneByFromDoc, edges.toCount())
-          : new SparseColumnValues(matchedFromDocs, matchedToDocs);
+      return new ModelColumnValues(matchedFromDocs, matchedToDocs, fromDocCount);
     }
 
     DocEdges edges() {
@@ -386,138 +357,55 @@ final class JoinIndexUtils {
       return maxDoc;
     }
 
-    /** Whether this model holds only its matches, rather than a slot per from-doc. */
-    boolean isSparse() {
-      return toDocPlusOneByFromDoc == null;
-    }
-
     /** What this model's per-doc storage costs on the heap, for the build diagnostics. */
     long ramBytesUsed() {
-      return isSparse()
-          ? matchedFromDocs.ramBytesUsed() + matchedToDocs.ramBytesUsed()
-          : toDocPlusOneByFromDoc.ramBytesUsed();
+      return matchedFromDocs.ramBytesUsed() + matchedToDocs.ramBytesUsed();
     }
   }
 
   /**
-   * The dense layout's cursor: {@code toDoc + 1} addressed straight by from-doc, {@code 0} where
-   * there is no match, so a probe is a single read and needs no search. Slots past the pair's last
-   * match were never laid down, which {@link #size} stands for. Always single-valued until M:N
-   * pairs are supported.
-   */
-  private static final class DenseColumnValues extends SortedNumericDocValues {
-    private final PackedLongValues toDocPlusOneByFromDoc;
-    private final int size;
-
-    /**
-     * Slots holding a match, for {@link #cost()}: {@link #size} also counts the empty slots between
-     * matches, and a conjunction choosing its lead by cost would take this column for denser than
-     * it is.
-     */
-    private final int matches;
-
-    private int doc = -1;
-
-    /** The to-doc at {@link #doc}, read by the same probe that found it. */
-    private long toDoc;
-
-    DenseColumnValues(PackedLongValues toDocPlusOneByFromDoc, int matches) {
-      this.toDocPlusOneByFromDoc = toDocPlusOneByFromDoc;
-      this.size = Math.toIntExact(toDocPlusOneByFromDoc.size());
-      this.matches = matches;
-    }
-
-    @Override
-    public long nextValue() {
-      return toDoc;
-    }
-
-    @Override
-    public int docValueCount() {
-      return 1;
-    }
-
-    @Override
-    public boolean advanceExact(int target) {
-      doc = target;
-      if (target >= size) {
-        return false;
-      }
-      long toDocPlusOne = toDocPlusOneByFromDoc.get(target);
-      toDoc = toDocPlusOne - 1;
-      return toDocPlusOne != 0;
-    }
-
-    @Override
-    public int docID() {
-      return doc;
-    }
-
-    @Override
-    public int nextDoc() {
-      return doc == NO_MORE_DOCS ? NO_MORE_DOCS : advance(doc + 1);
-    }
-
-    @Override
-    public int advance(int target) {
-      for (int fromDoc = target; fromDoc < size; fromDoc++) {
-        long toDocPlusOne = toDocPlusOneByFromDoc.get(fromDoc);
-        if (toDocPlusOne != 0) {
-          toDoc = toDocPlusOne - 1;
-          doc = fromDoc;
-          return doc;
-        }
-      }
-      doc = NO_MORE_DOCS;
-      return doc;
-    }
-
-    @Override
-    public long cost() {
-      return matches;
-    }
-  }
-
-  /**
-   * The sparse layout's cursor: the same read API over the matched from-docs (ascending, no
-   * duplicates while the mapping stays single-valued) and their to-docs.
+   * The read API of an on-disk column over a model's matches: a from-doc's values are the run of
+   * entries carrying it.
    *
-   * <p>Unlike the dense cursor, which is addressed by from-doc directly, this one has to find the
-   * from-doc -- so it only moves forward, resuming each seek where the previous one stopped, which
-   * keeps a full walk of the column linear instead of a binary search per doc. That is the standard
-   * {@link org.apache.lucene.index.DocValuesIterator} contract, and the one the on-disk columns
-   * already impose on the same call sites; both of them here -- {@code
-   * JoinColumnDocWriter.PairColumn} walking {@code nextDoc()} up the batch, and {@code
-   * JoinIndexScorerSupplier.LeafJoin#dumpMatchesInto} advancing it along a forward-only from-doc
-   * iterator -- take a freshly positioned cursor and only ever move it forward.
+   * <p>It only moves forward, galloping from where the previous seek stopped, which keeps a full
+   * walk linear and a long jump logarithmic in the distance jumped.
    */
-  private static final class SparseColumnValues extends SortedNumericDocValues {
+  private static final class ModelColumnValues extends SortedNumericDocValues {
     private final PackedLongValues matchedFromDocs;
     private final PackedLongValues matchedToDocs;
     private final int size;
+    private final int fromDocCount;
 
-    /** Where the last seek stopped: the first match at or after the doc last asked for. */
-    private int index;
+    /** The run of entries [start, end) of the first matched from-doc at or after the last seek. */
+    private int start;
 
-    /** The from-doc at {@link #index}, or {@code NO_MORE_DOCS} once the column is spent. */
-    private int indexedFromDoc;
+    private int end;
+
+    /** The from-doc of that run, {@code -1} before the first seek. */
+    private int runFromDoc = -1;
+
+    /** The entry {@link #nextValue()} reads next. */
+    private int upto;
 
     private int doc = -1;
 
-    SparseColumnValues(PackedLongValues matchedFromDocs, PackedLongValues matchedToDocs) {
+    ModelColumnValues(
+        PackedLongValues matchedFromDocs, PackedLongValues matchedToDocs, int fromDocCount) {
       this.matchedFromDocs = matchedFromDocs;
       this.matchedToDocs = matchedToDocs;
       this.size = Math.toIntExact(matchedFromDocs.size());
+      this.fromDocCount = fromDocCount;
     }
 
     @Override
     public long nextValue() {
-      return matchedToDocs.get(index);
+      assert upto < end : "no more values at " + doc;
+      return matchedToDocs.get(upto++);
     }
 
     @Override
     public int docValueCount() {
-      return 1;
+      return end - start;
     }
 
     @Override
@@ -529,7 +417,7 @@ final class JoinIndexUtils {
     public boolean advanceExact(int target) {
       seek(target);
       doc = target;
-      return indexedFromDoc == target;
+      return runFromDoc == target;
     }
 
     @Override
@@ -540,88 +428,135 @@ final class JoinIndexUtils {
     @Override
     public int advance(int target) {
       seek(target);
-      doc = indexedFromDoc;
+      doc = runFromDoc;
       return doc;
     }
 
-    /**
-     * Positions {@link #index} on the first match at or after {@code target}, and {@link
-     * #indexedFromDoc} on its from-doc. Matches before the cursor can't answer a target that never
-     * goes backwards, so the search starts there: stepping to the next match or two -- how a full
-     * walk of the column advances -- costs a read, and only a real jump falls through to a binary
-     * search over what is left.
-     */
+    /** Positions the run on the first matched from-doc at or after {@code target}. */
     private void seek(int target) {
       assert doc == NO_MORE_DOCS || target >= doc
-          : "sparse cursor only moves forward, got " + target + " at " + doc;
-      int at = index;
-      for (int probe = 0; probe < 2 && at < size; probe++, at++) {
-        int fromDoc = (int) matchedFromDocs.get(at);
-        if (fromDoc >= target) {
-          index = at;
-          indexedFromDoc = fromDoc;
-          return;
+          : "model cursor only moves forward, got " + target + " at " + doc;
+      if (runFromDoc < target) {
+        int low = end;
+        int high = low;
+        for (int step = 1;
+            high < size && matchedFromDocs.get(high) < target;
+            step = Math.min(step << 1, 1 << 29)) {
+          low = high + 1;
+          high = (int) Math.min(size, (long) high + step);
+        }
+        high = Math.min(high, size);
+        while (low < high) {
+          int mid = (low + high) >>> 1;
+          if (matchedFromDocs.get(mid) < target) {
+            low = mid + 1;
+          } else {
+            high = mid;
+          }
+        }
+        start = low;
+        end = low;
+        runFromDoc = low < size ? (int) matchedFromDocs.get(low) : NO_MORE_DOCS;
+        while (end < size && matchedFromDocs.get(end) == runFromDoc) {
+          end++;
         }
       }
-      int low = at;
-      int high = size - 1;
-      while (low <= high) {
-        int mid = (low + high) >>> 1;
-        int fromDoc = (int) matchedFromDocs.get(mid);
-        if (fromDoc < target) {
-          low = mid + 1;
-        } else if (fromDoc > target) {
-          high = mid - 1;
-        } else {
-          index = mid;
-          indexedFromDoc = fromDoc;
-          return;
-        }
-      }
-      index = low;
-      indexedFromDoc = low < size ? (int) matchedFromDocs.get(low) : NO_MORE_DOCS;
+      upto = start;
     }
 
     @Override
     public long cost() {
-      return size;
+      return fromDocCount;
+    }
+  }
+
+  /** The live to-side docs carrying each to-ord, ascending. */
+  static final class ToDocs {
+    /** The docs of {@code ord} are {@link #docs} in {@code [offsets[ord], offsets[ord + 1])}. */
+    private final PagedMutable offsets;
+
+    private final PagedMutable docs;
+
+    private ToDocs(PagedMutable offsets, PagedMutable docs) {
+      this.offsets = offsets;
+      this.docs = docs;
+    }
+
+    int start(long toOrd) {
+      return (int) offsets.get(toOrd);
+    }
+
+    int end(long toOrd) {
+      return (int) offsets.get(toOrd + 1);
+    }
+
+    int doc(int index) {
+      return (int) docs.get(index);
     }
   }
 
   /**
-   * Maps a to-side {@link LeafReaderContext} to the live to-side doc id at each of its ordinals,
-   * for a fixed {@code toField}. this is quite local lifecycle class, thus we can cache it so. the
-   * trick is that, there always single entry in this cache.
+   * Inverts a to-side {@link LeafReaderContext} into the {@link ToDocs} of its ordinals, for a
+   * fixed {@code toField}. this is quite local lifecycle class, thus we can cache it so. the trick
+   * is that, there always single entry in this cache.
    *
    * <p>The inversion is addressed by ordinal in no particular order, so unlike a column it has to
-   * stay mutable -- but it is still paged, at {@link #PAGE_SIZE}, and packed at the bits a to-doc
-   * needs rather than a flat 32: a five-million-doc to-segment inverted to one {@code int[]} was a
-   * 20MB humongous allocation per to-segment loaded.
+   * stay mutable -- but it is still paged, at {@link #PAGE_SIZE}, and packed rather than held in
+   * flat arrays, which would be humongous allocations on wide to-segments.
    */
-  static class ToDocInvertor implements Function<LeafReaderContext, PagedMutable> {
+  static class ToDocInvertor implements Function<LeafReaderContext, ToDocs> {
     private final String toField;
-    private final Map<Integer, PagedMutable> cache = new HashMap<>();
+    private final Map<Integer, ToDocs> cache = new HashMap<>();
 
     ToDocInvertor(String toField) {
       this.toField = toField;
     }
 
     @Override
-    public PagedMutable apply(LeafReaderContext toContext) {
-      return cache.computeIfAbsent(toContext.ord, (i) -> computeToDoc(toContext));
+    public ToDocs apply(LeafReaderContext toContext) {
+      return cache.computeIfAbsent(toContext.ord, (i) -> invert(toContext));
     }
 
-    /** {@code toDoc + 1} at each to-ord, {@code 0} where no live to-doc carries that ordinal. */
-    private PagedMutable computeToDoc(LeafReaderContext toContext) {
+    private ToDocs invert(LeafReaderContext toContext) {
       try {
         SortedSetDocValues toDV = DocValues.getSortedSet(toContext.reader(), toField);
         Bits toLiveDocs = toContext.reader().getLiveDocs();
-        PagedMutable toDocPlusOneByToOrd =
+        long valueCount = toDV.getValueCount();
+        // counting sort: ord's docs are counted two slots up, so that after the prefix sum the
+        // slot one up serves as its fill cursor and ends up holding its end offset
+        PagedMutable offsets =
+            new PagedMutable(valueCount + 2, PAGE_SIZE, Integer.SIZE - 1, PackedInts.COMPACT);
+        long total = 0;
+        for (int toDoc = toDV.nextDoc();
+            toDoc != DocIdSetIterator.NO_MORE_DOCS;
+            toDoc = toDV.nextDoc()) {
+          if (toLiveDocs != null && !toLiveDocs.get(toDoc)) {
+            continue;
+          }
+          total += toDV.docValueCount();
+          if (total > Integer.MAX_VALUE) {
+            throw new IllegalStateException(
+                "auxIndexJoin cannot invert more than "
+                    + Integer.MAX_VALUE
+                    + " values of "
+                    + toField
+                    + " in one segment");
+          }
+          for (int i = 0; i < toDV.docValueCount(); i++) {
+            long slot = toDV.nextOrd() + 2;
+            offsets.set(slot, offsets.get(slot) + 1);
+          }
+        }
+        for (long slot = 2; slot < valueCount + 2; slot++) {
+          offsets.set(slot, offsets.get(slot) + offsets.get(slot - 1));
+        }
+        PagedMutable docs =
             new PagedMutable(
-                toDV.getValueCount(),
+                total,
                 PAGE_SIZE,
                 PackedInts.bitsRequired(toContext.reader().maxDoc()),
                 PackedInts.COMPACT);
+        toDV = DocValues.getSortedSet(toContext.reader(), toField);
         for (int toDoc = toDV.nextDoc();
             toDoc != DocIdSetIterator.NO_MORE_DOCS;
             toDoc = toDV.nextDoc()) {
@@ -629,10 +564,13 @@ final class JoinIndexUtils {
             continue;
           }
           for (int i = 0; i < toDV.docValueCount(); i++) {
-            toDocPlusOneByToOrd.set(toDV.nextOrd(), toDoc + 1L);
+            long slot = toDV.nextOrd() + 1;
+            long at = offsets.get(slot);
+            docs.set(at, toDoc);
+            offsets.set(slot, at + 1);
           }
         }
-        return toDocPlusOneByToOrd;
+        return new ToDocs(offsets, docs);
       } catch (IOException e) {
         throw new UncheckedIOException(e);
       }
@@ -641,9 +579,9 @@ final class JoinIndexUtils {
 
   /**
    * Builds the join column for one (from-segment, to-segment) pair: resolves every from-side doc to
-   * its matching to-side doc id, along with the pair's from-doc and to-doc bounds. From-side terms
-   * are hashed by {@link ForeignKeyColumn}; each to-side term is looked up in that hash to map
-   * from-side ords to to-side ords.
+   * all the to-side doc ids sharing any of its terms, along with the pair's from-doc and to-doc
+   * bounds. From-side terms are hashed by {@link ForeignKeyColumn}; each to-side term is looked up
+   * in that hash to map from-side ords to to-side ords.
    *
    * <p>Docs already deleted at build time are skipped, purely to avoid persisting entries nobody
    * can ever match -- deletes are otherwise re-checked live at query time (from-side in {@code
@@ -678,74 +616,40 @@ final class JoinIndexUtils {
         termsAreDisjoint = false;
       }
     }
-    // TODO: this degrades M:N joins to M:1. Both toDocByToOrd and the resolved column keep a single
-    // to-side doc per from doc, so when several to docs share a term (non-unique toField) or a
-    // fromSideData doc is multi-valued with several matching terms, later assignments overwrite
-    // earlier ones and only the last match survives. The read side (AuxIndexJoinQuery) already
-    // consumes all docValueCount() values per doc, so only this writer needs to learn to emit
-    // multiple to docs per fromSideData doc.
     if (termsAreDisjoint) { // no from-side term occurs on the to side: nothing to lay out at all
       return JoinColumnModel.tombstone(fromSideData.fromSideMaxDocs());
     }
-    PagedMutable toDocPlusOneByToOrd = toDocInvertor.apply(toContext);
-    int fromSideMaxDocs = fromSideData.fromSideMaxDocs();
+    ToDocs toDocs = toDocInvertor.apply(toContext);
 
-    // pass one: measure. Nothing is allocated until the match count is known, which is what decides
-    // the layout -- and lets the layout be allocated at exactly its final size.
-    int minFromDoc = DocIdSetIterator.NO_MORE_DOCS;
-    int maxFromDoc = -1;
-    int minToDoc = DocIdSetIterator.NO_MORE_DOCS;
-    int maxToDoc = -1;
-    int toCount = 0;
-    for (ForeignKeyColumn.FromOrds fromOrds = fromSideData.fromOrds(); fromOrds.next(); ) {
-      int toDoc = resolveToDoc(fromOrds.fromOrd(), toOrdPlusOneByFromOrd, toDocPlusOneByToOrd);
-      if (toDoc == -1) {
-        continue;
-      }
+    JoinColumnModel.Builder column = JoinColumnModel.builder(fromSideData.fromSideMaxDocs());
+    // the to-docs of the from-doc under way: its terms may share to-docs, and their lists
+    // interleave, so they are gathered, sorted and deduplicated before being laid out
+    int[] gathered = new int[8];
+    int size = 0;
+    ForeignKeyColumn.FromOrds fromOrds = fromSideData.fromOrds();
+    boolean more = fromOrds.next();
+    while (more) {
       int fromDoc = fromOrds.fromDoc();
-      minFromDoc = Math.min(minFromDoc, fromDoc);
-      maxFromDoc = fromDoc;
-      minToDoc = Math.min(minToDoc, toDoc);
-      maxToDoc = Math.max(maxToDoc, toDoc);
-      toCount++;
-    }
-    if (maxFromDoc < 0) { // terms overlapped, but no live from-doc reaches a live to-doc
-      return JoinColumnModel.tombstone(fromSideMaxDocs);
-    }
-    DocEdges edges =
-        new Edges(new int[] {minFromDoc, maxFromDoc}, new int[] {minToDoc, maxToDoc}, toCount);
-
-    // pass two: lay the matches out, over the same walk. The dense layout lays down a slot per
-    // from-doc only as far as the last match, so that span, not the segment's width, is what it
-    // would cost -- and so what the layout is chosen on.
-    JoinColumnModel.Builder column =
-        JoinColumnModel.builder(
-            fromSideMaxDocs, JoinColumnModel.sparseIsSmaller(toCount, maxFromDoc + 1));
-    for (ForeignKeyColumn.FromOrds fromOrds = fromSideData.fromOrds(); fromOrds.next(); ) {
-      int toDoc = resolveToDoc(fromOrds.fromOrd(), toOrdPlusOneByFromOrd, toDocPlusOneByToOrd);
-      if (toDoc != -1) {
-        column.add(fromOrds.fromDoc(), toDoc);
+      long toOrdPlusOne = toOrdPlusOneByFromOrd.get(fromOrds.fromOrd());
+      if (toOrdPlusOne != 0) {
+        int end = toDocs.end(toOrdPlusOne - 1);
+        for (int i = toDocs.start(toOrdPlusOne - 1); i < end; i++) {
+          gathered = ArrayUtil.grow(gathered, size + 1);
+          gathered[size++] = toDocs.doc(i);
+        }
+      }
+      more = fromOrds.next();
+      if (size > 0 && (!more || fromOrds.fromDoc() != fromDoc)) {
+        Arrays.sort(gathered, 0, size);
+        for (int i = 0; i < size; i++) {
+          if (i == 0 || gathered[i] != gathered[i - 1]) {
+            column.add(fromDoc, gathered[i]);
+          }
+        }
+        size = 0;
       }
     }
-    assert column.matches() == toCount
-        : "measured " + toCount + " matches, laid out " + column.matches();
-    return column.build(edges);
-  }
-
-  /**
-   * The to-side doc a from-doc's {@code fromOrd} reaches, or {@code -1} when the from-doc has no
-   * value, its term has no to-side match, or that to-side term's only doc is deleted. Both build
-   * passes resolve every from-doc through here, so they agree on what counts as a match by
-   * construction. Both maps hold their values offset by one, so that the zero a paged map starts at
-   * reads back as "no value".
-   */
-  private static int resolveToDoc(
-      int fromOrd, PagedMutable toOrdPlusOneByFromOrd, PagedMutable toDocPlusOneByToOrd) {
-    if (fromOrd == -1) {
-      return -1;
-    }
-    long toOrdPlusOne = toOrdPlusOneByFromOrd.get(fromOrd);
-    return toOrdPlusOne == 0 ? -1 : (int) toDocPlusOneByToOrd.get(toOrdPlusOne - 1) - 1;
+    return column.build();
   }
 
   /**

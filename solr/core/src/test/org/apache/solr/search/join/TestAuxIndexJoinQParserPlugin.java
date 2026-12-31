@@ -45,11 +45,8 @@ import org.junit.Test;
  * setup, since cross-core joins -- not same-core -- are the reason {@link AuxIndexManager} exists.
  *
  * <p>Every join here goes from the "many" side (an employee, single-valued FK) to the "few" side
- * (that employee's department, a value unique per to-doc): {@code AIJoinUtil#computeDocMapping} is,
- * per its own javadoc, "always single-valued until M:N pairs are supported" -- it keeps exactly one
- * to-doc per from-doc. That's exact for this direction (each employee has exactly one department),
- * but would silently drop matches for the reverse, one-department-to-many-employees direction, so
- * this test doesn't exercise that one.
+ * (that employee's department, a value unique per to-doc). Many-to-many joins are covered by {@code
+ * TestAuxIndexJoin}.
  *
  * <p>Both cores use version 1.7 schemas ({@code configsets/aijoin}, shared with {@link
  * DistribAuxIndexJoinFromCollectionTest}, and {@code configsets/minimal}), where docValues default
