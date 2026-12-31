@@ -296,10 +296,9 @@ public class TestCuVSCodecSupportIT extends SolrTestCaseJ4 {
   private static void assertGraphsBuiltOn(boolean gpu, Directory dir) throws IOException {
     int graphs = 0;
     for (SegmentCommitInfo info : SegmentInfos.readLatestCommit(dir)) {
+      boolean compound = info.info.getUseCompoundFile();
       Directory files =
-          info.info.getUseCompoundFile()
-              ? info.info.getCodec().compoundFormat().getCompoundReader(dir, info.info)
-              : dir;
+          compound ? info.info.getCodec().compoundFormat().getCompoundReader(dir, info.info) : dir;
       try {
         for (String file : files.listAll()) {
           if (!file.startsWith(info.info.name + "_Lucene99AcceleratedHNSWVectorsFormat")
@@ -322,7 +321,7 @@ public class TestCuVSCodecSupportIT extends SolrTestCaseJ4 {
           graphs++;
         }
       } finally {
-        if (files != dir) {
+        if (compound) {
           files.close();
         }
       }
