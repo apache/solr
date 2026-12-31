@@ -17,11 +17,14 @@
 package org.apache.solr.util.stats;
 
 import io.prometheus.metrics.model.snapshots.CounterSnapshot;
+import io.prometheus.metrics.model.snapshots.DataPointSnapshot;
 import io.prometheus.metrics.model.snapshots.GaugeSnapshot;
 import io.prometheus.metrics.model.snapshots.HistogramSnapshot;
 import io.prometheus.metrics.model.snapshots.InfoSnapshot;
+import io.prometheus.metrics.model.snapshots.Labels;
 import io.prometheus.metrics.model.snapshots.MetricSnapshot;
 import io.prometheus.metrics.model.snapshots.MetricSnapshots;
+import java.lang.invoke.MethodHandles;
 import java.lang.management.OperatingSystemMXBean;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -31,12 +34,20 @@ import java.util.Map;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.StrUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Metrics specific utility functions. */
 public class MetricUtils {
+
+  private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
+
+  /** Names of metrics already warned about, so that we don't log on every scrape. */
+  private static final Set<String> warnedDuplicateLabels = ConcurrentHashMap.newKeySet();
 
   public static final String VALUE = "value";
 
@@ -120,11 +131,15 @@ public class MetricUtils {
    * MetricSnapshots}. This is necessary because we create a {@link
    * io.opentelemetry.sdk.metrics.SdkMeterProvider} per Solr core resulting in duplicate metric
    * names across cores which is an illegal format if under the same prometheus grouping.
+   *
+   * <p>Data points of a metric must have distinct labels. A duplicate is a bug in how the metric
+   * was registered; only the first is kept so that all other metrics are still reported.
    */
   public static MetricSnapshots mergeSnapshots(List<MetricSnapshot> snapshots) {
     Map<String, CounterSnapshot.Builder> counterSnapshotMap = new HashMap<>();
     Map<String, GaugeSnapshot.Builder> gaugeSnapshotMap = new HashMap<>();
     Map<String, HistogramSnapshot.Builder> histogramSnapshotMap = new HashMap<>();
+    Map<String, Set<Labels>> seenLabels = new HashMap<>();
     InfoSnapshot otelInfoSnapshots = null;
 
     for (MetricSnapshot snapshot : snapshots) {
@@ -144,7 +159,9 @@ public class MetricUtils {
                         ? base.unit(counterSnapshot.getMetadata().getUnit())
                         : base;
                   });
-          counterSnapshot.getDataPoints().forEach(builder::dataPoint);
+          counterSnapshot.getDataPoints().stream()
+              .filter(dp -> checkUniqueLabels(metricName, dp, seenLabels))
+              .forEach(builder::dataPoint);
         }
         case GaugeSnapshot gaugeSnapshot -> {
           GaugeSnapshot.Builder builder =
@@ -159,7 +176,9 @@ public class MetricUtils {
                         ? base.unit(gaugeSnapshot.getMetadata().getUnit())
                         : base;
                   });
-          gaugeSnapshot.getDataPoints().forEach(builder::dataPoint);
+          gaugeSnapshot.getDataPoints().stream()
+              .filter(dp -> checkUniqueLabels(metricName, dp, seenLabels))
+              .forEach(builder::dataPoint);
         }
         case HistogramSnapshot histogramSnapshot -> {
           HistogramSnapshot.Builder builder =
@@ -174,7 +193,9 @@ public class MetricUtils {
                         ? base.unit(histogramSnapshot.getMetadata().getUnit())
                         : base;
                   });
-          histogramSnapshot.getDataPoints().forEach(builder::dataPoint);
+          histogramSnapshot.getDataPoints().stream()
+              .filter(dp -> checkUniqueLabels(metricName, dp, seenLabels))
+              .forEach(builder::dataPoint);
         }
         case InfoSnapshot infoSnapshot -> {
           // InfoSnapshot is a special case in that each SdkMeterProvider will create a duplicate
@@ -196,6 +217,23 @@ public class MetricUtils {
     histogramSnapshotMap.values().forEach(b -> snapshotsBuilder.metricSnapshot(b.build()));
     if (otelInfoSnapshots != null) snapshotsBuilder.metricSnapshot(otelInfoSnapshots);
     return snapshotsBuilder.build();
+  }
+
+  /** Returns false if the metric already has a data point with the same labels. */
+  private static boolean checkUniqueLabels(
+      String metricName, DataPointSnapshot dataPoint, Map<String, Set<Labels>> seenLabels) {
+    Labels labels = dataPoint.getLabels();
+    if (seenLabels.computeIfAbsent(metricName, k -> new HashSet<>()).add(labels)) {
+      return true;
+    }
+    assert false : "Duplicate labels for metric " + metricName + ": " + labels;
+    if (warnedDuplicateLabels.add(metricName)) {
+      log.warn(
+          "Metric {} has multiple data points with the same labels {}; reporting only the first. This is a bug.",
+          metricName,
+          labels);
+    }
+    return false;
   }
 
   /** Gather label filters */
