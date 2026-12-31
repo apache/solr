@@ -188,7 +188,7 @@ public abstract class LBAsyncSolrClient extends LBSolrClient {
     try {
       throw (Exception) oe;
     } catch (SolrException e) {
-      if (SolrException.hasCause(e, RequestBodyWriteException.class)) {
+      if (RequestBodyWriteException.isPresent(e)) {
         listener.onFailure(e, false);
         return;
       }
@@ -219,7 +219,7 @@ public abstract class LBAsyncSolrClient extends LBSolrClient {
         listener.onFailure(e, false);
       }
     } catch (SolrServerException e) {
-      if (SolrException.hasCause(e, RequestBodyWriteException.class)) {
+      if (RequestBodyWriteException.isPresent(e)) {
         listener.onFailure(e, false);
         return;
       }

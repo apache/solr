@@ -26,8 +26,10 @@ import org.apache.solr.common.SolrException;
 /**
  * A streamed request body failed or was not fully produced. The server may have already applied
  * part of the request. A failure does not imply rollback or that replaying the request is safe.
- * When the server also returns an error, SolrJ preserves that server exception and attaches this
- * exception as suppressed context so the server status and message remain available.
+ *
+ * <p>When {@link HttpJdkSolrClient} parses a server error, it attaches a detected write failure to
+ * the server exception as a suppressed exception. Callers that handle a raw HTTP error response
+ * themselves, such as {@link ConcurrentUpdateJdkSolrClient}, receive only the server response.
  */
 public class RequestBodyWriteException extends SolrException {
   @Serial private static final long serialVersionUID = 1L;

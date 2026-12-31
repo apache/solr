@@ -1,5 +1,6 @@
-title: SolrJ reports failures while writing streamed request bodies and avoids retrying
-  updates whose partially written bodies may have reached the server.
+title: HttpJdkSolrClient reports failed or incomplete streamed writes on successful HTTP
+  responses. SolrJ load balancers and CloudSolrClient stop retrying when the exception
+  carries a request body write failure.
 type: fixed
 authors:
   - name: Nick Shanin
