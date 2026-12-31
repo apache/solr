@@ -136,7 +136,7 @@ Pass a non-positive value to sample on every call.
 
 == Limitations
 
-* limited to 1:M use case — `to` values are expected to be unique.
+* Limited to many `from` documents joining to one `to` document (M:1): `to` field values must be unique across documents.
 
 
 [[segment-level-parallelism]]
