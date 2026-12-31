@@ -535,9 +535,34 @@ public class ExtendedDismaxQParser extends QParser {
         }
       }
       sb.append(s);
-      sb.append(' ');
+      boolean omitSpace =
+          !clause.isPhrase
+              && !clause.hasWhitespace
+              && i + 1 < clauses.size()
+              && clauses.get(i + 1).isPhrase
+              && isOperatorPrefix(s);
+      if (!omitSpace) {
+        sb.append(' ');
+      }
     }
     return sb.toString();
+  }
+
+  private static boolean isOperatorPrefix(String raw) {
+    if (raw.isEmpty()) {
+      return false;
+    }
+    char last = raw.charAt(raw.length() - 1);
+    if (last != '+' && last != '-' && last != '!') {
+      return false;
+    }
+    for (int i = 0; i < raw.length() - 1; i++) {
+      char c = raw.charAt(i);
+      if (c != '(' && c != '+' && c != '-' && c != '!') {
+        return false;
+      }
+    }
+    return true;
   }
 
   /** Parses all multiplicative boosts */
