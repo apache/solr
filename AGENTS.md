@@ -23,6 +23,7 @@ While README.md and CONTRIBUTING.md are mainly written for humans, this file is 
 
 - When done or preparing to commit changes to java source files, be sure to run `gradlew tidy` to format the code.  Don't bother beforehand.
 - Always run `gradlew check -x test` before declaring a feature done
+- That does not cover `ui/`. After changing anything there, also run `gradlew -p ui check`
 
 ## Code Quality and Best Practices
 
@@ -77,6 +78,7 @@ Process & tooling:
 - `dev-docs/writing-tests.adoc` — the test harnesses, how to choose one, lifecycle and randomization conventions
 - `dev-docs/ref-guide/` — ref-guide authoring (AsciiDoc syntax, Antora templates)
 - `dev-docs/dependency-upgrades.adoc`, `lucene-upgrade.md`, `working-between-major-versions.adoc` — upgrades and branch management
+- `dev-docs/cloud-script.adoc` — running a local SolrCloud cluster with `dev-tools/scripts/cloud.sh`
 - `dev-docs/releasing.adoc`, `changelog.adoc`, `asf-jenkins.adoc` — release and CI process
 
 ## Changelog
