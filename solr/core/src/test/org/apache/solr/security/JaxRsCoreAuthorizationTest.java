@@ -219,8 +219,7 @@ public class JaxRsCoreAuthorizationTest extends SolrCloudTestCase {
     String path = "/api/collections/publiccache/config/overlay";
     for (String method : List.of("GET", "HEAD")) {
       assertEquals(304, request(path, "admin", method, HttpHeader.IF_NONE_MATCH, "*").getStatus());
-      assertEquals(
-          412, request(path, "admin", method, HttpHeader.IF_MATCH, "\"old\"").getStatus());
+      assertEquals(412, request(path, "admin", method, HttpHeader.IF_MATCH, "\"old\"").getStatus());
     }
   }
 
@@ -229,8 +228,7 @@ public class JaxRsCoreAuthorizationTest extends SolrCloudTestCase {
     String path = "/api/collections/allowed/config/overlay?wt=json";
     for (String method : List.of("GET", "HEAD")) {
       assertEquals(304, request(path, "admin", method, HttpHeader.IF_NONE_MATCH, "*").getStatus());
-      assertEquals(
-          412, request(path, "admin", method, HttpHeader.IF_MATCH, "\"old\"").getStatus());
+      assertEquals(412, request(path, "admin", method, HttpHeader.IF_MATCH, "\"old\"").getStatus());
     }
   }
 
@@ -239,8 +237,7 @@ public class JaxRsCoreAuthorizationTest extends SolrCloudTestCase {
     String path = "/api/collections/publiccache/config/overlay?wt=json&authProbe=yes";
     for (String method : List.of("GET", "HEAD")) {
       assertEquals(304, request(path, "admin", method, HttpHeader.IF_NONE_MATCH, "*").getStatus());
-      assertEquals(
-          412, request(path, "admin", method, HttpHeader.IF_MATCH, "\"old\"").getStatus());
+      assertEquals(412, request(path, "admin", method, HttpHeader.IF_MATCH, "\"old\"").getStatus());
     }
   }
 
@@ -298,21 +295,13 @@ public class JaxRsCoreAuthorizationTest extends SolrCloudTestCase {
         assertEquals(
             403, request(path, "reader", method, HttpHeader.IF_NONE_MATCH, "*").getStatus());
         assertEquals(
-            403,
-            request(path, "reader", method, HttpHeader.IF_MATCH, "\"old\"").getStatus());
+            403, request(path, "reader", method, HttpHeader.IF_MATCH, "\"old\"").getStatus());
         assertEquals(
             412, request(path, "admin", method, HttpHeader.IF_MATCH, "\"old\"").getStatus());
         assertEquals(200, request(path, "admin", method, HttpHeader.IF_MATCH, "*").getStatus());
         assertEquals(
             expectedConditionalStatus,
-            request(
-                    path,
-                    "admin",
-                    method,
-                    HttpHeader.IF_MATCH,
-                    "*",
-                    HttpHeader.IF_NONE_MATCH,
-                    "*")
+            request(path, "admin", method, HttpHeader.IF_MATCH, "*", HttpHeader.IF_NONE_MATCH, "*")
                 .getStatus());
         assertEquals(
             412,
@@ -326,8 +315,7 @@ public class JaxRsCoreAuthorizationTest extends SolrCloudTestCase {
                     "*")
                 .getStatus());
         assertEquals(
-            200,
-            request(path, "admin", method, HttpHeader.IF_NONE_MATCH, "\"old\"").getStatus());
+            200, request(path, "admin", method, HttpHeader.IF_NONE_MATCH, "\"old\"").getStatus());
       }
       assertEquals(
           200,
