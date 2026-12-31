@@ -60,7 +60,6 @@ final class Doubles {
 
   static SolrGen<Double> range(
       long startInclusive, long endInclusive, Function<Long, Double> conversion) {
-    return (SolrGen<Double>)
-        SolrGenerate.longRange(startInclusive, endInclusive).map(conversion, Double.class);
+    return SolrGenerate.longRange(startInclusive, endInclusive).map(conversion, Double.class);
   }
 }

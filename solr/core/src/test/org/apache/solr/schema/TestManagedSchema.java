@@ -24,6 +24,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.apache.commons.io.file.PathUtils;
@@ -515,5 +516,35 @@ public class TestManagedSchema extends AbstractBadConfigTestBase {
     h.getCore().setLatestSchema(newSchema);
 
     h.reload();
+  }
+
+  public void testAddedCopyFieldsLeaveOriginalSchemaUnchanged() throws Exception {
+    deleteCore();
+    // Delete managed-schema.xml, so it won't block parsing a new schema
+    Files.delete(tmpConfDir.resolve("managed-schema.xml"));
+    System.setProperty("managed.schema.mutable", "true");
+    initCore("solrconfig-managed-schema.xml", "schema-one-field-no-dynamic-field.xml", tmpSolrHome);
+
+    IndexSchema original = h.getCore().getLatestSchema();
+    SchemaField source = original.newField("source", "string", Map.of());
+    SchemaField dynamicSource = original.newDynamicField("*_source", "string", Map.of());
+    IndexSchema withSource = original.addField(source);
+    List<String> destination = List.of("str");
+
+    List<IndexSchema> changed =
+        List.of(
+            original.addFields(List.of(source), Map.of("source", destination), false),
+            original.addDynamicFields(
+                List.of(dynamicSource), Map.of("*_source", destination), false),
+            withSource.addCopyFields(Map.of("source", destination), false),
+            withSource.addCopyFields("source", destination, CopyField.UNLIMITED));
+    for (IndexSchema schema : changed) {
+      assertEquals(1, schema.getCopySources("str").size());
+    }
+    for (IndexSchema schema : List.of(original, withSource)) {
+      assertTrue(schema.getCopyFieldsMap().isEmpty());
+      assertFalse(schema.isCopyFieldTarget(schema.getField("str")));
+      assertEquals(List.of(), schema.getCopySources("str"));
+    }
   }
 }

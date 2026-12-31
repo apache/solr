@@ -31,6 +31,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.logging.Level;
@@ -43,6 +44,7 @@ import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.cloud.SolrCloudTestCase;
+import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.EnvUtils;
 import org.apache.solr.common.util.NamedList;
@@ -322,10 +324,56 @@ public abstract class AdminUiTestBase extends SolrCloudTestCase {
     if (samePage) {
       driver.navigate().refresh();
     }
-    // ng-view (#content) is empty until the app has booted and rendered its first route
-    waitFor(By.cssSelector("#content > *"));
+    if (standaloneMode) {
+      waitFor(By.cssSelector("#content > *"));
+    } else {
+      waitUntilDisplayed(By.id("login"), By.id("node-selector-item"));
+    }
+    boolean onLogin = isDisplayed(By.id("login"));
+    if (!standaloneMode && !onLogin) {
+      selectLocalNodeIfPickerShown();
+    }
+    if (route.isEmpty()) {
+      if (!standaloneMode && !onLogin) {
+        click(By.cssSelector("#menu #index a"));
+      }
+      return waitFor(anchor);
+    }
     driver.get(baseUrl + "/index.html#/" + route);
     return waitFor(anchor);
+  }
+
+  protected static void selectLocalNodeIfPickerShown() {
+    if (!isDisplayed(By.id("node-selector-item"))) {
+      return;
+    }
+    waitFor(By.id("node_selector_select_chosen"));
+    String nodeName = cluster.getJettySolrRunner(0).getNodeName();
+    chosenSelect("node_selector_select", nodeName);
+    waitForTextContains(By.id("node_selector_select_chosen"), nodeName);
+  }
+
+  private static void waitUntilDisplayed(By... locators) {
+    long deadlineNanos = System.nanoTime() + WAIT_TIMEOUT.toNanos();
+    while (System.nanoTime() < deadlineNanos) {
+      for (By locator : locators) {
+        if (isDisplayed(locator)) {
+          return;
+        }
+      }
+      try {
+        Thread.sleep(200);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        break;
+      }
+    }
+    throw new AssertionError("Timed out waiting for any of " + Arrays.toString(locators));
+  }
+
+  private static boolean isDisplayed(By locator) {
+    List<WebElement> found = driver.findElements(locator);
+    return !found.isEmpty() && found.get(0).isDisplayed();
   }
 
   /** Waits for the given element to be visible, up to {@link #WAIT_TIMEOUT}. */
@@ -384,6 +432,19 @@ public abstract class AdminUiTestBase extends SolrCloudTestCase {
     return jetty
         .getSolrClient()
         .request(new GenericSolrRequest(SolrRequest.METHOD.GET, path, params));
+  }
+
+  /**
+   * The schema's metadata, read with {@code includeMetadata} and any extra params; empty when the
+   * schema has none.
+   */
+  protected static Map<?, ?> schemaMeta(String collection, SolrParams extra)
+      throws IOException, SolrServerException {
+    ModifiableSolrParams params = new ModifiableSolrParams(extra);
+    params.set("includeMetadata", true);
+    Map<?, ?> schema = (Map<?, ?>) adminApi("/" + collection + "/schema", params).get("schema");
+    Object meta = schema.get("meta");
+    return meta == null ? Map.of() : (Map<?, ?>) meta;
   }
 
   /**
@@ -461,6 +522,13 @@ public abstract class AdminUiTestBase extends SolrCloudTestCase {
           return Boolean.TRUE;
         },
         "typing '" + text + "'");
+  }
+
+  /** Returns the text of every element matching the selector, including hidden options. */
+  protected static List<String> optionTexts(String selector) {
+    return driver.findElements(By.cssSelector(selector)).stream()
+        .map(o -> o.getAttribute("textContent").trim())
+        .toList();
   }
 
   /** Waits until the element's rendered text contains the given substring, and returns it. */

@@ -22,18 +22,24 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.extensions.Extension;
 import io.swagger.v3.oas.annotations.extensions.ExtensionProperty;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.StreamingOutput;
 import java.io.IOException;
 import org.apache.solr.client.api.model.CommitsResponse;
+import org.apache.solr.client.api.model.FetchIndexRequestBody;
 import org.apache.solr.client.api.model.FileListResponse;
 import org.apache.solr.client.api.model.IndexVersionResponse;
 import org.apache.solr.client.api.model.ReplicationDetailsResponse;
-import org.apache.solr.client.api.model.RestoreStatusResponse;
+import org.apache.solr.client.api.model.ReplicationEnabledRequestBody;
+import org.apache.solr.client.api.model.ReplicationPollingRequestBody;
+import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.client.api.util.CoreApiParameters;
 
 @Path("/cores/{coreName}/replication")
@@ -51,14 +57,6 @@ public interface ReplicationApis {
           @QueryParam("follower")
           @DefaultValue("true")
           Boolean follower);
-
-  @GET
-  @CoreApiParameters
-  @Path("/restore/status")
-  @Operation(
-      summary = "Return the status of the most recent restore operation.",
-      tags = {"replication"})
-  RestoreStatusResponse fetchRestoreStatus();
 
   @GET
   @CoreApiParameters
@@ -87,9 +85,13 @@ public interface ReplicationApis {
           @QueryParam("generation")
           long gen);
 
+  // TODO: give this an explicit, unique operationId (e.g. "fetchReplicationFile"). It collides
+  // with ClusterFileStoreApis.fetchFile, so codegen suffixes it ("_1") and the generated SolrJ
+  // class is named ReplicationApi.FetchFile1. Renaming it changes that public class.
   @GET
   @CoreApiParameters
   @Operation(
+      operationId = "replication_fetchFile",
       summary = "Get a stream of a specific file path of a core",
       tags = {"replication"},
       extensions = {
@@ -124,4 +126,37 @@ public interface ReplicationApis {
       @Parameter(description = "The generation number of the index", required = false)
           @QueryParam("generation")
           Long gen);
+
+  @PUT
+  @CoreApiParameters
+  @Operation(
+      summary = "Enable or disable replication.",
+      tags = {"replication"})
+  SolrJerseyResponse setReplicationEnabled(
+      @RequestBody(required = true) ReplicationEnabledRequestBody requestBody);
+
+  @PUT
+  @CoreApiParameters
+  @Path("/polling")
+  @Operation(
+      summary = "Enable or disable polling of the leader by a follower.",
+      tags = {"replication"})
+  SolrJerseyResponse setReplicationPolling(
+      @RequestBody(required = true) ReplicationPollingRequestBody requestBody);
+
+  @POST
+  @CoreApiParameters
+  @Path("/fetch-index")
+  @Operation(
+      summary = "Start an asynchronous fetch of the index from the leader.",
+      tags = {"replication"})
+  SolrJerseyResponse fetchIndex(FetchIndexRequestBody requestBody) throws Exception;
+
+  @POST
+  @CoreApiParameters
+  @Path("/abort-fetch")
+  @Operation(
+      summary = "Abort an in-progress index fetch.",
+      tags = {"replication"})
+  SolrJerseyResponse abortFetch() throws Exception;
 }

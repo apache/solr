@@ -29,6 +29,7 @@
     <fieldType name="date" class="org.apache.solr.schema.DatePointField" docValues="false" omitNorms="true"
                positionIncrementGap="0"/>
     <fieldType name="intrange" class="solr.IntRangeField" numDimensions="1"/>
+    <fieldType name="knn_vector4" class="solr.DenseVectorField" vectorDimension="4" similarityFunction="euclidean"/>
     <fieldType name="text" class="solr.TextField">
         <analyzer>
             <tokenizer class="solr.StandardTokenizerFactory"/>
@@ -64,6 +65,8 @@
     <dynamicField name="*_ir_dv" type="intrange" indexed="true" docValues="true" stored="false"/>
     <dynamicField name="*_mv_ir" type="intrange" indexed="true" multiValued="true" stored="false"/>
     <dynamicField name="*_mv_ir_dv" type="intrange" indexed="true" multiValued="true" docValues="true" stored="false"/>
+
+    <dynamicField name="*_vec4" type="knn_vector4" indexed="true" stored="false"/>
 
   <uniqueKey>id</uniqueKey>
 </schema>

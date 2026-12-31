@@ -46,4 +46,31 @@ Term Information is loaded from single arbitrarily selected core from the collec
 Full xref:query-guide:faceting.adoc[Field Facet] query results are needed to see precise term counts across the entire collection.
 ====
 
-For programmatic access to the underlying information in this screen please reference the xref:luke-request-handler.adoc[].
+== Metadata
+
+The screen also shows the xref:fields.adoc#field-metadata[metadata] of the schema and of the selected field, dynamic field or field type.
+
+* The metadata of the selected item is shown in a *Metadata* table, below the flags, with one row per key; the title and description come first.
+A value that is a map is shown as a nested table.
+* A field that matches a dynamic field rule, such as `price_d` for `*_d`, shows the metadata of that dynamic field, with a link to it.
+* The schema's metadata is shown in a *Schema Metadata* table in the left column, above the unique key field.
+* Keys that Solr derives, such as `solr:role`, are shown in grey.
+They can't be edited; see xref:fields.adoc#keys-derived-by-solr[Keys Derived by Solr].
+* Hovering over a field, dynamic field or field type in the left column or in the pull-down menu shows its description.
+
+With a managed schema, you can also edit metadata:
+
+* *Add Field* and *Add Dynamic Field* have a *Show metadata* section with a description input and a box for other keys as a JSON object.
+* *Edit metadata*, under the *Metadata* or *Schema Metadata* table, opens the metadata as a JSON object.
+`{}` removes all of it.
+For a field that matches a dynamic field rule, edit the dynamic field instead.
+
+Saving replaces all the metadata of the item with what is in the editor.
+If the metadata was changed since the screen loaded it, for example from another browser tab, the screen doesn't save.
+It shows the current metadata instead, and you can load it into the editor or save yours anyway.
+
+To save, the screen reads the current definition and sends it back with the edited metadata.
+A change that someone else makes to the same definition between those two steps is overwritten.
+After saving, the screen says when the change needs no reindexing.
+
+For programmatic access to the underlying information in this screen please reference the xref:luke-request-handler.adoc[] and the xref:schema-api.adoc[].

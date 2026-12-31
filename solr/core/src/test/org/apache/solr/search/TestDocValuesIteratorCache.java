@@ -94,7 +94,7 @@ public class TestDocValuesIteratorCache extends SolrTestCaseJ4 {
         for (int i = DOC_COUNT * 10; i >= 0; i--) {
           int checkId = r.nextInt(DOC_COUNT);
           doc.clear();
-          docFetcher.decorateDocValueFields(doc, checkId, getFields, dvIterCache);
+          docFetcher.decorateWithDocValueFields(doc, checkId, getFields, dvIterCache);
           String[] expected = expectVals[checkId];
           if (expected == null) {
             assertTrue(doc.isEmpty());

@@ -20,7 +20,9 @@ import io.prometheus.metrics.model.snapshots.MetricSnapshot;
 import io.prometheus.metrics.model.snapshots.MetricSnapshots;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.StreamingOutput;
+import jakarta.ws.rs.core.Variant;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.invoke.MethodHandles;
@@ -31,9 +33,7 @@ import java.util.Set;
 import java.util.SortedMap;
 import org.apache.solr.client.api.endpoint.MetricsApi;
 import org.apache.solr.common.SolrException;
-import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
-import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.handler.admin.MetricsHandler;
 import org.apache.solr.jersey.PermissionName;
@@ -44,6 +44,7 @@ import org.apache.solr.response.PrometheusResponseWriter;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.security.PermissionNameProvider;
 import org.apache.solr.util.stats.MetricUtils;
+import org.glassfish.jersey.server.ExtendedUriInfo;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -55,6 +56,7 @@ import org.slf4j.LoggerFactory;
 public class GetMetrics extends AdminAPIBase implements MetricsApi {
 
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
+  private static final String OPEN_METRICS_SUBTYPE = "openmetrics-text";
 
   private final SolrMetricManager metricManager;
   private final boolean enabled;
@@ -97,7 +99,7 @@ public class GetMetrics extends AdminAPIBase implements MetricsApi {
 
     solrQueryRequest.setParams(params);
 
-    validateRequest(acceptHeader);
+    validateRequest();
 
     if (proxyToNodes()) {
       return null;
@@ -110,7 +112,7 @@ public class GetMetrics extends AdminAPIBase implements MetricsApi {
     return doGetMetrics(metricNames, labelFilters);
   }
 
-  private void validateRequest(String acceptHeader) {
+  private void validateRequest() {
     if (!enabled) {
       throw new SolrException(
           SolrException.ErrorCode.INVALID_STATE, "Metrics collection is disabled");
@@ -119,20 +121,6 @@ public class GetMetrics extends AdminAPIBase implements MetricsApi {
     if (metricManager == null) {
       throw new SolrException(
           SolrException.ErrorCode.INVALID_STATE, "SolrMetricManager instance not initialized");
-    }
-
-    // Should handle 'Accept' header only, but a lot of code still expects 'wt'.
-    if (acceptHeader == null) {
-      solrQueryRequest.setParams(
-          SolrParams.wrapDefaults(
-              solrQueryRequest.getParams(),
-              SolrParams.of(CommonParams.WT, MetricUtils.PROMETHEUS_METRICS_WT)));
-    } else if (!PrometheusResponseWriter.CONTENT_TYPE_PROMETHEUS.equals(acceptHeader)
-        && !PrometheusResponseWriter.CONTENT_TYPE_OPEN_METRICS.equals(acceptHeader)) {
-      throw new SolrException(
-          SolrException.ErrorCode.BAD_REQUEST,
-          "Only Prometheus and OpenMetrics metric formats supported. Unsupported format requested: "
-              + acceptHeader);
     }
   }
 
@@ -172,13 +160,30 @@ public class GetMetrics extends AdminAPIBase implements MetricsApi {
   }
 
   private StreamingOutput writeMetricSnapshots(MetricSnapshots snapshots) {
+    final boolean openMetrics = negotiatesOpenMetrics();
     return new StreamingOutput() {
       @Override
       public void write(OutputStream output) throws IOException, WebApplicationException {
         PrometheusResponseWriter writer = new PrometheusResponseWriter();
-        writer.writeMetricSnapshots(output, solrQueryRequest, snapshots);
+        writer.writeMetricSnapshots(output, openMetrics, snapshots);
         output.flush();
       }
     };
+  }
+
+  /**
+   * Negotiates 'Accept' against this endpoint's {@code Produces} types, as Jersey does for the
+   * response content-type, so the body format always matches that header.
+   */
+  private boolean negotiatesOpenMetrics() {
+    if (!(containerRequestContext.getUriInfo() instanceof ExtendedUriInfo uriInfo)) {
+      return false;
+    }
+    final List<Variant> variants =
+        Variant.mediaTypes(
+                uriInfo.getMatchedResourceMethod().getProducedTypes().toArray(new MediaType[0]))
+            .build();
+    final Variant selected = containerRequestContext.getRequest().selectVariant(variants);
+    return selected != null && OPEN_METRICS_SUBTYPE.equals(selected.getMediaType().getSubtype());
   }
 }

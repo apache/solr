@@ -1,0 +1,11 @@
+title: >
+  When INSTALLSHARDDATA succeeds on only some leader-eligible replicas, the failed replicas are now
+  reliably put into recovery; previously an out-of-date view of the shard terms could silently skip it.
+type: fixed
+authors:
+  - name: Nick Shanin
+    nick: nick-boss-tech
+  - name: Eric Pugh
+links:
+  - name: SOLR-18748
+    url: https://issues.apache.org/jira/browse/SOLR-18748

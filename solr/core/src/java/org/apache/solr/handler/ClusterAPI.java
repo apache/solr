@@ -61,20 +61,6 @@ public class ClusterAPI {
     this.configSetsHandler = configSetsHandler;
   }
 
-  @EndPoint(method = GET, path = "/cluster/node-roles", permission = COLL_READ_PERM)
-  public void roles(SolrQueryRequest req, SolrQueryResponse rsp) throws Exception {
-    rsp.add(
-        "node-roles",
-        readRecursive(
-            ZkStateReader.NODE_ROLES,
-            collectionsHandler
-                .getCoreContainer()
-                .getZkController()
-                .getSolrCloudManager()
-                .getDistribStateManager(),
-            3));
-  }
-
   Object readRecursive(String path, DistribStateManager zk, int depth) {
     if (depth == 0) return null;
     Map<String, Object> result;
@@ -141,15 +127,6 @@ public class ClusterAPI {
     for (String role : ret.keySet()) {
       rsp.add(role, ret.get(role));
     }
-  }
-
-  @EndPoint(method = GET, path = "/cluster/node-roles/supported", permission = COLL_READ_PERM)
-  public void supportedRoles(SolrQueryRequest req, SolrQueryResponse rsp) throws Exception {
-    Map<String, Object> roleModesSupportedMap = new HashMap<>();
-    for (NodeRoles.Role role : NodeRoles.Role.values()) {
-      roleModesSupportedMap.put(role.toString(), Map.of("modes", role.supportedModes()));
-    }
-    rsp.add("supported-roles", roleModesSupportedMap);
   }
 
   @EndPoint(

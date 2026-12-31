@@ -30,6 +30,7 @@ import org.apache.solr.common.cloud.ZkNodeProps;
 import org.apache.solr.common.params.CollectionParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.handler.admin.CollectionsHandler;
 import org.apache.solr.handler.admin.api.CreateCollection;
 
@@ -77,7 +78,7 @@ abstract class AliasCmd implements CollApiCmds.CollectionApiCommand {
     CreateCollection.populateDefaultsIfNecessary(ccc.getCoreContainer(), createReqBody);
     final ZkNodeProps createMessage = CreateCollection.createRemoteMessage(createReqBody);
 
-    NamedList<Object> results = new NamedList<>();
+    NamedList<Object> results = new SimpleOrderedMap<>();
     try {
       // Since we are running in the Overseer here, send the message directly to the Overseer
       // CreateCollectionCmd.

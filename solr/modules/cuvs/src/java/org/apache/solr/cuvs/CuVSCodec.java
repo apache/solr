@@ -64,6 +64,9 @@ public class CuVSCodec extends FilterCodec {
           if (fieldType instanceof DenseVectorField vectorType) {
             String knnAlgorithm = vectorType.getKnnAlgorithm();
             if (DenseVectorField.CAGRA_HNSW_ALGORITHM.equals(knnAlgorithm)) {
+              if (!schemaField.indexed() && schemaField.useRawVectorsAsStored()) {
+                return fallbackCodec.getKnnVectorsFormatForField(field);
+              }
 
               int cuvsWriterThreads = vectorType.getCuvsWriterThreads();
               int cuvsIntGraphDegree = vectorType.getCuvsIntGraphDegree();

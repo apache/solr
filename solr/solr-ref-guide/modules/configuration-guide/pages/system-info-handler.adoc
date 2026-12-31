@@ -208,7 +208,7 @@ curl 'http://localhost:8983/api/node/system'
     },
     "jmx": {
       "classpath": "start.jar",
-      "startTime": 1771355675708,
+      "startTime": "2026-02-17T19:14:35.708Z",
       "upTimeMS": 1695023,
       "commandLineArgs": [
         "-Xms512m",

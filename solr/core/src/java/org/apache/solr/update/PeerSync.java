@@ -811,10 +811,12 @@ public class PeerSync implements SolrMetricProducer {
           break;
         }
 
-        // stop when the entries get old enough that reorders may lead us to see updates we don't
+        // skip the entries that are old enough that reorders may lead us to see updates we don't
         // need
-        if (!completeList && Math.abs(otherVersions.get(otherUpdatesIndex)) < ourLowThreshold)
-          break;
+        if (!completeList && Math.abs(otherVersions.get(otherUpdatesIndex)) < ourLowThreshold) {
+          otherUpdatesIndex--;
+          continue;
+        }
 
         if (ourUpdates.get(ourUpdatesIndex).longValue()
             == otherVersions.get(otherUpdatesIndex).longValue()) {

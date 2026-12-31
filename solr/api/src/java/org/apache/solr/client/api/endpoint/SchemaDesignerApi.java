@@ -156,6 +156,42 @@ public interface SchemaDesignerApi {
           SchemaDesignerUpdateRequestBody requestBody)
       throws Exception;
 
+  @DELETE
+  @Path("/{configSet}/fields/{fieldName}")
+  @Operation(
+      operationId = "schemaDesigner_deleteField",
+      summary = "Delete a field, and any copy fields from it, from the schema being designed.",
+      tags = {"schema-designer"})
+  SchemaDesignerResponse deleteField(
+      @PathParam("configSet") String configSet,
+      @PathParam("fieldName") String fieldName,
+      @QueryParam("schemaVersion") Integer schemaVersion)
+      throws Exception;
+
+  @DELETE
+  @Path("/{configSet}/dynamicfields/{dynamicFieldName}")
+  @Operation(
+      operationId = "schemaDesigner_deleteDynamicField",
+      summary = "Delete a dynamic field from the schema being designed.",
+      tags = {"schema-designer"})
+  SchemaDesignerResponse deleteDynamicField(
+      @PathParam("configSet") String configSet,
+      @PathParam("dynamicFieldName") String dynamicFieldName,
+      @QueryParam("schemaVersion") Integer schemaVersion)
+      throws Exception;
+
+  @DELETE
+  @Path("/{configSet}/fieldtypes/{fieldTypeName}")
+  @Operation(
+      operationId = "schemaDesigner_deleteFieldType",
+      summary = "Delete a field type that no field uses from the schema being designed.",
+      tags = {"schema-designer"})
+  SchemaDesignerResponse deleteFieldType(
+      @PathParam("configSet") String configSet,
+      @PathParam("fieldTypeName") String fieldTypeName,
+      @QueryParam("schemaVersion") Integer schemaVersion)
+      throws Exception;
+
   @PUT
   @Path("/{configSet}/publish")
   @Operation(
@@ -201,6 +237,10 @@ public interface SchemaDesignerApi {
       @QueryParam("enableNestedDocs") Boolean enableNestedDocs)
       throws Exception;
 
+  // TODO: give this an explicit, unique operationId (e.g. "querySchemaDesigner") so that
+  // SelectApi.query can keep the "query" operationId. Today SelectApi.query is the one suffixed
+  // ("_1"), making its generated SolrJ class QueryingApi.Query1. Renaming changes the public
+  // SchemaDesignerApi.Query and QueryingApi.Query1 classes.
   @GET
   @Path("/{configSet}/query")
   @Operation(

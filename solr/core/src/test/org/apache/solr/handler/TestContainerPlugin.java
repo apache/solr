@@ -22,13 +22,16 @@ import static org.apache.solr.filestore.TestDistribFileStore.readFile;
 import static org.apache.solr.filestore.TestDistribFileStore.uploadKey;
 import static org.hamcrest.Matchers.containsString;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Phaser;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -41,8 +44,8 @@ import org.apache.solr.api.EndPoint;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
+import org.apache.solr.client.solrj.request.PackageApi;
 import org.apache.solr.client.solrj.request.V2Request;
-import org.apache.solr.client.solrj.request.beans.PackagePayload;
 import org.apache.solr.client.solrj.request.beans.PluginMeta;
 import org.apache.solr.client.solrj.response.V2Response;
 import org.apache.solr.cloud.ClusterSingleton;
@@ -57,10 +60,9 @@ import org.apache.solr.embedded.JettySolrRunner;
 import org.apache.solr.filestore.ClusterFileStore;
 import org.apache.solr.filestore.TestDistribFileStore;
 import org.apache.solr.filestore.TestDistribFileStore.Fetcher;
-import org.apache.solr.pkg.PackageAPI;
 import org.apache.solr.pkg.PackageListeners;
+import org.apache.solr.pkg.PackageStore;
 import org.apache.solr.pkg.SolrPackageLoader;
-import org.apache.solr.pkg.TestPackages;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.security.PermissionNameProvider;
@@ -92,7 +94,7 @@ public class TestContainerPlugin extends SolrCloudTestCase {
     }
 
     @Override
-    public Map<String, PackageAPI.PkgVersion> packageDetails() {
+    public Map<String, PackageStore.PkgVersion> packageDetails() {
       return null; // only used to print meta information
     }
 
@@ -290,12 +292,12 @@ public class TestContainerPlugin extends SolrCloudTestCase {
 
     byte[] derFile = readFile("cryptokeys/pub_key512.der");
     uploadKey(derFile, ClusterFileStore.KEYS_DIR + "/pub_key512.der", cluster);
-    TestPackages.postFileAndWait(
+    TestDistribFileStore.postFileAndWait(
         cluster,
         "runtimecode/containerplugin.v.1.jar.bin",
         FILE1,
         "pmrmWCDafdNpYle2rueAGnU2J6NYlcAey9mkZYbqh+5RdYo2Ln+llLF9voyRj+DDivK9GV1XdtKvD9rgCxlD7Q==");
-    TestPackages.postFileAndWait(
+    TestDistribFileStore.postFileAndWait(
         cluster,
         "runtimecode/containerplugin.v.2.jar.bin",
         FILE2,
@@ -304,34 +306,23 @@ public class TestContainerPlugin extends SolrCloudTestCase {
     // We have two versions of the plugin in 2 different jar files. they are already uploaded to
     // the package store
     listener.reset();
-    PackagePayload.AddVersion add = new PackagePayload.AddVersion();
-    add.version = "1.0";
-    add.pkg = "mypkg";
-    add.files = List.of(FILE1);
-    V2Request addPkgVersionReq =
-        new V2Request.Builder("/cluster/package")
-            .forceV2(forceV2)
-            .POST()
-            .withPayload(Map.of("add", add))
-            .build();
+    PackageApi.AddPackageVersion addPkgVersionReq = new PackageApi.AddPackageVersion("mypkg");
+    addPkgVersionReq.setVersion("1.0");
+    addPkgVersionReq.setFiles(List.of(FILE1));
     addPkgVersionReq.process(cluster.getSolrClient());
     assertTrue(
         "core package listeners did not notify",
         listener.waitFor(cluster.getJettySolrRunners().size()));
 
     waitForAllNodesToSync(
-        "/cluster/package",
-        Map.of(
-            ":result:packages:mypkg[0]:version",
-            "1.0",
-            ":result:packages:mypkg[0]:files[0]",
-            FILE1));
+        "/cluster/packages",
+        Map.of(":packages:mypkg[0]:version", "1.0", ":packages:mypkg[0]:files[0]", FILE1));
 
     // Now let's create a plugin using v1 jar file
     PluginMeta plugin = new PluginMeta();
     plugin.name = "myplugin";
     plugin.klass = "mypkg:org.apache.solr.handler.MyPlugin";
-    plugin.version = add.version;
+    plugin.version = "1.0";
     final V2Request addPluginReq = postPlugin(Map.of("add", plugin));
     addPluginReq.process(cluster.getSolrClient());
     version = phaser.awaitAdvanceInterruptibly(version, 10, TimeUnit.SECONDS);
@@ -347,12 +338,12 @@ public class TestContainerPlugin extends SolrCloudTestCase {
     TestDistribFileStore.assertResponseValues(invokePlugin, Map.of("/myplugin.version", "1.0"));
 
     // now let's upload the jar file for version 2.0 of the plugin
-    add.version = "2.0";
-    add.files = List.of(FILE2);
+    addPkgVersionReq.setVersion("2.0");
+    addPkgVersionReq.setFiles(List.of(FILE2));
     addPkgVersionReq.process(cluster.getSolrClient());
 
     // here the plugin version is updated
-    plugin.version = add.version;
+    plugin.version = "2.0";
     postPlugin(Map.of("update", plugin)).process(cluster.getSolrClient());
     version = phaser.awaitAdvanceInterruptibly(version, 10, TimeUnit.SECONDS);
 
@@ -401,6 +392,52 @@ public class TestContainerPlugin extends SolrCloudTestCase {
     assertEquals(
         ConfigurablePluginWithValidation.class.getName(),
         response._getStr("/plugin/validatableplugin/class"));
+  }
+
+  @Test
+  public void testCloseablePluginInstancesAreClosed() throws Exception {
+    int version = phaser.getPhase();
+    int nodes = cluster.getJettySolrRunners().size();
+    ClosablePlugin.OPEN.clear();
+
+    CConfig cfg = new CConfig();
+    cfg.strVal = "v1";
+    PluginMeta plugin = new PluginMeta();
+    plugin.name = "closeable";
+    plugin.klass = ClosablePlugin.class.getName();
+    plugin.config = cfg;
+
+    // add: only the instance installed on each node stays open; the validation one is closed
+    postPlugin(Map.of("add", plugin)).process(cluster.getSolrClient());
+    version = phaser.awaitAdvanceInterruptibly(version, 10, TimeUnit.SECONDS);
+    assertOpenInstances(nodes, "v1");
+
+    // update: every superseded instance is closed
+    cfg.strVal = "v2";
+    postPlugin(Map.of("update", plugin)).process(cluster.getSolrClient());
+    version = phaser.awaitAdvanceInterruptibly(version, 10, TimeUnit.SECONDS);
+    assertOpenInstances(nodes, "v2");
+
+    // no-op update and rejected update are validated but never installed
+    postPlugin(Map.of("update", plugin)).process(cluster.getSolrClient());
+    assertOpenInstances(nodes, "v2");
+    PluginMeta unknown = plugin.copy();
+    unknown.name = "no-such-plugin";
+    expectError(postPlugin(Map.of("update", unknown)), "No such plugin: no-such-plugin");
+    assertOpenInstances(nodes, "v2");
+
+    // remove: the installed instances are closed
+    postPlugin("{remove : closeable}").process(cluster.getSolrClient());
+    phaser.awaitAdvanceInterruptibly(version, 10, TimeUnit.SECONDS);
+    assertOpenInstances(0, null);
+  }
+
+  private static void assertOpenInstances(int expected, String strVal) {
+    assertEquals(
+        "open plugin instances: " + ClosablePlugin.OPEN, expected, ClosablePlugin.OPEN.size());
+    for (ClosablePlugin p : ClosablePlugin.OPEN) {
+      assertEquals(strVal, p.cfg.strVal);
+    }
   }
 
   public static class CC1 extends CC {}
@@ -472,6 +509,27 @@ public class TestContainerPlugin extends SolrCloudTestCase {
 
     @Override
     public void configure(CConfig cfg) {}
+  }
+
+  public static class ClosablePlugin implements ConfigurablePlugin<CConfig>, Closeable {
+    static final Set<ClosablePlugin> OPEN = ConcurrentHashMap.newKeySet();
+    CConfig cfg;
+
+    @Override
+    public void configure(CConfig cfg) {
+      this.cfg = cfg;
+      OPEN.add(this);
+    }
+
+    @Override
+    public void close() {
+      OPEN.remove(this);
+    }
+
+    @Override
+    public String toString() {
+      return "ClosablePlugin{" + (cfg == null ? null : cfg.strVal) + "}";
+    }
   }
 
   public static class C5 implements ResourceLoaderAware {

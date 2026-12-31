@@ -73,7 +73,7 @@ then
   REPO="$BASEDIR"/lib
 fi
 
-CLASSPATH=$CLASSPATH_PREFIX:"$BASEDIR/conf":"$REPO/*":"$BASEDIR/../server/solr-webapp/webapp/WEB-INF/lib/*":"$BASEDIR/../server/lib/ext/*":"$BASEDIR/../server/lib/*":"$BASEDIR/../modules/cross-dc/lib/*"
+CLASSPATH=$CLASSPATH_PREFIX:"$BASEDIR/conf":"$REPO/*":"$BASEDIR/../server/solr-webapp/webapp/WEB-INF/lib/*":"$BASEDIR/../server/lib/ext/*":"$BASEDIR/../server/lib/*":"$BASEDIR/../modules/cross-dc/lib/*":"$BASEDIR/../modules/opentelemetry/lib/*"
 
 # Memory settings
 JAVA_MEM_OPTS=

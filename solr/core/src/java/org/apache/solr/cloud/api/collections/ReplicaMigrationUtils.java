@@ -23,7 +23,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -38,6 +37,7 @@ import org.apache.solr.common.params.CollectionParams;
 import org.apache.solr.common.params.CommonAdminParams;
 import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.zookeeper.KeeperException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -111,7 +111,7 @@ public class ReplicaMigrationUtils {
               // this method has its own watcher/latch below, conditioned on waitForFinalState;
               // don't let AddReplicaCmd's own wait run (and block on) first.
               .plus(CommonAdminParams.WAIT_FOR_FINAL_STATE, "false");
-      NamedList<Object> nl = new NamedList<>();
+      NamedList<Object> nl = new SimpleOrderedMap<>();
       final ZkNodeProps addedReplica =
           new AddReplicaCmd(ccc)
               .addReplica(
@@ -122,20 +122,19 @@ public class ReplicaMigrationUtils {
                   nl,
                   () -> {
                     countDownLatch.countDown();
-                    if (nl.get("failure") != null) {
-                      String errorString =
-                          String.format(
-                              Locale.ROOT,
-                              "Failed to create replica for collection=%s shard=%s on node=%s",
-                              sourceCollection,
-                              sourceReplica.getShard(),
-                              targetNode);
-                      log.warn(errorString);
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> addFailure = (Map<String, Object>) nl.get("failure");
+                    if (addFailure != null) {
+                      log.warn(
+                          "Failed to create replica for collection={} shard={} on node={}",
+                          sourceCollection,
+                          sourceReplica.getShard(),
+                          targetNode);
                       // one replica creation failed. Make the best attempt to
                       // delete all the replicas created so far in the target
                       // and exit
                       synchronized (results) {
-                        results.add("failure", errorString);
+                        CollectionHandlingUtils.failureMap(results).putAll(addFailure);
                         anyOneFailed.set(true);
                       }
                     } else {
@@ -210,7 +209,7 @@ public class ReplicaMigrationUtils {
       SolrCloseableLatch cleanupLatch =
           new SolrCloseableLatch(createdReplicas.size(), ccc.getCloseableToLatchOn());
       for (ZkNodeProps createdReplica : createdReplicas) {
-        NamedList<Object> deleteResult = new NamedList<>();
+        NamedList<Object> deleteResult = new SimpleOrderedMap<>();
         try {
           new DeleteReplicaCmd(ccc)
               .deleteReplica(
@@ -221,11 +220,12 @@ public class ReplicaMigrationUtils {
                   deleteResult,
                   () -> {
                     cleanupLatch.countDown();
-                    if (deleteResult.get("failure") != null) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> deleteFailure =
+                        (Map<String, Object>) deleteResult.get("failure");
+                    if (deleteFailure != null) {
                       synchronized (results) {
-                        results.add(
-                            "failure",
-                            "Could not cleanup, because of : " + deleteResult.get("failure"));
+                        CollectionHandlingUtils.failureMap(results).putAll(deleteFailure);
                       }
                     }
                   });
@@ -266,7 +266,7 @@ public class ReplicaMigrationUtils {
           coll,
           shard,
           node);
-      NamedList<Object> deleteResult = new NamedList<>();
+      NamedList<Object> deleteResult = new SimpleOrderedMap<>();
       try {
         ZkNodeProps cmdMessage = sourceReplica.toFullProps();
         new DeleteReplicaCmd(ccc)
@@ -278,16 +278,17 @@ public class ReplicaMigrationUtils {
                 deleteResult,
                 () -> {
                   cleanupLatch.countDown();
-                  if (deleteResult.get("failure") != null) {
+                  @SuppressWarnings("unchecked")
+                  Map<String, Object> deleteFailure =
+                      (Map<String, Object>) deleteResult.get("failure");
+                  if (deleteFailure != null) {
+                    log.warn(
+                        "Failed to delete replica for collection={} shard={} on node={}",
+                        coll,
+                        shard,
+                        node);
                     synchronized (results) {
-                      results.add(
-                          "failure",
-                          String.format(
-                              Locale.ROOT,
-                              "Failed to delete replica for collection=%s shard=%s on node=%s",
-                              coll,
-                              shard,
-                              node));
+                      CollectionHandlingUtils.failureMap(results).putAll(deleteFailure);
                     }
                   }
                 });

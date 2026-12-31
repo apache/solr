@@ -53,10 +53,13 @@ import org.apache.solr.common.params.SolrParams;
  * allows order to be easily preserved in various clients (i.e. not a straight map). If access by
  * key is more important for serialization, see {@link SimpleOrderedMap}, or simply use a regular
  * {@link Map}
+ *
+ * <p>This class is sealed: {@link SimpleOrderedMap} is its only direct subclass.
  */
 @SuppressWarnings({"unchecked", "rawtypes"})
-public class NamedList<T>
-    implements Cloneable, Serializable, Iterable<Map.Entry<String, T>>, MapWriter {
+public sealed class NamedList<T>
+    implements Cloneable, Serializable, Iterable<Map.Entry<String, T>>, MapWriter
+    permits SimpleOrderedMap {
 
   private static final long serialVersionUID = 1957981902839867821L;
   protected final List<Object> nvPairs;
@@ -204,10 +207,10 @@ public class NamedList<T>
    * @return the value at the index removed
    */
   public T remove(int idx) {
-    int index = (idx << 1);
-    nvPairs.remove(index);
-    @SuppressWarnings("unchecked")
-    T result = (T) nvPairs.remove(index); // same index, as things shifted in previous remove
+    int index = idx << 1;
+    T result = (T) nvPairs.get(index + 1);
+    // remove name/value pair with a single shift
+    nvPairs.subList(index, index + 2).clear();
     return result;
   }
 
@@ -312,29 +315,34 @@ public class NamedList<T>
   }
 
   public NamedList<T> getImmutableCopy() {
-    NamedList<T> copy = clone();
-    return new NamedList<>(Collections.unmodifiableList(copy.nvPairs));
+    return new NamedList<>(immutablePairs());
+  }
+
+  /** A read-only copy of the pairs; nulls are allowed, so this cannot use {@link List#copyOf}. */
+  List<Object> immutablePairs() {
+    return Collections.unmodifiableList(Arrays.asList(nvPairs.toArray()));
   }
 
   @SuppressWarnings("rawtypes")
   public Map asMap(int maxDepth) {
-    LinkedHashMap result = new LinkedHashMap<>();
+    LinkedHashMap result = CollectionUtil.newLinkedHashMap(size());
     for (int i = 0; i < size(); i++) {
       Object val = getVal(i);
       if (val instanceof NamedList && maxDepth > 0) {
         // the maxDepth check is to avoid stack overflow due to infinite recursion
         val = ((NamedList) val).asMap(maxDepth - 1);
       }
-      Object old = result.put(getName(i), val);
+      String name = getName(i);
+      Object old = result.put(name, val);
       if (old != null) {
         if (old instanceof List list) {
           list.add(val);
-          result.put(getName(i), old);
+          result.put(name, old);
         } else {
           ArrayList l = new ArrayList<>();
           l.add(old);
           l.add(val);
-          result.put(getName(i), l);
+          result.put(name, l);
         }
       }
     }
@@ -347,7 +355,7 @@ public class NamedList<T>
    * retained as such in arrays/lists but otherwise will NPE.
    */
   public SolrParams toSolrParams() {
-    HashMap<String, String[]> map = new HashMap<>();
+    HashMap<String, String[]> map = CollectionUtil.newHashMap(size());
     for (int i = 0; i < this.size(); i++) {
       String name = this.getName(i);
       Object val = this.getVal(i);
