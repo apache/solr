@@ -259,6 +259,18 @@ public class JaxRsCoreAuthorizationTest extends SolrCloudTestCase {
   }
 
   @Test
+  public void testConditionalHeadersUnderConfiguredLocale() throws Exception {
+    for (String suffix : List.of("/config", "/config/overlay")) {
+      String path = "/api/collections/allowed" + suffix + "?wt=json&authProbe=yes";
+      for (String method : List.of("GET", "HEAD")) {
+        assertEquals(304, request(path, "admin", method, HttpHeader.IF_NONE_MATCH, "*").getStatus());
+        assertEquals(412, request(path, "admin", method, HttpHeader.IF_MATCH, "\"old\"").getStatus());
+        assertEquals(403, request(path, "reader", method, HttpHeader.IF_NONE_MATCH, "*").getStatus());
+      }
+    }
+  }
+
+  @Test
   public void testCacheHeadersAndConditionalAuthorization() throws Exception {
     for (String collection : List.of("allowed", "never")) {
       String path = "/api/collections/" + collection + "/config/overlay";

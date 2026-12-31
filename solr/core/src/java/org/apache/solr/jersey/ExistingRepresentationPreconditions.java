@@ -18,6 +18,7 @@
 package org.apache.solr.jersey;
 
 import jakarta.annotation.Priority;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.ws.rs.Priorities;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerRequestFilter;
@@ -48,12 +49,16 @@ public class ExistingRepresentationPreconditions implements ContainerRequestFilt
     SolrConfig.HttpCachingConfig caching =
         solrRequest.getCore().getSolrConfig().getHttpCachingConfig();
 
-    String ifMatch = request.getHeaderString(HttpHeaders.IF_MATCH);
+    // Read from the servlet request: Jersey's case-insensitive header map can use the default
+    // locale when hashing header names, making lookups fail in locales such as Azerbaijani.
+    HttpServletRequest servletRequest =
+        (HttpServletRequest) request.getProperty(RequestContextKeys.HTTP_SERVLET_REQ);
+    String ifMatch = servletRequest.getHeader(HttpHeaders.IF_MATCH);
     if (ifMatch != null && !"*".equals(ifMatch.trim())) {
       request.abortWith(Response.status(Response.Status.PRECONDITION_FAILED).build());
       return;
     }
-    String ifNoneMatch = request.getHeaderString(HttpHeaders.IF_NONE_MATCH);
+    String ifNoneMatch = servletRequest.getHeader(HttpHeaders.IF_NONE_MATCH);
     if (!caching.isNever304() && ifNoneMatch != null && "*".equals(ifNoneMatch.trim())) {
       request.abortWith(Response.notModified().build());
     }
