@@ -78,8 +78,7 @@ import org.slf4j.LoggerFactory;
  *       how many the a-priori from-edge check dropped before any column was opened ({@code
  *       cellsEmpty} of them because the pair maps no from doc at all, the rest because the query's
  *       from matches miss the pair's from-range), and how loose the resulting approximation is.
- *       Emitted from {@link #get}, with {@code mode=eager} when every column is drained up front
- *       instead of confirmed lazily.
+ *       Emitted from {@link #get} when the lazy approximation is ready.
  *   <li>{@code evt=drain} -- one join column was read through during confirmation, and whether that
  *       read confirmed the doc under test (an early exit) or not.
  *   <li>{@code evt=done} -- confirmation reached a terminal state for this context: every column
@@ -162,7 +161,7 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
   private int leafsPassed;
 
   /** from-docs walked while draining, i.e. the column reads laziness is trying to avoid */
-  private long fromDocsWalked;
+  long fromDocsWalked;
 
   /**
    * cells whose column was reaped from under this query and had to be rebuilt ({@link
@@ -719,42 +718,11 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
   }
 
   /**
-   * Drains every cell through into an exact bitset of this segment's matches, one column after
-   * another. Used when nothing will thin the approximation, so {@link LazyConfirmationIterator}
-   * would end up confirming every doc of it anyway -- at a searcher acquire and a refresh per miss.
-   */
-  private FixedBitSet drainAll() throws IOException {
-    FixedBitSet matched = new FixedBitSet(toContext.reader().maxDoc());
-    IndexSearcher freshSearcher = joinIndex.acquire();
-    try {
-      TaskRefreshResult refreshed = refreshJoinTasksReferences(freshSearcher);
-      for (Entry<LeafJoin, JoinColumnModel> entry : refreshed.justWritten) {
-        entry.getKey().bind(entry.getValue());
-      }
-      for (LeafJoin cell : new ArrayList<>(leafJoins)) {
-        // no doc is under confirmation: -1 keeps every to-doc and never exits early
-        DrainOutcome outcome = cell.dumpMatchesInto(matched, 0, -1);
-        assert outcome == DrainOutcome.EXHAUSTED;
-        fromDocsWalked += cell.lastDrainWalked();
-        dropJoinLeaf(cell);
-        leafsDrained++;
-        logDrain(cell, false, matched);
-      }
-    } catch (ExecutionException | InterruptedException e) {
-      throw new RuntimeException(e);
-    } finally {
-      joinIndex.release(freshSearcher);
-    }
-    return matched;
-  }
-
-  /**
    * Reports how this context was set up, once. {@code approxCard} is the real size of the
    * approximation (the union of the surviving pairs' to-ranges), while {@code approxSpanSum} adds
    * those ranges up with their overlaps counted twice; the two together say how much the
    * single-range-per-column approximation actually narrows the segment, which is what bounds every
-   * saving the confirmation phase can make. {@code mode} is {@code lazy} or {@code eager}, see
-   * {@link #get}; an eager context builds no approximation, so its {@code approxCard} is 0.
+   * saving the confirmation phase can make.
    */
   private void logContextSetUp(String mode) {
     if (!JoinIndexUtils.diagnosticsEnabled(log)) {
@@ -1106,24 +1074,9 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
     return leafJoins.isEmpty();
   }
 
-  /**
-   * With a {@code leadCost} of {@link Long#MAX_VALUE} nothing leads this clause, so every doc of
-   * the approximation would be confirmed anyway: the columns are drained eagerly into an exact,
-   * single-phase iterator. Otherwise the approximation is handed out and each doc a leading clause
-   * lands on is confirmed lazily.
-   */
   @Override
   public Scorer get(long leadCost) throws IOException {
     assert !isEmpty();
-    if (leadCost == Long.MAX_VALUE) {
-      logContextSetUp("eager");
-      FixedBitSet matched = drainAll();
-      logConfirmationDone("eager");
-      int card = matched.cardinality();
-      DocIdSetIterator exact =
-          card == 0 ? DocIdSetIterator.empty() : new BitSetIterator(matched, card);
-      return new ConstantScoreScorer(boost, scoreMode, exact);
-    }
     setUpLazyConfirmation();
     logContextSetUp("lazy");
     BitSetIterator approximation = new BitSetIterator(falsePositiveToDocsBits, matchedToDocsCount);

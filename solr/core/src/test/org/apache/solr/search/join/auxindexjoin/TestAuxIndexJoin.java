@@ -17,6 +17,7 @@
 package org.apache.solr.search.join.auxindexjoin;
 
 import static org.apache.lucene.search.ScoreMode.COMPLETE_NO_SCORES;
+import static org.apache.lucene.search.ScoreMode.TOP_SCORES;
 
 import com.carrotsearch.randomizedtesting.generators.RandomPicks;
 import java.io.Closeable;
@@ -53,6 +54,9 @@ import org.apache.lucene.search.Scorer;
 import org.apache.lucene.search.ScorerSupplier;
 import org.apache.lucene.search.TermQuery;
 import org.apache.lucene.search.TopDocs;
+import org.apache.lucene.search.TopScoreDocCollector;
+import org.apache.lucene.search.TopScoreDocCollectorManager;
+import org.apache.lucene.search.TotalHits;
 import org.apache.lucene.search.TwoPhaseIterator;
 import org.apache.lucene.search.Weight;
 import org.apache.lucene.search.join.JoinUtil;
@@ -555,6 +559,69 @@ public class TestAuxIndexJoin extends SolrTestCase {
         assertEquals(5, approximation.nextDoc());
         assertTrue(twoPhase.matches());
         assertEquals(DocIdSetIterator.NO_MORE_DOCS, approximation.nextDoc());
+      }
+    }
+  }
+
+  public void testStandaloneJoinStopsConfirmingWhenScoresAreNotCompetitive() throws Exception {
+    try (Directory parentsDir = newDirectory();
+        Directory childrenDir = newDirectory();
+        IndexWriter parentsWriter =
+            new IndexWriter(
+                parentsDir,
+                newIndexWriterConfig(new MockAnalyzer(random())).setMaxBufferedDocs(100));
+        IndexWriter childrenWriter =
+            new IndexWriter(
+                childrenDir,
+                newIndexWriterConfig(new MockAnalyzer(random())).setMaxBufferedDocs(100))) {
+      for (int i = 0; i < 32; i++) {
+        parentsWriter.addDocument(parentDoc("parent" + i, "red"));
+        childrenWriter.addDocument(childDoc("child" + i, "parent" + i));
+      }
+      try (IndexReader parentsReader = DirectoryReader.open(parentsWriter);
+          IndexReader childrenReader = DirectoryReader.open(childrenWriter)) {
+        assertEquals(1, parentsReader.leaves().size());
+        assertEquals(1, childrenReader.leaves().size());
+        IndexSearcher parentsSearcher = new IndexSearcher(parentsReader);
+        Query join =
+            joinIndex.newJoinQuery(
+                PARENT_ID_FK,
+                new MatchAllDocsQuery(),
+                new IndexSearcher(childrenReader),
+                PARENT_ID,
+                null);
+        Weight weight = parentsSearcher.createWeight(parentsSearcher.rewrite(join), TOP_SCORES, 1f);
+
+        JoinIndexScorerSupplier supplier =
+            (JoinIndexScorerSupplier) weight.scorerSupplier(parentsReader.leaves().get(0));
+        assertNotNull(supplier);
+        Scorer scorer = supplier.get(Long.MAX_VALUE);
+        assertNotNull(scorer.twoPhaseIterator());
+        assertEquals(0, supplier.fromDocsWalked);
+        assertEquals(0, scorer.iterator().nextDoc());
+        assertEquals(1, supplier.fromDocsWalked);
+        scorer.setMinCompetitiveScore(Math.nextUp(scorer.score()));
+        assertEquals(DocIdSetIterator.NO_MORE_DOCS, scorer.iterator().nextDoc());
+        assertEquals(1, supplier.fromDocsWalked);
+
+        TopScoreDocCollector collector = new TopScoreDocCollectorManager(1, 1).newCollector();
+        JoinIndexScorerSupplier bulkSupplier =
+            (JoinIndexScorerSupplier) weight.scorerSupplier(parentsReader.leaves().get(0));
+        assertNotNull(bulkSupplier);
+        bulkSupplier.setTopLevelScoringClause();
+        bulkSupplier
+            .bulkScorer()
+            .score(
+                collector.getLeafCollector(parentsReader.leaves().get(0)),
+                parentsReader.leaves().get(0).reader().getLiveDocs(),
+                0,
+                DocIdSetIterator.NO_MORE_DOCS);
+        TopDocs topDocs = collector.topDocs();
+        assertEquals(1, topDocs.scoreDocs.length);
+        assertEquals(0, topDocs.scoreDocs[0].doc);
+        assertEquals(2, topDocs.totalHits.value());
+        assertEquals(TotalHits.Relation.GREATER_THAN_OR_EQUAL_TO, topDocs.totalHits.relation());
+        assertTrue("confirmation continued past the second hit", bulkSupplier.fromDocsWalked <= 3);
       }
     }
   }
