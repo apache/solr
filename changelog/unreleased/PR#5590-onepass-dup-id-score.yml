@@ -1,0 +1,12 @@
+# See https://github.com/apache/solr/blob/main/dev-docs/changelog.adoc
+
+title: >
+  Distributed queries that run in one pass (e.g. fl=id,score) now return a document found on
+  several shards with the score and fields of the copy it was ranked by, so results stay in
+  score order. Since 9.9 they could show another copy's score.
+type: fixed
+authors:
+  - name: Sai Krishna Ponnam
+links:
+  - name: PR#5590
+    url: https://github.com/apache/solr/pull/5590
