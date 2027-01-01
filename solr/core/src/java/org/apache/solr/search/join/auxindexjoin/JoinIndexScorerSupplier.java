@@ -81,9 +81,14 @@ import org.slf4j.LoggerFactory;
  *       from matches miss the pair's from-range), and how loose the resulting approximation is.
  *       Emitted from {@link #get} when the lazy approximation is ready.
  *   <li>{@code evt=drain} -- one join column was read through during confirmation, and whether that
- *       read confirmed the doc under test (an early exit) or not.
- *   <li>{@code evt=done} -- confirmation reached a terminal state for this context: every column
- *       has been drained, so the half-read union has converged. Carries the per-context totals.
+ *       read confirmed the doc under test (an early exit) or not. Carries the running {@code
+ *       fromDocsWalked} total, so a context's last such line tells what it cost.
+ *   <li>{@code evt=minScore} -- {@code score=max} only: the min competitive score was raised.
+ *   <li>{@code evt=prune} -- {@code score=max} only: a column was dropped unread, since its child
+ *       max score can't compete.
+ *   <li>{@code evt=done} -- the context has nothing left to do: either every column has been
+ *       dropped ({@code reason=converged}) or the approximation was consumed to its end ({@code
+ *       reason=exhausted}). Carries the per-context totals.
  * </ul>
  *
  * Every line carries {@code ctx=}, the {@link #ctxId} of the context it belongs to ({@code -} on an
@@ -91,9 +96,9 @@ import org.slf4j.LoggerFactory;
  * assuming one context per to-segment is alive at a time.
  *
  * <p>The counters are best-effort: they are plain fields on a context confined to one to-segment,
- * and so to one search thread, but nothing enforces that. A context whose confirmation never
- * converges emits no {@code evt=done} line -- absence of one is itself the signal that laziness
- * paid off for that segment, at the cost of that context's final counters going unreported.
+ * and so to one search thread, but nothing enforces that. Lucene doesn't tell a scorer it was
+ * abandoned, so an early-terminated context emits no {@code evt=done} line -- absence of one is
+ * itself the signal, and its last {@code evt=drain} holds the totals reached.
  *
  * @lucene.experimental
  */
@@ -354,6 +359,18 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
     }
 
     void setMinCompetitiveScore(float min) throws IOException {
+      if (min > minScore && JoinIndexUtils.diagnosticsEnabled(log)) {
+        JoinIndexUtils.logDiagnostic(
+            log,
+            "AUXIJOIN evt=minScore ctx={} toSeg={} minScore={} doc={} cellsLive={}"
+                + " fromDocsWalked={}",
+            ctxId,
+            JoinIndexUtils.segmentName(toContext),
+            min,
+            approximation.docID(),
+            leafJoins.size(),
+            fromDocsWalked);
+      }
       minScore = min;
       if (scoreMode == ScoreMode.TOP_SCORES) {
         for (LeafJoin cell : leafJoins) {
@@ -369,9 +386,22 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
         return;
       }
       for (LeafJoin cell : List.copyOf(leafJoins)) {
-        if (cell.childMaxScore(minScore) < minScore) {
+        float childMax = cell.childMaxScore(minScore);
+        if (childMax < minScore) {
           dropJoinLeaf(cell);
           leafsPassed++;
+          if (JoinIndexUtils.diagnosticsEnabled(log)) {
+            JoinIndexUtils.logDiagnostic(
+                log,
+                "AUXIJOIN evt=prune ctx={} toSeg={} pair={} childMaxScore={} minScore={}"
+                    + " cellsLeft={}",
+                ctxId,
+                JoinIndexUtils.segmentName(toContext),
+                cell.pairFieldName,
+                childMax,
+                minScore,
+                leafJoins.size());
+          }
         }
       }
     }
@@ -437,7 +467,7 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
     JoinIndexUtils.logDiagnostic(
         log,
         "AUXIJOIN evt=drain ctx={} toSeg={} pair={} confirmed={} walked={} colToCount={}"
-            + " cellsLeft={} hCard={} confirmCalls={}",
+            + " cellsLeft={} hCard={} confirmCalls={} fromDocsWalked={}",
         ctxId,
         JoinIndexUtils.segmentName(toContext),
         joinTask.pairFieldName,
@@ -446,7 +476,8 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
         joinTask.toCount(),
         leafJoins.size(),
         union == null ? 0 : union.cardinality(),
-        confirmCalls);
+        confirmCalls,
+        fromDocsWalked);
   }
 
   /**
@@ -1274,13 +1305,31 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
     assert !isEmpty();
     setUpLazyConfirmation();
     logContextSetUp("lazy");
-    BitSetIterator approximation = new BitSetIterator(falsePositiveToDocsBits, matchedToDocsCount);
+    BitSetIterator approximation =
+        new BitSetIterator(falsePositiveToDocsBits, matchedToDocsCount) {
+          @Override
+          public int nextDoc() {
+            return reportExhaustion(super.nextDoc());
+          }
+
+          @Override
+          public int advance(int target) {
+            return reportExhaustion(super.advance(target));
+          }
+        };
 
     if (fromScoreWeight != null) {
       return new MaxScorer(new MaxScoreIterator(approximation));
     }
     TwoPhaseIterator twoPhase = new LazyConfirmationIterator(approximation);
     return new ConstantScoreScorer(boost, scoreMode, twoPhase);
+  }
+
+  private int reportExhaustion(int doc) {
+    if (doc == DocIdSetIterator.NO_MORE_DOCS) {
+      logConfirmationDone("exhausted");
+    }
+    return doc;
   }
 
   @Override
