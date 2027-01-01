@@ -53,7 +53,7 @@ Stops Solr.
 *-p*, *--port*=_<port>_::
   Specify the port the Solr HTTP listener is bound to.
 +
-The STOP_PORT is derived as ($SOLR_PORT-1000).
+The STOP_PORT is derived as ($SOLR_PORT_LISTEN-1000).
 
 *--verbose*::
   Enable verbose mode.
