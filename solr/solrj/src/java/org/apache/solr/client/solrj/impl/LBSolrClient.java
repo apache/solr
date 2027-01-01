@@ -641,6 +641,9 @@ public abstract class LBSolrClient extends SolrClient {
         reviveZombieServer(baseUrl);
       }
     } catch (SolrException e) {
+      // A writer can fail after the server has applied a prefix. Do not replay the request,
+      // including when the writer's cause happens to look like a connection failure.
+      if (RequestBodyWriteException.isPresent(e)) throw e;
       if (!isNonRetryable && e instanceof RemoteSolrException rse) {
         isNonRetryable = rse.shouldSkipRetry();
       }
@@ -668,6 +671,7 @@ public abstract class LBSolrClient extends SolrClient {
         throw e;
       }
     } catch (SolrServerException e) {
+      if (RequestBodyWriteException.isPresent(e)) throw e;
       Throwable rootCause = e.getRootCause();
       if (!isNonRetryable
           && (rootCause instanceof IOException || rootCause instanceof TimeoutException)) {

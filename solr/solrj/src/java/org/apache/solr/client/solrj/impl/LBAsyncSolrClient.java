@@ -188,6 +188,10 @@ public abstract class LBAsyncSolrClient extends LBSolrClient {
     try {
       throw (Exception) oe;
     } catch (SolrException e) {
+      if (RequestBodyWriteException.isPresent(e)) {
+        listener.onFailure(e, false);
+        return;
+      }
       if (!isNonRetryable && e instanceof RemoteSolrException rse) {
         isNonRetryable = rse.shouldSkipRetry();
       }
@@ -215,6 +219,10 @@ public abstract class LBAsyncSolrClient extends LBSolrClient {
         listener.onFailure(e, false);
       }
     } catch (SolrServerException e) {
+      if (RequestBodyWriteException.isPresent(e)) {
+        listener.onFailure(e, false);
+        return;
+      }
       Throwable rootCause = e.getRootCause();
       if (!isNonRetryable
           && (rootCause instanceof IOException || rootCause instanceof TimeoutException)) {

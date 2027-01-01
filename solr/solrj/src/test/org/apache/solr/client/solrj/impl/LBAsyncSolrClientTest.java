@@ -17,6 +17,7 @@
 package org.apache.solr.client.solrj.impl;
 
 import java.io.IOException;
+import java.net.ConnectException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +26,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.apache.solr.SolrTestCase;
+import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.jetty.HttpJettySolrClient;
@@ -37,6 +39,66 @@ import org.junit.Test;
 
 /** Test the LBAsyncSolrClient. */
 public class LBAsyncSolrClientTest extends SolrTestCase {
+
+  @Test
+  public void testAsyncBodyWriterFailureIsNotRetried() throws Exception {
+    checkAsyncFailover(
+        new RequestBodyWriteException("writer failure", new ConnectException("writer")), false);
+  }
+
+  @Test
+  public void testAsync503WithSuppressedWriteFailure() throws Exception {
+    var error = new RemoteSolrException("localhost", 503, "server unavailable", null);
+    error.addSuppressed(new RequestBodyWriteException("writer failure", new IOException()));
+    checkAsyncFailover(error, false);
+  }
+
+  @Test
+  public void testAsync503WithoutWriteFailure() throws Exception {
+    checkAsyncFailover(new RemoteSolrException("localhost", 503, "server unavailable", null), true);
+  }
+
+  @Test
+  public void testAsyncIoWithSuppressedWriteFailure() throws Exception {
+    var error = new SolrServerException(new IOException("connection closed"));
+    error.addSuppressed(new RequestBodyWriteException("writer failure", new IOException()));
+    checkAsyncFailover(error, false);
+  }
+
+  @Test
+  public void testAsyncIoWithoutWriteFailure() throws Exception {
+    checkAsyncFailover(new SolrServerException(new IOException("connection closed")), true);
+  }
+
+  private void checkAsyncFailover(Exception failure, boolean expectRetry) throws Exception {
+    LBSolrClient.Endpoint ep1 = new LBSolrClient.Endpoint("http://endpoint.one");
+    LBSolrClient.Endpoint ep2 = new LBSolrClient.Endpoint("http://endpoint.two");
+    var builder = new HttpJettySolrClient.Builder("http://base.url");
+    try (MockHttpSolrClient client =
+            new MockHttpSolrClient("http://base.url", builder) {
+              @Override
+              public CompletableFuture<NamedList<Object>> requestAsync(
+                  SolrRequest<?> request, String collection) {
+                lastBasePaths.add(tmpBaseUrl);
+                return lastBasePaths.size() == 1
+                    ? CompletableFuture.failedFuture(failure)
+                    : CompletableFuture.completedFuture(new NamedList<>());
+              }
+            };
+        var testClient = new LBJettySolrClient.Builder(client, ep1, ep2).build()) {
+      var req = new LBSolrClient.Req(new QueryRequest(), List.of(ep1, ep2));
+      var result = testClient.requestAsync(req);
+      if (expectRetry) {
+        assertNotNull(result.get(30, TimeUnit.SECONDS).getResponse());
+        assertEquals(List.of(ep1.toString(), ep2.toString()), client.lastBasePaths);
+      } else {
+        ExecutionException error =
+            expectThrows(ExecutionException.class, () -> result.get(30, TimeUnit.SECONDS));
+        assertSame(failure, error.getCause());
+        assertEquals(List.of(ep1.toString()), client.lastBasePaths);
+      }
+    }
+  }
 
   @Test
   public void testSynchronous() throws Exception {

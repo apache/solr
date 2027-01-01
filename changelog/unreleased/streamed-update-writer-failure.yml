@@ -1,0 +1,9 @@
+title: HttpJdkSolrClient reports failed or incomplete streamed writes on successful HTTP
+  responses. SolrJ load balancers and CloudSolrClient stop retrying when the exception
+  carries a request body write failure.
+type: fixed
+authors:
+  - name: Nick Shanin
+links:
+  - name: SOLR-18402
+    url: https://issues.apache.org/jira/browse/SOLR-18402

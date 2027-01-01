@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import org.apache.solr.SolrTestCase;
+import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.RequestNotSentException;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrRequest;
@@ -64,6 +65,9 @@ public class LBSolrClientRetryUnsentTest extends SolrTestCase {
           }
           if (failure instanceof SolrServerException sse) {
             throw sse;
+          }
+          if (failure instanceof RuntimeException re) {
+            throw re;
           }
           throw (IOException) failure;
         }
@@ -118,5 +122,43 @@ public class LBSolrClientRetryUnsentTest extends SolrTestCase {
     assertEquals(
         List.of(DEAD_HOST_1.getBaseUrl(), DEAD_HOST_2.getBaseUrl()),
         requestReturningAttemptedUrls(maybeSentException(), new QueryRequest()));
+  }
+
+  @Test
+  public void testBodyWriterFailureIsNotRetriedEvenWithAnUnsentCause() throws Exception {
+    RequestBodyWriteException failure =
+        new RequestBodyWriteException(
+            "writer failed", new RequestNotSentException("from writer", new IOException("cause")));
+    for (SolrRequest<?> request : List.of(new UpdateRequest().add("id", "1"), new QueryRequest())) {
+      LBSolrClient.Req req = new LBSolrClient.Req(request, List.of(DEAD_HOST_1, DEAD_HOST_2));
+      try (FailFirstEndpoint client = new FailFirstEndpoint(failure)) {
+        assertSame(
+            failure, expectThrows(RequestBodyWriteException.class, () -> client.request(req)));
+        assertEquals(List.of(DEAD_HOST_1.getBaseUrl()), client.attempted);
+      }
+    }
+  }
+
+  @Test
+  public void testServer503WithBodyWriterFailureIsNotRetried() {
+    RemoteSolrException serverFailure =
+        new RemoteSolrException(DEAD_HOST_1.getUrl(), 503, "server rejected streamed query", null);
+    serverFailure.addSuppressed(
+        new RequestBodyWriteException("writer failed after a prefix", new IOException("writer")));
+    LBSolrClient.Req req =
+        new LBSolrClient.Req(new QueryRequest(), List.of(DEAD_HOST_1, DEAD_HOST_2));
+    try (FailFirstEndpoint client = new FailFirstEndpoint(serverFailure)) {
+      assertSame(serverFailure, expectThrows(RemoteSolrException.class, () -> client.request(req)));
+      assertEquals(List.of(DEAD_HOST_1.getBaseUrl()), client.attempted);
+    }
+  }
+
+  @Test
+  public void testCleanServer503KeepsExistingQueryRetry() throws Exception {
+    RemoteSolrException serverFailure =
+        new RemoteSolrException(DEAD_HOST_1.getUrl(), 503, "server unavailable", null);
+    assertEquals(
+        List.of(DEAD_HOST_1.getBaseUrl(), DEAD_HOST_2.getBaseUrl()),
+        requestReturningAttemptedUrls(serverFailure, new QueryRequest()));
   }
 }
