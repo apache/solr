@@ -95,7 +95,8 @@ public class BackupCmd implements CollApiCmds.CollectionApiCommand {
       // Backup location
       URI location = repository.createDirectoryURI(message.getStr(CoreAdminParams.BACKUP_LOCATION));
       final URI backupUri =
-          createAndValidateBackupPath(repository, location, backupName, collectionName);
+          BackupFilePaths.createIncrementalBackupPath(
+              repository, location, backupName, collectionName);
 
       BackupManager backupMgr =
           BackupManager.forIncrementalBackup(repository, ccc.getZkStateReader(), backupUri);
@@ -181,50 +182,6 @@ public class BackupCmd implements CollApiCmds.CollectionApiCommand {
         CollectionHandlingUtils.deleteBackup(repository, backupUri, maxNumBackup, results, ccc);
       }
     }
-  }
-
-  private URI createAndValidateBackupPath(
-      BackupRepository repository, URI location, String backupName, String collection)
-      throws IOException {
-    final URI backupNamePath = repository.resolveDirectory(location, backupName);
-
-    if (!repository.exists(backupNamePath)) {
-      repository.createDirectory(backupNamePath);
-    } else {
-      final String[] directoryContents =
-          BackupFilePaths.findCollectionDirs(repository.listAll(backupNamePath));
-      if (directoryContents.length == 1) {
-        String directoryContentsName = directoryContents[0];
-        // Strip the trailing '/' if it exists
-        if (directoryContentsName.endsWith("/")) {
-          directoryContentsName =
-              directoryContentsName.substring(0, directoryContentsName.length() - 1);
-        }
-        if (!directoryContentsName.equals(collection)) {
-          throw new SolrException(
-              ErrorCode.BAD_REQUEST,
-              "The backup ["
-                  + backupName
-                  + "] at location ["
-                  + location
-                  + "] cannot be used to back up ["
-                  + collection
-                  + "], as it already holds a different collection ["
-                  + directoryContents[0]
-                  + "]");
-        }
-      }
-    }
-
-    // Incremental backups have an additional directory named after the collection that needs
-    // created
-    final URI backupPathWithCollection = repository.resolveDirectory(backupNamePath, collection);
-    if (!repository.exists(backupPathWithCollection)) {
-      repository.createDirectory(backupPathWithCollection);
-    }
-    BackupFilePaths incBackupFiles = new BackupFilePaths(repository, backupPathWithCollection);
-    incBackupFiles.createIncrementalBackupFolders();
-    return backupPathWithCollection;
   }
 
   private void incrementalCopyIndexFiles(

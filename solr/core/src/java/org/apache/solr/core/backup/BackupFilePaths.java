@@ -30,6 +30,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.core.backup.repository.BackupRepository;
 
 /**
@@ -87,6 +88,54 @@ public class BackupFilePaths {
     repository.createDirectory(backupLoc);
     repository.createDirectory(getIndexDir());
     repository.createDirectory(getShardBackupMetadataDir());
+  }
+
+  /**
+   * Create, or validate, the location of a named incremental backup of a collection: {@code
+   * location/backupName/collection}, with the folders that hold index files and shard metadata.
+   *
+   * @return the URI of the collection's directory within the backup
+   * @throws SolrException if the backup name already holds a backup of a different collection
+   */
+  public static URI createIncrementalBackupPath(
+      BackupRepository repository, URI location, String backupName, String collection)
+      throws IOException {
+    final URI backupNamePath = repository.resolveDirectory(location, backupName);
+
+    if (!repository.exists(backupNamePath)) {
+      repository.createDirectory(backupNamePath);
+    } else {
+      final String[] directoryContents = findCollectionDirs(repository.listAll(backupNamePath));
+      if (directoryContents.length == 1) {
+        String directoryContentsName = directoryContents[0];
+        // Strip the trailing '/' if it exists
+        if (directoryContentsName.endsWith("/")) {
+          directoryContentsName =
+              directoryContentsName.substring(0, directoryContentsName.length() - 1);
+        }
+        if (!directoryContentsName.equals(collection)) {
+          throw new SolrException(
+              SolrException.ErrorCode.BAD_REQUEST,
+              "The backup ["
+                  + backupName
+                  + "] at location ["
+                  + location
+                  + "] cannot be used to back up ["
+                  + collection
+                  + "], as it already holds a different collection ["
+                  + directoryContents[0]
+                  + "]");
+        }
+      }
+    }
+
+    // Incremental backups have an additional directory named after the collection
+    final URI backupPathWithCollection = repository.resolveDirectory(backupNamePath, collection);
+    if (!repository.exists(backupPathWithCollection)) {
+      repository.createDirectory(backupPathWithCollection);
+    }
+    new BackupFilePaths(repository, backupPathWithCollection).createIncrementalBackupFolders();
+    return backupPathWithCollection;
   }
 
   /**

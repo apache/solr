@@ -111,7 +111,7 @@ public class BackupRepositoryFactory {
    * Wraps {@code repo} so failed file copies are retried, unless {@code solr.backup.maxcopyretries}
    * is 0.
    */
-  private static BackupRepository withRetries(BackupRepository repo) {
+  static BackupRepository withRetries(BackupRepository repo) {
     int maxRetries = EnvUtils.getPropertyAsInteger(MAX_COPY_RETRIES_PROP, DEFAULT_MAX_COPY_RETRIES);
     if (maxRetries <= 0) {
       return repo;

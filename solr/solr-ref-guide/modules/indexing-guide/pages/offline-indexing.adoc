@@ -1,0 +1,105 @@
+= Offline Indexing
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+A collection can be indexed outside of SolrCloud, for example by a Spark job, and then created in the cluster without sending it any documents.
+This keeps a large indexing load away from the nodes that serve queries.
+
+The offline build writes the collection as a new point of an xref:deployment-guide:backup-restore.adoc[incremental backup] in a backup repository, such as S3.
+The xref:deployment-guide:collection-management.adoc#restore[RESTORE] command then creates the collection from that backup point.
+The backup stays in the repository, so the collection can be restored again later.
+
+== How It Works
+
+The `org.apache.solr.local.OfflineIndexingManager` class, in `solr-core`, runs the build.
+It splits each shard into several indexing cores, so a shard's documents are indexed in parallel:
+
+. The job's driver describes the collection, with its configset, number of shards and number of indexing cores, and starts the build.
+. Each document goes to the indexing core that `coreFor` returns for its id.
+Documents are routed as SolrCloud's `compositeId` router would, so each one ends up in the shard whose hash range holds it.
+. Each indexing core indexes its documents in an `EmbeddedSolrServer`, then stages its index in the backup repository.
+. Each shard's staged cores are merged into one core, with the configset's index sort and merge policy, and uploaded as that shard of the backup point.
+. The driver finishes the build, which makes the backup point visible to RESTORE and removes the staged cores.
+
+The manager is serializable, so the tasks of a distributed job can use it directly.
+Indexing and merging tasks can be retried, also concurrently.
+
+== Building a Collection with Spark
+
+This example builds a collection of 10 shards with 50 indexing cores, 5 per shard:
+
+[source,scala]
+----
+val manager = OfflineIndexingManager
+  .builder(BackupRepositorySupplier.of(classOf[S3BackupRepository].getName, s3Args.asJava),
+    "s3:/backups", "products", "products")
+  .configSet("products_conf", confDir)
+  .shards(10)
+  .cores(50)
+  .start()
+
+// Each partition is one indexing core, as the manager routes documents
+class IndexingCorePartitioner(manager: OfflineIndexingManager) extends Partitioner {
+  override def numPartitions: Int = manager.getNumCores
+  override def getPartition(id: Any): Int = manager.coreFor(id.asInstanceOf[String])
+}
+
+docs.map(doc => (doc.getFieldValue("id").toString, doc))
+  .partitionBy(new IndexingCorePartitioner(manager))
+  .mapPartitionsWithIndex((core, docs) => Iterator(manager.indexCore(core, docs.map(_._2).asJava)))
+  .collect()
+
+sc.parallelize(0 until manager.getNumShards, manager.getNumShards)
+  .foreach(shard => manager.mergeAndUpload(shard))
+
+manager.finish()
+----
+
+`BackupRepositorySupplier.of` takes the repository class and the same arguments as a `<repository>` element in `solr.xml`, here `s3.bucket.name` and `s3.region`.
+Every task creates its own repository from it, so the tasks need access to the repository, such as S3 credentials.
+The configset is read from `confDir` on the driver, so the tasks don't need it.
+
+`indexCore` rejects a document that belongs to another indexing core, since it would end up in the wrong shard.
+To route on a field other than the uniqueKey, set the builder's `routerField`, and pass that field's value to `coreFor`.
+
+== Uploading Shards Built Elsewhere
+
+A process that builds a shard's whole core itself, in an `EmbeddedSolrServer`, can upload it as that shard with `manager.uploadShard(server, shard)`, instead of using `indexCore` and `mergeAndUpload`.
+The core must hold exactly the documents for which `shardFor` returns that shard.
+`EmbeddedSolrServer.mergeIndexes` merges index directories, such as those of other cores, into a server's core.
+
+== Restoring the Collection
+
+Once the build is finished, create the collection from the backup point with RESTORE, using a backup repository configured in `solr.xml` that points to the same location:
+
+[source,text]
+----
+http://localhost:8983/solr/admin/collections?action=RESTORE&name=products&collection=products&repository=s3&location=s3:/backups
+----
+
+RESTORE uses the latest point of the backup, and creates the collection with the configset stored in it.
+
+== Things to Know
+
+* The cluster that restores the collection must run a Solr version that can read indexes written by the version used for the build.
+* The configset must use a file-system `DirectoryFactory`, as the default one does, since the staged indexes are read from disk.
+* Keep Spark's speculative execution off (`spark.speculation=false`, the default), so that two attempts of the same task don't run at once.
+Retried tasks are fine.
+* Build only one backup point at a time for a given backup name.
+Starting a build discards what an unfinished earlier build left behind.
+* Don't purge the backup with DELETEBACKUP while a build runs: until the build finishes, its files look unused.
+* Index files that are unchanged since the latest finished point of the same backup are not uploaded again.
