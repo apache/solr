@@ -139,7 +139,7 @@ V2 API::
 curl -v 'http://localhost:8983/api/cores' -H 'Content-type: application/json' -d '{
   "name": "mycore",
   "instanceDir": "path/to/instance",
-  "configSet": "configSet2"}'
+  "configSet": "configset2"}'
 ----
 ====
 ======
