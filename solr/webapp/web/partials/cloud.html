@@ -176,12 +176,16 @@ limitations under the License.
                   <a ng-show="!n.dead" href="" ng-click="openNodeDashboard(key); $event.preventDefault()">{{key.replace(n.host+':', '')}}</a>
                   <span ng-show="n.dead">{{key.replace(n.host+':', '')}}</span>
                 </div>
+                <div class="node-roles" ng-show="hasNonDefaultRoles(n)">
+                  <span class="node-role node-role-{{role}}" ng-repeat="(role, mode) in n.roles" ng-if="!isDefaultRole(role, mode)" title="Node role {{role}} is {{mode}}">{{role}}: {{mode}}</span>
+                </div>
                 <div ng-show="n.dead" class="node-down">(DEAD)</div>
                 <div ng-show="!n.dead">
                   Uptime: {{n.jvmUptime}}<br/>
                   <div class="node-spec" ng-show="showDetails[key]">
                     Java <span title="{{n.system.jvm.jre.vendor}}">{{n.system.jvm.jre.version}}</span><br/>
                     Solr {{n.system.lucene['solr-impl-version'].split(" ")[0]}}<br>
+                    <span ng-show="n.roles">Roles: <span ng-repeat="(role, mode) in n.roles">{{role}}:{{mode}}{{$last ? '' : ', '}}</span><br></span>
                     <a class="node-admin-link" ng-href="{{n.base_url}}" target="_blank" rel="noopener">Open node Admin UI</a>
                   </div>
                   <div class="node-spec" ng-click="toggleDetails(key)">

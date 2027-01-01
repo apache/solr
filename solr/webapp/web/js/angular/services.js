@@ -277,6 +277,7 @@ solrAdminServices.factory('Metrics',
 .factory('ReplicasV2', function() { return newV2Api('ReplicasApi'); })
 .factory('ConfigSetsV2', function() { return newV2Api('ConfigsetsApi'); })
 .factory('ClusterV2', function() { return newV2Api('ClusterApi'); })
+.factory('NodeRolesV2', function() { return newV2Api('NodeRolesApi'); })
 .factory('SegmentsV2', function() { return newV2Api('SegmentsApi'); })
 .factory('SchemaDesignerV2', function() { return newV2Api('SchemaDesignerApi'); })
 .factory('SchemaV2', function() { return newV2Api('SchemaApi'); })

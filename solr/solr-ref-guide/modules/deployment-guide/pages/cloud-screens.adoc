@@ -36,6 +36,9 @@ Details are expanded for node on port 7574, showing more metadata and more metri
 The screen provides links to navigate to nodes, collections and replicas.
 The table supports paging and filtering on host/node names and collection names.
 
+A node started with xref:node-roles.adoc[node roles] other than the defaults shows a badge for each of those roles under its name, for example `coordinator: on` or `overseer: preferred`.
+The node details list all of the node's roles.
+
 image::cloud-screens/cloud-nodes.png[image,width=900,height=415]
 
 == Tree View

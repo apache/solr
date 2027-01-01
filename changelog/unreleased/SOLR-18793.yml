@@ -1,0 +1,9 @@
+title: >
+  The Admin UI's Cloud → Nodes screen now shows each node's roles, with a badge for every role
+  whose mode differs from the default, such as a coordinator or a preferred overseer.
+type: changed
+authors:
+  - name: Eric Pugh
+links:
+  - name: SOLR-18793
+    url: https://issues.apache.org/jira/browse/SOLR-18793
