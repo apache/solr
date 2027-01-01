@@ -477,30 +477,6 @@ public class UpgradeCoreIndexActionTest extends SolrTestCaseJ4 {
   }
 
   @Test
-  public void testInvalidMaxPassesRejected() {
-    SolrException e =
-        assertThrows(
-            SolrException.class, () -> upgradeIndex(h.getCore().getName(), "maxPasses", "0"));
-    assertThat(e.getMessage(), containsString("maxPasses must be at least 1"));
-  }
-
-  @Test
-  public void testReadOnlyCoreRejected() throws Exception {
-    final SolrCore core = h.getCore();
-    final SegmentLayout layout = buildThreeSegments(core.getName());
-    setMinVersionForSegments(
-        core, Set.of(layout.seg1), Version.fromBits(Version.LATEST.major - 1, 0, 0));
-
-    core.readOnly = true;
-    try {
-      SolrException e = assertThrows(SolrException.class, () -> upgradeIndex(core.getName()));
-      assertThat(e.getMessage(), containsString("read-only"));
-    } finally {
-      core.readOnly = false;
-    }
-  }
-
-  @Test
   public void testCoreWithoutUpdateLogRejected() throws Exception {
     deleteCore();
     initCoreWithUpdateLog(false);

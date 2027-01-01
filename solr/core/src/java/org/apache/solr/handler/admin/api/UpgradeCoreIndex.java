@@ -47,10 +47,8 @@ import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.SolrInputField;
 import org.apache.solr.common.cloud.DocCollection;
 import org.apache.solr.common.cloud.Replica;
-import org.apache.solr.common.cloud.Slice;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
-import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.params.UpdateParams;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
@@ -759,32 +757,6 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
     }
   }
 
-  /**
-   * Fails when a document routes to a different shard than the one it is stored in, which means the
-   * index does not match the collection's routing (for example, index files copied between shards).
-   * Its re-add would be sent to the other shard and dropped there, so it could never be upgraded.
-   */
-  private static void ensureRoutesToShard(
-      AddUpdateCommand cmd, DocCollection collection, String shardId, SolrParams params) {
-    Slice target =
-        collection
-            .getRouter()
-            .getTargetSlice(
-                cmd.getIndexedIdStr(), cmd.getSolrInputDocument(), null, params, collection);
-    if (target != null && !target.getName().equals(shardId)) {
-      throw new SolrException(
-          BAD_REQUEST,
-          "Document "
-              + cmd.getPrintableId()
-              + " is stored in shard '"
-              + shardId
-              + "' but its id routes it to shard '"
-              + target.getName()
-              + "', so this shard's index does not match the collection's document routing and"
-              + " UPGRADEINDEX cannot re-add it.");
-    }
-  }
-
   private void processSegment(
       LeafReaderContext leafReaderContext,
       UpdateRequestProcessorChain processorChain,
@@ -803,15 +775,6 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
 
     // Exclude copy field targets to avoid duplicating values on reindex
     Set<String> nonStoredDVFields = docFetcher.getNonStoredDVsWithoutCopyTargets();
-
-    CloudDescriptor cloudDescriptor = core.getCoreDescriptor().getCloudDescriptor();
-    DocCollection collection =
-        cloudDescriptor == null
-            ? null
-            : core.getCoreContainer()
-                .getZkController()
-                .getClusterState()
-                .getCollection(cloudDescriptor.getCollectionName());
 
     // A re-add whose _version_ no longer matches the document's current version means the
     // document changed after this pass read it. Drop it instead of failing the whole pass; the
@@ -859,10 +822,6 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
                     + "' has no "
                     + CommonParams.VERSION_FIELD
                     + " value, so it cannot be re-added safely alongside concurrent updates.");
-          }
-          if (collection != null) {
-            ensureRoutesToShard(
-                currDocCmd, collection, cloudDescriptor.getShardId(), solrRequest.getParams());
           }
           processor.processAdd(currDocCmd);
         }

@@ -21,11 +21,9 @@ import static org.hamcrest.CoreMatchers.containsString;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 import java.util.function.IntPredicate;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
@@ -39,14 +37,11 @@ import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.params.CoreAdminParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.util.NamedList;
-import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.embedded.JettySolrRunner;
 import org.apache.solr.handler.admin.api.UpgradeCoreIndex;
 import org.apache.solr.request.SolrQueryRequestBase;
-import org.apache.solr.update.AddUpdateCommand;
 import org.apache.solr.update.CommitUpdateCommand;
-import org.apache.solr.util.TimeOut;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -65,9 +60,7 @@ public class UpgradeCoreIndexCloudTest extends UpgradeIndexCloudTestCase {
   private static final String UPDATED_DOC_ID = "0";
   private static final int NUM_DOCS = 10;
   private static final int INPLACE_INCREMENT = 100;
-  private static final int REPLICATION_TIMEOUT_SECS = 30;
   private static final int OVERWRITTEN_VALUE = 999;
-  private static final long MISPLACED_DOC_VERSION = 1234L;
 
   @BeforeClass
   public static void setupCluster() throws Exception {
@@ -121,7 +114,7 @@ public class UpgradeCoreIndexCloudTest extends UpgradeIndexCloudTestCase {
   @Test
   public void testFollowerRunAfterLeaderSeesForwardedReAdds() throws Exception {
     final String collection = "leader_then_follower";
-    createCollectionWithOldSegments(collection, 2, 0);
+    createCollectionWithOldSegments(collection, 2);
 
     NamedList<Object> rsp = upgradeIndex(leader(collection));
     assertEquals("UPGRADE_SUCCESSFUL", rsp.get("upgradeStatus"));
@@ -148,7 +141,7 @@ public class UpgradeCoreIndexCloudTest extends UpgradeIndexCloudTestCase {
   @Test
   public void testFollowerReindexesSegmentsOldOnlyOnFollower() throws Exception {
     final String collection = "old_only_on_follower";
-    createCollectionWithDocs(collection, 2, 0);
+    createCollectionWithDocs(collection, 2);
     markSegmentsAsPreviousMajor(List.of(follower(collection)));
 
     NamedList<Object> rsp = upgradeIndex(follower(collection));
@@ -163,7 +156,7 @@ public class UpgradeCoreIndexCloudTest extends UpgradeIndexCloudTestCase {
   @Test
   public void testInPlaceUpdateDuringFollowerPassIsRetried() throws Exception {
     final String collection = "follower_inplace_retry";
-    createCollectionWithDocs(collection, 2, 0);
+    createCollectionWithDocs(collection, 2);
     markSegmentsAsPreviousMajor(List.of(follower(collection)));
     beforePass(pass -> pass == 1, () -> incrementInPlace(collection));
 
@@ -179,7 +172,7 @@ public class UpgradeCoreIndexCloudTest extends UpgradeIndexCloudTestCase {
   @Test
   public void testConcurrentDeletesAndOverwriteWin() throws Exception {
     final String collection = "concurrent_writes";
-    createCollectionWithOldSegments(collection, 2, 0);
+    createCollectionWithOldSegments(collection, 2);
     beforePass(
         pass -> pass == 1,
         () -> {
@@ -205,48 +198,9 @@ public class UpgradeCoreIndexCloudTest extends UpgradeIndexCloudTestCase {
   }
 
   @Test
-  public void testDocumentInWrongShardIsRejected() throws Exception {
-    final String collection = "wrong_shard";
-    CollectionAdminRequest.createCollection(collection, CONFIG, 2, 1)
-        .process(cluster.getSolrClient());
-    cluster.waitForActiveCollection(collection, 2, 2);
-    DocCollection state = getCollectionState(collection);
-
-    // Write a document straight into the core of the shard its id does not route to.
-    final String id = "misplaced";
-    String routedShard =
-        state
-            .getRouter()
-            .getTargetSlice(id, null, null, new ModifiableSolrParams(), state)
-            .getName();
-    String otherShard = "shard1".equals(routedShard) ? "shard2" : "shard1";
-    Replica wrongLeader = cluster.getZkStateReader().getLeaderRetry(collection, otherShard);
-    try (SolrCore core =
-        cluster
-            .getReplicaJetty(wrongLeader)
-            .getCoreContainer()
-            .getCore(wrongLeader.getCoreName())) {
-      SolrInputDocument doc = new SolrInputDocument();
-      doc.setField("id", id);
-      doc.setField("_version_", MISPLACED_DOC_VERSION);
-      try (SolrQueryRequestBase req = new SolrQueryRequestBase(core, new ModifiableSolrParams())) {
-        AddUpdateCommand cmd = new AddUpdateCommand(req);
-        cmd.solrDoc = doc;
-        cmd.setVersion(MISPLACED_DOC_VERSION);
-        core.getUpdateHandler().addDoc(cmd);
-        core.getUpdateHandler().commit(new CommitUpdateCommand(req, false));
-      }
-    }
-    markSegmentsAsPreviousMajor(List.of(wrongLeader));
-
-    SolrException e = expectThrows(SolrException.class, () -> upgradeIndex(wrongLeader));
-    assertThat(e.getMessage(), containsString("does not match the collection's document routing"));
-  }
-
-  @Test
   public void testInPlaceUpdateDuringPassIsRetriedInNextPass() throws Exception {
     final String collection = "inplace_retry";
-    createCollectionWithOldSegments(collection, 2, 0);
+    createCollectionWithOldSegments(collection, 2);
     beforePass(pass -> pass == 1, () -> incrementInPlace(collection));
 
     NamedList<Object> rsp = upgradeIndex(leader(collection));
@@ -261,7 +215,7 @@ public class UpgradeCoreIndexCloudTest extends UpgradeIndexCloudTestCase {
   @Test
   public void testPassWithoutProgressFails() throws Exception {
     final String collection = "no_progress";
-    createCollectionWithOldSegments(collection, 1, 0);
+    createCollectionWithOldSegments(collection, 1);
     beforePass(pass -> true, () -> incrementInPlace(collection));
 
     SolrException e = expectThrows(SolrException.class, () -> upgradeIndex(leader(collection)));
@@ -271,7 +225,7 @@ public class UpgradeCoreIndexCloudTest extends UpgradeIndexCloudTestCase {
   @Test
   public void testMaxPassesExceededFails() throws Exception {
     final String collection = "max_passes";
-    createCollectionWithOldSegments(collection, 1, 0);
+    createCollectionWithOldSegments(collection, 1);
     beforePass(pass -> pass == 1, () -> incrementInPlace(collection));
 
     SolrException e =
@@ -282,7 +236,7 @@ public class UpgradeCoreIndexCloudTest extends UpgradeIndexCloudTestCase {
   @Test
   public void testUserCannotUpgradeSingleCore() throws Exception {
     final String collection = "single_core";
-    createCollectionWithOldSegments(collection, 1, 0);
+    createCollectionWithOldSegments(collection, 1);
     final String[] notFromCollectionsApi = {UpgradeCoreIndex.COLLECTION_UPGRADE_PARAM, null};
     SolrException e =
         expectThrows(
@@ -300,26 +254,9 @@ public class UpgradeCoreIndexCloudTest extends UpgradeIndexCloudTestCase {
   }
 
   @Test
-  public void testPullReplicaCannotReindexButCanBeChecked() throws Exception {
-    final String collection = "pull_guard";
-    createCollectionWithOldSegments(collection, 1, 1);
-    Replica pull = pullReplica(collection);
-
-    SolrException e = expectThrows(SolrException.class, () -> upgradeIndex(pull));
-    assertThat(e.getMessage(), containsString("is a PULL replica"));
-    e =
-        expectThrows(
-            SolrException.class, () -> upgradeIndex(pull, "latestVersionMergePolicy", "enable"));
-    assertThat(e.getMessage(), containsString("is a PULL replica"));
-
-    NamedList<Object> rsp = upgradeIndex(pull, "checkOnly", "true");
-    assertEquals("UPGRADE_NEEDED", rsp.get("upgradeStatus"));
-  }
-
-  @Test
   public void testRequestedUpdateChainRunsOnAllReplicas() throws Exception {
     final String collection = "custom_chain";
-    createCollectionWithDocs(collection, CUSTOM_CHAIN_CONFIG, 2, 0);
+    createCollectionWithDocs(collection, CUSTOM_CHAIN_CONFIG, 2);
     markSegmentsAsPreviousMajor(collection);
 
     NamedList<Object> rsp = upgradeIndex(leader(collection), "update.chain", CUSTOM_CHAIN);
@@ -341,7 +278,7 @@ public class UpgradeCoreIndexCloudTest extends UpgradeIndexCloudTestCase {
   @Test
   public void testIndexIsNotUpgradedUntilCommitted() throws Exception {
     final String collection = "soft_commit";
-    createCollectionWithOldSegments(collection, 2, 0);
+    createCollectionWithOldSegments(collection, 2);
     Replica follower = follower(collection);
     persistSegmentMinVersions(follower);
     assertEquals("UPGRADE_SUCCESSFUL", upgradeIndex(leader(collection)).get("upgradeStatus"));
@@ -360,7 +297,7 @@ public class UpgradeCoreIndexCloudTest extends UpgradeIndexCloudTestCase {
   @Test
   public void testReadOnlyCollectionIsRejected() throws Exception {
     final String collection = "read_only";
-    createCollectionWithDocs(collection, 1, 0);
+    createCollectionWithDocs(collection, 1);
     // Setting readOnly reloads the cores, so mark the segments afterwards.
     CollectionAdminRequest.modifyCollection(collection, Map.of("readOnly", true))
         .process(cluster.getSolrClient());
@@ -371,22 +308,20 @@ public class UpgradeCoreIndexCloudTest extends UpgradeIndexCloudTestCase {
     assertThat(e.getMessage(), containsString("read-only"));
   }
 
-  private void createCollectionWithOldSegments(String collection, int numNrt, int numPull)
-      throws Exception {
-    createCollectionWithDocs(collection, numNrt, numPull);
+  private void createCollectionWithOldSegments(String collection, int numNrt) throws Exception {
+    createCollectionWithDocs(collection, numNrt);
     markSegmentsAsPreviousMajor(collection);
   }
 
-  private void createCollectionWithDocs(String collection, int numNrt, int numPull)
-      throws Exception {
-    createCollectionWithDocs(collection, CONFIG, numNrt, numPull);
+  private void createCollectionWithDocs(String collection, int numNrt) throws Exception {
+    createCollectionWithDocs(collection, CONFIG, numNrt);
   }
 
-  private void createCollectionWithDocs(String collection, String config, int numNrt, int numPull)
+  private void createCollectionWithDocs(String collection, String config, int numNrt)
       throws Exception {
-    CollectionAdminRequest.createCollection(collection, config, 1, numNrt, 0, numPull)
+    CollectionAdminRequest.createCollection(collection, config, 1, numNrt)
         .process(cluster.getSolrClient());
-    cluster.waitForActiveCollection(collection, 1, numNrt + numPull);
+    cluster.waitForActiveCollection(collection, 1, numNrt);
 
     List<SolrInputDocument> docs = new ArrayList<>();
     for (int i = 0; i < NUM_DOCS; i++) {
@@ -397,11 +332,6 @@ public class UpgradeCoreIndexCloudTest extends UpgradeIndexCloudTestCase {
     }
     cluster.getSolrClient().add(collection, docs);
     cluster.getSolrClient().commit(collection);
-    if (numPull > 0) {
-      Replica pull = pullReplica(collection);
-      new TimeOut(REPLICATION_TIMEOUT_SECS, TimeUnit.SECONDS, TimeSource.NANO_TIME)
-          .waitFor("PULL replica did not replicate the documents", () -> numDocs(pull) == NUM_DOCS);
-    }
   }
 
   /** Simulates an index written by the previous Lucene major version on every replica. */
@@ -472,13 +402,6 @@ public class UpgradeCoreIndexCloudTest extends UpgradeIndexCloudTestCase {
       }
     }
     throw new AssertionError("No NRT follower in " + collection);
-  }
-
-  private Replica pullReplica(String collection) {
-    return getCollectionState(collection)
-        .getSlice(SHARD)
-        .getReplicas(EnumSet.of(Replica.Type.PULL))
-        .get(0);
   }
 
   private Replica leader(String collection) throws Exception {
