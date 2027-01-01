@@ -1,0 +1,10 @@
+title: >
+  Check the receiving replica's cluster state before PREPRECOVERY succeeds, fail waits during
+  shutdown or reader close, and reject a missing v1 nodeName.
+type: fixed
+authors:
+  - name: Nick Shanin
+    nick: nick-boss-tech
+links:
+  - name: SOLR-18787
+    url: https://issues.apache.org/jira/browse/SOLR-18787

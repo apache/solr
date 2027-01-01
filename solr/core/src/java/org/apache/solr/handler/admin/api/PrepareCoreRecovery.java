@@ -32,6 +32,7 @@ import org.apache.solr.cloud.ZkController.NotInClusterStateException;
 import org.apache.solr.cloud.ZkShardTerms;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrException.ErrorCode;
+import org.apache.solr.common.cloud.PerReplicaStates;
 import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.cloud.Slice;
 import org.apache.solr.core.CoreContainer;
@@ -130,10 +131,14 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
     assert TestInjection.injectPrepRecoveryOpPauseForever();
     final var params = req.getParams();
     final String coreName = params.get(CORE, "");
+    final String nodeName = params.get("nodeName");
+    if (nodeName == null || nodeName.isBlank()) {
+      throw new SolrException(ErrorCode.BAD_REQUEST, "nodeName must not be blank");
+    }
     final var options =
         new Options(
             true,
-            params.get("nodeName"),
+            nodeName,
             params.get("coreNodeName"),
             Replica.State.getState(params.get("state")),
             params.getBool("checkLive"),
@@ -144,7 +149,7 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
       requireV1Target(core, coreName, false);
       descriptor = core.getCoreDescriptor().getCloudDescriptor();
     }
-    prepare(coreContainer, coreName, descriptor, options);
+    prepare(coreContainer, coreName, descriptor, options).requireSuccess(coreName);
   }
 
   private static WaitResult requireV1Target(SolrCore core, String coreName, Boolean onlyIfLeader) {
@@ -162,13 +167,15 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
   private enum WaitResult {
     SUCCESS,
     MISSING_CORE,
-    NOT_LEADER;
+    NOT_LEADER,
+    SHUTDOWN;
 
     void requireSuccess(String coreName) {
       switch (this) {
         case SUCCESS -> {}
         case MISSING_CORE -> throw coreNotFound(coreName);
         case NOT_LEADER -> throw notLeader(coreName);
+        case SHUTDOWN -> throw shutdownError();
       }
     }
   }
@@ -188,6 +195,17 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
       return WaitResult.NOT_LEADER;
     }
     return WaitResult.SUCCESS;
+  }
+
+  private static SolrException shutdownError() {
+    return new SolrException(ErrorCode.SERVICE_UNAVAILABLE, "Solr is shutting down");
+  }
+
+  private static Replica.State replicaState(
+      Replica replica, boolean perReplicaState, PerReplicaStates states) {
+    if (!perReplicaState) return replica.getState();
+    final var state = states == null ? null : states.get(replica.getName());
+    return state == null ? Replica.State.DOWN : state.state;
   }
 
   private static WaitResult prepare(
@@ -213,105 +231,114 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
     // Keep the first terminal result and report v2 errors on the waiting thread.
     final var result = new AtomicReference<WaitResult>();
     try {
-      coreContainer
-          .getZkController()
-          .getZkStateReader()
-          .waitForState(
-              collectionName,
-              conflictWaitMs,
-              TimeUnit.MILLISECONDS,
-              (n, c) -> {
-                if (result.get() != null) return true;
-                if (c == null) return false;
-                if (coreContainer.isShutDown()) {
-                  log.info("Not going to wait for replica to recover - Solr is shutting down");
-                  return false;
-                }
-
-                try (SolrCore core = coreContainer.getCore(cname)) {
-                  final var target =
-                      options.v1()
-                          ? requireV1Target(core, cname, onlyIfLeader)
-                          : checkTarget(core, onlyIfLeader);
-                  if (target != WaitResult.SUCCESS) {
-                    result.compareAndSet(null, target);
-                    return true;
-                  }
-                }
-
-                // Wait until the recovering node is ready to accept updates.
-                Slice slice = c.getSlice(cloudDescriptor.getShardId());
-                if (slice != null) {
-                  final Replica replica = slice.getReplicasMap().get(coreNodeName);
-                  if (replica != null) {
-                    final Replica.State state = replica.getState();
-                    final String nodeName =
-                        options.v1() ? options.nodeName() : replica.getNodeName();
-                    final boolean live = n.contains(nodeName);
-
-                    final Replica.State localState = cloudDescriptor.getLastPublished();
-
-                    // An active leader can observe its own recovery without changing state.
-                    boolean leaderDoesNotNeedRecovery =
-                        Boolean.TRUE.equals(onlyIfLeader)
-                            && cname.equals(replica.getStr("core"))
-                            && waitForState == Replica.State.RECOVERING
-                            && localState == Replica.State.ACTIVE
-                            && state == Replica.State.ACTIVE;
-
-                    if (leaderDoesNotNeedRecovery) {
-                      log.warn(
-                          "Leader {} ignoring request to be in the recovering state because it is"
-                              + " live and active.",
-                          cname);
-                    }
-
-                    ZkShardTerms shardTerms =
-                        coreContainer
-                            .getZkController()
-                            .getShardTerms(collectionName, slice.getName());
-                    if (waitForState == Replica.State.RECOVERING
-                        && shardTerms.registered(coreNodeName)
-                        && shardTerms.skipSendingUpdatesTo(coreNodeName)) {
-                      // The replica published its new term before publishing RECOVERING.
-                      shardTerms.refreshTerms();
-                    }
-
-                    boolean onlyIfActiveCheckResult =
-                        Boolean.TRUE.equals(onlyIfLeaderActive)
-                            && localState != Replica.State.ACTIVE;
-                    if (log.isInfoEnabled()) {
-                      log.info(
-                          "In WaitForState({}): collection={}, shard={}, thisCore={},"
-                              + " leaderDoesNotNeedRecovery={}, isLeader={}, live={}, checkLive={},"
-                              + " currentState={}, localState={}, nodeName={}, coreNodeName={},"
-                              + " onlyIfActiveCheckResult={}, nodeProps: {}",
-                          waitForState,
-                          collectionName,
-                          slice.getName(),
-                          cname,
-                          leaderDoesNotNeedRecovery,
-                          cloudDescriptor.isLeader(),
-                          live,
-                          checkLive,
-                          state,
-                          localState,
-                          nodeName,
-                          coreNodeName,
-                          onlyIfActiveCheckResult,
-                          replica);
-                    }
-                    if (!onlyIfActiveCheckResult
-                        && (state == waitForState || leaderDoesNotNeedRecovery)
-                        && (checkLive == null || checkLive == live)) {
-                      result.compareAndSet(null, WaitResult.SUCCESS);
+      boolean completed =
+          coreContainer
+              .getZkController()
+              .getZkStateReader()
+              .waitForState(
+                  collectionName,
+                  conflictWaitMs,
+                  TimeUnit.MILLISECONDS,
+                  (n, c) -> {
+                    if (result.get() != null) return true;
+                    if (coreContainer.isShutDown()) {
+                      result.compareAndSet(null, WaitResult.SHUTDOWN);
                       return true;
                     }
-                  }
-                }
+                    if (c == null) return false;
 
-                return false;
-              });
+                    try (SolrCore core = coreContainer.getCore(cname)) {
+                      final var target =
+                          options.v1()
+                              ? requireV1Target(core, cname, onlyIfLeader)
+                              : checkTarget(core, onlyIfLeader);
+                      if (target != WaitResult.SUCCESS) {
+                        result.compareAndSet(null, target);
+                        return true;
+                      }
+                    }
+
+                    // Wait until the recovering node is ready to accept updates.
+                    Slice slice = c.getSlice(cloudDescriptor.getShardId());
+                    if (slice != null) {
+                      final Replica replica = slice.getReplicasMap().get(coreNodeName);
+                      if (replica != null) {
+                        // PRS can change during a callback. Read both replicas from one snapshot.
+                        final boolean perReplicaState = c.isPerReplicaState();
+                        final PerReplicaStates states =
+                            perReplicaState ? c.getPerReplicaStates() : null;
+                        final Replica.State state = replicaState(replica, perReplicaState, states);
+                        final String nodeName =
+                            options.v1() ? options.nodeName() : replica.getNodeName();
+                        final boolean live = n.contains(nodeName);
+
+                        final Replica.State localState = cloudDescriptor.getLastPublished();
+
+                        // An active leader can observe its own recovery without changing state.
+                        boolean leaderDoesNotNeedRecovery =
+                            Boolean.TRUE.equals(onlyIfLeader)
+                                && cname.equals(replica.getStr("core"))
+                                && waitForState == Replica.State.RECOVERING
+                                && localState == Replica.State.ACTIVE
+                                && state == Replica.State.ACTIVE;
+
+                        if (leaderDoesNotNeedRecovery) {
+                          log.warn(
+                              "Leader {} ignoring request to be in the recovering state because it"
+                                  + " is live and active.",
+                              cname);
+                        }
+
+                        ZkShardTerms shardTerms =
+                            coreContainer
+                                .getZkController()
+                                .getShardTerms(collectionName, slice.getName());
+                        if (waitForState == Replica.State.RECOVERING
+                            && shardTerms.registered(coreNodeName)
+                            && shardTerms.skipSendingUpdatesTo(coreNodeName)) {
+                          // The replica published its new term before publishing RECOVERING.
+                          shardTerms.refreshTerms();
+                        }
+
+                        boolean onlyIfActiveCheckResult =
+                            Boolean.TRUE.equals(onlyIfLeaderActive)
+                                && (localState != Replica.State.ACTIVE
+                                    || !receiverIsActive(
+                                        slice, cloudDescriptor, perReplicaState, states));
+                        if (log.isInfoEnabled()) {
+                          log.info(
+                              "In WaitForState({}): collection={}, shard={}, thisCore={},"
+                                  + " leaderDoesNotNeedRecovery={}, isLeader={}, live={},"
+                                  + " checkLive={}, currentState={}, localState={}, nodeName={},"
+                                  + " coreNodeName={}, onlyIfActiveCheckResult={}, nodeProps: {}",
+                              waitForState,
+                              collectionName,
+                              slice.getName(),
+                              cname,
+                              leaderDoesNotNeedRecovery,
+                              cloudDescriptor.isLeader(),
+                              live,
+                              checkLive,
+                              state,
+                              localState,
+                              nodeName,
+                              coreNodeName,
+                              onlyIfActiveCheckResult,
+                              replica);
+                        }
+                        if (!onlyIfActiveCheckResult
+                            && (state == waitForState || leaderDoesNotNeedRecovery)
+                            && (checkLive == null || checkLive == live)) {
+                          result.compareAndSet(null, WaitResult.SUCCESS);
+                          return true;
+                        }
+                      }
+                    }
+
+                    return false;
+                  },
+                  coreContainer::isShutDown);
+      if (!completed) throw shutdownError();
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new NotInClusterStateException(
@@ -321,6 +348,19 @@ public class PrepareCoreRecovery extends CoreAdminAPIBase implements PrepareCore
           ErrorCode.SERVER_ERROR, "Timeout waiting for collection state.");
     }
     final var outcome = result.get();
-    return outcome == null ? WaitResult.SUCCESS : outcome;
+    if (outcome == null) {
+      throw new SolrException(
+          ErrorCode.SERVICE_UNAVAILABLE,
+          "State wait ended before recovery preparation completed for core " + cname);
+    }
+    return outcome;
+  }
+
+  private static boolean receiverIsActive(
+      Slice slice, CloudDescriptor receiver, boolean perReplicaState, PerReplicaStates states) {
+    final String receiverName = receiver.getCoreNodeName();
+    final Replica replica = receiverName == null ? null : slice.getReplica(receiverName);
+    return replica != null
+        && replicaState(replica, perReplicaState, states) == Replica.State.ACTIVE;
   }
 }

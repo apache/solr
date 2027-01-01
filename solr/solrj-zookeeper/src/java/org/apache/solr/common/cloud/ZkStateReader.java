@@ -43,6 +43,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
@@ -1289,7 +1290,8 @@ public class ZkStateReader implements SolrCloseable {
       Set<String> liveNodes = ZkStateReader.this.liveNodes;
       if (log.isInfoEnabled()) {
         log.info(
-            "A cluster state change: [{}] for collection [{}] has occurred - updating... (live nodes size: [{}])",
+            "A cluster state change: [{}] for collection [{}] has occurred - updating... (live"
+                + " nodes size: [{}])",
             event,
             coll,
             liveNodes.size());
@@ -1491,7 +1493,8 @@ public class ZkStateReader implements SolrCloseable {
         Stat exists = zkClient.exists(collectionPath, watcher);
         if (exists == null) {
           log.info(
-              "PRS entry for collection {} not found in ZK. It was probably deleted between state.json read and PRS entry read.",
+              "PRS entry for collection {} not found in ZK. It was probably deleted between"
+                  + " state.json read and PRS entry read.",
               coll);
 
           return null;
@@ -1649,10 +1652,30 @@ public class ZkStateReader implements SolrCloseable {
   public void waitForState(
       final String collection, long wait, TimeUnit unit, CollectionStatePredicate predicate)
       throws InterruptedException, TimeoutException {
+    waitForState(collection, wait, unit, predicate, null);
+  }
+
+  /**
+   * Waits for a collection state with an optional cancellation check on the waiting thread.
+   *
+   * <p>The same watcher remains registered for the whole wait. Cancellation returns {@code false};
+   * a normal return, including release on reader close, returns {@code true}. The caller must track
+   * whether its predicate actually matched. The check is polled at most one second apart.
+   *
+   * @lucene.internal
+   */
+  public boolean waitForState(
+      final String collection,
+      long wait,
+      TimeUnit unit,
+      CollectionStatePredicate predicate,
+      BooleanSupplier cancelled)
+      throws InterruptedException, TimeoutException {
 
     if (closed) {
       throw new AlreadyClosedException();
     }
+    if (cancelled != null && cancelled.getAsBoolean()) return false;
 
     // Check predicate against known clusterState before trying to add watchers
     if (clusterState != null) {
@@ -1661,7 +1684,7 @@ public class ZkStateReader implements SolrCloseable {
       if (liveNodes != null && docCollection != null) {
         if (predicate.matches(liveNodes, docCollection)) {
           log.trace("waitForState collection={}: cache hit in clusterState", collection);
-          return;
+          return true;
         }
       }
     }
@@ -1694,7 +1717,29 @@ public class ZkStateReader implements SolrCloseable {
     try {
       registerCollectionStateWatcher(collection, watcher);
       // wait for the watcher predicate to return true, or time out
-      if (!latch.await(wait, unit)) {
+      boolean released;
+      if (cancelled == null) {
+        released = latch.await(wait, unit);
+      } else {
+        long timeoutNanos = Math.max(0, unit.toNanos(wait));
+        long started = System.nanoTime();
+        while (true) {
+          if (cancelled.getAsBoolean()) return false;
+          long remaining = timeoutNanos - (System.nanoTime() - started);
+          if (latch.await(
+              Math.max(0, Math.min(remaining, TimeUnit.SECONDS.toNanos(1))),
+              TimeUnit.NANOSECONDS)) {
+            released = true;
+            break;
+          }
+          if (timeoutNanos - (System.nanoTime() - started) <= 0) {
+            if (cancelled.getAsBoolean()) return false;
+            released = false;
+            break;
+          }
+        }
+      }
+      if (!released) {
         throw new TimeoutException(
             "Timeout waiting to see state for collection="
                 + collection
@@ -1706,6 +1751,7 @@ public class ZkStateReader implements SolrCloseable {
             "Error occurred while checking state",
             thrownException.get());
       }
+      return true;
     } finally {
       removeCollectionStateWatcher(collection, watcher);
       waitLatches.remove(latch);
@@ -2050,7 +2096,8 @@ public class ZkStateReader implements SolrCloseable {
           } catch (KeeperException.BadVersionException e) {
             log.debug("{}", e, e);
             log.warn(
-                "Couldn't save aliases due to race with another modification; will update and retry until timeout");
+                "Couldn't save aliases due to race with another modification; will update and retry"
+                    + " until timeout");
             // considered a backoff here, but we really do want to compete strongly since the normal
             // case is that we will do one update and succeed. This is left as a hot loop for
             // limited tries intentionally. More failures than that here probably indicate a bug or

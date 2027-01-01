@@ -25,17 +25,24 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import org.apache.solr.SolrTestCase;
 import org.apache.solr.client.api.model.PrepareCoreRecoveryRequestBody;
 import org.apache.solr.cloud.CloudDescriptor;
 import org.apache.solr.cloud.ZkController;
+import org.apache.solr.cloud.ZkShardTerms;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.cloud.CollectionStatePredicate;
 import org.apache.solr.common.cloud.DocCollection;
+import org.apache.solr.common.cloud.DocRouter;
+import org.apache.solr.common.cloud.PerReplicaStates;
 import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.cloud.Slice;
 import org.apache.solr.common.cloud.ZkStateReader;
@@ -48,6 +55,7 @@ import org.apache.solr.request.SolrQueryRequest;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
+import org.mockito.stubbing.Answer;
 
 /** Tests for the prepare recovery API's handling of state-watcher results. */
 public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
@@ -80,71 +88,227 @@ public class PrepareCoreRecoveryWatcherTest extends SolrTestCase {
   }
 
   private static DocCollection withActivePeer() {
-    final var peer =
-        new Replica(
-            "replica1",
-            "actual-node",
-            "books",
-            "shard1",
-            "peer",
-            Replica.State.ACTIVE,
-            Replica.Type.NRT,
-            Map.of(Replica.ReplicaStateProps.BASE_URL, "http://actual-node/solr"));
+    final var peer = replica("replica1", "actual-node", Replica.State.ACTIVE);
     final var collection = mock(DocCollection.class);
     when(collection.getSlice("shard1"))
         .thenReturn(new Slice("shard1", Map.of(peer.getName(), peer), Map.of(), "books"));
     return collection;
   }
 
+  private static Replica replica(String name, String node, Replica.State state) {
+    return new Replica(
+        name,
+        node,
+        "books",
+        "shard1",
+        name,
+        state,
+        Replica.Type.NRT,
+        Map.of(Replica.ReplicaStateProps.BASE_URL, "http://" + node + "/solr"));
+  }
+
+  private static DocCollection withReceiver(Replica.State state) {
+    final var peer = replica("replica1", "actual-node", Replica.State.ACTIVE);
+    final var receiver = replica("receiver", "receiving-node", state);
+    final var collection = mock(DocCollection.class);
+    when(collection.getSlice("shard1"))
+        .thenReturn(
+            new Slice("shard1", Map.of("replica1", peer, "receiver", receiver), Map.of(), "books"));
+    return collection;
+  }
+
+  private static PerReplicaStates prs(int version, Replica.State peer, Replica.State receiver) {
+    final var states = new ArrayList<String>();
+    if (peer != null)
+      states.add(new PerReplicaStates.State("replica1", peer, false, version).asString);
+    if (receiver != null)
+      states.add(new PerReplicaStates.State("receiver", receiver, false, version).asString);
+    return new PerReplicaStates("/collections/books/state.json", version, states);
+  }
+
+  private static DocCollection prsCollection(PerReplicaStates states) {
+    final var peer = replica("replica1", "actual-node", Replica.State.DOWN);
+    final var receiver = replica("receiver", "receiving-node", Replica.State.DOWN);
+    final var slice =
+        new Slice("shard1", Map.of("replica1", peer, "receiver", receiver), Map.of(), "books");
+    return DocCollection.create(
+        "books",
+        Map.of("shard1", slice),
+        Map.of(DocCollection.CollectionStateProps.PER_REPLICA_STATE, true),
+        DocRouter.DEFAULT,
+        1,
+        Instant.EPOCH,
+        () -> states);
+  }
+
+  private SolrQueryRequest v1Request() {
+    final var req = mock(SolrQueryRequest.class);
+    final var params =
+        new ModifiableSolrParams()
+            .set("core", "leader")
+            .set("coreNodeName", "replica1")
+            .set("nodeName", "actual-node")
+            .set("state", body.state);
+    if (body.onlyIfLeaderActive != null) params.set("onlyIfLeaderActive", body.onlyIfLeaderActive);
+    when(req.getParams()).thenReturn(params);
+    return req;
+  }
+
+  private void stubWait(Answer<Boolean> answer) throws Exception {
+    doAnswer(answer)
+        .when(reader)
+        .waitForState(
+            eq("books"),
+            anyLong(),
+            eq(TimeUnit.MILLISECONDS),
+            any(CollectionStatePredicate.class),
+            any(BooleanSupplier.class));
+  }
+
   private void observeReplica(Set<String> liveNodes) throws Exception {
     final var collection = withActivePeer();
     // A single exception in the watcher predicate does not release waitForState's latch.
-    doAnswer(
-            invocation -> {
-              CollectionStatePredicate predicate = invocation.getArgument(3);
-              try {
-                if (predicate.matches(liveNodes, collection)) return null;
-              } catch (SolrException ignored) {
-                throw new TimeoutException("watcher did not release the wait");
-              }
-              throw new TimeoutException("predicate did not match");
-            })
-        .when(reader)
-        .waitForState(
-            eq("books"), anyLong(), eq(TimeUnit.MILLISECONDS), any(CollectionStatePredicate.class));
+    stubWait(
+        invocation -> {
+          CollectionStatePredicate predicate = invocation.getArgument(3);
+          try {
+            if (predicate.matches(liveNodes, collection)) return true;
+          } catch (SolrException ignored) {
+            throw new TimeoutException("watcher did not release the wait");
+          }
+          throw new TimeoutException("predicate did not match");
+        });
   }
 
   @Test
-  public void testOnlyIfLeaderActiveUsesLocalState() throws Exception {
-    final var collection = withActivePeer();
+  public void testOnlyIfLeaderActiveRequiresLocalAndVisibleState() throws Exception {
+    when(cloud.getCoreNodeName()).thenReturn("receiver");
     final var live = Set.of("actual-node");
-    doAnswer(
-            invocation -> {
-              CollectionStatePredicate predicate = invocation.getArgument(3);
-              when(cloud.getLastPublished()).thenReturn(Replica.State.RECOVERING);
-              assertFalse(predicate.matches(live, collection));
-              // The receiver is absent from the shard, but has locally published ACTIVE.
-              when(cloud.getLastPublished()).thenReturn(Replica.State.ACTIVE);
-              assertTrue(predicate.matches(live, collection));
-              return null;
-            })
-        .when(reader)
-        .waitForState(
-            eq("books"), anyLong(), eq(TimeUnit.MILLISECONDS), any(CollectionStatePredicate.class));
+    stubWait(
+        invocation -> {
+          CollectionStatePredicate predicate = invocation.getArgument(3);
+          when(cloud.getLastPublished()).thenReturn(Replica.State.RECOVERING);
+          assertFalse(predicate.matches(live, withReceiver(Replica.State.ACTIVE)));
+          when(cloud.getLastPublished()).thenReturn(Replica.State.ACTIVE);
+          assertFalse(predicate.matches(live, withActivePeer()));
+          assertFalse(predicate.matches(live, withReceiver(Replica.State.DOWN)));
+          assertTrue(predicate.matches(live, withReceiver(Replica.State.ACTIVE)));
+          return true;
+        });
 
     body.onlyIfLeaderActive = true;
     assertNotNull(api.prepareCoreRecovery("leader", null, body));
 
-    final var req = mock(SolrQueryRequest.class);
-    when(req.getParams())
-        .thenReturn(
-            new ModifiableSolrParams()
-                .set("core", "leader")
-                .set("coreNodeName", "replica1")
-                .set("nodeName", "actual-node")
-                .set("state", "active")
-                .set("onlyIfLeaderActive", true));
-    PrepareCoreRecovery.invokeWithV1Params(container, req);
+    PrepareCoreRecovery.invokeWithV1Params(container, v1Request());
+  }
+
+  @Test
+  public void testPrsReadinessUsesOneSnapshotForBothApis() throws Exception {
+    when(cloud.getCoreNodeName()).thenReturn("receiver");
+    when(cloud.getLastPublished()).thenReturn(Replica.State.ACTIVE);
+    body.state = "recovering";
+    body.onlyIfLeaderActive = true;
+    final var terms = mock(ZkShardTerms.class);
+    final var initial = prs(1, Replica.State.RECOVERING, Replica.State.DOWN);
+    final var changed = prs(2, Replica.State.ACTIVE, Replica.State.ACTIVE);
+    final var ready = prs(3, Replica.State.RECOVERING, Replica.State.ACTIVE);
+    final var collection = prsCollection(initial);
+    final var armed = new AtomicBoolean();
+    when(controller.getShardTerms("books", "shard1"))
+        .thenAnswer(
+            invocation -> {
+              if (armed.compareAndSet(true, false)) collection.setPerReplicaStates(changed);
+              return terms;
+            });
+    stubWait(
+        invocation -> {
+          CollectionStatePredicate predicate = invocation.getArgument(3);
+          final var live = Set.of("actual-node", "receiving-node");
+          collection.setPerReplicaStates(prs(0, null, Replica.State.ACTIVE));
+          assertFalse(predicate.matches(live, collection));
+          collection.setPerReplicaStates(prs(1, Replica.State.RECOVERING, null));
+          assertFalse(predicate.matches(live, collection));
+          collection.setPerReplicaStates(initial);
+          armed.set(true);
+          assertFalse("A mixed PRS snapshot must not match", predicate.matches(live, collection));
+          assertFalse("The snapshot must change during the predicate", armed.get());
+          collection.setPerReplicaStates(ready);
+          assertTrue(predicate.matches(live, collection));
+          return true;
+        });
+    assertNotNull(api.prepareCoreRecovery("leader", null, body));
+    PrepareCoreRecovery.invokeWithV1Params(container, v1Request());
+  }
+
+  @Test
+  public void testMissingPrsPeerStateIsDownForBothApis() throws Exception {
+    when(cloud.getCoreNodeName()).thenReturn("receiver");
+    when(cloud.getLastPublished()).thenReturn(Replica.State.ACTIVE);
+    body.state = "down";
+    body.onlyIfLeaderActive = true;
+    final var collection = prsCollection(prs(1, null, Replica.State.ACTIVE));
+    stubWait(
+        invocation -> {
+          CollectionStatePredicate predicate = invocation.getArgument(3);
+          assertTrue(predicate.matches(Set.of("actual-node"), collection));
+          return true;
+        });
+    assertNotNull(api.prepareCoreRecovery("leader", null, body));
+    PrepareCoreRecovery.invokeWithV1Params(container, v1Request());
+  }
+
+  @Test
+  public void testWaitReleasedWithoutMatchFailsForBothApis() throws Exception {
+    final var collection = withActivePeer();
+    stubWait(
+        invocation -> {
+          CollectionStatePredicate predicate = invocation.getArgument(3);
+          assertFalse(predicate.matches(Set.of("actual-node"), collection));
+          // A closing reader can release the wait without the predicate matching.
+          return true;
+        });
+
+    body.state = "down";
+    assertEquals(503, prepareFailure().code());
+    assertEquals(503, v1Failure().code());
+  }
+
+  @Test
+  public void testShutdownEndsWaitWithoutAnotherStateCallback() throws Exception {
+    final var shutdown = new AtomicBoolean();
+    when(container.isShutDown()).thenAnswer(invocation -> shutdown.get());
+    stubWait(
+        invocation -> {
+          BooleanSupplier cancelled = invocation.getArgument(4);
+          assertFalse(cancelled.getAsBoolean());
+          shutdown.set(true);
+          assertTrue(cancelled.getAsBoolean());
+          return false;
+        });
+    assertEquals(503, prepareFailure().code());
+    shutdown.set(false);
+    assertEquals(503, v1Failure().code());
+  }
+
+  private SolrException v1Failure() {
+    return expectThrows(
+        SolrException.class, () -> PrepareCoreRecovery.invokeWithV1Params(container, v1Request()));
+  }
+
+  @Test
+  public void testShutdownCallbackFailsBothApis() throws Exception {
+    final var shutdown = new AtomicBoolean();
+    when(container.isShutDown()).thenAnswer(invocation -> shutdown.get());
+    stubWait(
+        invocation -> {
+          CollectionStatePredicate predicate = invocation.getArgument(3);
+          shutdown.set(true);
+          assertTrue(predicate.matches(Set.of(), null));
+          return true;
+        });
+    assertEquals(503, prepareFailure().code());
+    shutdown.set(false);
+    assertEquals(503, v1Failure().code());
   }
 
   @Test

@@ -21,16 +21,20 @@ import static org.apache.solr.handler.admin.api.CoreAdminAsyncTestUtil.assertRej
 import static org.apache.solr.handler.admin.api.CoreAdminAsyncTestUtil.assertRemovedCommand;
 import static org.apache.solr.handler.admin.api.CoreAdminAsyncTestUtil.waitForTask;
 
+import java.time.Duration;
 import java.util.Map;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.CoresApi;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
+import org.apache.solr.client.solrj.request.NodeApi;
 import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.cloud.Replica;
+import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.embedded.JettySolrRunner;
+import org.apache.solr.util.TimeOut;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -152,6 +156,59 @@ public class PrepareCoreRecoveryAPITest extends SolrCloudTestCase {
             "checkLive",
             "true");
     assertNotNull(legacy.process(replicaJetty.getSolrClient()));
+  }
+
+  @Test
+  public void testV1MissingNodeNameSyncAndAsync() throws Exception {
+    final var replica = createLeader("legacyMissingNode");
+    final var client = cluster.getReplicaJetty(replica).getSolrClient();
+    final var sync =
+        v1Prepare(
+            "core", replica.getCoreName(), "coreNodeName", replica.getName(), "state", "active");
+    final var error = expectThrows(RemoteSolrException.class, () -> sync.process(client));
+    assertEquals(400, error.code());
+    assertTrue(error.getMessage(), error.getMessage().contains("nodeName must not be blank"));
+    final var blank =
+        v1Prepare(
+            "core",
+            replica.getCoreName(),
+            "coreNodeName",
+            replica.getName(),
+            "nodeName",
+            " ",
+            "state",
+            "active");
+    assertEquals(400, expectThrows(RemoteSolrException.class, () -> blank.process(client)).code());
+
+    final String id = "missing-node-" + random().nextLong();
+    final var async =
+        v1Prepare(
+            "core",
+            replica.getCoreName(),
+            "coreNodeName",
+            replica.getName(),
+            "state",
+            "active",
+            "async",
+            id);
+    async.process(client);
+    new TimeOut(Duration.ofSeconds(30), TimeSource.NANO_TIME)
+        .waitFor(
+            "Async request did not fail",
+            () -> {
+              try {
+                final var status = new NodeApi.GetCommandStatus(id).process(client);
+                if ("completed".equals(status.status)) fail("Missing nodeName was accepted");
+                if (!"failed".equals(status.status)) return false;
+                assertNotNull(status.response);
+                assertTrue(
+                    status.response.toString(),
+                    status.response.toString().contains("nodeName must not be blank"));
+                return true;
+              } catch (Exception e) {
+                throw new AssertionError(e);
+              }
+            });
   }
 
   private static String getOtherLiveNode(JettySolrRunner replicaJetty) {

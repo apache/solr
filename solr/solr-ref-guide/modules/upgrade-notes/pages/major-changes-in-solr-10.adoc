@@ -274,12 +274,12 @@ See xref:configuration-guide:v2-api.adoc#core-sync-and-rejoin[Core sync and shar
 
 The `prep-recovery` and `request-recovery` commands have been removed from `POST /api/cores/\{coreName}`.
 Send the replacement requests to the SolrCloud node hosting the named core.
-The v1 CoreAdmin actions `PREPRECOVERY` and `REQUESTRECOVERY` are unchanged.
+The v1 CoreAdmin actions `PREPRECOVERY` and `REQUESTRECOVERY` remain available.
 
 During a rolling upgrade, use the v2 request format supported by the node hosting the core.
 If you need one format across all nodes, you can use the v1 actions until every target node supports the new paths.
-For v1 `PREPRECOVERY`, supply the replica's actual `nodeName` along with `coreNodeName` and `state`.
-In both versions, `onlyIfLeaderActive` checks the receiving core's last published state locally.
+For v1 `PREPRECOVERY`, supply a nonblank `nodeName` along with `coreNodeName` and `state`.
+In both versions, `onlyIfLeaderActive` checks the receiving core's local last-published state and its replica state in cluster state.
 
 * *Prepare recovery.* Use `POST /api/cores/\{coreName}/prep-recovery` and send the contents of the old `prep-recovery` object as the request body.
 Keep `coreNodeName` (the replica ID) and `state`.
