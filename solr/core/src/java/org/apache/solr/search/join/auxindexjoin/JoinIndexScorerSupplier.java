@@ -1306,17 +1306,19 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
     setUpLazyConfirmation();
     logContextSetUp("lazy");
     BitSetIterator approximation =
-        new BitSetIterator(falsePositiveToDocsBits, matchedToDocsCount) {
-          @Override
-          public int nextDoc() {
-            return reportExhaustion(super.nextDoc());
-          }
+        JoinIndexUtils.diagnosticsEnabled(log)
+            ? new BitSetIterator(falsePositiveToDocsBits, matchedToDocsCount) {
+              @Override
+              public int nextDoc() {
+                return reportExhaustion(super.nextDoc());
+              }
 
-          @Override
-          public int advance(int target) {
-            return reportExhaustion(super.advance(target));
-          }
-        };
+              @Override
+              public int advance(int target) {
+                return reportExhaustion(super.advance(target));
+              }
+            }
+            : new BitSetIterator(falsePositiveToDocsBits, matchedToDocsCount);
 
     if (fromScoreWeight != null) {
       return new MaxScorer(new MaxScoreIterator(approximation));
