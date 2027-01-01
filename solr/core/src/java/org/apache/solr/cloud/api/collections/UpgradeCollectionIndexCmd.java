@@ -134,6 +134,7 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
               + "' because it is read-only. The upgrade re-adds documents through the update"
               + " chain, so writes must be allowed.");
     }
+    ensureNoShardInRecovery(collection);
     final Map<String, String> shardStatuses = new LinkedHashMap<>();
     for (Slice slice : collection.getActiveSlices()) {
       ensureReplicasActive(collectionName, slice);
@@ -491,6 +492,28 @@ public class UpgradeCollectionIndexCmd implements CollApiCmds.CollectionApiComma
               + busyCores
               + ". Wait until the CoreAdmin action=UPGRADEINDEX with checkOnly=true returns"
               + " upgradeRunning=false for them, then run the command again.");
+    }
+  }
+
+  /**
+   * A shard in recovery could become active during the upgrade without being upgraded. For example,
+   * SPLITSHARD releases the collection lock while its sub-shards are still in recovery.
+   */
+  private static void ensureNoShardInRecovery(DocCollection collection) {
+    final List<String> recovering =
+        collection.getSlices().stream()
+            .filter(slice -> slice.getState() == Slice.State.RECOVERY)
+            .map(Slice::getName)
+            .toList();
+    if (!recovering.isEmpty()) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST,
+          "UPGRADEINDEX cannot run on collection '"
+              + collection.getName()
+              + "' while a shard is in recovery (e.g. due to an unfinished SPLITSHARD). Shards in"
+              + " recovery: "
+              + recovering
+              + ". Retry when they are active.");
     }
   }
 
