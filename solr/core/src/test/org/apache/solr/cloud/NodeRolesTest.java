@@ -87,7 +87,6 @@ public class NodeRolesTest extends SolrCloudTestCase {
     validateNodeRoles(
         j1.getNodeName(), "node-roles/overseer/preferred", j1.getNodeName(), "node-roles/data/off");
 
-    V2Response rsp;
     OverseerRolesTest.waitForNewOverseer(20, j1.getNodeName(), true);
 
     // Start another node that is allowed or preferred overseer but has data
@@ -126,14 +125,15 @@ public class NodeRolesTest extends SolrCloudTestCase {
     OverseerRolesTest.waitForNewOverseer(20, it -> !dedicatedOverseer.equals(it), false);
 
     // Make sure the stopped node no longer has the role assigned
-    rsp =
-        new V2Request.Builder("/cluster/node-roles/role/overseer/" + overseerModeOnDataNode)
-            .GET()
-            .build()
-            .process(cluster.getSolrClient());
+    final Map<String, List<String>> overseerRoles =
+        Objects.requireNonNullElse(
+            new NodeRolesApi.ListNodeRoles()
+                .process(cluster.getSolrClient())
+                .nodeRoles
+                .get("overseer"),
+            Map.of());
     assertFalse(
-        ((Collection) rsp._get("node-roles/overseer/" + overseerModeOnDataNode))
-            .contains(j1.getNodeName()));
+        overseerRoles.getOrDefault(overseerModeOnDataNode, List.of()).contains(j1.getNodeName()));
   }
 
   @SuppressWarnings("rawtypes")
