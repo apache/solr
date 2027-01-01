@@ -134,6 +134,11 @@ Pass a non-positive value to sample on every call.
 </queryParser>
 ----
 
+== Limitations
+
+* Limited to many `from` documents joining to one `to` document (M:1): `to` field values must be unique across documents.
+
+
 [[segment-level-parallelism]]
 == Segment-level Parallelism
 
