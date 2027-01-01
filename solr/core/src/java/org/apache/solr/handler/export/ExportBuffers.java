@@ -60,7 +60,7 @@ class ExportBuffers {
   Buffer outputBuffer;
   Runnable filler;
   ExecutorService service;
-  Throwable error;
+  private volatile Throwable error;
   LongAdder outputCounter = new LongAdder();
   volatile boolean shutDown = false;
 
@@ -110,6 +110,11 @@ class ExportBuffers {
             for (int count = 0; count < totalHits; ) {
               // log.debug("--- filler fillOutDocs in {}", fillBuffer);
               exportWriter.fillOutDocs(mergeIterator, buffer);
+              if (buffer.outDocsIndex == Buffer.EMPTY) {
+                // would never reach totalHits
+                throw new IOException(
+                    "Export ended after " + count + " of " + totalHits + " documents");
+              }
               count += (buffer.outDocsIndex + 1);
               // log.debug("--- filler count={}, exchange buffer from {}", count, buffer);
               try {
@@ -148,6 +153,7 @@ class ExportBuffers {
               log.error("filler", e);
             }
             error(e);
+            breakBarrier();
             if (e instanceof InterruptedException) {
               Thread.currentThread().interrupt();
             }
@@ -161,8 +167,31 @@ class ExportBuffers {
     barrier.await(EXCHANGE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
   }
 
-  public void error(Throwable t) {
-    error = t;
+  /**
+   * Break the barrier for good, so that the other thread fails at once instead of waiting for the
+   * full timeout, whether it already waits or only arrives later. {@link CyclicBarrier#reset()}
+   * would only cover the former.
+   */
+  private void breakBarrier() {
+    boolean wasInterrupted = Thread.currentThread().isInterrupted();
+    Thread.currentThread().interrupt(); // awaiting while interrupted breaks the barrier
+    try {
+      barrier.await();
+    } catch (InterruptedException | BrokenBarrierException e) {
+      // expected
+    } finally {
+      Thread.interrupted(); // still set if the barrier was already broken
+      if (wasInterrupted) {
+        Thread.currentThread().interrupt();
+      }
+    }
+  }
+
+  /** Records an error. Only the first one is kept, later ones are usually its consequences. */
+  public synchronized void error(Throwable t) {
+    if (error == null) {
+      error = t;
+    }
   }
 
   public Throwable getError() {
@@ -195,9 +224,11 @@ class ExportBuffers {
   }
 
   public void shutdownNow() {
-    if (service != null) {
+    // both threads may get here at the same time
+    ExecutorService executor = service;
+    if (executor != null) {
       log.debug("--- shutting down buffers");
-      service.shutdownNow();
+      executor.shutdownNow();
       service = null;
     }
     shutDown = true;
