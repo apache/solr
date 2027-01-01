@@ -116,6 +116,8 @@ public class JerseyApplications {
     public SolrCoreApp() {
       super();
 
+      register(ExistingRepresentationPreconditions.class);
+
       // Dependency Injection for Jersey resources
       register(
           new AbstractBinder() {

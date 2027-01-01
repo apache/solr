@@ -272,17 +272,19 @@ An identifier for the permission.
 For custom permissions, this is used only as a clue to administrators about what this permission does.
 +
 Care must be taken when setting this parameter to avoid colliding with one of Solr's <<Permissions,predefined permissions>>, whose names are reserved.
-If this name matches a predefined permission, Solr ignores any other properties set and uses the semantics of the predefined permission instead.
+If this name matches a predefined permission, Solr uses that permission's built-in request matching rules.
+The `role` and `collection` properties can still be set, but `path`, `params`, and `method` are not supported for predefined permissions.
 
 `collection`::
 +
 [%autowidth,frame=none]
 |===
-|Optional |Default: `*` (all)
+|Optional |Default for custom permissions: `*` (all)
 |===
 +
 Defines the collection(s) the permission applies to.
 The value can either be a single collection name, or a JSON array containing multiple collections.
+Predefined permissions can have a different default collection scope; see the permission descriptions below.
 +
 The wildcard `*` is used to indicate that this rule applies to all collections.
 Similarly the special value `null` can be used to indicate that this permission governs Solr's collection-agnostic ("admin") APIs.
@@ -398,7 +400,10 @@ If read permissions should only be applied to specific collections, a custom per
 * *metrics-read*: this permission allows access to Solr's xref:metrics-reporting.adoc#metrics-api[Metrics API], some xref:configuration-guide:implicit-requesthandlers.adoc#admin-handlers[implicit admin handlers] such as `solr/<collection>/admin/mbeans` and `solr/<collection>/admin/segments`, as well as other admin APIs exposing metrics.
 * *health*: this permission allows access to Solr's xref:healthcheck.adoc[Health Check] endpoint, typically used to monitor whether a node is healthy.
 * *core-admin-edit*: Core admin commands that can mutate the system state.
-* *core-admin-read*: Read operations on the core admin API
+* *core-admin-read*: Read operations on the core admin API.
+By default, this permission applies to collection-agnostic admin requests.
+Core-level Jersey APIs such as `/api/cores/{core}/replication` are checked in the context of the loaded core's collection.
+Set `collection` to a collection name to grant access to that collection, or to `*` to grant access across collections.
 * *collection-admin-edit*: this permission is allowed to edit a collection's configuration using the xref:configuration-guide:collections-api.adoc[].
 Note that this allows configuration edit permissions for _all_ collections.
 If edit permissions should only be applied to specific collections, a custom permission would need to be created.

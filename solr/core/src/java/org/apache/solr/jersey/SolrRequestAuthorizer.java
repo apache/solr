@@ -78,8 +78,51 @@ public class SolrRequestAuthorizer implements ContainerRequestFilter {
       return;
     }
 
+    final PermissionNameProvider handler =
+        request -> resourceInfo.getResourceMethod().getAnnotation(PermissionName.class).value();
+    final AuthorizationContext coreContext =
+        (AuthorizationContext)
+            requestContext.getProperty(RequestContextKeys.CORE_AUTHORIZATION_CONTEXT);
+    if (coreContext != null) {
+      final AuthorizationContext matchedCoreContext =
+          new HttpServletAuthorizationContext(servletRequest) {
+            @Override
+            public List<CollectionRequest> getCollectionRequests() {
+              return coreContext.getCollectionRequests();
+            }
+
+            @Override
+            public Object getHandler() {
+              return handler;
+            }
+
+            @Override
+            public SolrParams getParams() {
+              return coreContext.getParams();
+            }
+
+            @Override
+            public String getResource() {
+              return coreContext.getResource();
+            }
+
+            @Override
+            public RequestType getRequestType() {
+              return coreContext.getRequestType();
+            }
+          };
+      AuthorizationUtils.AuthorizationFailure failure =
+          AuthorizationUtils.authorize(
+              servletRequest, servletResponse, coreContainer, matchedCoreContext);
+      if (failure != null) {
+        requestContext.abortWith(
+            Response.status(failure.statusCode()).entity(failure.message()).build());
+        return;
+      }
+    }
+
     final AuthorizationContext authzContext =
-        getAuthzContext(servletRequest, requestType, collectionNames, solrParams);
+        getAuthzContext(servletRequest, requestType, collectionNames, solrParams, handler);
     log.debug("Attempting authz with context {}", authzContext);
     AuthorizationUtils.AuthorizationFailure authzFailure =
         AuthorizationUtils.authorize(servletRequest, servletResponse, coreContainer, authzContext);
@@ -106,7 +149,8 @@ public class SolrRequestAuthorizer implements ContainerRequestFilter {
       HttpServletRequest servletRequest,
       AuthorizationContext.RequestType reqType,
       List<String> collectionNames,
-      SolrParams solrParams) {
+      SolrParams solrParams,
+      PermissionNameProvider handler) {
     return new HttpServletAuthorizationContext(servletRequest) {
 
       @Override
@@ -117,12 +161,7 @@ public class SolrRequestAuthorizer implements ContainerRequestFilter {
 
       @Override
       public Object getHandler() {
-        return new PermissionNameProvider() {
-          @Override
-          public Name getPermissionName(AuthorizationContext request) {
-            return resourceInfo.getResourceMethod().getAnnotation(PermissionName.class).value();
-          }
-        };
+        return handler;
       }
 
       @Override

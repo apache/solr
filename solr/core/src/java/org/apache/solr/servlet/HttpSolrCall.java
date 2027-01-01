@@ -510,7 +510,8 @@ public class HttpSolrCall {
           HttpCacheHeaderUtil.setCacheControlHeader(config, resp, reqMethod);
           // unless we have been explicitly told not to, do cache validation
           // if we fail cache validation, execute the query
-          if (config.getHttpCachingConfig().isNever304()
+          if (!shouldValidateHttpCache()
+              || config.getHttpCachingConfig().isNever304()
               || !HttpCacheHeaderUtil.doCacheHeaderValidation(solrReq, req, reqMethod, resp)) {
             SolrQueryResponse solrRsp = new SolrQueryResponse();
             /* even for HEAD requests, we need to execute the handler to
@@ -522,10 +523,29 @@ public class HttpSolrCall {
             mustClearSolrRequestInfo = true;
             executeCoreRequest(solrRsp);
             Exception exception = solrRsp.getException();
-            EventType eventType = exception == null ? COMPLETED : ERROR;
+            int status = resp.getStatus();
+            if (status >= HttpServletResponse.SC_BAD_REQUEST) {
+              solrRsp.setHttpCaching(false);
+            }
             double time = solrReq.getRequestTimer().getTime();
-            cores.audit(
-                () -> new AuditEvent(eventType, req, getAuthCtx(), time, exception), eventType);
+            if (exception == null
+                && (status == HttpServletResponse.SC_UNAUTHORIZED
+                    || status == HttpServletResponse.SC_FORBIDDEN)) {
+              // AuthorizationUtils already emits the corresponding rejection/denial audit event.
+            } else {
+              EventType eventType =
+                  exception == null && status < HttpServletResponse.SC_BAD_REQUEST
+                      ? COMPLETED
+                      : ERROR;
+              cores.audit(
+                  () -> {
+                    AuditEvent event =
+                        new AuditEvent(eventType, req, getAuthCtx(), time, exception);
+                    if (exception == null) event.setStatus(status);
+                    return event;
+                  },
+                  eventType);
+            }
             HttpCacheHeaderUtil.checkHttpCachingVeto(solrRsp, resp, reqMethod);
             Iterator<Map.Entry<String, String>> headers = solrRsp.httpHeaders();
             while (headers.hasNext()) {
@@ -620,6 +640,10 @@ public class HttpSolrCall {
       log.debug("PkiAuthenticationPlugin says authorization required : {} ", b);
       return b;
     }
+    return true;
+  }
+
+  protected boolean shouldValidateHttpCache() {
     return true;
   }
 
@@ -1043,7 +1067,7 @@ public class HttpSolrCall {
     }
   }
 
-  private AuthorizationContext getAuthCtx() {
+  protected AuthorizationContext getAuthCtx() {
 
     String resource = getPath();
 

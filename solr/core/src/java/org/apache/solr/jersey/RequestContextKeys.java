@@ -47,6 +47,7 @@ public interface RequestContextKeys {
   String RESOURCE_TO_RH_MAPPING = PluginBag.JaxrsResourceToHandlerMappings.class.getName();
   String SOLR_CORE = SolrCore.class.getName();
   String REQUEST_TYPE = AuthorizationContext.RequestType.class.getName();
+  String CORE_AUTHORIZATION_CONTEXT = AuthorizationContext.class.getName();
   String SOLR_PARAMS = SolrParams.class.getName();
   String COLLECTION_LIST = "collection_name_list";
   String HANDLER_METRICS = RequestHandlerBase.HandlerMetrics.class.getName();

@@ -42,9 +42,12 @@ import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.common.util.Utils;
+import org.apache.solr.core.ConfigOverlay;
 import org.apache.solr.core.PluginInfo;
+import org.apache.solr.core.RequestParams;
 import org.apache.solr.handler.RequestHandlerBase;
 import org.apache.solr.handler.SolrConfigHandler;
+import org.apache.solr.jersey.ExistingRepresentation;
 import org.apache.solr.jersey.NullKeyTolerantMap;
 import org.apache.solr.jersey.PermissionName;
 import org.apache.solr.pkg.PackageListeners;
@@ -150,6 +153,7 @@ public class GetConfig extends JerseyResource implements ConfigApi.Get {
 
   @Override
   @PermissionName(CONFIG_READ_PERM)
+  @ExistingRepresentation
   public ConfigInfoResponse getConfig(boolean expandParams) {
     final var response = instantiateJerseyResponse(ConfigInfoResponse.class);
     response.config = renameToExternalFullConfigNames(buildConfigMap(expandParams));
@@ -178,6 +182,7 @@ public class GetConfig extends JerseyResource implements ConfigApi.Get {
 
   @Override
   @PermissionName(CONFIG_READ_PERM)
+  @ExistingRepresentation
   public ConfigOverlayResponse getOverlay() {
     final var response = instantiateJerseyResponse(ConfigOverlayResponse.class);
     response.overlay =
@@ -186,8 +191,10 @@ public class GetConfig extends JerseyResource implements ConfigApi.Get {
     return response;
   }
 
+  // Explicit expected versions need Jersey's integer conversion and may trigger a refresh.
   @Override
   @PermissionName(CONFIG_READ_PERM)
+  @ExistingRepresentation(unlessQueryParamPresent = {ConfigOverlay.NAME, RequestParams.NAME})
   public ConfigZnodeVersionResponse getZnodeVersion(
       int expectedOverlayVersion, int expectedParamsVersion) {
     final var response = instantiateJerseyResponse(ConfigZnodeVersionResponse.class);

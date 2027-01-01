@@ -25,6 +25,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.security.Principal;
 import java.util.Enumeration;
+import org.apache.solr.servlet.cache.Method;
 import org.glassfish.jersey.internal.MapPropertiesDelegate;
 import org.glassfish.jersey.server.ContainerRequest;
 import org.glassfish.jersey.server.internal.ContainerUtils;
@@ -75,7 +76,8 @@ public class ContainerRequestUtils {
       HttpServletResponse httpServletResponse,
       Configuration appConfig) {
     final ContainerResponseWriter responseWriter =
-        new JettyBridgeResponseWriter(httpServletResponse);
+        new JettyBridgeResponseWriter(
+            httpServletResponse, Method.getMethod(httpServletRequest.getMethod()));
     try {
       final URI baseUri = getBaseUri(httpServletRequest);
       final URI requestUri = getRequestUri(httpServletRequest, baseUri);

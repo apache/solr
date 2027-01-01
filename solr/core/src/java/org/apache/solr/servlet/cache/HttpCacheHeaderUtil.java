@@ -306,6 +306,15 @@ public final class HttpCacheHeaderUtil {
       return;
     }
 
+    setNoCacheHeaders(resp, reqMethod);
+  }
+
+  /** Sets response headers that prevent caching of an error response. */
+  public static void setNoCacheHeaders(HttpServletResponse resp, Method reqMethod) {
+    if (Method.POST == reqMethod || Method.OTHER == reqMethod) {
+      return;
+    }
+
     // Otherwise we tell the caches that we don't want to cache the response
     resp.setHeader("Cache-Control", "no-cache, no-store");
 
