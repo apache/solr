@@ -177,7 +177,7 @@ You should see output similar to the following:
 [,text]
 ----
 Posting files to [base] url http://localhost:8983/solr/techproducts/update...
-Entering auto mode. File endings considered are xml,json,jsonl,csv,pdf,doc,docx,ppt,pptx,xls,xlsx,odt,odp,ods,ott,otp,ots,rtf,htm,html,txt,log
+Entering auto mode. File endings considered are xml,json,jsonl,ndjson,csv,pdf,doc,docx,ppt,pptx,xls,xlsx,odt,odp,ods,ott,otp,ots,rtf,htm,html,txt,log
 POSTing file books.csv (text/csv) to [base]
 POSTing file books.json (application/json) to [base]/json/docs
 POSTing file gb18030-example.xml (application/xml) to [base]
@@ -189,7 +189,7 @@ POSTing file mem.xml (application/xml) to [base]
 POSTing file money.xml (application/xml) to [base]
 POSTing file monitor.xml (application/xml) to [base]
 POSTing file monitor2.xml (application/xml) to [base]
-POSTing file more_books.jsonl (application/json) to [base]/json/docs
+POSTing file more_books.jsonl (application/x-ndjson) to [base]
 POSTing file mp500.xml (application/xml) to [base]
 POSTing file sample.html (text/html) to [base]/extract
 POSTing file sd500.xml (application/xml) to [base]
@@ -222,7 +222,7 @@ To use curl, give the same URL shown in your browser in quotes on the command li
 
 [,bash]
 ----
-curl "http://localhost:8983/solr/techproducts/select?indent=on&q=*:*"
+curl 'http://localhost:8983/solr/techproducts/select?indent=on&q=*:*'
 ----
 
 
@@ -243,7 +243,7 @@ If you prefer curl, enter something like this:
 
 [,bash]
 ----
-curl "http://localhost:8983/solr/techproducts/select?q=foundation"
+curl 'http://localhost:8983/solr/techproducts/select?q=foundation'
 ----
 
 
@@ -291,7 +291,7 @@ Or, specify it with curl:
 
 [,bash]
 ----
-curl "http://localhost:8983/solr/techproducts/select?q=foundation&fl=id"
+curl 'http://localhost:8983/solr/techproducts/select?q=foundation&fl=id'
 ----
 
 
@@ -377,7 +377,7 @@ Now you get 12 results:
 
 Using curl, this query would look like this:
 
-`curl "http://localhost:8983/solr/techproducts/select?q=cat:electronics"`
+`curl 'http://localhost:8983/solr/techproducts/select?q=cat:electronics'`
 
 === Phrase Search
 
@@ -449,7 +449,7 @@ The encoding for `+` is `%2B` as in:
 
 [,bash]
 ----
-curl "http://localhost:8983/solr/techproducts/select?q=%2Belectronics%20%2Bmusic"
+curl 'http://localhost:8983/solr/techproducts/select?q=%2Belectronics%20%2Bmusic'
 ----
 
 You should only get a single result.
@@ -459,7 +459,7 @@ For curl, again, URL encode `+` as `%2B` as in:
 
 [,bash]
 ----
-curl "http://localhost:8983/solr/techproducts/select?q=%2Belectronics+-music"
+curl 'http://localhost:8983/solr/techproducts/select?q=%2Belectronics+-music'
 ----
 
 This time you get 13 results.

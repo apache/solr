@@ -107,6 +107,11 @@ allprojects {
     group = 'Verification'
     description = 'Runs Apache Rat checks.'
 
+    if (project == rootProject) {
+      // scans gradle/libs.versions.toml, which tidy reformats
+      mustRunAfter(":versionCatalogFormat")
+    }
+
     ratClasspath.from(rootProject.configurations.ratDeps)
     ratConfig.set(rootProject.layout.projectDirectory.file("gradle/validation/rat-config.xml"))
 
@@ -119,6 +124,7 @@ allprojects {
 
         // The following are excluded from the source release, thus no header needed
         exclude "dev-docs"
+        exclude "dev-tools"
         exclude "**/AGENTS.md"
         exclude "**/.*" // e.g. .gradle, .github, .gitignore, etc.
         exclude "**/.*/**" // contents nested inside dot-directories, e.g. .gradle/**
@@ -166,7 +172,6 @@ allprojects {
           exclude "build-tools/*/build"
           // Non-subproject build output.
           exclude "buildSrc/build"
-          exclude "dev-tools/solr-missing-doclet/build"
           // IDE project files.
           exclude "gradle/ide/eclipse"
           exclude "gradle/validation/ecj-lint/ecj.javadocs.prefs"
@@ -178,9 +183,7 @@ allprojects {
           // Kotlin JS dependency store.
           exclude "kotlin-js-store"
 
-          exclude "dev-tools/scripts/cloud.sh"
-          exclude "dev-tools/scripts/README.md"
-          exclude "dev-tools/scripts/create_line_file_docs.py"
+          exclude "dev-tools"
 
           // Exclude new CHANGELOG and version-summary for each release
           exclude "CHANGELOG.md"

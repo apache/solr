@@ -32,9 +32,8 @@ import java.util.Set;
 import java.util.concurrent.CompletionService;
 import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.apache.solr.client.solrj.SolrClient;
-import org.apache.solr.client.solrj.impl.ConcurrentUpdateBaseSolrClient;
-import org.apache.solr.client.solrj.request.AbstractUpdateRequest;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.client.solrj.response.JavaBinResponseParser;
 import org.apache.solr.common.SolrException;
@@ -42,6 +41,7 @@ import org.apache.solr.common.cloud.Replica;
 import org.apache.solr.common.cloud.ZkCoreNodeProps;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.params.UpdateParams;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.core.Diagnostics;
 import org.apache.solr.request.SolrRequestInfo;
@@ -175,8 +175,7 @@ public class SolrCmdDistributor implements Closeable {
             err.req.node.getMaxRetries(),
             err.req.cmd,
             err.req.uReq.getParams(),
-            err.statusCode,
-            err.e);
+            err.statusCode);
       } else {
         SolrCmdDistributor.log.error(
             "FROMLEADER request to {} failed - retrying ... retries: {}/{}. {} params: {} rsp: {}",
@@ -185,8 +184,7 @@ public class SolrCmdDistributor implements Closeable {
             err.req.node.getMaxRetries(),
             err.req.cmd,
             err.req.uReq.getParams(),
-            err.statusCode,
-            err.e);
+            err.statusCode);
       }
       submit(err.req, false);
     }
@@ -217,7 +215,7 @@ public class SolrCmdDistributor implements Closeable {
     for (Node node : nodes) {
       UpdateRequest uReq = new UpdateRequest();
       uReq.setParams(params);
-      uReq.setCommitWithin(cmd.commitWithin);
+      uReq.commitWithin(cmd.commitWithin, TimeUnit.MILLISECONDS);
       if (cmd.isDeleteById()) {
         uReq.deleteById(cmd.getId(), cmd.getRoute(), cmd.getVersion());
       } else {
@@ -296,14 +294,16 @@ public class SolrCmdDistributor implements Closeable {
 
   void addCommit(UpdateRequest ureq, CommitUpdateCommand cmd) {
     if (cmd == null) return;
-    ureq.setAction(
-        cmd.optimize ? AbstractUpdateRequest.ACTION.OPTIMIZE : AbstractUpdateRequest.ACTION.COMMIT,
-        false,
-        cmd.waitSearcher,
-        cmd.maxOptimizeSegments,
-        cmd.softCommit,
-        cmd.expungeDeletes,
-        cmd.openSearcher);
+    if (cmd.optimize) {
+      ureq.setParam(UpdateParams.OPTIMIZE, "true");
+      ureq.setParam(UpdateParams.MAX_OPTIMIZE_SEGMENTS, Integer.toString(cmd.maxOptimizeSegments));
+    } else {
+      ureq.setParam(UpdateParams.COMMIT, "true");
+      ureq.setParam(UpdateParams.SOFT_COMMIT, Boolean.toString(cmd.softCommit));
+    }
+    ureq.setParam(UpdateParams.WAIT_SEARCHER, Boolean.toString(cmd.waitSearcher));
+    ureq.setParam(UpdateParams.EXPUNGE_DELETES, Boolean.toString(cmd.expungeDeletes));
+    ureq.setParam(UpdateParams.OPEN_SEARCHER, Boolean.toString(cmd.openSearcher));
   }
 
   private void submit(final Req req, boolean isCommit) throws IOException {
@@ -483,10 +483,10 @@ public class SolrCmdDistributor implements Closeable {
     public int statusCode = -1;
 
     /**
-     * NOTE: This is the request that happened to be executed when this error was <b>triggered</b>
-     * the error, but because of how {@link StreamingSolrClients} uses {@link
-     * ConcurrentUpdateBaseSolrClient} it might not actaully be the request that <b>caused</b> the
-     * error -- multiple requests are merged &amp; processed as a sequential batch.
+     * The request this error is recorded against. When a {@link StreamingSolrClients} stream fails,
+     * the error is recorded once against each request that was merged into the stream, because a
+     * stream-level failure cannot be narrowed down to the single request whose update the remote
+     * node rejected.
      */
     public Req req;
 

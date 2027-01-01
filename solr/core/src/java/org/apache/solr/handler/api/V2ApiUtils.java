@@ -24,8 +24,11 @@ import static org.apache.solr.handler.admin.api.ReplicationAPIBase.FILE_STREAM;
 import com.fasterxml.jackson.annotation.JsonAnyGetter;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.apache.solr.client.api.model.SolrJerseyResponse;
 import org.apache.solr.client.api.util.ReflectWritable;
 import org.apache.solr.common.MapWriter.EntryWriter;
@@ -34,6 +37,7 @@ import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.apache.solr.common.util.StrUtils;
 import org.apache.solr.common.util.Utils;
+import org.apache.solr.jersey.SolrJacksonMapper;
 import org.apache.solr.response.PrometheusResponseWriter;
 import org.apache.solr.response.RawResponseWriter;
 import org.apache.solr.response.SolrQueryResponse;
@@ -42,6 +46,43 @@ import org.apache.solr.response.SolrQueryResponse;
 public class V2ApiUtils {
   private V2ApiUtils() {
     /* Private ctor prevents instantiation */
+  }
+
+  /**
+   * Describes the properties of a request that it should not have. Those with a null value are
+   * ignored.
+   *
+   * @param where what the properties belong to, e.g. the name of a command
+   * @param additional the properties that the request does not declare
+   * @return the error message, or null if there are no unknown properties
+   */
+  public static String describeUnknownProperties(
+      String where, Map<String, Object> additional, String... allowed) {
+    // SolrJ sends unset fields as null, so a newer client may send properties unknown here
+    final List<String> unknown =
+        additional.entrySet().stream()
+            .filter(e -> e.getValue() != null)
+            .map(Map.Entry::getKey)
+            .toList();
+    if (unknown.isEmpty()) {
+      return null;
+    }
+    final int last = allowed.length - 1;
+    final String allowedNames =
+        last == 0
+            ? quoteAndJoin(List.of(allowed)) + " is"
+            : quoteAndJoin(List.of(allowed).subList(0, last)) + " and '" + allowed[last] + "' are";
+    return (unknown.size() == 1 ? "Unknown property " : "Unknown properties ")
+        + quoteAndJoin(unknown)
+        + " in '"
+        + where
+        + "': only "
+        + allowedNames
+        + " allowed";
+  }
+
+  private static String quoteAndJoin(Collection<String> names) {
+    return names.stream().collect(Collectors.joining("', '", "'", "'"));
   }
 
   public static void flattenMapWithPrefix(
@@ -119,16 +160,17 @@ public class V2ApiUtils {
   }
 
   /**
-   * Like {@link #squashObjectIntoNamedList(NamedList, Object, boolean)}, but renders {@code
-   * Boolean} leaf values as their String form ("true"/"false") instead of a JSON boolean.
+   * Like {@link #squashObjectIntoNamedList(NamedList, Object, boolean)}, but optionally renders
+   * {@code Boolean} and {@code Date} leaf values as their legacy String form ("true"/"false" and
+   * {@link Date#toString()}).
    *
-   * <p>Use only when a V1 API must preserve a legacy String-typed boolean field that the same data
-   * now exposes as a properly-typed {@code Boolean} on its v2 response POJO - see {@code
-   * ReplicationHandler#getReplicationDetails}, whose {@code isLeader}/{@code isFollower}/etc.
-   * fields have always been Strings in the V1 {@code command=details} response.
+   * <p>Use only when a V1 API must preserve legacy String-typed fields that the same data now
+   * exposes as properly-typed values on its v2 response POJO - see {@code
+   * ReplicationHandler#getReplicationDetails}, whose {@code isLeader}/{@code isFollower} and
+   * follower dates have always been Strings in the V1 {@code command=details} response.
    */
   public static void squashObjectIntoNamedList(
-      NamedList<Object> destination, Object o, boolean trimHeader, boolean stringifyBooleans) {
+      NamedList<Object> destination, Object o, boolean trimHeader, boolean legacyV1Strings) {
     final var ew =
         new EntryWriter() {
           @Override
@@ -137,7 +179,7 @@ public class V2ApiUtils {
             if (trimHeader && kStr.equals("responseHeader")) {
               return null;
             }
-            destination.add(kStr, convertReflectWriteableValue(value, stringifyBooleans));
+            destination.add(kStr, convertReflectWriteableValue(value, legacyV1Strings));
             return this; // returning "this" means we can't use a lambda :-(
           }
         };
@@ -153,19 +195,22 @@ public class V2ApiUtils {
         });
   }
 
-  private static Object convertReflectWriteableValue(Object value, boolean stringifyBooleans) {
-    if (stringifyBooleans && value instanceof Boolean bool) {
-      return bool.toString();
+  private static Object convertReflectWriteableValue(Object value, boolean legacyV1Strings) {
+    if (legacyV1Strings && (value instanceof Boolean || value instanceof Date)) {
+      return value.toString();
+    }
+    if (value instanceof Enum<?> e) {
+      return SolrJacksonMapper.getObjectMapper().convertValue(e, Object.class);
     }
     if (value instanceof ReflectWritable) {
       NamedList<Object> result = new SimpleOrderedMap<>();
-      squashObjectIntoNamedList(result, value, true, stringifyBooleans);
+      squashObjectIntoNamedList(result, value, true, legacyV1Strings);
       return result;
     }
     if (value instanceof List<?> list) {
       List<Object> objects = new ArrayList<>(list.size());
       for (Object item : list) {
-        objects.add(convertReflectWriteableValue(item, stringifyBooleans));
+        objects.add(convertReflectWriteableValue(item, legacyV1Strings));
       }
       return objects;
     }

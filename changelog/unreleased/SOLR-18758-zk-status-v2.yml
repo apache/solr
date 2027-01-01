@@ -1,0 +1,9 @@
+title: >
+  New v2 API GET /api/cluster/zookeeper/status reports the health of the ZooKeeper ensemble; the
+  Admin UI's ZK Status screen now uses it. The v1 /admin/zookeeper/status API is unchanged.
+type: added
+authors:
+  - name: Eric Pugh
+links:
+  - name: SOLR-18758
+    url: https://issues.apache.org/jira/browse/SOLR-18758

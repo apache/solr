@@ -21,13 +21,20 @@ import static org.apache.solr.common.util.Utils.getDeepCopy;
 import static org.apache.solr.handler.admin.SecurityConfHandler.getListValue;
 import static org.apache.solr.handler.admin.SecurityConfHandler.getMapValue;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.apache.solr.common.util.CommandOperation;
+import org.apache.solr.common.util.Utils;
 
 // TODO is this a typo - should be Authorization?
 enum AutorizationEditOperation {
@@ -57,13 +64,20 @@ enum AutorizationEditOperation {
     @SuppressWarnings({"unchecked"})
     public Map<String, Object> edit(Map<String, Object> latestConf, CommandOperation op) {
       Integer index = op.getInt(INDEX, null);
-      Integer beforeIdx = op.getInt(BEFORE, null);
+      Object before = op.getVal(BEFORE);
       Map<String, Object> dataMap = op.getDataMap();
       if (op.hasError()) return null;
       dataMap = getDeepCopy(dataMap, 3);
       dataMap.remove(BEFORE);
-      if (beforeIdx != null && index != null) {
+      if (before != null && index != null) {
         op.addError("Cannot use 'index' and 'before together ");
+        return null;
+      }
+      Object clientId = dataMap.remove(ID);
+      // An id with 'before' and no 'index' moves that permission, keeping its id.
+      boolean moving = clientId != null && index == null && before != null;
+      if (clientId != null && index == null && !moving) {
+        op.addError("'id' is assigned by Solr");
         return null;
       }
 
@@ -80,18 +94,37 @@ enum AutorizationEditOperation {
 
       List<Map<String, Object>> permissions =
           AutorizationEditOperation.ensureIndexOnPermissions(latestConf);
+      Integer beforeIdx =
+          before == null
+              ? null
+              : permissions.stream()
+                  .filter(p -> before.equals(p.get(ID)))
+                  .findFirst()
+                  .map(AutorizationEditOperation::getIndex)
+                  .orElseGet(() -> op.getInt(BEFORE, null));
+      if (op.hasError()) return null;
       List<Map<String, Object>> permissionsCopy = new ArrayList<>();
-      boolean beforeSatisfied = beforeIdx == null;
+      boolean beforeSatisfied = before == null;
       boolean indexSatisfied = index == null;
+      boolean movedFound = !moving;
       for (Map<String, Object> perm : permissions) {
         Integer thisIdx = getIndex(perm);
+        boolean isMoved = moving && clientId.equals(perm.get(ID));
+        movedFound |= isMoved;
         if (thisIdx.equals(beforeIdx)) {
           beforeSatisfied = true;
           permissionsCopy.add(dataMap);
-          permissionsCopy.add(perm);
+          if (!isMoved) permissionsCopy.add(perm);
+        } else if (isMoved) {
+          continue;
         } else if (thisIdx.equals(index)) {
           // overwriting an existing one
+          if (clientId != null && !clientId.equals(perm.get(ID))) {
+            op.addError(ID_INDEX_MISMATCH);
+            return null;
+          }
           indexSatisfied = true;
+          dataMap.put(ID, perm.get(ID));
           permissionsCopy.add(dataMap);
         } else {
           permissionsCopy.add(perm);
@@ -99,18 +132,29 @@ enum AutorizationEditOperation {
       }
 
       if (!beforeSatisfied) {
-        op.addError("Invalid 'before' :" + beforeIdx);
+        op.addError("Invalid 'before' :" + before);
         return null;
       }
       if (!indexSatisfied) {
         op.addError("Invalid 'index' :" + index);
         return null;
       }
+      if (!movedFound) {
+        op.addError("No such permission id: " + clientId);
+        return null;
+      }
+      if (moving) {
+        dataMap.put(ID, clientId);
+      }
 
       // just add the new permission at the end if not already added via index / before
       if (!permissionsCopy.contains(dataMap)) {
         permissionsCopy.add(dataMap);
       }
+      dataMap.putIfAbsent(ID, UUID.randomUUID().toString());
+      Map<String, Object> applied = new LinkedHashMap<>(op.getDataMap());
+      applied.put(ID, dataMap.get(ID));
+      op.setCommandData(applied);
 
       setIndex(permissionsCopy);
 
@@ -121,41 +165,60 @@ enum AutorizationEditOperation {
   UPDATE_PERMISSION("update-permission") {
     @Override
     public Map<String, Object> edit(Map<String, Object> latestConf, CommandOperation op) {
-      Integer index = op.getInt(INDEX);
+      Integer index = op.getInt(INDEX, null);
+      String id = op.getStr(ID, null);
       if (op.hasError()) return null;
+      if (index == null && id == null) {
+        op.addError("Use 'index' or 'id'");
+        return null;
+      }
 
       List<Map<String, Object>> permissions =
           AutorizationEditOperation.ensureIndexOnPermissions(latestConf);
       for (Map<String, Object> permission : permissions) {
-        if (index.equals(getIndex(permission))) {
+        if (id == null ? index.equals(getIndex(permission)) : id.equals(permission.get(ID))) {
+          if (index != null && !index.equals(getIndex(permission))) {
+            op.addError(ID_INDEX_MISMATCH);
+            return null;
+          }
           LinkedHashMap<String, Object> copy = new LinkedHashMap<>(permission);
           copy.putAll(op.getDataMap());
+          if (copy.containsKey(BEFORE)) {
+            // moving: set-permission finds the permission by id instead of overwriting at index
+            copy.remove(INDEX);
+            copy.put(ID, permission.get(ID));
+          } else {
+            copy.remove(ID);
+          }
           op.setCommandData(copy);
           latestConf.put(PERMISSIONS, permissions);
           return SET_PERMISSION.edit(latestConf, op);
         }
       }
-      op.addError("No such permission " + name);
+      op.addError(id == null ? "No such permission " + name : "No such permission id: " + id);
       return null;
     }
   },
   DELETE_PERMISSION("delete-permission") {
     @Override
     public Map<String, Object> edit(Map<String, Object> latestConf, CommandOperation op) {
-      Integer id = op.getInt("");
+      boolean byId = op.getCommandData() instanceof Map;
+      Object key = byId ? op.getStr(ID) : op.getInt("");
       if (op.hasError()) return null;
 
       // find the permission to delete using the "index"
       List<Map<String, Object>> p = AutorizationEditOperation.ensureIndexOnPermissions(latestConf);
-      if (p.stream().anyMatch(map -> id.equals(getIndex(map)))) {
+      Predicate<Map<String, Object>> match =
+          byId ? map -> key.equals(map.get(ID)) : map -> key.equals(getIndex(map));
+      if (p.stream().anyMatch(match)) {
         // filter out the deleted index, then re-order the remaining indexes
         List<Map<String, Object>> c =
-            p.stream().filter(map -> !id.equals(getIndex(map))).collect(Collectors.toList());
+            p.stream().filter(match.negate()).collect(Collectors.toList());
         setIndex(c);
         latestConf.put(PERMISSIONS, c);
         return latestConf;
       } else {
-        op.addError("No such index: " + id);
+        op.addError(byId ? "No such permission id: " + key : "No such index: " + key);
         return null;
       }
     }
@@ -163,7 +226,9 @@ enum AutorizationEditOperation {
 
   private static final String PERMISSIONS = "permissions";
   private static final String INDEX = "index";
+  private static final String ID = "id";
   private static final String BEFORE = "before";
+  private static final String ID_INDEX_MISMATCH = "'id' and 'index' name different permissions";
 
   public final String name;
 
@@ -186,17 +251,47 @@ enum AutorizationEditOperation {
     return (idx instanceof Number) ? ((Number) idx).intValue() : -1;
   }
 
+  /** Copies {@code permissions}, filling in the index and id each will have on the next edit. */
+  static List<Map<String, Object>> normalize(List<Map<String, Object>> permissions) {
+    List<Map<String, Object>> copy = new ArrayList<>();
+    for (Map<String, Object> permission : permissions) {
+      copy.add(new LinkedHashMap<>(permission));
+    }
+    Map<String, Object> conf = new LinkedHashMap<>();
+    conf.put(PERMISSIONS, copy);
+    return ensureIndexOnPermissions(conf);
+  }
+
   @SuppressWarnings("unchecked")
   private static List<Map<String, Object>> ensureIndexOnPermissions(
       Map<String, Object> latestConf) {
     List<Map<String, Object>> permissions =
         (List<Map<String, Object>>) getListValue(latestConf, PERMISSIONS);
-    // see if any permissions have "index" set ...
-    if (permissions.stream().noneMatch(map -> map.containsKey(INDEX))) {
-      // "index" not set on the list of permissions, add it now ...
+    Set<Integer> indexes = new HashSet<>();
+    if (!permissions.stream()
+        .allMatch(map -> map.get(INDEX) instanceof Number && indexes.add(getIndex(map)))) {
       setIndex(permissions);
     }
+    ensureIds(permissions);
     return permissions;
+  }
+
+  // Derived from position and content, not random, so a read that backfills without persisting
+  // returns the same ids on every node and every call.
+  private static void ensureIds(List<Map<String, Object>> permissions) {
+    Set<Object> seen = new HashSet<>();
+    for (int i = 0; i < permissions.size(); i++) {
+      Map<String, Object> perm = permissions.get(i);
+      Object id = perm.get(ID);
+      if (id instanceof String && seen.add(id)) continue;
+      Map<String, Object> content = new TreeMap<>(perm);
+      content.remove(ID);
+      content.remove(INDEX);
+      String seed = i + ":" + Utils.toJSONString(content);
+      String newId = UUID.nameUUIDFromBytes(seed.getBytes(StandardCharsets.UTF_8)).toString();
+      perm.put(ID, newId);
+      seen.add(newId);
+    }
   }
 
   public abstract Map<String, Object> edit(Map<String, Object> latestConf, CommandOperation op);

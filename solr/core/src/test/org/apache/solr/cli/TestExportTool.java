@@ -34,7 +34,6 @@ import org.apache.lucene.tests.util.TestUtil;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.jetty.HttpJettySolrClient;
-import org.apache.solr.client.solrj.request.AbstractUpdateRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.JavaBinUpdateRequestCodec;
 import org.apache.solr.client.solrj.request.SolrQuery;
@@ -90,7 +89,6 @@ public class TestExportTool extends SolrCloudTestCase {
       Path baseDir = cluster.getBaseDir();
 
       UpdateRequest ur = new UpdateRequest();
-      ur.setAction(AbstractUpdateRequest.ACTION.COMMIT, true, true);
       int docCount = 1000;
 
       for (int i = 0; i < docCount; i++) {
@@ -102,7 +100,7 @@ public class TestExportTool extends SolrCloudTestCase {
             "a_dt",
             "2019-09-30T05:58:03Z");
       }
-      cluster.getSolrClient().request(ur, COLLECTION_NAME);
+      cluster.getSolrClient().request(ur.commit(), COLLECTION_NAME);
 
       QueryResponse qr =
           cluster.getSolrClient().query(COLLECTION_NAME, new SolrQuery("*:*").setRows(0));
@@ -194,7 +192,6 @@ public class TestExportTool extends SolrCloudTestCase {
       for (int j = 0; j < 4; j++) {
         int bsz = 10000;
         UpdateRequest ur = new UpdateRequest();
-        ur.setAction(AbstractUpdateRequest.ACTION.COMMIT, true, true);
         for (int i = 0; i < bsz; i++) {
           ur.add(
               "id",
@@ -202,7 +199,7 @@ public class TestExportTool extends SolrCloudTestCase {
               "desc_s",
               TestUtil.randomSimpleString(random(), 10, 50));
         }
-        cluster.getSolrClient().request(ur, COLLECTION_NAME);
+        cluster.getSolrClient().request(ur.commit(), COLLECTION_NAME);
         docCount += bsz;
       }
 

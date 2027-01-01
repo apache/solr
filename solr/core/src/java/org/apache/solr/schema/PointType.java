@@ -64,6 +64,15 @@ public class PointType extends CoordinateFieldType implements SpatialQueryable {
   }
 
   @Override
+  public List<String> getSubFieldNames(SchemaField field) {
+    List<String> names = new ArrayList<>(dimension);
+    for (String suffix : suffixes) {
+      names.add(field.getName() + suffix);
+    }
+    return names;
+  }
+
+  @Override
   public List<IndexableField> createFields(SchemaField field, Object value) {
     String externalVal = value.toString();
     String[] point = parseCommaSeparatedList(externalVal, dimension);

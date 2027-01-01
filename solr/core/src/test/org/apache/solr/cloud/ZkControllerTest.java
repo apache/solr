@@ -23,6 +23,7 @@ import static org.apache.solr.common.cloud.ZkStateReader.SHARD_ID_PROP;
 import static org.apache.solr.common.params.CollectionParams.CollectionAction.ADDREPLICA;
 import static org.mockito.Mockito.mock;
 
+import com.carrotsearch.randomizedtesting.annotations.ThreadLeakLingering;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -59,6 +60,7 @@ import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.CloudConfig;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.CoreDescriptor;
+import org.apache.solr.core.NodeRoles;
 import org.apache.solr.core.PluginInfo;
 import org.apache.solr.core.SolrXmlConfig;
 import org.apache.solr.handler.admin.CoreAdminHandler;
@@ -74,6 +76,9 @@ import org.junit.Ignore;
 import org.junit.Test;
 
 @SolrTestCaseJ4.SuppressSSL
+// TestingCluster closes its ZooKeeper quorum asynchronously, so its worker threads can outlive
+// the test on a busy machine.
+@ThreadLeakLingering(linger = 30000)
 public class ZkControllerTest extends SolrCloudTestCase {
 
   static final int TIMEOUT = 10000;
@@ -217,6 +222,108 @@ public class ZkControllerTest extends SolrCloudTestCase {
 
       zkController.close();
       cc.shutdown();
+    } finally {
+      server.shutdown();
+    }
+  }
+
+  @Test
+  public void testStartupWaitsForLeftoverEphemeralNodesToDisappear() throws Exception {
+    final String staleRoleEntry = ephemeralNodeRolePath(NodeRoles.Role.OVERSEER);
+    runWithLeftoverEphemeralNodes(
+        "testStartupWaitsForLeftoverEphemeralNodes",
+        staleRoleEntry,
+        (zkController, otherClient, leftoverPaths) -> {
+          // Remove the leftovers shortly after the check starts waiting on them
+          AtomicReference<Exception> deleterFailure = new AtomicReference<>();
+          Thread deleter =
+              new Thread(
+                  () -> {
+                    try {
+                      Thread.sleep(1000);
+                      for (String path : leftoverPaths) {
+                        otherClient.delete(path, -1);
+                      }
+                    } catch (Exception e) {
+                      deleterFailure.set(e);
+                    }
+                  });
+          deleter.start();
+          try {
+            // Returns normally once everything is gone
+            zkController.checkForExistingEphemeralNode();
+            for (String path : leftoverPaths) {
+              assertFalse(
+                  path + " should be gone when the check returns", otherClient.exists(path));
+            }
+          } finally {
+            deleter.join(TimeUnit.SECONDS.toMillis(30));
+          }
+          assertFalse("Deleter thread did not finish", deleter.isAlive());
+          assertNull("Deleter thread failed", deleterFailure.get());
+        });
+  }
+
+  @Test
+  public void testStartupFailsIfLeftoverEphemeralNodeNeverDisappears() throws Exception {
+    final String staleRoleEntry = ephemeralNodeRolePath(NodeRoles.Role.OVERSEER);
+    runWithLeftoverEphemeralNodes(
+        "testStartupFailsIfLeftoverEphemeralNode",
+        staleRoleEntry,
+        (zkController, otherClient, leftoverPaths) -> {
+          // Only the role entry is left behind, so the message must name it specifically
+          SolrException e =
+              expectThrows(SolrException.class, zkController::checkForExistingEphemeralNode);
+          assertEquals(SolrException.ErrorCode.SERVER_ERROR.code, e.code());
+          assertTrue(
+              "Message should name the leftover path: " + e.getMessage(),
+              e.getMessage().contains(staleRoleEntry));
+        });
+  }
+
+  /** The path of this test node's entry under a mode of 'role' that the node isn't using itself */
+  private static String ephemeralNodeRolePath(NodeRoles.Role role) {
+    String unusedMode = NodeRoles.MODE_PREFERRED; // default roles use 'allowed'
+    assertTrue(role.supportedModes().contains(unusedMode));
+    return NodeRoles.getZNodeForRoleMode(role, unusedMode) + "/" + TEST_NODE_NAME;
+  }
+
+  private static final String TEST_NODE_NAME = "127.0.0.1:8983_solr";
+
+  @FunctionalInterface
+  private interface LeftoverNodesCheck {
+    void run(ZkController zkController, SolrZkClient otherClient, List<String> leftoverPaths)
+        throws Exception;
+  }
+
+  /**
+   * Starts a ZkController, removes its own ephemeral entries, then has a different ZK client create
+   * the given ephemeral paths (simulating a previous process with the same node name that hasn't
+   * fully gone away) before running 'check'.
+   */
+  private void runWithLeftoverEphemeralNodes(
+      String dirName, String leftoverPath, LeftoverNodesCheck check) throws Exception {
+    ZkTestServer server = new ZkTestServer(createTempDir(dirName));
+    try {
+      server.run();
+      CoreContainer cc = getCoreContainer();
+      // Short session timeout, as the check waits for twice the session timeout
+      CloudConfig cloudConfig =
+          new CloudConfig.CloudConfigBuilder("127.0.0.1", 8983).setZkClientTimeout(3000).build();
+      ZkController zkController = new ZkController(cc, server.getZkAddress(), 3000, cloudConfig);
+      try (SolrZkClient otherClient =
+          new SolrZkClient.Builder()
+              .withUrl(server.getZkAddress())
+              .withTimeout(TIMEOUT, TimeUnit.MILLISECONDS)
+              .build()) {
+        assertEquals(TEST_NODE_NAME, zkController.getNodeName());
+        zkController.removeEphemeralLiveNode();
+        otherClient.create(leftoverPath, null, CreateMode.EPHEMERAL);
+        check.run(zkController, otherClient, List.of(leftoverPath));
+      } finally {
+        zkController.close();
+        cc.shutdown();
+      }
     } finally {
       server.shutdown();
     }
@@ -809,9 +916,6 @@ public class ZkControllerTest extends SolrCloudTestCase {
       } finally {
         cc.shutdown();
       }
-    } finally {
-      // TestingCluster closes its quorum asynchronously; allow its worker threads to terminate.
-      Thread.sleep(3000);
     }
   }
 

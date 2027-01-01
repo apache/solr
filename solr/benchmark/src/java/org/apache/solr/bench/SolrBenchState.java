@@ -373,10 +373,8 @@ public class SolrBenchState {
       log("done indexing data for benchmark");
 
       log("committing data ...");
-      UpdateRequest commitRequest = new UpdateRequest();
       final var url = nodes.get(random.nextInt(cluster.getJettySolrRunners().size()));
-      commitRequest.setAction(UpdateRequest.ACTION.COMMIT, false, true);
-      client.requestWithBaseUrl(url, commitRequest, collection);
+      client.requestWithBaseUrl(url, new UpdateRequest().commit(), collection);
       log("done committing data");
     } else {
       cluster.waitForActiveCollection(collection, 15, TimeUnit.SECONDS);
@@ -505,10 +503,9 @@ public class SolrBenchState {
         log("merging segments to " + maxMergeSegments + " segments ...\n");
       }
 
-      UpdateRequest optimizeRequest = new UpdateRequest();
       final var url = nodes.get(random.nextInt(cluster.getJettySolrRunners().size()));
-      optimizeRequest.setAction(UpdateRequest.ACTION.OPTIMIZE, false, true, maxMergeSegments);
-      client.requestWithBaseUrl(url, optimizeRequest, collection);
+      client.requestWithBaseUrl(
+          url, new UpdateRequest().commitAndOptimize(maxMergeSegments), collection);
     }
   }
 
@@ -532,11 +529,7 @@ public class SolrBenchState {
    * @return the modifiable solr params
    */
   public static ModifiableSolrParams params(String... moreParams) {
-    ModifiableSolrParams params = new ModifiableSolrParams();
-    for (int i = 0; i < moreParams.length; i += 2) {
-      params.add(moreParams[i], moreParams[i + 1]);
-    }
-    return params;
+    return ModifiableSolrParams.of(moreParams);
   }
 
   /**

@@ -18,6 +18,7 @@ package org.apache.solr.response.transform;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
@@ -83,5 +84,15 @@ public class DocTransformers extends DocTransformer {
   @Override
   public boolean needsSolrIndexSearcher() {
     return children.stream().anyMatch(DocTransformer::needsSolrIndexSearcher);
+  }
+
+  /** {@link #ALL_FIELDS} if any child transformer declares it needs the full document. */
+  @Override
+  public String[] getExtraRequestFields() {
+    return children.stream()
+            .map(DocTransformer::getExtraRequestFields)
+            .anyMatch(extra -> Arrays.equals(extra, ALL_FIELDS))
+        ? ALL_FIELDS
+        : null;
   }
 }

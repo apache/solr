@@ -33,6 +33,7 @@ public class TestUpdateRequest extends SolrTestCase {
   }
 
   @Test
+  @SuppressWarnings("deprecation")
   public void testCannotAddNullDocumentWithOverwrite() {
     UpdateRequest req = new UpdateRequest();
 
@@ -50,6 +51,7 @@ public class TestUpdateRequest extends SolrTestCase {
   }
 
   @Test
+  @SuppressWarnings("deprecation")
   public void testCannotAddNullDocumentWithParameters() {
     UpdateRequest req = new UpdateRequest();
 

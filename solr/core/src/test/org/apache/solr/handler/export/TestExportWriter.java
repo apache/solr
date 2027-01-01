@@ -16,6 +16,7 @@
  */
 package org.apache.solr.handler.export;
 
+import com.carrotsearch.randomizedtesting.annotations.TimeoutSuite;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
@@ -29,6 +30,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.apache.lucene.tests.util.TestUtil;
+import org.apache.lucene.tests.util.TimeUnits;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.params.StreamParams;
@@ -41,6 +43,8 @@ import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+// Slow in nightly runs.
+@TimeoutSuite(millis = 10 * TimeUnits.MINUTE)
 public class TestExportWriter extends SolrTestCaseJ4 {
 
   private ObjectMapper mapper = new ObjectMapper();
@@ -1348,6 +1352,27 @@ public class TestExportWriter extends SolrTestCaseJ4 {
     assertEquals(3, docs.size());
     assertEquals(Map.of("id", "1", "x", 10, "v", "a,b"), docs.get(0));
 
+    // a pseudo-field named like a non-exportable field doesn't fetch that field
+    docs =
+        (List<Map<String, Object>>)
+            queryJsonReturnDocs(
+                reqWithPath(
+                    "/export", "q", "*:*", "fl", "id,str_s_stored:[value v=a]", "sort", "id asc"));
+    assertEquals(3, docs.size());
+    assertEquals(Map.of("id", "1", "str_s_stored", "a"), docs.get(0));
+    docs =
+        (List<Map<String, Object>>)
+            queryJsonReturnDocs(
+                reqWithPath(
+                    "/export",
+                    "q",
+                    "*:*",
+                    "fl",
+                    "id,*_stored,str_s_stored:[value v=a]",
+                    "sort",
+                    "id asc"));
+    assertEquals(Map.of("id", "1", "str_s_stored", "a"), docs.get(0));
+
     // transformed fields are visible to streaming expressions
     docs =
         (List<Map<String, Object>>)
@@ -1586,6 +1611,12 @@ public class TestExportWriter extends SolrTestCaseJ4 {
         "Expected error message to contain hint about includeStoredFields",
         resp.contains("includeStoredFields=true"));
     assertTrue("Expected error message to mention the field", resp.contains("str_s_stored"));
+
+    // ... even alongside a glob
+    resp =
+        h.query(
+            reqWithPath("/export", "q", "*:*", "fl", "id,int*,str_s_stored", "sort", "intdv asc"));
+    assertTrue(resp, resp.contains("includeStoredFields=true"));
   }
 
   @Test

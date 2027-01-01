@@ -111,6 +111,7 @@ task buildJSClient(type: org.openapitools.generator.gradle.plugin.tasks.Generate
   packageName.set("solr")
   generateApiTests.set(false)
   generateModelTests.set(false)
+  removeOperationIdPrefix.set(true)
 }
 
 task buildPythonClient(type: org.openapitools.generator.gradle.plugin.tasks.GenerateTask) {
@@ -120,6 +121,7 @@ task buildPythonClient(type: org.openapitools.generator.gradle.plugin.tasks.Gene
   packageName.set("solr")
   generateApiTests.set(false)
   generateModelTests.set(false)
+  removeOperationIdPrefix.set(true)
 }
 
 tasks.withType(org.openapitools.generator.gradle.plugin.tasks.GenerateTask) {

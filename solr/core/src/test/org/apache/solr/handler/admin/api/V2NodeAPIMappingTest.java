@@ -30,12 +30,12 @@ import org.apache.solr.api.ApiBag;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.CommandOperation;
-import org.apache.solr.common.util.ContentStreamBase;
 import org.apache.solr.handler.RequestHandlerBase;
 import org.apache.solr.handler.admin.CoreAdminHandler;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.request.SolrQueryRequestBase;
 import org.apache.solr.response.SolrQueryResponse;
+import org.apache.solr.util.ContentStreamBase;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -78,27 +78,6 @@ public class V2NodeAPIMappingTest extends SolrTestCaseJ4 {
     assertEquals("someNodeName", v1Params.get("electionNode"));
   }
 
-  @Test
-  public void testRejoinLeaderElectionApiAllProperties() throws Exception {
-    final SolrParams v1Params =
-        captureConvertedCoreV1Params(
-            "/node",
-            "POST",
-            "{"
-                + "\"rejoin-leader-election\": {"
-                + "\"collection\": \"someCollection\", "
-                + "\"coreNodeName\": \"someNodeName\","
-                + "\"core\": \"someCore\","
-                + "\"rejoinAtHead\": true"
-                + "}}");
-
-    assertEquals("rejoinleaderelection", v1Params.get(ACTION));
-    assertEquals("someCollection", v1Params.get("collection"));
-    assertEquals("someNodeName", v1Params.get("core_node_name"));
-    assertEquals("someCore", v1Params.get("core"));
-    assertEquals("true", v1Params.get("rejoinAtHead"));
-  }
-
   private SolrParams captureConvertedCoreV1Params(String path, String method, String v2RequestBody)
       throws Exception {
     return doCaptureParams(
@@ -138,6 +117,5 @@ public class V2NodeAPIMappingTest extends SolrTestCaseJ4 {
 
   private static void registerAllNodeApis(ApiBag apiBag, CoreAdminHandler coreHandler) {
     apiBag.registerObject(new OverseerOperationAPI(coreHandler));
-    apiBag.registerObject(new RejoinLeaderElectionAPI(coreHandler));
   }
 }

@@ -40,14 +40,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import org.apache.lucene.tests.util.TestUtil;
 import org.apache.solr.SolrTestCaseJ4.SuppressSSL;
 import org.apache.solr.client.solrj.embedded.EmbeddedSolrServer;
 import org.apache.solr.client.solrj.embedded.SolrExampleStreamingHttp2Test;
 import org.apache.solr.client.solrj.embedded.SolrExampleStreamingTest.ErrorTrackingConcurrentUpdateSolrClient;
 import org.apache.solr.client.solrj.jetty.HttpJettySolrClient;
-import org.apache.solr.client.solrj.request.AbstractUpdateRequest;
-import org.apache.solr.client.solrj.request.AbstractUpdateRequest.ACTION;
 import org.apache.solr.client.solrj.request.ContentWriterUpdateRequest;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.LukeRequest;
@@ -77,6 +77,7 @@ import org.apache.solr.common.params.AnalysisParams;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.FacetParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.params.UpdateParams;
 import org.apache.solr.common.util.EnvUtils;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.Pair;
@@ -917,8 +918,7 @@ public abstract class SolrExampleTests extends SolrExampleTestsBase {
     ContentWriterUpdateRequest up = new ContentWriterUpdateRequest("/update");
     up.addFile(getFile("solrj/books.csv"), "application/csv");
 
-    up.setAction(AbstractUpdateRequest.ACTION.COMMIT, true, true);
-    NamedList<Object> result = client.request(up);
+    NamedList<Object> result = client.request(up.commit());
     assertNotNull("Couldn't upload books.csv", result);
     rsp = client.query(new SolrQuery("*:*"));
     assertEquals(10, rsp.getResults().getNumFound());
@@ -934,7 +934,7 @@ public abstract class SolrExampleTests extends SolrExampleTestsBase {
     NamedList<Object> result =
         client.request(
             new StreamingUpdateRequest("/update", getFile("solrj/books.csv"), "application/csv")
-                .setAction(AbstractUpdateRequest.ACTION.COMMIT, true, true));
+                .commit());
     assertNotNull("Couldn't upload books.csv", result);
     rsp = client.query(new SolrQuery("*:*"));
     assertEquals(10, rsp.getResults().getNumFound());
@@ -957,8 +957,7 @@ public abstract class SolrExampleTests extends SolrExampleTestsBase {
 
     MultiContentWriterRequest up =
         new MultiContentWriterRequest(SolrRequest.METHOD.POST, "/update", docs.iterator());
-    up.setAction(AbstractUpdateRequest.ACTION.COMMIT, true, true);
-    NamedList<Object> result = client.request(up);
+    NamedList<Object> result = client.request(up.commit());
     System.out.println(result.jsonStr());
     rsp = client.query(new SolrQuery("*:*"));
     assertEquals(12, rsp.getResults().getNumFound());
@@ -982,8 +981,7 @@ public abstract class SolrExampleTests extends SolrExampleTestsBase {
     up.addFile(getFile("solrj/docs2.xml"), "application/xml"); // 3
     up.setParam("a", "\u1234");
     up.setParam(CommonParams.HEADER_ECHO_PARAMS, CommonParams.EchoParamStyle.ALL.toString());
-    up.setAction(AbstractUpdateRequest.ACTION.COMMIT, true, true);
-    NamedList<Object> result = client.request(up);
+    NamedList<Object> result = client.request(up.commit());
     assertEquals(
         "\u1234", ((NamedList) ((NamedList) result.get("responseHeader")).get("params")).get("a"));
     assertNotNull("Couldn't upload xml files", result);
@@ -1152,14 +1150,6 @@ public abstract class SolrExampleTests extends SolrExampleTestsBase {
         "check that min max faceted ok",
         ((Double) inStockF.getMin()).doubleValue() < ((Double) inStockF.getMax()).doubleValue());
     assertEquals("they have the same distribution", inStockF.getStddev(), inStockT.getStddev());
-  }
-
-  @Test
-  public void testPingHandler() throws Exception {
-    SolrClient client = getSolrClient();
-
-    // should be ok
-    client.ping();
   }
 
   @Test
@@ -2267,6 +2257,40 @@ public abstract class SolrExampleTests extends SolrExampleTestsBase {
     return doc;
   }
 
+  /** Changes sent with a commit option (that isn't async) are visible once the request returns. */
+  @Test
+  public void testCommitOptionsVisibility() throws Exception {
+    SolrClient client = getSolrClient();
+    List<Consumer<UpdateRequest>> commitOptions =
+        List.of(
+            UpdateRequest::commit,
+            UpdateRequest::softCommit,
+            UpdateRequest::commitAndExpungeDeletes,
+            req -> req.commitAndOptimize(1));
+    int numDocs = 0;
+    for (Consumer<UpdateRequest> commitOption : commitOptions) {
+      UpdateRequest req =
+          new UpdateRequest().add(new SolrInputDocument("id", "commitOption" + numDocs++));
+      commitOption.accept(req);
+      req.process(client);
+      assertNumFound("id:commitOption*", numDocs);
+    }
+  }
+
+  /** A request-wide {@code overwrite=false} holds when documents carry other settings. */
+  @Test
+  public void testRequestOverwriteParam() throws Exception {
+    SolrClient client = getSolrClient();
+    new UpdateRequest()
+        .withParam(UpdateParams.OVERWRITE, "false")
+        .add("id", "noOverwrite")
+        .add("id", "noOverwrite")
+        .commitWithin(60, TimeUnit.SECONDS)
+        .commit()
+        .process(client);
+    assertNumFound("id:noOverwrite", 2);
+  }
+
   @Test
   public void testChineseDefaults() throws Exception {
     SolrClient client = getSolrClient();
@@ -2274,14 +2298,10 @@ public abstract class SolrExampleTests extends SolrExampleTestsBase {
     assertNumFound("*:*", 0); // make sure it got in
 
     // Beijing medical University
-    UpdateRequest req = new UpdateRequest();
     SolrInputDocument doc = new SolrInputDocument();
     doc.addField("id", "42");
     doc.addField("text", "北京医科大学");
-    req.add(doc);
-
-    req.setAction(ACTION.COMMIT, true, true);
-    req.process(client);
+    new UpdateRequest().add(doc).commit().process(client);
 
     // Beijing university should match:
     SolrQuery query = new SolrQuery("北京大学");

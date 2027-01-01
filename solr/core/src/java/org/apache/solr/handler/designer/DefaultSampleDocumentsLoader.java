@@ -41,8 +41,6 @@ import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.SolrInputField;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
-import org.apache.solr.common.util.ContentStream;
-import org.apache.solr.common.util.ContentStreamBase;
 import org.apache.solr.common.util.IOUtils;
 import org.apache.solr.handler.loader.CSVLoaderBase;
 import org.apache.solr.handler.loader.JsonLoader;
@@ -50,6 +48,8 @@ import org.apache.solr.handler.loader.XMLLoader;
 import org.apache.solr.request.SolrQueryRequestBase;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.update.processor.UpdateRequestProcessor;
+import org.apache.solr.util.ContentStream;
+import org.apache.solr.util.ContentStreamBase;
 import org.apache.solr.util.SafeXMLParsing;
 import org.noggit.JSONParser;
 import org.noggit.ObjectBuilder;
@@ -167,7 +167,10 @@ public class DefaultSampleDocumentsLoader implements SampleDocumentsLoader {
       }
     }
 
-    return docs.stream().map(JsonLoader::buildDoc).collect(Collectors.toList());
+    return docs.stream()
+        .map(JsonLoader::buildDoc)
+        .map(DefaultSampleDocumentsLoader::removeEmptyFields)
+        .collect(Collectors.toList());
   }
 
   private void parseStringToJson(List<Map<String, Object>> docs, String line) throws IOException {
@@ -230,7 +233,26 @@ public class DefaultSampleDocumentsLoader implements SampleDocumentsLoader {
     if (maxDocsToLoad > 0 && docs.size() > maxDocsToLoad) {
       docs = docs.subList(0, maxDocsToLoad);
     }
-    return docs.stream().map(JsonLoader::buildDoc).collect(Collectors.toList());
+    return docs.stream()
+        .map(JsonLoader::buildDoc)
+        .map(DefaultSampleDocumentsLoader::removeEmptyFields)
+        .collect(Collectors.toList());
+  }
+
+  /**
+   * JSON nulls and empty arrays have no values to index or guess a field type from, and field
+   * guessing would otherwise add a field for them anyway.
+   */
+  private static SolrInputDocument removeEmptyFields(SolrInputDocument doc) {
+    doc.values().removeIf(field -> field.getValueCount() == 0);
+    for (SolrInputField field : doc) {
+      for (Object value : field) {
+        if (value instanceof SolrInputDocument child) {
+          removeEmptyFields(child);
+        }
+      }
+    }
+    return doc;
   }
 
   protected List<SolrInputDocument> loadXmlDocs(

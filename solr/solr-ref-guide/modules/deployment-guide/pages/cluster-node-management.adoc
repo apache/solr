@@ -206,7 +206,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl http://localhost:8983/api/cluster/nodes
+curl 'http://localhost:8983/api/cluster/nodes'
 ----
 ====
 ======
@@ -250,7 +250,7 @@ V2 API::
 To create or update a cluster property:
 [source,bash]
 ----
-curl -X PUT http://localhost:8983/api/cluster/properties/urlScheme -H 'Content-Type: application/json' -d '
+curl -X PUT 'http://localhost:8983/api/cluster/properties/urlScheme' -H 'Content-Type: application/json' -d '
   {
     "value": "https"
   }
@@ -260,7 +260,7 @@ curl -X PUT http://localhost:8983/api/cluster/properties/urlScheme -H 'Content-T
 To delete an existing cluster property:
 [source,bash]
 ----
-curl -X DELETE http://localhost:8983/api/cluster/properties/urlScheme
+curl -X DELETE 'http://localhost:8983/api/cluster/properties/urlScheme'
 ----
 ====
 ======
@@ -289,6 +289,8 @@ Unknown properties that don't begin with `ext.` will be rejected.
 +
 The value of the property.
 If the value is empty or null, the property is unset.
+A v2 request with any other property in its body is rejected.
+The exception is an unknown property that is null, which is ignored if `value` has a value.
 
 === CLUSTERPROP Response
 
@@ -374,7 +376,7 @@ curl -X PUT -H 'Content-type:application/json' --data-binary '
 or
 [source,bash]
 ----
-curl -X DELETE http://localhost:8983/api/cluster/properties/defaults
+curl -X DELETE 'http://localhost:8983/api/cluster/properties/defaults'
 ----
 
 
@@ -410,7 +412,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl http://localhost:8983/api/cluster/properties
+curl 'http://localhost:8983/api/cluster/properties'
 ----
 ====
 ======
@@ -447,7 +449,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl http://localhost:8983/api/cluster/properties/urlScheme
+curl 'http://localhost:8983/api/cluster/properties/urlScheme'
 ----
 ====
 ======
@@ -488,7 +490,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl http://localhost:8983/api/cluster/replicas/balance -H 'Content-Type: application/json' -d '
+curl 'http://localhost:8983/api/cluster/replicas/balance' -H 'Content-Type: application/json' -d '
   {
     "nodes": ["localhost:8983_solr", "localhost:8984_solr"],
     "async": "balance-replicas-1"
@@ -536,6 +538,7 @@ Request ID to track this action which will be xref:configuration-guide:collectio
 
 The response will include the status of the request.
 If the status is anything other than "0", an error message will explain why the request failed.
+The outcome for each replica is reported under a single `success` or `failure` object, keyed by node and core.
 
 [IMPORTANT]
 ====
@@ -567,7 +570,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl http://localhost:8983/api/collections/techproducts/balance-shard-unique -H 'Content-Type: application/json' -d '
+curl 'http://localhost:8983/api/collections/techproducts/balance-shard-unique' -H 'Content-Type: application/json' -d '
   {
     "property": "preferredLeader"
   }
@@ -666,7 +669,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl http://localhost:8983/api/cluster/replicas/migrate -H 'Content-Type: application/json' -d '
+curl 'http://localhost:8983/api/cluster/replicas/migrate' -H 'Content-Type: application/json' -d '
   {
     "sourceNodes": ["localhost:8983_solr", "localhost:8984_solr"],
     "targetNodes": ["localhost:8985_solr", "localhost:8986_solr"],
@@ -725,6 +728,7 @@ Request ID to track this action which will be xref:configuration-guide:collectio
 
 The response will include the status of the request.
 If the status is anything other than "0", an error message will explain why the request failed.
+The outcome for each replica is reported under a single `success` or `failure` object, keyed by node and core.
 
 [IMPORTANT]
 ====
@@ -767,7 +771,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl "http://localhost:8983/api/cluster/nodes/localhost:7574_solr/replace" -H 'Content-Type: application/json' -d '
+curl 'http://localhost:8983/api/cluster/nodes/localhost:7574_solr/replace' -H 'Content-Type: application/json' -d '
     {
       "targetNodeName": "localhost:8983_solr",
       "waitForFinalState": "false",
@@ -873,7 +877,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl "http://localhost:8983/api/cluster/nodes/localhost:7574_solr/clear/" -H 'Content-Type: application/json' -d '
+curl 'http://localhost:8983/api/cluster/nodes/localhost:7574_solr/clear/' -H 'Content-Type: application/json' -d '
     {
       "async": "someAsyncId"
     }
@@ -924,7 +928,7 @@ V2 API::
 ====
 [source,bash]
 ----
-curl http://localhost:8983/api/cluster/overseer
+curl 'http://localhost:8983/api/cluster/overseer'
 ----
 ====
 ======
@@ -942,8 +946,8 @@ curl http://localhost:8983/api/cluster/overseer
   "leader":"127.0.1.1:8983_solr",
   "overseer_queue_size":0,
   "overseer_collection_queue_size":2,
-  "overseer_operations":[
-    "createcollection",{
+  "overseer_operations":{
+    "createcollection":{
       "requests":2,
       "errors":0,
       "avgRequestsPerSecond":0.7467088842794136,
@@ -955,10 +959,10 @@ curl http://localhost:8983/api/cluster/overseer
       "95thPcRequestTime":0.519016,
       "99thPcRequestTime":0.519016,
       "999thPcRequestTime":0.519016},
-    "removeshard",{}
-  ],
-  "collection_operations":[
-    "splitshard",{
+    "removeshard":{}
+  },
+  "collection_operations":{
+    "splitshard":{
       "requests":1,
       "errors":1,
       "recent_failures":[{
@@ -980,8 +984,8 @@ curl http://localhost:8983/api/cluster/overseer
       "95thPcRequestTime":5904.384052,
       "99thPcRequestTime":5904.384052,
       "999thPcRequestTime":5904.384052},
-    "..."
-  ],
+    "...":{}
+  },
   "overseer_queue":[
     "..."
   ]

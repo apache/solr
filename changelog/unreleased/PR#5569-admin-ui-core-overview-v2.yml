@@ -1,0 +1,9 @@
+# See https://github.com/apache/solr/blob/main/dev-docs/changelog.adoc
+title: The Admin UI core overview, Documents and Analysis pages now use v2 APIs instead of the v1 Luke and core info handlers. The core overview's Instance panel shows the Instance and Data directories and no longer shows CWD, Index or Impl; the Cores page still shows the core's directories.
+type: changed
+authors:
+  - name: Eric Pugh
+    nick: epugh
+links:
+  - name: PR#5569
+    url: https://github.com/apache/solr/pull/5569

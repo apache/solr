@@ -23,7 +23,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.client.solrj.jetty.HttpJettySolrClient;
-import org.apache.solr.client.solrj.request.AbstractUpdateRequest.ACTION;
 import org.apache.solr.client.solrj.request.SolrQuery;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.client.solrj.response.QueryResponse;
@@ -97,11 +96,8 @@ public abstract class SolrExampleTestsBase extends SolrTestCaseJ4 {
     doc3.addField("id", "id3");
     doc3.addField("name", "doc3");
     doc3.addField("price", 10);
-    UpdateRequest up = new UpdateRequest();
-    up.add(doc3);
-    up.setCommitWithin(500); // a smaller commitWithin caused failures on the
-    // following assert
-    up.process(client);
+    // a smaller commitWithin caused failures on the following assert
+    new UpdateRequest().add(doc3).commitWithin(500, TimeUnit.MILLISECONDS).process(client);
 
     rsp = client.query(new SolrQuery("*:*"));
     assertEquals(0, rsp.getResults().getNumFound());
@@ -178,10 +174,7 @@ public abstract class SolrExampleTestsBase extends SolrTestCaseJ4 {
     assertEquals(1, rsp.getResults().getNumFound());
 
     // now test commitWithin on a delete operation
-    UpdateRequest up = new UpdateRequest();
-    up.setCommitWithin(1000);
-    up.deleteById("id3");
-    up.process(client);
+    new UpdateRequest().deleteById("id3").commitWithin(1000, TimeUnit.MILLISECONDS).process(client);
 
     // the document should still be there
     rsp = client.query(new SolrQuery("id:id3"));
@@ -258,8 +251,7 @@ public abstract class SolrExampleTestsBase extends SolrTestCaseJ4 {
       doc.addField("cat", "foocat");
       req.add(doc);
     }
-    req.setAction(ACTION.COMMIT, true, true);
-    req.process(client);
+    req.commit().process(client);
 
     // Make sure it ran OK
     SolrQuery query = new SolrQuery("*:*");

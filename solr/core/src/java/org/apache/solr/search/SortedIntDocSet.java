@@ -29,12 +29,12 @@ import org.apache.lucene.util.FixedBitSet;
 import org.apache.lucene.util.RamUsageEstimator;
 
 /** A simple sorted int[] array implementation of {@link DocSet}, good for small sets. */
-public class SortedIntDocSet extends DocSet {
+public final class SortedIntDocSet extends DocSet {
   private static final long BASE_RAM_BYTES_USED =
       RamUsageEstimator.shallowSizeOfInstance(SortedIntDocSet.class)
           + RamUsageEstimator.NUM_BYTES_ARRAY_HEADER;
 
-  protected final int[] docs;
+  final int[] docs;
 
   /**
    * @param docs Sorted list of ids
@@ -336,8 +336,7 @@ public class SortedIntDocSet extends DocSet {
    * Puts the intersection of a and b into the target array and returns the size. lena should be
    * smaller than lenb
    */
-  protected static int intersectionBinarySearch(
-      int[] a, int lena, int[] b, int lenb, int[] target) {
+  static int intersectionBinarySearch(int[] a, int lena, int[] b, int lenb, int[] target) {
     int step = (lenb / lena) + 1;
     step = step + step;
 
@@ -421,7 +420,7 @@ public class SortedIntDocSet extends DocSet {
     return new SortedIntDocSet(arr, sz);
   }
 
-  protected static int andNotBinarySearch(int a[], int lena, int b[], int lenb, int[] target) {
+  static int andNotBinarySearch(int a[], int lena, int b[], int lenb, int[] target) {
     int step = (lenb / lena) + 1;
     step = step + step;
 

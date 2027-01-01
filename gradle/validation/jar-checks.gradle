@@ -21,9 +21,9 @@ import java.util.stream.Collectors
 // 1) license + notice files (only for dependencies shipped in the binary distribution)
 // 2) checksum validation/ generation (for all dependencies, including test-only ones).
 
-// WARNING: The tasks in this file share internal state between tasks without using files.
-// Because of this all tasks here must always execute together, so they cannot define task outputs.
-// TODO: Rewrite the internal state to use state files containing the ext.jarInfos and its referencedFiles
+// collectJarInfos shares project.ext.jarInfos with the validation tasks in memory, so it has no
+// outputs and always runs. The validation tasks declare inputs and write the license-folder files
+// they referenced to an output file, so they're incremental; checkDanglingLicenseFiles reads those.
 
 // This should be false only for debugging.
 def failOnError = true
@@ -185,9 +185,6 @@ subprojects {
                 path: file,
                 module: resolvedArtifact.moduleVersion,
                 checksum: provider {buildinfra.sha1Digest().digestAsHex(file).trim()},
-                // We keep track of the files referenced by this dependency (sha, license, notice, etc.)
-                // so that we can determine unused dangling files later on.
-                referencedFiles: []
             ])
           }
         }
@@ -205,14 +202,33 @@ subprojects {
     }
   }
 
+  // Input values below are computed lazily: jarInfos only exists once collectJarInfos has run, and
+  // licensesDir doesn't exist for projects outside :solr (which have no dependencies to check).
+  def prj = project
+  def jarInfosOrEmpty = {prj.ext.has('jarInfos') ? prj.ext.jarInfos : []}
+  def licensesTree = {Closure filter ->
+    prj.hasProperty('licensesDir') ? prj.fileTree(prj.licensesDir, filter) : prj.files()
+  }
+  def writeReferencedFiles = {File out, Collection<File> referenced ->
+    out.parentFile.mkdirs()
+    out.setText(referenced.collect {it.toString()}.toSorted().join("\n"), "UTF-8")
+  }
+
   // Verifies that each JAR has a corresponding checksum and that it matches actual JAR available for this dependency.
   task validateJarChecksums() {
     group = 'Dependency validation'
     description = "Validate checksums of dependencies"
     dependsOn collectJarInfos
 
+    inputs.files({jarInfosOrEmpty().collect {it.path}}).withPropertyName("jars")
+    inputs.files({licensesTree {include "*.sha1"}}).withPropertyName("checksumFiles")
+    inputs.property("luceneDevVersion", project.findProperty('lucene.dev.version') ?: "")
+    ext.referencedFilesList = prj.file("${prj.buildDir}/jar-checks/validateJarChecksums-referenced.txt")
+    outputs.file(ext.referencedFilesList)
+
     doLast {
       def errors = []
+      def referenced = []
       jarInfos.each {dep ->
         def expectedChecksumFile = file("${licensesDir}/${dep.jarName}.sha1")
         def forceLuceneVersion = project.properties['lucene.dev.version']
@@ -224,7 +240,7 @@ subprojects {
           errors <<
               "Dependency checksum missing ('${dep.module}'), expected it at: ${expectedChecksumFile}"
         } else {
-          dep.referencedFiles += expectedChecksumFile
+          referenced += expectedChecksumFile
           def expected = expectedChecksumFile.getText("UTF-8").trim()
           def actual = dep.checksum.get()
           if (expected.compareToIgnoreCase(actual) != 0) {
@@ -245,6 +261,7 @@ subprojects {
           logger.log(LogLevel.WARN, "WARNING: ${msg}")
         }
       }
+      writeReferencedFiles(referencedFilesList, referenced)
     }
   }
 
@@ -263,18 +280,29 @@ subprojects {
         .findAll {p -> rootProject.ext.isDistShippingProject(p)}
         .collect {p -> "${p.path}:collectJarInfos"}
 
-    doLast {
+    def shippedJarInfos = {
       def distJarFiles = rootProject.subprojects
           .findAll {p -> rootProject.ext.isDistShippingProject(p)}
           .collectMany {p -> p.ext.has('distJarFiles') ? p.ext.distJarFiles : []} as Set
+      jarInfosOrEmpty().findAll {dep -> distJarFiles.contains(dep.path)}
+    }
+    inputs.property("shippedDeps", prj.provider {shippedJarInfos().collect {"${it.module} ${it.name}".toString()}})
+    inputs.files({licensesTree {include "*-LICENSE-*.txt", "*-NOTICE.txt"}}).withPropertyName("licenseFiles")
+    ext.referencedFilesList = prj.file("${prj.buildDir}/jar-checks/validateJarLicenses-referenced.txt")
+    outputs.file(ext.referencedFilesList)
+
+    doLast {
       def errors = []
-      jarInfos.findAll {dep -> distJarFiles.contains(dep.path)}.each {dep ->
+      def referenced = []
+      def licenseFiles = licensesTree {include "*-LICENSE-*.txt"}.files
+      shippedJarInfos().each {dep ->
         def baseName = dep.name
         def found = []
         def candidates = []
         while (true) {
           candidates += file("${licensesDir}/${baseName}-LICENSE-[type].txt")
-          found += fileTree(dir: licensesDir, include: "${baseName}-LICENSE-*.txt").files
+          def licensePrefix = "${baseName}-LICENSE-"
+          found += licenseFiles.findAll {f -> f.name.startsWith(licensePrefix) && f.name.endsWith(".txt")}
           def prefix = baseName.replaceAll(/[\-][^-]+$/, "")
           if (found || prefix == baseName) {
             break
@@ -290,7 +318,7 @@ subprojects {
           errors << "Multiple license files matching for ('${dep.module}'): ${found.join(", ")}"
         } else {
           def licenseFile = found.get(0)
-          dep.referencedFiles += licenseFile
+          referenced += licenseFile
           def m = (licenseFile.name =~ /LICENSE-(.+)\.txt$/)
           if (!m) throw new GradleException("License file name doesn't contain license type?: ${licenseFile.name}")
 
@@ -306,7 +334,7 @@ subprojects {
             // Look for sibling NOTICE file.
             def noticeFile = file(licenseFile.path.replaceAll(/\-LICENSE-.+/, "-NOTICE.txt"))
             if (noticeFile.exists()) {
-              dep.referencedFiles += noticeFile
+              referenced += noticeFile
               logger
                   .log(LogLevel.INFO, "Dependency notice file OK ('${dep.module}'): " + noticeFile)
             } else if (!licenseType.noticeOptional) {
@@ -324,6 +352,7 @@ subprojects {
           logger.log(LogLevel.WARN, "WARNING: ${msg}")
         }
       }
+      writeReferencedFiles(referencedFilesList, referenced)
     }
   }
 
@@ -395,14 +424,23 @@ configure(plist) {
       exclude = []
     }
 
+    // Only collect for enabled tasks: https://issues.apache.org/jira/browse/LUCENE-9780
+    def referencedFilesLists = {
+      validationTasks.findAll {it.enabled}.collectMany {task ->
+        ["validateJarChecksums", "validateJarLicenses"].collect {name ->
+          task.project.tasks.getByName(name).referencedFilesList
+        }
+      }
+    }
+    inputs.files(referencedFilesLists).withPropertyName("referencedFilesLists")
+    inputs.dir(licensesDir).withPropertyName("licensesDir")
+    def resultFile = file("${buildDir}/jar-checks/checkDanglingLicenseFiles.txt")
+    outputs.file(resultFile)
+
     doFirst {
-      // Only collect for enabled tasks: https://issues.apache.org/jira/browse/LUCENE-9780
-      def enabledValidationTasks = validationTasks.findAll {it.enabled}
-      def allReferenced = enabledValidationTasks
-          .collectMany {task ->
-            task.project.jarInfos.collectMany {it.referencedFiles}
-          }
-          .collect {it.toString()}
+      def lists = referencedFilesLists()
+      def missingLists = lists.findAll {!it.exists()}
+      def allReferenced = (lists - missingLists).collectMany {it.readLines("UTF-8")}.findAll {it}
 
       def patterns = ext.exclude
       def allExisting = fileTree(licensesDir, {
@@ -415,12 +453,14 @@ configure(plist) {
         def msg = "Unreferenced files present in the licenses folder. Delete stale LICENSE/NOTICE " +
             "files manually, or run 'gradlew updateLicenses' to regenerate .sha1 files:\n  - ${dangling.join("\n  - ")}"
         // Only fail when all validation tasks ran, otherwise the reference list is incomplete.
-        if (failOnError && enabledValidationTasks.size() == validationTasks.size()) {
+        if (failOnError && validationTasks.every {it.enabled} && !missingLists) {
           throw new GradleException(msg)
         } else {
           logger.warn("WARNING: ${msg}")
         }
       }
+      resultFile.parentFile.mkdirs()
+      resultFile.setText(dangling.join("\n"), "UTF-8")
     }
   }
 

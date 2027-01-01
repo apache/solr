@@ -26,6 +26,14 @@ public class SchemaDesignerSchemaDiffResponse extends SchemaDesignerSettingsResp
   @JsonProperty("diff")
   public Map<String, Object> diff;
 
+  /**
+   * Differences in the files the Config and Request Parameters APIs maintain, keyed by file name
+   * ({@code configoverlay.json}, {@code params.json}); each has {@code added}, {@code removed} and
+   * {@code updated} entries keyed by their path in the file.
+   */
+  @JsonProperty("configDiff")
+  public Map<String, Object> configDiff;
+
   /** The configSet used as the diff source (either the published configSet or copyFrom). */
   @JsonProperty("diff-source")
   public String diffSource;
