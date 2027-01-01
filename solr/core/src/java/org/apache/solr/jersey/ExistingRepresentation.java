@@ -25,4 +25,7 @@ import java.lang.annotation.Target;
 /** Marks a read whose representation always exists and has no current validator. */
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.RUNTIME)
-public @interface ExistingRepresentation {}
+public @interface ExistingRepresentation {
+  /** Let the resource handle the request if any of these query parameters are present. */
+  String[] unlessQueryParamPresent() default {};
+}

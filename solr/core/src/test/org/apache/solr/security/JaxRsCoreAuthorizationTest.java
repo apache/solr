@@ -25,6 +25,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.apache.commons.io.file.PathUtils;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.cloud.SolrCloudTestCase;
@@ -259,8 +261,70 @@ public class JaxRsCoreAuthorizationTest extends SolrCloudTestCase {
   }
 
   @Test
+  public void testZnodeVersionPreconditions() throws Exception {
+    for (String collection : List.of("publiccache", "never")) {
+      String path = "/api/collections/" + collection + "/config/znodeVersion";
+      for (String method : List.of("GET", "HEAD")) {
+        ContentResponse plain = request(path, "monitor", method, null, null);
+        assertEquals(200, plain.getStatus());
+        assertNull(plain.getHeaders().get(HttpHeader.ETAG));
+        assertNull(plain.getHeaders().get(HttpHeader.LAST_MODIFIED));
+        if ("HEAD".equals(method)) {
+          assertEquals(0, plain.getContent().length);
+        } else {
+          Object body = Utils.fromJSON(plain.getContent());
+          assertTrue(Utils.getObjectByPath(body, true, "znodeVersion/overlay") instanceof Number);
+          assertTrue(Utils.getObjectByPath(body, true, "znodeVersion/params") instanceof Number);
+        }
+
+        ContentResponse conditional =
+            request(path, "monitor", method, HttpHeader.IF_NONE_MATCH, "*");
+        assertEquals("never".equals(collection) ? 200 : 304, conditional.getStatus());
+        if (conditional.getStatus() == 304 || "HEAD".equals(method)) {
+          assertEquals(0, conditional.getContent().length);
+        }
+        assertEquals(
+            412, request(path, "monitor", method, HttpHeader.IF_MATCH, "\"old\"").getStatus());
+        assertEquals(200, request(path, "monitor", method, HttpHeader.IF_MATCH, "*").getStatus());
+        assertEquals(
+            403, request(path, "reader", method, HttpHeader.IF_NONE_MATCH, "*").getStatus());
+      }
+    }
+  }
+
+  @Test
+  public void testZnodeVersionExplicitRefresh() throws Exception {
+    // Use different cores so the two asynchronous refreshes do not compete for the reload lock.
+    assertVersionRefresh("allowed", "GET", "overlay", HttpHeader.IF_NONE_MATCH, "*");
+    assertVersionRefresh("publiccache", "HEAD", "params", HttpHeader.IF_MATCH, "\"old\"");
+  }
+
+  private void assertVersionRefresh(
+      String collection, String method, String param, HttpHeader condition, String value)
+      throws Exception {
+    String path = "/api/collections/" + collection + "/config/znodeVersion?" + param + "=";
+    int invalid = request(path + "bad", "monitor", method, null, null).getStatus();
+    assertTrue(invalid >= 400 && invalid < 500);
+    assertEquals(invalid, request(path + "bad", "monitor", method, condition, value).getStatus());
+
+    var replica = getCollectionState(collection).getSlice("shard1").getLeader();
+    try (var core = cluster.getCoreContainer().getCore(replica.getCoreName())) {
+      CountDownLatch refreshed = new CountDownLatch(1);
+      Runnable listener = refreshed::countDown;
+      core.addConfListener(listener);
+      try {
+        String stale = path + Integer.MAX_VALUE;
+        assertEquals(200, request(stale, "monitor", method, condition, value).getStatus());
+        assertTrue("No refresh for " + param, refreshed.await(DEFAULT_TIMEOUT, TimeUnit.SECONDS));
+      } finally {
+        core.removeConfListener(listener);
+      }
+    }
+  }
+
+  @Test
   public void testConditionalHeadersUnderConfiguredLocale() throws Exception {
-    for (String suffix : List.of("/config", "/config/overlay")) {
+    for (String suffix : List.of("/config", "/config/overlay", "/config/znodeVersion")) {
       String path = "/api/collections/allowed" + suffix + "?wt=json&authProbe=yes";
       for (String method : List.of("GET", "HEAD")) {
         assertEquals(

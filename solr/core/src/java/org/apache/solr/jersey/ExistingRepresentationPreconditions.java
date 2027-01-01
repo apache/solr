@@ -38,9 +38,13 @@ public class ExistingRepresentationPreconditions implements ContainerRequestFilt
   public void filter(ContainerRequestContext request) {
     if (resourceInfo == null
         || resourceInfo.getResourceMethod() == null
-        || resourceInfo.getResourceMethod().getAnnotation(ExistingRepresentation.class) == null
         || !("GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod()))) {
       return;
+    }
+    var marker = resourceInfo.getResourceMethod().getAnnotation(ExistingRepresentation.class);
+    if (marker == null) return;
+    for (String name : marker.unlessQueryParamPresent()) {
+      if (request.getUriInfo().getQueryParameters().containsKey(name)) return;
     }
 
     SolrQueryRequest solrRequest =
