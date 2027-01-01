@@ -62,6 +62,16 @@ public class PostTest extends SolrCatsTestCase {
   }
 
   @Test
+  public void failedPostReportsZeroIndexedAndExitsNonZero() {
+    runFail(
+            "solr post -t application/xml --solr-url http://localhost:${SOLR_PORT}"
+                + " --name nosuchcollection --skip-commit \""
+                + DOCS
+                + "/monitor.xml\"")
+        .assertContains("0 files indexed.");
+  }
+
+  @Test
   public void basicPostWithCollectionInsteadOfUrlParameter() {
     run("solr create -c monitors_c_param -d _default")
         .assertContains("Created collection 'monitors_c_param'");

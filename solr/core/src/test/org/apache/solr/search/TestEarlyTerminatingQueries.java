@@ -16,12 +16,14 @@
  */
 package org.apache.solr.search;
 
+import java.util.List;
 import java.util.Locale;
 import org.apache.lucene.tests.util.TestUtil;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.response.QueryResponse;
 import org.apache.solr.cloud.SolrCloudTestCase;
+import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.util.ThreadCpuTimer;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -92,5 +94,52 @@ public class TestEarlyTerminatingQueries extends SolrCloudTestCase {
             rsp.getResults().getNumFound()),
         ((Number) rsp.getHeader().get("approximateTotalHits")).longValue()
             > rsp.getResults().getNumFound());
+  }
+
+  @Test
+  public void testMaxHitsEarlyTerminationWithReRanking() throws Exception {
+    SolrClient solrClient = cluster.getSolrClient();
+    // id-99 is the last document added, so its shard reaches maxHitsAllowed before collecting it
+    ModifiableSolrParams params =
+        params(
+            "q",
+            "id:*",
+            "rq",
+            "{!rerank reRankQuery=$rqq reRankDocs=1000 reRankWeight=10}",
+            "rqq",
+            "id:id-99",
+            "fl",
+            "id,score",
+            "rows",
+            "5",
+            "multiThreaded",
+            "false");
+    QueryResponse rsp = solrClient.query(COLLECTION, params);
+    assertNull("should have full results", rsp.getHeader().get("partialResults"));
+    assertEquals(
+        "re-ranking should move id-99 to the top",
+        "id-99",
+        rsp.getResults().get(0).getFieldValue("id"));
+
+    params.set("maxHitsAllowed", "5");
+    rsp = solrClient.query(COLLECTION, params);
+    assertEquals(
+        "should have partial results for maxHitsAllowed",
+        Boolean.TRUE,
+        rsp.getHeader().get("partialResults"));
+    assertEquals(
+        "should have maxHitsTerminatedEarly response header for maxHitsAllowed",
+        Boolean.TRUE,
+        rsp.getHeader().get("maxHitsTerminatedEarly"));
+    assertTrue(
+        "approximateTotalHits response header should be greater than numFound",
+        ((Number) rsp.getHeader().get("approximateTotalHits")).longValue()
+            > rsp.getResults().getNumFound());
+    // the limit stops the first-pass collection; the documents collected so far are re-ranked
+    // and returned
+    assertEquals(5, rsp.getResults().size());
+    List<Object> ids = rsp.getResults().stream().map(doc -> doc.getFieldValue("id")).toList();
+    assertFalse(
+        "id-99 was never collected, so re-ranking cannot return it: " + ids, ids.contains("id-99"));
   }
 }

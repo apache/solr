@@ -28,6 +28,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -159,8 +160,28 @@ public abstract class HttpSolrClient extends SolrClient {
             SolrParams.wrapDefaults(
                 parserToUse.getAdditionalRequestParams(), solrRequest.getParams()));
     // set() removes the param when the writer type is null, which is how a parser asks for no wt.
+    // Sent on v2 requests too, since v2 paths still served by the legacy framework (e.g.
+    // /c/{coll}/select, /cluster/plugin) need it; Jersey-based v2 APIs use 'Accept'.
     params.set(CommonParams.WT, parserToUse.getWriterType());
     return params;
+  }
+
+  /**
+   * The 'Accept' header to send for {@code solrRequest}: the formats its response parser can read,
+   * or {@code null} if the request sets its own 'Accept' or the parser accepts anything.
+   */
+  protected String acceptHeaderFor(SolrRequest<?> solrRequest) {
+    final Map<String, String> headers = solrRequest.getHeaders();
+    if (headers != null && headers.keySet().stream().anyMatch("Accept"::equalsIgnoreCase)) {
+      return null;
+    }
+    return acceptHeaderFor(responseParser(solrRequest));
+  }
+
+  /** The parser's MIME types in its preference order, or {@code null} if it accepts anything. */
+  static String acceptHeaderFor(ResponseParser parser) {
+    final Set<String> contentTypes = parser.getContentTypes();
+    return contentTypes.isEmpty() ? null : String.join(", ", contentTypes);
   }
 
   protected boolean isMultipart(RequestWriter.ContentWriter contentWriter) {

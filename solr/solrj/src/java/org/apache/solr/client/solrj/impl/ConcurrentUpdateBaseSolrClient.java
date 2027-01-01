@@ -487,6 +487,7 @@ public abstract class ConcurrentUpdateBaseSolrClient extends SolrClient {
     SolrParams params = req.getParams();
     if (params != null) {
       // check if it is waiting for the searcher
+      // TODO in Solr 11, presume true if absent (like the server), for any kind of commit
       if (params.getBool(UpdateParams.WAIT_SEARCHER, false)) {
         log.info("blocking for commit/optimize");
         blockUntilFinished(); // empty the queue

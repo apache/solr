@@ -126,7 +126,7 @@ public class KnnQParser extends AbstractVectorQParserBase {
   @Override
   public Query parse() throws SyntaxError {
     final String vectorField = getFieldName();
-    final SchemaField schemaField = req.getSchema().getField(getFieldName());
+    final SchemaField schemaField = req.getSchema().getField(vectorField);
     final DenseVectorField denseVectorType = getCheckedFieldType(schemaField);
 
     denseVectorType.checkKnnQueryParsersSupported();

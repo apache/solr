@@ -18,6 +18,7 @@
 package org.apache.solr.handler;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -91,13 +92,14 @@ public class V2ApiIntegrationTest extends SolrCloudTestCase {
   @Test
   public void testException() {
     String notFoundPath = "/c/" + COLL_NAME + "/abccdef";
-    String incorrectPayload = "{rebalance-leaders: {maxAtOnce: abc, maxWaitSeconds: xyz}}";
-    testException(new XMLResponseParser(), 404, notFoundPath, incorrectPayload);
-    testException(new JsonMapResponseParser(), 404, notFoundPath, incorrectPayload);
-    testException(new JavaBinResponseParser(), 404, notFoundPath, incorrectPayload);
-    testException(new XMLResponseParser(), 400, "/c/" + COLL_NAME, incorrectPayload);
-    testException(new JavaBinResponseParser(), 400, "/c/" + COLL_NAME, incorrectPayload);
-    testException(new JsonMapResponseParser(), 400, "/c/" + COLL_NAME, incorrectPayload);
+    String payload = "{\"target\": \"someTarget\"}";
+    String badRequestPath = "/collections/" + COLL_NAME + "/migrate";
+    testException(new XMLResponseParser(), 404, notFoundPath, payload);
+    testException(new JsonMapResponseParser(), 404, notFoundPath, payload);
+    testException(new JavaBinResponseParser(), 404, notFoundPath, payload);
+    testException(new XMLResponseParser(), 400, badRequestPath, payload);
+    testException(new JavaBinResponseParser(), 400, badRequestPath, payload);
+    testException(new JsonMapResponseParser(), 400, badRequestPath, payload);
   }
 
   @Test
@@ -115,7 +117,7 @@ public class V2ApiIntegrationTest extends SolrCloudTestCase {
 
   @Test
   public void testInvalidWTParamReturnsError() throws Exception {
-    V2Request request = new V2Request.Builder("/c/" + COLL_NAME + "/get/_introspect").build();
+    V2Request request = new V2Request.Builder("/c/" + COLL_NAME + "/_introspect").build();
     // Using an invalid wt parameter should return a 400 error
     request.setResponseParser(new InputStreamResponseParser("bleh"));
     NamedList<Object> res = cluster.getSolrClient().request(request);
@@ -131,7 +133,7 @@ public class V2ApiIntegrationTest extends SolrCloudTestCase {
   @Test
   public void testWTParam() throws Exception {
     // When no response parser is set, the default JSON writer should be used
-    V2Request request = new V2Request.Builder("/c/" + COLL_NAME + "/get/_introspect").build();
+    V2Request request = new V2Request.Builder("/c/" + COLL_NAME + "/_introspect").build();
     request.setResponseParser(null);
     Map<?, ?> resp = resAsMap(cluster.getSolrClient(), request);
     String respString = resp.toString();
@@ -139,8 +141,7 @@ public class V2ApiIntegrationTest extends SolrCloudTestCase {
     assertFalse(respString.contains("400"));
     assertFalse(
         respString.contains(
-            "<p>Problem accessing /solr/____v2/c/collection1/get/_introspect. Reason:"));
-    assertEquals("/c/collection1/get", Utils.getObjectByPath(resp, true, "/spec[0]/url/paths[0]"));
+            "<p>Problem accessing /solr/____v2/c/collection1/_introspect. Reason:"));
     assertEquals(respString, 0, Utils.getObjectByPath(resp, true, "/responseHeader/status"));
   }
 
@@ -179,7 +180,54 @@ public class V2ApiIntegrationTest extends SolrCloudTestCase {
   }
 
   @Test
-  public void testReloadHonorsWtOnNonHostingNode() throws Exception {
+  public void testSolrJRequestsResponseFormatViaAcceptHeader() throws Exception {
+    final var request = new GenericV2SolrRequest(SolrRequest.METHOD.GET, "/collections");
+    request.setResponseParser(new XMLResponseParser());
+
+    final NamedList<Object> response = cluster.getSolrClient().request(request);
+
+    assertEquals(0, response._get(List.of("responseHeader", "status"), null));
+    assertTrue(((List<?>) response.get("collections")).contains(COLL_NAME));
+  }
+
+  @Test
+  public void testSolrJJavabinClientCanParseV2Errors() {
+    final var request =
+        new GenericV2SolrRequest(SolrRequest.METHOD.DELETE, "/collections/coll-does-not-exist");
+    request.setResponseParser(new JavaBinResponseParser());
+
+    final var ex =
+        expectThrows(RemoteSolrException.class, () -> request.process(cluster.getSolrClient()));
+    assertRSECodeAndMessage(ex, 400, "Could not find collection", "coll-does-not-exist");
+    // A JSON error body also carries the message above, but only inside a mime-type mismatch.
+    assertThat(ex.getMessage(), not(containsString("Expected mime type")));
+  }
+
+  @Test
+  public void testErrorResponseHonorsAcceptPreference() throws Exception {
+    final String url =
+        cluster.getJettySolrRunner(0).getBaseURLV2() + "/collections/coll-does-not-exist";
+    final Map<String, String> expectedByAccept =
+        Map.of(
+            "application/json, application/xml;q=0.5", "application/json",
+            "application/xml, application/json;q=0.5", "application/xml",
+            "*/*, application/xml;q=0.5", "application/json",
+            "text/html", "application/json");
+    for (var entry : expectedByAccept.entrySet()) {
+      final var response =
+          getRawClient()
+              .newRequest(url)
+              .method("DELETE")
+              .headers(h -> h.add("Accept", entry.getKey()))
+              .send();
+
+      assertEquals(400, response.getStatus());
+      assertEquals(entry.getKey(), entry.getValue(), response.getMediaType());
+    }
+  }
+
+  @Test
+  public void testReloadHonorsAcceptOnNonHostingNode() throws Exception {
     final String collection = "reload_one_replica";
     CollectionAdminRequest.createCollection(collection, "conf1", 1, 1)
         .process(cluster.getSolrClient());
@@ -205,7 +253,6 @@ public class V2ApiIntegrationTest extends SolrCloudTestCase {
           final V2Request request =
               new V2Request.Builder("/collections/" + collection + "/reload")
                   .withMethod(SolrRequest.METHOD.POST)
-                  .withParams(params("wt", "javabin"))
                   .withPayload("{}")
                   .build();
           request.setResponseParser(new JavaBinResponseParser());
@@ -266,18 +313,6 @@ public class V2ApiIntegrationTest extends SolrCloudTestCase {
   @Test
   public void testCollectionsApi() throws Exception {
     CloudSolrClient client = cluster.getSolrClient();
-    V2Request req1 = new V2Request.Builder("/c/" + COLL_NAME + "/get/_introspect").build();
-    assertEquals(COLL_NAME, req1.getCollection());
-    Map<?, ?> result = resAsMap(client, req1);
-    assertEquals(
-        "/c/collection1/get", Utils.getObjectByPath(result, true, "/spec[0]/url/paths[0]"));
-    result =
-        resAsMap(
-            client,
-            new V2Request.Builder("/collections/" + COLL_NAME + "/get/_introspect").build());
-    assertEquals(
-        "/collections/collection1/get",
-        Utils.getObjectByPath(result, true, "/spec[0]/url/paths[0]"));
     String tempDir = createTempDir().toString();
     Map<String, Object> backupParams = new HashMap<>();
     backupParams.put("location", tempDir);

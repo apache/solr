@@ -202,17 +202,24 @@ public interface ConfigNode {
           if ("lst".equals(tag)) {
             result.add(varName, it.childNodesToNamedList());
           } else if ("arr".equals(tag)) {
-            List<Object> l = new ArrayList<>();
-            result.add(varName, l);
-            it.forEachChild(
-                n -> {
-                  if (DOMUtil.NL_TAGS.contains(n.name())) {
-                    l.add(DOMUtil.parseVal(n.name(), null, n.txt()));
-                  } else if ("lst".equals(n.name())) {
-                    l.add(n.childNodesToNamedList());
-                  }
-                  return Boolean.TRUE;
-                });
+            result.add(varName, it.childNodesToList());
+          }
+          return Boolean.TRUE;
+        });
+    return result;
+  }
+
+  private List<Object> childNodesToList() {
+    List<Object> result = new ArrayList<>();
+    forEachChild(
+        it -> {
+          String tag = it.name();
+          if (DOMUtil.NL_TAGS.contains(tag)) {
+            result.add(DOMUtil.parseVal(tag, null, it.txt()));
+          } else if ("lst".equals(tag)) {
+            result.add(it.childNodesToNamedList());
+          } else if ("arr".equals(tag)) {
+            result.add(it.childNodesToList());
           }
           return Boolean.TRUE;
         });

@@ -368,18 +368,17 @@ public class PackageStore {
 
   /**
    * Blocks (briefly) until {@code pkgs.znodeVersion} is at least {@code expectedVersion}, polling
-   * ZooKeeper if needed. Refreshes this node's package configuration if the poll found newer data.
+   * ZooKeeper if needed, then ensures this node's package configuration reflects it. A refresh
+   * already in progress (e.g. from the ZK watcher, which sets {@code pkgs} before loading jars and
+   * plugins) is waited for, since {@link SolrPackageLoader#refreshPackageConf()} is synchronized.
    */
   void syncToVersion(int expectedVersion) {
-    int origVersion = pkgs.znodeVersion;
     for (int i = 0; i < SYNC_MAX_RETRIES; i++) {
       if (log.isDebugEnabled()) {
         log.debug("my version is {} , and expected version {}", pkgs.znodeVersion, expectedVersion);
       }
       if (pkgs.znodeVersion >= expectedVersion) {
-        if (origVersion < pkgs.znodeVersion) {
-          packageLoader.refreshPackageConf();
-        }
+        packageLoader.refreshPackageConf();
         return;
       }
       try {

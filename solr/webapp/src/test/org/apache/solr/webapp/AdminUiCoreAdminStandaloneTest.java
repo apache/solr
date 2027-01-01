@@ -17,6 +17,7 @@
 package org.apache.solr.webapp;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Map;
 import org.apache.solr.client.solrj.request.SolrQuery;
 import org.apache.solr.common.SolrInputDocument;
@@ -29,7 +30,7 @@ import org.openqa.selenium.By;
 /**
  * Tests the Core Admin screen's write actions - add, rename, swap and unload - which only apply to
  * a standalone (user-managed) Solr node; in cloud mode these operations belong to the Collections
- * API. Also asserts the standalone-mode differences of the UI menus.
+ * API. Also asserts the standalone-mode differences of the UI menus and the core-level pages.
  */
 public class AdminUiCoreAdminStandaloneTest extends AdminUiStandaloneTestBase {
 
@@ -37,7 +38,7 @@ public class AdminUiCoreAdminStandaloneTest extends AdminUiStandaloneTestBase {
 
   @BeforeClass
   public static void startStandaloneNode() throws Exception {
-    home = buildStandaloneHome("renamecore", "swapa", "swapb", "unloadcore");
+    home = buildStandaloneHome("renamecore", "swapa", "swapb", "unloadcore", "overviewcore");
     // instance dir for the add-core test; the core is created through the UI
     createStandaloneCoreDir(home, "addedcore");
     standaloneJetty = startStandaloneJetty(home);
@@ -66,6 +67,39 @@ public class AdminUiCoreAdminStandaloneTest extends AdminUiStandaloneTestBase {
     openPage("swapa/core-overview", By.id("dashboard"));
     waitFor(By.cssSelector("#core-menu .query"));
     waitFor(By.cssSelector("#core-menu .replication"));
+    assertNoSevereConsoleErrors();
+  }
+
+  @Test
+  public void testCoreOverviewShowsStats() throws Exception {
+    var client = standaloneJetty.getSolrClient();
+    var docs = new ArrayList<SolrInputDocument>();
+    for (int i = 1; i <= 3; i++) {
+      var doc = new SolrInputDocument();
+      doc.addField("id", "overview-" + i);
+      docs.add(doc);
+    }
+    client.add("overviewcore", docs);
+    client.commit("overviewcore");
+
+    openPage("overviewcore/core-overview", By.id("dashboard"));
+    waitForTextContains(By.cssSelector("#statistics dd.index_max-doc"), "3");
+    waitForTextContains(By.cssSelector("#statistics dd.index_deleted-docs"), "0");
+    assertFalse(driver.findElement(By.cssSelector("#statistics .message-container")).isDisplayed());
+    waitForTextContains(By.cssSelector("#instance .content"), "overviewcore");
+    assertNoSevereConsoleErrors();
+  }
+
+  @Test
+  public void testSchemaFieldPickersLoad() throws Exception {
+    openPage("overviewcore/documents", By.id("documents"));
+    waitUntil(
+        "the document builder should list schema fields",
+        () -> optionTexts("#wiz-field-select option").contains("id"));
+    openPage("overviewcore/analysis", By.id("analysis-holder"));
+    waitUntil(
+        "the analysis picker should list schema field types",
+        () -> optionTexts("#type_or_name option").contains("text_general"));
     assertNoSevereConsoleErrors();
   }
 

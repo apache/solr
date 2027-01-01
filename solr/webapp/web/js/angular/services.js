@@ -30,9 +30,10 @@ function newV2Api(apiName) {
 
 solrAdminServices.factory('Metrics',
   ['$resource', 'PrometheusParser', function($resource, PrometheusParser) {
-    return $resource('admin/metrics', {"wt":"prometheus", "node": "@node", "_":Date.now()}, {
+    return $resource('/api/metrics', {"node": "@node", "_":Date.now()}, {
       get: {
         method: 'GET',
+        headers: {'Accept': 'text/plain'},
         transformResponse: function(data) {
           // Parse the merged Prometheus text response
           try {
@@ -44,7 +45,8 @@ solrAdminServices.factory('Metrics',
       },
       "raw": {
         method: 'GET',
-        params: {wt: 'prometheus', core: '@core'},
+        headers: {'Accept': 'text/plain'},
+        params: {core: '@core'},
         transformResponse: function(data) {
           return {data: data};
         }
@@ -66,7 +68,15 @@ solrAdminServices.factory('Metrics',
         // superagent callbacks fire outside Angular's digest cycle, so changes here are invisible
         // until the next digest -- $timeout both defers and triggers one.
         $timeout(function() {
-          if (response.status === 401) {
+          var url = (response.req && response.req.url) || '';
+          if (response.status !== 401 && url.indexOf('/api/cluster/security/') !== -1) {
+            // As in httpInterceptor, the Security screen shows these in its own dialog.
+            var data = response.body && response.body.error ? response.body
+                : {error: {msg: 'Request to ' + url + ' failed: HTTP ' + response.status
+                    + (response.statusText ? ' ' + response.statusText : '')}};
+            $rootScope.$broadcast('securityApiError',
+                {status: response.status, data: data, config: {url: url}});
+          } else if (response.status === 401) {
             var headers = response.headers || {};
             sessionStorage.setItem("auth.wwwAuthHeader", headers['www-authenticate']);
             sessionStorage.setItem("auth.authDataHeader", headers['x-solr-authdata']);
@@ -88,16 +98,21 @@ solrAdminServices.factory('Metrics',
           } else if (response.status === 403) {
             $rootScope.showAuthzFailures = true;
           } else {
-            var url = (response.req && response.req.url) || (response.status + ' ' + $location.url());
+            url = url || (response.status + ' ' + $location.url());
             var body = response.body || {};
-            var msg = (body.error && body.error.msg) || response.statusText || "Unknown error";
+            var msg = (body.error && body.error.msg)
+                || 'Request to ' + url + ' failed: HTTP ' + response.status
+                    + (response.statusText ? ' ' + response.statusText : '');
             // MainController normally sets this up first, but don't assume that ordering here.
             $rootScope.exceptions = $rootScope.exceptions || {};
             $rootScope.exceptions[url] = {msg: msg};
           }
         });
       }
-      return {handle: handle};
+      function isAuthError(response) {
+        return !!response && (response.status === 401 || response.status === 403);
+      }
+      return {handle: handle, isAuthError: isAuthError};
     }])
 .factory('NodeTarget',
     ['$rootScope', function($rootScope) {
@@ -256,6 +271,8 @@ solrAdminServices.factory('Metrics',
 .factory('LoggingV2', function() { return newV2Api('LoggingApi'); })
 .factory('SystemV2', function() { return newV2Api('SystemApi'); })
 .factory('AliasesV2', function() { return newV2Api('AliasesApi'); })
+.factory('AuthenticationV2', function() { return newV2Api('AuthenticationApi'); })
+.factory('AuthorizationV2', function() { return newV2Api('AuthorizationApi'); })
 .factory('ShardsV2', function() { return newV2Api('ShardsApi'); })
 .factory('ReplicasV2', function() { return newV2Api('ReplicasApi'); })
 .factory('ConfigSetsV2', function() { return newV2Api('ConfigsetsApi'); })
@@ -289,12 +306,7 @@ solrAdminServices.factory('Metrics',
       "clusterState": {params: {detail: "true", path: "/clusterstate.json"}}
     });
   }])
-.factory('ZookeeperStatus',
-  ['$resource', function($resource) {
-    return $resource('admin/zookeeper/status', {wt:'json', _:Date.now()}, {
-      "monitor": {}
-    });
-  }])
+.factory('ZookeeperStatusV2', function() { return newV2Api('ZookeeperStatusApi'); })
 .factory('ZookeeperReadV2',
   ['$http', function($http) {
     // Hand-rolled rather than the generated solrApi.ZookeeperReadApi client: the generated
@@ -323,17 +335,6 @@ solrAdminServices.factory('Metrics',
   }])
 .factory('NodeV2', function() { return newV2Api('NodeApi'); })
 .factory('ReplicationV2', function() { return newV2Api('ReplicationApi'); })
-.factory('Replication',
-  ['$resource', function($resource) {
-    return $resource(':core/replication', {'wt':'json', core: "@core", '_':Date.now()}, {
-      "details": {params: {command: "details"}},
-      "command": {params: {}}
-    });
-  }])
-.factory('CoreInfo',
-  ['$resource', function($resource) {
-    return $resource(':core/admin/info', {wt:'json', core: "@core", _:Date.now()});
-  }])
 .factory('Update',
   ['$resource', function($resource) {
     return $resource(':core/:handler', {core: '@core', wt:'json', _:Date.now(), handler:'update'}, {
@@ -465,7 +466,7 @@ solrAdminServices.factory('Metrics',
        return resource;
 }])
 .factory('SchemaDesigner',
-   ['$resource', function($resource) {
+   ['$resource', '$http', function($resource, $http) {
      // Schema Designer's analyze (sample-doc upload/paste, dynamic content-type) and query
      // (arbitrary forwarded Solr query params) endpoints read their request bodies/params in ways
      // the OpenAPI-generated SchemaDesignerApi client can't express: analyze() always sends a null
@@ -473,13 +474,21 @@ solrAdminServices.factory('Metrics',
      // rather than a formal parameter) and query() takes no query params at all (the server
      // forwards arbitrary SolrParams straight through). Both stay on this plain $resource, like
      // ParamSet. Every other Schema Designer endpoint uses SchemaDesignerV2.
-     return $resource('/api/schema-designer/:configSet/:path', {wt: 'json', path: '@path', configSet: '@configSet', filePath: '@filePath', _:Date.now()}, {
+     var resource = $resource('/api/schema-designer/:configSet/:path', {wt: 'json', path: '@path', configSet: '@configSet', filePath: '@filePath', _:Date.now()}, {
        get: {method: "GET"},
-       post: {method: "POST", timeout: 90000},
-       postXml: {headers: {'Content-type': 'text/xml'}, method: "POST", timeout: 90000},
-       postCsv: {headers: {'Content-type': 'application/csv'}, method: "POST", timeout: 90000},
        upload: {method: "POST", transformRequest: angular.identity, headers: {'Content-Type': undefined}, timeout: 90000}
-     })
+     });
+     // Posts pasted sample docs. Not a $resource action: those copy a string body into a Resource
+     // object one character at a time, which freezes the browser for a large sample.
+     resource.analyze = function (params, body, contentType, success, error) {
+       var query = angular.extend({wt: 'json', _: Date.now()}, params);
+       var url = '/api/schema-designer/' + encodeURIComponent(query.configSet) + '/analyze';
+       delete query.configSet;
+       delete query.path;
+       $http.post(url, body, {params: query, headers: {'Content-Type': contentType}, timeout: 90000})
+           .then(function (response) { success(response.data); }, error);
+     };
+     return resource;
 }])
 .factory('Security',
     ['$resource', function($resource) {
@@ -625,3 +634,158 @@ solrAdminServices.factory('Metrics',
 
         return service;
       }]);
+
+// Schema metadata: the "meta" maps of the schema, its fields, dynamic fields and field types.
+(function() {
+  var SOLR_PREFIX = "solr:";
+  var DC_PREFIX = "dc:";
+
+  var schemaInfoOf = function(data, response) {
+    return data?.schema || response?.body?.schema || {};
+  };
+
+  var byName = function(list) {
+    var map = Object.create(null);
+    (list || []).forEach(function(item) {
+      map[item.name] = item.meta || {};
+    });
+    return map;
+  };
+
+  // Looks up metadata by name; a declared item without metadata maps to an empty object.
+  var lookup = function(schema) {
+    return {
+      schema: schema.meta || {},
+      fields: byName(schema.fields),
+      dynamicFields: byName(schema.dynamicFields),
+      types: byName(schema.fieldTypes)
+    };
+  };
+
+  // Prefixes are case-insensitive, and an unprefixed key is taken as "dc:" + key. The server does
+  // the same for DCMI terms (SchemaMetadataVocabulary.qualifiedKey), the only unprefixed keys it
+  // accepts; it rejects other unprefixed keys itself.
+  var qualifiedKey = function(key) {
+    var colon = key.indexOf(":");
+    if (colon < 0) return DC_PREFIX + key;
+    return key.substring(0, colon).toLowerCase() + key.substring(colon);
+  };
+
+  // The key under which meta holds a DCMI term: the unprefixed key, else the "dc:" one in any case.
+  var termKey = function(meta, term) {
+    if (!meta) return undefined;
+    // Metadata keys come from users, so they may shadow Object.prototype members.
+    if (Object.hasOwn(meta, term)) return term;
+    var qualified = DC_PREFIX + term;
+    return Object.keys(meta).find(function(key) {
+      return qualifiedKey(key) === qualified;
+    });
+  };
+
+  var isSolrKey = function(key) {
+    return key.toLowerCase().indexOf(SOLR_PREFIX) === 0;
+  };
+
+  var isScalar = function(value) {
+    return value === null || typeof value !== "object";
+  };
+
+  var formatValue = function(value) {
+    if (isScalar(value)) return String(value);
+    if (Array.isArray(value)) {
+      return value.every(isScalar) ? value.map(String).join(", ") : JSON.stringify(value);
+    }
+    var keys = Object.keys(value);
+    if (keys.every(function(k) { return isScalar(value[k]); })) {
+      return keys.map(function(k) { return k + ": " + value[k]; }).join(", ");
+    }
+    return JSON.stringify(value);
+  };
+
+  var description = function(meta) {
+    var key = termKey(meta, "description");
+    return key === undefined || meta[key] == null ? undefined : formatValue(meta[key]);
+  };
+
+  // The rows of a metadata table: the title and description first, then the other keys in their
+  // order. "solr:" entries are marked as derived by Solr. A map value also has its own rows, for
+  // a nested table.
+  var view = function(meta) {
+    meta = meta || {};
+    var leading = ["title", "description"].map(function(term) {
+      return termKey(meta, term);
+    }).filter(function(key) { return key !== undefined; });
+    var keys = leading.concat(Object.keys(meta).filter(function(key) {
+      return !leading.includes(key);
+    }));
+    return {
+      entries: keys.map(function(key) {
+        var value = meta[key];
+        var entry = {key: key, value: formatValue(value), derived: isSolrKey(key)};
+        if (!isScalar(value) && !Array.isArray(value) && Object.keys(value).length > 0) {
+          entry.rows = Object.keys(value).map(function(subKey) {
+            return {key: subKey, value: formatValue(value[subKey])};
+          });
+        }
+        return entry;
+      })
+    };
+  };
+
+  var withoutSolrKeys = function(meta) {
+    var result = {};
+    Object.keys(meta || {}).forEach(function(key) {
+      if (!isSolrKey(key)) result[key] = meta[key];
+    });
+    return result;
+  };
+
+  // Parses metadata typed as JSON and checks its keys; returns {meta} or {errors}.
+  var parseJson = function(text) {
+    var meta;
+    if (!text?.trim()) {
+      meta = {};
+    } else {
+      try {
+        meta = JSON.parse(text);
+      } catch (e) {
+        return {errors: ["Metadata is not valid JSON: " + e.message]};
+      }
+    }
+    if (meta === null || typeof meta !== "object" || Array.isArray(meta)) {
+      return {errors: ["Metadata must be a JSON object."]};
+    }
+    var errors = [];
+    var seen = Object.create(null);
+    Object.keys(meta).forEach(function(key) {
+      var qualified = qualifiedKey(key);
+      if (isSolrKey(key)) {
+        errors.push("\"" + key + "\": solr: keys are set by Solr.");
+      } else if (Object.hasOwn(seen, qualified)) {
+        errors.push("\"" + seen[qualified] + "\" and \"" + key + "\" are the same key.");
+      } else {
+        seen[qualified] = key;
+      }
+    });
+    return errors.length > 0 ? {errors: errors} : {meta: meta};
+  };
+
+  solrAdminServices.factory('SchemaMeta', ['SchemaV2', function(SchemaV2) {
+    return {
+      // Gets the schema with its metadata, including the keys derived by Solr, and calls
+      // callback(error, schema, response).
+      load: function(indexType, core, callback) {
+        SchemaV2.getSchemaInfo(indexType, core, {includeMetadata: true, showSolrMetadata: true},
+            function(error, data, response) {
+          callback(error, error ? null : schemaInfoOf(data, response), response);
+        });
+      },
+      lookup: lookup,
+      termKey: termKey,
+      description: description,
+      view: view,
+      withoutSolrKeys: withoutSolrKeys,
+      parseJson: parseJson
+    };
+  }]);
+})();

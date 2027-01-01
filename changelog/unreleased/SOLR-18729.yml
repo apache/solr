@@ -1,0 +1,12 @@
+title: >
+  The Schema Designer adds the update processors that sample values need, such as one that parses
+  date-only values like 2004-02-20 for a date field, so designs based on configsets without them,
+  like sample_techproducts_configs, can index their sample documents. It shows configoverlay.json
+  and params.json under Files, and their changes in Show Changes.
+type: added
+authors:
+  - name: Eric Pugh
+    nick: epugh
+links:
+  - name: SOLR-18729
+    url: https://issues.apache.org/jira/browse/SOLR-18729

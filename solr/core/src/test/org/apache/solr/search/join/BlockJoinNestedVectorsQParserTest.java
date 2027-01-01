@@ -38,6 +38,9 @@ public class BlockJoinNestedVectorsQParserTest extends SolrTestCaseJ4 {
 
   @BeforeClass
   public static void beforeClass() throws Exception {
+    // quantization is per-segment: keep all docs in one segment so quantized scores are stable
+    System.setProperty("solr.tests.maxBufferedDocs", "1000");
+    System.setProperty("solr.tests.ramBufferSizeMB", "100");
     initCore("solrconfig.xml", "schema15.xml");
     prepareIndex();
   }

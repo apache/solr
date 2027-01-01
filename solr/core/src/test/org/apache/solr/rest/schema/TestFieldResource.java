@@ -25,7 +25,7 @@ public class TestFieldResource extends SolrRestletTestBase {
     assertQ(
         "/schema/fields/test_postv?indent=on&wt=xml&showDefaults=true",
         "count(/response/lst[@name='field']) = 1",
-        "count(/response/lst[@name='field']/*) = 19",
+        "count(/response/lst[@name='field']/*) = 20",
         "/response/lst[@name='field']/str[@name='name'] = 'test_postv'",
         "/response/lst[@name='field']/str[@name='type'] = 'text'",
         "/response/lst[@name='field']/bool[@name='indexed'] = 'true'",
@@ -44,7 +44,8 @@ public class TestFieldResource extends SolrRestletTestBase {
         "/response/lst[@name='field']/bool[@name='large'] = 'false'",
         "/response/lst[@name='field']/bool[@name='required'] = 'false'",
         "/response/lst[@name='field']/bool[@name='tokenized'] = 'true'",
-        "/response/lst[@name='field']/bool[@name='useDocValuesAsStored'] = 'true'");
+        "/response/lst[@name='field']/bool[@name='useDocValuesAsStored'] = 'true'",
+        "/response/lst[@name='field']/bool[@name='useRawVectorsAsStored'] = 'false'");
   }
 
   @Test
@@ -85,6 +86,25 @@ public class TestFieldResource extends SolrRestletTestBase {
         "/schema/fields/some_crazy_name_i?indent=on&wt=xml&includeDynamic=true",
         "/response/lst[@name='field']/str[@name='name'] = 'some_crazy_name_i'",
         "/response/lst[@name='field']/str[@name='dynamicBase'] = '*_i'");
+  }
+
+  @Test
+  public void testNameInPathOverridesFl() {
+    assertQ(
+        "/schema/fields/id?indent=on&wt=xml&fl=test_postv&echoParams=all",
+        "/response/lst[@name='field']/str[@name='name'] = 'id'",
+        "/response/lst[@name='responseHeader']/lst[@name='params']/str[@name='fl'] = 'id'",
+        "count(/response/lst[@name='responseHeader']/arr[@name='warnings']) = 0");
+  }
+
+  @Test
+  public void testGetFieldWithSpaceInName() {
+    assertQ(
+        "/schema/fields/name with space?indent=on&wt=xml",
+        "/response/lst[@name='field']/str[@name='name'] = 'name with space'",
+        "count(/response/lst[@name='responseHeader']/arr[@name='warnings']/str) = 1",
+        "contains(/response/lst[@name='responseHeader']/arr[@name='warnings']/str,"
+            + " 'comma or whitespace')");
   }
 
   @Test

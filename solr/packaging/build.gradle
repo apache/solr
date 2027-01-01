@@ -110,6 +110,12 @@ distributions {
       })
 
       from(configurations.server, {
+        exclude "solr/configsets/**"
+        into "server"
+      })
+
+      from(configurations.server, {
+        include "solr/configsets/_default/**"
         into "server"
       })
 
@@ -138,6 +144,12 @@ distributions {
     contents {
       // Build on-top of the slim distribution
       with(distributions.slim.getContents())
+
+      from(configurations.server, {
+        include "solr/configsets/**"
+        exclude "solr/configsets/_default/**"
+        into "server"
+      })
 
       from(configurations.example, {
         into "example"
@@ -289,6 +301,7 @@ def configureCatsTestTask(Test task, String outputName, String picocli) {
   def catsTestOutput = file("$buildDir/$outputName")
   task.inputs.dir(distDir)
   task.environment SOLR_TIP: distDir.toString()
+  task.systemProperty 'tests.jsclient.disabled', String.valueOf(!gradle.ext.withJsClient)
   task.environment CATS_OUTPUT_DIR: catsTestOutput.toString()
   if (picocli != null) {
     task.environment SOLR_PICOCLI: picocli

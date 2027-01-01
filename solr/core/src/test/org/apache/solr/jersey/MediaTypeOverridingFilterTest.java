@@ -38,9 +38,13 @@ import jakarta.ws.rs.core.MultivaluedHashMap;
 import jakarta.ws.rs.core.MultivaluedMap;
 import java.util.Map;
 import org.apache.solr.SolrTestCase;
-import org.apache.solr.handler.admin.ZookeeperRead;
 import org.apache.solr.handler.admin.api.ReloadCollectionAPI;
 import org.apache.solr.request.SolrQueryRequest;
+import org.apache.solr.response.RawResponseWriter;
+import org.glassfish.jersey.process.Inflector;
+import org.glassfish.jersey.server.ExtendedUriInfo;
+import org.glassfish.jersey.server.model.Resource;
+import org.glassfish.jersey.server.model.ResourceMethod;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -49,7 +53,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
-/** Checks response negotiation when a Jersey resource has no local SolrQueryRequest. */
+/** Checks v2 response-format negotiation via the 'wt' parameter and 'Accept' header. */
 public class MediaTypeOverridingFilterTest extends SolrTestCase {
 
   @Mock private ResourceInfo resourceInfo;
@@ -161,15 +165,30 @@ public class MediaTypeOverridingFilterTest extends SolrTestCase {
   }
 
   @Test
-  public void testExemptResourcesPreserveMediaType() throws Exception {
-    when(request.getProperty(SOLR_PARAMS)).thenReturn(params(WT, "javabin"));
-    for (Class<?> resourceClass : new Class<?>[] {null, ZookeeperRead.class}) {
-      doReturn(resourceClass).when(resourceInfo).getResourceClass();
+  public void testUnmatchedResourcePreservesMediaType() throws Exception {
+    doReturn(null).when(resourceInfo).getResourceClass();
 
-      filter.filter(request, response);
+    filter.filter(request, response);
 
-      assertEquals(APPLICATION_XML, responseHeaders.getFirst(CONTENT_TYPE));
-    }
+    assertEquals(APPLICATION_XML, responseHeaders.getFirst(CONTENT_TYPE));
+  }
+
+  @Test
+  public void testDeclaredProducesPreservesNegotiatedType() throws Exception {
+    final Resource.Builder resource = Resource.builder("/raw");
+    resource
+        .addMethod("GET")
+        .produces(RawResponseWriter.CONTENT_TYPE)
+        .handledBy((Inflector<ContainerRequestContext, String>) ctx -> "");
+    final ResourceMethod method = resource.build().getResourceMethods().get(0);
+    final ExtendedUriInfo uriInfo = mock(ExtendedUriInfo.class);
+    when(uriInfo.getMatchedResourceMethod()).thenReturn(method);
+    when(request.getUriInfo()).thenReturn(uriInfo);
+    responseHeaders.putSingle(CONTENT_TYPE, RawResponseWriter.CONTENT_TYPE);
+
+    filter.filter(request, response);
+
+    assertEquals(RawResponseWriter.CONTENT_TYPE, responseHeaders.getFirst(CONTENT_TYPE));
   }
 
   @Test

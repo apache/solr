@@ -1,0 +1,12 @@
+title: >
+  Faster queries that combine a dense cached filter query (fq) with other clauses, notably KNN
+  vector search where the filter is a pre-filter. And a filter query matching no documents now skips
+  the vector search entirely.
+type: changed
+authors:
+  - name: David Smiley
+  - name: Nick
+    nick: nick-boss-tech
+links:
+  - name: PR#5492
+    url: https://github.com/apache/solr/pull/5492

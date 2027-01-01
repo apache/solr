@@ -18,15 +18,12 @@ package org.apache.solr.client.api.model;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
+import java.util.Date;
 import java.util.List;
 import org.apache.solr.client.api.model.CommitsResponse.CommitDetails;
 import org.apache.solr.client.api.util.ReflectWritable;
 
 public class ReplicationDetailsResponse extends SolrJerseyResponse {
-
-  @JsonProperty("status")
-  @Schema(description = "Request status, typically OK")
-  public String status;
 
   @JsonProperty("details")
   @Schema(description = "Replication configuration and status details")
@@ -34,9 +31,8 @@ public class ReplicationDetailsResponse extends SolrJerseyResponse {
 
   public ReplicationDetailsResponse() {}
 
-  public ReplicationDetailsResponse(ReplicationDetails details, String status) {
+  public ReplicationDetailsResponse(ReplicationDetails details) {
     this.details = details;
-    this.status = status;
   }
 
   /** Top-level replication details payload (nested under {@code details} in the response). */
@@ -104,17 +100,18 @@ public class ReplicationDetailsResponse extends SolrJerseyResponse {
     @JsonProperty("pollInterval")
     public String pollInterval;
 
+    /** Absent when polling is disabled; see {@link #isPollingDisabled}. */
     @JsonProperty("nextExecutionAt")
-    public String nextExecutionAt;
+    public Date nextExecutionAt;
 
     @JsonProperty("indexReplicatedAt")
-    public String indexReplicatedAt;
+    public Date indexReplicatedAt;
 
     @JsonProperty("indexReplicatedAtList")
-    public List<String> indexReplicatedAtList;
+    public List<Date> indexReplicatedAtList;
 
     @JsonProperty("replicationFailedAtList")
-    public List<String> replicationFailedAtList;
+    public List<Date> replicationFailedAtList;
 
     @JsonProperty("timesIndexReplicated")
     public Integer timesIndexReplicated;
@@ -126,7 +123,7 @@ public class ReplicationDetailsResponse extends SolrJerseyResponse {
     public Integer timesConfigReplicated;
 
     @JsonProperty("confFilesReplicatedAt")
-    public String confFilesReplicatedAt;
+    public Date confFilesReplicatedAt;
 
     @JsonProperty("lastCycleBytesDownloaded")
     public Long lastCycleBytesDownloaded;
@@ -135,13 +132,13 @@ public class ReplicationDetailsResponse extends SolrJerseyResponse {
     public Integer timesFailed;
 
     @JsonProperty("replicationFailedAt")
-    public String replicationFailedAt;
+    public Date replicationFailedAt;
 
     @JsonProperty("previousCycleTimeInSeconds")
     public Long previousCycleTimeInSeconds;
 
     @JsonProperty("currentDate")
-    public String currentDate;
+    public Date currentDate;
 
     @JsonProperty("isPollingDisabled")
     public Boolean isPollingDisabled;
@@ -165,7 +162,7 @@ public class ReplicationDetailsResponse extends SolrJerseyResponse {
     public String numFilesDownloaded;
 
     @JsonProperty("replicationStartTime")
-    public String replicationStartTime;
+    public Date replicationStartTime;
 
     @JsonProperty("timeElapsed")
     public String timeElapsed;

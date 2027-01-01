@@ -23,13 +23,4 @@ public class ReplicationBackupResponse extends SolrJerseyResponse {
 
   @JsonProperty("result")
   public Object result;
-
-  @JsonProperty("status")
-  public String status;
-
-  @JsonProperty("message")
-  public String message;
-
-  @JsonProperty("exception")
-  public Exception exception;
 }

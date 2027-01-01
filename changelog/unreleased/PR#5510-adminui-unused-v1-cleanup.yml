@@ -1,0 +1,9 @@
+title: >
+  Admin UI: the Nodes view and Plugins screen now read metrics from the v2 /api/metrics endpoint instead
+  of the v1 /admin/metrics handler. Also removed unused v1 update and replication-details references.
+type: changed
+authors:
+  - name: Eric Pugh
+links:
+  - name: PR#5510
+    url: https://github.com/apache/solr/pull/5510

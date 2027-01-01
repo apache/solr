@@ -23,6 +23,7 @@ import static org.apache.solr.handler.ReplicationTestHelper.createNewSolrClient;
 import static org.apache.solr.handler.ReplicationTestHelper.invokeReplicationCommand;
 import static org.hamcrest.CoreMatchers.containsString;
 
+import com.carrotsearch.randomizedtesting.annotations.TimeoutSuite;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.invoke.MethodHandles;
@@ -46,6 +47,7 @@ import org.apache.lucene.store.FSDirectory;
 import org.apache.lucene.store.NIOFSDirectory;
 import org.apache.lucene.tests.util.LuceneTestCase;
 import org.apache.lucene.tests.util.TestUtil;
+import org.apache.lucene.tests.util.TimeUnits;
 import org.apache.lucene.util.Constants;
 import org.apache.solr.BaseDistributedSearchTestCase;
 import org.apache.solr.SolrTestCaseJ4;
@@ -94,6 +96,8 @@ import org.slf4j.LoggerFactory;
  */
 @LuceneTestCase.Nightly
 @SuppressSSL // Currently, unknown why SSL does not work with this test
+// Takes longer with tests.nightly.
+@TimeoutSuite(millis = 10 * TimeUnits.MINUTE)
 public class TestReplicationHandler extends SolrTestCaseJ4 {
 
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
@@ -323,6 +327,16 @@ public class TestReplicationHandler extends SolrTestCaseJ4 {
         assertTrue(
             "i:" + i + " replicationCount:" + replicatedAtCount.size(),
             replicatedAtCount.size() >= i);
+        // V1 keeps Date.toString() strings while v2 returns dates
+        assertTrue(replicatedAtCount.get(0) instanceof String);
+        List<Date> v2ReplicatedAt =
+            new ReplicationApi.FetchReplicationDetails(DEFAULT_TEST_CORENAME)
+                .process(followerClient)
+                .details
+                .follower
+                .indexReplicatedAtList;
+        assertNotNull(v2ReplicatedAt);
+        assertFalse(v2ReplicatedAt.isEmpty());
       }
 
       assertEquals(i + ": " + "follower isLeader?", "false", details.get("isLeader"));
@@ -1494,6 +1508,11 @@ public class TestReplicationHandler extends SolrTestCaseJ4 {
     assertNotNull(resp);
     assertEquals("ERROR", resp.get("status"));
     assertEquals("invalid index generation", resp.get("message"));
+
+    final var v2Request = new ReplicationApi.FetchFileList(DEFAULT_TEST_CORENAME, -2L);
+    final var error = expectThrows(SolrException.class, () -> v2Request.process(followerClient));
+    assertEquals(SolrException.ErrorCode.CONFLICT.code, error.code());
+    assertThat(error.getMessage(), containsString("invalid index generation: -2"));
   }
 
   @Test
@@ -1888,7 +1907,6 @@ public class TestReplicationHandler extends SolrTestCaseJ4 {
 
   private void assertReplicationResponseSucceeded(IndexVersionResponse response) {
     assertNotNull("null response from server", response);
-    assertNotNull("Expected replication response to have 'status' field", response.status);
-    assertEquals("OK", response.status);
+    assertNotNull(response.generation);
   }
 }

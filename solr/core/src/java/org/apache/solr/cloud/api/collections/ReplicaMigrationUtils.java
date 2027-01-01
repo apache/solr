@@ -119,7 +119,7 @@ public class ReplicaMigrationUtils {
                   () -> {
                     countDownLatch.countDown();
                     @SuppressWarnings("unchecked")
-                    NamedList<Object> addFailure = (NamedList<Object>) nl.get("failure");
+                    Map<String, Object> addFailure = (Map<String, Object>) nl.get("failure");
                     if (addFailure != null) {
                       log.warn(
                           "Failed to create replica for collection={} shard={} on node={}",
@@ -130,7 +130,7 @@ public class ReplicaMigrationUtils {
                       // delete all the replicas created so far in the target
                       // and exit
                       synchronized (results) {
-                        CollectionHandlingUtils.failureMap(results).addAll(addFailure);
+                        CollectionHandlingUtils.failureMap(results).putAll(addFailure);
                         anyOneFailed.set(true);
                       }
                     } else {
@@ -217,11 +217,11 @@ public class ReplicaMigrationUtils {
                   () -> {
                     cleanupLatch.countDown();
                     @SuppressWarnings("unchecked")
-                    NamedList<Object> deleteFailure =
-                        (NamedList<Object>) deleteResult.get("failure");
+                    Map<String, Object> deleteFailure =
+                        (Map<String, Object>) deleteResult.get("failure");
                     if (deleteFailure != null) {
                       synchronized (results) {
-                        CollectionHandlingUtils.failureMap(results).addAll(deleteFailure);
+                        CollectionHandlingUtils.failureMap(results).putAll(deleteFailure);
                       }
                     }
                   });
@@ -275,7 +275,8 @@ public class ReplicaMigrationUtils {
                 () -> {
                   cleanupLatch.countDown();
                   @SuppressWarnings("unchecked")
-                  NamedList<Object> deleteFailure = (NamedList<Object>) deleteResult.get("failure");
+                  Map<String, Object> deleteFailure =
+                      (Map<String, Object>) deleteResult.get("failure");
                   if (deleteFailure != null) {
                     log.warn(
                         "Failed to delete replica for collection={} shard={} on node={}",
@@ -283,7 +284,7 @@ public class ReplicaMigrationUtils {
                         shard,
                         node);
                     synchronized (results) {
-                      CollectionHandlingUtils.failureMap(results).addAll(deleteFailure);
+                      CollectionHandlingUtils.failureMap(results).putAll(deleteFailure);
                     }
                   }
                 });

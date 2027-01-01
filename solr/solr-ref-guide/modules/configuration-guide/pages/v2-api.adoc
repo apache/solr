@@ -46,12 +46,99 @@ Following are some v2 API URL paths and path prefixes, along with some of the op
 |`/api/c/\{collectionName}/shards/\{shardName}` |Delete a shard, force leader election
 |`/api/c/\{collectionName}/shards/\{shardName}/\{replicaName}` |Delete a replica.
 |`/api/cores` |Create a core.
-|`/api/cores/\{coreName}` |Reload, rename, delete, and unload a core.
-|`/api/node` |Perform overseer operation, rejoin leader election.
+|`/api/cores/\{coreName}` |Reload, rename, delete, and unload a core. Request a shard sync, rejoin a shard leader election, and request or prepare recovery.
+|`/api/node` |Perform an overseer operation, and check the status of a core command.
 |`/api/cluster/nodes` |List live nodes.
 |`/api/cluster/properties` |List, get, set, and delete cluster properties.
 |`/api/cluster` |`POST` sets the cluster rate limiter.
 |===
+
+[[core-sync-and-rejoin]]
+== Core sync and shard leader election
+
+Send these requests to the SolrCloud node that hosts the target core.
+With rule-based authorization, both operations require `core-admin-edit`.
+If you used the old v2 commands, see the xref:upgrade-notes:major-changes-in-solr-10.adoc#v2-core-sync-and-rejoin[Solr 10 migration examples].
+
+=== Request a shard sync
+
+Send `POST /api/cores/\{coreName}/request-sync-shard` to the shard leader's node, using the leader's core name.
+The leader syncs with the other replicas, then asks them to sync from it.
+Send no request body.
+For asynchronous execution, pass `async` as a query parameter.
+A request for any other replica returns HTTP 409; to sync a shard without looking up its leader, use the collection-level shard sync instead.
+During a leader change, cluster status can briefly disagree with the node; recheck cluster status and retry on HTTP 409.
+A completed sync task does not guarantee that every replica has recovered.
+
+=== Rejoin a shard leader election
+
+Send `POST /api/cores/\{coreName}/rejoin-leader-election` with no request body.
+Use xref:deployment-guide:cluster-node-management.adoc#clusterstatus[cluster status] to find the replica's `core` value.
+The replica must be eligible to lead the shard.
+A replica that has not yet joined its election, for example while its node is starting, returns HTTP 409; retry once it is active.
+For asynchronous execution, pass `async` as a query parameter.
+
+The optional `rejoinAtHead` query parameter defaults to `false`.
+Set it to `true` to request a place at the front of the queue behind the current leader.
+This does not guarantee leadership.
+
+=== Check an asynchronous request
+
+Use the returned `requestid` to call `GET /api/node/commands/\{requestId}` on the same node.
+The node tracks these IDs locally and loses them when it restarts.
+With rule-based authorization, polling requires `core-admin-read`.
+See xref:coreadmin-api.adoc#coreadmin-requeststatus[CoreAdmin REQUESTSTATUS].
+
+[[core-recovery]]
+== Core recovery commands
+
+Send each request to the SolrCloud node hosting the named core.
+With rule-based authorization, submitting a command requires `core-admin-edit`.
+If you used the old v2 commands, see the xref:upgrade-notes:major-changes-in-solr-10.adoc#v2-core-recovery[core recovery migration notes].
+
+=== Request recovery
+
+`POST /api/cores/\{coreName}/request-recovery` asks the named core to start recovery and takes no request body.
+A successful response acknowledges the request.
+For example, recovery may be skipped during shutdown or when another recovery is already queued.
+
+=== Prepare recovery
+
+`POST /api/cores/\{coreName}/prep-recovery` waits for a replica in the receiving core's shard to reach the requested state.
+The receiving core is usually the shard leader.
+The required body fields are `coreNodeName` (the replica ID in that shard) and `state` (`active`, `down`, `recovering` or `recovery_failed`).
+This example asks the leader to wait for a live replica to enter the `recovering` state.
+
+[source,bash]
+----
+curl -X POST 'http://localhost:8983/api/cores/books_shard1_replica_n1/prep-recovery' \
+  -H 'Content-Type: application/json' \
+  -d '{"coreNodeName":"core_node2","state":"recovering","checkLive":true,"onlyIfLeader":true}'
+----
+
+The optional `checkLive` field controls whether the replica's node must be live (`true`), not live (`false`), or is not checked (omitted).
+Solr obtains the replica's node from cluster state.
+
+With `onlyIfLeader=true`, a follower returns HTTP 409 before the command is queued.
+Check the current leader and retry on its node.
+Solr rechecks leadership when the task runs and while it waits.
+An active leader checking its own replica with this option can satisfy a request for `recovering` while remaining active.
+Any liveness check still applies.
+With `onlyIfLeaderActive=true`, Solr waits for the receiving core's local record of its last published state to be `active`.
+This check applies to the receiving core even when `coreNodeName` identifies a different replica.
+It does not require the receiving core to be the leader.
+Both options default to false.
+
+=== Asynchronous requests
+
+Both commands reject standalone mode (HTTP 400) and a missing core (HTTP 404) before queuing work.
+For asynchronous execution, pass an ID in the `async` query parameter.
+Poll the returned `requestid` at `GET /api/node/commands/\{requestId}` on the same node.
+Polling requires `core-admin-read`.
+Task IDs do not survive a restart.
+If a check fails after submission, the task reports `failed`.
+For `request-recovery`, a completed task confirms only that Solr processed the request.
+Check the replica's state separately to track recovery.
 
 == Invocation Examples
 

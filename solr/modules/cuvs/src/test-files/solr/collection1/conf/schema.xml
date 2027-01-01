@@ -27,6 +27,7 @@
 
     <field name="id" type="string" indexed="true" stored="true" multiValued="false" required="false"/>
     <field name="vector_field1" type="knn_vector1" indexed="true" stored="true"/>
+    <field name="vector_raw_only" type="knn_vector1" indexed="false" stored="false" useRawVectorsAsStored="true"/>
     <field name="vector_field2" type="knn_vector2" indexed="true" stored="true"/>
 
     <field name="_version_" type="plong" indexed="true" stored="true" multiValued="false"/>

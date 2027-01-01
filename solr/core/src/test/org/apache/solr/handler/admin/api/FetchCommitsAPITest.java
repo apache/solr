@@ -50,7 +50,6 @@ public class FetchCommitsAPITest extends SolrTestCase {
 
     assertNotNull(response);
     assertNull(response.error);
-    assertEquals("OK", response.status);
     assertNotNull(response.commits);
     assertFalse(response.commits.isEmpty());
   }

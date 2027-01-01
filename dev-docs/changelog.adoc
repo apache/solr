@@ -39,7 +39,7 @@ changelog/
 == 3. The YAML format
 
 Below is an example of a changelog yaml fragment. The full yaml format is https://logchange.dev/tools/logchange/reference/#yaml-entry-format[documented here], but we normally only need `title`, `type`, `authors` and `links`. For a change without a JIRA, you can add the PR number in `issues`:
-For the author section, the `name` key is the only one required. You may optionally want to link to either your github user (`nick`) or e.g. your ASF user (`url`) as shown below.
+For the author section, the `name` key is the only one required. It should be one person's full name (e.g. "Alex Doe", not a handle), as it's used to thank contributors when Solr is released; list multiple people as separate entries. You may optionally want to link to either your github user (`nick`) or e.g. your ASF user (`url`) as shown below.
 
 [source, yaml]
 ----
@@ -104,8 +104,8 @@ Invoke the task with:
 ./gradlew writeChangelog
 ----
 
-The task will use your git `user.name` as display name by default, but if you
-add your name, GitHub username, and optionally Apache ID to the
+The task will use your git `user.name` as display name by default; if that's a handle rather than your full name,
+override it. If you add your name, GitHub username, and optionally Apache ID to the
 `gradle.properties` file at the root of the Solr git checkout, this task will
 use that information. Example:
 
@@ -124,7 +124,7 @@ TIP: Aliases for the `writeChangelog` task are `changelog` and `newChangelog`.
 == 4. Changelog Checks in Pull Requests
 
 The `validate-changelog` GitHub workflow checks that any entry added under
-`changelog/unreleased/` is structurally valid. It does not require an entry.
+`changelog/unreleased/` is structurally valid, and warns if an author `name` looks like a handle. It does not require an entry.
 
 Whether a change warrants an entry is a judgement call; it's not mandatory and for minor things, it's discouraged!
 See the changelog types for further guidance.

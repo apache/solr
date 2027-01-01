@@ -17,6 +17,7 @@
 
 package org.apache.solr.filestore;
 
+import static org.apache.solr.client.solrj.response.JavaBinResponseParser.JAVABIN_CONTENT_TYPE_V2;
 import static org.apache.solr.core.TestSolrConfigHandler.getFileContent;
 import static org.hamcrest.CoreMatchers.containsString;
 
@@ -50,6 +51,7 @@ import org.apache.solr.common.util.Utils;
 import org.apache.solr.embedded.JettySolrRunner;
 import org.apache.solr.util.LogLevel;
 import org.apache.zookeeper.server.ByteBufferInputStream;
+import org.eclipse.jetty.http.HttpHeader;
 import org.junit.Before;
 import org.junit.Test;
 import org.slf4j.Logger;
@@ -236,6 +238,7 @@ public class TestDistribFileStore extends SolrCloudTestCase {
       assertResponseValues(10, new Fetcher(url, jettySolrRunner), expected);
 
       if (verifyContent) {
+        // No 'Accept' header: the endpoint must still default to the raw file bytes.
         var resp =
             jettySolrRunner
                 .getSolrClient()
@@ -261,7 +264,15 @@ public class TestDistribFileStore extends SolrCloudTestCase {
 
     @Override
     public NavigableObject call() throws Exception {
-      var resp = jetty.getSolrClient().getHttpClient().GET(this.url);
+      // Legacy (non-Jersey) v2 endpoints select javabin via a '?wt=javabin' in the URL; Jersey
+      // ones via 'Accept'.
+      var resp =
+          jetty
+              .getSolrClient()
+              .getHttpClient()
+              .newRequest(url)
+              .headers(h -> h.add(HttpHeader.ACCEPT, JAVABIN_CONTENT_TYPE_V2))
+              .send();
       assertEquals(200, resp.getStatus());
       return NavigableObject.wrap(new JavaBinCodec().unmarshal(resp.getContent()));
     }
