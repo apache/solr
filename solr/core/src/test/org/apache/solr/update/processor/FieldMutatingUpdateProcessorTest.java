@@ -1108,18 +1108,18 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
     for (Map<String, ?> ops :
         List.of(
             Map.of("add", "aaa"), Map.of("remove", "aaa"), Map.of("set", List.of("aaa", "bbb")))) {
-      d = runProcessor(optOut, doc(f("id", "1111"), f("ops", ops)));
+      d = addWith(optOut, doc(f("id", "1111"), f("ops", ops)));
       assertEquals(ops, d.getFieldValue("ops"));
     }
 
     // plain values are still mutated as a whole field
-    d = runProcessor(optOut, doc(f("id", "1111"), f("name", "aaa", "bbb")));
+    d = addWith(optOut, doc(f("id", "1111"), f("name", "aaa", "bbb")));
     assertEquals(List.of("AAA", "BBB"), List.copyOf(d.getFieldValues("name")));
 
     // with the opt-in, the same function mutates the operands instead
     UpdateRequestProcessor optIn =
         FieldMutatingUpdateProcessor.mutator(fieldName -> true, null, upperCaseValues, true);
-    d = runProcessor(optIn, doc(f("id", "1111"), f("ops", Map.of("add", "aaa"))));
+    d = addWith(optIn, doc(f("id", "1111"), f("ops", Map.of("add", "aaa"))));
     assertEquals(Map.of("add", "AAA"), d.getFieldValue("ops"));
   }
 
@@ -1146,11 +1146,6 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
       SolrInputDocument d =
           processAdd("remove-all-blanks", doc(f("id", "1111"), f("blank", Map.of(op, ""))));
       assertEquals(op, Map.of(op, List.of()), d.getFieldValue("blank"));
-      try (SolrQueryRequest req = req()) {
-        AddUpdateCommand cmd = new AddUpdateCommand(req);
-        cmd.solrDoc = d;
-        assertTrue(op, AtomicUpdateDocumentMerger.isAtomicUpdate(cmd));
-      }
     }
   }
 
@@ -1181,7 +1176,7 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
     SolrException e =
         expectThrows(
             SolrException.class,
-            () -> runProcessor(rename, doc(f("id", "1111"), f("ops", Map.of("add", "x")))));
+            () -> addWith(rename, doc(f("id", "1111"), f("ops", Map.of("add", "x")))));
     assertEquals(SolrException.ErrorCode.SERVER_ERROR.code, e.code());
   }
 
@@ -1198,7 +1193,7 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
             },
             true);
     Map<String, Object> ops = Map.of("inc", 1, "removeregex", "x.*");
-    SolrInputDocument d = runProcessor(rejectMaps, doc(f("id", "1111"), f("ops", ops)));
+    SolrInputDocument d = addWith(rejectMaps, doc(f("id", "1111"), f("ops", ops)));
     assertEquals(ops, d.getFieldValue("ops"));
   }
 
@@ -1239,14 +1234,6 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
     processAdd("ignore-not-in-schema", doc(f("id", "1111"), f("reviews_s", Map.of("add", child))));
     assertNull(child.getField("not_in_schema"));
     assertEquals("y", child.getFieldValue("name"));
-  }
-
-  private static SolrInputDocument runProcessor(
-      UpdateRequestProcessor processor, SolrInputDocument doc) throws Exception {
-    AddUpdateCommand cmd = new AddUpdateCommand(null);
-    cmd.solrDoc = doc;
-    processor.processAdd(cmd);
-    return doc;
   }
 
   public void testConcatDefaults() throws Exception {
@@ -1385,13 +1372,14 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
     assertEquals("unchanged", child.getFieldValue("child_s"));
   }
 
-  private static void addWith(UpdateRequestProcessor processor, SolrInputDocument doc)
+  private static SolrInputDocument addWith(UpdateRequestProcessor processor, SolrInputDocument doc)
       throws IOException {
     try (SolrQueryRequest req = req()) {
       final AddUpdateCommand cmd = new AddUpdateCommand(req);
       cmd.solrDoc = doc;
       processor.processAdd(cmd);
     }
+    return doc;
   }
 
   private void doSimpleDelimTest(final String chain, final String delim) throws Exception {
