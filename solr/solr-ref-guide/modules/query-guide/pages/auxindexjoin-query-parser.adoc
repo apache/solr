@@ -143,9 +143,22 @@ To enable segment-level parallelism on the `to` side, set xref:configuration-gui
 [[sizing-the-from-side]]
 == Sizing the From Side and the JVM
 
-What the sidecar costs is driven by how large the `from`-side segments are, not by how many documents a join actually matches.
-For each (`from`-segment, `to`-segment) pair it builds, the parser holds several structures sized by the `from` segment's `maxDoc`: the set of matching `from` documents, the map from each `from` document to its field value, and the batch written to the sidecar, which spans one document per `from` document however few of them the pair matched.
-On a `from` segment of several million documents each of those runs to tens of megabytes, so the two settings below are worth applying before a large join is put under sustained load.
+What the sidecar costs depends on how large the `from`-side segments are, and on how many documents share join values on both sides.
+It doesn't depend on how many documents a particular query matches: a column is built for a whole (`from`-segment, `to`-segment) pair and then reused by other queries.
+
+For each pair it builds, the parser works with structures that grow with the `from` segment: the set of matching `from` documents (sized by `maxDoc`), the map from `from` documents to their field values (one entry per value), and the batch written to the sidecar, which spans one document per `from` document however few of them the pair matched.
+On a `from` segment of several million documents each of those can run to tens of megabytes, so the two settings below are worth applying before a large join is put under sustained load.
+
+=== Watch for Frequently Shared Values
+
+A column holds every distinct (`from` document, `to` document) pair which shares a value.
+A value shared by _F_ `from` documents of one segment and _T_ `to` documents of another therefore contributes _F_ × _T_ pairs to that column, even if no query ever selects that value.
+For example, 2,048 documents on each side sharing one value make 4,194,304 pairs, which are built and stored when a query selects only some other, unique value.
+A pair of documents sharing several values is counted once.
+
+A single column is limited to 2,147,483,647 distinct document pairs, and a query which needs to build a larger one fails.
+Memory and disk usage can become impractical well before that, so check how often the most common values occur on both sides, for instance placeholder values such as `unknown`, and consider not indexing those which shouldn't join.
+Smaller segments spread these pairs over more columns, but don't reduce their total number.
 
 NOTE: Both are starting points drawn from benchmarking a single relation, not tuned defaults. Like the rest of this parser they are provisional; see <<Disclaimer>>.
 
