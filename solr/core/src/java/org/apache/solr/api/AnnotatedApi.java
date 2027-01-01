@@ -18,6 +18,7 @@
 package org.apache.solr.api;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.Closeable;
@@ -65,6 +66,7 @@ public class AnnotatedApi extends Api implements PermissionNameProvider, Closeab
   private static final ObjectMapper mapper =
       SolrJacksonAnnotationInspector.createObjectMapper()
           .addHandler(new UnknownPropertyHandler())
+          .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
           .disable(MapperFeature.AUTO_DETECT_FIELDS);
 
   public static final String ERR = "Error executing commands :";
@@ -290,6 +292,11 @@ public class AnnotatedApi extends Api implements PermissionNameProvider, Closeab
     /** Converts the data of a command to the type that its method expects. */
     Object readPayload(CommandOperation cmd) {
       final Object data = cmd.getCommandData();
+      if (data == null && parameterClass != null && parameterClass != Void.class) {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST,
+            "Command '" + cmd.name + "' requires a non-null payload");
+      }
       // A method whose only parameter is a Map payload gets the data as it was parsed
       final boolean asParsed = paramsCount == 1 && parameterClass == Map.class;
       if (!(data instanceof Map) || parameterClass == null || asParsed) {

@@ -54,6 +54,7 @@ import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.security.AuthorizationContext;
 import org.apache.solr.security.PermissionNameProvider;
 import org.apache.solr.util.ContentStream;
+import org.noggit.JSONParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -459,7 +460,7 @@ public class ApiBag {
     List<CommandOperation> parsedCommands = null;
     try {
       parsedCommands = readCommands(Set.of(stream), new SimpleOrderedMap<>());
-    } catch (IOException e) {
+    } catch (IOException | JSONParser.ParseException e) {
       throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "Unable to parse commands", e);
     }
 

@@ -164,6 +164,14 @@ public class TestApiFramework extends SolrTestCaseJ4 {
     assertEquals("1.0", rsp.getValues()._getStr("payload/version"));
   }
 
+  public void testTrailingJsonRejectsEndpointBody() {
+    final ApiBag apiBag = new ApiBag(false);
+    apiBag.registerObject(new C());
+    final String body = "{\"name\":\"a\",\"version\":\"1\",\"files\":[\"a.jar\"]} {}";
+    final var error = expectThrows(SolrException.class, () -> post(apiBag, "/path1", body));
+    assertEquals(400, error.code());
+  }
+
   public void testUnknownPropertiesAreRejected() {
     final ApiBag apiBag = new ApiBag(false);
     final CountingApi api = new CountingApi();

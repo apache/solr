@@ -157,6 +157,38 @@ public class V2ApiIntegrationTest extends SolrCloudTestCase {
   }
 
   @Test
+  public void testMalformedCommandJsonIsBadRequest() {
+    assertRejected("/cluster", "{\"set-ratelimiter\":", "Unable to parse commands");
+    assertRejected("/cluster", "[]", "Unable to parse commands");
+  }
+
+  @Test
+  public void testTrailingJsonRejectsCollectionCreation() throws Exception {
+    final String name = "trailingJson";
+    final String body =
+        """
+        {"name":"trailingJson","config":"conf1","numShards":1} {"replicationFactr":2}
+        """;
+    try {
+      final var response =
+          getRawClient()
+              .newRequest(getListCollectionsUrl())
+              .method("POST")
+              .body(new StringRequestContent("application/json", body, StandardCharsets.UTF_8))
+              .send();
+      assertFalse(
+          "Collection created with HTTP " + response.getStatus(),
+          CollectionAdminRequest.listCollections(cluster.getSolrClient()).contains(name));
+      assertEquals(response.getContentAsString(), 400, response.getStatus());
+      assertThat(response.getContentAsString(), containsString("Trailing token"));
+    } finally {
+      if (CollectionAdminRequest.listCollections(cluster.getSolrClient()).contains(name)) {
+        CollectionAdminRequest.deleteCollection(name).process(cluster.getSolrClient());
+      }
+    }
+  }
+
+  @Test
   public void testInvalidJsonIsABadRequest() {
     assertRejected(
         "/collections",

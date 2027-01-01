@@ -143,6 +143,21 @@ public class TestContainerPlugin extends SolrCloudTestCase {
     shutdownCluster();
   }
 
+  @Test
+  public void testNullPluginPayloadRejectsWholeBatch() throws Exception {
+    final var client = cluster.getSolrClient();
+    final var state = getPlugin("/cluster/plugin");
+    final String pluginClass = C3.class.getName();
+    postPlugin(Map.of("add", Map.of("name", "existing", "class", pluginClass))).process(client);
+    assertEquals(pluginClass, state.call()._getStr("/plugin/existing/class"));
+
+    final var batch = postPlugin("{\"remove\":\"existing\",\"add\":null}");
+    final var error = expectThrows(RemoteSolrException.class, () -> batch.process(client));
+    assertEquals(pluginClass, state.call()._getStr("/plugin/existing/class"));
+    assertEquals(400, error.code());
+    assertThat(error.getMessage(), containsString("Command 'add' requires a non-null payload"));
+  }
+
   @SuppressWarnings("unchecked")
   @Test
   public void testApi() throws Exception {
