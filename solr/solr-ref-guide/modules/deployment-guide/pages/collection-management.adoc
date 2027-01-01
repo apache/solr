@@ -1324,6 +1324,7 @@ We do not currently have a V2 equivalent.
 
 WARNING: Only stored fields and fields with docValues enabled can be preserved.
 Fields that are neither stored nor docValues-backed will lose their data, unless they are `copyField` targets.
+`copyField` targets are preserved only if their source fields are stored or have docValues.
 Test on a copy of the collection and have a backup before running this on production data.
 
 The collection stays available for searches and updates during the upgrade.

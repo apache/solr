@@ -886,7 +886,8 @@ This action is expensive and can take a while to complete on large indexes. Cons
 Note:
 
 * Only stored fields and fields with docValues enabled can be preserved during upgrade.
-Fields that are neither stored nor docValues-backed will lose their data, unless they are `copyField` targets. 
+Fields that are neither stored nor docValues-backed will lose their data, unless they are `copyField` targets.
+`copyField` targets are preserved only if their source fields are stored or have docValues.
 * In SolrCloud mode, only `checkOnly=true` is supported on a core.
 To upgrade a collection, see <<Upgrading an Index in SolrCloud Mode>> below.
 * Indexes containing child/nested documents are not supported.
