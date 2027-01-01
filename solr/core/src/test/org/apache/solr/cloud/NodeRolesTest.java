@@ -125,8 +125,13 @@ public class NodeRolesTest extends SolrCloudTestCase {
     OverseerRolesTest.waitForNewOverseer(20, it -> !dedicatedOverseer.equals(it), false);
 
     // Make sure the stopped node no longer has the role assigned
-    final var overseerRoles =
-        new NodeRolesApi.ListNodeRoles().process(cluster.getSolrClient()).nodeRoles.get("overseer");
+    final Map<String, List<String>> overseerRoles =
+        Objects.requireNonNullElse(
+            new NodeRolesApi.ListNodeRoles()
+                .process(cluster.getSolrClient())
+                .nodeRoles
+                .get("overseer"),
+            Map.of());
     assertFalse(
         overseerRoles.getOrDefault(overseerModeOnDataNode, List.of()).contains(j1.getNodeName()));
   }
