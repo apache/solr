@@ -1,6 +1,6 @@
 title: >
   Field mutating update processors, such as ParseDateFieldUpdateProcessorFactory, now also mutate the value of the set, add, add-distinct and remove operations of an atomic update.
-  Processors that act on all of a field's values at once (Concat, Count, First, Last, Min, Max, Uniq, Ignore) are unchanged.
+  Processors that act on all of a field's values at once (Concat, Count, First, Last, Min, Max, Uniq, Ignore) leave atomic operation values unchanged. Child documents inside atomic operations are now processed by all field mutating processors.
   A custom FieldMutatingUpdateProcessor subclass that mutates one value at a time can override mutateAtomicOperands() to return true.
 type: changed
 authors:

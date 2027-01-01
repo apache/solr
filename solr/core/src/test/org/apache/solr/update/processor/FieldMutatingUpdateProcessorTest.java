@@ -1131,15 +1131,27 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
                 f("id", "1111"),
                 f("empty_list", Map.of("set", List.of())),
                 f("blank_string", Map.of("set", "")),
-                f("blank_add", Map.of("add", "")),
                 f("mixed", Map.of("add", List.of("", "x")))));
     for (String field : List.of("empty_list", "blank_string")) {
       Map<?, ?> ops = (Map<?, ?>) d.getFieldValue(field);
       assertTrue(field + " should keep its set operation", ops.containsKey("set"));
       assertNull(field + " should be cleared", ops.get("set"));
     }
-    assertNull("an add with nothing left is dropped", d.getField("blank_add"));
     assertEquals(Map.of("add", "x"), d.getFieldValue("mixed"));
+  }
+
+  public void testAtomicAddOfBlankStaysAtomic() throws Exception {
+    // if the only atomic field were removed, the update would overwrite the stored document
+    for (String op : List.of("add", "add-distinct")) {
+      SolrInputDocument d =
+          processAdd("remove-all-blanks", doc(f("id", "1111"), f("blank", Map.of(op, ""))));
+      assertEquals(op, Map.of(op, List.of()), d.getFieldValue("blank"));
+      try (SolrQueryRequest req = req()) {
+        AddUpdateCommand cmd = new AddUpdateCommand(req);
+        cmd.solrDoc = d;
+        assertTrue(op, AtomicUpdateDocumentMerger.isAtomicUpdate(cmd));
+      }
+    }
   }
 
   public void testAtomicRemoveOfBlankKeepsOriginalOperand() throws Exception {
@@ -1147,6 +1159,30 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
         processAdd(
             "remove-all-blanks", doc(f("id", "1111"), f("blank_remove", Map.of("remove", ""))));
     assertEquals(Map.of("remove", ""), d.getFieldValue("blank_remove"));
+
+    d =
+        processAdd(
+            "remove-all-blanks",
+            doc(f("id", "1111"), f("mixed_remove", Map.of("remove", List.of("", "x")))));
+    assertEquals(Map.of("remove", List.of("", "x")), d.getFieldValue("mixed_remove"));
+  }
+
+  public void testAtomicOperandRenameRejected() {
+    UpdateRequestProcessor rename =
+        FieldMutatingUpdateProcessor.mutator(
+            fieldName -> true,
+            null,
+            src -> {
+              SolrInputField renamed = new SolrInputField("other");
+              renamed.setValue(src.getValue());
+              return renamed;
+            },
+            true);
+    SolrException e =
+        expectThrows(
+            SolrException.class,
+            () -> runProcessor(rename, doc(f("id", "1111"), f("ops", Map.of("add", "x")))));
+    assertEquals(SolrException.ErrorCode.SERVER_ERROR.code, e.code());
   }
 
   public void testAtomicOperationsWithoutValuesNotPassedToMutate() throws Exception {
@@ -1197,6 +1233,12 @@ public class FieldMutatingUpdateProcessorTest extends UpdateProcessorTestBase {
             "ignore-not-in-schema",
             doc(f("id", "1111"), f("not_in_schema", Map.of("add", "x", "removeregex", "y.*"))));
     assertNull(d.getField("not_in_schema"));
+
+    // a child document inside an atomic operation is a whole document, so it is still processed
+    SolrInputDocument child = doc(f("id", "2222"), f("not_in_schema", "x"), f("name", "y"));
+    processAdd("ignore-not-in-schema", doc(f("id", "1111"), f("reviews_s", Map.of("add", child))));
+    assertNull(child.getField("not_in_schema"));
+    assertEquals("y", child.getFieldValue("name"));
   }
 
   private static SolrInputDocument runProcessor(

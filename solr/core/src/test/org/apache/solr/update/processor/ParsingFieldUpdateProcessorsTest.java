@@ -76,6 +76,8 @@ public class ParsingFieldUpdateProcessorsTest extends UpdateProcessorTestBase {
                 f("id", "9100"),
                 f("date_dt", Map.of("set", dateString)),
                 f("dates_dt", Map.of("add", dateString)),
+                f("distinct_dt", Map.of("add-distinct", dateString)),
+                f("removed_dt", Map.of("remove", dateString)),
                 f("count_i", Map.of("inc", 1)),
                 f("name_s", Map.of("set", dateString))));
     assertNotNull(d);
@@ -83,6 +85,8 @@ public class ParsingFieldUpdateProcessorsTest extends UpdateProcessorTestBase {
     Date parsed = Date.from(Instant.parse(dateString));
     assertEquals(Map.of("set", parsed), d.getFieldValue("date_dt"));
     assertEquals(Map.of("add", parsed), d.getFieldValue("dates_dt"));
+    assertEquals(Map.of("add-distinct", parsed), d.getFieldValue("distinct_dt"));
+    assertEquals(Map.of("remove", parsed), d.getFieldValue("removed_dt"));
 
     // other operations are untouched
     assertEquals(Map.of("inc", 1), d.getFieldValue("count_i"));
