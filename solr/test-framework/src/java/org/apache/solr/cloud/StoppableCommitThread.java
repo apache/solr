@@ -19,7 +19,9 @@ package org.apache.solr.cloud;
 import java.lang.invoke.MethodHandles;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.solr.client.solrj.SolrClient;
+import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.cloud.AbstractFullDistribZkTestBase.StoppableThread;
+import org.apache.solr.common.params.UpdateParams;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -46,7 +48,9 @@ public class StoppableCommitThread extends StoppableThread {
     log.debug("StoppableCommitThread started");
     while (!stop) {
       try {
-        cloudClient.commit(false, false, softCommits);
+        var req = softCommits ? new UpdateRequest().softCommit() : new UpdateRequest().commit();
+        // set waitSearcher after the commit method, which sets it to true
+        req.withParam(UpdateParams.WAIT_SEARCHER, "false").process(cloudClient);
         numCommits.incrementAndGet();
       } catch (Exception e) {
         numFails.incrementAndGet();

@@ -86,16 +86,6 @@ public abstract class AbstractUpdateRequest extends CollectionRequiringSolrReque
   }
 
   /**
-   * Like {@link #commit()} but the changes won't be visible (i.e. no new searcher) right away.
-   * Expert option.
-   */
-  public AbstractUpdateRequest commitAsync() {
-    params.set(UpdateParams.COMMIT, true);
-    params.set(UpdateParams.WAIT_SEARCHER, false);
-    return this;
-  }
-
-  /**
    * Merges segments to {@code maxSegments} or fewer. Passing {@link Integer#MAX_VALUE} is useful to
    * trigger an incremental merge. This can take a long time.
    */
@@ -272,7 +262,7 @@ public abstract class AbstractUpdateRequest extends CollectionRequiringSolrReque
   }
 
   /**
-   * @deprecated use {@link #commitAsync()} to not wait
+   * @deprecated use {@link #withParam} with {@link UpdateParams#WAIT_SEARCHER}
    */
   @Deprecated
   public void setWaitSearcher(boolean waitSearcher) {

@@ -324,11 +324,11 @@ public abstract class SolrExampleTests extends SolrExampleTestsBase {
     // System.out.println( "ADD:"+upres.getResponse() );
     assertEquals(0, upres.getStatus());
 
-    upres = client.commit(true, true);
+    upres = client.commit();
     // System.out.println( "COMMIT:"+upres.getResponse() );
     assertEquals(0, upres.getStatus());
 
-    upres = client.optimize(true, true);
+    upres = new UpdateRequest().commitAndOptimize(1).process(client);
     // System.out.println( "OPTIMIZE:"+upres.getResponse() );
     assertEquals(0, upres.getStatus());
 
@@ -369,11 +369,11 @@ public abstract class SolrExampleTests extends SolrExampleTestsBase {
     // System.out.println( "ADD:"+upres.getResponse() );
     assertEquals(0, upres.getStatus());
 
-    upres = client.commit(true, true);
+    upres = client.commit();
     // System.out.println( "COMMIT:"+upres.getResponse() );
     assertEquals(0, upres.getStatus());
 
-    upres = client.optimize(true, true);
+    upres = new UpdateRequest().commitAndOptimize(1).process(client);
     // System.out.println( "OPTIMIZE:"+upres.getResponse() );
     assertEquals(0, upres.getStatus());
 
@@ -582,7 +582,7 @@ public abstract class SolrExampleTests extends SolrExampleTestsBase {
     if (random().nextBoolean()) {
       client.commit();
     } else {
-      client.optimize();
+      new UpdateRequest().commitAndOptimize(1).process(client);
     }
     final List<String> sorts = Arrays.asList("_docid_", "id", "name", "price", null);
     Collections.shuffle(sorts, random());
@@ -2438,7 +2438,7 @@ public abstract class SolrExampleTests extends SolrExampleTestsBase {
     SolrInputDocument doc = new SolrInputDocument();
     doc.addField("id", "123");
     solrClient.add(doc);
-    solrClient.commit(true, true);
+    solrClient.commit();
     QueryResponse response = solrClient.query(new SolrQuery("id:123"));
     assertEquals("Failed to add doc to cloud server", 1, response.getResults().getNumFound());
 
@@ -2446,7 +2446,7 @@ public abstract class SolrExampleTests extends SolrExampleTestsBase {
     operation.put("set", Arrays.asList("first", "second", "third"));
     doc.addField("multi_ss", operation);
     solrClient.add(doc);
-    solrClient.commit(true, true);
+    solrClient.commit();
     response = solrClient.query(new SolrQuery("id:123"));
     assertTrue(
         "Multi-valued field did not return a collection",
@@ -2460,7 +2460,7 @@ public abstract class SolrExampleTests extends SolrExampleTestsBase {
     doc.removeField("multi_ss");
     doc.addField("multi_ss", operation);
     solrClient.add(doc);
-    solrClient.commit(true, true);
+    solrClient.commit();
     response = solrClient.query(new SolrQuery("id:123"));
     values = (List<String>) response.getResults().get(0).get("multi_ss");
     assertEquals(
@@ -2475,14 +2475,14 @@ public abstract class SolrExampleTests extends SolrExampleTestsBase {
     doc.addField("single_s", "test-value");
     doc.addField("multi_ss", Arrays.asList("first", "second"));
     solrClient.add(doc);
-    solrClient.commit(true, true);
+    solrClient.commit();
     doc.removeField("single_s");
     doc.removeField("multi_ss");
     Map<String, Object> map = new HashMap<>();
     map.put("set", null);
     doc.addField("multi_ss", map);
     solrClient.add(doc);
-    solrClient.commit(true, true);
+    solrClient.commit();
     QueryResponse response = solrClient.query(new SolrQuery("id:testSetNullUpdates"));
     assertNotNull(
         "Entire doc was replaced because null update was not written",
@@ -2499,7 +2499,7 @@ public abstract class SolrExampleTests extends SolrExampleTestsBase {
     doc.addField("single_s", "test-value");
     doc.addField("multi_ss", Arrays.asList("first", "second"));
     solrClient.add(doc);
-    solrClient.commit(true, true);
+    solrClient.commit();
 
     Map<String, Object> map = new HashMap<>();
     map.put("set", null);

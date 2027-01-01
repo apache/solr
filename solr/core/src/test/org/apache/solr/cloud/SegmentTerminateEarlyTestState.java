@@ -23,6 +23,7 @@ import java.util.Random;
 import java.util.Set;
 import org.apache.solr.client.solrj.impl.CloudSolrClient;
 import org.apache.solr.client.solrj.request.SolrQuery;
+import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.client.solrj.response.QueryResponse;
 import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.SolrInputDocument;
@@ -93,7 +94,7 @@ class SegmentTerminateEarlyTestState {
       cloudSolrClient.commit(collection);
     }
     if (optimize) {
-      cloudSolrClient.optimize(collection);
+      new UpdateRequest().commitAndOptimize(1).process(cloudSolrClient, collection);
     }
   }
 

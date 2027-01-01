@@ -75,6 +75,7 @@ import org.apache.solr.client.api.util.SolrVersion;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.impl.CloudSolrClient;
+import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.util.RTimer;
 import org.w3c.dom.Document;
@@ -1027,7 +1028,7 @@ public class PostTool extends ToolBase {
     String url = solrUpdateUrl.toString();
     url = url.substring(0, url.lastIndexOf("/update"));
     try (final SolrClient client = CLIUtils.getSolrClient(url, credentials)) {
-      client.optimize();
+      new UpdateRequest().commitAndOptimize(1).process(client);
     }
   }
 

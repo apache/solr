@@ -70,6 +70,7 @@ import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.impl.CloudSolrClient;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.SolrQuery;
+import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.client.solrj.response.QueryResponse;
 import org.apache.solr.cloud.ZkConfigSetService;
 import org.apache.solr.cloud.ZkSolrResourceLoader;
@@ -1426,7 +1427,7 @@ public class SchemaDesigner extends JerseyResource
     // load sample docs from blob store
     CloudSolrClient cloudSolrClient = cloudClient();
     cloudSolrClient.deleteByQuery(collectionName, "*:*", 1);
-    cloudSolrClient.optimize(collectionName, true, true, 1);
+    new UpdateRequest().commitAndOptimize(1).process(cloudSolrClient, collectionName);
 
     final int commitWithin = 100;
     final int numDocs = docs.size();
@@ -1460,7 +1461,7 @@ public class SchemaDesigner extends JerseyResource
       }
     }
 
-    cloudSolrClient.commit(collectionName, true, true, true);
+    new UpdateRequest().softCommit().process(cloudSolrClient, collectionName);
 
     if (!errorsDuringIndexing.isEmpty()) {
       return errorsDuringIndexing;
@@ -1484,7 +1485,7 @@ public class SchemaDesigner extends JerseyResource
       // wait up to 5 seconds for this to occur
       final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
       do {
-        cloudSolrClient.commit(collectionName, true, true, true);
+        new UpdateRequest().softCommit().process(cloudSolrClient, collectionName);
         queryResponse = cloudSolrClient.query(collectionName, query);
         numFound = queryResponse.getResults().getNumFound();
         if (numFound >= numAdded) {

@@ -262,7 +262,7 @@ public class SolrCmdDistributorTest extends BaseDistributedSearchTestCase {
     assertEquals(results.toString(), 2, numFound);
 
     for (SolrClient c : clients) {
-      c.optimize();
+      new UpdateRequest().commitAndOptimize(1).process(c);
       // System.out.println(clients.get(0).request(new LukeRequest()));
     }
 
@@ -370,7 +370,7 @@ public class SolrCmdDistributorTest extends BaseDistributedSearchTestCase {
 
   private void testDeletes(boolean dbq, boolean withFailures) throws Exception {
     final var solrclient = clients.getFirst();
-    solrclient.commit(true, true);
+    solrclient.commit();
     long numFoundBefore = solrclient.query(new SolrQuery("*:*")).getResults().getNumFound();
     final MockStreamingSolrClients streamingClients =
         new MockStreamingSolrClients(updateShardHandler);

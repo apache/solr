@@ -63,12 +63,12 @@ public class TestSpellCheckResponse extends SolrTestCase {
   @Test
   public void testSpellCheckResponse() throws Exception {
     client.deleteByQuery("*:*");
-    client.commit(true, true);
+    client.commit();
     SolrInputDocument doc = new SolrInputDocument();
     doc.setField("id", "111");
     doc.setField(field, "Samsung");
     client.add(doc);
-    client.commit(true, true);
+    client.commit();
 
     SolrQuery query = new SolrQuery("*:*");
     query.set("spellcheck", true);
@@ -81,12 +81,12 @@ public class TestSpellCheckResponse extends SolrTestCase {
   @Test
   public void testSpellCheckResponse_Extended() throws Exception {
     client.deleteByQuery("*:*");
-    client.commit(true, true);
+    client.commit();
     SolrInputDocument doc = new SolrInputDocument();
     doc.setField("id", "111");
     doc.setField(field, "Samsung");
     client.add(doc);
-    client.commit(true, true);
+    client.commit();
 
     SolrQuery query = new SolrQuery("*:*");
     query.set("spellcheck", true);
@@ -120,7 +120,7 @@ public class TestSpellCheckResponse extends SolrTestCase {
   public void testSpellCheckCollationResponse() throws Exception {
 
     client.deleteByQuery("*:*");
-    client.commit(true, true);
+    client.commit();
     SolrInputDocument doc = new SolrInputDocument();
     doc.setField("id", "0");
     doc.setField("name", "faith hope and love");
@@ -141,7 +141,7 @@ public class TestSpellCheckResponse extends SolrTestCase {
     doc.setField("id", "4");
     doc.setField("name", "fat of homer");
     client.add(doc);
-    client.commit(true, true);
+    client.commit();
 
     // Test Backwards Compatibility
     SolrQuery query = new SolrQuery("name:(+fauth +home +loane)");

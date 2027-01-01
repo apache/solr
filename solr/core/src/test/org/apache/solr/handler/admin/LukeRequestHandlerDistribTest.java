@@ -20,6 +20,7 @@ import java.util.Map;
 import org.apache.solr.BaseDistributedSearchTestCase;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.LukeRequest;
+import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.client.solrj.response.LukeResponse;
 import org.apache.solr.client.solrj.response.QueryResponse;
 import org.apache.solr.common.SolrException;
@@ -300,10 +301,10 @@ public class LukeRequestHandlerDistribTest extends BaseDistributedSearchTestCase
     // Terms.getDocCount() (which backs docs) reflects only live docs.
     for (SolrClient client : clients) {
       client.deleteByQuery("flag_target_s:* AND -id:1000");
-      client.optimize();
+      new UpdateRequest().commitAndOptimize(1).process(client);
     }
     controlClient.deleteByQuery("flag_target_s:* AND -id:1000");
-    controlClient.optimize();
+    new UpdateRequest().commitAndOptimize(1).process(controlClient);
 
     ModifiableSolrParams params = new ModifiableSolrParams();
     params.set("fl", "flag_target_s");

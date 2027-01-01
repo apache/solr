@@ -174,7 +174,8 @@ public class TestStressCloudBlindAtomicUpdates extends SolrCloudTestCase {
     waitForRecoveriesToFinish(COLLECTION_CLIENT);
 
     assertEquals(0, COLLECTION_CLIENT.deleteByQuery("*:*").getStatus());
-    assertEquals(0, COLLECTION_CLIENT.optimize().getStatus());
+    assertEquals(
+        0, new UpdateRequest().commitAndOptimize(1).process(COLLECTION_CLIENT).getStatus());
 
     assertEquals(
         "Collection should be empty!",
