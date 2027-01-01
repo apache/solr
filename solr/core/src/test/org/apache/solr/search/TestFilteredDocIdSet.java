@@ -125,14 +125,14 @@ public class TestFilteredDocIdSet extends SolrTestCase {
 
     // First verify the document is searchable.
     IndexSearcher searcher = newSearcher(reader);
-    assertEquals(1, searcher.search(new MatchAllDocsQuery(), 10).totalHits.value());
+    assertEquals(1, searcher.search(MatchAllDocsQuery.INSTANCE, 10).totalHits.value());
 
     // Now search w/ a Query which returns a null Scorer
     DocSetQuery f = new DocSetQuery(DocSet.empty());
 
     Query filtered =
         new BooleanQuery.Builder()
-            .add(new MatchAllDocsQuery(), Occur.MUST)
+            .add(MatchAllDocsQuery.INSTANCE, Occur.MUST)
             .add(f, Occur.FILTER)
             .build();
     assertEquals(0, searcher.search(filtered, 10).totalHits.value());
@@ -151,7 +151,7 @@ public class TestFilteredDocIdSet extends SolrTestCase {
 
     // First verify the document is searchable.
     IndexSearcher searcher = newSearcher(reader);
-    assertEquals(1, searcher.search(new MatchAllDocsQuery(), 10).totalHits.value());
+    assertEquals(1, searcher.search(MatchAllDocsQuery.INSTANCE, 10).totalHits.value());
 
     // Now search w/ a Query which returns a null Scorer
     Query f =
@@ -198,7 +198,7 @@ public class TestFilteredDocIdSet extends SolrTestCase {
 
     Query filtered =
         new BooleanQuery.Builder()
-            .add(new MatchAllDocsQuery(), Occur.MUST)
+            .add(MatchAllDocsQuery.INSTANCE, Occur.MUST)
             .add(f, Occur.FILTER)
             .build();
     assertEquals(0, searcher.search(filtered, 10).totalHits.value());

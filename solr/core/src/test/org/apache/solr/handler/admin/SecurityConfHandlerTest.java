@@ -178,6 +178,65 @@ public class SecurityConfHandlerTest extends SolrTestCaseJ4 {
     handler.close();
   }
 
+  @SuppressWarnings("unchecked")
+  public void testRetryPlacesBeforeIdAndReturnsPersistedId() throws Exception {
+    try (MockSecurityHandler handler =
+        new MockSecurityHandler() {
+          boolean raced;
+
+          @Override
+          public SecurityConfig getSecurityConfig(boolean getFresh) {
+            SecurityConfig stored = super.getSecurityConfig(getFresh);
+            return new SecurityConfig()
+                .setData(Utils.getDeepCopy(stored.getData(), 10))
+                .setVersion(stored.getVersion());
+          }
+
+          @Override
+          protected boolean persistConf(SecurityConfig props) {
+            if (!raced) {
+              raced = true;
+              SecurityConfig concurrent = getSecurityConfig(false);
+              Map<String, Object> authz =
+                  (Map<String, Object>) concurrent.getData().get("authorization");
+              List<Map<String, Object>> permissions =
+                  (List<Map<String, Object>>) authz.get("permissions");
+              permissions.add(0, new HashMap<>(Map.of("name", "all", "role", "admin")));
+              super.persistConf(concurrent);
+              return false;
+            }
+            return super.persistConf(props);
+          }
+        }) {
+      Map<String, Object> authz = new HashMap<>();
+      authz.put("class", "solr." + RuleBasedAuthorizationPlugin.class.getSimpleName());
+      authz.put(
+          "permissions",
+          List.of(
+              Map.of("name", "read", "role", "dev", "id", "read-id", "index", 1),
+              Map.of("name", "update", "role", "dev", "id", "update-id", "index", 2)));
+      handler.m.get("/security.json").getData().put("authorization", authz);
+
+      List<CommandOperation> applied =
+          handler.editSecurityConfig(
+              new SolrQueryRequestBase(null, new ModifiableSolrParams()),
+              "authorization",
+              List.of(
+                  new CommandOperation(
+                      "set-permission",
+                      Map.of("name", "security-edit", "role", "admin", "before", "update-id"))));
+
+      List<Map<String, Object>> permissions =
+          (List<Map<String, Object>>)
+              ((Map<String, Object>) handler.m.get("/security.json").getData().get("authorization"))
+                  .get("permissions");
+      assertEquals(
+          List.of("all", "read", "security-edit", "update"),
+          permissions.stream().map(p -> p.get("name")).toList());
+      assertEquals(permissions.get(2).get("id"), applied.get(0).getStr("id"));
+    }
+  }
+
   public static class MockSecurityHandler extends SecurityConfHandler {
     private Map<String, SecurityConfig> m;
     final BasicAuthPlugin basicAuthPlugin = new BasicAuthPlugin();

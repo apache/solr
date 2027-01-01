@@ -61,6 +61,12 @@ public class ExternalPaths {
   /**
    * @see #SOURCE_HOME
    */
+  public static Path MULTILINGUAL_CONFIGSET =
+      SOURCE_HOME == null ? null : SOURCE_HOME.resolve("server/solr/configsets/_multilingual/conf");
+
+  /**
+   * @see #SOURCE_HOME
+   */
   public static Path SERVER_HOME = SOURCE_HOME == null ? null : SOURCE_HOME.resolve("server/solr");
 
   /**

@@ -1,0 +1,9 @@
+title: >
+  Admin UI: the Schema Browser shows and supports editing the metadata of the schema, its fields, dynamic fields
+  and field types, and shows descriptions as tooltips.
+type: added
+authors:
+  - name: Andrzej Białecki
+links:
+  - name: SOLR-18699
+    url: https://issues.apache.org/jira/browse/SOLR-18699

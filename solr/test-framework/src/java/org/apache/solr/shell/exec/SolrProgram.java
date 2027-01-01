@@ -98,7 +98,7 @@ public final class SolrProgram implements ProgramUnderTest {
     try {
       SolrProcessManager processes = new SolrProcessManager();
       return processes.getAllRunning().stream()
-          .map(node -> RunningProcess.of(node.pid(), node.port()))
+          .map(node -> new RunningProcess(node.pid(), List.of(node.port()), node.scanMarker()))
           .toList();
     } finally {
       if (previous == null) {

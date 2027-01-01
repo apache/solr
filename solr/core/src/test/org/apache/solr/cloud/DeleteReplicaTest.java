@@ -22,6 +22,7 @@ import java.lang.invoke.MethodHandles;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.EnumSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -40,6 +41,7 @@ import org.apache.solr.common.cloud.Slice;
 import org.apache.solr.common.cloud.ZkNodeProps;
 import org.apache.solr.common.cloud.ZkStateReader;
 import org.apache.solr.common.cloud.ZkStateReaderAccessor;
+import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.core.ZkContainer;
 import org.apache.solr.embedded.JettySolrRunner;
@@ -182,10 +184,17 @@ public class DeleteReplicaTest extends SolrCloudTestCase {
         .process(cluster.getSolrClient());
     waitForState("Expected a single shard with three replicas", collectionName, clusterShape(1, 3));
 
-    CollectionAdminRequest.deleteReplicasFromShard(collectionName, "shard1", 2)
-        .process(cluster.getSolrClient());
+    NamedList<Object> response =
+        CollectionAdminRequest.deleteReplicasFromShard(collectionName, "shard1", 2)
+            .process(cluster.getSolrClient())
+            .getResponse();
     waitForState(
         "Expected a single shard with a single replica", collectionName, clusterShape(1, 1));
+    assertNull("unexpected failure in " + response, response.get("failure"));
+    assertEquals(
+        "one entry per deleted replica in " + response,
+        2,
+        ((Map<?, ?>) response.get("success")).size());
 
     SolrException e =
         expectThrows(

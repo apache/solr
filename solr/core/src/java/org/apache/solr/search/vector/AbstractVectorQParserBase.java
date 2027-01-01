@@ -66,13 +66,18 @@ public abstract class AbstractVectorQParserBase extends QParser {
 
   protected static DenseVectorField getCheckedFieldType(SchemaField schemaField) {
     FieldType fieldType = schemaField.getType();
-    if (!(fieldType instanceof DenseVectorField)) {
+    if (!(fieldType instanceof DenseVectorField denseVectorField)) {
       throw new SolrException(
           SolrException.ErrorCode.BAD_REQUEST,
           "only DenseVectorField is compatible with Vector Query Parsers");
     }
 
-    return (DenseVectorField) fieldType;
+    if (!schemaField.indexed() && schemaField.useRawVectorsAsStored()) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST,
+          "Vector query parsers require indexed=true for field '" + schemaField.getName() + "'.");
+    }
+    return denseVectorField;
   }
 
   protected Query getFilterQuery() throws SolrException, SyntaxError {

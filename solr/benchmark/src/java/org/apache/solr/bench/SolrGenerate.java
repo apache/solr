@@ -168,9 +168,8 @@ public class SolrGenerate {
    * @param others Other generators to sample
    * @return A gen of T
    */
-  @SafeVarargs
   public static <T> SolrGen<T> frequency(
-      Pair<Integer, SolrGen<T>> mandatory, Pair<Integer, SolrGen<T>>... others) {
+      Pair<Integer, SolrGen<T>> mandatory, Pair<Integer, SolrGen<T>>[] others) {
 
     return frequency(SolrGenerate.FrequencyGen.makeGeneratorList(mandatory, others));
   }
@@ -218,8 +217,7 @@ public class SolrGenerate {
    * @param others Other generators to sample from with equal weighting
    * @return A gen of T
    */
-  @SafeVarargs
-  public static <T> SolrGen<T> oneOf(SolrGen<T> mandatory, SolrGen<T>... others) {
+  public static <T> SolrGen<T> oneOf(SolrGen<T> mandatory, SolrGen<T>[] others) {
     SolrGen<T>[] generators = Arrays.copyOf(others, others.length + 1);
     generators[generators.length - 1] = mandatory;
     SolrGen<Integer> index = range(0, generators.length - 1);
@@ -316,7 +314,7 @@ public class SolrGenerate {
           throw new ClassCastException(
               "Class cast exception for " + pair._1 + ',' + pair._2 + ' ' + e.getMessage());
         }
-        nextStart += weight / commonFactor;
+        nextStart += weight / (int) commonFactor;
       }
       final int upperRange = (int) (unadjustedTotalWeights / commonFactor) - 1;
 

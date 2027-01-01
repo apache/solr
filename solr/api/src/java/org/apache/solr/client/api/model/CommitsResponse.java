@@ -28,10 +28,6 @@ public class CommitsResponse extends SolrJerseyResponse {
   @Schema(description = "Index commit points currently retained by the deletion policy")
   public List<CommitDetails> commits;
 
-  @JsonProperty("status")
-  @Schema(description = "Request status, typically OK")
-  public String status;
-
   /** Details of a single index commit point. */
   public static class CommitDetails implements ReflectWritable {
     @JsonProperty("indexVersion")

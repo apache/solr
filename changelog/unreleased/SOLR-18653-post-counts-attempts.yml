@@ -1,0 +1,10 @@
+title: >
+  Fix `solr post` counting attempted files as indexed, and exit non-zero when
+  any post fails to index (including with `--skip-commit`).
+type: fixed
+authors:
+  - name: Prithvi S
+    nick: iprithv
+links:
+  - name: SOLR-18653
+    url: https://issues.apache.org/jira/browse/SOLR-18653

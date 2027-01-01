@@ -17,6 +17,7 @@
 package org.apache.solr.schema;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -52,6 +53,7 @@ public abstract class FieldProperties {
   protected static final int USE_DOCVALUES_AS_STORED = 0b100000000000000000;
   protected static final int LARGE_FIELD = 0b1000000000000000000;
   protected static final int UNINVERTIBLE = 0b10000000000000000000;
+  protected static final int USE_RAW_VECTORS_AS_STORED = 0b100000000000000000000;
 
   static final String[] propertyNames = {
     "indexed",
@@ -73,7 +75,8 @@ public abstract class FieldProperties {
     "termPayloads",
     "useDocValuesAsStored",
     "large",
-    "uninvertible"
+    "uninvertible",
+    "useRawVectorsAsStored"
   };
 
   static final Map<String, Integer> propertyMap = new HashMap<>();
@@ -99,7 +102,8 @@ public abstract class FieldProperties {
       }
     }
     if (failOnError && !isPropertyIgnored(name)) {
-      throw new IllegalArgumentException("Invalid field property: " + name);
+      throw new IllegalArgumentException(
+          "Invalid field property: " + name + SchemaMetadata.attributeHint(List.of(name)));
     } else {
       return 0;
     }

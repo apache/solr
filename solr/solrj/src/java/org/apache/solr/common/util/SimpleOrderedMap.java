@@ -47,6 +47,17 @@ public final class SimpleOrderedMap<T> extends NamedList<T> implements Map<Strin
 
   private static final long serialVersionUID = -8705511030983987520L;
 
+  /**
+   * System property (or env var {@code SOLR_SIMPLEORDEREDMAP_ASSERTUNIQUEKEYS}) that makes {@link
+   * #add} and {@link #addAll(NamedList)} assert that the key is not already present, so that code
+   * relying on repeated keys shows up in tests. Defaults to the {@code tests.nightly} system
+   * property; the check is an {@code assert}, so it costs nothing when assertions are disabled.
+   */
+  public static final String ASSERT_UNIQUE_KEYS_PROP = "solr.simpleOrderedMap.assertUniqueKeys";
+
+  private static final boolean ASSERT_UNIQUE_KEYS =
+      EnvUtils.getPropertyAsBool(ASSERT_UNIQUE_KEYS_PROP, Boolean.getBoolean("tests.nightly"));
+
   private static final SimpleOrderedMap<Object> EMPTY = new SimpleOrderedMap<>(List.of());
 
   /** Creates an empty instance */
@@ -89,6 +100,32 @@ public final class SimpleOrderedMap<T> extends NamedList<T> implements Map<Strin
     }
   }
 
+  /**
+   * {@inheritDoc}
+   *
+   * <p>Keys are expected to be unique; see {@link #ASSERT_UNIQUE_KEYS_PROP}. To replace a value use
+   * {@link #put}; if repeated keys are intended, use a {@link NamedList}.
+   */
+  @Override
+  public void add(String name, T val) {
+    assert !ASSERT_UNIQUE_KEYS || name == null || indexOf(name, 0) < 0
+        : "SimpleOrderedMap already contains key '"
+            + name
+            + "'; keys must not repeat (use put to replace, or a NamedList for repeated keys)";
+    super.add(name, val);
+  }
+
+  @Override
+  public boolean addAll(NamedList<? extends T> nl) {
+    if (ASSERT_UNIQUE_KEYS) {
+      for (int i = 0; i < nl.size(); i++) {
+        add(nl.getName(i), nl.getVal(i));
+      }
+      return nl.size() > 0;
+    }
+    return super.addAll(nl);
+  }
+
   @Override
   public SimpleOrderedMap<T> clone() {
     ArrayList<Object> newList = new ArrayList<>(nvPairs.size());
@@ -104,7 +141,17 @@ public final class SimpleOrderedMap<T> extends NamedList<T> implements Map<Strin
   @SuppressWarnings("EqualsDoesntCheckParameterClass")
   @Override
   public boolean equals(Object obj) {
-    return obj == this || new InnerMap().equals(obj); // Use AbstractMap's code
+
+    if (obj == this) {
+      return true;
+    }
+    // comparing the nvPairs is more efficient compared to Map.equals
+    if (obj instanceof SimpleOrderedMap<?> other) {
+      if (other.nvPairs.equals(this.nvPairs)) {
+        return true;
+      }
+    }
+    return new InnerMap().equals(obj); // Use AbstractMap's code
   }
 
   @Override
@@ -148,9 +195,7 @@ public final class SimpleOrderedMap<T> extends NamedList<T> implements Map<Strin
       add(key, value);
       return null;
     } else {
-      T t = get(key);
-      setVal(idx, value);
-      return t;
+      return setVal(idx, value);
     }
   }
 

@@ -1,0 +1,9 @@
+title: >
+  CrossDC Consumer: the cross-dc-manager launcher scripts now put the opentelemetry module on the class path,
+  fixing a NoClassDefFoundError at startup of the packaged consumer.
+type: fixed
+authors:
+  - name: Andrzej Białecki
+links:
+  - name: SOLR-18755
+    url: https://issues.apache.org/jira/browse/SOLR-18755

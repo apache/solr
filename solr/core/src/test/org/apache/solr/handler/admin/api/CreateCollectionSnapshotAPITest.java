@@ -151,25 +151,19 @@ public class CreateCollectionSnapshotAPITest extends SolrCloudTestCase {
   @Test
   public void testCreateResponseFormats() throws Exception {
     var jetty = cluster.getJettySolrRunner(0);
-    for (String format : List.of("xml", "javabin")) {
-      String snapshot = "snapshot_" + format;
+    for (var parser : List.of(new XMLResponseParser(), new JavaBinResponseParser())) {
+      String accept = String.join(", ", parser.getContentTypes());
+      String snapshot = "snapshot_" + parser.getWriterType();
       var response =
           jetty
               .getSolrClient()
               .getHttpClient()
-              .newRequest(
-                  jetty.getBaseURLV2()
-                      + "/collections/"
-                      + ALIAS
-                      + "/snapshots/"
-                      + snapshot
-                      + "?wt="
-                      + format)
+              .newRequest(jetty.getBaseURLV2() + "/collections/" + ALIAS + "/snapshots/" + snapshot)
               .method("POST")
+              .headers(h -> h.add("Accept", accept))
               .body(new StringRequestContent("application/json", "{\"followAliases\":true}"))
               .send();
       assertEquals(200, response.getStatus());
-      var parser = format.equals("xml") ? new XMLResponseParser() : new JavaBinResponseParser();
       var body = parser.processResponse(new ByteArrayInputStream(response.getContent()), "UTF-8");
       assertEquals(ALIAS, body.get("collection"));
       assertEquals(true, body.get("followAliases"));
@@ -178,8 +172,8 @@ public class CreateCollectionSnapshotAPITest extends SolrCloudTestCase {
           jetty
               .getSolrClient()
               .getHttpClient()
-              .newRequest(
-                  jetty.getBaseURLV2() + "/collections/" + COLLECTION + "/snapshots?wt=" + format)
+              .newRequest(jetty.getBaseURLV2() + "/collections/" + COLLECTION + "/snapshots")
+              .headers(h -> h.add("Accept", accept))
               .send();
       assertEquals(200, listing.getStatus());
       var listingBody =
@@ -254,16 +248,11 @@ public class CreateCollectionSnapshotAPITest extends SolrCloudTestCase {
       var listed = list.process(client).getResponse();
       assertEquals(Set.of("responseHeader", "snapshots"), listed.asMap(0).keySet());
       if (parser instanceof JsonMapResponseParser) {
-        var snapshots = (List<?>) listed.get("snapshots");
-        assertEquals(2, snapshots.size());
-        assertEquals(snapshot, snapshots.getFirst());
-        var metadata = (List<?>) snapshots.get(1);
-        assertEquals(snapshot, metadata.get(metadata.indexOf("name") + 1));
-        assertEquals("Successful", metadata.get(metadata.indexOf("status") + 1));
-      } else {
-        assertEquals(snapshot, listed._get("snapshots/" + snapshot + "/name"));
-        assertEquals("Successful", listed._get("snapshots/" + snapshot + "/status"));
+        var snapshots = (Map<?, ?>) listed.get("snapshots");
+        assertEquals(Set.of(snapshot), snapshots.keySet());
       }
+      assertEquals(snapshot, listed._get("snapshots/" + snapshot + "/name"));
+      assertEquals("Successful", listed._get("snapshots/" + snapshot + "/status"));
 
       var delete = new CollectionAdminRequest.DeleteSnapshot(COLLECTION, snapshot);
       delete.setResponseParser(parser);

@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.request.LoggingApi;
+import org.apache.solr.client.solrj.request.V2Request;
 import org.apache.solr.cloud.SolrCloudTestCase;
 import org.apache.solr.common.util.Utils;
 import org.junit.BeforeClass;
@@ -40,7 +41,7 @@ public class JaxRsPredefinedPermissionTest extends SolrCloudTestCase {
                 "class",
                 "solr.BasicAuthPlugin",
                 "credentials",
-                Map.of("admin", hash, "monitor", hash, "reader", hash)),
+                Map.of("admin", hash, "monitor", hash, "reader", hash, "collreader", hash)),
             "authorization",
             Map.of(
                 "class",
@@ -48,9 +49,18 @@ public class JaxRsPredefinedPermissionTest extends SolrCloudTestCase {
                 "permissions",
                 List.of(
                     Map.of("name", "config-read", "role", "monitor"),
+                    Map.of("name", "collection-admin-read", "role", "collreader"),
                     Map.of("name", "all", "role", "admin")),
                 "user-role",
-                Map.of("admin", "admin", "monitor", "monitor", "reader", "reader")));
+                Map.of(
+                    "admin",
+                    "admin",
+                    "monitor",
+                    "monitor",
+                    "reader",
+                    "reader",
+                    "collreader",
+                    "collreader")));
     configureCluster(1).withSecurityJson(Utils.toJSONString(security)).configure();
   }
 
@@ -69,5 +79,30 @@ public class JaxRsPredefinedPermissionTest extends SolrCloudTestCase {
   public void testUserWithoutPermissionForbidden() {
     RemoteSolrException e = expectThrows(RemoteSolrException.class, () -> listLoggers("reader"));
     assertEquals(403, e.code());
+  }
+
+  @Test
+  public void testNodeRoleReadPermissions() throws Exception {
+    String node = cluster.getJettySolrRunner(0).getNodeName();
+    for (String path :
+        List.of(
+            "/cluster/node-roles",
+            "/cluster/node-roles/supported",
+            "/cluster/node-roles/role/data",
+            "/cluster/node-roles/role/data/on",
+            "/cluster/node-roles/node/" + node)) {
+      final var forbidden = new V2Request.Builder(path).GET().build();
+      forbidden.setBasicAuthCredentials("reader", PASSWORD);
+      assertEquals(
+          path,
+          403,
+          expectThrows(
+                  RemoteSolrException.class,
+                  () -> forbidden.process(cluster.getJettySolrRunner(0).getSolrClient()))
+              .code());
+      final var allowed = new V2Request.Builder(path).GET().build();
+      allowed.setBasicAuthCredentials("collreader", PASSWORD);
+      assertNotNull(path, allowed.process(cluster.getJettySolrRunner(0).getSolrClient()));
+    }
   }
 }

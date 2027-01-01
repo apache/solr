@@ -21,9 +21,12 @@ import static org.hamcrest.Matchers.instanceOf;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import org.apache.solr.SolrTestCase;
+import org.apache.solr.client.api.model.NodeRolesResponse;
 import org.apache.solr.client.api.model.SolrJerseyResponse;
+import org.apache.solr.client.solrj.request.NodeRolesApi;
 import org.apache.solr.common.util.NamedList;
 import org.junit.Test;
 
@@ -120,6 +123,35 @@ public class JacksonDataBindResponseParserTest extends SolrTestCase {
     assertNotNull(result.get("response"));
     assertThat(result.get("response"), instanceOf(PlainPojo.class));
     assertNull("Error extraction only occurs for SolrJerseyResponse types", result.get("error"));
+  }
+
+  @Test
+  public void testNodeRoleAssignments() throws IOException {
+    final var parser = new NodeRolesApi.ListNodeRoles().getResponseParser();
+    final String json =
+        """
+        {"node-roles":{"data":{"on":["n1","n2"],"off":[]},"future-role":{}}}
+        """;
+    final var result = parser.processResponse(toStream(json), null);
+    final var response = (NodeRolesResponse) result.get("response");
+    final var data = Map.of("on", List.of("n1", "n2"), "off", List.of());
+    assertEquals(Map.of("data", data, "future-role", Map.of()), response.nodeRoles);
+  }
+
+  @Test
+  public void testNodeRolesRejectMalformedAssignments() {
+    final var parser = new NodeRolesApi.ListNodeRoles().getResponseParser();
+    for (String roles :
+        List.of(
+            "[]",
+            "null",
+            "{\"data\":null}",
+            "{\"data\":[]}",
+            "{\"data\":[\"n1\"]}",
+            "{\"data\":{\"on\":{}}}")) {
+      final String json = "{\"node-roles\":" + roles + "}";
+      expectThrows(IOException.class, () -> parser.processResponse(toStream(json), null));
+    }
   }
 
   // Minimal POJO for the non-SolrJerseyResponse test above

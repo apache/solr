@@ -28,6 +28,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -113,6 +114,88 @@ public class PostToolTest extends SolrCloudTestCase {
       Thread.sleep(100);
     }
     assertEquals("*:* found unexpected number of documents", expectedDocCount, numFound);
+  }
+
+  @Test
+  public void testFailedPostDoesNotCountAsIndexed() throws Exception {
+    PostTool postTool = toolPointingAtMissingCollection(new CLITestHelper.TestingRuntime(false));
+    postTool.auto = false;
+
+    Path xmlDoc = Files.createTempFile(createTempDir(), "temp", ".xml");
+    Files.writeString(
+        xmlDoc, "<add><doc><field name=\"id\">1</field></doc></add>", StandardCharsets.UTF_8);
+
+    int num = postTool.postFiles(new String[] {xmlDoc.toString()}, 0, null, "application/xml");
+    assertEquals(0, num);
+    assertEquals(1, postTool.failureCount);
+  }
+
+  @Test
+  public void testPostToMissingCollectionExitsNonZeroWithSkipCommit() throws Exception {
+    Path jsonDoc = Files.createTempFile(createTempDir(), "temp", ".json");
+    Files.writeString(jsonDoc, "{\"id\":\"1\",\"title_s\":\"mytitle\"}", StandardCharsets.UTF_8);
+
+    assertNotEquals(0, postToMissingCollection("--type", "application/json", jsonDoc.toString()));
+  }
+
+  @Test
+  public void testArgsModePostToMissingCollectionExitsNonZero() throws Exception {
+    assertNotEquals(
+        0,
+        postToMissingCollection(
+            "--mode", "args", "--type", "application/xml", "<delete><query>*:*</query></delete>"));
+  }
+
+  @Test
+  public void testStdinModePostToMissingCollectionExitsNonZero() throws Exception {
+    InputStream originalIn = System.in;
+    try {
+      System.setIn(
+          new ByteArrayInputStream(
+              "<delete><query>*:*</query></delete>".getBytes(StandardCharsets.UTF_8)));
+      assertNotEquals(0, postToMissingCollection("--mode", "stdin", "--type", "application/xml"));
+    } finally {
+      System.setIn(originalIn);
+    }
+  }
+
+  @Test
+  public void testWebModeFailedPostCountsAsFailure() throws Exception {
+    ToolRuntime runtime = new CLITestHelper.TestingRuntime(false);
+    PostTool postTool = toolPointingAtMissingCollection(runtime);
+    postTool.pageFetcher = new MockPageFetcher(runtime);
+    postTool.delay = 0;
+    postTool.recursive = 0;
+
+    int num = postTool.postWebPages(new String[] {"http://[ff01::114]/"}, 0, null);
+    assertEquals(0, num);
+    assertEquals(1, postTool.failureCount);
+  }
+
+  /** Runs {@code solr post --skip-commit} against a collection that does not exist. */
+  private int postToMissingCollection(String... extraArgs) throws Exception {
+    List<String> args =
+        new ArrayList<>(
+            List.of(
+                "post",
+                "--solr-url",
+                cluster.getJettySolrRunner(0).getBaseUrl().toString(),
+                "--name",
+                "nosuchcollection",
+                "--credentials",
+                SecurityJson.USER_PASS,
+                "--skip-commit"));
+    args.addAll(List.of(extraArgs));
+    return runTool(args.toArray(new String[0]), PostTool.class);
+  }
+
+  private PostTool toolPointingAtMissingCollection(ToolRuntime runtime) {
+    PostTool postTool = new PostTool(runtime);
+    postTool.solrUpdateUrl =
+        URI.create(cluster.getJettySolrRunner(0).getBaseUrl() + "/solr/nosuchcollection/update");
+    postTool.credentials = SecurityJson.USER_PASS;
+    postTool.params = "";
+    return postTool;
   }
 
   @Test

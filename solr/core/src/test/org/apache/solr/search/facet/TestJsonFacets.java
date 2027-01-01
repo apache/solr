@@ -17,6 +17,7 @@
 package org.apache.solr.search.facet;
 
 import com.carrotsearch.randomizedtesting.annotations.ParametersFactory;
+import com.carrotsearch.randomizedtesting.annotations.TimeoutSuite;
 import com.tdunning.math.stats.AVLTreeDigest;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -30,6 +31,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import org.apache.lucene.tests.util.LuceneTestCase;
+import org.apache.lucene.tests.util.TimeUnits;
 import org.apache.solr.JSONTestUtil;
 import org.apache.solr.SolrTestCaseHS;
 import org.apache.solr.client.solrj.SolrClient;
@@ -60,6 +62,8 @@ import org.junit.Test;
   "Lucene45",
   "Appending"
 })
+// Takes longer with tests.nightly.
+@TimeoutSuite(millis = 10 * TimeUnits.MINUTE)
 public class TestJsonFacets extends SolrTestCaseHS {
 
   private static SolrInstances servers; // for distributed testing
@@ -1954,6 +1958,18 @@ public class TestJsonFacets extends SolrTestCaseHS {
         "facets=={ 'count':6, 'catA':{ 'count':2}, 'catA2':{ 'count':2}, 'catA3':{ 'count':2}}",
         "debug/facet-trace==" // just test for presence, not exact structure / values
         );
+
+    // the facet-trace query description must be serializable (e.g. javabin in distributed mode)
+    // even when the query class isn't public, as with a range on a docValues-only field
+    client.testJQ(
+        params(
+            debugP,
+            "q",
+            "*:*",
+            "json.facet",
+            "{ver:{query:'_version_:[0 TO 9223372036854775807]'}}"),
+        "facets=={ 'count':6, 'ver':{ 'count':6}}",
+        "debug/facet-trace/sub-facet/[0]/query=='_version_:[0 TO 9223372036854775807]'");
 
     // straight query facets
     client.testJQ(

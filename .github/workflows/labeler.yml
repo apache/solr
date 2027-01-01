@@ -1,19 +1,51 @@
 name: "Pull Request Labeler"
+
+# Labels PRs per .github/labeler.yml. Runs from the default branch on completion of
+# pr-signal.yml, so it has a write token even for PRs from forks; the PR is only read
+# through the API, and no PR code is checked out or executed.
 on:
-  - pull_request_target
+  workflow_run:
+    workflows:
+      - PR Signal
+    types:
+      - completed
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}-${{ github.event.workflow_run.head_sha }}
   cancel-in-progress: true
+
+permissions: {}
 
 jobs:
   labeler:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
     permissions:
+      actions: read  # the signal run's artifact
       contents: read
       pull-requests: write
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
+      - name: Find the PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          gh run download "$RUN_ID" --repo "$REPO" --name pr-number --dir "$RUNNER_TEMP/pr"
+          n=$(head -c 20 "$RUNNER_TEMP/pr/pr_number")
+          [[ "$n" =~ ^[0-9]+$ ]] || { echo "::error::Not a PR number: $n"; exit 1; }
+          # The number comes from a workflow a fork's PR could have edited: check it ourselves.
+          gh api "repos/${REPO}/pulls/${n}" --jq '{state, sha: .head.sha}' > "$RUNNER_TEMP/pr.json"
+          jq -e --arg sha "$HEAD_SHA" '.state == "open" and .sha == $sha' "$RUNNER_TEMP/pr.json" > /dev/null \
+            || { echo "PR $n is not open at $HEAD_SHA"; exit 0; }
+          echo "pr_number=$n" >> "$GITHUB_OUTPUT"
+
+      - if: steps.pr.outputs.pr_number != ''
+        uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
         with:
+          pr-number: ${{ steps.pr.outputs.pr_number }}
           sync-labels: true
-      

@@ -36,8 +36,8 @@ import org.apache.lucene.store.Directory;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.jetty.HttpJettySolrClient;
-import org.apache.solr.client.solrj.request.AbstractUpdateRequest;
 import org.apache.solr.client.solrj.request.CoreAdminRequest.WaitForState;
+import org.apache.solr.client.solrj.request.HealthCheckRequest;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrException.ErrorCode;
@@ -289,7 +289,7 @@ public class RecoveryStrategy implements Runnable, Closeable {
             log.debug(
                 "{} replicated {} from core {} on node {} gen: {} data: {} index: {} newIndex: {} files: {}",
                 core.getCoreContainer().getZkController().getNodeName(),
-                searcher.count(new MatchAllDocsQuery()),
+                searcher.count(MatchAllDocsQuery.INSTANCE),
                 leaderCore,
                 leaderBaseUrl,
                 (null == commit ? "null" : commit.getGeneration()),
@@ -311,14 +311,11 @@ public class RecoveryStrategy implements Runnable, Closeable {
   private void commitOnLeader(String leaderBaseUrl, String coreName)
       throws SolrServerException, IOException {
     try (SolrClient client = recoverySolrClientBuilder(leaderBaseUrl, coreName).build()) {
-      UpdateRequest ureq = new UpdateRequest();
-      // ureq.getParams().set(DistributedUpdateProcessor.COMMIT_END_POINT, true);
-      // ureq.getParams().set(UpdateParams.OPEN_SEARCHER, onlyLeaderIndexes);
-      // Why do we need to open searcher if "onlyLeaderIndexes"?
-      ureq.getParams().set(UpdateParams.OPEN_SEARCHER, false);
-      // If the leader is readOnly, do not fail since the core is already committed.
-      ureq.getParams().set(UpdateParams.FAIL_ON_READ_ONLY, false);
-      ureq.setAction(AbstractUpdateRequest.ACTION.COMMIT, false, true).process(client);
+      new UpdateRequest()
+          // If the leader is readOnly, do not fail since the core is already committed.
+          .withParam(UpdateParams.FAIL_ON_READ_ONLY, "false")
+          .commitFlushOnly()
+          .process(client);
     }
   }
 
@@ -869,7 +866,7 @@ public class RecoveryStrategy implements Runnable, Closeable {
       try (SolrClient httpSolrClient =
           recoverySolrClientBuilder(leaderReplica.getBaseUrl(), leaderReplica.getCoreName())
               .build()) {
-        httpSolrClient.ping();
+        new HealthCheckRequest().process(httpSolrClient);
         return leaderReplica;
       } catch (IOException e) {
         log.error("Failed to connect leader {} on recovery, try again", leaderReplica.getBaseUrl());
@@ -936,7 +933,7 @@ public class RecoveryStrategy implements Runnable, Closeable {
       RefCounted<SolrIndexSearcher> searchHolder = core.getNewestSearcher(false);
       SolrIndexSearcher searcher = searchHolder.get();
       try {
-        final int totalHits = searcher.count(new MatchAllDocsQuery());
+        final int totalHits = searcher.count(MatchAllDocsQuery.INSTANCE);
         final String nodeName = core.getCoreContainer().getZkController().getNodeName();
         log.debug("[{}] {} [{} total hits]", nodeName, op, totalHits);
       } finally {

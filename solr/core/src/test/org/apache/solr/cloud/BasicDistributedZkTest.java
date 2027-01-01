@@ -46,7 +46,6 @@ import org.apache.solr.client.solrj.SolrRequest.METHOD;
 import org.apache.solr.client.solrj.SolrRequest.SolrRequestType;
 import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.impl.HttpSolrClient;
-import org.apache.solr.client.solrj.request.AbstractUpdateRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.CoreAdminRequest.Unload;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
@@ -714,20 +713,20 @@ public class BasicDistributedZkTest extends AbstractFullDistribZkTestBase {
     assertSliceCounts("should have found 2 docs, 300 and 301", before + 2, dColl);
 
     // try deleteById commitWithin
-    UpdateRequest deleteByIdReq = new UpdateRequest();
-    deleteByIdReq.deleteById("300");
-    deleteByIdReq.setCommitWithin(10);
-    deleteByIdReq.process(cloudClient);
+    new UpdateRequest()
+        .deleteById("300")
+        .commitWithin(10, TimeUnit.MILLISECONDS)
+        .process(cloudClient);
 
     newSearcherHook.waitForSearcher(DEFAULT_COLLECTION, 2, 20000, false);
 
     assertSliceCounts("deleteById commitWithin did not work", before + 1, dColl);
 
     // try deleteByQuery commitWithin
-    UpdateRequest deleteByQueryReq = new UpdateRequest();
-    deleteByQueryReq.deleteByQuery("id:301");
-    deleteByQueryReq.setCommitWithin(10);
-    deleteByQueryReq.process(cloudClient);
+    new UpdateRequest()
+        .deleteByQuery("id:301")
+        .commitWithin(10, TimeUnit.MILLISECONDS)
+        .process(cloudClient);
 
     newSearcherHook.waitForSearcher(DEFAULT_COLLECTION, 2, 20000, false);
 
@@ -1265,8 +1264,8 @@ public class BasicDistributedZkTest extends AbstractFullDistribZkTestBase {
             .request(
                 new StreamingUpdateRequest(
                         "/update", getFile("books_numeric_ids.csv"), "application/csv")
-                    .setCommitWithin(900000)
-                    .setAction(AbstractUpdateRequest.ACTION.COMMIT, true, true));
+                    .commitWithin(900000, TimeUnit.MILLISECONDS)
+                    .commit());
 
     long endCommits = getNumCommits(clients.getFirst());
     assertEquals(startCommits + 1L, endCommits);

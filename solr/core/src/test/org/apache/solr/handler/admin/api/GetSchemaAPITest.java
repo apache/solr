@@ -16,9 +16,14 @@
  */
 package org.apache.solr.handler.admin.api;
 
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.List;
 import java.util.Map;
 import org.apache.solr.SolrTestCaseJ4;
 import org.apache.solr.client.api.model.SchemaNameResponse;
@@ -34,6 +39,7 @@ import org.apache.solr.schema.SimilarityFactory;
 import org.apache.solr.schema.StrField;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
 
 /** Unit tests for {@link GetSchema} */
 public class GetSchemaAPITest extends SolrTestCaseJ4 {
@@ -54,14 +60,33 @@ public class GetSchemaAPITest extends SolrTestCaseJ4 {
 
   @Test
   public void testReliesOnIndexSchemaWhenFetchingWholeSchema() {
-    when(mockSchema.getNamedPropertyValues()).thenReturn(Map.of("flagKey", "flagValue"));
+    when(mockSchema.getNamedPropertyValues(anyBoolean(), anyBoolean(), anyBoolean()))
+        .thenReturn(Map.of("flagKey", "flagValue"));
 
-    final var response = api.getSchemaInfo();
+    final var response = api.getSchemaInfo(null, null);
 
     assertNotNull(response);
     assertNotNull(response.schema);
     assertEquals(1, response.schema.size());
     assertEquals("flagValue", response.schema.get("flagKey"));
+  }
+
+  @Test
+  public void testPassesReadParametersWhenFetchingWholeSchema() {
+    when(mockSchema.getNamedPropertyValues(anyBoolean(), anyBoolean(), anyBoolean()))
+        .thenReturn(Map.of());
+    final var includeMetadata = ArgumentCaptor.forClass(Boolean.class);
+    final var showSolrMetadata = ArgumentCaptor.forClass(Boolean.class);
+
+    for (Boolean requested : new Boolean[] {null, true, false}) {
+      api.getSchemaInfo(requested, requested);
+    }
+    api.getSchemaInfo(true, false);
+
+    verify(mockSchema, times(4))
+        .getNamedPropertyValues(includeMetadata.capture(), showSolrMetadata.capture(), eq(false));
+    assertEquals(List.of(false, true, false, true), includeMetadata.getAllValues());
+    assertEquals(List.of(false, true, false, false), showSolrMetadata.getAllValues());
   }
 
   @Test

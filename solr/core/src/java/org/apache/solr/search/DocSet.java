@@ -30,12 +30,9 @@ import org.apache.lucene.util.FixedBitSet;
  * <p>WARNING: Any DocSet returned from SolrIndexSearcher should <b>not</b> be modified as it may
  * have been retrieved from a cache and could be shared.
  */
-public abstract class DocSet implements Accountable, Cloneable /* extends Collection<Integer> */ {
-
-  // package accessible; guarantee known implementations
-  DocSet() {
-    assert this instanceof BitDocSet || this instanceof SortedIntDocSet;
-  }
+public abstract sealed class DocSet
+    implements Accountable, Cloneable /* extends Collection<Integer> */
+    permits BitDocSet, SortedIntDocSet {
 
   // can't use a trivial static initializer "EMPTY = new SortedIntDocSet" because it can lead to
   // classloader deadlock
