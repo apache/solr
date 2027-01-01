@@ -216,6 +216,8 @@ public class AdminUiSecurityAuthTest extends AdminUiTestBase {
   @Test
   public void testApiExplorerUsesAdminCredentials() throws Exception {
     ensureCloudCluster();
+    // Leave any logged-in app from an earlier test so this one boots a fresh app.
+    driver.get("about:blank");
     driver.get(baseUrl + "/index.html#/");
     ((JavascriptExecutor) driver).executeScript("sessionStorage.clear();");
     openPage("", By.id("login"));
