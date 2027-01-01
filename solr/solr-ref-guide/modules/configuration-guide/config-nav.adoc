@@ -33,6 +33,7 @@
 ** xref:requesthandlers-searchcomponents.adoc[]
 ** xref:implicit-requesthandlers.adoc[]
 ** xref:core-info-handler.adoc[]
+** xref:debug-dump-handler.adoc[]
 ** xref:realtime-get.adoc[]
 ** xref:initparams.adoc[]
 ** xref:requestdispatcher.adoc[]

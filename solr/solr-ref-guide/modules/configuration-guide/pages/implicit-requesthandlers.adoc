@@ -1,5 +1,5 @@
 = Implicit Request Handlers
-:page-children: system-info-handler
+:page-children: system-info-handler, debug-dump-handler
 :tabs-sync-option:
 // Licensed to the Apache Software Foundation (ASF) under one
 // or more contributor license agreements.  See the NOTICE file
@@ -414,13 +414,30 @@ api/collections/<collection>/config
 +
 Paramset: `_CONFIG`
 
-Dump:: Echo the request contents back to the client.
-This handler must have a collection name in the path to the endpoint.
+Dump:: Echo the effective request parameters, request body and request context, for troubleshooting.
 +
+*Documentation*: xref:debug-dump-handler.adoc[]
++
+[tabs#debug-dump-endpoint]
+======
+V1 API::
++
+====
 [source,bash]
 ----
 solr/<collection>/debug/dump
 ----
+====
+
+V2 API::
++
+====
+[source,bash]
+----
+api/collections/<collection>/debug
+----
+====
+======
 +
 Paramset: `_DEBUG_DUMP`
 

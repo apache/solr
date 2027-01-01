@@ -1,0 +1,7 @@
+title: Added GET and POST debug dump APIs for collections and cores in v2.
+type: added
+authors:
+  - name: Nick Shanin
+links:
+  - name: SOLR-16398
+    url: https://issues.apache.org/jira/browse/SOLR-16398

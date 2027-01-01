@@ -1,0 +1,303 @@
+= Debug Dump Handler
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+The debug dump handler echoes a request back to you as Solr received it: the effective request parameters, any request body, and the request context.
+It doesn't search or change anything.
+
+Use it to troubleshoot how Solr sees a request, for example:
+
+* Which parameters a request ends up with once handler defaults and xref:request-parameters-api.adoc[paramsets] are applied.
+* Whether a client library or proxy changes parameters or the request body before they reach Solr.
+* How Solr receives a POST body or an uploaded file.
+
+The handler is one of the xref:implicit-requesthandlers.adoc[], so every collection and core has it.
+
+== Request
+
+[tabs#debugdump-request]
+======
+V1 API::
++
+====
+[source,bash]
+----
+http://localhost:8983/solr/{collectionName}/debug/dump
+----
+====
+
+V2 API::
++
+====
+[source,bash]
+----
+http://localhost:8983/api/collections/{collectionName}/debug
+http://localhost:8983/api/cores/{coreName}/debug
+----
+
+Use GET, or POST to include a request body.
+====
+======
+
+Any parameters you add to the request are echoed back.
+These parameters also change what the handler returns:
+
+`includeDefaults` (v2), `getdefaults` (v1)::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `false`
+|===
++
+If `true`, adds the handler's own configured defaults to the response.
+This doesn't include values from paramsets.
+
+`includeInitArgs` (v2), `initArgs` (v1)::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `false`
+|===
++
+If `true`, adds the handler's full configuration to the response.
+
+== Response
+
+The keys in the response are:
+
+`params`::
+The effective request parameters, after handler defaults, invariants, appends and paramsets are applied.
+A parameter with more than one value is returned as a list.
+
+`defaults` (v2), `getdefaults` (v1)::
+The handler's configured defaults, when requested.
+
+`initArgs`::
+The handler's configuration, when requested.
+
+`streams`::
+One entry for each request body or uploaded file, with its `size`, `contentType`, and content as text in `stream`.
+`size` is `null` if the client doesn't send the body's length.
+Uploaded files also have a `name` and `sourceInfo`.
+
+`context`::
+The request context, including the request `path` and `httpMethod`.
+v2 returns only entries with simple values; v1 returns the whole internal context, whose other entries depend on the Solr version and installed plugins.
+
+The examples below omit the `context` and the response header.
+
+== Examples
+
+These examples use the "techproducts" example (`bin/solr start -e techproducts`).
+
+=== Showing the Effective Parameters
+
+[tabs#debugdump-basic]
+======
+V1 API::
++
+====
+[source,bash]
+----
+curl "http://localhost:8983/solr/techproducts/debug/dump?q=memory&rows=3"
+----
+====
+
+V2 API::
++
+====
+[source,bash]
+----
+curl "http://localhost:8983/api/collections/techproducts/debug?q=memory&rows=3"
+----
+====
+======
+
+[source,json]
+----
+{
+  "params": {
+    "q": "memory",
+    "echoHandler": "true",
+    "rows": "3",
+    "echoParams": "explicit"
+  }
+}
+----
+
+The handler's defaults add `echoHandler` and `echoParams` to the parameters you sent.
+
+=== Checking a Paramset
+
+First, create a paramset named `myQuery` with the xref:request-parameters-api.adoc[]:
+
+[source,bash]
+----
+curl "http://localhost:8983/solr/techproducts/config/params" -H 'Content-type:application/json' -d '{
+  "set": {
+    "myQuery": {
+      "defType": "edismax",
+      "qf": "name^2 features",
+      "rows": "5"
+    }
+  }
+}'
+----
+
+Then send a request that uses the paramset and also sets `rows`:
+
+[tabs#debugdump-paramset]
+======
+V1 API::
++
+====
+[source,bash]
+----
+curl "http://localhost:8983/solr/techproducts/debug/dump?q=memory&useParams=myQuery&rows=10"
+----
+====
+
+V2 API::
++
+====
+[source,bash]
+----
+curl "http://localhost:8983/api/collections/techproducts/debug?q=memory&useParams=myQuery&rows=10"
+----
+====
+======
+
+[source,json]
+----
+{
+  "params": {
+    "q": "memory",
+    "echoHandler": "true",
+    "defType": "edismax",
+    "qf": "name^2 features",
+    "echoParams": "explicit",
+    "rows": "10",
+    "useParams": ""
+  }
+}
+----
+
+The paramset adds `defType` and `qf`.
+`rows` is `10` because values in a paramset are defaults, so a value sent with the request replaces them.
+`useParams` is empty because Solr has already applied it.
+
+=== Showing the Handler's Defaults
+
+[tabs#debugdump-defaults]
+======
+V1 API::
++
+====
+[source,bash]
+----
+curl "http://localhost:8983/solr/techproducts/debug/dump?getdefaults=true"
+----
+
+[source,json]
+----
+{
+  "params": {
+    "echoHandler": "true",
+    "echoParams": "explicit",
+    "getdefaults": "true"
+  },
+  "getdefaults": {
+    "echoParams": "explicit",
+    "echoHandler": true
+  }
+}
+----
+====
+
+V2 API::
++
+====
+[source,bash]
+----
+curl "http://localhost:8983/api/collections/techproducts/debug?includeDefaults=true"
+----
+
+[source,json]
+----
+{
+  "params": {
+    "echoHandler": "true",
+    "includeDefaults": "true",
+    "echoParams": "explicit"
+  },
+  "defaults": {
+    "echoParams": "explicit",
+    "echoHandler": true
+  }
+}
+----
+====
+======
+
+=== Echoing a Request Body
+
+[tabs#debugdump-body]
+======
+V1 API::
++
+====
+[source,bash]
+----
+curl -X POST "http://localhost:8983/solr/techproducts/debug/dump?q=memory" -H 'Content-type:application/json' -d '{"id":"debug-1","name":"Test product"}'
+----
+====
+
+V2 API::
++
+====
+[source,bash]
+----
+curl -X POST "http://localhost:8983/api/collections/techproducts/debug?q=memory" -H 'Content-type:application/json' -d '{"id":"debug-1","name":"Test product"}'
+----
+====
+======
+
+[source,json]
+----
+{
+  "params": {
+    "q": "memory",
+    "echoHandler": "true",
+    "echoParams": "explicit"
+  },
+  "streams": [
+    {
+      "size": 38,
+      "contentType": "application/json",
+      "stream": "{\"id\":\"debug-1\",\"name\":\"Test product\"}"
+    }
+  ]
+}
+----
+
+A form post (`application/x-www-form-urlencoded`) is different: Solr reads the form fields as request parameters, so they appear in `params` and there is no `streams` entry.
+
+== Permissions
+
+With xref:deployment-guide:rule-based-authorization-plugin.adoc[] enabled, the handler requires the `all` permission.
+
+If you write rules for specific paths, note that a rule for the v1 path `/debug/dump` doesn't cover the v2 path `/debug`, so add a rule for each.

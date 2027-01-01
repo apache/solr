@@ -157,6 +157,8 @@ As an example, for the `/export` request handler:
 curl 'http://localhost:8983/solr/techproducts/config/requestHandler?componentName=/export&expandParams=true'
 ----
 
+To see the parameters an actual request ends up with, including the ones the client sent, use the xref:debug-dump-handler.adoc[].
+
 == Viewing Request Parameters
 
 To see the paramsets that have been created, we can read the contents of `params.json`, or request a single paramset by name:
