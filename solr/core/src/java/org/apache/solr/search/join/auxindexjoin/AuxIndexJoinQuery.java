@@ -48,7 +48,8 @@ import org.slf4j.LoggerFactory;
  * SORTED_NUMERIC column named by both sides' persistent keys, whose doc number is the from-side doc
  * id and whose value is the matching to-side doc id. Pair columns missing from the join index are
  * built on demand at weight creation, so no explicit build step exists; obtain instances via {@link
- * AuxIndexManager#newJoinQuery}. Matches score a constant.
+ * AuxIndexManager#newJoinQuery}. Matches score a constant, or with {@link
+ * org.apache.lucene.search.join.ScoreMode#Max} the best score of the from-side docs joined to them.
  *
  * @lucene.experimental
  */
@@ -61,6 +62,7 @@ class AuxIndexJoinQuery extends Query {
   protected final IndexSearcher fromSearcher;
   final String toField;
   private final ExecutorService fromExecutorService;
+  private final org.apache.lucene.search.join.ScoreMode joinScoreMode;
 
   AuxIndexJoinQuery(
       AuxIndexManager joinIndex,
@@ -68,7 +70,13 @@ class AuxIndexJoinQuery extends Query {
       Query fromQuery,
       IndexSearcher fromSearcher,
       String toField,
-      ExecutorService fromExecutorService) {
+      ExecutorService fromExecutorService,
+      org.apache.lucene.search.join.ScoreMode joinScoreMode) {
+    if (joinScoreMode != org.apache.lucene.search.join.ScoreMode.None
+        && joinScoreMode != org.apache.lucene.search.join.ScoreMode.Max) {
+      throw new IllegalArgumentException("Unsupported join score mode: " + joinScoreMode);
+    }
+    this.joinScoreMode = joinScoreMode;
     this.joinIndex = Objects.requireNonNull(joinIndex, "joinIndex");
     this.fromField = Objects.requireNonNull(fromField, "fromField");
     this.fromQuery = Objects.requireNonNull(fromQuery, "fromQuery");
@@ -85,7 +93,13 @@ class AuxIndexJoinQuery extends Query {
     Query rewrittenFrom = fromQuery.rewrite(fromSearcher);
     if (rewrittenFrom != fromQuery) { // TODO check MatchNoDocs ?
       return new AuxIndexJoinQuery(
-          joinIndex, fromField, rewrittenFrom, fromSearcher, toField, fromExecutorService);
+          joinIndex,
+          fromField,
+          rewrittenFrom,
+          fromSearcher,
+          toField,
+          fromExecutorService,
+          joinScoreMode);
     }
     return super.rewrite(indexSearcher);
   }
@@ -130,6 +144,14 @@ class AuxIndexJoinQuery extends Query {
           neededPairs.keySet());
     }
     Map<Integer, Future<FromLeafJoinContext>> fromFutures = loadFromSide(fromOrdsToLoad);
+    Weight fromScoreWeight = null;
+    if (joinScoreMode == org.apache.lucene.search.join.ScoreMode.Max && scoreMode.needsScores()) {
+      fromScoreWeight =
+          fromSearcher.createWeight(
+              fromQuery,
+              scoreMode == ScoreMode.TOP_SCORES ? ScoreMode.TOP_SCORES : ScoreMode.COMPLETE,
+              boost);
+    }
     // TODO this might produce too many small tasks
     return new JoinIndexWeight(
         this,
@@ -138,7 +160,8 @@ class AuxIndexJoinQuery extends Query {
         toSideSearcher.getIndexReader(),
         scoreMode,
         boost,
-        fromFutures);
+        fromFutures,
+        fromScoreWeight);
   }
 
   @SuppressWarnings("unchecked")
@@ -184,7 +207,15 @@ class AuxIndexJoinQuery extends Query {
 
   @Override
   public String toString(String field) {
-    return "AuxIndexJoinQuery(" + fromField + " -> " + toField + ", from: " + fromQuery + ")";
+    return "AuxIndexJoinQuery("
+        + fromField
+        + " -> "
+        + toField
+        + ", from: "
+        + fromQuery
+        + ", score: "
+        + joinScoreMode
+        + ")";
   }
 
   @Override
@@ -205,7 +236,8 @@ class AuxIndexJoinQuery extends Query {
         && Objects.equals(fromSearcher, other.fromSearcher)
         && fromField.equals(other.fromField)
         && fromQuery.equals(other.fromQuery)
-        && toField.equals(other.toField);
+        && toField.equals(other.toField)
+        && joinScoreMode == other.joinScoreMode;
   }
 
   @Override
@@ -216,6 +248,7 @@ class AuxIndexJoinQuery extends Query {
         fromField,
         fromQuery,
         System.identityHashCode(fromSearcher),
-        toField);
+        toField,
+        joinScoreMode);
   }
 }

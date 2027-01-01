@@ -256,10 +256,31 @@ public final class AuxIndexManager implements Closeable {
       IndexSearcher fromSearcher,
       String toField,
       ExecutorService fromExecutor) {
+    return newJoinQuery(
+        fromField,
+        fromQuery,
+        fromSearcher,
+        toField,
+        fromExecutor,
+        org.apache.lucene.search.join.ScoreMode.None);
+  }
+
+  /**
+   * @param scoreMode {@code None} for a constant score, or {@code Max} to score a to-doc as the
+   *     best of its matching from-docs; others are not supported
+   */
+  public Query newJoinQuery(
+      String fromField,
+      Query fromQuery,
+      IndexSearcher fromSearcher,
+      String toField,
+      ExecutorService fromExecutor,
+      org.apache.lucene.search.join.ScoreMode scoreMode) {
     if (fromExecutor == null || !useFromSideThreads) {
       fromExecutor = new DirectExecutorService();
     }
-    return new AuxIndexJoinQuery(this, fromField, fromQuery, fromSearcher, toField, fromExecutor);
+    return new AuxIndexJoinQuery(
+        this, fromField, fromQuery, fromSearcher, toField, fromExecutor, scoreMode);
   }
 
   /**
