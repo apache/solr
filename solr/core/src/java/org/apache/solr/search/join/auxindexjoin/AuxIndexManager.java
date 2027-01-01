@@ -200,12 +200,12 @@ public final class AuxIndexManager implements Closeable {
   }
 
   /**
-   * Discards the on-disk aux join index when it was written by a Solr whose major version differs
-   * from the current one: doc-id mappings are version-specific, so a mismatched index must not be
-   * reused and its pairs get rebuilt lazily. The version is read from the last commit's user data;
-   * a missing or unparseable version is treated as incompatible. Runs before the {@link
-   * SearcherManager} opens so the fresh reader sees a clean index. No-op when {@link
-   * AuxIndexJoinConfig#setWipeOnVersionMismatch} is {@code false}.
+   * Discards the on-disk aux join index when its Solr major or minor version differs from the
+   * current one; patch differences are compatible. Doc-id mappings are version-specific, so a
+   * mismatched index must not be reused and its pairs get rebuilt lazily. The version is read from
+   * the last commit's user data; a missing or unparseable version is treated as incompatible. Runs
+   * before the {@link SearcherManager} opens so the fresh reader sees a clean index. No-op when
+   * {@link AuxIndexJoinConfig#setWipeOnVersionMismatch} is {@code false}.
    */
   private void wipeIfIncompatibleVersion(Directory directory) throws IOException {
     if (!wipeOnVersionMismatch) {
@@ -224,10 +224,14 @@ public final class AuxIndexManager implements Closeable {
     String committedVersion = userData.get(JoinIndexUtils.AUX_INDEX_VERSION);
     boolean incompatible;
     try {
-      incompatible =
-          committedVersion == null
-              || SolrVersion.valueOf(committedVersion).getMajorVersion()
-                  != SolrVersion.LATEST.getMajorVersion();
+      if (committedVersion == null) {
+        incompatible = true;
+      } else {
+        SolrVersion version = SolrVersion.valueOf(committedVersion);
+        incompatible =
+            version.getMajorVersion() != SolrVersion.LATEST.getMajorVersion()
+                || version.getMinorVersion() != SolrVersion.LATEST.getMinorVersion();
+      }
     } catch (RuntimeException e) { // unparseable committed version
       incompatible = true;
     }

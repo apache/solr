@@ -131,18 +131,36 @@ public class TestNoStoredFieldsCodec extends SolrTestCase {
   }
 
   public void testSidecarWithCurrentVersionNeedsNoFormatMarker() throws IOException {
+    assertVersionCompatibility(SolrVersion.LATEST_STRING, true, 1);
+  }
+
+  public void testSidecarVersionCompatibility() throws IOException {
+    int major = SolrVersion.LATEST.getMajorVersion();
+    int minor = SolrVersion.LATEST.getMinorVersion();
+    int patch = SolrVersion.LATEST.getPatchVersion();
+    assertVersionCompatibility(major + "." + minor + "." + (patch + 1), true, 1);
+    assertVersionCompatibility(major + "." + (minor + 1) + ".0", true, 0);
+    assertVersionCompatibility((major + 1) + "." + minor + ".0", true, 0);
+    assertVersionCompatibility(null, true, 0);
+    assertVersionCompatibility("invalid", true, 0);
+    assertVersionCompatibility(major + "." + (minor + 1) + ".0", false, 1);
+  }
+
+  private void assertVersionCompatibility(String version, boolean wipe, int expectedDocs)
+      throws IOException {
     try (Directory joinDir = newDirectory()) {
       try (IndexWriter writer = new IndexWriter(joinDir, new IndexWriterConfig())) {
         Document doc = new Document();
         doc.add(new NumericDocValuesField(FIELD, 7));
         writer.addDocument(doc);
-        writer.setLiveCommitData(
-            Map.of(JoinIndexUtils.AUX_INDEX_VERSION, SolrVersion.LATEST_STRING).entrySet());
+        if (version != null) {
+          writer.setLiveCommitData(Map.of(JoinIndexUtils.AUX_INDEX_VERSION, version).entrySet());
+        }
         writer.commit();
       }
-      new AuxIndexManager(joinDir).close();
+      new AuxIndexManager(joinDir, new AuxIndexJoinConfig().setWipeOnVersionMismatch(wipe)).close();
       try (DirectoryReader reader = DirectoryReader.open(joinDir)) {
-        assertEquals(1, reader.numDocs());
+        assertEquals(expectedDocs, reader.numDocs());
         assertEquals(
             Map.of(JoinIndexUtils.AUX_INDEX_VERSION, SolrVersion.LATEST_STRING),
             reader.getIndexCommit().getUserData());

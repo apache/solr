@@ -83,6 +83,17 @@ A sidecar join index is opened per core when the core loads, in a directory unde
 The init parameter for the directory holding the sidecar join index.
 Resolved relative to the core's `dataDir` unless an absolute path is given.
 
+`wipeOnVersionMismatch`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `true`
+|===
++
+If `true`, opening a sidecar written by a different Solr major or minor version discards it; its columns are rebuilt lazily.
+A patch-version difference alone doesn't trigger a wipe.
+A sidecar with missing or unparseable version information is also discarded.
+
 `singleFieldPerSegment`::
 +
 [%autowidth,frame=none]

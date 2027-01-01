@@ -110,7 +110,7 @@ final class JoinIndexUtils {
 
   /**
    * Commit user-data key under which the {@code SolrVersion} that wrote the index is recorded, so a
-   * future major version can detect and discard an incompatible aux join index.
+   * a different major or minor version can detect and discard an incompatible aux join index.
    */
   static final String AUX_INDEX_VERSION = "AuxJoinIndexVersion";
 
