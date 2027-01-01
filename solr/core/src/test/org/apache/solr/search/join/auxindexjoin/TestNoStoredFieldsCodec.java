@@ -34,6 +34,7 @@ import org.apache.lucene.search.DocIdSetIterator;
 import org.apache.lucene.store.Directory;
 import org.apache.lucene.util.Bits;
 import org.apache.solr.SolrTestCase;
+import org.apache.solr.client.api.util.SolrVersion;
 import org.apache.solr.search.join.auxindexjoin.JoinIndexUtils.JoinColumnModel;
 
 /** The sidecar codec keeps doc values intact while writing and merging no stored fields. */
@@ -126,6 +127,26 @@ public class TestNoStoredFieldsCodec extends SolrTestCase {
         joinIndex.writeBatch(Map.of("fromSeg:dv0_toSeg:dv0", sampleColumn()));
       }
       assertEverySegmentUsesTheCodec(joinDir);
+    }
+  }
+
+  public void testSidecarWithCurrentVersionNeedsNoFormatMarker() throws IOException {
+    try (Directory joinDir = newDirectory()) {
+      try (IndexWriter writer = new IndexWriter(joinDir, new IndexWriterConfig())) {
+        Document doc = new Document();
+        doc.add(new NumericDocValuesField(FIELD, 7));
+        writer.addDocument(doc);
+        writer.setLiveCommitData(
+            Map.of(JoinIndexUtils.AUX_INDEX_VERSION, SolrVersion.LATEST_STRING).entrySet());
+        writer.commit();
+      }
+      new AuxIndexManager(joinDir).close();
+      try (DirectoryReader reader = DirectoryReader.open(joinDir)) {
+        assertEquals(1, reader.numDocs());
+        assertEquals(
+            Map.of(JoinIndexUtils.AUX_INDEX_VERSION, SolrVersion.LATEST_STRING),
+            reader.getIndexCommit().getUserData());
+      }
     }
   }
 

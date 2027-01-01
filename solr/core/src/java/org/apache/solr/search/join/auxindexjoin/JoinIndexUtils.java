@@ -115,15 +115,6 @@ final class JoinIndexUtils {
   static final String AUX_INDEX_VERSION = "AuxJoinIndexVersion";
 
   /**
-   * Commit user-data key and value identifying what the pair columns mean; an index carrying any
-   * other value is discarded. Bump the value whenever previously built columns must not be reused.
-   */
-  static final String AUX_INDEX_FORMAT = "AuxJoinIndexFormat";
-
-  /** Columns hold every matching to-doc of a from-doc. */
-  static final String CURRENT_AUX_INDEX_FORMAT = "2";
-
-  /**
    * Values per page in every paged structure this join builds -- columns, the from-side maps, the
    * to-side inversion. Sized so a page stays comfortably under G1's humongous threshold even in the
    * worst case: 16384 values at the full 64 bits is 128KB, against half of a 1MB region.

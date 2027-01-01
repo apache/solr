@@ -1,4 +1,4 @@
-title: "The experimental auxIndexJoin query parser now supports many-to-many joins: multi-valued join fields and non-unique 'to' values. Previously built join index sidecars are discarded and rebuilt."
+title: "The experimental auxIndexJoin query parser now supports many-to-many joins: multi-valued join fields and non-unique 'to' values."
 type: changed
 authors:
   - name: Mikhail Khludnev
