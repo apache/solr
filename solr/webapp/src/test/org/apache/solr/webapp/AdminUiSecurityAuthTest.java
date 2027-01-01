@@ -226,9 +226,21 @@ public class AdminUiSecurityAuthTest extends AdminUiTestBase {
     click(By.xpath("//div[@id='login']//button[@type='submit']"));
     waitFor(By.id("nodes-table"));
 
+    String adminWindow = driver.getWindowHandle();
     try {
-      driver.get(baseUrl + "/index.html#/~api-explorer");
-      driver.switchTo().frame(waitFor(By.cssSelector("#content #api-explorer iframe")));
+      By explorerLink = By.cssSelector("#menu #api-explorer a");
+      assertEquals("_blank", waitFor(explorerLink).getDomAttribute("target"));
+      click(explorerLink);
+      waitUntil(
+          "the API Explorer should open in a new tab", () -> driver.getWindowHandles().size() > 1);
+      for (String handle : driver.getWindowHandles()) {
+        if (!handle.equals(adminWindow)) {
+          driver.switchTo().window(handle);
+        }
+      }
+      waitUntil(
+          "the API Explorer should be a standalone page",
+          () -> driver.getCurrentUrl().equals(baseUrl + "/api-explorer/"));
       By collectionsGroup =
           By.xpath(
               "//button[@aria-expanded"
@@ -282,11 +294,13 @@ public class AdminUiSecurityAuthTest extends AdminUiTestBase {
       assertEquals(Boolean.TRUE, result.get("authenticated"));
       assertEquals("XMLHttpRequest", result.get("requestedWith"));
       waitForTextContains(By.cssSelector("body"), "200 OK");
-      driver.switchTo().defaultContent();
-      driver.get(baseUrl + "/index.html#/~cloud?view=nodes");
-      waitFor(By.id("nodes-table"));
     } finally {
-      driver.switchTo().defaultContent();
+      for (String handle : driver.getWindowHandles()) {
+        if (!handle.equals(adminWindow)) {
+          driver.switchTo().window(handle).close();
+        }
+      }
+      driver.switchTo().window(adminWindow);
       ((JavascriptExecutor) driver).executeScript("sessionStorage.clear();");
     }
     driver.get("about:blank");

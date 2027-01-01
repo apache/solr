@@ -126,6 +126,10 @@
     <servlet-name>static</servlet-name>
     <url-pattern>/ui/*</url-pattern>
   </servlet-mapping>
+  <servlet-mapping>
+    <servlet-name>static</servlet-name>
+    <url-pattern>/api-explorer/*</url-pattern>
+  </servlet-mapping>
 
   <servlet>
     <servlet-name>LoadAdminUI</servlet-name>

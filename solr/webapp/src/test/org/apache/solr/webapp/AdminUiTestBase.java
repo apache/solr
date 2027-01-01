@@ -163,7 +163,7 @@ public abstract class AdminUiTestBase extends SolrCloudTestCase {
   }
 
   /**
-   * Serves the API Explorer, a standalone Scalar page the Admin UI loads in an iframe (see {@code
+   * Serves the API Explorer, a standalone Scalar page the Admin UI links to (see {@code
    * solr/webapp/scalar}): assembled by {@code :solr:webapp:scalar} and its directory handed to the
    * test JVM in {@code tests.ui.scalar.bundle}; it only exists inside the built webapp, not in the
    * source tree tests serve from.
@@ -172,7 +172,9 @@ public abstract class AdminUiTestBase extends SolrCloudTestCase {
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
       Path dir = scalarBundlePath();
-      Path file = dir.resolve(req.getPathInfo().substring(1)).normalize();
+      String name = req.getPathInfo() == null ? "" : req.getPathInfo().substring(1);
+      // Like the webapp's welcome file, serve the page for the bare directory URL.
+      Path file = dir.resolve(name.isEmpty() ? "index.html" : name).normalize();
       if (!file.startsWith(dir) || !Files.isRegularFile(file)) {
         resp.sendError(HttpServletResponse.SC_NOT_FOUND);
         return;
@@ -312,9 +314,9 @@ public abstract class AdminUiTestBase extends SolrCloudTestCase {
         .enableAdminUi(true)
         // exact and longer path mappings take precedence over the static /libs/* servlet
         .withServlet(new ServletHolder(new JsClientServlet()), "/libs/solr/index.js")
-        .withServlet(new ServletHolder(new ScalarBundleServlet()), "/libs/scalar/*");
+        .withServlet(new ServletHolder(new ScalarBundleServlet()), "/api-explorer/*");
     if (scalarSpecPath() != null) {
-      jetty.withServlet(new ServletHolder(new ScalarSpecServlet()), "/libs/scalar/spec.json");
+      jetty.withServlet(new ServletHolder(new ScalarSpecServlet()), "/api-explorer/spec.json");
     }
   }
 

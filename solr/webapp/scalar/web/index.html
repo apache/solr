@@ -23,11 +23,9 @@ limitations under the License.
 </head>
 <body>
   <!--
-    Loaded in an iframe by the Admin UI's API Explorer page, rather than mounted directly
-    into the Angular app: Scalar manages its own URL hash for deep-linking to operations,
-    which conflicts with AngularJS's ngRoute (both rewrite window.location.hash), causing an
-    infinite digest/navigation loop. A dedicated document gives Scalar its own window and
-    history, with no shared hash to contend over.
+    A standalone page the Admin UI links to in a new tab, not part of the Angular app:
+    Scalar manages its own URL hash for deep-linking to operations, which conflicts with
+    AngularJS's ngRoute (both rewrite window.location.hash).
   -->
   <div id="app"></div>
   <script src="standalone.js" charset="UTF-8"></script>

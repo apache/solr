@@ -18,14 +18,14 @@
 // The Admin UI's API Explorer: a standalone page that renders the generated OpenAPI spec with
 // Scalar. It can't be an ordinary Admin UI screen because Scalar manages its own URL hash for
 // deep-linking, which conflicts with AngularJS's ngRoute (both rewrite window.location.hash) and
-// causes an infinite digest/navigation loop. The Admin UI instead loads this page in an iframe,
-// and :solr:webapp mounts this project's output at libs/scalar in the war.
+// causes an infinite digest/navigation loop. The Admin UI instead links to this page, which
+// opens in its own tab, and :solr:webapp mounts this project's output at api-explorer/ in the war.
 
 plugins {
   id("base")
 }
 
-description = "The Admin UI's API Explorer, a standalone Scalar page loaded in an iframe"
+description = "The Admin UI's API Explorer, a standalone Scalar page linked from the Admin UI"
 
 // Scalar's prebuilt browser bundle is published only to npm. Fetch the package archive directly
 // (from npm's registry, or the mirror the node-based builds use) rather than running npm.

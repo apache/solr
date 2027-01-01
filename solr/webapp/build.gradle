@@ -57,7 +57,7 @@ dependencies {
   uiBundle files(layout.buildDirectory.dir("generated/ui-resources")) { builtBy tasks.named('prepareUiResources') }
   // Supplies the generated specification to the API Explorer.
   openapiSpec project(path: ":solr:api", configuration: "openapiSpec")
-  // Supplies the API Explorer, a standalone Scalar page the Admin UI loads in an iframe.
+  // Supplies the API Explorer, a standalone Scalar page the Admin UI links to.
   scalarBundle project(path: ":solr:webapp:scalar", configuration: "scalarBundle")
 
   // Browser-based tests of the AngularJS Admin UI (see src/test)
@@ -141,13 +141,13 @@ war {
 
   // Supplies the generated specification to the API Explorer.
   from(configurations.openapiSpec, {
-    into "libs/scalar"
+    into "api-explorer"
     rename { "spec.json" }
   })
 
-  // Supplies the API Explorer, a standalone Scalar page the Admin UI loads in an iframe.
+  // Supplies the API Explorer, a standalone Scalar page the Admin UI links to.
   from(configurations.scalarBundle, {
-    into "libs/scalar"
+    into "api-explorer"
   })
 }
 
