@@ -330,7 +330,11 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
                   + docsAfterPass
                   + " live documents remain in older-format segments. This can happen when a"
                   + " replica of the shard went down or the leader changed during the upgrade."
-                  + " Re-run UPGRADEINDEX when all replicas are active.");
+                  + " Re-run UPGRADEINDEX when all replicas are active."
+                  + (isFollower(core)
+                      ? " If it keeps failing, this replica may hold documents that its leader"
+                          + " does not have."
+                      : ""));
         }
         remainingDocs = docsAfterPass;
       }
@@ -436,6 +440,12 @@ public class UpgradeCoreIndex extends CoreAdminAPIBase {
               + ". It replicates its index from the shard leader and is upgraded when the leader"
               + " is. To upgrade a whole collection, use the Collections API action=UPGRADEINDEX.");
     }
+  }
+
+  /** Whether the core is a replica in SolrCloud that is not the shard leader. */
+  private static boolean isFollower(SolrCore core) {
+    CloudDescriptor cloudDescriptor = core.getCoreDescriptor().getCloudDescriptor();
+    return cloudDescriptor != null && !cloudDescriptor.isLeader();
   }
 
   /**
