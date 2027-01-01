@@ -162,7 +162,7 @@ picocli = "4.7.7"
 prometheus-metrics = "1.8.0"
 quicktheories = "0.26"
 # @keep Scalar API Reference version used by the webapp
-scalar-api-reference = "1.46.4"
+scalar-api-reference = "1.89.0"
 selenium = "4.54.0"
 semver4j = "6.1.0"
 slf4j = "2.0.20"

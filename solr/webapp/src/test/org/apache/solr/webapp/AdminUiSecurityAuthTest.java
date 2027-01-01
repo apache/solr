@@ -231,8 +231,8 @@ public class AdminUiSecurityAuthTest extends AdminUiTestBase {
       driver.switchTo().frame(waitFor(By.cssSelector("#content #api-explorer iframe")));
       By collectionsGroup =
           By.xpath(
-              "//button[@aria-expanded and .//div[contains(@class,'group/button-label')"
-                  + " and normalize-space(.)='collections']]");
+              "//button[@aria-expanded"
+                  + " and substring-after(normalize-space(.), 'Group - ')='collections']");
       By listCollections =
           By.xpath(
               "//*[self::a or self::button][.//div[contains(@class,'group/button-label')"

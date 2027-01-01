@@ -29,7 +29,7 @@ Scalar.createApiReference("#app", {
   hideDarkModeToggle: true,
   // The explorer runs outside the Admin UI interceptors. Read the current
   // credentials for each same-origin request and suppress the Basic Auth popup.
-  onBeforeRequest: ({ request }) => {
+  onRequestBuilt: ({ request }) => {
     if (new URL(request.url).origin === window.location.origin) {
       const authorization = sessionStorage.getItem("auth.header");
       if (authorization) {
