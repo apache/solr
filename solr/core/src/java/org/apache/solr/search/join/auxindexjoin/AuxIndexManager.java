@@ -40,6 +40,7 @@ import org.apache.lucene.index.MergeScheduler;
 import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.search.Query;
 import org.apache.lucene.search.SearcherManager;
+import org.apache.lucene.search.join.ScoreMode;
 import org.apache.lucene.store.AlreadyClosedException;
 import org.apache.lucene.store.Directory;
 import org.apache.lucene.util.IOUtils;
@@ -256,13 +257,7 @@ public final class AuxIndexManager implements Closeable {
       IndexSearcher fromSearcher,
       String toField,
       ExecutorService fromExecutor) {
-    return newJoinQuery(
-        fromField,
-        fromQuery,
-        fromSearcher,
-        toField,
-        fromExecutor,
-        org.apache.lucene.search.join.ScoreMode.None);
+    return newJoinQuery(fromField, fromQuery, fromSearcher, toField, fromExecutor, ScoreMode.None);
   }
 
   /**
@@ -275,7 +270,7 @@ public final class AuxIndexManager implements Closeable {
       IndexSearcher fromSearcher,
       String toField,
       ExecutorService fromExecutor,
-      org.apache.lucene.search.join.ScoreMode scoreMode) {
+      ScoreMode scoreMode) {
     if (fromExecutor == null || !useFromSideThreads) {
       fromExecutor = new DirectExecutorService();
     }
