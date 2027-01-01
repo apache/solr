@@ -83,14 +83,7 @@ public class JaxRsPredefinedPermissionTest extends SolrCloudTestCase {
 
   @Test
   public void testNodeRoleReadPermissions() throws Exception {
-    String node = cluster.getJettySolrRunner(0).getNodeName();
-    for (String path :
-        List.of(
-            "/cluster/node-roles",
-            "/cluster/node-roles/supported",
-            "/cluster/node-roles/role/data",
-            "/cluster/node-roles/role/data/on",
-            "/cluster/node-roles/node/" + node)) {
+    for (String path : List.of("/cluster/node-roles", "/cluster/node-roles/supported")) {
       final var forbidden = new V2Request.Builder(path).GET().build();
       forbidden.setBasicAuthCredentials("reader", PASSWORD);
       assertEquals(

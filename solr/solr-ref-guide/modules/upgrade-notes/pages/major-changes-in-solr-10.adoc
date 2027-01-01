@@ -210,6 +210,9 @@ For both this endpoint and `GET /api/cluster/node-roles/supported`, JSON respons
 Both endpoints ignore `echoParams`, including invalid values.
 See xref:deployment-guide:node-roles.adoc[Node Roles] for examples.
 
+`GET /api/cluster/node-roles/role/\{role}`, `GET /api/cluster/node-roles/role/\{role}/\{mode}` and `GET /api/cluster/node-roles/node/\{node}` have been removed.
+Use `GET /api/cluster/node-roles`, which returns every role, mode and node, and read the part you need from the response.
+
 The V2 real-time get API has moved from `GET /api/collections/<collection>/get` to two endpoints:
 `GET /api/collections/<collection>/documents/<id>` returns a single document under `document`, or HTTP 404 if it does not exist, and `GET /api/collections/<collection>/documents?ids=...` returns the documents found under `documents`.
 The `/api/cores/<core>/...` forms move the same way.

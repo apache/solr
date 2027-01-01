@@ -1,0 +1,9 @@
+# See https://github.com/apache/solr/blob/main/dev-docs/changelog.adoc
+title: Remove the v2 GET /api/cluster/node-roles/role/{role}, /role/{role}/{mode} and /node/{node} APIs. Use GET /api/cluster/node-roles instead, which returns every role, mode and node.
+type: removed
+authors:
+  - name: Eric Pugh
+    nick: epugh
+links:
+  - name: SOLR-18801
+    url: https://issues.apache.org/jira/browse/SOLR-18801
