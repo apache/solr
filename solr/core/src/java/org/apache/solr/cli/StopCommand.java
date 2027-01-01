@@ -41,7 +41,7 @@ public class StopCommand {
       names = {"-p", "--port"},
       description =
           "Specify the port the Solr HTTP listener is bound to.\n"
-              + "The STOP_PORT is derived as ($SOLR_PORT-1000).")
+              + "The STOP_PORT is derived as ($SOLR_PORT_LISTEN-1000).")
   String port;
 
   @CommandLine.Option(

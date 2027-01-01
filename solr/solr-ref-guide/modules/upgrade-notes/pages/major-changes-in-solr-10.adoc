@@ -542,6 +542,7 @@ These environment variables are also no longer used by the Solr 10 start scripts
 The start scripts no longer translate `SOLR_ADMIN_UI_DISABLED` into a JVM option.
 However, when it is exported to the Solr JVM, `SOLR_ADMIN_UI_DISABLED=true` is still accepted as a deprecated alias for `solr.ui.enabled=false`, and Solr logs a warning.
 Prefer `-Dsolr.ui.enabled=false` in `SOLR_OPTS`, or export `SOLR_UI_ENABLED=false`.
+The Solr 9 system property `disableAdminUI` is not recognized and has no effect.
 
 On Linux and macOS, an unexported assignment in `solr.in.sh` is visible to the start script but is not inherited by the JVM.
 For settings read by Solr itself, use `export` or pass the system property through `SOLR_OPTS`.
