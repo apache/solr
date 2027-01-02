@@ -54,6 +54,18 @@ s|Required |Default: none
 The "primary key" field name looked up in the local core's index.
 So far, it should be single value string field with docValues enabled.
 
+`score`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `none`
+|===
++
+With `none` every match gets a constant score.
+With `max` a document gets the best score of the "from" query matches joined to it, and that query is scored only if scores are requested.
+When the search allows early termination, the minimum competitive score is passed to the "from" scorers so they can skip low-scoring matches.
+Other score modes aren't supported yet.
+
 `fromIndex`::
 +
 [%autowidth,frame=none]

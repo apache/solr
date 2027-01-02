@@ -131,6 +131,34 @@ public class TestAuxIndexJoinQParserPlugin extends SolrTestCase {
   }
 
   @Test
+  public void testScoreMax() throws Exception {
+    // Engineering gets the max of john's 3 and tina's 5
+    SolrDocumentList results =
+        solrRule
+            .getSolrClient()
+            .query(
+                params(
+                    "q", "{!auxIndexJoin from=dept_s to=dept_id_s score=max v=$qq}",
+                    "qq", "name_s:john^=3 name_s:tina^=5 name_s:nancy^=7",
+                    "fl", "id,score"))
+            .getResults();
+    assertFieldValues(results, "id", "12", "10");
+    assertFieldValues(results, "score", 7f, 5f);
+  }
+
+  @Test
+  public void testUnsupportedScoreMode() {
+    SolrException e =
+        expectThrows(
+            SolrException.class,
+            () ->
+                solrRule
+                    .getSolrClient()
+                    .query(params("q", "{!auxIndexJoin from=dept_s to=dept_id_s score=avg}*:*")));
+    assertEquals(SolrException.ErrorCode.BAD_REQUEST.code, e.code());
+  }
+
+  @Test
   public void testSameCoreJoin() throws Exception {
     // nancy and dave (title MTS) each belong to exactly one dept: Sales and Support
     assertJoin(

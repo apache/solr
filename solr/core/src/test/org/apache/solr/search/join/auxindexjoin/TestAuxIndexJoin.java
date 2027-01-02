@@ -17,12 +17,14 @@
 package org.apache.solr.search.join.auxindexjoin;
 
 import static org.apache.lucene.search.ScoreMode.COMPLETE_NO_SCORES;
+import static org.apache.lucene.search.ScoreMode.TOP_SCORES;
 
 import com.carrotsearch.randomizedtesting.generators.RandomPicks;
 import java.io.Closeable;
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -38,21 +40,29 @@ import org.apache.lucene.document.StringField;
 import org.apache.lucene.index.DirectoryReader;
 import org.apache.lucene.index.IndexReader;
 import org.apache.lucene.index.IndexWriter;
+import org.apache.lucene.index.LeafReaderContext;
 import org.apache.lucene.index.NoMergePolicy;
 import org.apache.lucene.index.Term;
 import org.apache.lucene.search.BooleanClause;
 import org.apache.lucene.search.BooleanQuery;
+import org.apache.lucene.search.BoostQuery;
+import org.apache.lucene.search.ConstantScoreQuery;
+import org.apache.lucene.search.ConstantScoreWeight;
 import org.apache.lucene.search.DocIdSetIterator;
 import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.search.LRUQueryCache;
 import org.apache.lucene.search.MatchAllDocsQuery;
 import org.apache.lucene.search.Query;
 import org.apache.lucene.search.QueryCachingPolicy;
+import org.apache.lucene.search.QueryVisitor;
 import org.apache.lucene.search.ScoreDoc;
 import org.apache.lucene.search.Scorer;
 import org.apache.lucene.search.ScorerSupplier;
 import org.apache.lucene.search.TermQuery;
 import org.apache.lucene.search.TopDocs;
+import org.apache.lucene.search.TopScoreDocCollector;
+import org.apache.lucene.search.TopScoreDocCollectorManager;
+import org.apache.lucene.search.TotalHits;
 import org.apache.lucene.search.TwoPhaseIterator;
 import org.apache.lucene.search.Weight;
 import org.apache.lucene.search.join.JoinUtil;
@@ -556,6 +566,295 @@ public class TestAuxIndexJoin extends SolrTestCase {
         assertTrue(twoPhase.matches());
         assertEquals(DocIdSetIterator.NO_MORE_DOCS, approximation.nextDoc());
       }
+    }
+  }
+
+  public void testStandaloneJoinStopsConfirmingWhenScoresAreNotCompetitive() throws Exception {
+    try (Directory parentsDir = newDirectory();
+        Directory childrenDir = newDirectory();
+        IndexWriter parentsWriter =
+            new IndexWriter(
+                parentsDir,
+                newIndexWriterConfig(new MockAnalyzer(random())).setMaxBufferedDocs(100));
+        IndexWriter childrenWriter =
+            new IndexWriter(
+                childrenDir,
+                newIndexWriterConfig(new MockAnalyzer(random())).setMaxBufferedDocs(100))) {
+      for (int i = 0; i < 32; i++) {
+        parentsWriter.addDocument(parentDoc("parent" + i, "red"));
+        childrenWriter.addDocument(childDoc("child" + i, "parent" + i));
+      }
+      try (IndexReader parentsReader = DirectoryReader.open(parentsWriter);
+          IndexReader childrenReader = DirectoryReader.open(childrenWriter)) {
+        assertEquals(1, parentsReader.leaves().size());
+        assertEquals(1, childrenReader.leaves().size());
+        IndexSearcher parentsSearcher = new IndexSearcher(parentsReader);
+        Query join =
+            joinIndex.newJoinQuery(
+                PARENT_ID_FK,
+                new MatchAllDocsQuery(),
+                new IndexSearcher(childrenReader),
+                PARENT_ID,
+                null);
+        Weight weight = parentsSearcher.createWeight(parentsSearcher.rewrite(join), TOP_SCORES, 1f);
+
+        JoinIndexScorerSupplier supplier =
+            (JoinIndexScorerSupplier) weight.scorerSupplier(parentsReader.leaves().get(0));
+        assertNotNull(supplier);
+        Scorer scorer = supplier.get(Long.MAX_VALUE);
+        assertNotNull(scorer.twoPhaseIterator());
+        assertEquals(0, supplier.fromDocsWalked);
+        assertEquals(0, scorer.iterator().nextDoc());
+        assertEquals(1, supplier.fromDocsWalked);
+        scorer.setMinCompetitiveScore(Math.nextUp(scorer.score()));
+        assertEquals(DocIdSetIterator.NO_MORE_DOCS, scorer.iterator().nextDoc());
+        assertEquals(1, supplier.fromDocsWalked);
+
+        TopScoreDocCollector collector = new TopScoreDocCollectorManager(1, 1).newCollector();
+        JoinIndexScorerSupplier bulkSupplier =
+            (JoinIndexScorerSupplier) weight.scorerSupplier(parentsReader.leaves().get(0));
+        assertNotNull(bulkSupplier);
+        bulkSupplier.setTopLevelScoringClause();
+        bulkSupplier
+            .bulkScorer()
+            .score(
+                collector.getLeafCollector(parentsReader.leaves().get(0)),
+                parentsReader.leaves().get(0).reader().getLiveDocs(),
+                0,
+                DocIdSetIterator.NO_MORE_DOCS);
+        TopDocs topDocs = collector.topDocs();
+        assertEquals(1, topDocs.scoreDocs.length);
+        assertEquals(0, topDocs.scoreDocs[0].doc);
+        assertEquals(2, topDocs.totalHits.value());
+        assertEquals(TotalHits.Relation.GREATER_THAN_OR_EQUAL_TO, topDocs.totalHits.relation());
+        assertTrue("confirmation continued past the second hit", bulkSupplier.fromDocsWalked <= 3);
+      }
+    }
+  }
+
+  public void testMaxScoresAgreeWithJoinUtil() throws Exception {
+    try (Directory parentsDir = newDirectory();
+        Directory childrenDir = newDirectory();
+        IndexWriter parentsWriter =
+            new IndexWriter(parentsDir, newIndexWriterConfig(new MockAnalyzer(random())));
+        IndexWriter childrenWriter =
+            new IndexWriter(childrenDir, newIndexWriterConfig(new MockAnalyzer(random())))) {
+      int parents = TestUtil.nextInt(random(), 10, 50);
+      for (int i = 0; i < parents; i++) {
+        parentsWriter.addDocument(parentDoc("parent" + i, "red"));
+        if (rarely()) {
+          parentsWriter.commit();
+        }
+      }
+      BooleanQuery.Builder fromQuery = new BooleanQuery.Builder();
+      int children = TestUtil.nextInt(random(), 20, 200);
+      for (int i = 0; i < children; i++) {
+        childrenWriter.addDocument(childDoc("child" + i, "parent" + random().nextInt(parents + 3)));
+        if (random().nextInt(20) == 0) {
+          childrenWriter.commit();
+        }
+        if (random().nextBoolean()) {
+          fromQuery.add(
+              new BoostQuery(
+                  new ConstantScoreQuery(new TermQuery(new Term(ID, "child" + i))),
+                  TestUtil.nextInt(random(), 1, 20)),
+              BooleanClause.Occur.SHOULD);
+        }
+      }
+      try (IndexReader parentsReader = DirectoryReader.open(parentsWriter);
+          IndexReader childrenReader = DirectoryReader.open(childrenWriter)) {
+        IndexSearcher parentsSearcher = new IndexSearcher(parentsReader);
+        IndexSearcher childrenSearcher = new IndexSearcher(childrenReader);
+        Query expected =
+            JoinUtil.createJoinQuery(
+                PARENT_ID_FK, true, PARENT_ID, fromQuery.build(), childrenSearcher, ScoreMode.Max);
+        Query actual = newMaxJoin(fromQuery.build(), childrenSearcher);
+
+        assertEquals(
+            scoresByDoc(parentsSearcher.search(expected, parents)),
+            scoresByDoc(parentsSearcher.search(actual, parents)));
+
+        // pruning must not change the top hits
+        int topN = TestUtil.nextInt(random(), 1, 5);
+        TopDocs expectedTop = parentsSearcher.search(expected, topN);
+        TopDocs actualTop =
+            parentsSearcher.search(actual, new TopScoreDocCollectorManager(topN, 1));
+        assertEquals(scoresByDoc(expectedTop), scoresByDoc(actualTop));
+      }
+    }
+  }
+
+  public void testMaxScoreBackpropagatesMinCompetitiveScoreToChildScorer() throws Exception {
+    try (Directory parentsDir = newDirectory();
+        Directory childrenDir = newDirectory();
+        IndexWriter parentsWriter =
+            new IndexWriter(
+                parentsDir,
+                newIndexWriterConfig(new MockAnalyzer(random()))
+                    .setMaxBufferedDocs(100)
+                    .setMergePolicy(NoMergePolicy.INSTANCE));
+        IndexWriter childrenWriter =
+            new IndexWriter(
+                childrenDir,
+                newIndexWriterConfig(new MockAnalyzer(random()))
+                    .setMaxBufferedDocs(100)
+                    .setMergePolicy(NoMergePolicy.INSTANCE))) {
+      for (int i = 0; i < 48; i++) {
+        parentsWriter.addDocument(parentDoc("parent" + i, "red"));
+        childrenWriter.addDocument(childDoc("child" + i, "parent" + i));
+        if (i % 16 == 15) {
+          childrenWriter.commit(); // three from segments, each covering its own parents
+        }
+      }
+      float[] childScores = new float[48];
+      Arrays.fill(childScores, 1f);
+      Arrays.fill(childScores, 0, 16, 10f);
+      childScores[40] = 20f; // the only competitive child of the third segment
+      try (IndexReader parentsReader = DirectoryReader.open(parentsWriter);
+          IndexReader childrenReader = DirectoryReader.open(childrenWriter)) {
+        assertEquals(1, parentsReader.leaves().size());
+        assertEquals(3, childrenReader.leaves().size());
+        ScoreByDocQuery fromQuery = new ScoreByDocQuery(childScores);
+        Query join = newMaxJoin(fromQuery, new IndexSearcher(childrenReader));
+        IndexSearcher parentsSearcher = new IndexSearcher(parentsReader);
+
+        TopDocs topDocs = parentsSearcher.search(join, new TopScoreDocCollectorManager(1, 1));
+
+        assertEquals(40, topDocs.scoreDocs[0].doc);
+        assertEquals(20f, topDocs.scoreDocs[0].score, 0f);
+        assertTrue("min score never reached the child scorer", fromQuery.maxMinScore > 10f);
+        // the second segment is dropped by its max score, the third one yields a single child
+        assertEquals(16 + 1, fromQuery.scored);
+      }
+    }
+  }
+
+  private Query newMaxJoin(Query fromQuery, IndexSearcher childrenSearcher) {
+    return joinIndex.newJoinQuery(
+        PARENT_ID_FK, fromQuery, childrenSearcher, PARENT_ID, null, ScoreMode.Max);
+  }
+
+  private static Map<Integer, Float> scoresByDoc(TopDocs topDocs) {
+    Map<Integer, Float> scores = new TreeMap<>();
+    for (ScoreDoc scoreDoc : topDocs.scoreDocs) {
+      scores.put(scoreDoc.doc, scoreDoc.score);
+    }
+    return scores;
+  }
+
+  /** Scores docs from an array, skipping those below the min competitive score. */
+  private static final class ScoreByDocQuery extends Query {
+    private final float[] scores;
+    float maxMinScore;
+    int scored;
+
+    ScoreByDocQuery(float[] scores) {
+      this.scores = scores;
+    }
+
+    @Override
+    public Weight createWeight(
+        IndexSearcher searcher, org.apache.lucene.search.ScoreMode scoreMode, float boost) {
+      return new ConstantScoreWeight(this, boost) {
+        @Override
+        public ScorerSupplier scorerSupplier(LeafReaderContext context) {
+          int maxDoc = context.reader().maxDoc();
+          Scorer scorer =
+              new Scorer() {
+                private int doc = -1;
+                private float minScore;
+
+                private float score(int target) {
+                  return scores[context.docBase + target];
+                }
+
+                private final DocIdSetIterator iterator =
+                    new DocIdSetIterator() {
+                      @Override
+                      public int docID() {
+                        return doc;
+                      }
+
+                      @Override
+                      public int nextDoc() {
+                        return advance(doc + 1);
+                      }
+
+                      @Override
+                      public int advance(int target) {
+                        while (target < maxDoc && score(target) < minScore) {
+                          target++;
+                        }
+                        return doc = target < maxDoc ? target : NO_MORE_DOCS;
+                      }
+
+                      @Override
+                      public long cost() {
+                        return maxDoc;
+                      }
+                    };
+
+                @Override
+                public int docID() {
+                  return doc;
+                }
+
+                @Override
+                public DocIdSetIterator iterator() {
+                  return iterator;
+                }
+
+                @Override
+                public float score() {
+                  if (scoreMode.needsScores()) {
+                    scored++;
+                  }
+                  return score(doc);
+                }
+
+                @Override
+                public float getMaxScore(int upTo) {
+                  float max = 0;
+                  for (int i = 0; i < maxDoc; i++) {
+                    max = Math.max(max, score(i));
+                  }
+                  return max;
+                }
+
+                @Override
+                public void setMinCompetitiveScore(float min) {
+                  minScore = min;
+                  maxMinScore = Math.max(maxMinScore, min);
+                }
+              };
+          return new Weight.DefaultScorerSupplier(scorer);
+        }
+
+        @Override
+        public boolean isCacheable(LeafReaderContext context) {
+          return false;
+        }
+      };
+    }
+
+    @Override
+    public String toString(String field) {
+      return "ScoreByDocQuery";
+    }
+
+    @Override
+    public void visit(QueryVisitor visitor) {
+      visitor.visitLeaf(this);
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return this == other;
+    }
+
+    @Override
+    public int hashCode() {
+      return System.identityHashCode(this);
     }
   }
 

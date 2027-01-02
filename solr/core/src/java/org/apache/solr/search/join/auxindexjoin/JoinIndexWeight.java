@@ -40,6 +40,7 @@ final class JoinIndexWeight extends Weight {
   private final float boost;
   private final IndexReader toReader;
   private final Map<Integer, Future<FromLeafJoinContext>> fromColumnFutures;
+  private final Weight fromScoreWeight;
 
   /**
    * [toSegmentOrd][fromSegmentOrd] -> the pair column resolved at construction time; null where the
@@ -56,7 +57,8 @@ final class JoinIndexWeight extends Weight {
       IndexReader toReader,
       ScoreMode scoreMode,
       float boost,
-      Map<Integer, Future<FromLeafJoinContext>> foreignColsFutures) {
+      Map<Integer, Future<FromLeafJoinContext>> foreignColsFutures,
+      Weight fromScoreWeight) {
     super(auxIndexJoinQuery);
     this.maybeStaleJoinSearcher = maybeStaleJoinSearcher;
     this.existingJoinSegments = existingJoinSegments;
@@ -64,6 +66,7 @@ final class JoinIndexWeight extends Weight {
     this.boost = boost;
     this.toReader = toReader;
     this.fromColumnFutures = foreignColsFutures;
+    this.fromScoreWeight = fromScoreWeight;
   }
 
   private AuxIndexJoinQuery aiJQuery() {
@@ -109,7 +112,8 @@ final class JoinIndexWeight extends Weight {
                 aiJQuery().joinIndex,
                 this.fromColumnFutures,
                 scoreMode,
-                boost);
+                boost,
+                fromScoreWeight);
       } catch (ExecutionException e) { // TODO review exception
         throw new RuntimeException(e);
       } catch (InterruptedException e) {

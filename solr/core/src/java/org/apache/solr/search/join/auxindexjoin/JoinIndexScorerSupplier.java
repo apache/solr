@@ -48,6 +48,7 @@ import org.apache.lucene.search.ScoreMode;
 import org.apache.lucene.search.Scorer;
 import org.apache.lucene.search.ScorerSupplier;
 import org.apache.lucene.search.TwoPhaseIterator;
+import org.apache.lucene.search.Weight;
 import org.apache.lucene.util.BitSet;
 import org.apache.lucene.util.BitSetIterator;
 import org.apache.lucene.util.FixedBitSet;
@@ -78,12 +79,16 @@ import org.slf4j.LoggerFactory;
  *       how many the a-priori from-edge check dropped before any column was opened ({@code
  *       cellsEmpty} of them because the pair maps no from doc at all, the rest because the query's
  *       from matches miss the pair's from-range), and how loose the resulting approximation is.
- *       Emitted from {@link #get}, with {@code mode=eager} when every column is drained up front
- *       instead of confirmed lazily.
+ *       Emitted from {@link #get} when the lazy approximation is ready.
  *   <li>{@code evt=drain} -- one join column was read through during confirmation, and whether that
- *       read confirmed the doc under test (an early exit) or not.
- *   <li>{@code evt=done} -- confirmation reached a terminal state for this context: every column
- *       has been drained, so the half-read union has converged. Carries the per-context totals.
+ *       read confirmed the doc under test (an early exit) or not. Carries the running {@code
+ *       fromDocsWalked} total, so a context's last such line tells what it cost.
+ *   <li>{@code evt=minScore} -- {@code score=max} only: the min competitive score was raised.
+ *   <li>{@code evt=prune} -- {@code score=max} only: a column was dropped unread, since its child
+ *       max score can't compete.
+ *   <li>{@code evt=done} -- the context has nothing left to do: either every column has been
+ *       dropped ({@code reason=converged}) or the approximation was consumed to its end ({@code
+ *       reason=exhausted}). Carries the per-context totals.
  * </ul>
  *
  * Every line carries {@code ctx=}, the {@link #ctxId} of the context it belongs to ({@code -} on an
@@ -91,9 +96,9 @@ import org.slf4j.LoggerFactory;
  * assuming one context per to-segment is alive at a time.
  *
  * <p>The counters are best-effort: they are plain fields on a context confined to one to-segment,
- * and so to one search thread, but nothing enforces that. A context whose confirmation never
- * converges emits no {@code evt=done} line -- absence of one is itself the signal that laziness
- * paid off for that segment, at the cost of that context's final counters going unreported.
+ * and so to one search thread, but nothing enforces that. Lucene doesn't tell a scorer it was
+ * abandoned, so an early-terminated context emits no {@code evt=done} line -- absence of one is
+ * itself the signal, and its last {@code evt=drain} holds the totals reached.
  *
  * @lucene.experimental
  */
@@ -120,6 +125,8 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
   private final Map<Integer, Future<FromLeafJoinContext>> fromColumnFutures;
   private final ScoreMode scoreMode;
   private final float boost;
+  // null unless from-side scores are passed through
+  private final Weight fromScoreWeight;
   private IndexSearcher lastSeenJoinSearcher;
   final String fromField;
   final String toField;
@@ -162,7 +169,7 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
   private int leafsPassed;
 
   /** from-docs walked while draining, i.e. the column reads laziness is trying to avoid */
-  private long fromDocsWalked;
+  long fromDocsWalked;
 
   /**
    * cells whose column was reaped from under this query and had to be rebuilt ({@link
@@ -189,10 +196,10 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
 
   private final IndexReader toReader;
 
-  private final class LazyConfirmationIterator extends TwoPhaseIterator {
+  private class LazyConfirmationIterator extends TwoPhaseIterator {
     private final BitSetIterator bitSetApproximation;
     FixedBitSet falseNegToDocsBits = null;
-    private int shift;
+    int shift;
 
     private LazyConfirmationIterator(BitSetIterator approximation) {
       super(approximation);
@@ -214,10 +221,26 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
         } // otherwise we don't know if 0 is real false
       }
 
-      // only cells whose to-range covers the doc can confirm it. One ending below it can't map it
-      // or any later doc, since the approximation only moves forward, so it's dropped unread. One
-      // starting above it stays for the docs to come.
       final int doc = approximation.docID();
+      List<LeafJoin> covering = coveringCells(doc);
+      if (!covering.isEmpty() && drain(covering, doc)) {
+        return true;
+      }
+      // every covering cell was drained without a hit, so the doc is a true negative; cells
+      // starting above it may remain, and until they are gone the union is still half-read
+      if (leafJoins.isEmpty()) {
+        converge(doc);
+        assert !falsePositiveToDocsBits.get(doc);
+      }
+      return false;
+    }
+
+    /**
+     * Only cells whose to-range covers the doc can map it. One ending below it can't map it or any
+     * later doc, since the approximation only moves forward, so it's dropped unread. One starting
+     * above it stays for the docs to come.
+     */
+    List<LeafJoin> coveringCells(int doc) {
       List<LeafJoin> covering = new ArrayList<>(leafJoins.size());
       for (LeafJoin joinTask : new ArrayList<>(leafJoins)) {
         if (doc > joinTask.toDocEdges()[1]) {
@@ -227,13 +250,14 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
           covering.add(joinTask);
         }
       }
-      if (covering.isEmpty()) {
-        if (leafJoins.isEmpty()) {
-          converge(doc);
-        }
-        return false;
-      }
+      return covering;
+    }
 
+    /**
+     * Reads the covering cells' columns, returning true as soon as {@link #drainCell} reports the
+     * doc confirmed; cells it read through are dropped.
+     */
+    boolean drain(List<LeafJoin> covering, int doc) throws IOException {
       IndexSearcher freshSearcher = JoinIndexScorerSupplier.this.joinIndex.acquire();
       try {
         // the result matters here too: a cell whose column the reaper dropped is rebuilt by the
@@ -248,7 +272,7 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
           falseNegToDocsBits = new FixedBitSet(lastToDoc + 1 - shift);
         }
         for (LeafJoin joinTask : covering) {
-          DrainOutcome outcome = joinTask.dumpMatchesInto(falseNegToDocsBits, shift, doc);
+          DrainOutcome outcome = drainCell(joinTask, doc);
           fromDocsWalked += joinTask.lastDrainWalked();
           if (outcome == DrainOutcome.CONFIRMED) {
             logDrain(joinTask, true, falseNegToDocsBits);
@@ -265,12 +289,11 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
       } finally {
         JoinIndexScorerSupplier.this.joinIndex.release(freshSearcher);
       }
-      // every covering cell was drained without a hit, so the doc is a true negative; cells
-      // starting above it may remain, and until they are gone the union is still half-read
-      if (leafJoins.isEmpty()) {
-        converge(doc);
-      }
       return false;
+    }
+
+    DrainOutcome drainCell(LeafJoin joinTask, int doc) throws IOException {
+      return joinTask.dumpMatchesInto(falseNegToDocsBits, shift, doc);
     }
 
     /**
@@ -278,7 +301,7 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
      * answer -- true or false -- is a free lookup and there is nothing left to prune. Docs below
      * {@code doc} are behind the iterator and left as they are.
      */
-    private void converge(int doc) {
+    void converge(int doc) {
       if (falseNegToDocsBits == null) {
         // nothing was ever drained: every cell was passed unread, so nothing ahead can match
         falsePositiveToDocsBits.clear(doc, lastToDoc + 1);
@@ -288,13 +311,148 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
             falseNegToDocsBits, 0, falsePositiveToDocsBits, shift, lastToDoc - shift + 1);
       }
       bitSetApproximation.setDocId(doc);
-      assert !falsePositiveToDocsBits.get(doc);
       logConfirmationDone("converged");
     }
 
     @Override
     public float matchCost() {
       return matchedToDocsCount;
+    }
+  }
+
+  /**
+   * {@link org.apache.lucene.search.join.ScoreMode#Max}: a to-doc scores as the best of the from
+   * docs mapped to it, so there's no confirming on the first hit: every cell covering the doc is
+   * read through, driven by that from-segment's child scorer. The min competitive score is handed
+   * down to child scorers, letting them skip from docs which can't make a to-doc competitive, and
+   * cells whose child max score is below it are dropped unread.
+   */
+  private final class MaxScoreIterator extends LazyConfirmationIterator {
+    private float[] scores;
+    private float minScore;
+
+    private MaxScoreIterator(BitSetIterator approximation) {
+      super(approximation);
+    }
+
+    @Override
+    public boolean matches() throws IOException {
+      confirmCalls++;
+      final int doc = approximation.docID();
+      if (!leafJoins.isEmpty()) {
+        dropNonCompetitiveCells();
+        List<LeafJoin> covering = coveringCells(doc);
+        if (!covering.isEmpty()) {
+          drain(covering, doc);
+        }
+        if (leafJoins.isEmpty()) {
+          converge(doc);
+        }
+      }
+      return falseNegToDocsBits != null
+          && falseNegToDocsBits.get(doc - shift)
+          && scores[doc - shift] >= minScore;
+    }
+
+    float score() {
+      return scores[approximation.docID() - shift];
+    }
+
+    void setMinCompetitiveScore(float min) throws IOException {
+      if (min > minScore && JoinIndexUtils.diagnosticsEnabled(log)) {
+        JoinIndexUtils.logDiagnostic(
+            log,
+            "AUXIJOIN evt=minScore ctx={} toSeg={} minScore={} doc={} cellsLive={}"
+                + " fromDocsWalked={}",
+            ctxId,
+            JoinIndexUtils.segmentName(toContext),
+            min,
+            approximation.docID(),
+            leafJoins.size(),
+            fromDocsWalked);
+      }
+      minScore = min;
+      if (scoreMode == ScoreMode.TOP_SCORES) {
+        for (LeafJoin cell : leafJoins) {
+          if (cell.childScorer != null) {
+            cell.childScorer.setMinCompetitiveScore(min);
+          }
+        }
+      }
+    }
+
+    private void dropNonCompetitiveCells() throws IOException {
+      if (minScore <= 0) {
+        return;
+      }
+      for (LeafJoin cell : List.copyOf(leafJoins)) {
+        float childMax = cell.childMaxScore(minScore);
+        if (childMax < minScore) {
+          dropJoinLeaf(cell);
+          leafsPassed++;
+          if (JoinIndexUtils.diagnosticsEnabled(log)) {
+            JoinIndexUtils.logDiagnostic(
+                log,
+                "AUXIJOIN evt=prune ctx={} toSeg={} pair={} childMaxScore={} minScore={}"
+                    + " cellsLeft={}",
+                ctxId,
+                JoinIndexUtils.segmentName(toContext),
+                cell.pairFieldName,
+                childMax,
+                minScore,
+                leafJoins.size());
+          }
+        }
+      }
+    }
+
+    @Override
+    DrainOutcome drainCell(LeafJoin joinTask, int doc) throws IOException {
+      if (scores == null) {
+        scores = new float[falseNegToDocsBits.length()];
+      }
+      joinTask.dumpScoresInto(falseNegToDocsBits, scores, shift, doc, minScore);
+      return DrainOutcome.EXHAUSTED;
+    }
+  }
+
+  private static final class MaxScorer extends Scorer {
+    private final MaxScoreIterator twoPhase;
+    private final DocIdSetIterator iterator;
+
+    private MaxScorer(MaxScoreIterator twoPhase) {
+      this.twoPhase = twoPhase;
+      this.iterator = TwoPhaseIterator.asDocIdSetIterator(twoPhase);
+    }
+
+    @Override
+    public int docID() {
+      return iterator.docID();
+    }
+
+    @Override
+    public DocIdSetIterator iterator() {
+      return iterator;
+    }
+
+    @Override
+    public TwoPhaseIterator twoPhaseIterator() {
+      return twoPhase;
+    }
+
+    @Override
+    public float score() {
+      return twoPhase.score();
+    }
+
+    @Override
+    public float getMaxScore(int upTo) {
+      return Float.POSITIVE_INFINITY;
+    }
+
+    @Override
+    public void setMinCompetitiveScore(float minScore) throws IOException {
+      twoPhase.setMinCompetitiveScore(minScore);
     }
   }
 
@@ -309,7 +467,7 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
     JoinIndexUtils.logDiagnostic(
         log,
         "AUXIJOIN evt=drain ctx={} toSeg={} pair={} confirmed={} walked={} colToCount={}"
-            + " cellsLeft={} hCard={} confirmCalls={}",
+            + " cellsLeft={} hCard={} confirmCalls={} fromDocsWalked={}",
         ctxId,
         JoinIndexUtils.segmentName(toContext),
         joinTask.pairFieldName,
@@ -318,7 +476,8 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
         joinTask.toCount(),
         leafJoins.size(),
         union == null ? 0 : union.cardinality(),
-        confirmCalls);
+        confirmCalls,
+        fromDocsWalked);
   }
 
   /**
@@ -348,6 +507,9 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
     // joinSegmentRef instead
     private JoinColumnModel docMapping;
     private int lastDrainWalked;
+    // instantiated only when scores are needed
+    private Scorer childScorer;
+    private float childMaxScore = Float.NaN;
 
     LeafJoin(
         String pairFieldName,
@@ -473,6 +635,67 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
         return columnLedDrain(fromBits, toDocsByFromDoc, matchedToDocs, shift, earlyExitDoc);
       }
       return leapfrogDrain(toDocsByFromDoc, matchedToDocs, shift, earlyExitDoc);
+    }
+
+    private Scorer childScorer(float minScore) throws IOException {
+      if (childScorer == null) {
+        ScorerSupplier supplier =
+            fromScoreWeight.scorerSupplier(
+                fromSearcher.getLeafContexts().get(segmentsFromTo.fromLeafOrd()));
+        supplier.setTopLevelScoringClause();
+        childScorer = supplier.get(Long.MAX_VALUE);
+        if (minScore > 0 && scoreMode == ScoreMode.TOP_SCORES) {
+          childScorer.setMinCompetitiveScore(minScore);
+        }
+      }
+      return childScorer;
+    }
+
+    float childMaxScore(float minScore) throws IOException {
+      if (Float.isNaN(childMaxScore)) {
+        Scorer scorer = childScorer(minScore);
+        scorer.advanceShallow(0);
+        childMaxScore = scorer.getMaxScore(DocIdSetIterator.NO_MORE_DOCS);
+      }
+      return childMaxScore;
+    }
+
+    /**
+     * Reads this cell through, driven by the child scorer, which is intersected with the cached
+     * from matches and the column. Every mapped to-doc from {@code doc} on gets the max of its
+     * from-docs' scores.
+     */
+    void dumpScoresInto(
+        FixedBitSet matchedToDocs, float[] scores, int shift, int doc, float minScore)
+        throws IOException {
+      SortedNumericDocValues column = toDocsByFromDocsDV();
+      lastDrainWalked = 0;
+      Scorer scorer = childScorer(minScore);
+      DocIdSetIterator childDocs = scorer.iterator();
+      int lastFromDoc = fromDocEdges()[1];
+      int fromDoc = childDocs.advance(fromSegmentDocIdIter.docID());
+      while (fromDoc <= lastFromDoc && fromDoc != DocIdSetIterator.NO_MORE_DOCS) {
+        int cached = fromSegmentDocIdIter.docID();
+        if (cached < fromDoc) {
+          cached = fromSegmentDocIdIter.advance(fromDoc);
+        }
+        if (cached > fromDoc) {
+          fromDoc = childDocs.advance(cached);
+          continue;
+        }
+        lastDrainWalked++;
+        if (column.advanceExact(fromDoc)) {
+          float score = scorer.score();
+          for (int i = 0; i < column.docValueCount(); i++) {
+            int toDoc = (int) column.nextValue();
+            if (toDoc >= doc) {
+              matchedToDocs.set(toDoc - shift);
+              scores[toDoc - shift] = Math.max(scores[toDoc - shift], score);
+            }
+          }
+        }
+        fromDoc = childDocs.nextDoc();
+      }
     }
 
     /**
@@ -624,8 +847,10 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
       AuxIndexManager joinIndex,
       Map<Integer, Future<FromLeafJoinContext>> fromColumnFutures,
       ScoreMode scoreMode,
-      float boost)
+      float boost,
+      Weight fromScoreWeight)
       throws ExecutionException, InterruptedException, IOException {
+    this.fromScoreWeight = fromScoreWeight;
     this.toContext = toContext;
     this.fromField = fromField;
     this.fromQuery = fromQuery;
@@ -719,42 +944,11 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
   }
 
   /**
-   * Drains every cell through into an exact bitset of this segment's matches, one column after
-   * another. Used when nothing will thin the approximation, so {@link LazyConfirmationIterator}
-   * would end up confirming every doc of it anyway -- at a searcher acquire and a refresh per miss.
-   */
-  private FixedBitSet drainAll() throws IOException {
-    FixedBitSet matched = new FixedBitSet(toContext.reader().maxDoc());
-    IndexSearcher freshSearcher = joinIndex.acquire();
-    try {
-      TaskRefreshResult refreshed = refreshJoinTasksReferences(freshSearcher);
-      for (Entry<LeafJoin, JoinColumnModel> entry : refreshed.justWritten) {
-        entry.getKey().bind(entry.getValue());
-      }
-      for (LeafJoin cell : new ArrayList<>(leafJoins)) {
-        // no doc is under confirmation: -1 keeps every to-doc and never exits early
-        DrainOutcome outcome = cell.dumpMatchesInto(matched, 0, -1);
-        assert outcome == DrainOutcome.EXHAUSTED;
-        fromDocsWalked += cell.lastDrainWalked();
-        dropJoinLeaf(cell);
-        leafsDrained++;
-        logDrain(cell, false, matched);
-      }
-    } catch (ExecutionException | InterruptedException e) {
-      throw new RuntimeException(e);
-    } finally {
-      joinIndex.release(freshSearcher);
-    }
-    return matched;
-  }
-
-  /**
    * Reports how this context was set up, once. {@code approxCard} is the real size of the
    * approximation (the union of the surviving pairs' to-ranges), while {@code approxSpanSum} adds
    * those ranges up with their overlaps counted twice; the two together say how much the
    * single-range-per-column approximation actually narrows the segment, which is what bounds every
-   * saving the confirmation phase can make. {@code mode} is {@code lazy} or {@code eager}, see
-   * {@link #get}; an eager context builds no approximation, so its {@code approxCard} is 0.
+   * saving the confirmation phase can make.
    */
   private void logContextSetUp(String mode) {
     if (!JoinIndexUtils.diagnosticsEnabled(log)) {
@@ -1106,30 +1300,38 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
     return leafJoins.isEmpty();
   }
 
-  /**
-   * With a {@code leadCost} of {@link Long#MAX_VALUE} nothing leads this clause, so every doc of
-   * the approximation would be confirmed anyway: the columns are drained eagerly into an exact,
-   * single-phase iterator. Otherwise the approximation is handed out and each doc a leading clause
-   * lands on is confirmed lazily.
-   */
   @Override
   public Scorer get(long leadCost) throws IOException {
     assert !isEmpty();
-    if (leadCost == Long.MAX_VALUE) {
-      logContextSetUp("eager");
-      FixedBitSet matched = drainAll();
-      logConfirmationDone("eager");
-      int card = matched.cardinality();
-      DocIdSetIterator exact =
-          card == 0 ? DocIdSetIterator.empty() : new BitSetIterator(matched, card);
-      return new ConstantScoreScorer(boost, scoreMode, exact);
-    }
     setUpLazyConfirmation();
     logContextSetUp("lazy");
-    BitSetIterator approximation = new BitSetIterator(falsePositiveToDocsBits, matchedToDocsCount);
+    BitSetIterator approximation =
+        JoinIndexUtils.diagnosticsEnabled(log)
+            ? new BitSetIterator(falsePositiveToDocsBits, matchedToDocsCount) {
+              @Override
+              public int nextDoc() {
+                return reportExhaustion(super.nextDoc());
+              }
 
+              @Override
+              public int advance(int target) {
+                return reportExhaustion(super.advance(target));
+              }
+            }
+            : new BitSetIterator(falsePositiveToDocsBits, matchedToDocsCount);
+
+    if (fromScoreWeight != null) {
+      return new MaxScorer(new MaxScoreIterator(approximation));
+    }
     TwoPhaseIterator twoPhase = new LazyConfirmationIterator(approximation);
     return new ConstantScoreScorer(boost, scoreMode, twoPhase);
+  }
+
+  private int reportExhaustion(int doc) {
+    if (doc == DocIdSetIterator.NO_MORE_DOCS) {
+      logConfirmationDone("exhausted");
+    }
+    return doc;
   }
 
   @Override

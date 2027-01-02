@@ -28,6 +28,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.search.Query;
+import org.apache.lucene.search.join.ScoreMode;
 import org.apache.lucene.store.Directory;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.params.CommonParams;
@@ -67,6 +68,8 @@ import org.slf4j.LoggerFactory;
  *       place, so this mirrors {@link ScoreJoinQParserPlugin}'s <code>fromIndex</code>, including
  *       SolrCloud alias/collection resolution via {@link ScoreJoinQParserPlugin#getCoreName}.
  *   <li>to - "primary key" field name looked up in this core's index.
+ *   <li>score - <code>none</code> (default) for a constant score, or <code>max</code> to score a
+ *       document as the best of the subordinate query's scores joined to it.
  * </ul>
  *
  * Example: {@code q={!aijoin from=manu_id_s to=id fromIndex=products}foo}.
@@ -409,6 +412,11 @@ public class AuxIndexJoinQParserPlugin extends QParserPlugin
         final String fromField = getParam("from");
         final String toField = getParam("to");
         ScoreJoinQParserPlugin.requireFromAndTo(fromField, toField);
+        final String score = localParams.get(ScoreJoinQParserPlugin.SCORE);
+        final ScoreMode scoreMode = score == null ? ScoreMode.None : ScoreModeParser.parse(score);
+        if (scoreMode != ScoreMode.None && scoreMode != ScoreMode.Max) {
+          throw new SyntaxError("Only score=none and score=max are supported, not: " + score);
+        }
         final String fromIndex = localParams.get("fromIndex");
         final String v = localParams.get(CommonParams.VALUE);
         final String myCore = req.getCore().getCoreDescriptor().getName();
@@ -449,7 +457,8 @@ public class AuxIndexJoinQParserPlugin extends QParserPlugin
           fromExecutor = (ExecutorService) req.getCoreContainer().getIndexSearcherExecutor();
         }
 
-        return joinIndex.newJoinQuery(fromField, fromQuery, fromSearcher, toField, fromExecutor);
+        return joinIndex.newJoinQuery(
+            fromField, fromQuery, fromSearcher, toField, fromExecutor, scoreMode);
       }
     };
   }
