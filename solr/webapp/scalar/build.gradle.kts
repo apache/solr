@@ -77,6 +77,8 @@ val scalarBundle = configurations.create("scalarBundle") {
 }
 
 val assembleScalarBundle = tasks.register<Sync>("assembleScalarBundle") {
+  group = "build"
+  description = "Assembles the API Explorer page, the Scalar bundle and the OpenAPI spec."
   from("web")
   from(provider { tarTree(resources.gzip(scalarArchive.singleFile)) }) {
     include("package/dist/browser/standalone.js")
