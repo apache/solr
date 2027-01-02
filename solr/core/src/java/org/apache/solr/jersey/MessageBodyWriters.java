@@ -46,11 +46,25 @@ import org.apache.solr.response.QueryResponseWriter;
 import org.apache.solr.response.RawResponseWriter;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.response.XMLResponseWriter;
+import org.glassfish.jersey.jackson.internal.jackson.jaxrs.json.JacksonJsonProvider;
 
 /**
  * A collection of thin Jersey shims around Solr's existing {@link QueryResponseWriter} interface
  */
 public class MessageBodyWriters {
+
+  /**
+   * Writes JSON responses. It reads no request bodies, which leaves those to {@link
+   * MessageBodyReaders.CachingJsonMessageBodyReader}: unlike this one, that reader rejects unknown
+   * properties.
+   */
+  public static class JsonMessageBodyWriter extends JacksonJsonProvider {
+    @Override
+    public boolean isReadable(
+        Class<?> type, Type genericType, Annotation[] annotations, MediaType mediaType) {
+      return false;
+    }
+  }
 
   // Jersey has a default MessageBodyWriter for JSON so we don't need to declare one here
   // Which other response-writer formats are worth carrying forward into v2?

@@ -112,6 +112,8 @@ Classes loaded from plugins in general support two types of functionality (not m
 
 * request handler plugins that expose REST API endpoints (the implementing class is annotated with `@EndPoint` and optionally `@Command` annotations).
 The APIs of these plugins are automatically registered as REST endpoints under the paths defined in the `@EndPoint` annotations.
+A command that reads its payload into a class rejects properties that the class doesn't declare with `@JsonProperty`.
+To accept others, annotate the class with Jackson's `@JsonIgnoreProperties`, or add a method with `@JsonAnySetter`.
 
 * plugins that implement a specific interface, for use as an internal component.
 Upon loading they are automatically discovered and registered with sub-systems that use this type of plugin.

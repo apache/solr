@@ -109,13 +109,10 @@ public class PostRequestLoggingFilterTest extends SolrTestCaseJ4 {
       throws Exception {
     final var delegate = new MessageBodyReaders.CachingJsonMessageBodyReader().getDelegate();
 
-    // Mapper SolrJacksonMapper.createObjectMapper creates a mapper with FAIL_ON_UNKNOWN_PROPERTIES
-    // set to false, hence we expect a json with an unknown field to be deserialized without any
-    // exception
+    // A null unknown property is accepted, which a default ObjectMapper would not do
     final var entityStream =
         new ByteArrayInputStream(
-            "{\"name\": \"test\", \"unknownField\": \"someValue\"}"
-                .getBytes(StandardCharsets.UTF_8));
+            "{\"name\": \"test\", \"unknownField\": null}".getBytes(StandardCharsets.UTF_8));
 
     final var result =
         (CreateCollectionRequestBody)

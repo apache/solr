@@ -17,7 +17,8 @@
 
 package org.apache.solr.jersey;
 
-import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.container.ContainerRequestContext;
@@ -36,20 +37,42 @@ import org.glassfish.jersey.jackson.internal.jackson.jaxrs.json.JacksonJsonProvi
 /** A collection point for various {@link MessageBodyReader} implementations. */
 public class MessageBodyReaders {
 
+  /** Reads JSON request bodies. Unlike {@link SolrJacksonMapper}, it rejects unknown properties. */
+  static final ObjectMapper REQUEST_MAPPER =
+      SolrJacksonMapper.getObjectMapper().copy().addHandler(new UnknownPropertyHandler());
+
   /**
    * A JSON {@link MessageBodyReader} that caches request bodies for use later in the request
    * lifecycle.
    *
    * @see CachingDelegatingMessageBodyReader
+   * @see UnknownPropertyHandler
    */
   @Provider
-  @Consumes(MediaType.APPLICATION_JSON)
+  // All types: the reader that this one delegates to decides which of them are JSON, e.g.
+  // "text/json". No other reader is registered for JSON request bodies.
+  @Consumes(MediaType.WILDCARD)
   public static class CachingJsonMessageBodyReader extends CachingDelegatingMessageBodyReader
       implements MessageBodyReader<Object> {
     @Override
     public MessageBodyReader<Object> getDelegate() {
-      return new JacksonJsonProvider(SolrJacksonMapper.getObjectMapper())
-          .configure(JsonParser.Feature.ALLOW_COMMENTS, true);
+      return new JacksonJsonProvider(REQUEST_MAPPER);
+    }
+
+    @Override
+    public Object readFrom(
+        Class<Object> type,
+        Type genericType,
+        Annotation[] annotations,
+        MediaType mediaType,
+        MultivaluedMap<String, String> httpHeaders,
+        InputStream entityStream)
+        throws IOException, WebApplicationException {
+      try {
+        return super.readFrom(type, genericType, annotations, mediaType, httpHeaders, entityStream);
+      } catch (JsonProcessingException e) {
+        throw UnknownPropertyHandler.toSolrException(e, "the request body");
+      }
     }
   }
 

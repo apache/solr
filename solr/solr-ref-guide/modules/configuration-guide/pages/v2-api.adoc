@@ -30,6 +30,14 @@ The old API and the v2 API differ in two principle ways:
 The v2 API also supports HTTP methods GET and DELETE where appropriate.
 .  Endpoint structure: The v2 API endpoint structure has been rationalized and regularized.
 
+== Unknown Properties
+
+Most v2 requests fail with status 400 if their JSON body has a property that the API doesn't know, such as a misspelled one.
+The error message names the property.
+Unknown properties that are null are ignored, except where the documentation of an API says otherwise.
+APIs that accept arbitrary names, such as those that set several properties at once, are not affected.
+Neither are update and query requests, and the commands that change the configuration or security settings of Solr.
+
 == v2 API Path Prefixes
 
 Following are some v2 API URL paths and path prefixes, along with some of the operations that are supported at these paths and their sub-paths.

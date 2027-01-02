@@ -21,6 +21,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
@@ -49,6 +50,7 @@ import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.embedded.JettySolrRunner;
 import org.eclipse.jetty.client.HttpClient;
+import org.eclipse.jetty.client.StringRequestContent;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -100,6 +102,103 @@ public class V2ApiIntegrationTest extends SolrCloudTestCase {
     testException(new XMLResponseParser(), 400, badRequestPath, payload);
     testException(new JavaBinResponseParser(), 400, badRequestPath, payload);
     testException(new JsonMapResponseParser(), 400, badRequestPath, payload);
+  }
+
+  private void assertRejected(String path, String payload, String expectedMessage) {
+    final var request =
+        new V2Request.Builder(path)
+            .withMethod(SolrRequest.METHOD.POST)
+            .withPayload(payload)
+            .build();
+    final var e =
+        expectThrows(RemoteSolrException.class, () -> request.process(cluster.getSolrClient()));
+    assertRSECodeAndMessage(e, 400, expectedMessage);
+  }
+
+  @Test
+  public void testUnknownPropertiesAreRejected() throws Exception {
+    assertRejected(
+        "/collections",
+        "{\"name\":\"unknownProps\", \"config\":\"conf1\", \"numShards\":1, \"replicationFactr\":2}",
+        "Unknown property 'replicationFactr' in the request body");
+    assertRejected(
+        "/collections",
+        "{\"name\":\"unknownProps\", \"config\":\"conf1\", \"numShards\":1, \"router\":{\"feild\":\"id\"}}",
+        "Unknown property 'router.feild' in the request body");
+    assertFalse(
+        CollectionAdminRequest.listCollections(cluster.getSolrClient()).contains("unknownProps"));
+
+    assertRejected(
+        "/cluster",
+        "{\"set-ratelimiter\":{\"enabled\":false, \"allowedRequets\":5}}",
+        "Unknown field 'allowedRequets'");
+  }
+
+  @Test
+  public void testUnknownPropertiesAreRejectedForAnyJsonContentType() throws Exception {
+    final String url = cluster.getJettySolrRunner(0).getBaseURLV2() + "/collections";
+    for (String contentType : List.of("text/json", "application/vnd.solr+json")) {
+      final var response =
+          getRawClient()
+              .newRequest(url)
+              .method("POST")
+              .body(
+                  new StringRequestContent(
+                      contentType,
+                      "{\"name\":\"jsonTypes\", \"config\":\"conf1\", \"numShards\":1, \"replicationFactr\":2}",
+                      StandardCharsets.UTF_8))
+              .send();
+      assertEquals(contentType, 400, response.getStatus());
+      assertThat(
+          response.getContentAsString(), containsString("Unknown property 'replicationFactr'"));
+    }
+    assertFalse(
+        CollectionAdminRequest.listCollections(cluster.getSolrClient()).contains("jsonTypes"));
+  }
+
+  @Test
+  public void testMalformedCommandJsonIsBadRequest() {
+    assertRejected("/cluster", "{\"set-ratelimiter\":", "Unable to parse commands");
+    assertRejected("/cluster", "[]", "Unable to parse commands");
+  }
+
+  @Test
+  public void testTrailingJsonRejectsCollectionCreation() throws Exception {
+    final String name = "trailingJson";
+    final String body =
+        """
+        {"name":"trailingJson","config":"conf1","numShards":1} {"replicationFactr":2}
+        """;
+    try {
+      final var response =
+          getRawClient()
+              .newRequest(getListCollectionsUrl())
+              .method("POST")
+              .body(new StringRequestContent("application/json", body, StandardCharsets.UTF_8))
+              .send();
+      assertFalse(
+          "Collection created with HTTP " + response.getStatus(),
+          CollectionAdminRequest.listCollections(cluster.getSolrClient()).contains(name));
+      assertEquals(response.getContentAsString(), 400, response.getStatus());
+      assertThat(response.getContentAsString(), containsString("Trailing token"));
+    } finally {
+      if (CollectionAdminRequest.listCollections(cluster.getSolrClient()).contains(name)) {
+        CollectionAdminRequest.deleteCollection(name).process(cluster.getSolrClient());
+      }
+    }
+  }
+
+  @Test
+  public void testInvalidJsonIsABadRequest() {
+    assertRejected(
+        "/collections",
+        "{\"name\":\"invalidJson\", \"numShards\":\"abc\"}",
+        "Invalid value of 'numShards' in the request body");
+    assertRejected("/collections", "{\"name\":", "Invalid JSON in the request body");
+    assertRejected(
+        "/cluster",
+        "{\"set-ratelimiter\":{\"enabled\":false, \"allowedRequests\":99999999999}}",
+        "Invalid value of 'allowedRequests' in 'set-ratelimiter'");
   }
 
   @Test

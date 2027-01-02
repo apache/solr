@@ -65,13 +65,7 @@ V2 API::
 
 [source,bash]
 ----
-curl 'http://localhost:8983/api/collections/techproducts/shards' -H 'Content-Type: application/json' -d '
-  {
-    "split":{
-      "shard":"shard1"
-    }
-  }
-'
+curl 'http://localhost:8983/api/collections/techproducts/shards/shard1/split' -H 'Content-Type: application/json' -d '{}'
 ----
 
 *Output*
@@ -321,7 +315,7 @@ V2 API::
 ----
 curl 'http://localhost:8983/api/collections/techproducts/shards' -H 'Content-Type: application/json' -d '
   {
-    "shard":"newShardName"
+    "name":"newShardName"
   }
 '
 ----

@@ -27,6 +27,34 @@ For example, if you are currently using Solr 10.1, you should review changes mad
 
 == API Changes
 
+=== V2 APIs reject unknown properties
+
+Most v2 requests now fail with status 400 if their JSON body has a property that Solr doesn't know, such as a misspelled one.
+Before, most v2 APIs ignored the property and returned success.
+Unknown properties that are null are still ignored, with the exceptions described in the xref:major-changes-in-solr-10.adoc[Solr 10 upgrade notes].
+See xref:configuration-guide:v2-api.adoc#unknown-properties[Unknown Properties] for the requests that are not affected.
+
+Before upgrading, check that your scripts and clients don't send properties that Solr ignored.
+This includes properties that Solr 10 knew and Solr 11 has removed.
+For example, a v2 request to back up a collection now fails if it sets `incremental` or `snapshotName`.
+
+A v2 request whose body is not valid JSON, or has a value of the wrong type, now fails with status 400 as well.
+Before, most v2 APIs returned status 500.
+
+==== Cluster plugins and packages
+
+The same rules apply to the commands of cluster plugins and packages that use `@EndPoint` and read their payload into a class.
+If a request has several such commands and one of them is not valid, none of them are executed.
+
+A payload class that accepts other properties than the ones it declares must say so, with one of these Jackson annotations:
+
+* `@JsonIgnoreProperties("name")` on the class, for properties that the plugin reads from the raw command data;
+* `@JsonIgnoreProperties(ignoreUnknown = true)` on the class, to ignore all unknown properties;
+* `@JsonAnySetter` on a method, to collect them.
+
+A payload of type `Map` accepts any property, as before.
+The specification of a command, as `_introspect` returns it, now has `additionalProperties: true` only for payloads that accept other properties.
+
 === V2 alias and collection snapshot responses
 
 `GET /api/aliases` now returns an object for each alias, containing its `name`, a `collections` array, and a `properties` map.
