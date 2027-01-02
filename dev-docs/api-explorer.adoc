@@ -28,7 +28,10 @@ Rebuild the webapp after changing API annotations to refresh the explorer's spec
 == Maintaining Scalar
 
 The build downloads the pinned `@scalar/api-reference` npm archive directly
-(not through npm) and copies its `dist/browser/standalone.js` next to the page.
+(not through npm) and copies its `dist/browser/standalone.js` next to the page,
+along with the generated spec as `spec.json`.
+The page points Scalar at this node's `/api`, so the spec itself doesn't need a server URL.
+`AdminUiApiExplorerTest` covers opening the explorer and sending a request with the Admin UI's login.
 The version is recorded as `scalar-api-reference` in `gradle/libs.versions.toml`.
 The archive comes from npm's registry, or from a mirror set with `solr.npm.registry` /
 `SOLR_NPM_REGISTRY` (the same override the node-based builds use); once cached, `--offline` works.

@@ -54,6 +54,11 @@ val scalarArchive = configurations.create("scalarArchive") {
   isTransitive = false
 }
 
+// The generated OpenAPI spec the page renders, served next to it as spec.json.
+val openapiSpec = configurations.create("openapiSpec") {
+  isCanBeConsumed = false
+}
+
 dependencies {
   scalarArchive(libs.scalar.api.reference) {
     artifact {
@@ -61,6 +66,7 @@ dependencies {
       extension = "tgz"
     }
   }
+  openapiSpec(project(path = ":solr:api", configuration = "openapiSpec"))
 }
 
 val scalarBundleDir = layout.buildDirectory.dir("scalarBundle")
@@ -76,6 +82,9 @@ val assembleScalarBundle = tasks.register<Sync>("assembleScalarBundle") {
     include("package/dist/browser/standalone.js")
     eachFile { path = name }
     includeEmptyDirs = false
+  }
+  from(openapiSpec) {
+    rename { "spec.json" }
   }
 
   into(scalarBundleDir)

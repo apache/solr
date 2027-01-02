@@ -17,6 +17,8 @@
 
 Scalar.createApiReference("#app", {
   url: "spec.json",
+  // Send requests to this node's v2 API, same-origin with the page.
+  servers: [{ url: "/api", description: "This Solr node" }],
   // Keep fonts local and send API requests directly to Solr.
   withDefaultFonts: false,
   proxyUrl: "",

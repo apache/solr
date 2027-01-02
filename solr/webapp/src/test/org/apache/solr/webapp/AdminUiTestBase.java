@@ -30,6 +30,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
@@ -120,6 +121,13 @@ public abstract class AdminUiTestBase extends SolrCloudTestCase {
   protected static String securityJson;
 
   /**
+   * Extra servlets for each UI node, by path spec (e.g. a page that only exists in the built
+   * webapp). Subclasses fill this in their {@code @BeforeClass}, like {@link #securityJson}.
+   */
+  protected static final Map<String, Class<? extends HttpServlet>> extraServlets =
+      new LinkedHashMap<>();
+
+  /**
    * When true (set by {@code AdminUiStandaloneTestBase}), no cloud cluster is started; the test
    * class starts its own standalone {@link JettySolrRunner}(s), assigns {@link #standaloneJetty}
    * and {@link #baseUrl}, and stops them again.
@@ -162,67 +170,6 @@ public abstract class AdminUiTestBase extends SolrCloudTestCase {
     return Files.isReadable(bundle) ? bundle : null;
   }
 
-  /**
-   * Serves the API Explorer, a standalone Scalar page the Admin UI links to (see {@code
-   * solr/webapp/scalar}): assembled by {@code :solr:webapp:scalar} and its directory handed to the
-   * test JVM in {@code tests.ui.scalar.bundle}; it only exists inside the built webapp, not in the
-   * source tree tests serve from.
-   */
-  public static class ScalarBundleServlet extends HttpServlet {
-    @Override
-    protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
-      Path dir = scalarBundlePath();
-      String name = req.getPathInfo() == null ? "" : req.getPathInfo().substring(1);
-      // Like the webapp's welcome file, serve the page for the bare directory URL.
-      Path file = dir.resolve(name.isEmpty() ? "index.html" : name).normalize();
-      if (!file.startsWith(dir) || !Files.isRegularFile(file)) {
-        resp.sendError(HttpServletResponse.SC_NOT_FOUND);
-        return;
-      }
-      resp.setContentType(getServletContext().getMimeType(file.getFileName().toString()));
-      Files.copy(file, resp.getOutputStream());
-    }
-  }
-
-  /**
-   * Serves the generated OpenAPI spec the API Explorer page fetches: built by {@code :solr:api} and
-   * its location handed to the test JVM in {@code tests.ui.scalar.spec}.
-   */
-  public static class ScalarSpecServlet extends HttpServlet {
-    @Override
-    protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
-      resp.setContentType("application/json");
-      Files.copy(scalarSpecPath(), resp.getOutputStream());
-    }
-  }
-
-  /**
-   * The assembled API Explorer directory: handed to us by the build in {@code
-   * tests.ui.scalar.bundle}, with the scalar build's output location as a fallback so tests can
-   * also run from an IDE (after a Gradle build has produced it). Null when unavailable.
-   */
-  private static Path scalarBundlePath() {
-    String path = EnvUtils.getProperty("tests.ui.scalar.bundle");
-    if (path == null && ExternalPaths.SOURCE_HOME == null) {
-      return null;
-    }
-    Path bundle =
-        path != null
-            ? Path.of(path)
-            : ExternalPaths.SOURCE_HOME.resolve("webapp/scalar/build/scalarBundle");
-    return Files.isReadable(bundle.resolve("standalone.js")) ? bundle : null;
-  }
-
-  /** The generated OpenAPI spec: handed to us by the build in {@code tests.ui.scalar.spec}. */
-  private static Path scalarSpecPath() {
-    String path = EnvUtils.getProperty("tests.ui.scalar.spec");
-    if (path == null) {
-      return null;
-    }
-    Path spec = Path.of(path);
-    return Files.isReadable(spec) ? spec : null;
-  }
-
   /** Ignores threads spawned by Selenium and the JDK http client it uses. */
   public static class WebDriverThreadsFilter implements ThreadFilter {
     @Override
@@ -255,11 +202,6 @@ public abstract class AdminUiTestBase extends SolrCloudTestCase {
       fail(
           "No generated js-client bundle available; the Gradle build wires it via"
               + " tests.ui.jsclient.bundle (is -PdisableJsClient=true set?)");
-    }
-    if (scalarBundlePath() == null) {
-      fail(
-          "No generated Scalar bundle available; the Gradle build wires it via"
-              + " tests.ui.scalar.bundle");
     }
 
     // metrics are off by default in test clusters, but UI screens (e.g. Plugins) need them;
@@ -308,16 +250,14 @@ public abstract class AdminUiTestBase extends SolrCloudTestCase {
     }
   }
 
-  /** Configures a Jetty node to serve the Admin UI plus the js-client and Scalar bundles. */
+  /** Configures a Jetty node to serve the Admin UI plus the js-client bundle. */
   protected static void configureJettyForUi(JettyConfig.Builder jetty) {
     jetty
         .enableAdminUi(true)
-        // exact and longer path mappings take precedence over the static /libs/* servlet
-        .withServlet(new ServletHolder(new JsClientServlet()), "/libs/solr/index.js")
-        .withServlet(new ServletHolder(new ScalarBundleServlet()), "/api-explorer/*");
-    if (scalarSpecPath() != null) {
-      jetty.withServlet(new ServletHolder(new ScalarSpecServlet()), "/api-explorer/spec.json");
-    }
+        // exact-path mapping takes precedence over the static /libs/* servlet
+        .withServlet(new ServletHolder(new JsClientServlet()), "/libs/solr/index.js");
+    extraServlets.forEach(
+        (pathSpec, servlet) -> jetty.withServlet(new ServletHolder(servlet), pathSpec));
   }
 
   @AfterClass
@@ -327,6 +267,7 @@ public abstract class AdminUiTestBase extends SolrCloudTestCase {
     standaloneMode = false;
     standaloneJetty = null;
     securityJson = null;
+    extraServlets.clear();
     if (driver != null) {
       try {
         driver.quit();
