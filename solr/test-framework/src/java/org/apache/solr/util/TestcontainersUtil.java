@@ -42,14 +42,11 @@ public final class TestcontainersUtil {
   public static final String SYSPROP_DOCKER = "tests.docker";
 
   /**
-   * Asserts that Docker/Testcontainers is available in the current environment and that the
-   * specified image has a platform variant compatible with the current architecture (specifically
-   * verifying on s390x). If either check fails, the calling test is skipped via {@link Assume}. See
-   * {@link #SYSPROP_DOCKER}.
-   *
-   * @param dockerImage the Docker image to check
+   * Skips the calling test via {@link Assume} if Docker/Testcontainers is not available. See {@link
+   * #SYSPROP_DOCKER}. Enough for an image that was built locally; for one that has to be pulled,
+   * use {@link #assumeContainerAvailable}.
    */
-  public static void assumeContainerAvailable(String dockerImage) {
+  public static void assumeDockerAvailable() {
     String dockerProp = System.getProperty(SYSPROP_DOCKER);
     boolean unset = dockerProp == null;
     boolean require = !unset && Boolean.parseBoolean(dockerProp);
@@ -59,6 +56,18 @@ public final class TestcontainersUtil {
       throw new IllegalStateException(SYSPROP_DOCKER + "=true but Docker is not available");
     }
     Assume.assumeTrue("Docker/Testcontainers not available; skipping test", available);
+  }
+
+  /**
+   * Asserts that Docker/Testcontainers is available in the current environment and that the
+   * specified image has a platform variant compatible with the current architecture (specifically
+   * verifying on s390x). If either check fails, the calling test is skipped via {@link Assume}. See
+   * {@link #SYSPROP_DOCKER}.
+   *
+   * @param dockerImage the Docker image to check
+   */
+  public static void assumeContainerAvailable(String dockerImage) {
+    assumeDockerAvailable();
     if (S390X.equalsIgnoreCase(System.getProperty("os.arch"))) {
       Assume.assumeTrue(
           dockerImage + " has no s390x variant; skipping test", hasS390xVariant(dockerImage));
