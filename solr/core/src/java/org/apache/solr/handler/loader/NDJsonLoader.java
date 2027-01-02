@@ -47,6 +47,8 @@ import org.noggit.JSONParser.ParseException;
  * <p>The only differences from that path are the restrictions the format itself implies, all
  * enforced while streaming: the content must be UTF-8, every document sits on a line of its own,
  * and {@code split} must start at the document root, since a line is already one document.
+ *
+ * @lucene.experimental
  */
 public class NDJsonLoader extends JsonLoader {
 

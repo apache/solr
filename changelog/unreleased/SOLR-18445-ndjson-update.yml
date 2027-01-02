@@ -1,5 +1,5 @@
 title: >
-  The /update handler now accepts newline delimited JSON (ND-JSON / JSON Lines),
+  Experimental: The /update handler now accepts newline delimited JSON (ND-JSON / JSON Lines),
   selected by `Content-Type: application/x-ndjson` or by posting to the new `/update/ndjson`
   path. `bin/solr post` sends `.jsonl` and `.ndjson` files there; `.jsonl` files previously
   went to `/update/extract`.
