@@ -18,6 +18,12 @@
 package org.apache.solr.jersey;
 
 import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.exc.StreamConstraintsException;
+import com.fasterxml.jackson.core.exc.StreamReadException;
+import com.fasterxml.jackson.databind.JsonMappingException;
+import com.fasterxml.jackson.databind.exc.InvalidDefinitionException;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.container.ContainerRequestContext;
@@ -30,6 +36,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Type;
+import org.apache.solr.common.SolrException;
 import org.glassfish.hk2.api.ServiceLocator;
 import org.glassfish.jersey.jackson.internal.jackson.jaxrs.json.JacksonJsonProvider;
 
@@ -50,6 +57,49 @@ public class MessageBodyReaders {
     public MessageBodyReader<Object> getDelegate() {
       return new JacksonJsonProvider(SolrJacksonMapper.getObjectMapper())
           .configure(JsonParser.Feature.ALLOW_COMMENTS, true);
+    }
+
+    @Override
+    public Object readFrom(
+        Class<Object> type,
+        Type genericType,
+        Annotation[] annotations,
+        MediaType mediaType,
+        MultivaluedMap<String, String> httpHeaders,
+        InputStream entityStream)
+        throws IOException, WebApplicationException {
+      try {
+        return super.readFrom(type, genericType, annotations, mediaType, httpHeaders, entityStream);
+      } catch (JsonProcessingException exception) {
+        if (isClientError(exception)) {
+          throw badRequestBody(exception);
+        }
+        throw exception;
+      }
+    }
+
+    /**
+     * Whether a Jackson failure was caused by the request body rather than the server: unreadable
+     * or oversized input, a value of the wrong type, or a mapping failure wrapping one of these
+     * (e.g. a number too large for its field). {@link InvalidDefinitionException} is never one.
+     */
+    private static boolean isClientError(Throwable t) {
+      if (t instanceof InvalidDefinitionException) {
+        return false;
+      }
+      return t instanceof StreamReadException
+          || t instanceof StreamConstraintsException
+          || t instanceof MismatchedInputException
+          || (t instanceof JsonMappingException && isClientError(t.getCause()));
+    }
+
+    private static SolrException badRequestBody(JsonProcessingException exception) {
+      final String detail =
+          exception.getOriginalMessage() != null
+              ? exception.getOriginalMessage()
+              : exception.getMessage();
+      return new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST, "Invalid request body: " + detail, exception);
     }
   }
 

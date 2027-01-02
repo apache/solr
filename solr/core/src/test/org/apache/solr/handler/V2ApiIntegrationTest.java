@@ -76,7 +76,7 @@ public class V2ApiIntegrationTest extends SolrCloudTestCase {
     assertEquals(0, res.getStatus());
   }
 
-  private void testException(
+  private RemoteSolrException testException(
       ResponseParser responseParser, int expectedCode, String path, String payload) {
     V2Request v2Request =
         new V2Request.Builder(path)
@@ -87,6 +87,7 @@ public class V2ApiIntegrationTest extends SolrCloudTestCase {
     RemoteSolrException ex =
         expectThrows(RemoteSolrException.class, () -> v2Request.process(cluster.getSolrClient()));
     assertEquals(expectedCode, ex.code());
+    return ex;
   }
 
   @Test
@@ -100,6 +101,29 @@ public class V2ApiIntegrationTest extends SolrCloudTestCase {
     testException(new XMLResponseParser(), 400, badRequestPath, payload);
     testException(new JavaBinResponseParser(), 400, badRequestPath, payload);
     testException(new JsonMapResponseParser(), 400, badRequestPath, payload);
+  }
+
+  @Test
+  public void testUnparseableRequestBody() {
+    assertBadRequestBody("{\"name\": \"unparseable-body\", \"replicationFactor\": \"abc\"}", "abc");
+  }
+
+  @Test
+  public void testMalformedJsonRequestBody() {
+    assertBadRequestBody("{\"name\":");
+  }
+
+  /** Posts the body to create-collection with each response parser and expects a 400. */
+  private void assertBadRequestBody(String payload, String... expectedInMessage) {
+    for (ResponseParser parser :
+        List.of(
+            new XMLResponseParser(), new JavaBinResponseParser(), new JsonMapResponseParser())) {
+      final var exception = testException(parser, 400, "/collections", payload);
+      assertThat(exception.getMessage(), containsString("Invalid request body:"));
+      for (String expected : expectedInMessage) {
+        assertThat(exception.getMessage(), containsString(expected));
+      }
+    }
   }
 
   @Test
