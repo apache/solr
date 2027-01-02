@@ -693,7 +693,7 @@ api/collections/<collection>/update/json
 +
 Paramset: `_UPDATE_JSON`
 
-NDJSON Updates:: Add newline delimited JSON (ND-JSON / JSON Lines) documents.
+NDJSON Updates:: Add newline delimited JSON (ND-JSON / JSON Lines) documents. Experimental.
 +
 *Documentation*: xref:indexing-guide:indexing-with-update-handlers.adoc#newline-delimited-json[Newline Delimited JSON]
 +

@@ -170,6 +170,9 @@ You can specify the version of deletes in the body of the update request as well
 
 Solr also accepts https://jsonlines.org/[Newline Delimited JSON] (ND-JSON), also known as JSON Lines or JSONL: one document per line, as a JSON Object, with no enclosing array and no commas between lines.
 
+NOTE: NDJSON support is classified as "experimental", in both the v1 and v2 APIs.
+How nested objects are mapped may change in backwards-incompatible ways, and atomic updates may be added.
+
 Send it to the `/update` handler with `Content-Type: application/x-ndjson`, or to the dedicated `/update/ndjson` path:
 
 [source,bash]
