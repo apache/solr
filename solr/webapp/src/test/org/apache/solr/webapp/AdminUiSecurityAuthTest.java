@@ -230,7 +230,9 @@ public class AdminUiSecurityAuthTest extends AdminUiTestBase {
     try {
       By explorerLink = By.cssSelector("#menu #api-explorer a");
       assertEquals("_blank", waitFor(explorerLink).getDomAttribute("target"));
-      click(explorerLink);
+      // A ChromeDriver native click on this link at the bottom of the menu does not reliably
+      // open the tab (a real mouse click does); a script click does.
+      activateExplorerControl(explorerLink);
       waitUntil(
           "the API Explorer should open in a new tab", () -> driver.getWindowHandles().size() > 1);
       for (String handle : driver.getWindowHandles()) {
@@ -302,8 +304,8 @@ public class AdminUiSecurityAuthTest extends AdminUiTestBase {
       }
       driver.switchTo().window(adminWindow);
       ((JavascriptExecutor) driver).executeScript("sessionStorage.clear();");
+      driver.get("about:blank");
     }
-    driver.get("about:blank");
   }
 
   private void activateExplorerControl(By locator) {
