@@ -292,14 +292,17 @@ public class AnnotatedApi extends Api implements PermissionNameProvider, Closeab
     /** Converts the data of a command to the type that its method expects. */
     Object readPayload(CommandOperation cmd) {
       final Object data = cmd.getCommandData();
-      if (data == null && parameterClass != null && parameterClass != Void.class) {
+      if (parameterClass == null || parameterClass == Void.class) {
+        return data;
+      }
+      if (data == null) {
         throw new SolrException(
             SolrException.ErrorCode.BAD_REQUEST,
             "Command '" + cmd.name + "' requires a non-null payload");
       }
-      // A method whose only parameter is a Map payload gets the data as it was parsed
+      // Only a single Map parameter gets the original parsed map, including its numeric types.
       final boolean asParsed = paramsCount == 1 && parameterClass == Map.class;
-      if (!(data instanceof Map) || parameterClass == null || asParsed) {
+      if (asParsed || (!(data instanceof Map) && parameterClass.isInstance(data))) {
         return data;
       }
       try {

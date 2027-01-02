@@ -257,8 +257,7 @@ class RequiredValidator extends Validator<List<String>> {
   }
 
   boolean validate(Object o, List<String> errs, Set<String> requiredProps) {
-    if (o instanceof Map) {
-      Set<?> fnames = ((Map<?, ?>) o).keySet();
+    if (o instanceof Map<?, ?> map) {
       for (String requiredProp : requiredProps) {
         if (requiredProp.contains(".")) {
           if (requiredProp.endsWith(".")) {
@@ -269,11 +268,11 @@ class RequiredValidator extends Validator<List<String>> {
             return false;
           }
           String subprop = requiredProp.substring(requiredProp.indexOf('.') + 1);
-          if (!validate(((Map) o).get(requiredProp), errs, Set.of(subprop))) {
+          if (!validate(map.get(requiredProp), errs, Set.of(subprop))) {
             return false;
           }
         } else {
-          if (!fnames.contains(requiredProp)) {
+          if (map.get(requiredProp) == null) {
             errs.add(
                 "Missing required attribute '"
                     + requiredProp

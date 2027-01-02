@@ -220,6 +220,33 @@ public class TestApiFramework extends SolrTestCaseJ4 {
     }
   }
 
+  public void testScalarPayloadIsConvertedBeforeExecution() {
+    final ApiBag apiBag = new ApiBag(false);
+    final CountingApi api = new CountingApi();
+    apiBag.registerObject(api);
+    final var error =
+        expectThrows(
+            SolrException.class,
+            () -> post(apiBag, "/count", "{\"three\":{\"count\":1},\"scalar\":99999999999}"));
+    assertEquals(0, api.calls);
+    assertEquals(400, error.code());
+    assertThat(error.getMessage(), containsString("'scalar'"));
+
+    assertEquals(42, post(apiBag, "/count", "{\"scalar\":42}").getValues().get("scalar"));
+  }
+
+  public void testInheritedGenericPayload() {
+    final ApiBag apiBag = new ApiBag(false);
+    apiBag.registerObject(new GenericApi());
+    final var spec = apiBag.lookup("/generic", "POST", new HashMap<>()).getSpec();
+    assertEquals(
+        "string", Utils.getObjectByPath(spec, false, "/commands/put/properties/value/type"));
+    assertEquals(
+        "string", Utils.getObjectByPath(spec, false, "/commands/put/properties/values/items/type"));
+    final var rsp = post(apiBag, "/generic", "{\"put\":{\"value\":\"abc\"}}");
+    assertEquals("abc", rsp.getValues().get("value"));
+  }
+
   public void testSpecAllowsAdditionalPropertiesOnlyWhereAccepted() {
     final ValidatingJsonMap spec = AnnotatedApi.getApis(new CountingApi()).get(0).getSpec();
     assertEquals(false, Utils.getObjectByPath(spec, false, "/commands/one/additionalProperties"));
@@ -278,6 +305,11 @@ public class TestApiFramework extends SolrTestCaseJ4 {
       calls++;
     }
 
+    @Command(name = "scalar")
+    public void scalar(SolrQueryRequest req, SolrQueryResponse rsp, Integer value) {
+      rsp.add("scalar", value);
+    }
+
     @Command(name = "map1")
     public void map1(PayloadObj<Map<String, Object>> payload) {
       payload.getResponse().add("map1", payload.get().get("count").getClass());
@@ -289,6 +321,24 @@ public class TestApiFramework extends SolrTestCaseJ4 {
       rsp.add("map3", payload.get().get("count").getClass());
     }
   }
+
+  /** A command whose payload binds a type variable declared on its superclass. */
+  @EndPoint(method = POST, path = "/generic", permission = PermissionNameProvider.Name.ALL)
+  public static class GenericApi {
+    @Command(name = "put")
+    public void put(PayloadObj<StringValue> payload) {
+      payload.getResponse().add("value", payload.get().value);
+    }
+  }
+
+  /** Base payload with a generic property. */
+  public static class Value<T> {
+    @JsonProperty public T value;
+    @JsonProperty public List<T> values;
+  }
+
+  /** Concrete payload for the put command. */
+  public static class StringValue extends Value<String> {}
 
   public static class Counted implements ReflectMapWriter {
     @JsonProperty public Integer count;

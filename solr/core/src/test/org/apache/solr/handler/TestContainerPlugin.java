@@ -156,6 +156,16 @@ public class TestContainerPlugin extends SolrCloudTestCase {
     assertEquals(pluginClass, state.call()._getStr("/plugin/existing/class"));
     assertEquals(400, error.code());
     assertThat(error.getMessage(), containsString("Command 'add' requires a non-null payload"));
+
+    final var nullClass =
+        postPlugin("{\"remove\":\"existing\",\"add\":{\"name\":\"x\",\"class\":null}}");
+    try (var errors = ErrorLogMuter.substring("Missing required attribute 'class'")) {
+      final var invalid = expectThrows(RemoteSolrException.class, () -> nullClass.process(client));
+      assertEquals(pluginClass, state.call()._getStr("/plugin/existing/class"));
+      assertEquals(400, invalid.code());
+      assertThat(invalid.getMessage(), containsString("Missing required attribute 'class'"));
+      assertEquals(1, errors.getCount());
+    }
   }
 
   @SuppressWarnings("unchecked")

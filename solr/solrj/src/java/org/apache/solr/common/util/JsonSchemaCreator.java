@@ -19,9 +19,10 @@ package org.apache.solr.common.util;
 
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.databind.JavaType;
+import com.fasterxml.jackson.databind.type.TypeFactory;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -57,45 +58,48 @@ public class JsonSchemaCreator {
     natives.put(List.class, "array");
   }
 
-  public static Map<String, Object> getSchema(java.lang.reflect.Type t) {
-    return createSchemaFromType(t, new LinkedHashMap<>());
+  public static Map<String, Object> getSchema(Type t) {
+    return createSchemaFromType(TypeFactory.defaultInstance().constructType(t));
   }
 
-  private static Map<String, Object> createSchemaFromType(
-      java.lang.reflect.Type t, Map<String, Object> map) {
-    if (natives.containsKey(t)) {
-      map.put("type", natives.get(t));
-    } else if (t instanceof ParameterizedType) {
-      if (((ParameterizedType) t).getRawType() == List.class) {
-        Type typ = ((ParameterizedType) t).getActualTypeArguments()[0];
-        map.put("type", "array");
-        map.put("items", getSchema(typ));
-      } else if (((ParameterizedType) t).getRawType() == Map.class) {
-        Type typ = ((ParameterizedType) t).getActualTypeArguments()[0];
-        map.put("type", "object");
-        map.put("additionalProperties", true);
+  private static Map<String, Object> createSchemaFromType(JavaType type) {
+    Map<String, Object> map = new LinkedHashMap<>();
+    Class<?> raw = type.getRawClass();
+    if (natives.containsKey(raw)) {
+      map.put("type", natives.get(raw));
+      if (raw == List.class && type.hasGenericTypes()) {
+        map.put("items", createSchemaFromType(type.getContentType()));
       }
-    } else {
-      createObjectSchema((Class) t, map);
+    } else if (raw == Map.class && type.hasGenericTypes()) {
+      map.put("type", "object");
+      map.put("additionalProperties", true);
+    } else if (!type.hasGenericTypes()) {
+      createObjectSchema(type, map);
     }
     return map;
   }
 
-  private static void createObjectSchema(Class<?> klas, Map<String, Object> map) {
+  private static void createObjectSchema(JavaType type, Map<String, Object> map) {
     map.put("type", "object");
     Map<String, Object> props = new HashMap<>();
     map.put("properties", props);
     Set<String> required = new HashSet<>();
     boolean acceptsAny = false;
     JsonIgnoreProperties ignored = null;
-    for (Class<?> c = klas; c != null && c != Object.class; c = c.getSuperclass()) {
+    for (JavaType current = type;
+        current != null && !current.isJavaLangObject();
+        current = current.getSuperClass()) {
+      Class<?> c = current.getRawClass();
       for (Field fld : c.getDeclaredFields()) {
         acceptsAny |= fld.isAnnotationPresent(JsonAnySetter.class);
         JsonProperty p = fld.getAnnotation(JsonProperty.class);
         if (p == null) continue;
         String name = p.value().isEmpty() ? fld.getName() : p.value();
         if (props.containsKey(name)) continue; // declared by a subclass
-        props.put(name, getSchema(fld.getGenericType()));
+        JavaType fieldType =
+            TypeFactory.defaultInstance()
+                .resolveMemberType(fld.getGenericType(), current.getBindings());
+        props.put(name, createSchemaFromType(fieldType));
         if (p.required()) required.add(name);
       }
       for (Method method : c.getDeclaredMethods()) {
