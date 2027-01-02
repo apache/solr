@@ -17,7 +17,8 @@
 
 // Downloads a pinned, checksum-verified Admin UI wasmJs artifact from nightlies.apache.org,
 // or builds it from source (solr.ui.buildFromSource=true), and wires the result into the
-// consuming project's resources.
+// consuming project's resources. Release versions (-Dversion.release) are always built from
+// source, as the release must contain only what was compiled from the voted source tree.
 
 import java.security.MessageDigest
 import org.gradle.tooling.GradleConnector
@@ -37,8 +38,9 @@ if (!uiProps.getProperty('solr.ui.commit')) {
   uiProps = loadProps(file("$rootDir/gradle/template.gradle.properties"))
 }
 
-def buildFromSource = project.hasProperty('solr.ui.buildFromSource') &&
-    project.property('solr.ui.buildFromSource') == 'true'
+def buildFromSource = rootProject.ext.releaseBuild ||
+    (project.hasProperty('solr.ui.buildFromSource') &&
+        project.property('solr.ui.buildFromSource') == 'true')
 
 def uiCommit = uiProps.getProperty('solr.ui.commit')
 if (!uiCommit && !buildFromSource) {
@@ -137,13 +139,16 @@ tasks.register('buildUiFromSource') {
   inputs.dir(file("$rootDir/ui/shared/src"))
   inputs.dir(file("$rootDir/ui/webApp/src"))
   outputs.dir(uiFromSourceOutputDir)
+  // The inputs above don't cover the UI's build scripts and dependency versions. The UI build does
+  // its own up-to-date checks, so always delegate to it instead of risking a stale result.
+  outputs.upToDateWhen { false }
   doFirst {
     // The source build resolves Compose Desktop's per-platform native libraries, which have no
     // s390x variant. The published wasm artifact is platform independent, so use that instead.
     if ("s390x".equalsIgnoreCase(System.getProperty("os.arch"))) {
       throw new GradleException(
-          "Building the Admin UI from source is not supported on s390x; " +
-              "drop -Psolr.ui.buildFromSource=true to use the published artifact."
+          "Building the Admin UI from source is not supported on s390x. For a non-release " +
+              "build, drop -Psolr.ui.buildFromSource=true to use the published artifact."
       )
     }
   }
@@ -171,7 +176,7 @@ tasks.register('prepareUiResources', Sync) {
   if (buildFromSource) {
     dependsOn tasks.named('buildUiFromSource')
     from uiFromSourceOutputDir
-    doFirst { logger.lifecycle("Solr Admin UI: building from source (solr.ui.buildFromSource=true)") }
+    doFirst { logger.lifecycle("Solr Admin UI: building from source") }
   } else {
     dependsOn tasks.named('verifyUiWasm')
     from zipTree(uiWasmZip)
@@ -184,10 +189,6 @@ tasks.named('processResources') {
 }
 
 sourceSets.main.resources.srcDir(uiWebResourcesDir)
-
-// Exposed so other scripts (e.g. the RM guard in the root build) can check what
-// mode this project resolved to, without re-parsing the property themselves.
-ext.solrUiBuildFromSource = buildFromSource
 
 def wasmJsUIBundleDir = layout.buildDirectory.dir("generated/ui-resources").get().asFile
 

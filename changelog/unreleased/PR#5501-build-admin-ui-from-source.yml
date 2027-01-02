@@ -1,0 +1,8 @@
+title: Release builds now compile the Admin UI from source instead of packaging the prebuilt one meant for development.
+type: fixed
+authors:
+- name: Christos Malliaridis
+  nick: malliaridis
+links:
+- name: PR#5501
+  url: https://github.com/apache/solr/pull/5501
