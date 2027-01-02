@@ -1934,8 +1934,15 @@ public class TestExportWriter extends SolrTestCaseJ4 {
             Mockito.doThrow(failure)
                 .when(writer)
                 .getMergeIterator(Mockito.any(), Mockito.any(), Mockito.any());
+    // The first call validates the sort before the response starts.
+    IOConsumer<ExportWriter> injectAtSort =
+        writer ->
+            Mockito.doCallRealMethod()
+                .doThrow(failure)
+                .when(writer)
+                .getSortDoc(Mockito.any(), Mockito.any());
     for (boolean expression : new boolean[] {false, true}) {
-      for (IOConsumer<ExportWriter> configure : List.of(inject, injectAtStart)) {
+      for (IOConsumer<ExportWriter> configure : List.of(inject, injectAtStart, injectAtSort)) {
         String response;
         try (ErrorLogMuter errors = ErrorLogMuter.substring("Export failed")) {
           response = export(expression, configure);
@@ -2081,6 +2088,28 @@ public class TestExportWriter extends SolrTestCaseJ4 {
         .when(sink)
         .write(Mockito.any(byte[].class), Mockito.anyInt(), Mockito.anyInt());
     return sink;
+  }
+
+  /** A failure to close the expression must not leave a response that looks complete. */
+  @Test
+  public void testFailedCloseReachesClient() throws Exception {
+    assumeWorkingMockito();
+    TupleStream stream = Mockito.mock(TupleStream.class);
+    Mockito.when(stream.read())
+        .thenReturn(new Tuple("id", "1"), Tuple.EOF())
+        .thenThrow(new IOException("cannot read"));
+    Mockito.doThrow(new IOException("cannot close")).when(stream).close();
+
+    var docs = mapper.readTree(exportExpression(stream)).get("response").get("docs");
+    assertEquals(docs.toString(), 2, docs.size());
+    assertEquals("1", docs.get(0).get("id").asText());
+    assertTrue(docs.get(1).get(StreamParams.EXCEPTION).asText().contains("cannot close"));
+
+    // after a read failure, that failure stays the last entry
+    docs = mapper.readTree(exportExpression(stream)).get("response").get("docs");
+    assertEquals(docs.toString(), 1, docs.size());
+    assertTrue(docs.get(0).get(StreamParams.EXCEPTION).asText().contains("cannot read"));
+    Mockito.verify(stream, Mockito.times(2)).close();
   }
 
   @Test

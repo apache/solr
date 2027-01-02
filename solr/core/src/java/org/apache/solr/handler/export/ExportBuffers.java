@@ -57,6 +57,7 @@ final class ExportBuffers implements AutoCloseable {
   private final AtomicReference<Object> consumer = new AtomicReference<>();
   private ExecutorService executor;
   private volatile boolean stopped;
+  private boolean producing; // only used by the producer thread
   private Throwable failure;
   private Batch current;
   private int index;
@@ -77,13 +78,32 @@ final class ExportBuffers implements AutoCloseable {
   }
 
   private void start() {
-    executor = ExecutorUtil.newMDCAwareSingleThreadExecutor(threadFactory);
+    executor =
+        ExecutorUtil.newMDCAwareSingleThreadExecutor(
+            worker -> threadFactory.newThread(() -> runWorker(worker)));
     try {
       executor.execute(this::produce);
     } finally {
       // No further work is submitted. Release the worker as soon as the last batch is queued. If
       // the worker failed to start, this lets close() return.
       executor.shutdown();
+    }
+  }
+
+  /**
+   * Runs the worker of the executor, which sets up the thread before it calls {@link #produce()}.
+   * If the setup fails, the consumer must be told, because it waits without a time limit.
+   */
+  private void runWorker(Runnable worker) {
+    try {
+      worker.run();
+    } catch (Throwable t) {
+      if (!producing) {
+        failure = t;
+        log.error("Export failed", t);
+        ready.add(END);
+      }
+      throw t;
     }
   }
 
@@ -96,6 +116,7 @@ final class ExportBuffers implements AutoCloseable {
   }
 
   private void produce() {
+    producing = true;
     int remaining = totalHits;
     try {
       while (remaining > 0) {

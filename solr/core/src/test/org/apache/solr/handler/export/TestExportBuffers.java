@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.lucene.tests.util.TimeUnits;
 import org.apache.solr.SolrTestCase;
+import org.apache.solr.common.util.ExecutorUtil;
 import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.util.ErrorLogMuter;
 import org.apache.solr.util.TimeOut;
@@ -205,6 +206,53 @@ public class TestExportBuffers extends SolrTestCase {
       buffers.claim(consumer);
       expectThrows(IOException.class, () -> buffers.claim(new Object()));
     }
+  }
+
+  /** The executor sets up its thread before it runs the producer, and that can fail too. */
+  @Test
+  public void testFailedThreadSetup() {
+    ExecutorUtil.addThreadLocalProvider(new FailingSetup());
+    FailingSetup.enabled.set(true);
+    try (ErrorLogMuter errors = ErrorLogMuter.substring("Export failed");
+        var buffers =
+            new ExportBuffers(
+                prototype(),
+                1,
+                TestExportBuffers::prototype,
+                task -> {
+                  Thread thread = new Thread(task);
+                  // the executor rethrows the failure
+                  thread.setUncaughtExceptionHandler((t, e) -> {});
+                  return thread;
+                })) {
+      IOException e = expectThrows(IOException.class, buffers::next);
+      assertSame(FailingSetup.FAILURE, e.getCause());
+      assertEquals(1, errors.getCount());
+    } finally {
+      FailingSetup.enabled.remove();
+    }
+  }
+
+  /**
+   * Fails only for tasks submitted by a thread that enabled it, because it can't be unregistered.
+   */
+  private static class FailingSetup implements ExecutorUtil.InheritableThreadLocalProvider {
+    static final IllegalStateException FAILURE =
+        new IllegalStateException("injected setup failure");
+    static final ThreadLocal<Boolean> enabled = new ThreadLocal<>();
+
+    @Override
+    public void store(AtomicReference<Object> ctx) {
+      ctx.set(enabled.get());
+    }
+
+    @Override
+    public void set(AtomicReference<Object> ctx) {
+      if (ctx.get() != null) throw FAILURE;
+    }
+
+    @Override
+    public void clean(AtomicReference<Object> ctx) {}
   }
 
   @Test

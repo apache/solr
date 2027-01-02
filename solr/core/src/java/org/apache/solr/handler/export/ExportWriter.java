@@ -414,12 +414,13 @@ public class ExportWriter implements SolrCore.RawWriter, Closeable {
       SolrQueryRequest req, OutputStream os, IteratorWriter.ItemWriter writer, Sort sort)
       throws IOException {
     List<LeafReaderContext> leaves = req.getSearcher().getTopReaderContext().leaves();
-    SortDoc proto = getSortDoc(req.getSearcher(), sort.getSort());
+    final SortDoc proto;
     final MergeIterator docs;
     try {
+      proto = getSortDoc(req.getSearcher(), sort.getSort());
       // This already reads and sorts the first documents of each segment.
       docs = getMergeIterator(leaves, sets, proto);
-    } catch (IOException e) {
+    } catch (Exception e) {
       log.error("Export failed", e);
       writeFailure(Tuple.EXCEPTION(e.toString(), true), writer);
       return;
@@ -473,22 +474,45 @@ public class ExportWriter implements SolrCore.RawWriter, Closeable {
       writeExpressionFailure(e, writer);
       return;
     }
-    try (stream) {
-      while (true) {
-        final Tuple tuple;
-        try {
-          if (Thread.currentThread().isInterrupted()) {
-            throw new InterruptedIOException("Export expression interrupted");
-          }
-          tuple = stream.read();
-        } catch (Exception e) {
-          writeExpressionFailure(e, writer);
-          return;
-        }
-        if (tuple == null || (tuple.EOF && !tuple.EXCEPTION)) return;
-        writer.add(tuple);
-        if (tuple.EOF) return;
+    final boolean complete;
+    try {
+      complete = writeTuples(stream, writer);
+    } catch (Throwable writeFailure) {
+      try {
+        stream.close();
+      } catch (Exception closeFailure) {
+        if (closeFailure != writeFailure) writeFailure.addSuppressed(closeFailure);
       }
+      throw writeFailure;
+    }
+    try {
+      stream.close();
+    } catch (Exception e) {
+      if (complete) {
+        writeExpressionFailure(e, writer);
+      } else if (log.isDebugEnabled()) {
+        log.debug("Closing a failed export expression also failed", e);
+      }
+    }
+  }
+
+  /** Returns false if the last tuple written reports a failure. */
+  private boolean writeTuples(TupleStream stream, IteratorWriter.ItemWriter writer)
+      throws IOException {
+    while (true) {
+      final Tuple tuple;
+      try {
+        if (Thread.currentThread().isInterrupted()) {
+          throw new InterruptedIOException("Export expression interrupted");
+        }
+        tuple = stream.read();
+      } catch (Exception e) {
+        writeExpressionFailure(e, writer);
+        return false;
+      }
+      if (tuple == null || (tuple.EOF && !tuple.EXCEPTION)) return true;
+      writer.add(tuple);
+      if (tuple.EOF) return false;
     }
   }
 
