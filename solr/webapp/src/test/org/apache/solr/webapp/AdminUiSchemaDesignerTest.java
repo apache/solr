@@ -106,6 +106,9 @@ public class AdminUiSchemaDesignerTest extends AdminUiTestBase {
             throw new RuntimeException(e);
           }
         });
+    // The server saves the language before it finishes analyzing; wait for the UI to load the
+    // response (and the new schema version) or the add below is rejected as out-of-date.
+    waitFor(By.cssSelector("#analyze:not([disabled])"));
 
     // add a field through the UI
     click(By.cssSelector("#addField"));
@@ -113,6 +116,17 @@ public class AdminUiSchemaDesignerTest extends AdminUiTestBase {
     click(By.xpath("//button[@ng-click='addField()']"));
 
     waitForPageContains("extra_test_field");
+    // After an add, the designer reloads the schema and then selects the new field, which
+    // resets any pending delete confirmation; wait for that before deleting.
+    waitUntil(
+        "the added field is selected",
+        () ->
+            Boolean.TRUE.equals(
+                ((JavascriptExecutor) driver)
+                    .executeScript(
+                        "var s = angular.element(document.getElementById('deleteSelected'))"
+                            + ".scope(); return !!s.selectedNode"
+                            + " && s.selectedNode.name === 'extra_test_field';")));
     assertNoSevereConsoleErrors();
 
     // delete it again; the delete needs a confirmation

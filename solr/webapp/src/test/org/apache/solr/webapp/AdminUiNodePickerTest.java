@@ -123,9 +123,11 @@ public class AdminUiNodePickerTest extends AdminUiTestBase {
     String localNode = cluster.getJettySolrRunner(0).getNodeName();
 
     // Boot the app directly on the core page with no node selected (cleared in @Before), as a
-    // bookmark or a fresh login does; openPage() would pick the local node first.
+    // bookmark or a fresh login does; openPage() would pick the local node first. Leave the
+    // page first: a hash-only change keeps the running app, whose remote node selection from
+    // an earlier test redirects the core page to the dashboard.
+    driver.get("about:blank");
     driver.get(baseUrl + "/index.html#/" + coreName + "/plugins");
-    driver.navigate().refresh();
 
     waitFor(By.cssSelector("#plugins #navigation a[rel]"));
     assertFalse(
