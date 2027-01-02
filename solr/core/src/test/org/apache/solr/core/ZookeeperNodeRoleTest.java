@@ -25,7 +25,7 @@ import org.junit.Test;
 public class ZookeeperNodeRoleTest extends SolrTestCase {
   @Before
   public void disableEmbeddedZooKeeper() {
-    System.setProperty("solr.zookeeper.server.enabled", "false");
+    System.setProperty(ZkContainer.ZK_SERVER_ENABLED_PROP, "false");
   }
 
   @Test
@@ -38,7 +38,7 @@ public class ZookeeperNodeRoleTest extends SolrTestCase {
 
   @Test
   public void testZooKeeperRolePreservesOtherRoles() {
-    System.setProperty("solr.zookeeper.server.enabled", "true");
+    System.setProperty(ZkContainer.ZK_SERVER_ENABLED_PROP, "true");
     NodeRoles roles = new NodeRoles("data:off,overseer:preferred");
     assertEquals(NodeRoles.MODE_ON, roles.getRoleMode(NodeRoles.Role.ZOOKEEPER));
     assertEquals(NodeRoles.MODE_OFF, roles.getRoleMode(NodeRoles.Role.DATA));
@@ -47,7 +47,7 @@ public class ZookeeperNodeRoleTest extends SolrTestCase {
 
   @Test
   public void testEmbeddedZooKeeperKeepsDefaultRoles() {
-    System.setProperty("solr.zookeeper.server.enabled", "true");
+    System.setProperty(ZkContainer.ZK_SERVER_ENABLED_PROP, "true");
     NodeRoles roles = new NodeRoles(null);
     assertEquals(NodeRoles.MODE_ON, roles.getRoleMode(NodeRoles.Role.ZOOKEEPER));
     assertEquals(NodeRoles.MODE_ON, roles.getRoleMode(NodeRoles.Role.DATA));
@@ -58,7 +58,8 @@ public class ZookeeperNodeRoleTest extends SolrTestCase {
   public void testZooKeeperRoleCannotBeSetInRolesString() {
     for (String roles : new String[] {"data:on,zookeeper:on", "zookeeper:off", "zookeeper:x"}) {
       SolrException error = assertThrows(SolrException.class, () -> new NodeRoles(roles));
-      assertTrue(error.getMessage(), error.getMessage().contains("solr.zookeeper.server.enabled"));
+      assertTrue(
+          error.getMessage(), error.getMessage().contains(ZkContainer.ZK_SERVER_ENABLED_PROP));
     }
   }
 }

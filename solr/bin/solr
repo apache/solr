@@ -998,22 +998,19 @@ if [[ "$SCRIPT_CMD" == "stop" ]]; then
     # Stop embedded-ZooKeeper hosts last, so other local nodes can still reach ZooKeeper
     # while they shut down.
     zookeeper_pidfiles=()
-    zookeeper_pids=()
-    zookeeper_ports=()
     while IFS= read -r PIDF; do
       NEXT_PID=$(cat "$PIDF")
       cmdline=$(solr_proc_cmdline "$NEXT_PID")
       port=$(solr_port_from_cmdline "$cmdline")
       if [[ "$cmdline" == *-Dsolr.zookeeper.server.enabled=true* ]]; then
         zookeeper_pidfiles+=("$PIDF")
-        zookeeper_pids+=("$NEXT_PID")
-        zookeeper_ports+=("$port")
       else
         stop_pidfile "$PIDF" "$NEXT_PID" "$port"
       fi
     done < <(find "$SOLR_PID_DIR" -name "solr-*.pid" -type f)
-    for i in "${!zookeeper_pidfiles[@]}"; do
-      stop_pidfile "${zookeeper_pidfiles[$i]}" "${zookeeper_pids[$i]}" "${zookeeper_ports[$i]}"
+    for PIDF in "${zookeeper_pidfiles[@]}"; do
+      NEXT_PID=$(cat "$PIDF")
+      stop_pidfile "$PIDF" "$NEXT_PID" "$(solr_port_listen "$NEXT_PID")"
     done
     if $none_stopped; then
       echo -e "\nNo Solr nodes found to stop.\n"

@@ -82,7 +82,6 @@ public class NodeRolesTest extends SolrCloudTestCase {
   public void testRoleIntegration() throws Exception {
     JettySolrRunner j0 = cluster.getJettySolrRunner(0);
     testSupportedRolesAPI();
-    validateNodeRoles(j0.getNodeName(), "node-roles/zookeeper/off");
 
     // Start a dedicated overseer node
     JettySolrRunner j1 = startNodeWithRoles("overseer:preferred,data:off");
@@ -92,6 +91,8 @@ public class NodeRolesTest extends SolrCloudTestCase {
         j1.getNodeName(),
         "node-roles/data/off",
         j1.getNodeName(),
+        "node-roles/zookeeper/off",
+        j0.getNodeName(),
         "node-roles/zookeeper/off");
 
     V2Response rsp;
