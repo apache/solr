@@ -1,0 +1,89 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// License header check of the UI sources: `gradlew -p ui rat`, also part of `gradlew -p ui check`.
+
+apply from: rootProject.file('../gradle/validation/rat-task.gradle')
+apply plugin: 'base'
+
+configurations {
+  ratDeps {
+    exclude group: 'commons-logging', module: 'commons-logging'
+    exclude group: 'commons-cli', module: 'commons-cli'
+  }
+}
+
+dependencies {
+  ratDeps rootLibs.apache.rat.rat
+  ratDeps rootLibs.slf4j.simple
+}
+
+// Third-party files, listed explicitly. Google Material Symbols (Apache-2.0):
+def materialSymbols = [
+    "add",
+    "analytics",
+    "analytics_filled",
+    "apps",
+    "broken_image",
+    "bug_report",
+    "chevron_left",
+    "close",
+    "code",
+    "dashboard",
+    "dashboard_filled",
+    "draft",
+    "edit",
+    "folder_data",
+    "folder_data_filled",
+    "folder_zip",
+    "groups",
+    "hub",
+    "hub_filled",
+    "info",
+    "logout",
+    "memory",
+    "memory_filled",
+    "menu_book",
+    "other_admission",
+    "other_admission_filled",
+    "search",
+    "security",
+    "tag",
+    "text_snippet",
+    "text_snippet_filled",
+    "upload",
+    "view_list",
+    "view_list_filled"
+]
+
+def rat = tasks.register('rat', ext.RatTask) {
+  group = 'verification'
+  description = 'Runs Apache Rat checks on the UI sources.'
+  ratClasspath.from(configurations.ratDeps)
+  ratConfig.set(file('../gradle/validation/rat-config.xml'))
+  inputFileTrees.add(fileTree(projectDir) {
+    // Build output, caches and local files.
+    exclude 'build', '*/build', '**/.*', '**/.*/**', 'kotlin-js-store', 'local.properties'
+    // File types that carry no license header.
+    exclude '**/*.png', '**/*.svg', '**/*.ico', '**/*.json', '**/*.txt', '**/*.lockfile'
+    materialSymbols.each { exclude "shared/src/commonMain/composeResources/drawable/${it}.xml" }
+  })
+}
+
+tasks.named('check') {
+  dependsOn rat
+}
