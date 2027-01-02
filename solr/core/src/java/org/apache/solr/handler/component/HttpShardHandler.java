@@ -300,6 +300,12 @@ public class HttpShardHandler extends ShardHandler {
               ssr.nl = rsp.getResponse();
               srsp.setShardAddress(rsp.getServer());
             } else if (throwable != null) {
+              // Preserve the endpoint's status for distributed search while leaving the typed
+              // attempt-limit exception available to callers of the load balancer itself.
+              if (throwable instanceof LBSolrClient.AttemptLimitExceededException
+                  && throwable.getCause() instanceof SolrException) {
+                throwable = throwable.getCause();
+              }
               srsp.setException(throwable);
               if (throwable instanceof SolrException) {
                 srsp.setResponseCode(((SolrException) throwable).code());
