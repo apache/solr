@@ -18,6 +18,7 @@
 package org.apache.solr.client.solrj.impl;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.CookieHandler;
 import java.net.CookieManager;
 import java.net.ServerSocket;
@@ -35,6 +36,8 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
@@ -43,8 +46,10 @@ import org.apache.solr.client.api.util.SolrVersion;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrServerException;
+import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.JavaBinRequestWriter;
 import org.apache.solr.client.solrj.request.QueryRequest;
+import org.apache.solr.client.solrj.request.RequestWriter;
 import org.apache.solr.client.solrj.request.SolrQuery;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.client.solrj.request.XMLRequestWriter;
@@ -55,6 +60,7 @@ import org.apache.solr.client.solrj.response.XMLResponseParser;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.MapSolrParams;
 import org.apache.solr.common.util.ExecutorUtil;
+import org.apache.solr.common.util.RetryUtil;
 import org.apache.solr.util.ServletFixtures.DebugServlet;
 import org.junit.After;
 import org.junit.Test;
@@ -163,11 +169,16 @@ public class HttpJdkSolrClientTest extends HttpSolrClientTestBase {
         ExecutorUtil.newMDCAwareCachedThreadPool(new NamedThreadFactory("solr-17707-writer"));
     try (StallThenResetServer server = new StallThenResetServer();
         HttpJdkSolrClient client =
-            builder(server.baseUrl()).useHttp1_1(true).withExecutor(executor).build()) {
+            builder(server.baseUrl()).useHttp1_1(true).withRequestBodyExecutor(executor).build()) {
 
       CompletableFuture<?> cf = client.requestAsync(req, null);
       server.awaitConnected(30, TimeUnit.SECONDS);
-      Thread.sleep(1000); // let the writer fill the pipe and block in awaitSpace()
+      RetryUtil.retryUntil(
+          "the writer never blocked, so there is nothing to release",
+          300,
+          100,
+          TimeUnit.MILLISECONDS,
+          () -> hasBlockedWriterThread());
       server.resetAll(); // drop the connection under the in-flight write
 
       // The request settles (normally exceptionally, from the dropped connection); either way the
@@ -175,24 +186,15 @@ public class HttpJdkSolrClientTest extends HttpSolrClientTestBase {
       cf.handle((r, t) -> null).get(30, TimeUnit.SECONDS);
 
       // The writer thread must not remain blocked in the pipe after the request has failed.
-      assertTrue(
+      RetryUtil.retryUntil(
           "content-writing thread leaked, still blocked after failure",
-          waitForNoBlockedWriter(15, TimeUnit.SECONDS));
+          150,
+          100,
+          TimeUnit.MILLISECONDS,
+          () -> !hasBlockedWriterThread());
     } finally {
       ExecutorUtil.shutdownAndAwaitTermination(executor);
     }
-  }
-
-  private static boolean waitForNoBlockedWriter(long timeout, TimeUnit unit)
-      throws InterruptedException {
-    long deadline = System.nanoTime() + unit.toNanos(timeout);
-    while (System.nanoTime() < deadline) {
-      if (!hasBlockedWriterThread()) {
-        return true;
-      }
-      Thread.sleep(100);
-    }
-    return !hasBlockedWriterThread();
   }
 
   private static boolean hasBlockedWriterThread() {
@@ -597,6 +599,106 @@ public class HttpJdkSolrClientTest extends HttpSolrClientTestBase {
       } catch (Exception e1) {
         // ignore
       }
+    }
+  }
+
+  @Test
+  public void testPassedInRequestBodyExecutorIsUsedAndNotShutdown() throws Exception {
+    DebugServlet.clear();
+    DebugServlet.addResponseHeader("Content-Type", "application/octet-stream");
+    DebugServlet.responseBodyByQueryFragment.put("", javabinResponse());
+    var bodyExecutor =
+        (ThreadPoolExecutor)
+            ExecutorUtil.newMDCAwareCachedThreadPool(new NamedThreadFactory("tpirbe"));
+    try {
+      try (HttpJdkSolrClient client =
+          builder(solrTestRule.getBaseUrl() + DEBUG_SERVLET_PATH)
+              .withRequestBodyExecutor(bodyExecutor)
+              .build()) {
+        client.deleteById("id");
+        assertEquals("body not written on the given executor", 1, bodyExecutor.getTaskCount());
+      }
+      assertFalse(bodyExecutor.isShutdown());
+    } finally {
+      ExecutorUtil.shutdownAndAwaitTermination(bodyExecutor);
+    }
+  }
+
+  /**
+   * A per-task virtual thread ends as soon as it has written the body, and the pipe that carries
+   * the body checks whether the thread at its other end is alive.
+   */
+  @Test
+  public void testRequestBodyWrittenOnVirtualThread() throws Exception {
+    DebugServlet.clear();
+    DebugServlet.addResponseHeader("Content-Type", "application/octet-stream");
+    DebugServlet.responseBodyByQueryFragment.put("", javabinResponse());
+    byte[] body = new byte[1024 * 1024]; // far larger than the pipe's buffer
+    random().nextBytes(body);
+    var writtenOnVirtualThread = new AtomicBoolean();
+    // not an UpdateRequest: writing one reads system properties, and virtual threads have no
+    // permissions under the tests' security manager
+    var req =
+        new GenericSolrRequest(SolrRequest.METHOD.POST, "/update")
+            .setContentWriter(
+                new RequestWriter.ContentWriter() {
+                  @Override
+                  public void write(OutputStream os) throws IOException {
+                    writtenOnVirtualThread.set(Thread.currentThread().isVirtual());
+                    os.write(body);
+                  }
+
+                  @Override
+                  public String getContentType() {
+                    return "application/octet-stream";
+                  }
+                });
+    try (ExecutorService bodyExecutor = Executors.newVirtualThreadPerTaskExecutor();
+        HttpJdkSolrClient client =
+            builder(solrTestRule.getBaseUrl() + DEBUG_SERVLET_PATH)
+                .withRequestBodyExecutor(bodyExecutor)
+                .build()) {
+      req.process(client);
+    }
+    assertTrue("body not written on a virtual thread", writtenOnVirtualThread.get());
+    assertArrayEquals(body, DebugServlet.requestBody);
+  }
+
+  @Test
+  public void testDefaultRequestBodyExecutorIsShutdown() throws Exception {
+    ExecutorService bodyExecutor;
+    try (HttpJdkSolrClient client = builder(solrTestRule.getBaseUrl()).build()) {
+      bodyExecutor = client.requestBodyExecutor;
+      assertFalse(bodyExecutor.isShutdown());
+      queryToHelpJdkReleaseThreads(client);
+    }
+    assertTrue(bodyExecutor.isShutdown());
+  }
+
+  @Test
+  public void testWithHttpClientCarriesOverPassedInRequestBodyExecutor() throws Exception {
+    String url = solrTestRule.getBaseUrl();
+    ExecutorService bodyExecutor =
+        ExecutorUtil.newMDCAwareCachedThreadPool(new NamedThreadFactory("tpirbe"));
+    try (HttpJdkSolrClient original = builder(url).withRequestBodyExecutor(bodyExecutor).build();
+        HttpJdkSolrClient derived = builder(url).withHttpClient(original).build()) {
+      assertSame(bodyExecutor, derived.requestBodyExecutor);
+      queryToHelpJdkReleaseThreads(original);
+      queryToHelpJdkReleaseThreads(derived);
+    } finally {
+      ExecutorUtil.shutdownAndAwaitTermination(bodyExecutor);
+    }
+  }
+
+  /** The original client shuts its default pool down, so a derived client must not depend on it. */
+  @Test
+  public void testWithHttpClientDoesNotShareDefaultRequestBodyExecutor() throws Exception {
+    String url = solrTestRule.getBaseUrl();
+    try (HttpJdkSolrClient original = builder(url).build();
+        HttpJdkSolrClient derived = builder(url).withHttpClient(original).build()) {
+      assertNotSame(original.requestBodyExecutor, derived.requestBodyExecutor);
+      queryToHelpJdkReleaseThreads(original);
+      queryToHelpJdkReleaseThreads(derived);
     }
   }
 
