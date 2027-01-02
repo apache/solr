@@ -60,6 +60,7 @@ import org.apache.solr.client.solrj.response.XMLResponseParser;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.MapSolrParams;
 import org.apache.solr.common.util.ExecutorUtil;
+import org.apache.solr.common.util.RetryUtil;
 import org.apache.solr.util.ServletFixtures.DebugServlet;
 import org.junit.After;
 import org.junit.Test;
@@ -172,9 +173,12 @@ public class HttpJdkSolrClientTest extends HttpSolrClientTestBase {
 
       CompletableFuture<?> cf = client.requestAsync(req, null);
       server.awaitConnected(30, TimeUnit.SECONDS);
-      assertTrue(
+      RetryUtil.retryUntil(
           "the writer never blocked, so there is nothing to release",
-          waitForBlockedWriter(true, 30, TimeUnit.SECONDS));
+          300,
+          100,
+          TimeUnit.MILLISECONDS,
+          () -> hasBlockedWriterThread());
       server.resetAll(); // drop the connection under the in-flight write
 
       // The request settles (normally exceptionally, from the dropped connection); either way the
@@ -182,25 +186,15 @@ public class HttpJdkSolrClientTest extends HttpSolrClientTestBase {
       cf.handle((r, t) -> null).get(30, TimeUnit.SECONDS);
 
       // The writer thread must not remain blocked in the pipe after the request has failed.
-      assertTrue(
+      RetryUtil.retryUntil(
           "content-writing thread leaked, still blocked after failure",
-          waitForBlockedWriter(false, 15, TimeUnit.SECONDS));
+          150,
+          100,
+          TimeUnit.MILLISECONDS,
+          () -> !hasBlockedWriterThread());
     } finally {
       ExecutorUtil.shutdownAndAwaitTermination(executor);
     }
-  }
-
-  /** Waits until there is, or isn't, a blocked writer. Returns false on timeout. */
-  private static boolean waitForBlockedWriter(boolean expected, long timeout, TimeUnit unit)
-      throws InterruptedException {
-    long deadline = System.nanoTime() + unit.toNanos(timeout);
-    while (System.nanoTime() < deadline) {
-      if (hasBlockedWriterThread() == expected) {
-        return true;
-      }
-      Thread.sleep(100);
-    }
-    return hasBlockedWriterThread() == expected;
   }
 
   private static boolean hasBlockedWriterThread() {

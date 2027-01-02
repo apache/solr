@@ -94,10 +94,6 @@ public class HttpJdkSolrClient extends HttpSolrClient {
   /** The JDK's {@link HttpRequest#timeout} only bounds the wait for the response headers. */
   private final Duration responseHeadersTimeout;
 
-  /**
-   * {@link Builder#withExecutor} is used for {@link HttpClient} only; request bodies are written on
-   * {@link Builder#withRequestBodyExecutor}.
-   */
   protected HttpJdkSolrClient(String serverBaseUrl, HttpJdkSolrClient.Builder builder) {
     super(serverBaseUrl, builder);
     HttpClient.Builder httpClientBuilder = HttpClient.newBuilder();
