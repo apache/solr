@@ -17,7 +17,9 @@
 package org.apache.solr.handler.sql;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.lang.invoke.MethodHandles;
+import java.nio.charset.StandardCharsets;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -31,18 +33,23 @@ import org.apache.solr.client.solrj.io.Tuple;
 import org.apache.solr.client.solrj.io.comp.StreamComparator;
 import org.apache.solr.client.solrj.io.stream.ExceptionStream;
 import org.apache.solr.client.solrj.io.stream.TupleStream;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.common.params.CommonParams;
 import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.EnvUtils;
+import org.apache.solr.common.util.IOUtils;
 import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.handler.RequestHandlerBase;
 import org.apache.solr.handler.StreamHandler;
+import org.apache.solr.handler.UpdateRequestHandler;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.security.AuthorizationContext;
 import org.apache.solr.security.PermissionNameProvider;
+import org.apache.solr.util.ContentStream;
+import org.apache.solr.util.ContentStreamBase;
 import org.apache.solr.util.plugin.SolrCoreAware;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -74,6 +81,9 @@ public class SQLHandler extends RequestHandlerBase
           "timeZone",
           "locale");
 
+  /** Content types of a request body that holds the SQL statement. */
+  static final Set<String> STATEMENT_BODY_CONTENT_TYPES = Set.of("application/sql", "text/plain");
+
   private boolean isCloud = false;
 
   @Override
@@ -97,11 +107,11 @@ public class SQLHandler extends RequestHandlerBase
 
   @Override
   public void handleRequestBody(SolrQueryRequest req, SolrQueryResponse rsp) throws Exception {
+    String sql = getStatement(req);
     ModifiableSolrParams params = new ModifiableSolrParams(req.getParams());
     params = adjustParams(params);
     req.setParams(params);
 
-    String sql = params.get("stmt");
     // Set defaults for parameters
     params.set("numWorkers", params.getInt("numWorkers", 1));
     params.set("aggregationMode", params.get("aggregationMode", "facet"));
@@ -223,6 +233,60 @@ public class SQLHandler extends RequestHandlerBase
       }
       return tuple;
     }
+  }
+
+  /**
+   * Returns the statement from the {@code stmt} parameter, or from a raw request body with a
+   * content type in {@link #STATEMENT_BODY_CONTENT_TYPES}. The body may not exceed {@code
+   * formdataUploadLimitInKB}.
+   */
+  static String getStatement(SolrQueryRequest req) throws IOException {
+    String stmt = req.getParams().get("stmt");
+    // The raw request body; a part of a multipart request has a name
+    ContentStream body = null;
+    Iterable<ContentStream> streams = req.getContentStreams();
+    if (streams != null) {
+      for (ContentStream stream : streams) {
+        if (stream.getName() == null && isStatementBody(stream.getContentType())) {
+          body = stream;
+          break;
+        }
+      }
+    }
+    if (body == null) {
+      return stmt;
+    }
+    String sql = readBody(body, req.getCore().getSolrConfig().getFormUploadLimitKB());
+    if (sql.isBlank()) {
+      return stmt;
+    }
+    if (stmt != null) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST,
+          "Send the SQL statement either as the 'stmt' parameter or as the request body, not both");
+    }
+    return sql;
+  }
+
+  private static boolean isStatementBody(String contentType) {
+    String baseType = UpdateRequestHandler.baseContentType(contentType);
+    return baseType != null && STATEMENT_BODY_CONTENT_TYPES.contains(baseType);
+  }
+
+  private static String readBody(ContentStream body, int limitKB) throws IOException {
+    int limit = (int) Math.min(limitKB * 1024L, Integer.MAX_VALUE - 8);
+    byte[] bytes;
+    try (InputStream in = body.getStream()) {
+      bytes = in.readNBytes(limit + 1);
+    }
+    if (bytes.length > limit) {
+      throw new SolrException(
+          SolrException.ErrorCode.BAD_REQUEST,
+          "SQL statement body exceeds formdataUploadLimitInKB (" + limitKB + ")");
+    }
+    String charset = ContentStreamBase.getCharsetFromContentType(body.getContentType());
+    return new String(
+        bytes, charset == null ? StandardCharsets.UTF_8 : IOUtils.charsetForName(charset));
   }
 
   static Set<String> allowedConnectionParams() {

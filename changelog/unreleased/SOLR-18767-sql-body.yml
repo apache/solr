@@ -1,0 +1,8 @@
+title: The /sql handler accepts the SQL statement as the request body, with content type application/sql or text/plain
+type: added
+authors:
+  - name: Jan Høydahl
+    nick: janhoy
+links:
+  - name: SOLR-18767
+    url: https://issues.apache.org/jira/browse/SOLR-18767
