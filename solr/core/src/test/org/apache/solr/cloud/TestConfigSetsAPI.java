@@ -587,6 +587,41 @@ public class TestConfigSetsAPI extends SolrCloudTestCase {
   }
 
   @Test
+  public void testCleanupWithoutZipDirectoryEntriesV1() throws Exception {
+    testCleanupWithoutZipDirectoryEntries(false);
+  }
+
+  @Test
+  public void testCleanupWithoutZipDirectoryEntriesV2() throws Exception {
+    testCleanupWithoutZipDirectoryEntries(true);
+  }
+
+  private void testCleanupWithoutZipDirectoryEntries(boolean v2) throws Exception {
+    String configsetName = "regular";
+    String configsetSuffix = "testCleanupWithoutZipDirectoryEntries-1-" + v2;
+    uploadConfigSetWithAssertions(configsetName, configsetSuffix, null);
+    List<String> expectedFiles =
+        getConfigSetService().getAllConfigFiles(configsetName + configsetSuffix);
+    assertTrue("Expecting a subdirectory in " + expectedFiles, expectedFiles.contains("xslt/"));
+
+    Path zipFile = createTempFile("configset", "zip");
+    Path directory = SolrTestCaseJ4.getFile("solr/configsets/upload/" + configsetName);
+    try (ZipOutputStream zout = new ZipOutputStream(Files.newOutputStream(zipFile))) {
+      for (String file : expectedFiles) {
+        if (!file.endsWith("/")) {
+          zout.putNextEntry(new ZipEntry(file));
+          Files.copy(directory.resolve(file), zout);
+          zout.closeEntry();
+        }
+      }
+    }
+    assertEquals(
+        0, uploadGivenConfigSet(zipFile, configsetName, configsetSuffix, null, true, true, v2));
+    assertEquals(
+        expectedFiles, getConfigSetService().getAllConfigFiles(configsetName + configsetSuffix));
+  }
+
+  @Test
   public void testOverwriteWithForbiddenFilesV1() throws Exception {
     testOverwriteWithForbiddenFiles(false);
   }
