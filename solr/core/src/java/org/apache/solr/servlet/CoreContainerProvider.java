@@ -46,6 +46,7 @@ import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.NodeConfig;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.core.SolrXmlConfig;
+import org.apache.solr.core.ZkContainer;
 import org.apache.solr.util.StartupLoggingUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -270,8 +271,7 @@ public class CoreContainerProvider implements ServletContextListener {
    */
   private boolean isCloudMode(Properties props) {
     assert null != props; // we should never be called w/o this being initialized
-    return (null != props.getProperty(SolrXmlConfig.ZK_HOST))
-        || EnvUtils.getPropertyAsBool("solr.zookeeper.server.enabled", false);
+    return (null != props.getProperty(SolrXmlConfig.ZK_HOST)) || ZkContainer.isZkServerEnabled();
   }
 
   /**

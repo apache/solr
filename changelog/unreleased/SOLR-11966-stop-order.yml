@@ -1,0 +1,10 @@
+title: >
+  bin/solr stop --all now stops nodes hosting an embedded ZooKeeper last, so the other nodes can
+  still reach ZooKeeper while they shut down.
+type: fixed
+authors:
+  - name: Eric Pugh
+  - name: Jan Høydahl
+links:
+  - name: SOLR-11966
+    url: https://issues.apache.org/jira/browse/SOLR-11966

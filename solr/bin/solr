@@ -483,11 +483,15 @@ function solr_pid_by_ps() {
   ps auxww | grep start\.jar | awk "/\-Dsolr\.port\.listen=$1/"' {print $2}' | sort -r
 }
 
-# extract the value of the -Dsolr.port.listen parameter from a running Solr process
-function solr_port_listen() {
-  SOLR_PID="$1"
-  SOLR_PROC=$(ps -fww -p "$SOLR_PID" | grep start\.jar | grep solr\.port\.listen)
-  IFS=' ' read -a proc_args <<< "$SOLR_PROC"
+# print the command line of a running Solr process, or nothing if the pid is not a Solr node
+function solr_proc_cmdline() {
+  ps -fww -p "$1" | grep start\.jar | grep solr\.port\.listen
+}
+
+# extract the value of the -Dsolr.port.listen parameter from a Solr process command line
+function solr_port_from_cmdline() {
+  local solr_port=""
+  IFS=' ' read -a proc_args <<< "$1"
   for arg in "${proc_args[@]}"
     do
       IFS='=' read -a pair <<< "$arg"
@@ -497,6 +501,11 @@ function solr_port_listen() {
       fi
     done
   echo "$solr_port"
+}
+
+# extract the value of the -Dsolr.port.listen parameter from a running Solr process
+function solr_port_listen() {
+  solr_port_from_cmdline "$(solr_proc_cmdline "$1")"
 } # end solr_port_listen func
 
 # run a Solr command-line tool using the SolrCLI class;
@@ -600,6 +609,15 @@ function stop_solr() {
     exit 1
   fi
 } # end stop_solr
+
+# stop the node recorded in a pid file (args: pidfile, pid, port), then remove the pid file
+function stop_pidfile() {
+  if [ "$3" != "" ]; then
+    stop_solr "$SOLR_SERVER_DIR" "$3" "$STOP_KEY" "$2"
+    none_stopped=false
+  fi
+  rm -f "$1"
+}
 
 if [ $# -eq 1 ]; then
   case $1 in
@@ -977,16 +995,23 @@ fi
 if [[ "$SCRIPT_CMD" == "stop" ]]; then
   if $stop_all; then
     none_stopped=true
-    # Read from a process substitution, not a pipeline, so none_stopped survives the loop
-    while read -r PIDF; do
+    # Stop embedded-ZooKeeper hosts last, so other local nodes can still reach ZooKeeper
+    # while they shut down.
+    zookeeper_pidfiles=()
+    while IFS= read -r PIDF; do
       NEXT_PID=$(cat "$PIDF")
-      port=$(solr_port_listen "$NEXT_PID")
-      if [ "$port" != "" ]; then
-        stop_solr "$SOLR_SERVER_DIR" "$port" "$STOP_KEY" "$NEXT_PID"
-        none_stopped=false
+      cmdline=$(solr_proc_cmdline "$NEXT_PID")
+      port=$(solr_port_from_cmdline "$cmdline")
+      if [[ "$cmdline" == *-Dsolr.zookeeper.server.enabled=true* ]]; then
+        zookeeper_pidfiles+=("$PIDF")
+      else
+        stop_pidfile "$PIDF" "$NEXT_PID" "$port"
       fi
-      rm -f "$PIDF"
     done < <(find "$SOLR_PID_DIR" -name "solr-*.pid" -type f)
+    for PIDF in "${zookeeper_pidfiles[@]}"; do
+      NEXT_PID=$(cat "$PIDF")
+      stop_pidfile "$PIDF" "$NEXT_PID" "$(solr_port_listen "$NEXT_PID")"
+    done
     if $none_stopped; then
       echo -e "\nNo Solr nodes found to stop.\n"
     fi

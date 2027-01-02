@@ -23,8 +23,10 @@ import static org.apache.solr.cats.EnabledOnShell.CMD;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.solr.cats.EnabledOnShell;
 import org.apache.solr.cats.exec.CommandResult;
+import org.apache.solr.cats.session.CatsCliHelpers;
 import org.junit.Test;
 
 /**
@@ -60,6 +62,46 @@ public class StartSolrTest extends SolrCatsTestCase {
     // The refutation above would hold even if nothing had been stopped at all.
     run("solr assert --not-started http://localhost:${SOLR_PORT} --timeout 5000");
     run("solr assert --not-started http://localhost:${SOLR2_PORT} --timeout 5000");
+  }
+
+  @Test
+  public void solr11966StopZooKeeperHostsAfterOtherSolrCloudNodes() {
+    // Custom roles on the embedded-ZooKeeper node must survive alongside zookeeper:on.
+    run("solr start --jvm-opts \"-Dsolr.node.roles=data:off,overseer:preferred\"");
+    run("solr start -p ${SOLR2_PORT} -z localhost:${ZK_PORT}");
+
+    awaitZooKeeperRole(ports().solr(), "on")
+        .assertContains("\"data\":\"off\"")
+        .assertContains("\"overseer\":\"preferred\"");
+    awaitZooKeeperRole(ports().solr2(), "off");
+
+    env("SOLR_STOP_WAIT", "30");
+    CommandResult stopped = run("solr stop --all").assertNotContains("forcefully killing");
+    // The node hosting the embedded ZooKeeper must be stopped after the node that depends on it.
+    String stopLine =
+        BASH.equals(cli.shell().id())
+            ? "Sending stop command.*port "
+            : "Stopping Solr process \\d+ running on port ";
+    stopped.assertMatches(stopLine + "${SOLR2_PORT}\\b.*" + stopLine + "${SOLR_PORT}\\b");
+
+    run("solr assert --not-started http://localhost:${SOLR_PORT} --timeout 5000");
+    run("solr assert --not-started http://localhost:${SOLR2_PORT} --timeout 5000");
+  }
+
+  /** Waits until the node on {@code port} reports the given {@code zookeeper} role. */
+  private CatsCliHelpers.HttpResult awaitZooKeeperRole(int port, String role) {
+    String path = "/api/cluster/node-roles/node/localhost:" + port + "_solr?indent=false";
+    String expected = "\"zookeeper\":\"" + role + "\"";
+    AtomicReference<CatsCliHelpers.HttpResult> last = new AtomicReference<>();
+    awaitOrFail(
+        "node on port " + port + " to report " + expected,
+        Duration.ofSeconds(30),
+        Duration.ofSeconds(1),
+        () -> {
+          last.set(http(port, path));
+          return last.get().status() == 200 && last.get().body().contains(expected);
+        });
+    return last.get();
   }
 
   @Test
