@@ -144,6 +144,9 @@ public class ZkShardTerms implements AutoCloseable {
       throw new SolrServerException(
           "Cannot replace highest term cores when collection is not in read-only mode");
     }
+    // A stale local view can make setHighestTerms() look like a no-op, which skips the versioned
+    // write that would otherwise detect the staleness, so start from the current ZK state.
+    refreshTerms();
     mutate(terms -> terms.setHighestTerms(mostUpToDateCores));
   }
 

@@ -257,8 +257,7 @@ class RequiredValidator extends Validator<List<String>> {
   }
 
   boolean validate(Object o, List<String> errs, Set<String> requiredProps) {
-    if (o instanceof Map) {
-      Set<?> fnames = ((Map<?, ?>) o).keySet();
+    if (o instanceof Map<?, ?> map) {
       for (String requiredProp : requiredProps) {
         if (requiredProp.contains(".")) {
           if (requiredProp.endsWith(".")) {
@@ -269,11 +268,11 @@ class RequiredValidator extends Validator<List<String>> {
             return false;
           }
           String subprop = requiredProp.substring(requiredProp.indexOf('.') + 1);
-          if (!validate(((Map) o).get(requiredProp), errs, Set.of(subprop))) {
+          if (!validate(map.get(requiredProp), errs, Set.of(subprop))) {
             return false;
           }
         } else {
-          if (!fnames.contains(requiredProp)) {
+          if (map.get(requiredProp) == null) {
             errs.add(
                 "Missing required attribute '"
                     + requiredProp
@@ -312,7 +311,8 @@ class PropertiesValidator extends Validator<Map<String, Map<?, ?>>> {
       for (Map.Entry<?, ?> entry : map.entrySet()) {
         Object key = entry.getKey();
         JsonSchemaValidator jsonSchema = jsonSchemas.get(key.toString());
-        if (jsonSchema == null && !additionalProperties) {
+        // An unknown property that is null is accepted: clients may send unset fields as null
+        if (jsonSchema == null && !additionalProperties && entry.getValue() != null) {
           errs.add("Unknown field '" + key + "' in object : " + Utils.toJSONString(o));
           return false;
         }

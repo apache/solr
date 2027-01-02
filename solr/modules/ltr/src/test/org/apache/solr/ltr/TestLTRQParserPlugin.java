@@ -179,7 +179,7 @@ public class TestLTRQParserPlugin extends TestRerankBase {
   }
 
   @Test
-  public void ltr_expensiveFeatureRescoringAndPartialResultsNotTolerated_shouldRaiseException()
+  public void ltr_expensiveFeatureRescoringAndPartialResultsNotTolerated_shouldOmitResults()
       throws Exception {
     /* One SolrFeature is defined: {!func}sleep(1000,999)
      * It simulates a slow feature extraction, sleeping for 1000ms and returning 999 as a score when finished
@@ -194,9 +194,13 @@ public class TestLTRQParserPlugin extends TestRerankBase {
     query.add("fv", "true");
     query.add("rq", "{!ltr model=slowModel reRankDocs=3}");
 
+    // partialResults=false: a 200 with no documents, not an error
     assertJQ(
         "/query" + query.toQueryString(),
-        "/error/msg=='///regex:.*Limits exceeded\\!.*Learning To Rank rescoring.*///'");
+        "/responseHeader/status==0",
+        "/responseHeader/partialResults=='omitted'",
+        "/responseHeader/partialResultsDetails=='///regex:.*Limits exceeded\\!.*Learning To Rank rescoring.*///'",
+        "/response/numFound==0");
   }
 
   @Test

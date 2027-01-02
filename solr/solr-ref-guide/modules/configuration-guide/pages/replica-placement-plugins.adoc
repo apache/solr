@@ -174,7 +174,7 @@ The plugin will assume that the secondary collection replicas are already in pla
 +
 See the section <<withCollection constraint>> below.
 
-`withCollectionShards`::
+[[with-collection-shards]]`withCollectionShards`::
 +
 [%autowidth,frame=none]
 |===

@@ -41,18 +41,16 @@ final class Floats {
   }
 
   static SolrGen<Float> fromZeroToOne() {
-    return (SolrGen<Float>)
-        SolrGenerate.range(0, 1 << 24).map(i -> i / (float) (1 << 24), Float.class);
+    return SolrGenerate.range(0, 1 << 24).map(i -> i / (float) (1 << 24), Float.class);
   }
 
   static SolrGen<Float> between(float min, float max) {
     checkArguments(min <= max, "Cannot have the maximum (%s) smaller than the min (%s)", max, min);
     float adjustedMax = max - min;
-    return (SolrGen<Float>) fromZeroToOne().map(f -> (f * adjustedMax) + min, Float.class);
+    return fromZeroToOne().map(f -> (f * adjustedMax) + min, Float.class);
   }
 
   private static SolrGen<Float> range(int startInclusive, int endInclusive) {
-    return (SolrGen<Float>)
-        SolrGenerate.range(startInclusive, endInclusive).map(Float::intBitsToFloat, Float.class);
+    return SolrGenerate.range(startInclusive, endInclusive).map(Float::intBitsToFloat, Float.class);
   }
 }

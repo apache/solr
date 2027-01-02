@@ -1,0 +1,11 @@
+title: >-
+  The [child] transformer takes sort and start parameters to order and page the matched child
+  documents of each result. A childFilter with cache=false is now matched only within the returned
+  documents' children instead of over the whole index, and works with the path syntax.
+type: added
+authors:
+  - name: Dmitrii Tikhonov
+    nick: squallsama
+links:
+  - name: SOLR-12937
+    url: https://issues.apache.org/jira/browse/SOLR-12937

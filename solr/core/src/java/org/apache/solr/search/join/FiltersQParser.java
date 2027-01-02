@@ -48,7 +48,7 @@ public class FiltersQParser extends QParser {
   @Override
   public Query parse() throws SyntaxError {
     BooleanQuery query = parseImpl();
-    return !query.clauses().isEmpty() ? query : new MatchAllDocsQuery();
+    return !query.clauses().isEmpty() ? query : MatchAllDocsQuery.INSTANCE;
   }
 
   /** Parses the subQuery, applying filters and exclusions. Caller must check if empty. */

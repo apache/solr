@@ -25,7 +25,72 @@ This page highlights the most important changes including new features and chang
 Before starting an upgrade to this version of Solr, please be sure to review all information about changes from the version you are currently on up to this one, to include the minor version number changes as well.
 For example, if you are currently using Solr 10.1, you should review changes made in all subsequent 10.x releases in addition to the 11.0-specific changes on this page.
 
+== API Changes
+
+=== V2 APIs reject unknown properties
+
+Most v2 requests now fail with status 400 if their JSON body has a property that Solr doesn't know, such as a misspelled one.
+Before, most v2 APIs ignored the property and returned success.
+Unknown properties that are null are still ignored, with the exceptions described in the xref:major-changes-in-solr-10.adoc[Solr 10 upgrade notes].
+See xref:configuration-guide:v2-api.adoc#unknown-properties[Unknown Properties] for the requests that are not affected.
+
+Before upgrading, check that your scripts and clients don't send properties that Solr ignored.
+This includes properties that Solr 10 knew and Solr 11 has removed.
+For example, a v2 request to back up a collection now fails if it sets `incremental` or `snapshotName`.
+
+A v2 request whose body is not valid JSON, or has a value of the wrong type, now fails with status 400 as well.
+Before, most v2 APIs returned status 500.
+
+==== Cluster plugins and packages
+
+The same rules apply to the commands of cluster plugins and packages that use `@EndPoint` and read their payload into a class.
+If a request has several such commands and one of them is not valid, none of them are executed.
+
+A payload class that accepts other properties than the ones it declares must say so, with one of these Jackson annotations:
+
+* `@JsonIgnoreProperties("name")` on the class, for properties that the plugin reads from the raw command data;
+* `@JsonIgnoreProperties(ignoreUnknown = true)` on the class, to ignore all unknown properties;
+* `@JsonAnySetter` on a method, to collect them.
+
+A payload of type `Map` accepts any property, as before.
+The specification of a command, as `_introspect` returns it, now has `additionalProperties: true` only for payloads that accept other properties.
+
+=== V2 alias and collection snapshot responses
+
+`GET /api/aliases` now returns an object for each alias, containing its `name`, a `collections` array, and a `properties` map.
+The separate top-level `properties` map has been removed from this v2 response.
+See xref:deployment-guide:alias-management.adoc#listaliases[LISTALIASES] for examples of both API versions.
+
+V2 collection snapshot creation responses now include `collection` and `followAliases` consistently in JSON, XML, and Javabin.
+The v2 snapshot APIs return HTTP 404 for missing collections, and v2 snapshot deletion also returns HTTP 404 for a missing snapshot.
+The v1 response formats and error codes are unchanged.
+See xref:deployment-guide:collection-management.adoc#createsnapshot[collection snapshots] for examples.
+
+[[collections-api-success-failure]]
+=== Collections API: one `success` and one `failure` entry per response
+
+Commands that act on several replicas reported the outcome of each replica under its own `success` or `failure` key, so the response could contain the same key several times.
+The top-level response is a JSON object, so these appeared as duplicate properties, which JSON parsers reduce to one entry; `REQUESTSTATUS`, which copies the stored entries into a map, kept the last one, and SolrJ's `CollectionAdminResponse.getErrorMessages()` returned the first.
+These commands now merge all outcomes into a single `success` object and a single `failure` object, the shape that `CREATE`, `ADDREPLICA` and `CREATESHARD` always used.
+Affected: `DELETESHARD`, `DELETEREPLICA` with `count`, `REPLACENODE`, `DELETENODE`, `MIGRATE_REPLICAS`, `BALANCE_REPLICAS`.
+The internal `MAINTAINROUTEDALIAS` command likewise reports the collections it created under one `create` object keyed by collection name.
+
+Inside `success` and `failure`, every sub-request now has its own key of the form `node/core/action`, for example `127.0.1.1:8983_solr/films_shard1_replica_n2/CREATE`.
+Previously the key was the node name, or `node/replica`, which repeated when a command sent several requests to the same node or core (for example `SPLITSHARD`), so the object held duplicate keys and parsers kept only one of them.
+Clients that parsed these keys to find the node should take the part before the first `/`.
+
 == Removed Features
+
+=== Ping Request Handler and SolrJ Ping APIs
+
+`PingRequestHandler` and its `/admin/ping` endpoint, deprecated in Solr 10.1, have been removed.
+Remove any explicit `PingRequestHandler` declarations from `solrconfig.xml` before upgrading; otherwise the core cannot load the removed class.
+Update monitoring probes to use `/api/node/health` (V2) or `/solr/admin/info/health` (V1) for node health.
+These endpoints do not execute a query; use a query request when you need to verify that a core or collection can serve searches.
+See xref:deployment-guide:healthcheck.adoc[] for the available health checks.
+
+`SolrPing`, `SolrPingResponse`, and both `SolrClient.ping()` overloads have also been removed.
+SolrJ applications should use `HealthCheckRequest` for node health or `QueryRequest` for a query check.
 
 === Overseer Roles API
 
@@ -43,6 +108,12 @@ A node started this way asks the Overseer to re-run its node prioritization, so 
 Note that node roles are fixed for the lifetime of a node: unlike `ADDROLE`, they cannot be changed on a running node.
 
 == SolrJ
+
+=== CollectionAdminResponse sub-request accessors return Map
+
+`CollectionAdminResponse.getCollectionStatus()` returns `Map<String, NamedList<Object>>` and `getErrorMessages()` returns `Map<String, Object>` instead of `NamedList`, matching the `success` and `failure` objects described under <<collections-api-success-failure,API Changes>>.
+Both are keyed by `node/core/action`.
+`getCollectionCoresStatus()` is unchanged; `getCollectionNodesStatus()` keeps its signature and uses the same `node/core/action` keys.
 
 === NamedList is a sealed class
 
@@ -62,3 +133,34 @@ Plugins that use them, for example custom request handlers or update processors,
 SolrJ clients write request content with `RequestWriter.ContentWriter` instead.
 
 The unused `ContentStreamBase.create(RequestWriter, SolrRequest)` and `ContentStreamBase.setSize(Long)` methods have been removed.
+
+== Response Format
+
+=== Some response sections are JSON objects regardless of json.nl
+
+Solr builds many response sections as a `NamedList`, which the JSON response writer renders according to the `json.nl` parameter (by default as a flat array of alternating names and values).
+Sections whose names never repeat are now built as a `SimpleOrderedMap` instead, which the JSON writer always renders as a JSON object, exactly as `json.nl=map` did before.
+Clients that read these sections with the default `json.nl=flat` (or with `arrarr` / `arrmap`) must now read a JSON object; clients using `json.nl=map` or XML see the same response shape.
+SolrJ's javabin decoder now returns `SimpleOrderedMap` instances for these sections instead of plain `NamedList` instances.
+Existing casts to `NamedList` remain valid, but code that depends on the concrete type or map behavior must account for the change.
+The affected sections are:
+
+* `OVERSEERSTATUS`: `overseer_operations` and `collection_operations` are objects keyed by operation.
+* `LISTSNAPSHOTS` (v1 Collections API): `snapshots` is an object keyed by snapshot name, and each snapshot and its `replicas` entry are objects.
+* `DELETEBACKUP` with `purgeUnused`: the `deleted` summary (`numBackupIds`, `numShardBackupIds`, `numIndexFiles`) is an object.
+* `INSTALLSHARDDATA`: the entry reported for a replica that is recovering from its leader after a failed install (`explanation`, `failure`) is an object.
+* Replication handler `deletebackup` (named snapshot): the command's details (`startTime`, `snapshotName`, `status`, `endTime`) are an object.
+
+Sections designed around repeated or user-controlled keys, such as the `success` and `failure` lists of Collections API responses, classic facet counts, the terms component, spellcheck, term vectors and `sort_values`, are unchanged and still follow `json.nl`.
+
+== Update Request Processors
+
+=== TextProfileSignature tie-breaking
+
+`TextProfileSignature` now breaks ties between tokens that share the same quantized frequency by comparing the token strings.
+That makes the signature stable across internal `HashMap` rehashes (SOLR-18200).
+
+For profiles whose tied tokens previously appeared in a different order, the signature value can change.
+Documents already in the index keep their old signatures, so `overwriteDupes` may no longer match them on a later add.
+If the signature field is also the unique key, a later add can get a different document ID.
+Rebuild or reindex if you rely on matching existing `TextProfileSignature` values.

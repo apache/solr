@@ -63,12 +63,9 @@ V2 API::
 ====
 [source,bash]
 ----
-curl 'http://localhost:8983/api/collections/{collectionName}/shards' -H 'Content-Type: application/json' -d '
+curl 'http://localhost:8983/api/collections/{collectionName}/shards/shard1/split' -H 'Content-Type: application/json' -d '
   {
-    "split": {
-      "shard": "shard1",
-      "async": "1000"
-    }
+    "async": "1000"
   }
 '
 ----

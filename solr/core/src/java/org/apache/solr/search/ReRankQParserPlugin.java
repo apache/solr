@@ -46,7 +46,6 @@ import org.slf4j.LoggerFactory;
 public class ReRankQParserPlugin extends QParserPlugin {
 
   public static final String NAME = "rerank";
-  private static Query defaultQuery = new MatchAllDocsQuery();
 
   public static final String RERANK_QUERY = "reRankQuery";
 
@@ -262,7 +261,7 @@ public class ReRankQParserPlugin extends QParserPlugin {
         ReRankScaler reRankScaler,
         boolean explainResults) {
       super(
-          defaultQuery,
+          MatchAllDocsQuery.INSTANCE,
           reRankDocs,
           createRescorer(reRankQuery, reRankWeight, reRankOperator),
           reRankScaler,

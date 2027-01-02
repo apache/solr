@@ -403,7 +403,8 @@ public abstract class AbstractSpatialFieldType<T extends SpatialStrategy> extend
       return strategy.makeQuery(spatialArgs); // assumed constant scoring
     }
 
-    FunctionScoreQuery functionQuery = new FunctionScoreQuery(new MatchAllDocsQuery(), valueSource);
+    FunctionScoreQuery functionQuery =
+        new FunctionScoreQuery(MatchAllDocsQuery.INSTANCE, valueSource);
 
     if (localParams != null && !localParams.getBool(FILTER_PARAM, true)) return functionQuery;
 

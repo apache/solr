@@ -19,6 +19,7 @@ package org.apache.solr.jersey;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonGenerator;
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializerProvider;
@@ -27,6 +28,7 @@ import com.fasterxml.jackson.databind.ser.std.StdSerializer;
 import jakarta.ws.rs.ext.ContextResolver;
 import jakarta.ws.rs.ext.Provider;
 import java.io.IOException;
+import java.util.Date;
 import java.util.Map;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
@@ -51,11 +53,13 @@ public class SolrJacksonMapper implements ContextResolver<ObjectMapper> {
     final SimpleModule customTypeModule = new SimpleModule();
     customTypeModule.addSerializer(new NamedListSerializer(NamedList.class));
     customTypeModule.addSerializer(new SimpleOrderedMapSerializer(SimpleOrderedMap.class));
+    customTypeModule.addSerializer(new DateSerializer());
 
     return new ObjectMapper()
         // TODO Should failOnUnknown=false be made available on a "permissive" object mapper instead
         // of the "main" one?
         .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+        .configure(JsonParser.Feature.ALLOW_COMMENTS, true)
         .setSerializationInclusion(JsonInclude.Include.NON_NULL)
         .registerModule(customTypeModule);
   }
@@ -107,6 +111,23 @@ public class SolrJacksonMapper implements ContextResolver<ObjectMapper> {
         }
       }
       gen.writeEndObject();
+    }
+  }
+
+  /**
+   * Writes {@link Date} values as ISO-8601 UTC strings (e.g. {@code 2026-01-02T03:04:05.678Z}),
+   * matching the format Solr's own response writers use.
+   */
+  public static class DateSerializer extends StdSerializer<Date> {
+
+    public DateSerializer() {
+      super(Date.class);
+    }
+
+    @Override
+    public void serialize(Date value, JsonGenerator gen, SerializerProvider provider)
+        throws IOException {
+      gen.writeString(value.toInstant().toString());
     }
   }
 }

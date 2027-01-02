@@ -37,9 +37,9 @@ import org.apache.solr.schema.SchemaField;
 /** Utility methods for comparing managed index schemas */
 public class ManagedSchemaDiff {
 
-  private static final String UPDATED_KEY_STRING = "updated";
-  private static final String ADDED_KEY_STRING = "added";
-  private static final String REMOVED_KEY_STRING = "removed";
+  static final String UPDATED_KEY_STRING = "updated";
+  static final String ADDED_KEY_STRING = "added";
+  static final String REMOVED_KEY_STRING = "removed";
 
   private static final String FIELDS_KEY_STRING = "fields";
   private static final String FIELD_TYPES_KEY_STRING = "fieldTypes";
@@ -221,19 +221,20 @@ public class ManagedSchemaDiff {
       SimpleOrderedMap<Object> simpleOrderedMap1, SimpleOrderedMap<Object> simpleOrderedMap2) {
     Map<String, Object> map1 = Utils.convertToMap(simpleOrderedMap1, new HashMap<>());
     Map<String, Object> map2 = Utils.convertToMap(simpleOrderedMap2, new HashMap<>());
-    Map<String, MapDifference.ValueDifference<Object>> mapDiff =
-        Maps.difference(map1, map2).entriesDiffering();
-    if (mapDiff.isEmpty()) {
+    MapDifference<String, Object> difference = Maps.difference(map1, map2);
+    if (difference.areEqual()) {
       return List.of();
     }
-    Map<String, Object> leftMapDiff =
-        mapDiff.entrySet().stream()
-            .map(entry -> Map.entry(entry.getKey(), entry.getValue().leftValue()))
-            .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
-    Map<String, Object> rightMapDiff =
-        mapDiff.entrySet().stream()
-            .map(entry -> Map.entry(entry.getKey(), entry.getValue().rightValue()))
-            .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+    // properties only one side has, e.g. "analyzer" replacing "indexAnalyzer" and "queryAnalyzer"
+    Map<String, Object> leftMapDiff = new HashMap<>(difference.entriesOnlyOnLeft());
+    Map<String, Object> rightMapDiff = new HashMap<>(difference.entriesOnlyOnRight());
+    difference
+        .entriesDiffering()
+        .forEach(
+            (key, values) -> {
+              leftMapDiff.put(key, values.leftValue());
+              rightMapDiff.put(key, values.rightValue());
+            });
     return Arrays.asList(leftMapDiff, rightMapDiff);
   }
 

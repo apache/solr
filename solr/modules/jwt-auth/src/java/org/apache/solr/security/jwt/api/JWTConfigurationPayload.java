@@ -65,6 +65,8 @@ public class JWTConfigurationPayload implements ReflectMapWriter {
   @JsonProperty public String aud;
   @JsonProperty public String wellKnownUrl;
   @JsonProperty public String authorizationEndpoint;
+  @JsonProperty public String tokenEndpoint;
+  @JsonProperty public String authorizationFlow;
   @JsonProperty public String clientId;
 
   public static class Issuer implements ReflectMapWriter {
@@ -83,5 +85,9 @@ public class JWTConfigurationPayload implements ReflectMapWriter {
     @JsonProperty public String aud;
 
     @JsonProperty public String authorizationEndpoint;
+
+    @JsonProperty public String tokenEndpoint;
+
+    @JsonProperty public String authorizationFlow;
   }
 }

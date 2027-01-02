@@ -18,6 +18,7 @@
 package org.apache.solr.jersey;
 
 import static org.apache.solr.client.solrj.response.JavaBinResponseParser.JAVABIN_CONTENT_TYPE_V2;
+import static org.apache.solr.jersey.RequestContextKeys.SOLR_PARAMS;
 import static org.apache.solr.jersey.RequestContextKeys.SOLR_QUERY_REQUEST;
 import static org.apache.solr.jersey.RequestContextKeys.SOLR_QUERY_RESPONSE;
 import static org.apache.solr.response.QueryResponseWriter.CONTENT_TYPE_TEXT_UTF8;
@@ -34,8 +35,10 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Type;
+import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.handler.api.V2ApiUtils;
 import org.apache.solr.request.SolrQueryRequest;
+import org.apache.solr.request.SolrQueryRequestBase;
 import org.apache.solr.response.CSVResponseWriter;
 import org.apache.solr.response.JavaBinResponseWriter;
 import org.apache.solr.response.PrometheusResponseWriter;
@@ -43,11 +46,25 @@ import org.apache.solr.response.QueryResponseWriter;
 import org.apache.solr.response.RawResponseWriter;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.response.XMLResponseWriter;
+import org.glassfish.jersey.jackson.internal.jackson.jaxrs.json.JacksonJsonProvider;
 
 /**
  * A collection of thin Jersey shims around Solr's existing {@link QueryResponseWriter} interface
  */
 public class MessageBodyWriters {
+
+  /**
+   * Writes JSON responses. It reads no request bodies, which leaves those to {@link
+   * MessageBodyReaders.CachingJsonMessageBodyReader}: unlike this one, that reader rejects unknown
+   * properties.
+   */
+  public static class JsonMessageBodyWriter extends JacksonJsonProvider {
+    @Override
+    public boolean isReadable(
+        Class<?> type, Type genericType, Annotation[] annotations, MediaType mediaType) {
+      return false;
+    }
+  }
 
   // Jersey has a default MessageBodyWriter for JSON so we don't need to declare one here
   // Which other response-writer formats are worth carrying forward into v2?
@@ -164,8 +181,14 @@ public class MessageBodyWriters {
         throws IOException, WebApplicationException {
       final ContainerRequestContext requestContext =
           resourceContext.getResource(ContainerRequestContext.class);
-      final SolrQueryRequest solrQueryRequest =
+      final SolrQueryRequest existingRequest =
           (SolrQueryRequest) requestContext.getProperty(SOLR_QUERY_REQUEST);
+      // Collection-scoped requests served by a non-hosting node have no SolrQueryRequest
+      final SolrQueryRequest solrQueryRequest =
+          existingRequest != null
+              ? existingRequest
+              : new SolrQueryRequestBase(
+                  null, (SolrParams) requestContext.getProperty(SOLR_PARAMS));
       final SolrQueryResponse solrQueryResponse =
           (SolrQueryResponse) requestContext.getProperty(SOLR_QUERY_RESPONSE);
 

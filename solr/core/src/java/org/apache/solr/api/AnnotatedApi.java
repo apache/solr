@@ -17,6 +17,7 @@
 
 package org.apache.solr.api;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -42,6 +43,7 @@ import org.apache.solr.common.util.CommandOperation;
 import org.apache.solr.common.util.JsonSchemaCreator;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.common.util.ValidatingJsonMap;
+import org.apache.solr.jersey.UnknownPropertyHandler;
 import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.security.AuthorizationContext;
@@ -63,7 +65,8 @@ public class AnnotatedApi extends Api implements PermissionNameProvider, Closeab
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
   private static final ObjectMapper mapper =
       SolrJacksonAnnotationInspector.createObjectMapper()
-          .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+          .addHandler(new UnknownPropertyHandler())
+          .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
           .disable(MapperFeature.AUTO_DETECT_FIELDS);
 
   public static final String ERR = "Error executing commands :";
@@ -188,7 +191,7 @@ public class AnnotatedApi extends Api implements PermissionNameProvider, Closeab
   @Override
   public void call(SolrQueryRequest req, SolrQueryResponse rsp) {
     if (singletonCommand != null) {
-      singletonCommand.invoke(req, rsp, null);
+      singletonCommand.invoke(req, rsp, null, null);
       return;
     }
 
@@ -212,9 +215,16 @@ public class AnnotatedApi extends Api implements PermissionNameProvider, Closeab
       }
     }
 
+    // Read all payloads first, so that an invalid one is rejected before any command runs
+    final List<Object> payloads = new ArrayList<>(cmds.size());
     for (CommandOperation cmd : cmds) {
+      payloads.add(commands.get(cmd.name).readPayload(cmd));
+    }
+
+    for (int i = 0; i < cmds.size(); i++) {
+      final CommandOperation cmd = cmds.get(i);
       TraceUtils.ifNotNoop(req.getSpan(), (span) -> span.addEvent("Command: " + cmd.name));
-      commands.get(cmd.name).invoke(req, rsp, cmd);
+      commands.get(cmd.name).invoke(req, rsp, cmd, payloads.get(i));
     }
 
     List<Map<String, Object>> errs = CommandOperation.captureErrors(cmds);
@@ -279,49 +289,74 @@ public class AnnotatedApi extends Api implements PermissionNameProvider, Closeab
       }
     }
 
-    void invoke(SolrQueryRequest req, SolrQueryResponse rsp, CommandOperation cmd) {
-      Object original = null;
+    /** Converts the data of a command to the type that its method expects. */
+    Object readPayload(CommandOperation cmd) {
+      final Object data = cmd.getCommandData();
+      if (parameterClass == null || parameterClass == Void.class) {
+        return data;
+      }
+      if (data == null) {
+        throw new SolrException(
+            SolrException.ErrorCode.BAD_REQUEST,
+            "Command '" + cmd.name + "' requires a non-null payload");
+      }
+      // Only a single Map parameter gets the original parsed map, including its numeric types.
+      final boolean asParsed = paramsCount == 1 && parameterClass == Map.class;
+      if (asParsed || (!(data instanceof Map) && parameterClass.isInstance(data))) {
+        return data;
+      }
       try {
-        Object o = null;
-        String commandName = null;
-        if (paramsCount == 1) {
-          if (cmd == null) {
-            if (parameterClass != null) {
-              try {
-                ContentStream stream = req.getContentStreams().iterator().next();
-                o = mapper.readValue(stream.getStream(), parameterClass);
-              } catch (IOException e) {
-                throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "invalid payload", e);
-              }
-            }
-          } else {
-            commandName = cmd.name;
-            original = cmd.getCommandData();
-            o = original;
-            if (o instanceof Map && parameterClass != null && parameterClass != Map.class) {
-              o = mapper.readValue(Utils.toJSONString(o), parameterClass);
-            }
-          }
-          PayloadObj<Object> payloadObj = new PayloadObj<>(commandName, original, o, req, rsp);
-          cmd = payloadObj;
-          method.invoke(obj, payloadObj);
-          checkForErrorInPayload(cmd);
-        } else if (paramsCount == 2) {
+        return mapper.readValue(Utils.toJSONString(data), parameterClass);
+      } catch (JsonProcessingException e) {
+        throw UnknownPropertyHandler.toSolrException(e, "'" + cmd.name + "'");
+      }
+    }
+
+    /** Reads the request body as the payload, for a method that doesn't implement a command. */
+    private Object readBody(SolrQueryRequest req) {
+      final Iterable<ContentStream> streams = req.getContentStreams();
+      if (parameterClass == null || streams == null || !streams.iterator().hasNext()) {
+        return null;
+      }
+      try {
+        return mapper.readValue(streams.iterator().next().getStream(), parameterClass);
+      } catch (JsonProcessingException e) {
+        throw UnknownPropertyHandler.toSolrException(e, "the request body");
+      } catch (IOException e) {
+        throw new SolrException(SolrException.ErrorCode.BAD_REQUEST, "invalid payload", e);
+      }
+    }
+
+    /**
+     * @param cmd the command, or null if the request body is the payload itself
+     * @param payload the result of {@link #readPayload}, or null if {@code cmd} is null
+     */
+    void invoke(SolrQueryRequest req, SolrQueryResponse rsp, CommandOperation cmd, Object payload) {
+      // Read outside the try block: an invalid request body is not an error to log
+      final Object o = cmd == null && paramsCount != 2 ? readBody(req) : payload;
+      try {
+        if (paramsCount == 2) {
           method.invoke(obj, req, rsp);
+          return;
+        }
+        final PayloadObj<Object> payloadObj =
+            new PayloadObj<>(
+                cmd == null ? null : cmd.name,
+                cmd == null ? null : cmd.getCommandData(),
+                o,
+                req,
+                rsp);
+        if (paramsCount == 1) {
+          method.invoke(obj, payloadObj);
+          checkForErrorInPayload(payloadObj);
+        } else if (isWrappedInPayloadObj) {
+          method.invoke(obj, req, rsp, payloadObj);
+          checkForErrorInPayload(payloadObj);
         } else {
-          o = cmd.getCommandData();
-          if (o instanceof Map && parameterClass != null) {
-            o = mapper.readValue(Utils.toJSONString(o), parameterClass);
+          method.invoke(obj, req, rsp, o);
+          if (cmd != null) {
+            checkForErrorInPayload(cmd);
           }
-          if (isWrappedInPayloadObj) {
-            PayloadObj<Object> payloadObj =
-                new PayloadObj<>(cmd.name, cmd.getCommandData(), o, req, rsp);
-            cmd = payloadObj;
-            method.invoke(obj, req, rsp, payloadObj);
-          } else {
-            method.invoke(obj, req, rsp, o);
-          }
-          checkForErrorInPayload(cmd);
         }
       } catch (RuntimeException se) {
         log.error("Error executing command  ", se);

@@ -52,24 +52,20 @@ public class CatchAllExceptionMapperTest extends SolrTestCaseJ4 {
 
   @Test
   public void testHideStackTraceIsRespectedForCorelessV2Endpoints() throws Exception {
-    // Sending a single object instead of the required List<LogLevelChange> triggers a
-    // MismatchedInputException through CatchAllExceptionMapper on a coreless node-level endpoint.
+    // A null in place of a LogLevelChange triggers a NullPointerException, which goes through
+    // CatchAllExceptionMapper on a coreless node-level endpoint.
     final String url = solrTestRule.getJetty().getBaseURLV2().toString() + "/node/logging/levels";
     var httpClient = solrTestRule.getJetty().getSolrClient().getHttpClient();
     var response =
         httpClient
             .newRequest(url)
             .method("PUT")
-            .body(
-                new StringRequestContent(
-                    "application/json",
-                    "{\"logger\": \"org.apache.solr\", \"level\": \"DEBUG\"}",
-                    StandardCharsets.UTF_8))
+            .body(new StringRequestContent("application/json", "[null]", StandardCharsets.UTF_8))
             .send();
 
     String body = response.getContentAsString();
     assertEquals(500, response.getStatus());
-    assertTrue(body.contains("MismatchedInputException"));
+    assertTrue(body.contains("NullPointerException"));
     assertFalse(body.contains("\"trace\""));
   }
 }

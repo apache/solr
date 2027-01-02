@@ -1,0 +1,10 @@
+title: >
+  The v2 Schema API now honours `includeDynamic=true` when reading a single field and ignores `fl`
+  when a field or dynamic field name is supplied in the path. Both v1 and v2 warn when the name
+  contains a comma or whitespace.
+type: fixed
+authors:
+  - name: Andrzej Białecki
+links:
+  - name: SOLR-18778
+    url: https://issues.apache.org/jira/browse/SOLR-18778

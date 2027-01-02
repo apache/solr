@@ -1,0 +1,9 @@
+title: >
+  MultiAuthPlugin and MultiAuthRuleBasedAuthorizationPlugin can now edit schemes whose configured name has uppercase letters, such as xBasic.
+  The WWW-Authenticate header also keeps the realm for such schemes.
+type: fixed
+authors:
+  - name: Amrit Sarkar
+links:
+  - name: SOLR-18739
+    url: https://issues.apache.org/jira/browse/SOLR-18739

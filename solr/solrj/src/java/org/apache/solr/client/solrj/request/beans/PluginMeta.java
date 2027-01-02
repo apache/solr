@@ -17,6 +17,7 @@
 
 package org.apache.solr.client.solrj.request.beans;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.io.IOException;
 import java.util.Objects;
 import org.apache.solr.common.MapWriter;
@@ -24,6 +25,8 @@ import org.apache.solr.common.annotation.JsonProperty;
 import org.apache.solr.common.util.ReflectMapWriter;
 
 /** POJO for a plugin metadata used in container plugins */
+// The type of 'config' depends on the plugin, so it is read from the raw data, not by Jackson
+@JsonIgnoreProperties(value = "config", allowGetters = true)
 public class PluginMeta implements ReflectMapWriter {
   /** Unique plugin name, required. */
   @JsonProperty(required = true)

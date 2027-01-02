@@ -23,6 +23,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.impl.CloudSolrClient;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
@@ -202,29 +203,33 @@ public class DistribAuxIndexJoinFromCollectionTest extends SolrCloudTestCase {
 
   /** Indexes a "to"-side doc: {@code id} is the join target, unique per doc (required for M:1). */
   private static String indexToDoc(int id, String getField) throws Exception {
-    UpdateRequest up = new UpdateRequest();
-    up.setCommitWithin(50);
-    up.setParam("collection", toColl);
     SolrInputDocument doc = new SolrInputDocument();
     String docId = "" + id;
     doc.addField("id", docId);
     doc.addField("get_s", getField);
-    up.add(doc);
-    cluster.getSolrClient().request(up);
+    cluster
+        .getSolrClient()
+        .request(
+            new UpdateRequest()
+                .withParam("collection", toColl)
+                .add(doc)
+                .commitWithin(50, TimeUnit.MILLISECONDS));
     return docId;
   }
 
   /** Indexes a "from"-side doc with a single-valued {@code join_s} FK pointing to a "to" doc. */
   private static void indexFromDoc(int id, String joinFieldValue, String matchField)
       throws Exception {
-    UpdateRequest up = new UpdateRequest();
-    up.setCommitWithin(50);
-    up.setParam("collection", fromColl);
     SolrInputDocument doc = new SolrInputDocument();
     doc.addField("id", "" + id);
     doc.addField("join_s", joinFieldValue);
     doc.addField("match_s", matchField);
-    up.add(doc);
-    cluster.getSolrClient().request(up);
+    cluster
+        .getSolrClient()
+        .request(
+            new UpdateRequest()
+                .withParam("collection", fromColl)
+                .add(doc)
+                .commitWithin(50, TimeUnit.MILLISECONDS));
   }
 }

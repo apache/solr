@@ -248,7 +248,8 @@ public class CommandOperation {
     ObjectBuilder ob = new ObjectBuilder(parser);
 
     if (parser.lastEvent() != JSONParser.OBJECT_START) {
-      throw new RuntimeException("The JSON must be an Object of the form {\"command\": {...},...");
+      throw new JSONParser.ParseException(
+          "The JSON must be an Object of the form {\"command\": {...},...");
     }
     List<CommandOperation> operations = new ArrayList<>();
     for (; ; ) {

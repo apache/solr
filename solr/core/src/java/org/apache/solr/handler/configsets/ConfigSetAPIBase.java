@@ -134,12 +134,12 @@ public class ConfigSetAPIBase extends JerseyResource {
       SimpleOrderedMap<?> exp = (SimpleOrderedMap<?>) response.getResponse().get("exception");
       if (exp != null) {
         Integer code = (Integer) exp.get("rspCode");
-        rsp.setException(
-            new SolrException(
-                code != null && code != -1
-                    ? SolrException.ErrorCode.getErrorCode(code)
-                    : SolrException.ErrorCode.SERVER_ERROR,
-                (String) exp.get("msg")));
+        // throw rather than rsp.setException(): v2 APIs return their own response and ignore rsp
+        throw new SolrException(
+            code != null && code != -1
+                ? SolrException.ErrorCode.getErrorCode(code)
+                : SolrException.ErrorCode.SERVER_ERROR,
+            (String) exp.get("msg"));
       }
     } else {
       if (System.nanoTime() - time

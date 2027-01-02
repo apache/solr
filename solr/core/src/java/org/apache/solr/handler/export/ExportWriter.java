@@ -84,6 +84,7 @@ import org.apache.solr.schema.StrField;
 import org.apache.solr.search.DocIterationInfo;
 import org.apache.solr.search.DocList;
 import org.apache.solr.search.DocValuesIteratorCache;
+import org.apache.solr.search.ExportQParserPlugin.ExportQuery;
 import org.apache.solr.search.ReturnFields;
 import org.apache.solr.search.SolrIndexSearcher;
 import org.apache.solr.search.SolrReturnFields;
@@ -251,31 +252,20 @@ public class ExportWriter implements SolrCore.RawWriter, Closeable {
       return;
     }
 
-    // There is a bailout in SolrIndexSearcher.getDocListNC when there are _no_ docs in the index at
-    // all.
-    // if (lastDocRequested <= 0) {
-    // That causes the totalHits and export entries in the context to _not_ get set.
-    // The only time that really matters is when we search against an _empty_ set. That's too
-    // obscure a condition to handle as part of this patch, if someone wants to pursue it can be
-    // reproduced with:
-    // ant test  -Dtestcase=StreamingTest -Dtests.method=testAllValidExportTypes
-    // -Dtests.seed=10F13879D0D1D6AD -Dtests.locale=es-PA
-    // -Dtests.timezone=America/Bahia_Banderas -Dtests.asserts=true -Dtests.file.encoding=ISO-8859-1
-    // You'll have to uncomment the if below to hit the null pointer exception.
-    // This is such an unusual case (i.e. an empty index) that catching this concdition here is
-    // probably OK.
-    // This came to light in the very artifical case of indexing a single doc to Cloud.
-    if (req.getContext().get("totalHits") != null) {
-      totalHits = ((Integer) req.getContext().get("totalHits")).intValue();
-      sets = (FixedBitSet[]) req.getContext().get("export");
-      if (sets == null) {
-        writeException(
-            (new IOException(
-                new SyntaxError("xport RankQuery is required for xsort: rq={!xport}"))),
-            writer,
-            true);
-        return;
-      }
+    // Set by the collector of the xport query. It does not run if the index is empty, or if the
+    // search ends early, for example because of a query limit.
+    sets = (FixedBitSet[]) req.getContext().get("export");
+    if (sets != null) {
+      totalHits = (Integer) req.getContext().get("totalHits");
+    } else if (searcher.maxDoc() > 0) {
+      Exception e =
+          info.getResponseBuilder().getRankQuery() instanceof ExportQuery
+              ? new IOException(
+                  "No documents were collected for export, the search may have exceeded a query limit")
+              : new IOException(
+                  new SyntaxError("xport RankQuery is required for xsort: rq={!xport}"));
+      writeException(e, writer, true);
+      return;
     }
     SolrParams params = req.getParams();
 
@@ -310,6 +300,8 @@ public class ExportWriter implements SolrCore.RawWriter, Closeable {
             new ExportResultContext(
                 returnFields, searcher, info.getResponseBuilder().getQuery(), req));
       }
+      // Reject unsupported sort fields while an error response can still be written.
+      getSortDoc(searcher, sort.getSort());
     } catch (Exception e) {
       writeException(e, writer, true);
       return;

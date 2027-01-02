@@ -31,6 +31,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.logging.Level;
@@ -43,6 +44,7 @@ import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.cloud.SolrCloudTestCase;
+import org.apache.solr.common.params.ModifiableSolrParams;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.EnvUtils;
 import org.apache.solr.common.util.NamedList;
@@ -433,6 +435,19 @@ public abstract class AdminUiTestBase extends SolrCloudTestCase {
   }
 
   /**
+   * The schema's metadata, read with {@code includeMetadata} and any extra params; empty when the
+   * schema has none.
+   */
+  protected static Map<?, ?> schemaMeta(String collection, SolrParams extra)
+      throws IOException, SolrServerException {
+    ModifiableSolrParams params = new ModifiableSolrParams(extra);
+    params.set("includeMetadata", true);
+    Map<?, ?> schema = (Map<?, ?>) adminApi("/" + collection + "/schema", params).get("schema");
+    Object meta = schema.get("meta");
+    return meta == null ? Map.of() : (Map<?, ?>) meta;
+  }
+
+  /**
    * Uploads the default configset under the collection's name and creates the collection. A
    * single-replica collection is pinned to the node the browser talks to, so core-level screens
    * find its core locally.
@@ -507,6 +522,13 @@ public abstract class AdminUiTestBase extends SolrCloudTestCase {
           return Boolean.TRUE;
         },
         "typing '" + text + "'");
+  }
+
+  /** Returns the text of every element matching the selector, including hidden options. */
+  protected static List<String> optionTexts(String selector) {
+    return driver.findElements(By.cssSelector(selector)).stream()
+        .map(o -> o.getAttribute("textContent").trim())
+        .toList();
   }
 
   /** Waits until the element's rendered text contains the given substring, and returns it. */

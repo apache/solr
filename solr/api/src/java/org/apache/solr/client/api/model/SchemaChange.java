@@ -21,7 +21,12 @@ import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.fasterxml.jackson.annotation.OptBoolean;
 
-/** Modifications that can be made to elements of a schema, either individually or in bulk. */
+/**
+ * Modifications that can be made to elements of a schema, either individually or in bulk.
+ *
+ * <p>Currently only {@code Upsert*} commands accept additional properties, such as the {@code
+ * stored} setting of a field.
+ */
 @JsonTypeInfo(
     use = JsonTypeInfo.Id.NAME,
     property = SchemaChange.OPERATION_TYPE_PROP,
@@ -42,8 +47,9 @@ import com.fasterxml.jackson.annotation.OptBoolean;
   @JsonSubTypes.Type(value = DeleteDynamicFieldOperation.class, name = "delete-dynamic-field"),
   @JsonSubTypes.Type(value = AddCopyFieldOperation.class, name = "add-copy-field"),
   @JsonSubTypes.Type(value = DeleteCopyFieldOperation.class, name = "delete-copy-field"),
+  @JsonSubTypes.Type(value = SetSchemaMetaOperation.class, name = "set-schema-meta"),
 })
-public class SchemaChange {
+public class SchemaChange extends AdditionalPropertiesHolder {
 
   public static final String OPERATION_TYPE_PROP = "operationType";
 

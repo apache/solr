@@ -18,9 +18,11 @@ package org.apache.solr.cloud;
 
 import static org.apache.solr.cloud.OverseerTaskProcessor.MAX_PARALLEL_TASKS;
 
+import com.carrotsearch.randomizedtesting.annotations.TimeoutSuite;
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
 import java.util.Random;
+import org.apache.lucene.tests.util.TimeUnits;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrRequest.METHOD;
@@ -38,6 +40,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /** Tests the Multi threaded Collections API. */
+// Slow in nightly runs.
+@TimeoutSuite(millis = 15 * TimeUnits.MINUTE)
 public class MultiThreadedOCPTest extends AbstractFullDistribZkTestBase {
 
   private static final int REQUEST_STATUS_TIMEOUT = 5 * 60;

@@ -17,7 +17,6 @@
 package org.apache.solr.client.solrj.embedded;
 
 import org.apache.solr.client.solrj.SolrClient;
-import org.apache.solr.client.solrj.request.AbstractUpdateRequest.ACTION;
 import org.apache.solr.client.solrj.request.CoreAdminRequest;
 import org.apache.solr.client.solrj.request.QueryRequest;
 import org.apache.solr.client.solrj.request.SolrQuery;
@@ -35,9 +34,8 @@ public class TestSolrProperties extends AbstractEmbeddedSolrServerTestCase {
   @SuppressWarnings("try")
   public void testProperties() throws Exception {
 
-    UpdateRequest up = new UpdateRequest();
-    up.setAction(ACTION.COMMIT, true, true);
-    up.deleteByQuery("*:*");
+    UpdateRequest up = new UpdateRequest().deleteByQuery("*:*");
+    up.commit();
     up.process(getSolrCore0());
     up.process(getSolrCore1());
     up.clear();

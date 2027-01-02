@@ -102,12 +102,7 @@ public class DeleteByIdWithRouterFieldTest extends SolrCloudTestCase {
   public void checkShardConsistencyAndCleanUp() throws Exception {
     checkShardsConsistentNumFound();
     assertEquals(
-        0,
-        new UpdateRequest()
-            .deleteByQuery("*:*")
-            .setAction(UpdateRequest.ACTION.COMMIT, true, true)
-            .process(solrClient)
-            .getStatus());
+        0, new UpdateRequest().deleteByQuery("*:*").commit().process(solrClient).getStatus());
   }
 
   private void checkShardsConsistentNumFound() throws Exception {
@@ -171,12 +166,7 @@ public class DeleteByIdWithRouterFieldTest extends SolrCloudTestCase {
 
   public void testBlocksOfDeletes() throws Exception {
 
-    assertEquals(
-        0,
-        add100Docs()
-            .setAction(UpdateRequest.ACTION.COMMIT, true, true)
-            .process(getRandomSolrClient())
-            .getStatus());
+    assertEquals(0, add100Docs().commit().process(getRandomSolrClient()).getStatus());
     assertEquals(100, getRandomSolrClient().query(params("q", "*:*")).getResults().getNumFound());
 
     // sanity check a "block" of 1 delete
@@ -184,7 +174,7 @@ public class DeleteByIdWithRouterFieldTest extends SolrCloudTestCase {
         0,
         new UpdateRequest()
             .deleteById("06", RVAL_PRE + "6")
-            .setAction(UpdateRequest.ACTION.COMMIT, true, true)
+            .commit()
             .process(getRandomSolrClient())
             .getStatus());
     assertEquals(99, getRandomSolrClient().query(params("q", "*:*")).getResults().getNumFound());
@@ -197,7 +187,7 @@ public class DeleteByIdWithRouterFieldTest extends SolrCloudTestCase {
         new UpdateRequest()
             .deleteById("17", RVAL_PRE + "7")
             .deleteById("18", RVAL_PRE + "8")
-            .setAction(UpdateRequest.ACTION.COMMIT, true, true)
+            .commit()
             .process(getRandomSolrClient())
             .getStatus());
     assertEquals(97, getRandomSolrClient().query(params("q", "*:*")).getResults().getNumFound());
@@ -211,7 +201,7 @@ public class DeleteByIdWithRouterFieldTest extends SolrCloudTestCase {
             .deleteById("29")
             .deleteById("39")
             .withRoute(RVAL_PRE + "9")
-            .setAction(UpdateRequest.ACTION.COMMIT, true, true)
+            .commit()
             .process(getRandomSolrClient())
             .getStatus());
     assertEquals(95, getRandomSolrClient().query(params("q", "*:*")).getResults().getNumFound());
@@ -239,7 +229,7 @@ public class DeleteByIdWithRouterFieldTest extends SolrCloudTestCase {
           new UpdateRequest()
               .deleteById("48", RVAL_PRE + "8", v48)
               .deleteById("49", RVAL_PRE + "9", v49)
-              .setAction(UpdateRequest.ACTION.COMMIT, true, true)
+              .commit()
               .process(getRandomSolrClient())
               .getStatus());
     }
@@ -270,7 +260,7 @@ public class DeleteByIdWithRouterFieldTest extends SolrCloudTestCase {
               .deleteById("58", v58)
               .deleteById("68", v68)
               .withRoute(RVAL_PRE + "8")
-              .setAction(UpdateRequest.ACTION.COMMIT, true, true)
+              .commit()
               .process(getRandomSolrClient())
               .getStatus());
     }
@@ -279,12 +269,7 @@ public class DeleteByIdWithRouterFieldTest extends SolrCloudTestCase {
     checkShardsConsistentNumFound();
 
     // now delete all docs, including the ones we already deleted (shouldn't cause any problems)
-    assertEquals(
-        0,
-        del100Docs()
-            .setAction(UpdateRequest.ACTION.COMMIT, true, true)
-            .process(getRandomSolrClient())
-            .getStatus());
+    assertEquals(0, del100Docs().commit().process(getRandomSolrClient()).getStatus());
     assertEquals(0, getRandomSolrClient().query(params("q", "*:*")).getResults().getNumFound());
 
     checkShardsConsistentNumFound();

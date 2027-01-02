@@ -1,0 +1,9 @@
+title: >
+  bin\solr.cmd start -e secure now runs on Windows. solr.cmd also passes --solr-home to the
+  examples and exits with an error code when an example fails.
+type: changed
+authors:
+  - name: Eric Pugh
+links:
+  - name: SOLR-18754
+    url: https://issues.apache.org/jira/browse/SOLR-18754
