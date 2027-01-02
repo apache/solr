@@ -22,7 +22,7 @@ import org.junit.Before;
 import org.junit.Test;
 
 /** Tests the ZooKeeper node role alongside the existing node roles. */
-public class NodeRolesTest extends SolrTestCase {
+public class ZookeeperNodeRoleTest extends SolrTestCase {
   @Before
   public void disableEmbeddedZooKeeper() {
     System.setProperty("solr.zookeeper.server.enabled", "false");
@@ -39,7 +39,7 @@ public class NodeRolesTest extends SolrTestCase {
   @Test
   public void testZooKeeperRolePreservesOtherRoles() {
     System.setProperty("solr.zookeeper.server.enabled", "true");
-    NodeRoles roles = new NodeRoles("data:off,overseer:preferred,zookeeper:off");
+    NodeRoles roles = new NodeRoles("data:off,overseer:preferred");
     assertEquals(NodeRoles.MODE_ON, roles.getRoleMode(NodeRoles.Role.ZOOKEEPER));
     assertEquals(NodeRoles.MODE_OFF, roles.getRoleMode(NodeRoles.Role.DATA));
     assertEquals(NodeRoles.MODE_PREFERRED, roles.getRoleMode(NodeRoles.Role.OVERSEER));
@@ -55,21 +55,10 @@ public class NodeRolesTest extends SolrTestCase {
   }
 
   @Test
-  public void testZooKeeperRoleIgnoresExplicitValue() {
-    // The zookeeper role always reflects solr.zookeeper.server.enabled (false here, via
-    // @Before), regardless of what the roles string explicitly requests.
-    assertEquals(
-        NodeRoles.MODE_OFF,
-        new NodeRoles("data:on,zookeeper:on").getRoleMode(NodeRoles.Role.ZOOKEEPER));
-    assertEquals(
-        NodeRoles.MODE_OFF,
-        new NodeRoles("data:on,zookeeper:off").getRoleMode(NodeRoles.Role.ZOOKEEPER));
-  }
-
-  @Test
-  public void testZooKeeperRoleRejectsUnsupportedMode() {
-    SolrException error =
-        assertThrows(SolrException.class, () -> new NodeRoles("zookeeper:preferred"));
-    assertTrue(error.getMessage().contains("Unknown role mode"));
+  public void testZooKeeperRoleCannotBeSetInRolesString() {
+    for (String roles : new String[] {"data:on,zookeeper:on", "zookeeper:off", "zookeeper:x"}) {
+      SolrException error = assertThrows(SolrException.class, () -> new NodeRoles(roles));
+      assertTrue(error.getMessage(), error.getMessage().contains("solr.zookeeper.server.enabled"));
+    }
   }
 }

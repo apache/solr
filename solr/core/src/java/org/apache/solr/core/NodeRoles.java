@@ -44,6 +44,14 @@ public class NodeRoles {
     for (String s : rolesList) {
       List<String> roleMode = StrUtils.splitSmart(s, ':');
       Role r = Role.getRole(roleMode.get(0));
+      if (r == Role.ZOOKEEPER) {
+        throw new SolrException(
+            SolrException.ErrorCode.SERVER_ERROR,
+            "The 'zookeeper' role cannot be set in "
+                + NODE_ROLES_PROP
+                + "; it is derived from "
+                + ZkContainer.ZK_SERVER_ENABLED_PROP);
+      }
       String m = roleMode.get(1);
       if (r.supportedModes().contains(m)) {
         roles.put(r, m);
@@ -58,7 +66,6 @@ public class NodeRoles {
         roles.put(r, r.modeWhenRoleIsAbsent());
       }
     }
-    // Overrides any parsed zookeeper mode with reality; invalid modes are still rejected above.
     roles.put(
         Role.ZOOKEEPER,
         EnvUtils.getPropertyAsBool(ZkContainer.ZK_SERVER_ENABLED_PROP, false) ? MODE_ON : MODE_OFF);

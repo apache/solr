@@ -78,11 +78,11 @@ The `zookeeper:on` role identifies a Solr node that hosts an embedded ZooKeeper 
 Solr derives this role from `solr.zookeeper.server.enabled`, preserving the node's other roles.
 If no roles were configured, the node retains the defaults `data:on,overseer:allowed` alongside `zookeeper:on`.
 
-On Unix/macOS only, `bin/solr stop --all` stops nodes hosting embedded ZooKeeper last.
+`bin/solr stop --all` stops nodes hosting embedded ZooKeeper last.
 This keeps embedded ZooKeeper available while the other nodes shut down.
 
 The role is `on` when embedded ZooKeeper is enabled and `off` otherwise.
-It cannot be set through `solr.node.roles`; isntead configure embedded ZooKeeper using `solr.zookeeper.server.enabled`.
+It cannot be set through `solr.node.roles`, and Solr will fail to start if it is present there; instead configure embedded ZooKeeper using `solr.zookeeper.server.enabled`.
 
 === `coordinator` role
 
