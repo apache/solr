@@ -41,6 +41,7 @@ configurations {
   solrCore
   generatedJSClientBundle
   uiBundle
+  scalarBundle
 }
 
 dependencies {
@@ -53,6 +54,8 @@ dependencies {
     generatedJSClientBundle project(path: ":solr:webapp:js-client", configuration: "jsClientBundle")
   }
   uiBundle files(layout.buildDirectory.dir("generated/ui-resources")) { builtBy tasks.named('prepareUiResources') }
+  // Supplies the API Explorer, a standalone Scalar page the Admin UI links to.
+  scalarBundle project(path: ":solr:webapp:scalar", configuration: "scalarBundle")
 
   // Browser-based tests of the AngularJS Admin UI (see src/test)
   testImplementation project(':solr:core')
@@ -105,6 +108,16 @@ tasks.withType(Test).configureEach {
     logger.warn('NOTE: :solr:webapp tests are disabled because -PdisableJsClient=true ' +
         'excludes the js-client bundle the Admin UI tests need.')
   }
+
+  // The API Explorer is built by its own project and mounted into the war; like the js-client
+  // bundle above, it doesn't exist in the source tree these tests serve.
+  if (seleniumEnabled) {
+    def scalarBundle = configurations.scalarBundle
+    inputs.files(scalarBundle).withPropertyName('scalarBundle')
+    doFirst {
+      systemProperty 'tests.ui.scalar.bundle', scalarBundle.singleFile
+    }
+  }
 }
 
 war {
@@ -117,6 +130,11 @@ war {
 
   from(configurations.uiBundle, {
     into "ui"
+  })
+
+  // Supplies the API Explorer, a standalone Scalar page the Admin UI links to.
+  from(configurations.scalarBundle, {
+    into "api-explorer"
   })
 }
 

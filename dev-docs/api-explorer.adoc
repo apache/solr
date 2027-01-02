@@ -1,0 +1,44 @@
+= Browsing the V2 API with the API Explorer
+
+Solr's v2 (JAX-RS) API is described by an OpenAPI spec generated at build time
+from the annotated interfaces in `solr/api/src/java/.../client/api/endpoint`.
+The API Explorer is bundled in the Admin UI and renders the generated spec using Scalar.
+It's a standalone page in its own project, `solr/webapp/scalar`, that the Admin UI links to
+and opens in a new tab, rather than a screen of the Angular app: Scalar manages its own URL hash for deep-linking to operations,
+which conflicts with AngularJS's `ngRoute` (both rewrite `window.location.hash`), causing an
+infinite digest/navigation loop.
+The project owns everything the explorer needs (`web/index.html`, `web/scalar-init.js`,
+and the Scalar bundle itself), and `:solr:webapp` mounts its
+output at `api-explorer/` in the WAR, so the page is served at `/solr/api-explorer/`
+under the same security headers as the rest of the Admin UI.
+
+The Admin UI's link uses `rel="opener"` so the browser copies its session storage into the new tab;
+`scalar-init.js` reuses the stored login for same-origin requests.
+Opened directly, the page has no stored login and the browser prompts for credentials as usual.
+
+== Usage
+
+Start solr as usual.
+Open the *API Explorer* item in the Admin UI's left nav, or go to `/solr/api-explorer/`, to browse endpoints and send requests.
+The page and its assets are served locally; API requests go directly to the same Solr origin.
+Executing a request can change the running instance, just as calling its API directly can.
+
+Rebuild the webapp after changing API annotations to refresh the explorer's spec.
+
+== Maintaining Scalar
+
+The build downloads the pinned `@scalar/api-reference` npm archive directly
+(not through npm) and copies its `dist/browser/standalone.js` next to the page,
+along with the generated spec as `spec.json`.
+The page points Scalar at this node's `/api`, so the spec itself doesn't need a server URL.
+`AdminUiApiExplorerTest` covers opening the explorer and sending a request with the Admin UI's login.
+The version is recorded as `scalar-api-reference` in `gradle/libs.versions.toml`.
+The archive comes from npm's registry, or from a mirror set with `solr.npm.registry` /
+`SOLR_NPM_REGISTRY` (the same override the node-based builds use); once cached, `--offline` works.
+
+The initializer lives in `web/scalar-init.js` as a
+separate script so it also works with a policy that disallows inline scripts.
+Default CDN fonts, the request proxy, AI chat, hosted-client links, developer tools, and telemetry are disabled.
+
+As with the Admin UI's other JavaScript libraries, Scalar's MIT license is recorded in the
+root `LICENSE.txt` and `NOTICE.txt` rather than in `solr/licenses`.

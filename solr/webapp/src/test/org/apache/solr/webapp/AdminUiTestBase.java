@@ -30,6 +30,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
@@ -118,6 +119,13 @@ public abstract class AdminUiTestBase extends SolrCloudTestCase {
    * up front, so static initializers of one class can run long before its suite executes.
    */
   protected static String securityJson;
+
+  /**
+   * Extra servlets for each UI node, by path spec (e.g. a page that only exists in the built
+   * webapp). Subclasses fill this in their {@code @BeforeClass}, like {@link #securityJson}.
+   */
+  protected static final Map<String, Class<? extends HttpServlet>> extraServlets =
+      new LinkedHashMap<>();
 
   /**
    * When true (set by {@code AdminUiStandaloneTestBase}), no cloud cluster is started; the test
@@ -248,6 +256,8 @@ public abstract class AdminUiTestBase extends SolrCloudTestCase {
         .enableAdminUi(true)
         // exact-path mapping takes precedence over the static /libs/* servlet
         .withServlet(new ServletHolder(new JsClientServlet()), "/libs/solr/index.js");
+    extraServlets.forEach(
+        (pathSpec, servlet) -> jetty.withServlet(new ServletHolder(servlet), pathSpec));
   }
 
   @AfterClass
@@ -257,6 +267,7 @@ public abstract class AdminUiTestBase extends SolrCloudTestCase {
     standaloneMode = false;
     standaloneJetty = null;
     securityJson = null;
+    extraServlets.clear();
     if (driver != null) {
       try {
         driver.quit();
