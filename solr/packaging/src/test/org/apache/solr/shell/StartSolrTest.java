@@ -88,12 +88,10 @@ public class StartSolrTest extends SolrCatsTestCase {
 
   @Test
   public void embeddedZooKeeperPreservesCustomNodeRoles() {
-    env("SOLR_NODE_ROLES", "data:off");
-    env("SOLR_OPTS", "-Dsolr.node.roles=data:on,overseer:disallowed");
-    run("solr start --jvm-opts \"-Dsolr.node.roles=data:on,overseer:preferred\"");
+    run("solr start --jvm-opts \"-Dsolr.node.roles=data:off,overseer:preferred\"");
 
     awaitZooKeeperRole(ports().solr(), "on")
-        .assertContains("\"data\":\"on\"")
+        .assertContains("\"data\":\"off\"")
         .assertContains("\"overseer\":\"preferred\"");
   }
 

@@ -63,7 +63,7 @@ If a node has been started with no `solr.node.roles` parameter, it will be assum
 |on, off
 
 |`zookeeper`
-|on, off
+|on, off (derived from `solr.zookeeper.server.enabled`; cannot be set)
 |===
 
 === `data` role
@@ -80,6 +80,7 @@ If no roles were configured, the node retains the defaults `data:on,overseer:all
 
 `bin/solr stop --all` stops nodes hosting embedded ZooKeeper last.
 This keeps embedded ZooKeeper available while the other nodes shut down.
+Only nodes started with embedded ZooKeeper by `bin/solr` are recognized; enabling it by other means, such as the `SOLR_ZOOKEEPER_SERVER_ENABLED` environment variable, still sets the role but not the stop order.
 
 The role is `on` when embedded ZooKeeper is enabled and `off` otherwise.
 It cannot be set through `solr.node.roles`, and Solr will fail to start if it is present there; instead configure embedded ZooKeeper using `solr.zookeeper.server.enabled`.
