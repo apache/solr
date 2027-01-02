@@ -53,6 +53,7 @@ import org.apache.solr.common.util.IOUtils;
 import org.apache.solr.common.util.TimeSource;
 import org.apache.solr.common.util.Utils;
 import org.apache.solr.core.CoreContainer;
+import org.apache.solr.jetty.JettyMetricsHandler;
 import org.apache.solr.metrics.SolrMetricManager;
 import org.apache.solr.servlet.AuthenticationFilter;
 import org.apache.solr.servlet.CoreContainerProvider;
@@ -74,6 +75,7 @@ import org.eclipse.jetty.ee10.servlet.ResourceServlet;
 import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
 import org.eclipse.jetty.ee10.servlet.ServletHolder;
 import org.eclipse.jetty.ee10.servlet.Source;
+import org.eclipse.jetty.http.HttpFields;
 import org.eclipse.jetty.http2.HTTP2Cipher;
 import org.eclipse.jetty.http2.server.HTTP2CServerConnectionFactory;
 import org.eclipse.jetty.http2.server.HTTP2ServerConnectionFactory;
@@ -83,6 +85,7 @@ import org.eclipse.jetty.server.Connector;
 import org.eclipse.jetty.server.Handler;
 import org.eclipse.jetty.server.HttpConfiguration;
 import org.eclipse.jetty.server.HttpConnectionFactory;
+import org.eclipse.jetty.server.Request;
 import org.eclipse.jetty.server.SecureRequestCustomizer;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
@@ -293,12 +296,14 @@ public class JettySolrRunner implements SolrBackend {
       server.setConnectors(new Connector[] {connector});
     }
 
+    ConfigurableJettyMetricsHandler metricsHandler = new ConfigurableJettyMetricsHandler();
     Handler.Wrapper chain;
     {
       // Initialize the servlets
       final ServletContextHandler root =
           new ServletContextHandler("/solr", ServletContextHandler.NO_SESSIONS);
       root.setServer(server);
+      root.getServletContext().setAttribute("org.apache.solr.jetty.metrics", metricsHandler);
       if (config.enableAdminUi) {
         Path webappDir = ExternalPaths.WEBAPP_HOME;
         if (webappDir == null || !Files.exists(webappDir.resolve("index.html"))) {
@@ -315,6 +320,13 @@ public class JettySolrRunner implements SolrBackend {
       root.addEventListener(
           // Install CCP first.  Subclass CCP to do some pre-initialization
           new CoreContainerProvider() {
+            @Override
+            protected CoreContainer createCoreContainer(Path solrHome, Properties nodeProps) {
+              CoreContainer container = super.createCoreContainer(solrHome, nodeProps);
+              metricsHandler.enabled = container.getConfig().getMetricsConfig().isEnabled();
+              return container;
+            }
+
             @Override
             public void contextInitialized(ServletContextEvent event) {
               // awkwardly, parts of Solr want to know the port, but we don't know that until now
@@ -404,13 +416,35 @@ public class JettySolrRunner implements SolrBackend {
       chain = rwh;
     }
 
-    server.setHandler(chain);
+    metricsHandler.setHandler(chain);
+    server.setHandler(metricsHandler);
 
     if (config.enableGracefulShutdown) {
       // Mimic "graceful.mod"
       GracefulHandler graceful = new GracefulHandler();
       server.insertHandler(graceful);
       server.setStopTimeout(15 * 1000);
+    }
+  }
+
+  /** Start collecting only once the effective Solr metrics configuration is known. */
+  private static class ConfigurableJettyMetricsHandler extends JettyMetricsHandler {
+    private static final String COUNTED = ConfigurableJettyMetricsHandler.class.getName();
+    private volatile boolean enabled;
+
+    @Override
+    protected void onBeforeHandling(Request request) {
+      if (enabled) {
+        request.setAttribute(COUNTED, Boolean.TRUE);
+        super.onBeforeHandling(request);
+      }
+    }
+
+    @Override
+    protected void onComplete(Request request, int status, HttpFields headers, Throwable failure) {
+      if (Boolean.TRUE.equals(request.getAttribute(COUNTED))) {
+        super.onComplete(request, status, headers, failure);
+      }
     }
   }
 

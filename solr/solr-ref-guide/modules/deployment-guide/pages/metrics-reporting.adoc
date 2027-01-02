@@ -97,6 +97,13 @@ This is configured by adding `<bool name="aggregateNodeLevelMetricsEnabled">true
 </requestHandler>
 ```
 
+=== Jetty Registry
+
+The `solr.jetty` registry reports HTTP requests started by method and completed responses by status class. Unknown methods are grouped as `OTHER`.
+It includes requests that reach the Jetty handler without reaching a Solr core or collection.
+It also reports active requests and the Jetty thread pool's current, idle, busy, maximum and queued job counts. Busy is current minus idle and includes leased threads and Jetty work other than request handling; it is not the number of active HTTP requests.
+These metrics are available with the bundled Jetty server when Solr metrics are enabled.
+
 === JVM Registry
 
 The `JVM Registry` gathers metrics from the JVM using the OpenTelemetry instrumentation library with JFR and JMX. See the https://github.com/open-telemetry/opentelemetry-java-instrumentation/tree/main/instrumentation/runtime-telemetry/runtime-telemetry-java17/library[runtime-telemetry-java17] documentation for more information on available JVM metrics.

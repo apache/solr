@@ -46,6 +46,8 @@ import org.apache.solr.core.CoreContainer;
 import org.apache.solr.core.NodeConfig;
 import org.apache.solr.core.SolrCore;
 import org.apache.solr.core.SolrXmlConfig;
+import org.apache.solr.metrics.JettyMetricsHandlerBridge;
+import org.apache.solr.metrics.SolrMetricsContext;
 import org.apache.solr.util.StartupLoggingUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -64,6 +66,7 @@ public class CoreContainerProvider implements ServletContextListener {
 
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
   private CoreContainer cores;
+  private SolrMetricsContext jettyMetricsContext;
 
   /**
    * Acquires an instance from the context. Never null.
@@ -111,6 +114,10 @@ public class CoreContainerProvider implements ServletContextListener {
 
   private void close() {
     CoreContainer cc = cores;
+    if (jettyMetricsContext != null) {
+      jettyMetricsContext.close();
+      jettyMetricsContext = null;
+    }
 
     // Mark Miller suggested that we should be publishing that we are down before anything else
     // which makes good sense, but the following causes test failures, so that improvement can be
@@ -179,6 +186,9 @@ public class CoreContainerProvider implements ServletContextListener {
               });
 
       coresInit = createCoreContainer(computeSolrHome(servletContext), extraProperties);
+      jettyMetricsContext =
+          JettyMetricsHandlerBridge.initContext(
+              servletContext.getAttribute("org.apache.solr.jetty.metrics"), coresInit);
 
       if (log.isDebugEnabled()) {
         log.debug("user.dir={}", System.getProperty("user.dir"));
