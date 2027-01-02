@@ -1642,6 +1642,57 @@ public class TestExtendedDismaxParser extends SolrTestCaseJ4 {
     assertClause(clauses.get(0), "foo\\/", false, true);
   }
 
+  @Test
+  public void testOperatorsBeforeQuotedPhrase() {
+    // SOLR-18673: operators directly before a quoted phrase (e.g. (-"x"), !"x") must not be
+    // separated from the quote by whitespace during query rebuilding.
+    assertQ(
+        "negated phrase inside parens should exclude matching doc",
+        req("defType", "edismax", "qf", "id", "fq", "id:(42 43)", "q", "(-\"42\")"),
+        "*[count(//doc)=1]",
+        "//doc[1]/str[@name='id'][.='43']");
+
+    assertQ(
+        "negated phrase inside parens in multi-clause query",
+        req(
+            "defType", "edismax",
+            "qf", "text_sw",
+            "q.op", "AND",
+            "fq", "id:(62 63 64)",
+            "q", "stocks (-\"oil\" -\"stockade\")"),
+        "*[count(//doc)=1]",
+        "//doc[1]/str[@name='id'][.='63']");
+
+    assertQ(
+        "required phrase inside parens",
+        req("defType", "edismax", "qf", "id", "fq", "id:(42 43)", "q", "(+\"42\")"),
+        "*[count(//doc)=1]",
+        "//doc[1]/str[@name='id'][.='42']");
+
+    assertQ(
+        "exclamation mark before quoted phrase",
+        req("defType", "edismax", "qf", "id", "fq", "id:(42 43)", "q", "!\"42\""),
+        "*[count(//doc)=1]",
+        "//doc[1]/str[@name='id'][.='43']");
+
+    assertQ(
+        "exclamation mark before quoted phrase inside parens",
+        req("defType", "edismax", "qf", "id", "fq", "id:(42 43)", "q", "(!\"42\")"),
+        "*[count(//doc)=1]",
+        "//doc[1]/str[@name='id'][.='43']");
+
+    assertQ(
+        "negated grouped required phrase",
+        req("defType", "edismax", "qf", "id", "fq", "id:(42 43)", "q", "-(+\"42\")"),
+        "*[count(//doc)=1]",
+        "//doc[1]/str[@name='id'][.='43']");
+
+    assertQ(
+        "explicit space between operator and quoted phrase preserves literal operator",
+        req("defType", "edismax", "qf", "id", "debugQuery", "true", "q", "(- \"42\")"),
+        "//str[@name='parsedquery_toString'][.='+((id:-) (id:42))']");
+  }
+
   private static void assertClause(
       ExtendedDismaxQParser.Clause clause,
       String value,
