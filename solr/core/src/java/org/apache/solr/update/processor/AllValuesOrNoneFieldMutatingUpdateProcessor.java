@@ -60,6 +60,19 @@ public abstract class AllValuesOrNoneFieldMutatingUpdateProcessor
     super(selector, next);
   }
 
+  /** Values are mutated one at a time, so atomic update operands are mutated too. */
+  @Override
+  protected boolean mutateAtomicOperands() {
+    return true;
+  }
+
+  /** <code>mutate</code> returns its input unchanged when a value cannot be mutated. */
+  @Override
+  @SuppressWarnings("ReferenceEquality")
+  boolean skipsAtomicUpdate(SolrInputField operand, SolrInputField result) {
+    return result == operand && operand.getValueCount() > 0;
+  }
+
   /**
    * Mutates individual values of a field as needed, or returns the original value.
    *

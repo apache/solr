@@ -87,13 +87,17 @@ public class AtomicUpdateDocumentMerger {
 
   private static boolean isAtomicUpdate(SolrInputDocument sdoc) {
     for (SolrInputField sif : sdoc.values()) {
-      Object val = sif.getValue();
-      if (val instanceof Map && !(val instanceof SolrDocumentBase)) {
+      if (isAtomicOperations(sif.getValue())) {
         return true;
       }
     }
 
     return false;
+  }
+
+  /** Whether a field value is a map of atomic update operations, not a child document. */
+  static boolean isAtomicOperations(Object fieldValue) {
+    return fieldValue instanceof Map && !(fieldValue instanceof SolrDocumentBase);
   }
 
   /**

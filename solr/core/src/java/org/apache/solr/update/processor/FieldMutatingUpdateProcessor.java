@@ -26,7 +26,9 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -79,6 +81,15 @@ public abstract class FieldMutatingUpdateProcessor extends UpdateRequestProcesso
   protected abstract SolrInputField mutate(final SolrInputField src);
 
   /**
+   * Whether {@link #mutate} is applied to each atomic update operand. The default is <code>false
+   * </code>: <code>mutate</code> acts on all of a field's values together (e.g. counting them).
+   * Processors that mutate one value at a time override this to opt in.
+   */
+  protected boolean mutateAtomicOperands() {
+    return false;
+  }
+
+  /**
    * Calls <code>mutate</code> on any fields identified by the selector, in the document and in its
    * child documents at any depth, before forwarding the command down the chain. Any SolrExceptions
    * thrown by <code>mutate</code> will be logged with the Field name, wrapped and re-thrown.
@@ -114,8 +125,24 @@ public abstract class FieldMutatingUpdateProcessor extends UpdateRequestProcesso
 
   private void mutateField(SolrInputDocument doc, String fname) {
     final SolrInputField src = doc.get(fname);
+    final SolrInputField dest =
+        mutateAtomicOperands() && AtomicUpdateDocumentMerger.isAtomicOperations(src.getValue())
+            ? mutateAtomicOperations(src)
+            : checkedMutate(src);
+    if (null == dest) {
+      doc.remove(fname);
+    } else {
+      doc.put(fname, dest);
+    }
+  }
 
-    SolrInputField dest = null;
+  /**
+   * Calls {@link #mutate}, logging and wrapping any SolrException it throws as a client error. The
+   * result must keep the field's name.
+   */
+  private SolrInputField checkedMutate(SolrInputField src) {
+    final String fname = src.getName();
+    final SolrInputField dest;
     try {
       dest = mutate(src);
     } catch (SolrException e) {
@@ -123,25 +150,26 @@ public abstract class FieldMutatingUpdateProcessor extends UpdateRequestProcesso
       log.error(msg, e);
       throw new SolrException(BAD_REQUEST, msg, e);
     }
-    if (null == dest) {
-      doc.remove(fname);
-    } else {
-      // semantics of what happens if dest has diff name are hard
-      // we could treat it as a copy, or a rename
-      // for now, don't allow it.
-      if (!fname.equals(dest.getName())) {
-        throw new SolrException(
-            SERVER_ERROR,
-            "mutate returned field with different name: " + fname + " => " + dest.getName());
-      }
-      doc.put(dest.getName(), dest);
+    // semantics of what happens if dest has diff name are hard
+    // we could treat it as a copy, or a rename
+    // for now, don't allow it.
+    if (dest != null && !fname.equals(dest.getName())) {
+      throw new SolrException(
+          SERVER_ERROR,
+          "mutate returned field with different name: " + fname + " => " + dest.getName());
     }
+    return dest;
   }
 
-  /** Mutates the child documents in a field value, without copying single values into a list. */
+  /**
+   * Mutates the child documents in a field value, including those in the operands of an atomic
+   * update, without copying single values into a list.
+   */
   private void mutateChildren(Object fieldValue) {
     if (fieldValue instanceof SolrInputDocument childDoc) {
       mutateChild(childDoc);
+    } else if (AtomicUpdateDocumentMerger.isAtomicOperations(fieldValue)) {
+      ((Map<?, ?>) fieldValue).values().forEach(this::mutateChildren);
     } else if (fieldValue instanceof Collection<?> values) {
       for (Object value : values) {
         if (value instanceof SolrInputDocument childDoc) {
@@ -161,6 +189,87 @@ public abstract class FieldMutatingUpdateProcessor extends UpdateRequestProcesso
     if (visited.add(child)) {
       mutateDocument(child);
     }
+  }
+
+  /** Atomic update operations whose value is stored as given, and so should be mutated. */
+  private static final Set<String> VALUE_OPERATIONS =
+      Set.of("set", "add", "add-distinct", "remove");
+
+  /** Returned by {@link #mutateOperand} when the whole atomic update is left unchanged. */
+  private static final SolrInputField SKIP_ATOMIC_UPDATE = new SolrInputField("");
+
+  /**
+   * Whether <code>result</code>, returned by {@link #mutate} for one atomic update operand, means
+   * the field's whole atomic update should be left unchanged.
+   */
+  boolean skipsAtomicUpdate(SolrInputField operand, SolrInputField result) {
+    return false;
+  }
+
+  /**
+   * Runs {@link #mutate} on the operand of each <code>set</code>, <code>add</code>, <code>
+   * add-distinct</code> and <code>remove</code> operation; other operations are kept as they are.
+   * When <code>mutate</code> removes an operand, <code>add</code> and <code>add-distinct</code> get
+   * an empty list so the update stays atomic, and <code>set</code> becomes <code>{"set": null}
+   * </code> so the field is still cleared. <code>remove</code> values are mutated one at a time,
+   * and a value <code>mutate</code> removes is kept as given so stored values can still be removed.
+   * If {@link #skipsAtomicUpdate} is true for any operand, none are mutated.
+   *
+   * @return the field with the mutated operands
+   */
+  @SuppressWarnings("ReferenceEquality") // SKIP_ATOMIC_UPDATE is a unique sentinel
+  private SolrInputField mutateAtomicOperations(SolrInputField src) {
+    final String fname = src.getName();
+    final Map<?, ?> operations = (Map<?, ?>) src.getValue();
+    if (operations.isEmpty()) {
+      return src;
+    }
+    final Map<Object, Object> mutated = new LinkedHashMap<>();
+    for (Map.Entry<?, ?> operation : operations.entrySet()) {
+      final Object op = operation.getKey();
+      final Object operand = operation.getValue();
+      if (!VALUE_OPERATIONS.contains(op) || operand == null) {
+        mutated.put(op, operand);
+      } else if ("remove".equals(op)) {
+        final List<Object> values = new ArrayList<>();
+        for (Object value : operand instanceof Collection<?> c ? c : List.of(operand)) {
+          final SolrInputField result = mutateOperand(fname, value);
+          if (result == SKIP_ATOMIC_UPDATE) {
+            return src;
+          }
+          if (result == null) {
+            values.add(value);
+          } else {
+            values.addAll(result.getValues());
+          }
+        }
+        mutated.put(op, values.size() == 1 ? values.get(0) : values);
+      } else {
+        final SolrInputField result = mutateOperand(fname, operand);
+        if (result == SKIP_ATOMIC_UPDATE) {
+          return src;
+        }
+        if (result != null) {
+          mutated.put(op, result.getValue());
+        } else {
+          mutated.put(op, "set".equals(op) ? null : List.of());
+        }
+      }
+    }
+    final SolrInputField dest = new SolrInputField(fname);
+    dest.setValue(mutated);
+    return dest;
+  }
+
+  /**
+   * Mutates one atomic update operand, returning {@link #SKIP_ATOMIC_UPDATE} if the whole update
+   * should be left unchanged.
+   */
+  private SolrInputField mutateOperand(String fname, Object value) {
+    final SolrInputField operand = new SolrInputField(fname);
+    operand.setValue(value);
+    final SolrInputField result = checkedMutate(operand);
+    return skipsAtomicUpdate(operand, result) ? SKIP_ATOMIC_UPDATE : result;
   }
 
   /** Interface for identifying which fields should be mutated */
@@ -328,10 +437,28 @@ public abstract class FieldMutatingUpdateProcessor extends UpdateRequestProcesso
       FieldNameSelector selector,
       UpdateRequestProcessor next,
       Function<SolrInputField, SolrInputField> fun) {
+    return mutator(selector, next, fun, false);
+  }
+
+  /**
+   * As {@link #mutator(FieldNameSelector, UpdateRequestProcessor, Function)}; if <code>
+   * applyToAtomicOperands</code> is true, <code>fun</code> is applied to each atomic update operand
+   * instead of passing atomic updates to <code>fun</code> unchanged.
+   */
+  public static FieldMutatingUpdateProcessor mutator(
+      FieldNameSelector selector,
+      UpdateRequestProcessor next,
+      Function<SolrInputField, SolrInputField> fun,
+      boolean applyToAtomicOperands) {
     return new FieldMutatingUpdateProcessor(selector, next) {
       @Override
       protected SolrInputField mutate(SolrInputField src) {
         return fun.apply(src);
+      }
+
+      @Override
+      protected boolean mutateAtomicOperands() {
+        return applyToAtomicOperands;
       }
     };
   }
