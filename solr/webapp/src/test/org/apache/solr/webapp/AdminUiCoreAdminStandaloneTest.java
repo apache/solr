@@ -105,7 +105,9 @@ public class AdminUiCoreAdminStandaloneTest extends AdminUiStandaloneTestBase {
 
   @Test
   public void testAddCoreViaUi() throws Exception {
-    openPage("~cores", By.id("cores"));
+    // Open a core's page: ~cores alone redirects to the first core once the core list loads,
+    // rebuilding the screen and closing the add dialog mid-entry.
+    openPage("~cores/overviewcore", By.id("cores"));
     click(By.cssSelector("#cores #add"));
     setText(By.id("add_name"), "addedcore");
     setText(By.id("add_instanceDir"), "addedcore");
