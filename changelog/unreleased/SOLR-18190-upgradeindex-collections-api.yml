@@ -1,0 +1,11 @@
+# See https://github.com/apache/solr/blob/main/dev-docs/changelog.adoc
+title: >
+  New Collections API action UPGRADEINDEX to upgrade a SolrCloud collection's index in place to the
+  current Lucene format, so that it can be used with the next major Solr version without reindexing
+  from the original source. The collection stays writable during the upgrade.
+type: added
+authors:
+  - name: Rahul Goswami
+links:
+  - name: SOLR-18190
+    url: https://issues.apache.org/jira/browse/SOLR-18190
