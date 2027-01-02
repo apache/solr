@@ -348,6 +348,87 @@ public class TestAuxIndexJoin extends SolrTestCase {
   }
 
   /**
+   * Many-to-many: both join fields are multi-valued and shared between docs, across several
+   * segments, with deletes and reopens in between, checked against {@link JoinUtil}.
+   */
+  public void testManyToMany() throws Exception {
+    try (Directory childrenDir = newDirectory();
+        Directory parentsDir = newDirectory();
+        RandomIndexWriter childrenWriter =
+            new RandomIndexWriter(
+                random(),
+                childrenDir,
+                newIndexWriterConfig(new MockAnalyzer(random()))
+                    .setMergePolicy(NoMergePolicy.INSTANCE));
+        RandomIndexWriter parentsWriter =
+            new RandomIndexWriter(
+                random(),
+                parentsDir,
+                newIndexWriterConfig(new MockAnalyzer(random()))
+                    .setMergePolicy(NoMergePolicy.INSTANCE))) {
+      int numKeys = TestUtil.nextInt(random(), 2, 30);
+      int children = 0;
+      int parents = 0;
+      for (int round = 0; round < 4; round++) {
+        for (int i = atLeast(10); i > 0; i--) {
+          Document child = new Document();
+          child.add(new StringField(ID, "child" + children++, Field.Store.YES));
+          addRandomKeys(child, PARENT_ID_FK, numKeys);
+          childrenWriter.addDocument(child);
+          if (random().nextInt(5) == 0) {
+            childrenWriter.commit();
+          }
+
+          Document parent = new Document();
+          parent.add(new StringField(ID, "parent" + parents++, Field.Store.YES));
+          addRandomKeys(parent, PARENT_ID, numKeys);
+          parentsWriter.addDocument(parent);
+          if (random().nextInt(5) == 0) {
+            parentsWriter.commit();
+          }
+        }
+        if (round > 0) {
+          childrenWriter.deleteDocuments(new Term(ID, "child" + random().nextInt(children)));
+          parentsWriter.deleteDocuments(new Term(ID, "parent" + random().nextInt(parents)));
+        }
+        try (IndexReader childrenReader = childrenWriter.getReader();
+            IndexReader parentsReader = parentsWriter.getReader()) {
+          IndexSearcher childrenSearcher = newSearcher(childrenReader);
+          IndexSearcher parentsSearcher = newSearcher(parentsReader);
+          for (int q = 0; q < 10; q++) {
+            Set<String> selected = new TreeSet<>();
+            for (int i = TestUtil.nextInt(random(), 1, q < 5 ? 3 : children); i > 0; i--) {
+              selected.add("child" + random().nextInt(children));
+            }
+            Query fromQuery = anyOfChildren(selected);
+            assertEquals(
+                searchIds(parentsSearcher, joinChildrenToParents(fromQuery, childrenSearcher)),
+                searchIds(
+                    parentsSearcher, createAiJoinQuery(joinIndex, fromQuery, childrenSearcher)));
+          }
+        }
+      }
+    }
+  }
+
+  private static void addRandomKeys(Document doc, String field, int numKeys) {
+    for (int i = random().nextInt(4); i > 0; i--) {
+      String key = "key" + random().nextInt(numKeys);
+      // JoinUtil looks the to side up in postings, the auxiliary join reads docValues
+      doc.add(new StringField(field, key, Field.Store.NO));
+      doc.add(new SortedSetDocValuesField(field, new BytesRef(key)));
+    }
+  }
+
+  private static Set<String> searchIds(IndexSearcher searcher, Query query) throws IOException {
+    Set<String> ids = new TreeSet<>();
+    for (ScoreDoc scoreDoc : searcher.search(query, searcher.getIndexReader().maxDoc()).scoreDocs) {
+      ids.add(searcher.storedFields().document(scoreDoc.doc).get(ID));
+    }
+    return ids;
+  }
+
+  /**
    * A from-side segment whose join field holds a single distinct value (one parent referenced by
    * every child) must still answer lookups for to-side terms absent from it. The per-segment term
    * dictionary then has {@code getValueCount() == 1}, which used to seed the lookup hash at size 1

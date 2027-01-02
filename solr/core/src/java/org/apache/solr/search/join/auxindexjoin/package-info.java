@@ -50,12 +50,14 @@
  * <p>{@link org.apache.solr.search.join.auxindexjoin.AuxIndexManager} owns an auxiliary Lucene
  * index persisting, for every (from-segment, to-segment) pair, a SORTED_NUMERIC column mapping
  * from-side doc ids to to-side doc ids, plus edges columns with the pair's {@code {min, max}} doc
- * bounds and a to-side count. Pair columns are named by both sides' persistent side keys (segment
- * id + docvalues generation of the join field), so they survive reopens of either side and are
- * built lazily — the first {@code AuxIndexJoinQuery} weight that needs a pair writes it. See {@link
- * org.apache.solr.search.join.auxindexjoin.AuxIndexManager} for the user-facing API and {@link
- * org.apache.solr.search.join.auxindexjoin.AuxIndexJoinConfig} for tunables (blocking vs.
- * non-blocking refresh, one-field-per-segment, the reaper's sweep interval).
+ * bounds and a count of matched (from-doc, to-doc) pairs. The join is many-to-many: both join
+ * fields may be multi-valued and shared by many docs, and a column holds only the matching
+ * from-docs, each with all of its to-docs. Pair columns are named by both sides' persistent side
+ * keys (segment id + docvalues generation of the join field), so they survive reopens of either
+ * side and are built lazily — the first {@code AuxIndexJoinQuery} weight that needs a pair writes
+ * it. See {@link org.apache.solr.search.join.auxindexjoin.AuxIndexManager} for the user-facing API
+ * and {@link org.apache.solr.search.join.auxindexjoin.AuxIndexJoinConfig} for tunables (blocking
+ * vs. non-blocking refresh, one-field-per-segment, the reaper's sweep interval).
  *
  * <p>A batch of pair columns is written through {@code JoinColumnDocWriter}. It guarantes a batch
  * lands doc-for-doc in one sidecar segment, so doc 0's edges and every from-doc id line up the same
@@ -142,8 +144,6 @@
  * <ul>
  *   <li>comparative benchmarking for updates: parent, children field, PARENT_ID_FK ({@code
  *       AIJoinBenchmark} currently only compares against {@code JoinUtil} on a static index)
- *   <li>many-to-many: {@code JoinIndexUtils} doc mapping currently degrades M:N joins to M:1
- *       (single to-doc kept per from-doc)
  *   <li>reverse join on the same columns: children by parents filter
  *   <li>we estimate to&amp;from set by a range. Alternatives: union of ranges, roaring (bitset).
  *       Note: to and from estimates might be built different. For "to" side we need to provide

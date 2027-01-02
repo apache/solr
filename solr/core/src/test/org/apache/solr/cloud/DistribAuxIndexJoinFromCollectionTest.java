@@ -50,16 +50,12 @@ import org.slf4j.LoggerFactory;
  * collocated-replica {@code fromIndex} setup (a single-shard "from" collection deployed onto every
  * node holding a "to" replica, so {@link
  * org.apache.solr.search.join.ScoreJoinQParserPlugin#getCoreName}'s collocation lookup always finds
- * a local "from" replica), but adapted for two ways {@code {!auxIndexJoin}} differs from {@code
+ * a local "from" replica), but adapted for the way {@code {!auxIndexJoin}} differs from {@code
  * {!join}}:
  *
  * <ul>
  *   <li>no scoring -- {@code {!auxIndexJoin}} is always a constant-score match, so there's no
  *       {@code score=} local param and no scoring assertions.
- *   <li>M:1 only -- {@code JoinIndexUtil#computeDocMapping} keeps exactly one to-doc per from-doc,
- *       so the join here always goes from the "from" collection's docs (each with a single-valued
- *       FK) to the "to" collection's docs by their unique key, never the reverse (one "to" doc
- *       resolving to many "from" docs would silently drop matches).
  * </ul>
  */
 public class DistribAuxIndexJoinFromCollectionTest extends SolrCloudTestCase {
@@ -111,7 +107,7 @@ public class DistribAuxIndexJoinFromCollectionTest extends SolrCloudTestCase {
 
     toDocId = indexToDoc(1001, "b");
     indexFromDoc(2001, toDocId, "c");
-    indexFromDoc(2002, toDocId, "d"); // a second "from" doc mapping to the same "to" doc: still M:1
+    indexFromDoc(2002, toDocId, "d"); // a second "from" doc mapping to the same "to" doc
 
     Thread.sleep(1000); // so the commits fire
   }
@@ -140,7 +136,7 @@ public class DistribAuxIndexJoinFromCollectionTest extends SolrCloudTestCase {
   @Test
   public void testJoin() throws Exception {
     // verify the join with fromIndex works: two different "from" docs (match_s:c and match_s:d)
-    // both resolve to the same single "to" doc, still M:1 since it's one to-doc per from-doc
+    // both resolve to the same single "to" doc
     CloudSolrClient client = cluster.getSolrClient();
     {
       final String joinQ = "{!auxIndexJoin from=join_s fromIndex=" + fromColl + " to=id}match_s:c";

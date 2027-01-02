@@ -96,21 +96,16 @@ final class JoinColumnDocWriter extends JoinColumWriter {
     long flushedNanos = System.nanoTime();
     long toCount = 0;
     long modelBytes = 0;
-    int sparseModels = 0;
     for (JoinColumnModel model : mappings.values()) {
       toCount += model.edges().toCount();
       modelBytes += model.ramBytesUsed();
-      if (model.isSparse()) {
-        sparseModels++;
-      }
     }
     JoinIndexUtils.logDiagnostic(
         log,
-        "AUXIJOIN evt=persist batchNumDocs={} columns={} sparseModels={} toCount={} modelBytes={}"
+        "AUXIJOIN evt=persist batchNumDocs={} columns={} toCount={} modelBytes={}"
             + " addDocsMs={} flushMs={}",
         batchNumDocs,
         mappings.size(),
-        sparseModels,
         toCount,
         modelBytes,
         (addedNanos - startNanos) / 1_000_000L,
@@ -181,11 +176,8 @@ final class JoinColumnDocWriter extends JoinColumWriter {
     private final DocEdges edges;
     private final SortedNumericDocValues toDocByFromDoc;
 
-    /**
-     * Reused across the batch: a from-doc carries at most one to-doc (the mapping is single-valued
-     * until M:N pairs are supported), so no document ever needs two of these at once.
-     */
-    private final SortedNumericDocValuesField toDoc;
+    /** Reused across the batch, one per value of the widest from-doc seen so far. */
+    private final List<SortedNumericDocValuesField> toDocFields = new ArrayList<>();
 
     /** The next from-doc this column has a value at, or {@code NO_MORE_DOCS} when spent. */
     private int atFromDoc;
@@ -194,9 +186,6 @@ final class JoinColumnDocWriter extends JoinColumWriter {
       this.pairFieldName = pairFieldName;
       this.edges = mapping.edges();
       this.toDocByFromDoc = mapping.toDocByFromDoc();
-      this.toDoc =
-          new SortedNumericDocValuesField(
-              JoinIndexUtils.TO_DOC_VAL_BY_FROM_DOCNUM + pairFieldName, 0L);
       this.atFromDoc = nextFromDoc();
     }
 
@@ -208,19 +197,24 @@ final class JoinColumnDocWriter extends JoinColumWriter {
         addEdges(doc, JoinIndexUtils.TO_COUNT_PREFIX + pairFieldName, new int[] {edges.toCount()});
       }
       if (atFromDoc == docNum) {
-        assert toDocByFromDoc.docValueCount() == 1
-            : "the reused field carries one to-doc per from-doc, got "
-                + toDocByFromDoc.docValueCount();
-        toDoc.setLongValue(nextValue());
-        doc.add(toDoc);
+        for (int i = 0; i < toDocByFromDoc.docValueCount(); i++) {
+          if (i == toDocFields.size()) {
+            toDocFields.add(
+                new SortedNumericDocValuesField(
+                    JoinIndexUtils.TO_DOC_VAL_BY_FROM_DOCNUM + pairFieldName, 0L));
+          }
+          SortedNumericDocValuesField toDoc = toDocFields.get(i);
+          toDoc.setLongValue(nextValue());
+          doc.add(toDoc);
+        }
         atFromDoc = nextFromDoc();
       }
     }
 
     /**
      * Adds a pair's {min, max} (or count) values to doc 0, mirroring {@code AIJoinColumnWriter}'s
-     * {@code edgesColumn}, which puts both values at doc 0 too. Not reusable the way {@link #toDoc}
-     * is: doc 0 holds both edges of a pair under the same field name, so they must be two fields.
+     * {@code edgesColumn}, which puts both values at doc 0 too. Not reused across docs as {@link
+     * #toDocFields} are, since only doc 0 carries them.
      */
     private static void addEdges(Document doc, String fieldName, int[] values) {
       for (int value : values) {

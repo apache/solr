@@ -382,18 +382,14 @@ final class JoinColumnIndexer {
     }
     long toCount = 0;
     long modelBytes = 0;
-    int sparseModels = 0;
     for (JoinColumnModel model : loadedMappings.values()) {
       toCount += model.edges().toCount();
       modelBytes += model.ramBytesUsed();
-      if (model.isSparse()) {
-        sparseModels++;
-      }
     }
     JoinIndexUtils.logDiagnostic(
         log,
         "AUXIJOIN evt=build ctx={} pairsRequested={} pairsBuilt={} pairsAwaited={}"
-            + " builtMs={} computeMs={} persistMs={} awaitedMs={} toCount={} sparseModels={}"
+            + " builtMs={} computeMs={} persistMs={} awaitedMs={} toCount={}"
             + " modelBytes={} writtenPairs={}",
         traceCtxId == null ? "-" : traceCtxId,
         pairsRequested,
@@ -404,7 +400,6 @@ final class JoinColumnIndexer {
         persistNanos / 1_000_000L,
         (System.nanoTime() - startNanos - builtNanos) / 1_000_000L,
         toCount,
-        sparseModels,
         modelBytes,
         writtenPairs);
   }

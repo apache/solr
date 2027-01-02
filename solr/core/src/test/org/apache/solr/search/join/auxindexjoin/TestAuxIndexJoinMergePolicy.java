@@ -55,7 +55,6 @@ import org.apache.lucene.tests.index.RandomIndexWriter;
 import org.apache.lucene.util.BytesRef;
 import org.apache.lucene.util.IOUtils;
 import org.apache.solr.SolrTestCase;
-import org.apache.solr.search.join.auxindexjoin.JoinIndexUtils.Edges;
 import org.apache.solr.search.join.auxindexjoin.JoinIndexUtils.JoinColumnModel;
 
 /**
@@ -324,28 +323,13 @@ public class TestAuxIndexJoinMergePolicy extends SolrTestCase {
 
   /** The {@link JoinColumnModel} a from-doc -> to-doc array implies, edges included. */
   private static JoinColumnModel model(int[] toDocByFromDoc) {
-    int minFromDoc = -1;
-    int maxFromDoc = -1;
-    int minToDoc = -1;
-    int maxToDoc = -1;
-    int toCount = 0;
+    JoinColumnModel.Builder column = JoinColumnModel.builder(toDocByFromDoc.length);
     for (int fromDoc = 0; fromDoc < toDocByFromDoc.length; fromDoc++) {
-      int toDoc = toDocByFromDoc[fromDoc];
-      if (toDoc < 0) {
-        continue;
+      if (toDocByFromDoc[fromDoc] >= 0) {
+        column.add(fromDoc, toDocByFromDoc[fromDoc]);
       }
-      if (toCount == 0) {
-        minFromDoc = fromDoc;
-        minToDoc = toDoc;
-      }
-      maxFromDoc = fromDoc;
-      minToDoc = Math.min(minToDoc, toDoc);
-      maxToDoc = Math.max(maxToDoc, toDoc);
-      toCount++;
     }
-    return JoinColumnModel.dense(
-        toDocByFromDoc,
-        new Edges(new int[] {minFromDoc, maxFromDoc}, new int[] {minToDoc, maxToDoc}, toCount));
+    return column.build();
   }
 
   /**

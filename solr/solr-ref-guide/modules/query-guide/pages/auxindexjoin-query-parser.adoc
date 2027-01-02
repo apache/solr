@@ -42,7 +42,7 @@ s|Required |Default: none
 |===
 +
 The "foreign key" field name, collected while enumerating the subordinate query.
-So far, it should be single value string field with docValues enabled.
+So far, it should be a string field with docValues enabled; it may be multi-valued.
 
 `to`::
 +
@@ -52,7 +52,8 @@ s|Required |Default: none
 |===
 +
 The "primary key" field name looked up in the local core's index.
-So far, it should be single value string field with docValues enabled.
+So far, it should be a string field with docValues enabled.
+It may be multi-valued, and its values need not be unique: the join is many-to-many, matching every document which shares at least one value with any document matched by the query.
 
 `fromIndex`::
 +
@@ -81,6 +82,17 @@ A sidecar join index is opened per core when the core loads, in a directory unde
 +
 The init parameter for the directory holding the sidecar join index.
 Resolved relative to the core's `dataDir` unless an absolute path is given.
+
+`wipeOnVersionMismatch`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: `true`
+|===
++
+If `true`, opening a sidecar written by a different Solr major or minor version discards it; its columns are rebuilt lazily.
+A patch-version difference alone doesn't trigger a wipe.
+A sidecar with missing or unparseable version information is also discarded.
 
 `singleFieldPerSegment`::
 +
@@ -140,13 +152,27 @@ Pass a non-positive value to sample on every call.
 To enable segment-level parallelism on the `to` side, set xref:configuration-guide:configuring-solr-xml.adoc#indexSearcherExecutorThreads[indexSearcherExecutorThreads] to `-1` or a positive value in `solr.xml`, and set the request parameters xref:common-query-parameters.adoc#multithreaded-parameter[`multiThreaded=true`] and xref:common-query-parameters.adoc#rows-parameter[`rows` greater than 0].
 
 [[sizing-the-from-side]]
-== Sizing the From Side and the JVM
+== Sizing Segments and the JVM
 
-What the sidecar costs is driven by how large the `from`-side segments are, not by how many documents a join actually matches.
-For each (`from`-segment, `to`-segment) pair it builds, the parser holds several structures sized by the `from` segment's `maxDoc`: the set of matching `from` documents, the map from each `from` document to its field value, and the batch written to the sidecar, which spans one document per `from` document however few of them the pair matched.
-On a `from` segment of several million documents each of those runs to tens of megabytes, so the two settings below are worth applying before a large join is put under sustained load.
+What the sidecar costs depends on how large the `from`-side segments are, and on how many documents share join values on both sides.
+It doesn't depend on how many documents a particular query matches: a column is built for a whole (`from`-segment, `to`-segment) pair and then reused by other queries.
 
-NOTE: Both are starting points drawn from benchmarking a single relation, not tuned defaults. Like the rest of this parser they are provisional; see <<Disclaimer>>.
+For each pair it builds, the parser works with structures that grow with the `from` segment: the set of matching `from` documents (sized by `maxDoc`), the map from `from` documents to their field values (one entry per value), and the batch written to the sidecar, which spans one document per `from` document however few of them the pair matched.
+On a `from` segment of several million documents each of those can run to tens of megabytes, so the two settings below are worth applying before a large join is put under sustained load.
+The size of the `to` segments matters too, though for fewer structures; see <<The To Side>>.
+
+NOTE: Both settings are starting points drawn from benchmarking a single relation, not tuned defaults. Like the rest of this parser they are provisional; see <<Disclaimer>>.
+
+=== Watch for Frequently Shared Values
+
+A column holds every distinct (`from` document, `to` document) pair which shares a value.
+A value shared by _F_ `from` documents of one segment and _T_ `to` documents of another therefore contributes _F_ × _T_ pairs to that column, even if no query ever selects that value.
+For example, 2,048 documents on each side sharing one value make 4,194,304 pairs, which are built and stored when a query selects only some other, unique value.
+A pair of documents sharing several values is counted once.
+
+A single column is limited to 2,147,483,647 distinct document pairs, and a query which needs to build a larger one fails.
+Memory and disk usage can become impractical well before that, so check how often the most common values occur on both sides, for instance placeholder values such as `unknown`, and consider not indexing those which shouldn't join.
+Smaller segments spread these pairs over more columns, but don't reduce their total number.
 
 === Cap the From-Side Segment Size
 
@@ -169,6 +195,16 @@ The document count a given `maxMergedSegmentMB` works out to depends on the aver
 Resist capping too aggressively.
 The parser maintains one pair column per (`from`-segment, `to`-segment) combination, so halving the `from` segment size doubles the number of `from` segments, and with it the number of pair columns to build, persist, and later reclaim.
 
+=== The To Side
+
+While building columns, the parser inverts the `to` field of each `to` segment involved, from values to documents.
+This takes heap in proportion to the segment's number of distinct values and of values across all its documents, and the inversion is kept until that round of building finishes.
+Queries also allocate bitsets sized by a `to` segment's `maxDoc`.
+
+The same `maxMergedSegmentMB` setting in the `to` core's `solrconfig.xml` limits these for each segment.
+It's usually less worthwhile there: more `to` segments also mean more pair columns, and it doesn't reduce the total inverted during a round which covers all of them.
+Consider it if the `to` core has segments of many millions of documents or values.
+
 === Raise the G1 Region Size
 
 [source,bash]
@@ -177,7 +213,7 @@ GC_TUNE="-XX:G1HeapRegionSize=8m"
 ----
 
 G1 treats any single allocation larger than half a region as "`humongous`", placing it in its own run of regions that ordinary young collections don't reclaim.
-At G1's default 1 MB region that threshold is 512 KB, which the per-segment structures described above cross on segments of a few million documents -- a bitset over a `from` segment passes it at roughly 4.2 million documents.
+At G1's default 1 MB region that threshold is 512 KB, which the per-segment structures described above cross on segments of a few million documents -- a bitset over a `from` or `to` segment passes it at roughly 4.2 million documents.
 An 8 MB region moves the threshold to 4 MB, which brings those allocations back under normal collection.
 
 See xref:deployment-guide:jvm-settings.adoc[] for where JVM settings live and how to set them.

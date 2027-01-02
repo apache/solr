@@ -100,10 +100,11 @@ public final class AuxIndexJoinConfig {
 
   /**
    * Whether opening the join index wipes a pre-existing on-disk index whose commit user data
-   * records a different Solr major version than the current one (see {@code
+   * records a different Solr major or minor version than the current one (see {@code
    * AuxIndexManager#wipeIfIncompatibleVersion}). Default is {@code true}: doc-id mappings are
    * version-specific and stale pairs are rebuilt lazily, so keeping them risks reading corrupt
-   * joins after an upgrade. Disable only when the same process is guaranteed to own the index.
+   * joins after an upgrade. Patch-version differences do not trigger a wipe. Disable only when the
+   * same process is guaranteed to own the index.
    */
   public AuxIndexJoinConfig setWipeOnVersionMismatch(boolean wipeOnVersionMismatch) {
     this.wipeOnVersionMismatch = wipeOnVersionMismatch;

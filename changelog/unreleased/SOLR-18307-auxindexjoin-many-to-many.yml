@@ -1,0 +1,8 @@
+title: "The experimental auxIndexJoin query parser now supports many-to-many joins: multi-valued join fields and non-unique 'to' values."
+type: changed
+authors:
+  - name: Mikhail Khludnev
+    nick: mkhl
+links:
+  - name: SOLR-18307
+    url: https://issues.apache.org/jira/browse/SOLR-18307

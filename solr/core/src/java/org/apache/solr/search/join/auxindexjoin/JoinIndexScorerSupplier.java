@@ -469,7 +469,8 @@ class JoinIndexScorerSupplier extends ScorerSupplier {
         throws IOException {
       SortedNumericDocValues toDocsByFromDoc = toDocsByFromDocsDV();
       lastDrainWalked = 0;
-      if (fromSegmentDocIdIter instanceof BitSetIterator fromBits && toCount() < fromMatchCount) {
+      if (fromSegmentDocIdIter instanceof BitSetIterator fromBits
+          && toDocsByFromDoc.cost() < fromMatchCount) {
         return columnLedDrain(fromBits, toDocsByFromDoc, matchedToDocs, shift, earlyExitDoc);
       }
       return leapfrogDrain(toDocsByFromDoc, matchedToDocs, shift, earlyExitDoc);
