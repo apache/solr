@@ -88,15 +88,16 @@ public class XMLRequestWriter extends RequestWriter {
           cw = (Integer) firstDoc.getValue().get(UpdateRequest.COMMIT_WITHIN);
           ow = (Boolean) firstDoc.getValue().get(UpdateRequest.OVERWRITE);
         }
-        if (ow == null) ow = true;
         int commitWithin = (cw != null && cw != -1) ? cw : request.getCommitWithin();
-        boolean overwrite = ow;
-        if (commitWithin > -1 || overwrite != true) {
-          writer.write(
-              "<add commitWithin=\"" + commitWithin + "\" " + "overwrite=\"" + overwrite + "\">");
-        } else {
-          writer.write("<add>");
+        writer.write("<add");
+        if (commitWithin > -1) {
+          writer.write(" commitWithin=\"" + commitWithin + "\"");
         }
+        // only when set on the doc, else it would override the request's overwrite param
+        if (ow != null) {
+          writer.write(" overwrite=\"" + ow + "\"");
+        }
+        writer.write(">");
 
         Set<Map.Entry<SolrInputDocument, Map<String, Object>>> entries = docs.entrySet();
         for (Map.Entry<SolrInputDocument, Map<String, Object>> entry : entries) {

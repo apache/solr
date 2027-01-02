@@ -106,7 +106,9 @@ final class ExportBuffers implements AutoCloseable {
           SortDoc doc = source.next();
           if (stopped) return;
           if (doc == null) {
-            throw new IOException("Export ended before all matching documents were read");
+            int count = totalHits - remaining + i;
+            throw new IOException(
+                "Export ended after " + count + " of " + totalHits + " documents");
           }
           batch.docs[i].setValues(doc);
         }

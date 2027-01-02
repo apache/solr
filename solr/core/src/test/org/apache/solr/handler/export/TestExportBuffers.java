@@ -222,7 +222,9 @@ public class TestExportBuffers extends SolrTestCase {
       }
       try (var buffers = new ExportBuffers(prototype(), 1, () -> null)) {
         assertTrue(
-            expectThrows(IOException.class, buffers::next).getMessage().contains("ended before"));
+            expectThrows(IOException.class, buffers::next)
+                .getMessage()
+                .contains("ended after 0 of 1 documents"));
       }
       assertEquals(2, errors.getCount());
     }

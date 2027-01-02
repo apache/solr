@@ -45,6 +45,7 @@ import org.apache.solr.client.solrj.io.stream.expr.StreamFactory;
 import org.apache.solr.common.MapWriter;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.params.ModifiableSolrParams;
+import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.params.StreamParams;
 import org.apache.solr.common.util.SuppressForbidden;
 import org.apache.solr.common.util.Utils;
@@ -55,7 +56,9 @@ import org.apache.solr.request.SolrQueryRequest;
 import org.apache.solr.request.SolrRequestInfo;
 import org.apache.solr.response.SolrQueryResponse;
 import org.apache.solr.schema.SchemaField;
+import org.apache.solr.search.CallerSpecificQueryLimit;
 import org.apache.solr.util.ErrorLogMuter;
+import org.apache.solr.util.TestInjection;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -1852,25 +1855,23 @@ public class TestExportWriter extends SolrTestCaseJ4 {
             "sorted_i_stored", "0"));
     assertU(commit());
 
-    IOException ex =
-        expectThrows(
-            IOException.class,
-            () ->
-                h.query(
-                    reqWithPath(
-                        "/export",
-                        "q",
-                        "*:*",
-                        "fl",
-                        "id",
-                        "sort",
-                        "sorted_i_stored asc",
-                        "includeStoredFields",
-                        "true")));
-
-    assertTrue(
-        "Error message should mention DocValues requirement",
-        ex.getMessage().contains("DocValues"));
+    String error = "must have DocValues to use this feature";
+    try (ErrorLogMuter errors = ErrorLogMuter.substring(error)) {
+      String resp =
+          h.query(
+              reqWithPath(
+                  "/export",
+                  "q",
+                  "*:*",
+                  "fl",
+                  "id",
+                  "sort",
+                  "sorted_i_stored asc",
+                  "includeStoredFields",
+                  "true"));
+      assertExportError(resp, error);
+      assertEquals(1, errors.getCount());
+    }
   }
 
   /**
@@ -1973,7 +1974,7 @@ public class TestExportWriter extends SolrTestCaseJ4 {
     var docs = result.get("docs");
     assertTrue("Exported " + docs.size(), docs.size() < result.get("numFound").asInt() / 2);
     String message = docs.get(docs.size() - 1).get(StreamParams.EXCEPTION).asText();
-    assertTrue(message, message.contains("ended before all matching documents were read"));
+    assertTrue(message, message.contains("Export ended after "));
   }
 
   @Test
@@ -2174,6 +2175,121 @@ public class TestExportWriter extends SolrTestCaseJ4 {
       } finally {
         SolrRequestInfo.clearRequestInfo();
       }
+    }
+  }
+
+  @Test
+  public void testUnsupportedSortField() throws Exception {
+    assertU(adoc("id", "1", "sortabledv", "some text", "field_i_stored", "1"));
+    assertU(commit());
+    Map<String, String> expectedErrors =
+        Map.of(
+            "sortabledv", "Must have useDocValuesAsStored='true'",
+            "field_i_stored", "must have DocValues to use this feature");
+    for (var expected : expectedErrors.entrySet()) {
+      SolrParams plain = params("q", "*:*", "fl", "id", "sort", expected.getKey() + " asc");
+      SolrParams withExpr = SolrParams.wrapDefaults(params(StreamParams.EXPR, "input()"), plain);
+      for (SolrParams params : List.of(plain, withExpr)) {
+        try (ErrorLogMuter errors = ErrorLogMuter.substring(expected.getValue())) {
+          String resp = h.query(reqWithPath("/export", params));
+          assertExportError(resp, expected.getValue());
+          assertEquals(1, errors.getCount());
+        }
+      }
+    }
+  }
+
+  /** The rows parameter is ignored, also if it is 0 and the core has no queryResultCache. */
+  @Test
+  public void testZeroRows() throws Exception {
+    assertNull(h.getCore().getSolrConfig().queryResultCacheConfig);
+    assertU(adoc("id", "1", "intdv", "1"));
+    assertU(adoc("id", "2", "intdv", "2"));
+    assertU(commit());
+    String expected =
+        "{\"responseHeader\":{\"status\":0},\"response\":{\"numFound\":2,\"docs\":[{\"id\":\"2\"},{\"id\":\"1\"}]}}";
+    for (String rows : new String[] {"0", "1"}) {
+      assertJsonEquals(
+          h.query(
+              reqWithPath("/export", "q", "*:*", "fl", "id", "sort", "intdv desc", "rows", rows)),
+          expected);
+      String localParamsQuery = "{!lucene rows=" + rows + " sort='intdv desc'}*:*";
+      assertJsonEquals(
+          h.query(reqWithPath("/export", "q", localParamsQuery, "fl", "id")), expected);
+    }
+  }
+
+  /** The request has the xport query, but its collector did not run. */
+  @Test
+  public void testSearchStoppedByQueryLimit() throws Exception {
+    assertU(adoc("id", "1", "intdv", "1"));
+    assertU(commit());
+    String error = "No documents were collected for export";
+    TestInjection.queryTimeout =
+        new CallerSpecificQueryLimit(Set.of("SearchHandler.processComponentsLocal"));
+    try (ErrorLogMuter errors = ErrorLogMuter.substring(error)) {
+      String resp = h.query(reqWithPath("/export", "q", "*:*", "fl", "id", "sort", "intdv asc"));
+      assertExportError(resp, error);
+      assertEquals(1, errors.getCount());
+    } finally {
+      TestInjection.queryTimeout = null;
+    }
+  }
+
+  /** For example, if the handler is configured without {@code rq={!xport}}. */
+  @Test
+  public void testMissingExportQuery() throws Exception {
+    assertU(adoc("id", "1", "intdv", "1"));
+    assertU(commit());
+    SolrQueryRequest req = req("q", "*:*", "qt", "/export", "fl", "id", "sort", "intdv asc");
+    SolrQueryResponse rsp = new SolrQueryResponse();
+    SolrRequestInfo.setRequestInfo(new SolrRequestInfo(req, rsp));
+    try (ErrorLogMuter errors = ErrorLogMuter.substring("xport RankQuery is required")) {
+      h.getCore().execute(h.getCore().getRequestHandler("/export"), req, rsp);
+      SolrRequestInfo.getRequestInfo().getResponseBuilder().setRankQuery(null);
+      req.getContext().remove("export");
+      req.getContext().remove("totalHits");
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      try (ExportWriter writer = new ExportWriter(req, rsp, "json", null, null, null)) {
+        writer.write(out);
+      }
+      assertExportError(out.toString(StandardCharsets.UTF_8), "xport RankQuery is required");
+      assertEquals(1, errors.getCount());
+    } finally {
+      SolrRequestInfo.clearRequestInfo();
+      req.close();
+    }
+  }
+
+  private void assertExportError(String resp, String message) throws Exception {
+    var json = mapper.readTree(resp);
+    assertEquals(resp, 400, json.at("/responseHeader/status").asInt());
+    assertEquals(resp, 1, json.at("/response/docs").size());
+    assertTrue(resp, json.at("/response/docs/0/EXCEPTION").asText().contains(message));
+  }
+
+  /** The export must fail instead of waiting forever for documents that don't exist. */
+  @Test
+  public void testFewerDocsThanTotalHits() throws Exception {
+    assertU(adoc("id", "1", "intdv", "1"));
+    assertU(adoc("id", "2", "intdv", "2"));
+    assertU(commit());
+    SolrQueryRequest req = req("q", "*:*", "qt", "/export", "fl", "id", "sort", "intdv asc");
+    SolrQueryResponse rsp = new SolrQueryResponse();
+    SolrRequestInfo.setRequestInfo(new SolrRequestInfo(req, rsp));
+    try (ErrorLogMuter errors = ErrorLogMuter.substring("Export failed")) {
+      h.getCore().execute(h.getCore().getRequestHandler("/export"), req, rsp);
+      req.getContext().put("totalHits", 3);
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      try (ExportWriter writer = new ExportWriter(req, rsp, "json", null, null, null)) {
+        writer.write(out);
+      }
+      String resp = out.toString(StandardCharsets.UTF_8);
+      assertTrue(resp, resp.contains("Export ended after 2 of 3 documents"));
+      assertEquals(1, errors.getCount());
+    } finally {
+      SolrRequestInfo.clearRequestInfo();
+      req.close();
     }
   }
 }

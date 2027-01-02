@@ -53,8 +53,16 @@ class MergeMsgTest(unittest.TestCase):
             commit("Dup\n\nCo-authored-by: Claude <noreply@anthropic.com>", "Eric", "eric@example.com", "epugh"),
         ]
         self.assertEqual(
-            ["Co-authored-by: Claude <noreply@anthropic.com>", "Co-authored-by: Eric <eric@example.com>"],
+            ["Generated-by: Claude", "Co-authored-by: Eric <eric@example.com>"],
             MERGE.compute_footers(PR, commits))
+
+    def test_footers_merge_ai_disclosures_without_versions(self):
+        commits = [commit(
+            "Fix\n\nGenerated-by: Claude Code (Claude Opus 5.5)\nGenerated-by: Claude Code (Claude Opus 5.6)\n"
+            "Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>\n"
+            "Co-authored-by: Claude Opus 5.6 (1M context) <noreply@anthropic.com>\n"
+            "Assisted-by: GPT-5", login="pr-author")]
+        self.assertEqual(["Generated-by: Claude Code (Claude Opus), GPT"], MERGE.compute_footers(PR, commits))
 
     def test_jira_from_changelog_link_else_title(self):
         no_changelog = FILES[:1]

@@ -118,6 +118,19 @@ If a request no longer matches any wildcard permission, Solr falls back to permi
 
 Review any permissions that use a `path` of `+*+` or ending in `+/*+` before upgrading.
 
+=== Unknown properties are rejected by more APIs
+
+The following requests now fail with status 400 if they contain a property that Solr doesn't know, such as a misspelled one.
+Before, Solr ignored the property and returned success.
+Unknown properties that are null are still ignored, except in the last group below when the request has no `value`.
+
+* Schema API: the `add-copy-field`, `delete-copy-field`, `delete-field`, `delete-dynamic-field` and `delete-field-type` commands.
+Solr 9 rejected these too; 10.0 and 10.1 did not.
+* `PUT /api/collections/_collection_/scale`.
+A misspelled `deleteDataDir`, `deleteIndex`, `deleteInstanceDir` or `onlyIfDown` could delete data that was meant to be kept.
+* `PUT /api/cluster/properties/_name_`, `PUT /api/collections/_collection_/properties/_name_` and `PUT /api/aliases/_alias_/properties/_name_`.
+A misspelled `value` deleted the property.
+
 === Javadoc URLs Have Changed
 
 The Javadocs for every Solr module are now published as one combined set, rather than one tree per module.
@@ -202,6 +215,16 @@ A request with no other parameters returns every collection.
 `collection`, `shard`, and `\_route_` narrow which part of the tree is returned.
 
 The v1 `CLUSTERSTATUS` command is unchanged, and `includeAll` still defaults to true.
+
+`GET /api/cluster/node-roles` now returns an empty object (`{}`) for a role with no modes.
+Older servers can return an empty array (`[]`) for that role, which the new SolrJ and Python clients cannot read.
+During a rolling upgrade, direct those requests to an upgraded node.
+A mode with no assigned nodes still returns `[]`.
+In standalone mode, listing assignments now returns HTTP 400 instead of 500.
+
+For both this endpoint and `GET /api/cluster/node-roles/supported`, JSON responses include `responseHeader` even with `omitHeader=true`.
+Both endpoints ignore `echoParams`, including invalid values.
+See xref:deployment-guide:node-roles.adoc[Node Roles] for examples.
 
 The V2 real-time get API has moved from `GET /api/collections/<collection>/get` to two endpoints:
 `GET /api/collections/<collection>/documents/<id>` returns a single document under `document`, or HTTP 404 if it does not exist, and `GET /api/collections/<collection>/documents?ids=...` returns the documents found under `documents`.

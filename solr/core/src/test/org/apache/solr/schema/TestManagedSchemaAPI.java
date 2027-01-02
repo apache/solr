@@ -468,6 +468,50 @@ public class TestManagedSchemaAPI extends SolrCloudTestCase {
     assertTrue(e.getMessage(), e.getMessage().contains("operationType"));
   }
 
+  @Test
+  public void testV2BulkRejectsUnknownProperties() throws Exception {
+    String collection = "v2_unknown_props";
+    CloudSolrClient client = cluster.getSolrClient();
+    CollectionAdminRequest.createCollection(collection, "conf1", 1, 2).process(client);
+    cluster.waitForActiveCollection(collection, 1, 2);
+    addStringField("kept_field", collection, client);
+
+    List<Map<String, Object>> commands =
+        List.of(
+            Map.of(
+                "operationType",
+                "set-schema-meta",
+                "meta",
+                Map.of("dc:description", "rejected"),
+                "bogus",
+                1),
+            Map.of("operationType", "delete-field", "name", "kept_field", "bogus", 1),
+            Map.of(
+                "operationType",
+                "add-copy-field",
+                "source",
+                "kept_field",
+                "dest",
+                "_root_",
+                "bogus",
+                1));
+    for (Map<String, Object> command : commands) {
+      RemoteSolrException e =
+          expectThrows(RemoteSolrException.class, () -> v2Bulk(collection, List.of(command)));
+      assertEquals(400, e.code());
+      assertTrue(
+          e.getMessage(),
+          e.getMessage()
+              .contains("Unknown property 'bogus' in '" + command.get("operationType") + "'"));
+    }
+    assertEveryReplicaLatestSchema(
+        collection,
+        s ->
+            s.getFieldOrNull("kept_field") != null
+                && s.getCopyFieldsList("kept_field").isEmpty()
+                && !"rejected".equals(metaOf(s)));
+  }
+
   private V2Response v2Bulk(String collection, List<Map<String, Object>> commands)
       throws IOException, SolrServerException {
     return new V2Request.Builder("/collections/" + collection + "/schema/bulk")

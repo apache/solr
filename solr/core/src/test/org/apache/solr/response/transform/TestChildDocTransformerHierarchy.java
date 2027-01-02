@@ -206,8 +206,12 @@ public class TestChildDocTransformerHierarchy extends SolrTestCaseJ4 {
           order = Comparator.comparingInt(node -> descending ? -node.id : node.id);
           start = random().nextInt(4);
           limit = 1 + random().nextInt(5);
+          // the query scores a doc in proportion to its id: by relevancy is by id
+          String sortBy = random().nextBoolean() ? "id_i" : "query($childQuery)";
           params =
-              " sort='id_i "
+              " sort='"
+                  + sortBy
+                  + " "
                   + (descending ? "desc" : "asc")
                   + "' start="
                   + start
@@ -219,6 +223,8 @@ public class TestChildDocTransformerHierarchy extends SolrTestCaseJ4 {
                 req(
                     "q",
                     "id:" + result.id,
+                    "childQuery",
+                    "{!boost b=id_i}color_s:" + color,
                     "fl",
                     "id, a, b, c, [child childFilter='" + filter + "'" + params + " fl=id]",
                     "wt",

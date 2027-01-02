@@ -222,8 +222,8 @@ limitations under the License.
     <button class="refresh-status" ng-click="refresh()"><span>Refresh Status</span></button>
 
     <div class="followerOnly" ng-show="isFollower">
-      <button class="optional replicate-now primary" ng-click="execute('fetchindex')" ng-show="!settings.isReplicating"><span>Replicate now</span></button>
-      <button class="optional abort-replication warn" ng-click="execute('abortfetch')" ng-show="settings.isReplicating"><span>Abort Replication</span></button>
+      <button class="optional replicate-now primary" ng-click="fetchIndex()" ng-show="!settings.isReplicating"><span>Replicate now</span></button>
+      <button class="optional abort-replication warn" ng-click="abortFetch()" ng-show="settings.isReplicating"><span>Abort Replication</span></button>
 
       <button class="optional disable-polling" ng-click="setReplicationPolling(false)" ng-show="!settings.isPollingDisabled"><span>Disable Polling</span></button>
       <button class="optional enable-polling" ng-click="setReplicationPolling(true)" ng-show="settings.isPollingDisabled"><span>Enable Polling</span></button>

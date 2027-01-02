@@ -524,6 +524,13 @@ public abstract class AdminUiTestBase extends SolrCloudTestCase {
         "typing '" + text + "'");
   }
 
+  /** Returns the text of every element matching the selector, including hidden options. */
+  protected static List<String> optionTexts(String selector) {
+    return driver.findElements(By.cssSelector(selector)).stream()
+        .map(o -> o.getAttribute("textContent").trim())
+        .toList();
+  }
+
   /** Waits until the element's rendered text contains the given substring, and returns it. */
   protected static String waitForTextContains(By locator, String substring) {
     return poll(

@@ -441,17 +441,57 @@ http://{host}:{port}/api/cores/{coreName}/replication/indexversion
 `fetchindex`::
 Force the specified follower to fetch a copy of the index from its leader.
 +
-[source.bash]
-http://{followerHost}:{port}/solr/{coreName}/replication?command=fetchindex
+[tabs#fetchindex-request]
+======
+V1 API::
 +
-You can pass an extra attribute such as `leaderUrl` or `compression` (or any other parameter described in <<Configuring a Follower Server>>) to do a one time replication from a leader.
+====
+[source,bash]
+----
+http://{followerHost}:{port}/solr/{coreName}/replication?command=fetchindex
+----
+====
+
+V2 API::
++
+====
+[source,bash]
+----
+curl -X POST -H 'Content-Type: application/json' -d '{"leaderUrl": "http://{leaderHost}:{port}/solr/{coreName}"}' \
+http://{followerHost}:{port}/api/cores/{coreName}/replication/fetch-index
+----
+====
+======
++
+You can pass an extra attribute such as `leaderUrl` or `compression` (or, with the V1 API, any other parameter described in <<Configuring a Follower Server>>) to do a one time replication from a leader.
 This removes the need for hard-coding the leader URL in the follower configuration.
++
+The V2 API accepts only `leaderUrl` and `compression` (`internal` or `external`) and always returns without waiting for the fetch to finish.
+It rejects a `leaderUrl` that is malformed or not allowed, and a request made while a fetch is already in progress.
 
 `abortfetch`::
 Abort copying an index from a leader to the specified follower.
 +
+[tabs#abortfetch-request]
+======
+V1 API::
++
+====
 [source,bash]
+----
 http://{followerHost}:{port}/solr/{coreName}/replication?command=abortfetch
+----
+====
+
+V2 API::
++
+====
+[source,bash]
+----
+curl -X POST http://{followerHost}:{port}/api/cores/{coreName}/replication/abort-fetch
+----
+====
+======
 
 `enablepoll`::
 Enable the specified follower to poll for changes on the leader.

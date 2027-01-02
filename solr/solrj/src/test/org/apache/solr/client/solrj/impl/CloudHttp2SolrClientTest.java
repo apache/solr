@@ -215,6 +215,7 @@ public class CloudHttp2SolrClientTest extends SolrCloudTestCase {
   }
 
   @Test
+  @SuppressWarnings("deprecation")
   public void testOverwriteOption() throws Exception {
 
     CollectionAdminRequest.createCollection("overwrite", "conf", 1, 1)
@@ -563,10 +564,7 @@ public class CloudHttp2SolrClientTest extends SolrCloudTestCase {
     cluster.waitForActiveCollection("routing_collection", 2, 2);
 
     AbstractUpdateRequest request =
-        new UpdateRequest()
-            .add(id, "0", "a_t", "hello1")
-            .add(id, "2", "a_t", "hello2")
-            .setAction(AbstractUpdateRequest.ACTION.COMMIT, true, true);
+        new UpdateRequest().add(id, "0", "a_t", "hello1").add(id, "2", "a_t", "hello2").commit();
 
     // Test single threaded routed updates for UpdateRequest
     NamedList<Object> response = getRandomClient().request(request, "routing_collection");
