@@ -106,6 +106,9 @@ public class AdminUiSchemaDesignerTest extends AdminUiTestBase {
             throw new RuntimeException(e);
           }
         });
+    // The server saves the language before it finishes analyzing; wait for the UI to load the
+    // response (and the new schema version) or the add below is rejected as out-of-date.
+    waitFor(By.cssSelector("#analyze:not([disabled])"));
 
     // add a field through the UI
     click(By.cssSelector("#addField"));
