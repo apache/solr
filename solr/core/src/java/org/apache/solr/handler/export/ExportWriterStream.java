@@ -17,10 +17,8 @@
 package org.apache.solr.handler.export;
 
 import java.io.IOException;
-import java.lang.invoke.MethodHandles;
 import java.util.List;
-import java.util.concurrent.BrokenBarrierException;
-import java.util.concurrent.TimeoutException;
+import org.apache.lucene.index.LeafReaderContext;
 import org.apache.solr.client.solrj.io.Tuple;
 import org.apache.solr.client.solrj.io.comp.ComparatorOrder;
 import org.apache.solr.client.solrj.io.comp.FieldComparator;
@@ -34,8 +32,6 @@ import org.apache.solr.client.solrj.io.stream.expr.StreamExplanation;
 import org.apache.solr.client.solrj.io.stream.expr.StreamExpression;
 import org.apache.solr.client.solrj.io.stream.expr.StreamExpressionParameter;
 import org.apache.solr.client.solrj.io.stream.expr.StreamFactory;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * Stream implementation that helps supporting 'expr' streaming in export writer.
@@ -47,14 +43,15 @@ import org.slf4j.LoggerFactory;
  * @lucene.experimental
  */
 public class ExportWriterStream extends TupleStream implements Expressible {
-  private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
-  final TupleEntryWriter tupleEntryWriter = new TupleEntryWriter();
-  StreamContext context;
-  StreamComparator streamComparator;
-  int pos = -1;
-  int index = -1;
-  ExportBuffers exportBuffers;
-  ExportBuffers.Buffer buffer;
+  static final String INPUT_KEY = "__eb__";
+
+  /** Input shared with the export handler through the stream context. */
+  record Input(ExportBuffers buffers, ExportWriter writer, List<LeafReaderContext> leaves) {}
+
+  private final TupleEntryWriter tupleEntryWriter = new TupleEntryWriter();
+  private StreamContext context;
+  private final StreamComparator streamComparator;
+  private Input input;
 
   private static final class TupleEntryWriter implements EntryWriter {
     Tuple tuple;
@@ -70,10 +67,6 @@ public class ExportWriterStream extends TupleStream implements Expressible {
     streamComparator = parseComp(factory.getDefaultSort());
   }
 
-  /**
-   * NOTE: this context must contain an instance of {@link ExportBuffers} under the {@link
-   * ExportBuffers#EXPORT_BUFFERS_KEY} key.
-   */
   @Override
   public void setStreamContext(StreamContext context) {
     this.context = context;
@@ -118,99 +111,22 @@ public class ExportWriterStream extends TupleStream implements Expressible {
 
   @Override
   public void open() throws IOException {
-    exportBuffers = (ExportBuffers) context.get(ExportBuffers.EXPORT_BUFFERS_KEY);
-    buffer = exportBuffers.getOutputBuffer();
+    Input shared = (Input) context.get(INPUT_KEY);
+    shared.buffers().claim(this);
+    input = shared;
   }
 
   @Override
   public void close() throws IOException {
-
-    exportBuffers = null;
+    input = null;
   }
 
   @Override
   public Tuple read() throws IOException {
-    Tuple res = null;
-    if (pos < 0) {
-
-      try {
-        buffer.outDocsIndex = ExportBuffers.Buffer.EMPTY;
-        // log.debug("--- ews exchange empty buffer {}", buffer);
-        boolean exchanged = false;
-        while (!exchanged) {
-          try {
-            long startExchangeBuffers = System.nanoTime();
-            exportBuffers.exchangeBuffers();
-            long endExchangeBuffers = System.nanoTime();
-            if (log.isDebugEnabled()) {
-              log.debug(
-                  "Waited for reader thread:{}",
-                  Long.toString(((endExchangeBuffers - startExchangeBuffers) / 1000000)));
-            }
-            exchanged = true;
-          } catch (TimeoutException e) {
-            log.debug("--- ews timeout loop");
-            if (exportBuffers.isShutDown()) {
-              log.debug("--- ews - the other end is shutdown, returning EOF");
-              res = Tuple.EOF();
-              break;
-            }
-            continue;
-          } catch (InterruptedException e) {
-            log.debug("--- ews interrupted");
-            exportBuffers.error(e);
-            res = Tuple.EXCEPTION(e, true);
-            break;
-          } catch (BrokenBarrierException e) {
-            if (exportBuffers.getError() != null) {
-              res = Tuple.EXCEPTION(exportBuffers.getError(), true);
-            } else {
-              res = Tuple.EXCEPTION(e, true);
-            }
-            break;
-          } finally {
-          }
-        }
-      } catch (InterruptedException e) {
-        log.debug("--- ews interrupt");
-        exportBuffers.error(e);
-        res = Tuple.EXCEPTION(e, true);
-      } catch (Exception e) {
-        log.debug("--- ews exception", e);
-        exportBuffers.error(e);
-        res = Tuple.EXCEPTION(e, true);
-      }
-      buffer = exportBuffers.getOutputBuffer();
-      if (buffer == null) {
-        res = Tuple.EOF();
-      }
-      if (buffer.outDocsIndex == ExportBuffers.Buffer.NO_MORE_DOCS) {
-        log.debug("--- ews EOF");
-        res = Tuple.EOF();
-      } else {
-        pos = buffer.outDocsIndex;
-        index = -1; // restart index.
-        log.debug("--- ews new pos={}", pos);
-      }
-    }
-    if (pos < 0) {
-      log.debug("--- ews EOF?");
-      res = Tuple.EOF();
-    }
-    if (exportBuffers.getError() != null) {
-      res = Tuple.EXCEPTION(exportBuffers.getError(), true);
-    }
-    if (res != null) {
-      // only errors or EOF assigned result so far
-
-      return res;
-    }
-
-    SortDoc sortDoc = buffer.outDocs[++index];
+    SortDoc doc = input.buffers().next();
+    if (doc == null) return Tuple.EOF();
     tupleEntryWriter.tuple = new Tuple();
-    exportBuffers.exportWriter.writeDoc(
-        sortDoc, exportBuffers.leaves, tupleEntryWriter, exportBuffers.exportWriter.fieldWriters);
-    pos--;
+    input.writer().writeDoc(doc, input.leaves(), tupleEntryWriter, input.writer().fieldWriters);
     return tupleEntryWriter.tuple;
   }
 

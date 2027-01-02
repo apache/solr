@@ -17,307 +17,191 @@
 package org.apache.solr.handler.export;
 
 import java.io.IOException;
-import java.io.OutputStream;
 import java.lang.invoke.MethodHandles;
-import java.util.List;
-import java.util.concurrent.BrokenBarrierException;
-import java.util.concurrent.Callable;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.LongAdder;
-import org.apache.lucene.index.LeafReaderContext;
-import org.apache.lucene.search.Sort;
-import org.apache.lucene.util.FixedBitSet;
-import org.apache.solr.common.IteratorWriter;
-import org.apache.solr.common.util.EnvUtils;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.solr.common.util.ExecutorUtil;
 import org.apache.solr.common.util.SolrNamedThreadFactory;
-import org.apache.solr.handler.export.ExportWriter.MergeIterator;
-import org.apache.solr.search.SolrIndexSearcher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Helper class implementing a "double buffering" producer / consumer. */
-class ExportBuffers {
+/**
+ * Single producer and single consumer sharing a bounded pool of reusable sort documents. The
+ * producer thread starts with the first call to {@link #next()}.
+ */
+final class ExportBuffers implements AutoCloseable {
   private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
-  static final long EXCHANGE_TIMEOUT_SECONDS =
-      EnvUtils.getPropertyAsLong("solr.exportbuffers.exchange.timeout.sec", 600L);
-  static final String EXPORT_BUFFERS_KEY = "__eb__";
+  /** The sorted documents, read by the producer thread. */
+  interface Source {
+    /** Returns a document that is valid until the next call, or null at the end. */
+    SortDoc next() throws IOException;
 
-  final Buffer bufferOne;
-  final Buffer bufferTwo;
-  final List<LeafReaderContext> leaves;
-  final ExportWriter exportWriter;
-  final OutputStream os;
-  final IteratorWriter.ItemWriter rawWriter;
-  final IteratorWriter.ItemWriter writer;
-  final CyclicBarrier barrier;
-  final int totalHits;
-  Buffer fillBuffer;
-  Buffer outputBuffer;
-  Runnable filler;
-  ExecutorService service;
-  private volatile Throwable error;
-  LongAdder outputCounter = new LongAdder();
-  volatile boolean shutDown = false;
+    /** Called by another thread to make a running {@link #next()} return early. */
+    default void stop() {}
+  }
 
-  ExportBuffers(
-      ExportWriter exportWriter,
-      List<LeafReaderContext> leaves,
-      SolrIndexSearcher searcher,
-      OutputStream os,
-      IteratorWriter.ItemWriter rawWriter,
-      Sort sort,
-      int queueSize,
-      int totalHits,
-      FixedBitSet[] sets)
-      throws IOException {
-    this.exportWriter = exportWriter;
-    this.leaves = leaves;
-    this.os = os;
-    this.rawWriter = rawWriter;
-    this.writer =
-        new IteratorWriter.ItemWriter() {
-          @Override
-          public IteratorWriter.ItemWriter add(Object o) throws IOException {
-            rawWriter.add(o);
-            outputCounter.increment();
-            return this;
-          }
-        };
+  static final int BATCH_SIZE = 4096;
+  static final int MAX_BATCHES = 15;
+  private static final Batch END = new Batch(0, null);
 
-    this.bufferOne = new Buffer(queueSize);
-    this.bufferTwo = new Buffer(queueSize);
+  private final ArrayBlockingQueue<Batch> free = new ArrayBlockingQueue<>(MAX_BATCHES);
+  // Reserve one slot so the producer can always signal completion, even after an interrupt.
+  private final ArrayBlockingQueue<Batch> ready = new ArrayBlockingQueue<>(MAX_BATCHES + 1);
+  private final Source source;
+  private final int totalHits;
+  private final ThreadFactory threadFactory;
+  private final AtomicReference<Object> consumer = new AtomicReference<>();
+  private ExecutorService executor;
+  private volatile boolean stopped;
+  private boolean producing; // only used by the producer thread
+  private Throwable failure;
+  private Batch current;
+  private int index;
+
+  ExportBuffers(SortDoc proto, int totalHits, Source source) {
+    this(proto, totalHits, source, new SolrNamedThreadFactory("ExportBuffers"));
+  }
+
+  ExportBuffers(SortDoc proto, int totalHits, Source source, ThreadFactory threadFactory) {
+    this.threadFactory = threadFactory;
+    this.source = source;
     this.totalHits = totalHits;
-    fillBuffer = bufferOne;
-    outputBuffer = bufferTwo;
-    SortDoc writerSortDoc = exportWriter.getSortDoc(searcher, sort.getSort());
+    for (int remaining = totalHits;
+        remaining > 0 && free.remainingCapacity() > 0;
+        remaining -= BATCH_SIZE) {
+      free.add(new Batch(Math.min(remaining, BATCH_SIZE), proto));
+    }
+  }
 
-    MergeIterator mergeIterator = exportWriter.getMergeIterator(leaves, sets, writerSortDoc);
+  private void start() {
+    executor =
+        ExecutorUtil.newMDCAwareSingleThreadExecutor(
+            worker -> threadFactory.newThread(() -> runWorker(worker)));
+    try {
+      executor.execute(this::produce);
+    } finally {
+      // No further work is submitted. Release the worker as soon as the last batch is queued. If
+      // the worker failed to start, this lets close() return.
+      executor.shutdown();
+    }
+  }
 
-    bufferOne.initialize(writerSortDoc);
-    bufferTwo.initialize(writerSortDoc);
-    barrier = new CyclicBarrier(2, () -> swapBuffers());
-    filler =
-        () -> {
-          try {
-            // log.debug("--- filler start {}", Thread.currentThread());
-            Buffer buffer = getFillBuffer();
-            long lastOutputCounter = 0;
-            for (int count = 0; count < totalHits; ) {
-              // log.debug("--- filler fillOutDocs in {}", fillBuffer);
-              exportWriter.fillOutDocs(mergeIterator, buffer);
-              if (buffer.outDocsIndex == Buffer.EMPTY) {
-                // would never reach totalHits
-                throw new IOException(
-                    "Export ended after " + count + " of " + totalHits + " documents");
-              }
-              count += (buffer.outDocsIndex + 1);
-              // log.debug("--- filler count={}, exchange buffer from {}", count, buffer);
-              try {
-                long startBufferWait = System.nanoTime();
-                exchangeBuffers();
-                long endBufferWait = System.nanoTime();
-                if (log.isDebugEnabled()) {
-                  log.debug(
-                      "Waited for writer thread:{}",
-                      Long.toString(((endBufferWait - startBufferWait) / 1000000)));
-                }
-              } finally {
+  /**
+   * Runs the worker of the executor, which sets up the thread before it calls {@link #produce()}.
+   * If the setup fails, the consumer must be told, because it waits without a time limit.
+   */
+  private void runWorker(Runnable worker) {
+    try {
+      worker.run();
+    } catch (Throwable t) {
+      if (!producing) {
+        failure = t;
+        log.error("Export failed", t);
+        ready.add(END);
+      }
+      throw t;
+    }
+  }
 
-              }
+  /** Fails if another consumer already reads the documents, because they are only sent once. */
+  @SuppressWarnings("ReferenceEquality") // the same stream instance can be opened again
+  void claim(Object newConsumer) throws IOException {
+    if (!consumer.compareAndSet(null, newConsumer) && consumer.get() != newConsumer) {
+      throw new IOException("input() can only be used once in an export expression");
+    }
+  }
 
-              buffer = getFillBuffer();
-              if (outputCounter.longValue() > lastOutputCounter) {
-                lastOutputCounter = outputCounter.longValue();
-                flushOutput();
-              }
-            }
-            buffer.outDocsIndex = Buffer.NO_MORE_DOCS;
-            try {
-              exchangeBuffers();
-            } finally {
-
-            }
-            buffer = getFillBuffer();
-            // log.debug("--- filler final got buffer {}", buffer);
-          } catch (Throwable e) {
-            if (!(e instanceof InterruptedException) && !(e instanceof BrokenBarrierException)) {
-              /*
-              Don't log the interrupt or BrokenBarrierException as it creates noise during early client disconnects and
-              doesn't log anything particularly useful in other situations.
-               */
-              log.error("filler", e);
-            }
-            error(e);
-            breakBarrier();
-            if (e instanceof InterruptedException) {
-              Thread.currentThread().interrupt();
-            }
-            shutdownNow();
+  private void produce() {
+    producing = true;
+    int remaining = totalHits;
+    try {
+      while (remaining > 0) {
+        Batch batch = free.take();
+        if (stopped) return;
+        batch.count = Math.min(remaining, batch.docs.length);
+        for (int i = 0; i < batch.count; i++) {
+          SortDoc doc = source.next();
+          if (stopped) return;
+          if (doc == null) {
+            int count = totalHits - remaining + i;
+            throw new IOException(
+                "Export ended after " + count + " of " + totalHits + " documents");
           }
-        };
-  }
-
-  public void exchangeBuffers() throws Exception {
-    // log.debug("---- wait exchangeBuffers from {}", Thread.currentThread());
-    barrier.await(EXCHANGE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-  }
-
-  /**
-   * Break the barrier for good, so that the other thread fails at once instead of waiting for the
-   * full timeout, whether it already waits or only arrives later. {@link CyclicBarrier#reset()}
-   * would only cover the former.
-   */
-  private void breakBarrier() {
-    boolean wasInterrupted = Thread.currentThread().isInterrupted();
-    Thread.currentThread().interrupt(); // awaiting while interrupted breaks the barrier
-    try {
-      barrier.await();
-    } catch (InterruptedException | BrokenBarrierException e) {
-      // expected
-    } finally {
-      Thread.interrupted(); // still set if the barrier was already broken
-      if (wasInterrupted) {
-        Thread.currentThread().interrupt();
-      }
-    }
-  }
-
-  /** Records an error. Only the first one is kept, later ones are usually its consequences. */
-  public synchronized void error(Throwable t) {
-    if (error == null) {
-      error = t;
-    }
-  }
-
-  public Throwable getError() {
-    return error;
-  }
-
-  private void swapBuffers() {
-    // log.debug("--- swap buffers");
-    Buffer one = fillBuffer;
-    fillBuffer = outputBuffer;
-    outputBuffer = one;
-  }
-
-  private void flushOutput() throws IOException {
-    // os.flush();
-  }
-
-  // initial output buffer
-  public Buffer getOutputBuffer() {
-    return outputBuffer;
-  }
-
-  public Buffer getFillBuffer() {
-    return fillBuffer;
-  }
-
-  // decorated writer that keeps track of number of writes
-  public IteratorWriter.ItemWriter getWriter() {
-    return writer;
-  }
-
-  public void shutdownNow() {
-    // both threads may get here at the same time
-    ExecutorService executor = service;
-    if (executor != null) {
-      log.debug("--- shutting down buffers");
-      executor.shutdownNow();
-      service = null;
-    }
-    shutDown = true;
-  }
-
-  public boolean isShutDown() {
-    return shutDown;
-  }
-
-  /**
-   * Start processing and block until complete or Exception is thrown.
-   *
-   * @param writer writer that exchanges and processes buffers received from a producer.
-   * @throws IOException on errors
-   */
-  public void run(Callable<Boolean> writer) throws IOException {
-    service =
-        ExecutorUtil.newMDCAwareFixedThreadPool(1, new SolrNamedThreadFactory("ExportBuffers"));
-    try {
-      CompletableFuture.runAsync(filler, service);
-      writer.call();
-
-      // alternatively we could run the writer in a separate thread:
-      //        CompletableFuture<Void> allDone = CompletableFuture.allOf(
-      //            CompletableFuture.runAsync(filler, service),
-      //            CompletableFuture.runAsync(() -> {
-      //              try {
-      //                writer.call();
-      //              } catch (Exception e) {
-      //                log.error("writer", e);
-      //                shutdownNow();
-      //              }
-      //            }, service)
-      //        );
-      //        allDone.join();
-      log.debug("-- finished.");
-    } catch (Throwable e) {
-      Throwable ex = e;
-      boolean ignore = false;
-      while (ex != null) {
-        String m = ex.getMessage();
-        if (m != null && m.contains("Broken pipe")) {
-          ignore = true;
-          break;
+          batch.docs[i].setValues(doc);
         }
-        ex = ex.getCause();
+        remaining -= batch.count;
+        ready.add(batch);
       }
-      if (!ignore) {
-        /*
-        Ignore Broken pipes. Broken pipes occur normally when using the export handler for
-        merge joins when the join is complete before both sides of the join are fully read.
-        */
-        log.error("Exception running filler / writer", e);
+    } catch (Throwable t) {
+      failure = t;
+      ready.clear();
+      if (t instanceof InterruptedException) {
+        Thread.currentThread().interrupt();
+      } else {
+        log.error("Export failed", t);
       }
-      error(e);
-      //
     } finally {
-      log.debug("--- all done, shutting down buffers");
-      shutdownNow();
+      // Publishing END also publishes any failure to the consumer.
+      ready.add(END);
     }
   }
 
-  /** Buffer used for transporting documents from the filler to the writer thread. */
-  static final class Buffer {
-    static final int EMPTY = -1;
-    static final int NO_MORE_DOCS = -2;
-
-    int outDocsIndex = EMPTY;
-    SortDoc[] outDocs;
-
-    public Buffer(int size) {
-      outDocs = new SortDoc[size];
+  /** The returned document is valid until the next call. Returns null at end of input. */
+  SortDoc next() throws IOException {
+    if (executor == null) start();
+    if (current == null || (current != END && index == current.count)) {
+      if (current != null) free.add(current);
+      current = null;
+      try {
+        current = ready.take();
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new IOException("Interrupted waiting for export documents", e);
+      }
+      index = 0;
     }
+    if (current == END) {
+      if (failure != null) throw new IOException(failure.toString(), failure);
+      return null;
+    }
+    return current.docs[index++];
+  }
 
-    public void initialize(SortDoc proto) {
-      outDocsIndex = EMPTY;
-      for (int i = 0; i < outDocs.length; i++) {
-        outDocs[i] = proto.copy();
+  /**
+   * Stops the producer and waits for it to end. The producer must not be interrupted, because an
+   * interrupt while reading closes index files that NIOFSDirectory shares with other requests.
+   */
+  @Override
+  public void close() {
+    if (executor == null) return;
+    stopped = true;
+    source.stop();
+    // Wake the producer if it is waiting for space. If the queue is full, it is not waiting.
+    free.offer(END);
+    boolean interrupted = false;
+    boolean terminated = false;
+    while (!terminated) {
+      try {
+        terminated = executor.awaitTermination(1, TimeUnit.MINUTES);
+      } catch (InterruptedException e) {
+        interrupted = true;
       }
     }
+    if (interrupted) Thread.currentThread().interrupt();
+  }
 
-    @Override
-    public String toString() {
-      return "Buffer@"
-          + Integer.toHexString(hashCode())
-          + "{"
-          + "outDocsIndex="
-          + outDocsIndex
-          + '}';
+  /** Only the owner of the batch may access its documents. */
+  private static final class Batch {
+    final SortDoc[] docs;
+    int count;
+
+    Batch(int size, SortDoc proto) {
+      docs = new SortDoc[size];
+      for (int i = 0; i < size; i++) docs[i] = proto.copy();
     }
   }
 }

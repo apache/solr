@@ -36,6 +36,22 @@ Solr 10.0 requires at least Java 21, while SolrJ 10.0 requires at least Java 17.
 
 == Solr 10.2
 
+=== Export errors and buffering
+
+*Breaking change for clients of `/export` that only check the HTTP status.*
+
+If reading the sorted documents fails, `/export` now ends the `docs` array with an entry that contains an `EXCEPTION` field, as it already did for requests with `expr`.
+The response can then have status 200 and be well-formed, although documents are missing.
+Clients must check for the `EXCEPTION` field; SolrJ's `SolrStream` already does.
+They must also still treat a malformed or truncated response as a failure, because other failures can cut the response off.
+Previously the response was an HTTP error without a message, or was cut off.
+
+An `expr` can use `input()` only once.
+Further uses now return an error.
+
+The `solr.exportbuffers.exchange.timeout.sec` system property no longer has any effect, because an export now waits for slow clients without a time limit.
+See xref:query-guide:exporting-result-sets.adoc[] for details.
+
 === Snapshot commands are now `bin/solr snapshot` sub-commands
 
 The `snapshot-create`, `snapshot-delete`, `snapshot-describe`, `snapshot-export` and `snapshot-list` commands of the experimental picocli command line interface are replaced by the sub-commands of `bin/solr snapshot`:

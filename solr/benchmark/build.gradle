@@ -52,6 +52,7 @@ dependencies {
   implementation libs.quicktheories.quicktheories
   implementation libs.openjdk.jmh.core
   implementation libs.slf4j.api
+  implementation libs.jakarta.servlet.api
   runtimeOnly libs.lmax.disruptor
   annotationProcessor libs.openjdk.jmh.generatorannprocess
 
