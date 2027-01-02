@@ -17,9 +17,11 @@
 package org.apache.solr.search;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.apache.lucene.index.LeafReaderContext;
+import org.apache.lucene.search.DocIdSetIterator;
 import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.search.LeafCollector;
 import org.apache.lucene.search.Query;
@@ -31,6 +33,7 @@ import org.apache.lucene.search.TopDocs;
 import org.apache.lucene.search.TopDocsCollector;
 import org.apache.lucene.search.TotalHits;
 import org.apache.lucene.search.Weight;
+import org.apache.lucene.util.BitSetIterator;
 import org.apache.lucene.util.FixedBitSet;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.handler.component.MergeStrategy;
@@ -105,9 +108,7 @@ public class ExportQParserPlugin extends QParserPlugin {
     @Override
     public TopDocsCollector<? extends ScoreDoc> getTopDocsCollector(
         int len, QueryCommand cmd, IndexSearcher searcher) throws IOException {
-      int leafCount = searcher.getTopReaderContext().leaves().size();
-      FixedBitSet[] sets = new FixedBitSet[leafCount];
-      return new ExportCollector(sets);
+      return new ExportCollector(id, searcher.getTopReaderContext().leaves());
     }
 
     @Override
@@ -142,13 +143,21 @@ public class ExportQParserPlugin extends QParserPlugin {
     }
   }
 
+  /**
+   * Collects the matching documents as one bitset per leaf, and puts them in the request context. A
+   * multi-threaded search uses one collector per slice, and their results are combined there.
+   */
   private static class ExportCollector extends TopDocsCollector<ScoreDoc> {
 
-    private FixedBitSet[] sets;
+    private final Object queryId;
+    private final List<LeafReaderContext> leaves;
+    private final FixedBitSet[] sets; // null for leaves that this collector did not visit
 
-    public ExportCollector(FixedBitSet[] sets) {
+    public ExportCollector(Object queryId, List<LeafReaderContext> leaves) {
       super(null);
-      this.sets = sets;
+      this.queryId = queryId;
+      this.leaves = leaves;
+      this.sets = new FixedBitSet[leaves.size()];
     }
 
     @Override
@@ -168,27 +177,54 @@ public class ExportQParserPlugin extends QParserPlugin {
       };
     }
 
+    /** Returns the first matches in index order. */
     private ScoreDoc[] getScoreDocs(int howMany) {
       ScoreDoc[] docs = new ScoreDoc[Math.min(totalHits, howMany)];
-      for (int i = 0; i < docs.length; i++) {
-        docs[i] = new ScoreDoc(i, 0);
+      int count = 0;
+      for (int ord = 0; ord < sets.length && count < docs.length; ord++) {
+        if (sets[ord] == null) {
+          continue;
+        }
+        BitSetIterator matches = new BitSetIterator(sets[ord], 0);
+        int doc;
+        while (count < docs.length && (doc = matches.nextDoc()) != DocIdSetIterator.NO_MORE_DOCS) {
+          docs[count++] = new ScoreDoc(leaves.get(ord).docBase + doc, 0);
+        }
       }
-
       return docs;
+    }
+
+    /** Adds the matches of this collector to those of the other slices, if there are any. */
+    private void addToContext(Map<Object, Object> context) {
+      if (!queryId.equals(context.put("exportQueryId", queryId))) {
+        // the first slice of this search, drop the results of an earlier one
+        context.put("export", new FixedBitSet[sets.length]);
+        context.put("totalHits", 0);
+      }
+      FixedBitSet[] allSets = (FixedBitSet[]) context.get("export");
+      int allHits = (Integer) context.get("totalHits");
+      for (int ord = 0; ord < sets.length; ord++) {
+        if (sets[ord] == null) {
+          continue;
+        }
+        if (allSets[ord] == null) {
+          allSets[ord] = sets[ord];
+        } else {
+          allHits -= allSets[ord].cardinality();
+          allSets[ord].or(sets[ord]);
+        }
+        allHits += allSets[ord].cardinality();
+      }
+      context.put("totalHits", allHits);
     }
 
     @Override
     public TopDocs topDocs(int start, int howMany) {
-
-      assert (sets != null);
-
       SolrRequestInfo info = SolrRequestInfo.getRequestInfo();
 
       SolrQueryRequest req = null;
       if (info != null && ((req = info.getReq()) != null)) {
-        Map<Object, Object> context = req.getContext();
-        context.put("export", sets);
-        context.put("totalHits", totalHits);
+        addToContext(req.getContext());
       }
 
       ScoreDoc[] scoreDocs = getScoreDocs(howMany);
