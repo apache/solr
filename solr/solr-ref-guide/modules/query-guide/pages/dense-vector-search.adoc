@@ -801,7 +801,24 @@ Minimum similarity threshold of nodes in the graph to be returned as matches
 |Optional |Default: -Infinity
 |===
 +
-Minimum similarity of nodes in the graph to continue traversal of their neighbors
+Minimum similarity of nodes in the graph to continue traversal of their neighbors.
+With the default of `-Infinity`, the search visits the whole graph, and with a filter it also scores every document that matches the filter.
+This can be slow on large indexes.
+Cannot be used together with `decay`.
+
+`decay`::
++
+[%autowidth,frame=none]
+|===
+|Optional |Default: none
+|===
++
+Lets the graph traversal decide by itself when to stop, so that no `minTraverse` value has to be tuned.
+The traversal keeps a similarity limit below which it stops.
+Each visited node that scores below `minReturn` moves this limit toward the node's score, by a factor of `decay`.
+Values must be between `0` and `1`: higher values explore more of the graph and give better recall, but take more time.
+With `1`, every document (or every document that matches the filter) is scored, without the graph.
+Cannot be used together with `minTraverse`.
 
 Here's an example of a simple `vectorSimilarity` search:
 
@@ -809,6 +826,11 @@ Here's an example of a simple `vectorSimilarity` search:
 ?q={!vectorSimilarity f=vector minReturn=0.7}[1.0, 2.0, 3.0, 4.0]
 
 The search results retrieved are all documents whose similarity with the input vector `[1.0, 2.0, 3.0, 4.0]` is at least `0.7` based on the `similarityFunction` configured at indexing time
+
+Here's the same search, with a traversal that stops by itself:
+
+[source,text]
+?q={!vectorSimilarity f=vector minReturn=0.7 decay=0.5}[1.0, 2.0, 3.0, 4.0]
 
 
 === Which Query Parser to use?

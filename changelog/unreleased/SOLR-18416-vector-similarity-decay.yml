@@ -1,0 +1,11 @@
+title: >-
+  The vectorSimilarity query parser has a new decay parameter. With it, the graph traversal decides
+  by itself when to stop, so there is no minTraverse value to tune, and queries without minTraverse
+  no longer have to visit the whole graph.
+type: added
+authors:
+  - name: Dmitrii Tikhonov
+    nick: squallsama
+links:
+  - name: SOLR-18416
+    url: https://issues.apache.org/jira/browse/SOLR-18416
