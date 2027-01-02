@@ -56,6 +56,12 @@ plugins {
 rootProject.name = "solr-ui"
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
+// An enclosing Solr build generates the client itself; including it again would wait on its locks.
+if (!providers.gradleProperty("solr.ui.apiClientGenerated").map(String::toBoolean).getOrElse(false)) {
+    includeBuild("..") { name = "solr-root" }
+}
+
 include(":shared")
 include(":desktopApp")
 include(":webApp")
+include(":client")

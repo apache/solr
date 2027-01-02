@@ -18,9 +18,8 @@
 package org.apache.solr.ui.components.environment.data
 
 import io.ktor.client.HttpClient
-import io.ktor.client.call.body
-import io.ktor.client.request.get
-import io.ktor.http.isSuccess
+import org.apache.solr.client.apis.NodeApi
+import org.apache.solr.client.apis.SystemApi
 import org.apache.solr.ui.components.environment.repository.EnvironmentRepository
 
 /**
@@ -36,24 +35,27 @@ class HttpEnvironmentRepository(
     private val httpClient: HttpClient,
 ) : EnvironmentRepository {
 
+    private val systemApi = SystemApi("api", httpClient)
+    private val nodeApi = NodeApi("api", httpClient)
+
     override suspend fun getSystemData(): Result<SystemData> {
-        val response = httpClient.get("api/node/system")
+        val response = systemApi.getNodeSystemInfo()
 
         return when {
-            response.status.isSuccess() -> Result.success(response.body())
+            response.success -> Result.success(response.body().toSystemData())
             else -> Result.failure(Exception("Unknown error"))
             // TODO Add proper error handling
         }
     }
 
     override suspend fun getJavaProperties(): Result<List<JavaProperty>> {
-        val response = httpClient.get("api/node/properties")
+        val response = nodeApi.getNodeProperties()
 
         return when {
-            response.status.isSuccess() -> {
+            response.success -> {
                 // Map the response data to a list of JavaProperty for better readability
-                val javaProperties = response.body<JavaPropertiesResponse>()
-                    .properties
+                val javaProperties = response.body()
+                    .systemProperties.orEmpty()
                     .map { (key, value) -> key to value }
 
                 Result.success(javaProperties)

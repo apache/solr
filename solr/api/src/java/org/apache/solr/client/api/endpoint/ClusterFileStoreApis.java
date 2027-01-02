@@ -18,6 +18,7 @@ package org.apache.solr.client.api.endpoint;
 
 import static org.apache.solr.client.api.util.Constants.GENERIC_ENTITY_PROPERTY;
 import static org.apache.solr.client.api.util.Constants.RAW_OUTPUT_PROPERTY;
+import static org.apache.solr.client.api.util.Constants.REQUEST_CONTENT_TYPE_PROPERTY;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -56,7 +57,10 @@ public interface ClusterFileStoreApis {
               extensions = {
                 @Extension(
                     properties = {
-                      @ExtensionProperty(name = GENERIC_ENTITY_PROPERTY, value = "true")
+                      @ExtensionProperty(name = GENERIC_ENTITY_PROPERTY, value = "true"),
+                      @ExtensionProperty(
+                          name = REQUEST_CONTENT_TYPE_PROPERTY,
+                          value = "application/octet-stream")
                     })
               })
           InputStream requestBody);

@@ -8,8 +8,8 @@ on:
       - '.github/workflows/new-ui-check.yml'
       # the new UI
       - 'ui/**'
-      # the v2 API contract the UI is built against
-      # - 'solr/api/**'
+      # the v2 API contract and Kotlin client generation the UI is built against
+      - 'solr/api/**'
       # the v2 API implementations backing the UI screens
       - 'solr/core/src/java/org/apache/solr/handler/admin/api/**'
 
@@ -40,4 +40,5 @@ jobs:
       with:
         name: test-output
         path: |
+          ui/client/build/test-results/**
           ui/shared/build/test-results/**

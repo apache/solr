@@ -18,30 +18,21 @@
 package org.apache.solr.ui.components.configsets.data
 
 import io.ktor.client.HttpClient
-import io.ktor.client.call.body
-import io.ktor.client.request.get
-import io.ktor.client.request.post
-import io.ktor.client.request.put
-import io.ktor.client.request.setBody
-import io.ktor.http.ContentType
-import io.ktor.http.contentType
-import io.ktor.http.isSuccess
+import org.apache.solr.client.apis.ConfigsetsApi
+import org.apache.solr.client.models.CloneConfigsetRequestBody
 import org.apache.solr.ui.components.configsets.repository.ConfigsetsRepository
 import org.apache.solr.ui.domain.Configset
 import org.apache.solr.ui.domain.PickedFile
 
 class HttpConfigsetsRepository(private val httpClient: HttpClient) : ConfigsetsRepository {
+    private val configsetsApi = ConfigsetsApi("api", httpClient)
+
     override suspend fun createConfigset(name: String, baseConfigset: String?): Result<Configset> {
-        val response = httpClient.post("api/configsets") {
-            setBody(
-                CreateConfigset(
-                    name = name,
-                    baseConfigSet = baseConfigset,
-                ),
-            )
-        }
+        val response = configsetsApi.cloneExistingConfigSet(
+            CloneConfigsetRequestBody(name = name, baseConfigSet = baseConfigset),
+        )
         return when {
-            response.status.isSuccess() ->
+            response.success ->
                 // Success result will not contain any information,
                 // therefore, create the configset from input
                 Result.success(Configset(name))
@@ -51,22 +42,19 @@ class HttpConfigsetsRepository(private val httpClient: HttpClient) : ConfigsetsR
     }
 
     override suspend fun importConfigset(name: String, file: PickedFile): Result<Configset> {
-        val response = httpClient.put("api/configsets/$name") {
-            contentType(ContentType.parse("application/zip"))
-            setBody(file.bytes)
-        }
+        val response = configsetsApi.uploadConfigSet(name, file.bytes)
         return when {
-            response.status.isSuccess() -> Result.success(Configset(name = name))
+            response.success -> Result.success(Configset(name = name))
             else -> Result.failure(Exception("Unknown Error"))
         }
     }
 
     override suspend fun loadConfigsets(): Result<List<Configset>> {
-        val response = httpClient.get("api/configsets")
+        val response = configsetsApi.listConfigSet()
         return when {
-            response.status.isSuccess() -> {
-                val data = response.body<ListConfigsets>()
-                Result.success(data.configSets.map { Configset(name = it) })
+            response.success -> {
+                val data = response.body()
+                Result.success(data.configSets.orEmpty().map { Configset(name = it) })
             }
 
             else -> Result.failure(Exception("Unknown Error"))

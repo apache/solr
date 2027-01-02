@@ -17,7 +17,6 @@
 
 package org.apache.solr.ui.components.configsets.repository
 
-import org.apache.solr.ui.components.configsets.data.CreateConfigset
 import org.apache.solr.ui.domain.Configset
 import org.apache.solr.ui.domain.PickedFile
 

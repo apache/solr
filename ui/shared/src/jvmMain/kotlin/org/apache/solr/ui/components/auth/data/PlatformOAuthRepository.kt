@@ -20,12 +20,8 @@ package org.apache.solr.ui.components.auth.data
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.auth.providers.BearerTokens
-import io.ktor.client.plugins.timeout
-import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.forms.submitForm
-import io.ktor.client.request.get
 import io.ktor.http.ContentType
-import io.ktor.http.HttpStatusCode
 import io.ktor.http.parameters
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.embeddedServer
@@ -40,8 +36,6 @@ import org.apache.solr.ui.components.auth.repository.OAuthRepository
 import org.apache.solr.ui.data.AuthorizationResponse
 import org.apache.solr.ui.domain.OAuthData
 import org.apache.solr.ui.errors.InvalidResponseException
-import org.apache.solr.ui.errors.UnauthorizedException
-import org.apache.solr.ui.errors.UnknownResponseException
 
 /**
  * OAuth repository implementation that uses a server instance for handling callbacks.
@@ -92,23 +86,10 @@ actual class PlatformOAuthRepository actual constructor(private val httpClient: 
             },
         ).body<AuthorizationResponse>()
 
-        val accessToken = authResponse.accessToken
-        val refreshToken = authResponse.refreshToken
-
-        val response = httpClient.get("api/node/system") {
-            timeout { connectTimeoutMillis = 5000 }
-            bearerAuth(token = accessToken)
-        }
-
-        return when (response.status) {
-            HttpStatusCode.OK -> Result.success(BearerTokens(accessToken, refreshToken))
-
-            HttpStatusCode.Unauthorized -> {
-                Result.failure(UnauthorizedException(message = "Invalid Credentials"))
-            }
-
-            else -> Result.failure(UnknownResponseException(response))
-        }
+        return verifySolrAccessToken(
+            httpClient,
+            BearerTokens(authResponse.accessToken, authResponse.refreshToken),
+        )
     }
 
     /**

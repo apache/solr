@@ -114,6 +114,25 @@ Please use the following conventions when implementing similar endpoints:
 
 See the `fetchFile()` method in `ReplicationApis.java` for a concrete example.
 
+APIs that accept a raw request body, such as a file or ZIP upload, take an `InputStream` parameter.
+Annotate its `@RequestBody` with both `GENERIC_ENTITY_PROPERTY` and `REQUEST_CONTENT_TYPE_PROPERTY`, giving the body's media type:
+
+```
+  @RequestBody(
+      required = true,
+      extensions = {
+        @Extension(
+            properties = {
+              @ExtensionProperty(name = GENERIC_ENTITY_PROPERTY, value = "true"),
+              @ExtensionProperty(name = REQUEST_CONTENT_TYPE_PROPERTY, value = "application/zip")
+            })
+      })
+  InputStream requestBody
+```
+
+The Kotlin client build fails for an untyped body without a media type, because it can't tell binary uploads from JSON.
+See `uploadConfigSet()` in `ConfigsetsApi.java` for a concrete example.
+
 == Operation Names
 
 Each interface method name becomes the operation's OpenAPI `operationId`, which names the generated SolrJ request class (e.g. `CoreSnapshotsApi.ListSnapshots`) and the JS and Python client methods.

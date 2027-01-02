@@ -91,6 +91,22 @@ holder) should be created with `backgroundScope` instead, so that the test does 
 Events are `SharedFlow`s without replay. To test them, collect them in the `backgroundScope`
 before triggering the action.
 
+=== Generated API Client
+
+The `ui/client` module compiles Kotlin bindings for the complete Solr OpenAPI specification.
+UI builds generate these sources automatically. Change API definitions or
+`solr/api/src/kotlin-client/templates` rather than generated files.
+API classes require a caller-owned Ktor `HttpClient`, configured for JSON and authentication.
+
+Run the client tests on JVM and in an installed Chrome browser with:
+
+[source,bash]
+----
+./gradlew -p ui :client:jvmTest :client:wasmJsBrowserTest
+----
+
+The tests do not require a running Solr instance.
+
 == Deployment
 
 The `ui` module is configured to build artifacts for `WebAssembly` and `JVM`.
